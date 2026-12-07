@@ -17,6 +17,31 @@ type Step struct {
 	Ops   []agent.Step `json:"ops"`
 }
 
+// stepTitles are the messages of the titles of the steps planned on a
+// running server, by their English, which the plans and their errors keep.
+// An install's steps are titled in the installed system's language as they
+// are planned.
+var stepTitles = map[string]string{
+	"Tune the kernel and the network":                         "installer.step.tune",
+	"Keep the clock on UTC and synchronized":                  "installer.step.clock",
+	"Create the Racksail system users":                        "installer.step.users",
+	"Create Racksail's directories":                           "installer.step.directories",
+	"Set the hostname":                                        "installer.step.hostname",
+	"Hand the admin's account to the panel":                   "installer.step.handover",
+	"Install Racksail's services":                             "installer.step.services",
+	"Show Racksail's status on the console and at SSH logins": "installer.step.status",
+	"Start the agent, the panel and their sockets":            "installer.step.start",
+}
+
+// StepTitle is a step's title in the words' language; one it doesn't know,
+// such as an install's, stays as it is.
+func StepTitle(w Words, title string) string {
+	if key, ok := stepTitles[title]; ok {
+		return w.T(key)
+	}
+	return title
+}
+
 // Engine installs Racksail. The installer image provides one that also
 // partitions disks, bootstraps Debian and installs the bootloader.
 type Engine interface {
@@ -39,11 +64,27 @@ var directories = []agent.EnsureDirInput{
 	{Path: system.DataDisksDir, Mode: 0o755},
 }
 
+// DefaultSteps apply Racksail's kernel and network defaults to a running
+// system and keep its clock on UTC and synchronized, as the installer image
+// writes them into the system it installs. Converting a server applies
+// them, and so does the Debian package when it is first installed, with
+// racksail install --defaults.
+func DefaultSteps() []Step {
+	return []Step{
+		{Title: "Tune the kernel and the network", Ops: []agent.Step{
+			agent.ApplyKernelDefaults.Step(agent.KernelDefaultsInput{Zram: true}),
+		}},
+		{Title: "Keep the clock on UTC and synchronized", Ops: []agent.Step{
+			agent.ConfigureTimeSync.Step(agent.TimeSyncInput{}),
+		}},
+	}
+}
+
 // ConvertSteps plans turning a running Debian 13 system into a Racksail
-// server: system users, directories, Racksail's own units, and starting the
-// agent, the panel and the sockets the edge and the panel reach each other
-// through. The edge itself starts later, when the panel first sends it
-// routes.
+// server: system users, directories, Racksail's defaults, its own units,
+// and starting the agent, the panel and the sockets the edge and the panel
+// reach each other through. The edge itself starts later, when the panel
+// first sends it routes.
 func ConvertSteps(a *Answers, binary string) ([]Step, error) {
 	if a.Mode != ModeConvert {
 		return nil, fmt.Errorf("ConvertSteps plans the convert mode, not %s", a.Mode)
@@ -73,6 +114,7 @@ func ConvertSteps(a *Answers, binary string) ([]Step, error) {
 		}
 		steps = append(steps, Step{Title: "Set the hostname", Ops: []agent.Step{agent.SetHostname.Step(names)}})
 	}
+	steps = append(steps, DefaultSteps()...)
 	if handover, ok, err := AdminHandover(a); err != nil {
 		return nil, err
 	} else if ok {

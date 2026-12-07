@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"slices"
@@ -117,6 +118,91 @@ func TestEnsureInstance(t *testing.T) {
 	priv.Config["security.privileged"] = "true"
 	if _, err := EnsureInstance.Call(ctx, c, InstanceInput{Spec: priv}, CallOptions{}); err == nil {
 		t.Error("a privileged instance was made")
+	}
+}
+
+// Whatever asks, a virtual machine isn't made, changed or received with a
+// PCI device or graphics card the server needs, as its facts say, nor with
+// one whose IOMMU group takes such a device with it, checks included. Free
+// devices pass through, and a system container shares the console's
+// graphics card with the server.
+func TestInstanceRefusesTheServersDevices(t *testing.T) {
+	ctx := context.Background()
+	m, c := withIncus(t)
+	pci := func(a string) system.Device { return system.Device{"type": "pci", "address": a} }
+	gpu := func(a string) system.Device { return system.Device{"type": "gpu", "gputype": "physical", "pci": a} }
+	withDevices := func(name string, devices ...system.Device) system.InstanceSpec {
+		spec := testInstance(name)
+		for i, d := range devices {
+			spec.Devices[fmt.Sprintf("dev%d", i)] = d
+		}
+		return spec
+	}
+	refusals := []struct {
+		device system.Device
+		want   string
+	}{
+		{pci("0000:02:00.0"), "NVMe SSD Controller PM9A1/PM9A3/980PRO (0000:02:00.0) is in use by the server, for its disk nvme0n1"},
+		{pci("0000:03:00.0"), "Ethernet Controller I226-V (0000:03:00.0) is in use by the server, for its network card enp3s0"},
+		{pci("0000:00:00.0"), "Alder Lake-S Host Bridge (0000:00:00.0) is a bridge the devices behind it hang from"},
+		{pci("0000:00:01.0"), "12th Gen Core Processor PCI Express x16 Controller (0000:00:01.0) is a bridge the devices behind it hang from"},
+		{gpu("0000:00:02.0"), "AlderLake-S GT1 [UHD Graphics 770] (0000:00:02.0) is the graphics card the server's own console is on"},
+		{pci("0000:00:14.0"), "Alder Lake-S PCH Shared SRAM (0000:00:14.2) is part of the motherboard"},
+	}
+	source := system.MigrationSource{
+		Operation:   "https://203.0.113.20:8443/1.0/operations/2f1e6a4c",
+		Certificate: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
+		Secrets:     map[string]string{"control": "c0ffee", "fs": "f00d"},
+	}
+	for _, r := range refusals {
+		spec := withDevices("taker", r.device)
+		for _, check := range []bool{true, false} {
+			_, err := EnsureInstance.Call(ctx, c, InstanceInput{Spec: spec}, CallOptions{Check: check})
+			if !ErrDeviceHost.Is(err) || !strings.Contains(err.Error(), r.want) {
+				t.Errorf("making a machine with %v, check %v: %v", r.device, check, err)
+			}
+			_, err = ReceiveInstance.Call(ctx, c, ReceiveInput{Spec: spec, Source: source}, CallOptions{Check: check})
+			if !ErrDeviceHost.Is(err) || !strings.Contains(err.Error(), r.want) {
+				t.Errorf("receiving a machine with %v, check %v: %v", r.device, check, err)
+			}
+		}
+		if _, err := m.Backend().Virt.Instance(ctx, "taker"); !errors.Is(err, system.ErrNotFound) {
+			t.Fatalf("a refused machine was made: %v", err)
+		}
+	}
+
+	free := withDevices("free", gpu("0000:01:00.0"), pci("0000:01:00.1"), pci("0000:04:00.0"))
+	if res, err := EnsureInstance.Call(ctx, c, InstanceInput{Spec: free}, CallOptions{Check: true}); err != nil || !res.Changed {
+		t.Fatalf("checking a machine with free devices = %+v, %v", res, err)
+	}
+	if res, err := ReceiveInstance.Call(ctx, c, ReceiveInput{Spec: free, Source: source}, CallOptions{Check: true}); err != nil || !res.Changed {
+		t.Errorf("checking receiving a machine with free devices = %+v, %v", res, err)
+	}
+	if _, err := EnsureInstance.Call(ctx, c, InstanceInput{Spec: free}, CallOptions{}); err != nil {
+		t.Fatalf("a machine with free devices: %v", err)
+	}
+	// A device added to a machine is refused as one it is made with, and
+	// the machine stays as it was.
+	for _, r := range refusals[:2] {
+		more := withDevices("free", gpu("0000:01:00.0"), pci("0000:01:00.1"), pci("0000:04:00.0"), r.device)
+		for _, check := range []bool{true, false} {
+			if _, err := EnsureInstance.Call(ctx, c, InstanceInput{Spec: more}, CallOptions{Check: check}); !ErrDeviceHost.Is(err) {
+				t.Errorf("adding %v, check %v: %v", r.device, check, err)
+			}
+		}
+	}
+	if got, err := m.Backend().Virt.Instance(ctx, "free"); err != nil || len(got.Devices) != len(free.Devices) {
+		t.Errorf("the machine after refused changes = %v, %v", got.Devices, err)
+	}
+	if res, err := EnsureInstance.Call(ctx, c, InstanceInput{Spec: free}, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("the machine as it is = %+v, %v", res, err)
+	}
+
+	shared := withDevices("shared", gpu("0000:00:02.0"))
+	shared.Type, shared.Config = system.InstanceContainer, map[string]string{"limits.cpu": "1"}
+	shared.Source = system.InstanceSource{Type: "image", Server: system.ImageServers[0], Image: "debian/13"}
+	if _, err := EnsureInstance.Call(ctx, c, InstanceInput{Spec: shared}, CallOptions{}); err != nil {
+		t.Errorf("a system container with the console's graphics card: %v", err)
 	}
 }
 
@@ -497,6 +583,54 @@ func TestImportInstanceAllowlist(t *testing.T) {
 	in.Name, in.Owner, in.Path = "rootless", "vm_01k3rootless", write("rootless.tar.gz", sim.SimBackup(noRoot, nil, nil, 1<<30))
 	if _, err := ImportInstance.Call(ctx, c, in, CallOptions{}); err == nil {
 		t.Error("a backup whose root disk is the server's directory was imported")
+	}
+}
+
+// A virtual machine's backup, perhaps of another server where the same
+// addresses were other devices, comes without the PCI devices and graphics
+// cards this server needs, and with the free ones, which then pass
+// through.
+func TestImportInstanceLeavesOutTheServersDevices(t *testing.T) {
+	ctx := context.Background()
+	m, c := withIncus(t)
+	dir := system.VirtDir + "/imports"
+	if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	spec := testInstance("gpu1")
+	spec.Devices["gpu-console"] = system.Device{"type": "gpu", "gputype": "physical", "pci": "0000:00:02.0"}
+	spec.Devices["pci-nvme"] = system.Device{"type": "pci", "address": "0000:02:00.0"}
+	spec.Devices["pci-usb"] = system.Device{"type": "pci", "address": "0000:00:14.0"}
+	spec.Devices["gpu-rtx"] = system.Device{"type": "gpu", "gputype": "physical", "pci": "0000:01:00.0"}
+	spec.Devices["pci-audio"] = system.Device{"type": "pci", "address": "0000:01:00.1"}
+	p := dir + "/gpu1.tar.gz"
+	if err := c.Upload(ctx, UploadInput{Path: p, Mode: 0o644}, bytes.NewReader(sim.SimBackup(spec, nil, nil, 1<<30))); err != nil {
+		t.Fatal(err)
+	}
+	in := ImportInput{InstanceName: InstanceName{Name: "gpu1", Owner: "vm_01k3gpu1"}, Pool: system.DefaultVirtPool, Path: p}
+	out, err := ImportInstance.Call(ctx, c, in, CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"device gpu-console", "device pci-nvme", "device pci-usb"} {
+		if !slices.Contains(out.Dropped, want) {
+			t.Errorf("dropped = %v, without %s", out.Dropped, want)
+		}
+	}
+	got, err := m.Backend().Virt.Instance(ctx, "gpu1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range got.Devices {
+		if !slices.Contains([]string{"root", "gpu-rtx", "pci-audio"}, name) {
+			t.Errorf("the machine came with %s: %v", name, got.Devices[name])
+		}
+	}
+	if got.Devices["gpu-rtx"]["pci"] != "0000:01:00.0" || got.Devices["pci-audio"]["address"] != "0000:01:00.1" {
+		t.Errorf("the free devices didn't come with the machine: %v", got.Devices)
+	}
+	if _, err := SetInstanceState.Call(ctx, c, InstanceStateInput{InstanceName: in.InstanceName, State: "running"}, CallOptions{}); err != nil {
+		t.Errorf("starting the machine with its free devices: %v", err)
 	}
 }
 

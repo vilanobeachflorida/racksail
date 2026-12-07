@@ -85,11 +85,16 @@ func TestUnitsGolden(t *testing.T) {
 
 func TestConvertOnTheSimulatedServer(t *testing.T) {
 	ctx := context.Background()
-	m := sim.New(sim.Options{Hostname: "old"})
+	m := sim.New(sim.Options{Hostname: "old", MemoryBytes: 4 << 30})
 	client := agent.NewLocal(m.Backend(), nil)
+	b := m.Backend()
+	// A server set up with its own time zone moves to UTC.
+	if _, err := b.Exec.Run(ctx, system.Command{Path: "/usr/bin/timedatectl", Args: []string{"set-timezone", "America/New_York"}}); err != nil {
+		t.Fatal(err)
+	}
 	// The server's /etc/hosts, as Debian's installer wrote it.
 	debianHosts := "127.0.0.1\tlocalhost\n127.0.1.1\told.example.org\told\n\n# The following lines are desirable for IPv6 capable hosts\n::1     localhost ip6-localhost ip6-loopback\nff02::1 ip6-allnodes\nff02::2 ip6-allrouters\n"
-	if err := m.Backend().Files.WriteFile(ctx, system.HostsFile, []byte(debianHosts), 0o644, system.Owner{}); err != nil {
+	if err := b.Files.WriteFile(ctx, system.HostsFile, []byte(debianHosts), 0o644, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
 	steps, err := ConvertSteps(&Answers{Format: 1, Mode: ModeConvert, Hostname: "web1.example.test"}, "/usr/bin/racksail")
@@ -100,10 +105,37 @@ func TestConvertOnTheSimulatedServer(t *testing.T) {
 	if err := Convert(ctx, client, steps, func(i int, s Step) { titles = append(titles, s.Title) }); err != nil {
 		t.Fatal(err)
 	}
-	if len(titles) != 6 {
+	if len(titles) != 8 {
 		t.Errorf("steps = %v", titles)
 	}
-	b := m.Backend()
+	// The kernel, the network and the clock get Racksail's defaults, with a
+	// connection tracking table sized to the memory.
+	for k, want := range map[string]string{
+		"net.ipv4.tcp_congestion_control": "bbr",
+		"net.core.default_qdisc":          "fq",
+		"net.netfilter.nf_conntrack_max":  "262144",
+	} {
+		if got, err := b.Sysctl.Get(ctx, k); err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", k, got, err, want)
+		}
+	}
+	if conf, err := b.Files.ReadFile(ctx, system.KernelSysctlFile, 0); err != nil || !bytes.Contains(conf, []byte("net.ipv4.tcp_congestion_control = bbr")) {
+		t.Errorf("%s = %q, %v", system.KernelSysctlFile, conf, err)
+	}
+	for _, p := range []string{system.ModulesLoadFile, system.ZramGeneratorFile, system.TimesyncdDropIn} {
+		if _, err := b.Files.Stat(ctx, p); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	if st, _ := b.Units.Status(ctx, "systemd-zram-setup@zram0.service"); !st.Active() {
+		t.Errorf("zram swap isn't on: %+v", st)
+	}
+	if facts, _ := b.Facts.Facts(ctx); facts.Timezone != "UTC" {
+		t.Errorf("time zone = %q", facts.Timezone)
+	}
+	if st, _ := b.Units.Status(ctx, "systemd-timesyncd.service"); !st.Active() || st.UnitFileState != "enabled" {
+		t.Errorf("timesyncd = %+v", st)
+	}
 	// The server's screen and SSH logins show Racksail's status.
 	if script, err := b.Files.ReadFile(ctx, motd.Path, 0); err != nil || !bytes.Equal(script, motd.Script) {
 		t.Errorf("%s = %q, %v", motd.Path, script, err)
@@ -149,7 +181,7 @@ func TestConvertOnTheSimulatedServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range m.Calls() {
-		if c.Op == "write" || c.Op == "mkdir" || c.Op == "create_user" {
+		if c.Op == "write" || c.Op == "mkdir" || c.Op == "create_user" || c.Op == "install" || c.Op == "restart" || c.Area == "sysctl" && c.Op == "set" {
 			t.Errorf("a second conversion changed something: %v", c)
 		}
 	}

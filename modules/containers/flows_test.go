@@ -557,6 +557,9 @@ func TestSettingsThatNeedCare(t *testing.T) {
 	if f := i18n.From(err); len(f.Fields) == 0 || f.Fields[0].Params["name"] != "agent" {
 		t.Errorf("the refusal's fields: %+v", f.Fields)
 	}
+	// The engine's socket could take the server over, so root on the
+	// server allows such apps as well.
+	allowPrivileged(t, e)
 	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{
 		Name: "portainer", Image: "portainer/portainer-ce", DockerSocket: true, AcceptRisks: []string{RiskDockerSocket},
 	}, nil)

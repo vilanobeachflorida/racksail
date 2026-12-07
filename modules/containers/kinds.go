@@ -28,7 +28,7 @@ type AppSpec struct {
 	// DataDir is where the app's data volumes are, chosen when it is
 	// created: in the account's directory for an account's app, and in the
 	// app data location of the server's engine for the server's.
-	DataDir     string          `json:"dataDir,omitempty" doc:"Where the app's data volumes live on the server. It is chosen when the app is created and can't be changed."`
+	DataDir     string          `json:"dataDir,omitempty" doc:"Where the app's data volumes live on the server: a directory of its own in the app data location, or in the account's apps directory for an account's app. It is chosen when the app is created and can't be changed, and deleting the app deletes it with everything in it."`
 	Network     AppNetwork      `json:"network,omitzero" doc:"How the app reaches the network"`
 	Resources   AppResources    `json:"resources,omitzero" doc:"What the app may use"`
 	Restart     string          `json:"restart,omitempty" enum:"no,always,unless-stopped,on-failure" doc:"When the engine starts the app again: no, always, unless-stopped or on-failure; unless-stopped when left out"`
@@ -300,7 +300,7 @@ type StackSpec struct {
 	Env            map[string]string `json:"env,omitempty" doc:"Variables the compose file refers to as ${NAME}, as a .env file would set them"`
 	SecretEnv      string            `json:"secretEnv,omitempty" doc:"A reference to the stack's secret variables, set through the change's secrets as KEY=value lines and never shown"`
 	SecretEnvNames []string          `json:"secretEnvNames,omitempty" maxItems:"128" doc:"The names of the secret variables, which the screens show without their values"`
-	DataDir        string            `json:"dataDir,omitempty" doc:"Where the stack's named volumes and relative paths are on the server. It is chosen when the stack is created and can't be changed."`
+	DataDir        string            `json:"dataDir,omitempty" doc:"Where the stack's named volumes and relative paths are on the server: a directory of its own in the app data location, or in the account's apps directory for an account's stack. It is chosen when the stack is created and can't be changed, and deleting the stack deletes it with everything in it."`
 	Web            []StackWeb        `json:"web,omitempty" maxItems:"16" doc:"The web interfaces of the stack's services and how they are published"`
 	Openings       []StackOpening    `json:"openings,omitempty" maxItems:"32" doc:"Published ports the firewall lets others reach; the others are published on the loopback address, for the server alone"`
 	Updates        AppUpdates        `json:"updates,omitzero" doc:"How the stack is kept up to date"`

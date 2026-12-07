@@ -21,6 +21,7 @@ const (
 	TimesyncdDropIn      = "/etc/systemd/timesyncd.conf.d/racksail.conf"
 	ZramPackage          = "systemd-zram-generator"
 	UnattendedPackage    = "unattended-upgrades"
+	TimeSyncPackage      = "systemd-timesyncd"
 )
 
 // KernelDefaults returns the kernel parameters every Racksail server gets:

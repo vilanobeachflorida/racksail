@@ -79,6 +79,8 @@ func TestServerContainersMountPins(t *testing.T) {
 	ctx := context.Background()
 	b := e.Machine.Backend()
 	data, conf := toolsData(t, e)
+	// The engine's socket could take the server over, which root allows.
+	allowPrivileged(t, e)
 	in := mounting(docker, "tools", data)
 	in.Spec.Mounts = append(in.Spec.Mounts,
 		system.ContainerMount{Type: "bind", Source: conf, Target: "/etc/app.conf", ReadOnly: true},

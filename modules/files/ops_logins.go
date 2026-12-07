@@ -188,10 +188,18 @@ var EnsureLogin = agent.Register(agent.Def[LoginInput, agent.Result]{
 			}
 		}
 
-		// The SSH server's settings for it.
+		// The SSH server's settings for it. A shell login's sign-ins join
+		// the shell with the racksail executable wherever the server has
+		// it, which the agent finds rather than takes from the panel.
+		binary := ""
+		if in.Kind == LoginShell {
+			if binary = system.FindRacksail(ctx, env.System.Files); binary == "" {
+				return res, fmt.Errorf("the racksail executable isn't at %s: %w", strings.Join(system.RacksailBinaries, " or "), system.ErrNotFound)
+			}
+		}
 		conf, err := renderLoginSettings(loginSettings{
 			Kind: in.Kind, Login: in.Login, Account: in.Account, Shown: shownAs, ReadOnly: in.ReadOnly,
-			Password: want.PasswordHash != "", Keys: len(keys) > 0, Tunables: in.Tunables,
+			Password: want.PasswordHash != "", Keys: len(keys) > 0, Binary: binary, Tunables: in.Tunables,
 		})
 		if err != nil {
 			return res, err

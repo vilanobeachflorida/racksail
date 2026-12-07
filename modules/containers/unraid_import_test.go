@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -309,7 +310,12 @@ func TestUnraidTemplatesComeOverWhole(t *testing.T) {
 		t.Errorf("plex mounts a share its item doesn't: %+v", apps["plex-media-server"].Volumes)
 	}
 
-	// The panel takes it all as the import planned it.
+	// The panel takes it all as the import planned it, once root on the
+	// server allowed what the privileged tool could do with it.
+	if _, err := e.Submit(t, changeset.Request{Changes: plan.Changes}); !has(err, agent.ErrTakesServer) {
+		t.Errorf("the privileged tool without root's leave: %v", err)
+	}
+	allowPrivileged(t, e)
 	cs := e.MustApply(t, changeset.Request{Changes: plan.Changes})
 	if len(cs.Changes) != len(plan.Changes) {
 		t.Fatalf("applied %d of %d changes", len(cs.Changes), len(plan.Changes))

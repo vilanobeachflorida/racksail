@@ -3,12 +3,14 @@ package updates
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -217,5 +219,106 @@ func TestNextAt(t *testing.T) {
 		if got := nextAt(now, c.hhmm); !got.Equal(c.want) {
 			t.Errorf("nextAt(%s) = %s, want %s", c.hhmm, got, c.want)
 		}
+	}
+}
+
+// A reboot an upgrade scheduled follows the settings as they change: a new
+// reboot time moves it, and turning reboots off or deleting the settings
+// cancels it. An upgrade does the same for a reboot the settings' change
+// couldn't reach, such as while the agent was away.
+func TestScheduledRebootFollowsTheSettings(t *testing.T) {
+	ctx := context.Background()
+	s := newServer(t, newGitHub(t), "1.2.0", nil)
+	files := s.machine.Backend().Files
+	if err := mkdirAll(ctx, files, "/run"); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, "/run/reboot-required", nil, 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	scheduled := func() *time.Time {
+		t.Helper()
+		info, err := agent.RebootStatus.Call(ctx, s.agent, agent.Empty{}, agent.CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Scheduled
+	}
+	shown := func() *time.Time {
+		set, _ := s.updater.Settings(ctx)
+		if set == nil || set.Status.OS == nil {
+			return nil
+		}
+		return set.Status.OS.RebootAt
+	}
+	at := func(when *time.Time, hhmm string) bool { return when != nil && atClock(*when, hhmm) }
+	upgrade := func() {
+		t.Helper()
+		if cs, err := s.action(t, "upgrade_packages", nil); err != nil || cs.State != changeset.StateApplied {
+			t.Fatalf("upgrade: %v %s", err, mustJSON(cs))
+		}
+	}
+	elsewhere := func(hhmm string) {
+		t.Helper()
+		if _, err := agent.ScheduleReboot.Call(ctx, s.agent, agent.ScheduleRebootInput{At: nextAt(time.Now(), hhmm)}, agent.CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s.update(t, func(spec *SettingsSpec) {
+		spec.Packages = &PackageUpdates{Security: true, Reboot: true, RebootTime: "04:00"}
+	})
+	upgrade()
+	if when := scheduled(); !at(when, "04:00") {
+		t.Fatalf("the upgrade schedules a reboot at 04:00: %v", when)
+	}
+
+	s.update(t, func(spec *SettingsSpec) {
+		spec.Packages = &PackageUpdates{Security: true, Reboot: true, RebootTime: "02:30"}
+	})
+	if when := scheduled(); !at(when, "02:30") || !at(shown(), "02:30") {
+		t.Errorf("a new reboot time moves the reboot: %v, shown as %v", when, shown())
+	}
+
+	s.update(t, func(spec *SettingsSpec) {
+		spec.Packages = &PackageUpdates{Security: true, RebootTime: "02:30"}
+	})
+	if when := scheduled(); when != nil || shown() != nil {
+		t.Errorf("turning reboots off cancels the reboot: %v, shown as %v", when, shown())
+	}
+	if _, err := s.machine.Backend().Units.ReadUnit(ctx, "racksail-reboot.timer"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the reboot timer is removed: %v", err)
+	}
+	upgrade()
+	if when := scheduled(); when != nil {
+		t.Errorf("an upgrade schedules no reboot while reboots are off: %v", when)
+	}
+	elsewhere("04:00")
+	upgrade()
+	if when := scheduled(); when != nil || shown() != nil {
+		t.Errorf("an upgrade cancels a reboot the settings don't allow: %v, shown as %v", when, shown())
+	}
+
+	s.update(t, func(spec *SettingsSpec) {
+		spec.Packages = &PackageUpdates{Security: true, Reboot: true, RebootTime: "02:30"}
+	})
+	elsewhere("04:00")
+	upgrade()
+	if when := scheduled(); !at(when, "02:30") || !at(shown(), "02:30") {
+		t.Errorf("an upgrade moves a reboot to the reboot time: %v, shown as %v", when, shown())
+	}
+
+	set, _ := s.updater.Settings(ctx)
+	cs, err := s.engine.Submit(ctx, changeset.Request{Actor: s.admin, Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Kind.Name(), ID: set.ID, Revision: set.Revision}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := s.jobs.Wait(wctx, cs.Job); err != nil {
+		t.Fatal(err)
+	}
+	if when := scheduled(); when != nil {
+		t.Errorf("deleting the settings cancels the reboot: %v", when)
 	}
 }

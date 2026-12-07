@@ -22,6 +22,9 @@ description: |-
 depends:
   - systemd
   - init-system-helpers
+  # What racksail install --defaults installs on a converted server.
+  - systemd-zram-generator
+  - systemd-timesyncd
 recommends:
   - btrfs-progs
   - ca-certificates

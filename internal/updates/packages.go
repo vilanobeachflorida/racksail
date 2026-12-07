@@ -100,9 +100,10 @@ func (u *Updater) UpgradePackages(ctx context.Context) (PackagesStatus, error) {
 	return out, nil
 }
 
-// afterUpgrade schedules the reboot an upgrade needs, when the settings
-// allow one and none is scheduled yet, and returns the server's state for
-// the status; nil when the agent couldn't say.
+// afterUpgrade schedules the reboot an upgrade needs, at the reboot time,
+// when the settings allow one, and cancels one they no longer allow; it
+// returns the server's state for the status, nil when the agent couldn't
+// say.
 func (u *Updater) afterUpgrade(ctx context.Context, s *store.Object[SettingsSpec, SettingsStatus], now time.Time) *OSStatus {
 	reboot, err := agent.RebootStatus.Call(ctx, u.opts.Agent, agent.Empty{}, agent.CallOptions{})
 	if err != nil {
@@ -115,9 +116,20 @@ func (u *Updater) afterUpgrade(ctx context.Context, s *store.Object[SettingsSpec
 	}
 	os.RebootRequired, os.RebootReasons, os.RebootAt = reboot.Required, reboot.Reasons, reboot.Scheduled
 	p := s.Spec.packages()
-	if !reboot.Required || !p.Reboot || reboot.Scheduled != nil {
+	if reboot.Scheduled != nil && !p.Reboot {
+		// The settings' own reconcile cancels it when reboots are turned
+		// off; this is for when the agent couldn't be reached then.
+		if _, err := agent.CancelReboot.Call(ctx, u.opts.Agent, agent.Empty{}, agent.CallOptions{Owner: s.ID}); err != nil {
+			u.opts.Logger.Warn("cancelling a reboot the settings don't allow", "error", err)
+			return &os
+		}
+		os.RebootAt = nil
 		return &os
 	}
+	if !reboot.Required || !p.Reboot || reboot.Scheduled != nil && atClock(*reboot.Scheduled, p.RebootTime) {
+		return &os
+	}
+	// Scheduling again moves a reboot that is at another time.
 	at := nextAt(now, p.RebootTime)
 	if _, err := agent.ScheduleReboot.Call(ctx, u.opts.Agent, agent.ScheduleRebootInput{At: at}, agent.CallOptions{Owner: s.ID}); err != nil {
 		u.opts.Logger.Warn("scheduling the reboot an update needs", "error", err)
@@ -126,6 +138,27 @@ func (u *Updater) afterUpgrade(ctx context.Context, s *store.Object[SettingsSpec
 	os.RebootAt = &at
 	u.publish(ctx, s.ID, EventRebootScheduled, "The server reboots at "+at.Format("15:04 UTC on 2 January")+" to finish installing updates.", os)
 	return &os
+}
+
+// rebootStep keeps a reboot an update scheduled in line with the settings:
+// it is cancelled when the server may no longer reboot by itself, which is
+// also the case once the settings are deleted, and moved when the reboot
+// time changes. Only upgrades schedule reboots.
+func rebootStep(p PackageUpdates, scheduled *time.Time, now time.Time) (agent.Step, bool) {
+	switch {
+	case scheduled == nil:
+		return agent.Step{}, false
+	case !p.Reboot:
+		return agent.CancelReboot.Step(agent.Empty{}), true
+	case !atClock(*scheduled, p.RebootTime):
+		return agent.ScheduleReboot.Step(agent.ScheduleRebootInput{At: nextAt(now, p.RebootTime)}), true
+	}
+	return agent.Step{}, false
+}
+
+// atClock says whether t is at the time of day hhmm, in UTC.
+func atClock(t time.Time, hhmm string) bool {
+	return t.UTC().Format("15:04") == hhmm
 }
 
 // scheduled upgrades the packages once a day, in the window, when the

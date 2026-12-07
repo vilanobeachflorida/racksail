@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -1356,5 +1357,37 @@ func TestSaltsStayOnTheServer(t *testing.T) {
 	e.m.ingest.mu.Unlock()
 	if cached != 0 {
 		t.Errorf("%d salts of days that are over are still in memory", cached)
+	}
+}
+
+// The bots a site's rules add to the classes stay as the site has them when
+// the Bots tab changes what the edge does, also when it lets every class
+// in, which leaves no other bot rule.
+func TestBotsChangeKeepsTheSitesBots(t *testing.T) {
+	site := &store.Resource{Spec: json.RawMessage(`{"name":"shop","rules":{"bots":{"ai":"limit","userAgents":{"ai":["Helper-User"],"other":["Fetcher/2"]}},"waf":"block"}}`)}
+	bots := func(in BotsChange) map[string]any {
+		t.Helper()
+		req, err := botsChangeRequest(site, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var spec struct {
+			Rules map[string]any `json:"rules"`
+		}
+		if err := json.Unmarshal(req.Changes[0].Spec, &spec); err != nil {
+			t.Fatal(err)
+		}
+		if spec.Rules["waf"] != "block" {
+			t.Errorf("the site's other rules changed: %v", spec.Rules)
+		}
+		b, _ := spec.Rules["bots"].(map[string]any)
+		return b
+	}
+	want := map[string]any{"ai": []any{"Helper-User"}, "other": []any{"Fetcher/2"}}
+	if b := bots(BotsChange{Rules: BotRules{AI: botBlock}}); b["ai"] != botBlock || !reflect.DeepEqual(b["userAgents"], want) {
+		t.Errorf("blocking AI crawlers left the bots %v", b)
+	}
+	if b := bots(BotsChange{Rules: BotRules{}}); len(b) != 1 || !reflect.DeepEqual(b["userAgents"], want) {
+		t.Errorf("letting every class in left the bots %v", b)
 	}
 }

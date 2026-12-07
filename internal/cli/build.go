@@ -302,13 +302,12 @@ func (oc *opCommand) confirm(cmd *cobra.Command, args []string, req *Request) er
 	}
 	in, ok := cmd.InOrStdin().(*os.File)
 	if !ok || !term.IsTerminal(int(in.Fd())) {
-		words := "racksail " + strings.Join(CommandPath(oc.op), " ")
+		command := "racksail " + strings.Join(CommandPath(oc.op), " ")
 		if what, asks := oc.typed(args, req); asks {
 			// The panel asks for the value too, previews included.
-			return fmt.Errorf("%s %s; run it again with --yes --confirm %s to go ahead, or --dry-run --confirm %s to see what it would do",
-				words, oc.consequence(), quoteArg(what), quoteArg(what))
+			return Error("cli.confirm.no_terminal_value", "command", command, "why", oc.consequence(), "value", quoteArg(what))
 		}
-		return fmt.Errorf("%s %s; run it again with --yes to go ahead, or --dry-run to see what it would do", words, oc.consequence())
+		return Error("cli.confirm.no_terminal", "command", command, "why", oc.consequence())
 	}
 	return oc.ask(in, cmd.ErrOrStderr(), args, req)
 }
@@ -319,13 +318,14 @@ func (oc *opCommand) confirm(cmd *cobra.Command, args []string, req *Request) er
 // to check too.
 func (oc *opCommand) ask(in io.Reader, out io.Writer, args []string, req *Request) error {
 	what, asks := oc.typed(args, req)
-	fmt.Fprintf(out, "racksail %s %s. Type %s to go ahead: ", strings.Join(CommandPath(oc.op), " "), oc.consequence(), what)
+	command := "racksail " + strings.Join(CommandPath(oc.op), " ")
+	fmt.Fprint(out, Say("cli.confirm.ask", "command", command, "why", oc.consequence(), "what", what)+" ")
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
 	if strings.TrimSpace(line) != what {
-		return errors.New("nothing was changed")
+		return Error("cli.confirm.nothing_changed")
 	}
 	if body, _ := req.Body.(map[string]any); asks {
 		if _, given := body["confirm"]; !given {
@@ -363,7 +363,7 @@ func (oc *opCommand) typed(args []string, req *Request) (what string, asks bool)
 	if len(args) > 0 {
 		return args[0], false
 	}
-	return "this", false
+	return Say("cli.confirm.this"), false
 }
 
 // bodyText is the text at a dotted path of a request body, such as
@@ -384,12 +384,13 @@ func bodyText(body map[string]any, path string) (string, bool) {
 	return s, ok && s != ""
 }
 
-// consequence says why an operation is confirmed first.
+// consequence says why an operation is confirmed first, for the messages
+// that ask: it removes data, or it's critical.
 func (oc *opCommand) consequence() string {
 	if oc.op.Destructive {
-		return "removes data"
+		return "destructive"
 	}
-	return "is critical"
+	return "critical"
 }
 
 // paged recognises lists that come a page at a time: they take a cursor
@@ -644,7 +645,7 @@ func (oc *opCommand) answer(ctx context.Context, c *Client, cmd *cobra.Command, 
 	out := cmd.OutOrStdout()
 	v, err := decodeOrdered(raw)
 	if err != nil {
-		return fmt.Errorf("unexpected answer from %s: %w", c.Server, err)
+		return Wrap(err, "cli.error.unexpected_answer", "server", c.Server)
 	}
 	format := oc.opts.Output
 	// A change set, alone or with what else the operation made.
@@ -791,7 +792,7 @@ func (oc *opCommand) followJob(ctx context.Context, c *Client, cmd *cobra.Comman
 	quiet := oc.opts.Output != "table"
 	status := newStatusLine(cmd.ErrOrStderr())
 	if !quiet {
-		fmt.Fprintf(out, "Following job %s; Ctrl-C stops following, not the job.\n", id)
+		fmt.Fprintln(out, Say("cli.job.following", "id", id))
 	}
 	job, err := followJob(ctx, c, id, out, status, quiet)
 	if err != nil {
@@ -801,7 +802,7 @@ func (oc *opCommand) followJob(ctx context.Context, c *Client, cmd *cobra.Comman
 		return err
 	}
 	if !quiet {
-		fmt.Fprintf(out, "Done%s.\n", tookFor(job))
+		fmt.Fprintln(out, jobDone(job, ""))
 	}
 	return nil
 }
@@ -820,7 +821,7 @@ func (oc *opCommand) watchJob(ctx context.Context, c *Client, id string, cmd *co
 			return err
 		}
 	} else if job.State == "succeeded" {
-		fmt.Fprintf(out, "%s: done%s.\n", job.Title, tookFor(job))
+		fmt.Fprintln(out, jobDone(job, job.Title))
 	}
 	return jobResult(job)
 }

@@ -117,7 +117,7 @@ func TestRender(t *testing.T) {
 	for name, s := range map[string]loginSettings{
 		"sftp-password.conf": {Kind: LoginSFTP, Login: "acme-designer", Account: "acme", Shown: "example.com", Password: true, Keys: true, Tunables: defaultTunables},
 		"sftp-readonly.conf": {Kind: LoginSFTP, Login: "acme-backup", Account: "acme", Shown: "acme", ReadOnly: true, Keys: true, Tunables: sshTunables{MaxSessions: 4, UnusedConnectionTimeout: 600}},
-		"shell.conf":         {Kind: LoginShell, Login: "acme-shell", Account: "acme", Keys: true, Tunables: defaultTunables},
+		"shell.conf":         {Kind: LoginShell, Login: "acme-shell", Account: "acme", Keys: true, Binary: system.PackagedRacksail, Tunables: defaultTunables},
 	} {
 		got, err := renderLoginSettings(s)
 		if err != nil {
@@ -129,7 +129,8 @@ func TestRender(t *testing.T) {
 		}
 	}
 	for _, bad := range []loginSettings{
-		{Kind: LoginShell, Login: "acme-shell", Account: "acme", Password: true},
+		{Kind: LoginShell, Login: "acme-shell", Account: "acme", Password: true, Binary: system.PackagedRacksail},
+		{Kind: LoginShell, Login: "acme-shell", Account: "acme", Keys: true, Binary: "/srv/racksail/accounts/acme/racksail"},
 		{Kind: LoginSFTP, Login: "other-designer", Account: "acme", Shown: "x"},
 		{Kind: LoginSFTP, Login: "acme-designer", Account: "acme", Shown: "a b"},
 		{Kind: LoginSFTP, Login: "acme-designer", Account: "acme", Shown: "x", Tunables: sshTunables{LogLevel: "LOUD"}},
@@ -146,7 +147,7 @@ func TestRender(t *testing.T) {
 	if strings.Contains(string(keys), "ada@laptop") {
 		t.Error("the keys file keeps the keys' comments")
 	}
-	socket, service, err := renderShellUnits("acme")
+	socket, service, err := renderShellUnits("acme", system.PackagedRacksail)
 	if err != nil {
 		t.Fatal(err)
 	}

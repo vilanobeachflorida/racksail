@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -553,6 +554,18 @@ func checkRules(r SiteRules, framework string, bad func(path, reason string, arg
 		case "", "site", "block-ai", "block-all", "custom":
 		default:
 			bad("rules.robots.mode", "use site, block-ai, block-all or custom")
+		}
+	}
+	if b := r.Bots; b != nil {
+		for _, class := range []struct {
+			name  string
+			names []string
+		}{{"search", b.UserAgents.Search}, {"ai", b.UserAgents.AI}, {"other", b.UserAgents.Other}} {
+			for i, name := range class.names {
+				if !edge.ValidBotUserAgent(name) {
+					bad(fmt.Sprintf("rules.bots.userAgents.%s[%d]", class.name, i), "%q isn't a name user agents hold: use 3 to 64 letters, digits, spaces, dots, dashes, underscores, plus signs or slashes", name)
+				}
+			}
 		}
 	}
 	// The edge checks the rest as it will serve it, with what the site's

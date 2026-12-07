@@ -3642,6 +3642,36 @@
       "ContainerInfo": {
         "additionalProperties": false,
         "properties": {
+          "binds": {
+            "description": "The server's directories and files it mounts",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "capAdd": {
+            "description": "Capabilities it got beyond the default ones",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "devices": {
+            "description": "The server's devices it may use, by their paths on the server",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "exitCode": {
             "description": "How its last run ended",
             "format": "int64",
@@ -3705,6 +3735,10 @@
               "array",
               "null"
             ]
+          },
+          "privileged": {
+            "description": "Whether it runs with every privilege of the server",
+            "type": "boolean"
           },
           "restart": {
             "description": "When the engine starts it again: no, always, unless-stopped or on-failure",
@@ -12346,6 +12380,14 @@
               "array",
               "null"
             ]
+          },
+          "privilegedContainers": {
+            "description": "Whether root on the server allows its own container engines containers that could take it over, by making /var/lib/racksail-agent/allow-privileged-containers",
+            "type": "boolean"
+          },
+          "racksailBinary": {
+            "description": "Where the racksail executable is installed: /usr/bin/racksail by its package, /usr/local/bin/racksail by the installer and install.sh",
+            "type": "string"
           },
           "swapBytes": {
             "format": "int64",
@@ -74517,7 +74559,7 @@
     },
     "/v1/ops/vms.EnsureInstance": {
       "post": {
-        "description": "Makes an Incus virtual machine or system container from an image, empty or as a copy, or gives an existing one the config, devices and volumes asked for. Only the config keys and devices Racksail sets are allowed: nothing makes an instance privileged or gives it raw settings. A running virtual machine whose change needs a reboot, such as a new PCI device, is restarted. Nothing happens when the instance is as asked.",
+        "description": "Makes an Incus virtual machine or system container from an image, empty or as a copy, or gives an existing one the config, devices and volumes asked for. Only the config keys and devices Racksail sets are allowed: nothing makes an instance privileged or gives it raw settings, and a virtual machine isn't given a PCI device or graphics card the server needs, such as the controller of a disk it uses or a network card that is up. A running virtual machine whose change needs a reboot, such as a new PCI device, is restarted. Nothing happens when the instance is as asked.",
         "operationId": "vms.EnsureInstance",
         "parameters": [
           {
@@ -74969,7 +75011,7 @@
     },
     "/v1/ops/vms.ImportInstance": {
       "post": {
-        "description": "Makes a stopped instance from a backup, with its disks in a storage pool, and its volumes from their backups. Before anything can start it, every config key and device Racksail wouldn't give an instance, its profiles and its snapshots are dropped, and a backup without a root disk, or of a container that would map the server's root user, is refused. An instance of the machine already there is left as it is, or replaced when asked, as a restore does, and brought back as it was when the backup can't replace it; a backup that isn't there yet is answered as such when asked to wait for it.",
+        "description": "Makes a stopped instance from a backup, with its disks in a storage pool, and its volumes from their backups. Before anything can start it, every config key and device Racksail wouldn't give an instance, such as a PCI device the server needs, its profiles and its snapshots are dropped, and a backup without a root disk, or of a container that would map the server's root user, is refused. An instance of the machine already there is left as it is, or replaced when asked, as a restore does, and brought back as it was when the backup can't replace it; a backup that isn't there yet is answered as such when asked to wait for it.",
         "operationId": "vms.ImportInstance",
         "parameters": [
           {
@@ -75534,7 +75576,7 @@
     },
     "/v1/ops/vms.ReceiveInstance": {
       "post": {
-        "description": "Pulls an instance from the server that is sending it, with the migration's URL, certificate and secrets that server answered, and makes it here as its spec says.",
+        "description": "Pulls an instance from the server that is sending it, with the migration's URL, certificate and secrets that server answered, and makes it here as its spec says. A virtual machine isn't given a PCI device or graphics card this server needs.",
         "operationId": "vms.ReceiveInstance",
         "parameters": [
           {

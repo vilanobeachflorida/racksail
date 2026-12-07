@@ -307,6 +307,19 @@ func (m *Module) appNetwork(ctx context.Context, rd store.Reader, n AppNetwork, 
 	return defaultNetworkName, []agent.Step{EnsureNetwork.Titled("Make the default network", NetworkInput{Engine: e, Name: spec.Name, Network: spec})}, nil
 }
 
+// rootAllows refuses a container of the server's engine that could take
+// the server over while root on the server hasn't allowed such containers,
+// before anything runs, as the agent refuses it whoever asks.
+func rootAllows(facts system.MachineFacts, e system.EngineRef, spec system.ContainerSpec) error {
+	if e.Rootless() || facts.PrivilegedContainers {
+		return nil
+	}
+	if what := spec.TakesServer(); what != "" {
+		return agent.ErrTakesServer.New("name", spec.Name, "what", what, "marker", system.PrivilegedContainersMarker)
+	}
+	return nil
+}
+
 // secretOf resolves one of a resource's secrets.
 func secretOf(ctx context.Context, req reconcile.Request, ref string) (string, error) {
 	if ref == "" || req.Secrets == nil {
@@ -479,7 +492,7 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 	if obj.Deleted() {
 		eng = ranIn(obj.Status.Engine, eng)
 		steps := []agent.Step{RemoveContainer.Titled("Remove the container of "+obj.Spec.Name, ContainerInput{Engine: eng, Name: obj.Spec.Name})}
-		if obj.Spec.DataDir != "" {
+		if obj.Spec.DataDir != "" && removableDataDir(ctx, rd, obj.Scope, obj.ID, obj.Spec.DataDir) {
 			steps = append(steps, agent.RemovePath.Titled("Remove the data of "+obj.Spec.Name, agent.RemovePathInput{Path: obj.Spec.DataDir, Recursive: true}))
 		}
 		return reconcile.Plan{Steps: append(steps, teardownSteps(ctx, rd, obj.Scope, eng, obj.Spec.DataDir)...)}, nil
@@ -541,6 +554,9 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 			dbEnv[k] = v
 		}
 		spec.Env = envList(dbEnv)
+	}
+	if err := rootAllows(req.Facts, eng, spec); err != nil {
+		return reconcile.Plan{}, err
 	}
 	pull := obj.Spec.Refresh != obj.Status.Image.Refresh
 	plan.Steps = append(plan.Steps, EnsureContainer.Titled("Run "+obj.Spec.Name, EnsureContainerInput{
@@ -930,6 +946,9 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	}
 	wanted := map[string]bool{}
 	for _, c := range containers {
+		if err := rootAllows(req.Facts, eng, c); err != nil {
+			return reconcile.Plan{}, err
+		}
 		in := EnsureContainerInput{
 			Auth: authFor(c.Image, auth), Engine: eng, Name: c.Name, Spec: c, Running: !obj.Spec.Stopped, Pull: obj.Spec.Refresh != obj.Status.Refresh, WaitSeconds: waitSeconds,
 		}
@@ -1027,7 +1046,7 @@ func (r *stackReconciler) planDelete(ctx context.Context, obj *store.Object[Stac
 	for _, name := range sortedKeys(networks) {
 		steps = append(steps, RemoveNetwork.Titled("Remove the network "+name, RemoveNetworkInput{Engine: eng, Name: name, IfUnused: true}))
 	}
-	if obj.Spec.DataDir != "" {
+	if obj.Spec.DataDir != "" && removableDataDir(ctx, rd, obj.Scope, obj.ID, obj.Spec.DataDir) {
 		steps = append(steps, agent.RemovePath.Titled("Remove the data of "+obj.Spec.Name, agent.RemovePathInput{Path: obj.Spec.DataDir, Recursive: true}))
 	}
 	return reconcile.Plan{Steps: append(steps, teardownSteps(ctx, rd, obj.Scope, eng, obj.Spec.DataDir)...)}

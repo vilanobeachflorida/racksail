@@ -30,9 +30,17 @@ import (
 
 // errNoAnswers explains how to give the installer its answers when it found
 // none and there is no terminal to ask on.
-var errNoAnswers = errors.New("no answers file was found. Put answers.yaml at the root of a USB stick labelled " +
-	installer.AnswersLabel + ", or add " + installer.AnswersParam + "=https://… to the kernel command line; " +
-	"https://vilanobeachflorida.github.io/racksail/install/unattended/ shows the file")
+var errNoAnswers error = noAnswersError{}
+
+// unattendedDocs is the documentation of the answers file.
+const unattendedDocs = "https://vilanobeachflorida.github.io/racksail/install/unattended/"
+
+// noAnswersError says where the answers go, in the terminal's language.
+type noAnswersError struct{}
+
+func (noAnswersError) Error() string {
+	return installer.TerminalWords().T("installer.image.no_answers", "label", installer.AnswersLabel, "param", installer.AnswersParam, "docs", unattendedDocs)
+}
 
 // lookForAnswers looks for the answers of an unattended install where the
 // installer image's documentation says to leave them.
@@ -46,7 +54,7 @@ func lookForAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
 		Every:   time.Second,
 		Network: installer.AnswersNetworkWait,
 		Retrying: func(err error, left time.Duration) {
-			fmt.Fprintln(cmd.OutOrStdout(), installer.RetryingAnswers(err, left))
+			fmt.Fprintln(cmd.OutOrStdout(), installer.RetryingAnswers(installer.TerminalWords(), err, left))
 		},
 	})
 	if err != nil {
@@ -55,7 +63,7 @@ func lookForAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
 	if data == nil {
 		return nil, errNoAnswers
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Using the answers from %s.\n", source)
+	fmt.Fprintln(cmd.OutOrStdout(), installer.TerminalWords().T("installer.image.using", "source", source))
 	return data, nil
 }
 
@@ -114,9 +122,9 @@ func (l consoleLock) take(out io.Writer, wait bool, console string) (unlock func
 		holder := lockHolder(f)
 		if !wait {
 			f.Close()
-			return nil, fmt.Errorf("the installer is busy on %s; finish or leave it there first", holder)
+			return nil, lockBusy(installer.TerminalWords(), holder)
 		}
-		fmt.Fprintf(out, "The installer is running on %s, which takes the keys it asks for. This console follows it.\n", holder)
+		fmt.Fprintln(out, lockFollowing(installer.TerminalWords(), holder))
 		stop, followed := make(chan struct{}), make(chan struct{})
 		go func() {
 			defer close(followed)
@@ -139,15 +147,31 @@ func (l consoleLock) take(out io.Writer, wait bool, console string) (unlock func
 // consoleName is a console as the image names it, such as tty1 or ttyS0.
 var consoleName = lazyregexp.New(`^[a-zA-Z0-9]{1,16}$`)
 
-// lockHolder names the console that has the lock, or says another console
-// before it has written its name, or where it has none.
+// lockHolder names the console that has the lock, or is empty before it
+// has written its name, or where it has none.
 func lockHolder(f *os.File) string {
 	buf := make([]byte, 32)
 	n, _ := f.ReadAt(buf, 0)
 	if name := string(buf[:n]); consoleName.MatchString(name) {
 		return name
 	}
-	return "another console"
+	return ""
+}
+
+// lockBusy refuses the lock that holder, when it is known, has.
+func lockBusy(w installer.Words, holder string) error {
+	if holder == "" {
+		return errors.New(w.T("installer.image.busy_elsewhere"))
+	}
+	return errors.New(w.T("installer.image.busy", "console", holder))
+}
+
+// lockFollowing says that this console follows holder's installer.
+func lockFollowing(w installer.Words, holder string) string {
+	if holder == "" {
+		return w.T("installer.image.following_elsewhere")
+	}
+	return w.T("installer.image.following", "console", holder)
 }
 
 // mirrored is what an install from answers says: on its console, and in
@@ -157,6 +181,9 @@ type mirrored struct {
 	// name is the console it runs on, which alone takes the keys it asks
 	// for.
 	name string
+	// words are the language of the install's prompts, which the line
+	// pointing at that console speaks too.
+	words installer.Words
 }
 
 func (m *mirrored) Write(p []byte) (int, error) {
@@ -170,16 +197,17 @@ func (m *mirrored) Write(p []byte) (int, error) {
 // prompts too, where the key a prompt asks for is pressed.
 func (m *mirrored) keyElsewhere() {
 	if consoleName.MatchString(m.name) {
-		fmt.Fprintf(m.copy, "Press it on %s, where the installer runs: this console only follows it.\n", m.name)
+		fmt.Fprintln(m.copy, m.words.T("installer.image.key_elsewhere", "console", m.name))
 		return
 	}
-	fmt.Fprintln(m.copy, "Press it on the console the installer runs on: this one only follows it.")
+	fmt.Fprintln(m.copy, m.words.T("installer.image.key_elsewhere_unknown"))
 }
 
 // mirrorOutput starts the copy of what console says at file, and returns
 // where to write it: out and the copy. The copy is made anew, so a console
-// that followed an earlier install shows this one from its start.
-func mirrorOutput(out io.Writer, file, console string) (io.Writer, func(), error) {
+// that followed an earlier install shows this one from its start. w is the
+// language of the install's prompts.
+func mirrorOutput(out io.Writer, file, console string, w installer.Words) (io.Writer, func(), error) {
 	if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return out, func() {}, err
 	}
@@ -187,7 +215,7 @@ func mirrorOutput(out io.Writer, file, console string) (io.Writer, func(), error
 	if err != nil {
 		return out, func() {}, err
 	}
-	return &mirrored{console: out, copy: f, name: console}, func() { f.Close() }, nil
+	return &mirrored{console: out, copy: f, name: console, words: w}, func() { f.Close() }, nil
 }
 
 // followOutput shows what file holds, and what is added to it, on out, until
@@ -319,9 +347,12 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 	if dryRun {
 		return showInstallPlan(cmd, s, a)
 	}
+	// What an unattended install writes is in the language its answers
+	// give the installed system.
+	w := installer.WordsFor(a.Locale)
 	if !simulated {
 		// Without the copy, the other consoles only miss what this one says.
-		if copied, done, err := mirrorOutput(out, installerOutput, s.Console); err == nil {
+		if copied, done, err := mirrorOutput(out, installerOutput, s.Console, w); err == nil {
 			defer done()
 			out = copied
 		}
@@ -334,9 +365,6 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 	if name == "" {
 		name = "racksail"
 	}
-	// What an unattended install writes is in the language its answers
-	// give the installed system.
-	w := installer.WordsFor(a.Locale)
 	key := "installer.unattended.installing"
 	if a.Disks.KeepData {
 		key = "installer.unattended.reinstalling"
@@ -467,7 +495,11 @@ func (e *consoleEnv) Release(ctx context.Context) error {
 
 func (e *consoleEnv) Power(ctx context.Context, action string) error {
 	if e.simulated {
-		fmt.Fprintf(e.out, "The server would %s now.\n", map[string]string{"reboot": "restart", "poweroff": "shut down"}[action])
+		key := "installer.image.would_restart"
+		if action == "poweroff" {
+			key = "installer.image.would_shut_down"
+		}
+		fmt.Fprintln(e.out, installer.TerminalWords().T(key))
 		return nil
 	}
 	return e.Session.Power(ctx, action)
@@ -491,7 +523,7 @@ func consolePalette(getenv func(string) string, pal theme.Console, depth theme.C
 // so first, on a line of its own: the log of a serial console holds it as it
 // is, where what the installer draws after it is hard to read.
 func terminalInstall(cmd *cobra.Command, b *system.Backend, source string, simulated bool) error {
-	fmt.Fprintln(cmd.OutOrStdout(), installer.NoAnswersNotice)
+	fmt.Fprintln(cmd.OutOrStdout(), installer.TerminalWords().T("installer.image.asking"))
 	s, err := newSession(cmd, b, source, simulated)
 	if err != nil {
 		return err
@@ -516,7 +548,7 @@ func terminalInstall(cmd *cobra.Command, b *system.Backend, source string, simul
 	if outcome == tui.Quit && !simulated {
 		// The image starts the installer again when it exits, so leaving
 		// it shows the welcome screen afresh.
-		fmt.Fprintln(cmd.OutOrStdout(), "Leaving the installer.")
+		fmt.Fprintln(cmd.OutOrStdout(), installer.TerminalWords().T("installer.image.leaving"))
 	}
 	return nil
 }

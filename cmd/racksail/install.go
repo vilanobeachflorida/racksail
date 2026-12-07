@@ -21,7 +21,7 @@ import (
 
 func newInstallCommand() *cobra.Command {
 	var answersPath, binary string
-	var dryRun, simulated, convert bool
+	var dryRun, simulated, convert, defaults bool
 	cmd := &cobra.Command{
 		Use:   "install",
 		Short: "Install Racksail from the installer image, or turn this Debian 13 server into a Racksail server",
@@ -30,14 +30,21 @@ func newInstallCommand() *cobra.Command {
 			"kernel parameter and carries it out unattended; without one it shows the terminal installer, which can " +
 			"also install from a browser, restore a server from its backup or rescue an installed one. The install " +
 			"and restore modes erase disks, so they run only from the image. On a running Debian 13 system, the " +
-			"convert mode sets up Racksail's users, directories and services; --convert does that without an answers " +
-			"file. --dry-run shows the plan without changing anything; --sim carries it out on a simulated server, or " +
-			"a simulated installer image, where the terminal installer runs too.",
+			"convert mode sets up Racksail's users, directories, defaults and services; --convert does that without an answers " +
+			"file. --defaults applies only Racksail's kernel, network and clock defaults, as converting does, which the " +
+			"Debian package has it do when it is first installed. --dry-run shows the plan without changing anything; " +
+			"--sim carries it out on a simulated server, or a simulated installer image, where the terminal installer runs too.",
 		Example: "  racksail install --convert --dry-run\n  sudo racksail install --convert\n" +
 			"  sudo racksail install --answers answers.yaml\n  racksail install --sim --answers install.yaml\n" +
 			"  racksail install --sim",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if defaults {
+				if convert || answersPath != "" {
+					return errors.New(installer.TerminalWords().T("installer.install.defaults_alone"))
+				}
+				return carryOut(cmd, installer.DefaultSteps(), plannedDefaults, simulated, dryRun)
+			}
 			var data []byte
 			var err error
 			var image *system.Backend
@@ -64,7 +71,7 @@ func newInstallCommand() *cobra.Command {
 					return holdOnImage(cmd, !dryRun, err)
 				}
 			case answersPath == "":
-				return errors.New("give an answers file with --answers, or use --convert to set up this server as it is")
+				return errors.New(installer.TerminalWords().T("installer.install.no_answers"))
 			case answersPath == "-":
 				data, err = io.ReadAll(cmd.InOrStdin())
 			default:
@@ -82,7 +89,7 @@ func newInstallCommand() *cobra.Command {
 				return holdOnImage(cmd, found, err)
 			}
 			if convert && a.Mode != installer.ModeConvert {
-				return fmt.Errorf("--convert sets up this server as it is, but the answers file is for the %s mode", a.Mode)
+				return errors.New(installer.TerminalWords().T("installer.install.convert_mode", "mode", a.Mode))
 			}
 			if a.Mode != installer.ModeConvert {
 				if image == nil {
@@ -91,7 +98,7 @@ func newInstallCommand() *cobra.Command {
 					}
 				}
 				if image == nil {
-					return fmt.Errorf("the %s mode erases disks, so it runs from the Racksail installer image, not on a running system; to set up this server as it is, use mode: convert", a.Mode)
+					return errors.New(installer.TerminalWords().T("installer.install.image_only", "mode", a.Mode))
 				}
 				source := binary
 				if source == "" {
@@ -115,47 +122,65 @@ func newInstallCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out := cmd.OutOrStdout()
-			if dryRun {
-				fmt.Fprintln(out, "Converting this server would:")
-				for i, s := range steps {
-					fmt.Fprintf(out, "%d. %s\n", i+1, s.Title)
-					effects, err := agent.PlannedEffects(s.Ops)
-					if err != nil {
-						return err
-					}
-					for _, e := range effects {
-						fmt.Fprintf(out, "   %s %s %s\n", e.Type, e.Action, e.Target)
-					}
-				}
-				return nil
-			}
-			var backend *system.Backend
-			if simulated {
-				backend = sim.New(sim.Options{}).Backend()
-			} else {
-				if err := requireRoot("converting a server"); err != nil {
-					return err
-				}
-				if backend, err = linux.New(cmd.Context()); err != nil {
-					return err
-				}
-			}
-			// Each operation's log line would land between the steps the
-			// person follows, so only what went wrong is shown.
-			quiet := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: slog.LevelWarn}))
-			client := agent.NewLocal(backend, quiet)
-			return installer.Convert(cmd.Context(), client, steps, func(i int, s installer.Step) {
-				fmt.Fprintf(out, "[%d/%d] %s\n", i+1, len(steps), s.Title)
-			})
+			return carryOut(cmd, steps, plannedConversion, simulated, dryRun)
 		},
 	}
 	cmd.Flags().StringVar(&answersPath, "answers", "", "answers file, or - to read it from standard input")
 	cmd.Flags().BoolVar(&convert, "convert", false, "set up this running Debian 13 system as it is; an answers file is then optional")
+	cmd.Flags().BoolVar(&defaults, "defaults", false, "apply only Racksail's kernel, network and clock defaults to this running system")
 	cmd.Flags().StringVar(&binary, "binary", "", "path the services run racksail from; this executable by default")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the plan without changing anything")
 	cmd.Flags().BoolVar(&simulated, "sim", false, "carry out the plan on a simulated server")
 	return cmd
+}
+
+// planned is what a plan on a running system does, as the words that
+// introduce its dry run and the refusal to run it without root say it.
+type planned struct{ would, root string }
+
+var (
+	plannedConversion = planned{would: "installer.install.would_convert", root: "cli.root.convert"}
+	plannedDefaults   = planned{would: "installer.install.would_defaults", root: "cli.root.defaults"}
+)
+
+// carryOut runs steps on this running system, or on a simulated server
+// with simulated, or with dryRun shows what doing them would change.
+func carryOut(cmd *cobra.Command, steps []installer.Step, plan planned, simulated, dryRun bool) error {
+	out := cmd.OutOrStdout()
+	say := installer.TerminalWords()
+	if dryRun {
+		fmt.Fprintln(out, say.T(plan.would))
+		for i, s := range steps {
+			fmt.Fprintf(out, "%d. %s\n", i+1, installer.StepTitle(say, s.Title))
+			effects, err := agent.PlannedEffects(s.Ops)
+			if err != nil {
+				return err
+			}
+			for _, e := range effects {
+				fmt.Fprintf(out, "   %s %s %s\n", e.Type, e.Action, e.Target)
+			}
+		}
+		return nil
+	}
+	var backend *system.Backend
+	if simulated {
+		backend = sim.New(sim.Options{}).Backend()
+	} else {
+		if err := requireRoot(plan.root); err != nil {
+			return err
+		}
+		var err error
+		if backend, err = linux.New(cmd.Context()); err != nil {
+			return err
+		}
+	}
+	// Each operation's log line would land between the steps the person
+	// follows, so only what went wrong is shown.
+	quiet := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: slog.LevelWarn}))
+	client := agent.NewLocal(backend, quiet)
+	return installer.Convert(cmd.Context(), client, steps, func(i int, s installer.Step) {
+		fmt.Fprintf(out, "[%d/%d] %s\n", i+1, len(steps), installer.StepTitle(say, s.Title))
+	})
 }
 
 // simulatedImage makes the installer image --sim runs on; tests plug a USB
@@ -182,7 +207,7 @@ func installerImage(cmd *cobra.Command, simulated bool) (*system.Backend, error)
 	if !installer.OnImage(cmd.Context(), b.Files) {
 		return nil, nil
 	}
-	if err := requireRoot("installing"); err != nil {
+	if err := requireRoot("cli.root.install"); err != nil {
 		return nil, err
 	}
 	return b, nil
@@ -198,6 +223,6 @@ func holdOnImage(cmd *cobra.Command, found bool, err error) error {
 		return err
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(), "racksail: %v\n", err)
-	waitForEnter(cmd, cmd.OutOrStdout(), installer.AnswersAgainPrompt)
+	waitForEnter(cmd, cmd.OutOrStdout(), installer.TerminalWords().T("installer.image.fix_answers"))
 	return nil
 }

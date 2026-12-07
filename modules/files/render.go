@@ -2,6 +2,7 @@ package files
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,10 +13,6 @@ import (
 
 // What the module writes for the SSH server and the shell hosts, rendered
 // from typed input alone so the same input always gives the same files.
-
-// racksailBinary is the racksail executable, which runs the shell hosts
-// and joins SSH sign-ins to them.
-const racksailBinary = "/usr/bin/racksail"
 
 // Kinds of logins.
 const (
@@ -36,6 +33,9 @@ type loginSettings struct {
 	// its keys; a login with neither can't sign in.
 	Password bool
 	Keys     bool
+	// Binary is the server's racksail executable, which a shell login's
+	// sign-ins run to join the account's shell host.
+	Binary string
 	// Tunables are what hooks may change; the SSH server's own settings
 	// apply where they are zero.
 	Tunables sshTunables
@@ -53,6 +53,8 @@ func (s loginSettings) check() error {
 		return fmt.Errorf("folder name %q: %w", s.Shown, system.ErrInvalid)
 	case s.Kind == LoginShell && s.Password:
 		return fmt.Errorf("a shell login signs in with keys alone: %w", system.ErrInvalid)
+	case s.Kind == LoginShell && !slices.Contains(system.RacksailBinaries, s.Binary):
+		return fmt.Errorf("a shell login joins its shell with the racksail executable, not %q: %w", s.Binary, system.ErrInvalid)
 	}
 	return s.Tunables.check()
 }
@@ -108,7 +110,7 @@ func renderLoginSettings(s loginSettings) ([]byte, error) {
 		// The SSH server runs this with the login's shell, which exec
 		// replaces, so nothing of the account's user but the guarded
 		// join process waits outside the sandbox.
-		line("ForceCommand", "exec "+racksailBinary+" shell join "+s.Account)
+		line("ForceCommand", "exec "+s.Binary+" shell join "+s.Account)
 		line("PermitTTY", "yes")
 	}
 	line("DisableForwarding", "yes")
@@ -155,8 +157,9 @@ func renderKeys(kind string, keys []string) ([]byte, error) {
 func shellSocketUnit(slug string) string  { return "racksail-shell-" + slug + ".socket" }
 func shellServiceUnit(slug string) string { return "racksail-shell-" + slug + ".service" }
 
-// renderShellUnits renders the units of an account's shell host.
-func renderShellUnits(slug string) (socket, service []byte, err error) {
+// renderShellUnits renders the units of an account's shell host, run by
+// the server's racksail executable.
+func renderShellUnits(slug, binary string) (socket, service []byte, err error) {
 	if !system.ValidAccountSlug(slug) {
 		return nil, nil, fmt.Errorf("account %q: %w", slug, system.ErrInvalid)
 	}
@@ -173,7 +176,7 @@ func renderShellUnits(slug string) (socket, service []byte, err error) {
 	service, err = system.ServiceSpec{
 		Description: description,
 		Type:        "exec",
-		ExecStart:   []string{racksailBinary, "shell", "host", "--account", slug},
+		ExecStart:   []string{binary, "shell", "host", "--account", slug},
 		Slice:       system.AccountSlice(slug),
 		Environment: map[string]string{"HOME": dir, "LANG": "C.UTF-8"},
 		// Shells and what they run end with the host, which stops once it

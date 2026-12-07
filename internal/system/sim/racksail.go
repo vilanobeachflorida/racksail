@@ -2,6 +2,9 @@ package sim
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
+	"path"
 	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -46,4 +49,27 @@ func racksailCommand(ctx context.Context, m *Machine, cmd system.Command) (syste
 		return exitWith(1, "Error: unknown command %q for \"racksail\"", cmd.Args[0])
 	}
 	return p(ctx, m, cmd)
+}
+
+// MoveRacksail moves the racksail executable to another of the places it
+// may be installed, as on a server the installer or install.sh set up
+// rather than its package, making the directories on the way.
+func (m *Machine) MoveRacksail(to string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var bin *node
+	for _, p := range RacksailBinaries {
+		if n := m.files[p]; n != nil && n.mode.IsRegular() {
+			bin = n
+			delete(m.files, p)
+		}
+	}
+	if bin == nil {
+		return fmt.Errorf("the racksail executable isn't installed: %w", system.ErrNotFound)
+	}
+	for dir := path.Dir(to); m.files[dir] == nil; dir = path.Dir(dir) {
+		m.files[dir] = &node{mode: fs.ModeDir | 0o755, modTime: m.now()}
+	}
+	m.files[to] = bin
+	return nil
 }

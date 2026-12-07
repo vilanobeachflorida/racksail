@@ -6,10 +6,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
@@ -68,7 +70,7 @@ func newThemeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s %s is valid.\n", t.Name, t.Version)
+			fmt.Fprintln(cmd.OutOrStdout(), cli.Say("cli.theme.valid", "name", t.Name, "version", t.Version))
 			return nil
 		},
 	})
@@ -117,7 +119,7 @@ func newThemeCommand() *cobra.Command {
 			case "json":
 				data, err = t.JSON()
 			default:
-				return fmt.Errorf("--format is yaml or json, not %q", format)
+				return cli.Error("cli.theme.format", "value", strconv.Quote(format))
 			}
 			if err != nil {
 				return err
@@ -177,7 +179,7 @@ func newThemeCommand() *cobra.Command {
 			case "small":
 				s = theme.MarkSmall
 			default:
-				return fmt.Errorf("--size is small or large, not %q", size)
+				return cli.Error("cli.theme.size", "value", strconv.Quote(size))
 			}
 			depth := theme.DetectColorDepth(os.Getenv)
 			_, err := fmt.Fprint(cmd.OutOrStdout(), t.Console.Mark(s, depth))
@@ -241,7 +243,7 @@ var maintainerArg = lazyregexp.New(`^\s*([^<>]*?)\s*(?:<([^<>]*)>)?\s*$`)
 func parseMaintainer(arg string) (recipes.Maintainer, error) {
 	m := maintainerArg.FindStringSubmatch(arg)
 	if m == nil {
-		return recipes.Maintainer{}, fmt.Errorf("--maintainer %q isn't a name with a GitHub login after it, such as \"Ada Lovelace <ada>\"", arg)
+		return recipes.Maintainer{}, cli.Error("cli.theme.maintainer", "value", strconv.Quote(arg))
 	}
 	return recipes.Maintainer{Name: m[1], GitHub: m[2]}, nil
 }
@@ -282,7 +284,7 @@ func newThemeCatalogItemCommand() *cobra.Command {
 			// An item already there is left alone, so laying out a new
 			// version never mixes its files with the old one's.
 			if _, err := os.Stat(dir); err == nil {
-				return fmt.Errorf("%s is already there; remove it to lay out the item again", dir)
+				return cli.Error("cli.theme.item_exists", "dir", dir)
 			} else if !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
@@ -295,7 +297,7 @@ func newThemeCatalogItemCommand() *cobra.Command {
 					return err
 				}
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Laid out %s %s in %s.\n", r.Name, r.Version, dir)
+			fmt.Fprintln(cmd.OutOrStdout(), cli.Say("cli.theme.laid_out", "name", r.Name, "version", r.Version, "dir", dir))
 			return nil
 		},
 	}

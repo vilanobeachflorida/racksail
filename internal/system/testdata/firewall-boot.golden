@@ -1,7 +1,7 @@
 # Managed by Racksail. Changes made here are overwritten.
 [Unit]
 Description=Racksail firewall
-Documentation=https://racksail.com/docs/modules/network/
+Documentation=https://vilanobeachflorida.github.io/racksail/modules/network/
 DefaultDependencies=no
 Wants=network-pre.target
 Before=network-pre.target shutdown.target

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -44,6 +45,8 @@ var german = map[string]string{
 	"installer.keyboard.de":         "Deutsch",
 	"installer.found.racksail":      "ein Racksail-System",
 	"installer.found.on":            "{what} auf {devices}",
+	"installer.step.tune":           "Den Kernel und das Netzwerk abstimmen",
+	"installer.duration.minutes":    "{count, plural, one {eine Minute} other {# Minuten}}",
 }
 
 // messageKey is a key of the installer's catalog as the code writes it.
@@ -247,6 +250,50 @@ func TestWordsInTheirLanguage(t *testing.T) {
 	}
 	if got := (Found{Racksail: true, Devices: []string{"/dev/vda"}}).Describe(de); got != "ein Racksail-System auf /dev/vda" {
 		t.Errorf("a Racksail system in German = %q", got)
+	}
+}
+
+// The steps planned on a running server keep their English titles, which
+// their plans and errors write, and each has its words, so racksail
+// install shows every one of them in the terminal's language.
+func TestStepTitlesOnARunningServer(t *testing.T) {
+	a, err := ParseAnswers([]byte("format: 1\nmode: convert\nhostname: web1\naccount: {username: admin, sshKeys: [\"" + testKey + "\"]}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, err := ConvertSteps(a, "/usr/bin/racksail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	titles := map[string]bool{}
+	for _, s := range append(steps, DefaultSteps()...) {
+		titles[s.Title] = true
+	}
+	if len(titles) != len(stepTitles) {
+		t.Errorf("the plans take %d steps, and %d have words: %v", len(titles), len(stepTitles), titles)
+	}
+	for title := range titles {
+		if _, ok := stepTitles[title]; !ok {
+			t.Errorf("the step %q has no words", title)
+		}
+		if got := StepTitle(Words{}, title); got != title {
+			t.Errorf("the step %q reads %q in English", title, got)
+		}
+	}
+	Messages().Add("de", german)
+	de := WordsFor("de-DE")
+	if got := StepTitle(de, "Tune the kernel and the network"); got != "Den Kernel und das Netzwerk abstimmen" {
+		t.Errorf("a step in German = %q", got)
+	}
+	// An install's steps are titled as they are planned, in the installed
+	// system's language, and stay as they are.
+	if got := StepTitle(de, "Die Festplatten partitionieren"); got != "Die Festplatten partitionieren" {
+		t.Errorf("an install's step = %q", got)
+	}
+	// How long the image tries the answers' URL again is said in the
+	// language too.
+	if got := HumanDuration(de, 3*time.Minute); got != "3 Minuten" {
+		t.Errorf("a wait in German = %q", got)
 	}
 }
 

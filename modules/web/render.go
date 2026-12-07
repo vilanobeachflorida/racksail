@@ -17,10 +17,6 @@ import (
 // Rendering is pure: a site's configuration in, the files, units and
 // routes that make it run out. Golden files in testdata keep it honest.
 
-// racksailBinary is where the binary is installed; sleeping sites' wake
-// proxies run it.
-const racksailBinary = "/usr/bin/racksail"
-
 // startTimeout is how long a sleeping site may take to start on the first
 // request.
 const startTimeout = 90 * time.Second
@@ -339,7 +335,7 @@ func addWake(c *siteConfig, r *rendered, name string, app system.ServiceSpec, ed
 	}
 	units, err := system.WakeSpec{
 		Name: name, Description: app.Description, Socket: edgeSocket, SocketGroup: edgeGroup, Upstream: upstream,
-		IdleTimeout: idle, StartTimeout: startTimeout, Binary: racksailBinary, App: app,
+		IdleTimeout: idle, StartTimeout: startTimeout, Binary: c.Binary, App: app,
 	}.Units()
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)

@@ -33,7 +33,7 @@ func printTable(w io.Writer, v any, kind *store.KindInfo) error {
 		if items, next, ok := pageOf(t); ok {
 			listTable(w, items, kind)
 			if next != "" {
-				fmt.Fprintf(w, "\nThere's more: add --cursor %s for the next page, or --all for every page.\n", next)
+				fmt.Fprintln(w, "\n"+Say("cli.table.more", "cursor", next))
 			}
 			return nil
 		}
@@ -104,7 +104,7 @@ func allObjects(list []any) bool {
 // listTable writes a list of objects as a table, and a log as its lines.
 func listTable(w io.Writer, items []any, kind *store.KindInfo) {
 	if len(items) == 0 {
-		fmt.Fprintln(w, "Nothing to show.")
+		fmt.Fprintln(w, Say("cli.table.empty"))
 		return
 	}
 	if isLog(items) {
@@ -387,12 +387,7 @@ func detailTable(w io.Writer, o *object, kind *store.KindInfo) {
 }
 
 // itemCount says how many objects a list nested in a detail holds.
-func itemCount(n int) string {
-	if n == 1 {
-		return "1 item"
-	}
-	return strconv.Itoa(n) + " items"
-}
+func itemCount(n int) string { return Say("cli.table.items", "count", n) }
 
 func formatFor(key string) string {
 	if strings.HasSuffix(key, "At") || key == "time" {
@@ -456,9 +451,9 @@ func cell(v any, format string) string {
 		return t.String()
 	case bool:
 		if t {
-			return "yes"
+			return Say("cli.table.yes")
 		}
-		return "no"
+		return Say("cli.table.no")
 	case []any:
 		parts := make([]string, 0, len(t))
 		for _, item := range t {

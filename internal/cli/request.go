@@ -74,10 +74,9 @@ func (oc *opCommand) file(cmd *cobra.Command, req *Request) error {
 	name := oc.in.file.String()
 	switch name {
 	case "":
-		return fmt.Errorf("racksail %s sends a file, as %s: name it with --file, or read it from standard input with --file -",
-			strings.Join(CommandPath(oc.op), " "), oc.op.FileType)
+		return Error("cli.request.no_file", "command", "racksail "+strings.Join(CommandPath(oc.op), " "), "type", oc.op.FileType)
 	case "-":
-		req.File, req.fileName = cmd.InOrStdin(), "standard input"
+		req.File, req.fileName = cmd.InOrStdin(), Say("cli.request.standard_input")
 	default:
 		f, err := os.Open(name)
 		if err != nil {
@@ -90,7 +89,7 @@ func (oc *opCommand) file(cmd *cobra.Command, req *Request) error {
 		}
 		switch {
 		case info.IsDir():
-			return fmt.Errorf("--file %s is a folder, not a file", name)
+			return Error("cli.request.folder", "file", name)
 		case info.Mode().IsRegular():
 			req.FileSize = info.Size()
 		}
@@ -115,7 +114,7 @@ func (oc *opCommand) body(ctx context.Context, c *Client, cmd *cobra.Command, re
 		}
 		m, ok := v.(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("%s doesn't hold an object", name)
+			return nil, Error("cli.request.not_object", "file", name)
 		}
 		doc = m
 	case oc.current != nil && !oc.in.replace:
@@ -141,7 +140,7 @@ func (oc *opCommand) body(ctx context.Context, c *Client, cmd *cobra.Command, re
 				return nil, err
 			}
 		case f.secret && writtenOut(text):
-			return nil, fmt.Errorf("--%s takes @file to read it from a file, or - to read it from standard input, so it stays out of the shell's history", f.flag)
+			return nil, Error("cli.request.secret_flag", "flag", f.flag)
 		case f.secret:
 			if v, err = readSecret(text, cmd.InOrStdin()); err != nil {
 				return nil, fmt.Errorf("--%s: %w", f.flag, err)
@@ -163,7 +162,7 @@ func (oc *opCommand) body(ctx context.Context, c *Client, cmd *cobra.Command, re
 	for _, s := range oc.in.sets.values {
 		where, value, ok := strings.Cut(s, "=")
 		if !ok || where == "" {
-			return nil, fmt.Errorf("--set takes path=value, such as spec.limits.cpu=200, not %q", s)
+			return nil, Error("cli.request.set_syntax", "value", strconv.Quote(s))
 		}
 		steps, err := parsePath(where)
 		if err != nil {
@@ -176,7 +175,7 @@ func (oc *opCommand) body(ctx context.Context, c *Client, cmd *cobra.Command, re
 	for _, s := range oc.in.setFiles.values {
 		where, name, ok := strings.Cut(s, "=")
 		if !ok || where == "" || name == "" {
-			return nil, fmt.Errorf("--set-file takes path=file, such as yaml=workflow.yaml, not %q", s)
+			return nil, Error("cli.request.set_file_syntax", "value", strconv.Quote(s))
 		}
 		steps, err := parsePath(where)
 		if err != nil {
@@ -213,9 +212,9 @@ func readText(name string, stdin io.Reader) (string, error) {
 	case err != nil:
 		return "", err
 	case len(raw) > maxText:
-		return "", fmt.Errorf("%s is larger than the %s a field may take", name, humanBytes(maxText))
+		return "", Error("cli.request.text_too_large", "file", name, "size", humanBytes(maxText))
 	case !utf8.Valid(raw):
-		return "", fmt.Errorf("%s isn't text; a file to send as it is goes with --file to a command that takes one", name)
+		return "", Error("cli.request.not_text", "file", name)
 	}
 	return string(raw), nil
 }
@@ -234,7 +233,7 @@ func (oc *opCommand) currentBody(ctx context.Context, c *Client, path string) (m
 	dec := json.NewDecoder(io.LimitReader(resp.Body, maxAnswer))
 	dec.UseNumber()
 	if err := dec.Decode(&current); err != nil {
-		return nil, fmt.Errorf("unexpected answer from %s: %w", c.Server, err)
+		return nil, Wrap(err, "cli.error.unexpected_answer", "server", c.Server)
 	}
 	body := oc.doc.Resolve(oc.op.Body)
 	out := map[string]any{}
@@ -257,7 +256,7 @@ func readPassword(cmd *cobra.Command, f *field) (string, error) {
 	case strings.HasPrefix(given, "@"):
 		return readSecret(given, cmd.InOrStdin())
 	case given != "-":
-		return "", fmt.Errorf("--%s takes - to type it or read it from standard input, or @file to read it from a file, so it stays out of the shell's history", f.flag)
+		return "", Error("cli.request.password_flag", "flag", f.flag)
 	}
 	if in, ok := cmd.InOrStdin().(*os.File); ok && term.IsTerminal(int(in.Fd())) {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s: ", strings.ReplaceAll(f.flag, "-", " "))
@@ -287,13 +286,13 @@ func readDocument(name string, stdin io.Reader) (any, error) {
 		dec.UseNumber()
 		var v any
 		if err := dec.Decode(&v); err != nil {
-			return nil, fmt.Errorf("reading %s: %w", name, err)
+			return nil, Wrap(err, "cli.error.reading", "file", name)
 		}
 		return v, nil
 	}
 	var v any
 	if err := yaml.Unmarshal(raw, &v); err != nil {
-		return nil, fmt.Errorf("reading %s: %w", name, err)
+		return nil, Wrap(err, "cli.error.reading", "file", name)
 	}
 	return v, nil
 }
@@ -314,17 +313,17 @@ func parsePath(p string) ([]step, error) {
 		for strings.HasSuffix(name, "]") {
 			open := strings.LastIndex(name, "[")
 			if open < 0 {
-				return nil, fmt.Errorf("%q has a ] without a [", part)
+				return nil, Error("cli.path.no_open", "part", strconv.Quote(part))
 			}
 			n, err := strconv.Atoi(name[open+1 : len(name)-1])
 			if err != nil || n < 0 || n > 10000 {
-				return nil, fmt.Errorf("%q isn't a list index", name[open:])
+				return nil, Error("cli.path.bad_index", "index", strconv.Quote(name[open:]))
 			}
 			indexes = append([]int{n}, indexes...)
 			name = name[:open]
 		}
 		if name == "" {
-			return nil, fmt.Errorf("%q names no field", p)
+			return nil, Error("cli.path.no_field", "path", strconv.Quote(p))
 		}
 		steps = append(steps, step{key: name})
 		for _, n := range indexes {
@@ -344,7 +343,7 @@ func setAt(container any, steps []step, v any) (any, error) {
 	if s.isIndex {
 		list, ok := container.([]any)
 		if container != nil && !ok {
-			return nil, fmt.Errorf("[%d] is inside something that isn't a list", s.index)
+			return nil, Error("cli.path.not_list", "index", strconv.Itoa(s.index))
 		}
 		for len(list) <= s.index {
 			list = append(list, nil)
@@ -358,7 +357,7 @@ func setAt(container any, steps []step, v any) (any, error) {
 	}
 	m, ok := container.(map[string]any)
 	if container != nil && !ok {
-		return nil, fmt.Errorf("%s is inside something that isn't an object", s.key)
+		return nil, Error("cli.path.not_object", "key", s.key)
 	}
 	if m == nil {
 		m = map[string]any{}
@@ -378,20 +377,19 @@ func describeRequest(w io.Writer, c *Client, req Request) error {
 	if len(req.Query) > 0 {
 		u += "?" + req.Query.Encode()
 	}
-	fmt.Fprintf(w, "This would send %s %s", req.Method, u)
 	if req.Body == nil && req.File != nil {
 		what := req.FileType
 		if req.FileSize > 0 {
 			what += ", " + humanBytes(req.FileSize)
 		}
-		fmt.Fprintf(w, " with %s as its body (%s), and nothing was sent.\n", req.fileName, what)
+		fmt.Fprintln(w, Say("cli.request.would_send_file", "method", req.Method, "url", u, "file", req.fileName, "what", what))
 		return nil
 	}
 	if req.Body == nil {
-		fmt.Fprintln(w, ", and nothing was sent.")
+		fmt.Fprintln(w, Say("cli.request.would_send", "method", req.Method, "url", u))
 		return nil
 	}
-	fmt.Fprintln(w, " with this body, and nothing was sent:")
+	fmt.Fprintln(w, Say("cli.request.would_send_body", "method", req.Method, "url", u))
 	raw, err := json.MarshalIndent(hideSecrets(req.Body, ""), "", "  ")
 	if err != nil {
 		return err

@@ -8195,7 +8195,7 @@
             "type": "object"
           },
           "dataDir": {
-            "description": "Where the app's data volumes live on the server. It is chosen when the app is created and can't be changed.",
+            "description": "Where the app's data volumes live on the server: a directory of its own in the app data location, or in the account's apps directory for an account's app. It is chosen when the app is created and can't be changed, and deleting the app deletes it with everything in it.",
             "type": "string"
           },
           "database": {
@@ -9687,7 +9687,7 @@
             "type": "string"
           },
           "dataDir": {
-            "description": "Where the stack's named volumes and relative paths are on the server. It is chosen when the stack is created and can't be changed.",
+            "description": "Where the stack's named volumes and relative paths are on the server: a directory of its own in the app data location, or in the account's apps directory for an account's stack. It is chosen when the stack is created and can't be changed, and deleting the stack deletes it with everything in it.",
             "type": "string"
           },
           "description": {
@@ -49850,7 +49850,7 @@
             "additionalProperties": false,
             "properties": {
               "ai": {
-                "description": "AI crawlers, which collect pages for training and answering questions",
+                "description": "AI crawlers, which collect pages for training and answering questions. Racksail knows many by their user agents but not every one: add others to userAgents.ai",
                 "enum": [
                   "allow",
                   "limit",
@@ -49882,6 +49882,49 @@
                   "block"
                 ],
                 "type": "string"
+              },
+              "userAgents": {
+                "$ref": "#/$defs/WebBotUserAgents",
+                "description": "Bots counted in a class besides those Racksail knows, by a name their user agents hold"
+              }
+            },
+            "type": "object"
+          },
+          "WebBotUserAgents": {
+            "additionalProperties": false,
+            "properties": {
+              "ai": {
+                "description": "Names counted as AI crawlers, matching a user agent that contains them, whatever the case; robots.txt's block-ai mode asks them to stay out too",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "other": {
+                "description": "Names counted as other bots, matching a user agent that contains them, whatever the case",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "search": {
+                "description": "Names counted as search engines, matching a user agent that contains them, whatever the case",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": [
+                  "array",
+                  "null"
+                ]
               }
             },
             "type": "object"

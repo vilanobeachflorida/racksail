@@ -21,6 +21,9 @@ import (
 func init() {
 	agent.AllowWrite(headscaleState)
 	agent.AllowUnit(headscaleUnit)
+	// The agent runs the Headscale CLI as root, so only InstallHeadscale
+	// puts anything where it runs from.
+	agent.Guard(modules.RuntimeDir(headscaleUpstream, ""))
 }
 
 // headscaleEffects are what installing the release does.

@@ -945,6 +945,12 @@ func (m *Machine) containerInfo(e system.EngineRef, eng *simEngine, c *simContai
 		ID: c.ID, Name: c.Spec.Name, Image: c.Spec.Image, ImageID: c.ImageID, State: c.State, StartedAt: c.StartedAt,
 		FinishedAt: c.FinishedAt, ExitCode: c.ExitCode, RestartCount: c.Restarts, Labels: maps.Clone(c.Spec.Labels),
 		Networks: maps.Clone(c.Networks), Restart: c.Spec.Restart, MaxRetries: c.Spec.MaxRetries,
+		Privileged: c.Spec.Privileged, CapAdd: slices.Clone(c.Spec.CapAdd), Devices: slices.Clone(c.Spec.Devices),
+	}
+	for _, mount := range c.Spec.Mounts {
+		if mount.Type == "bind" {
+			info.Binds = append(info.Binds, mount.Source)
+		}
 	}
 	if info.Restart == "" {
 		info.Restart = "no"

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -240,7 +242,7 @@ func TestRenderWebDAV(t *testing.T) {
 	if n := strings.Count(string(conf), "\n    AuthzSendForbiddenOnFailure On\n"); n != len(shares) {
 		t.Errorf("%d of %d shares answer the share users they refuse with 403", n, len(shares))
 	}
-	units, err := webdavUnitFiles()
+	units, err := webdavUnitFiles(system.PackagedRacksail)
 	if err != nil {
 		t.Fatal(err)
 	}

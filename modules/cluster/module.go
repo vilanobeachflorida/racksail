@@ -158,6 +158,15 @@ func New() *Module { return &Module{Base: modules.NewBase(manifest)} }
 func init() {
 	modules.Register(registered)
 	agent.RenderUnit(LitestreamUnit)
+	// Root restores the panel's database with Litestream when a standby
+	// takes over, so nothing but the release pinned here is unpacked where
+	// it runs from.
+	agent.Guard(modules.RuntimeDir("litestream", ""))
+	for arch := range litestreamBuilds {
+		a, _ := litestreamArchive(arch)
+		a.Dest = LitestreamDir()
+		agent.PinArchive(*a)
+	}
 }
 
 // registered is the module the binary runs.

@@ -174,9 +174,9 @@ func followJob(ctx context.Context, c *Client, id string, w io.Writer, status *s
 		if failures++; failures > reconnects {
 			status.clear()
 			if err == nil {
-				err = errors.New("the stream ended early")
+				err = Error("cli.job.stream_ended")
 			}
-			return job, fmt.Errorf("lost track of job %s: %w; follow it again with racksail job watch %s", id, err, id)
+			return job, Wrap(err, "cli.job.lost", "id", id)
 		}
 		select {
 		case <-ctx.Done():
@@ -188,7 +188,7 @@ func followJob(ctx context.Context, c *Client, id string, w io.Writer, status *s
 }
 
 func stopped(id string) error {
-	return fmt.Errorf("stopped following job %s, which goes on; follow it again with racksail job watch %s", id, id)
+	return Error("cli.job.stopped", "id", id)
 }
 
 // jobResult turns how a job ended into what the command says: nothing for
@@ -198,24 +198,40 @@ func jobResult(job *jobView) error {
 	case "succeeded":
 		return nil
 	case "canceled":
-		return fmt.Errorf("%s was canceled", job.Title)
+		return Error("cli.job.canceled", "title", job.Title)
 	}
 	if job.Error != nil {
-		return fmt.Errorf("%s failed: %s (%s)", job.Title, job.Error.Message, job.Error.Code)
+		return Error("cli.job.failed_because", "title", job.Title, "error", job.Error.Message, "code", job.Error.Code)
 	}
-	return fmt.Errorf("%s failed", job.Title)
+	return Error("cli.job.failed", "title", job.Title)
 }
 
-// tookFor says how long a finished job ran.
+// jobDone says a job succeeded, and how long it ran when that's known:
+// the job by its title, or the one the command followed for no title.
+func jobDone(job *jobView, title string) string {
+	took := tookFor(job)
+	switch {
+	case title == "" && took == "":
+		return Say("cli.job.done")
+	case title == "":
+		return Say("cli.job.done_in", "duration", took)
+	case took == "":
+		return Say("cli.job.title_done", "title", title)
+	}
+	return Say("cli.job.title_done_in", "title", title, "duration", took)
+}
+
+// tookFor says how long a finished job ran, or nothing when it isn't
+// known.
 func tookFor(job *jobView) string {
 	if job.StartedAt == nil || job.FinishedAt == nil {
 		return ""
 	}
 	d := job.FinishedAt.Sub(*job.StartedAt)
 	if d < time.Second {
-		return " in " + d.Round(time.Millisecond).String()
+		return d.Round(time.Millisecond).String()
 	}
-	return " in " + d.Round(100*time.Millisecond).String()
+	return d.Round(100 * time.Millisecond).String()
 }
 
 // statusLine is the line at the bottom of a terminal that shows a job's
@@ -265,7 +281,7 @@ func (s *statusLine) show(job *jobView) {
 	}
 	text := job.Title
 	if job.State == "queued" {
-		text += ": waiting to start"
+		text += ": " + Say("cli.job.waiting")
 	}
 	if p := job.Progress; p.Total > 0 {
 		text += fmt.Sprintf(" %d/%d", p.Done, p.Total)
@@ -356,7 +372,7 @@ func watch(ctx context.Context, c *Client, req Request, w io.Writer, format stri
 		}
 		if failures++; failures > reconnects {
 			if err == nil {
-				err = errors.New("the stream keeps ending")
+				err = Error("cli.watch.stream_keeps_ending")
 			}
 			return err
 		}

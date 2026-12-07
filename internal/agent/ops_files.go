@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -49,30 +50,76 @@ var WriteFile = Register(Def[WriteFileInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
-		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: in.Path, DiskBytes: int64(len(in.Content))}
-		info, err := f.Stat(ctx, in.Path)
-		switch {
-		case err == nil && info.IsDir():
-			return Result{}, fmt.Errorf("%s is a directory: %w", in.Path, system.ErrExists)
-		case err == nil && !info.IsSymlink() && info.Perm() == in.Mode.FileMode().Perm() && ownedBy(info, in.Owner):
-			current, err := f.ReadFile(ctx, in.Path, maxFileContent)
-			if err == nil && bytes.Equal(current, in.Content) {
-				env.remember(ctx, ledgerFile, in.Path, in.Content)
-				return Unchanged(), nil
-			}
-		case err != nil && !errors.Is(err, system.ErrNotFound):
-			return Result{}, err
-		}
-		if env.Check {
-			return Changed(effect), nil
-		}
-		if err := f.WriteFile(ctx, in.Path, in.Content, in.Mode.FileMode(), in.Owner); err != nil {
-			return Result{}, err
-		}
-		env.remember(ctx, ledgerFile, in.Path, in.Content)
-		return Changed(effect), nil
+		return writeFileVia(ctx, env, f, in)
 	},
 })
+
+// writeFileVia writes in through f, the view below its managed root.
+func writeFileVia(ctx context.Context, env *Env, f system.Files, in WriteFileInput) (Result, error) {
+	effect := system.Effect{Type: system.EffectFile, Action: "write", Target: in.Path, DiskBytes: int64(len(in.Content))}
+	info, err := f.Stat(ctx, in.Path)
+	switch {
+	case err == nil && info.IsDir():
+		return Result{}, fmt.Errorf("%s is a directory: %w", in.Path, system.ErrExists)
+	case err == nil && !info.IsSymlink() && info.Perm() == in.Mode.FileMode().Perm() && ownedBy(info, in.Owner):
+		current, err := f.ReadFile(ctx, in.Path, maxFileContent)
+		if err == nil && bytes.Equal(current, in.Content) {
+			env.remember(ctx, ledgerFile, in.Path, in.Content)
+			return Unchanged(), nil
+		}
+	case err != nil && !errors.Is(err, system.ErrNotFound):
+		return Result{}, err
+	}
+	if env.Check {
+		return Changed(effect), nil
+	}
+	if err := f.WriteFile(ctx, in.Path, in.Content, in.Mode.FileMode(), in.Owner); err != nil {
+		return Result{}, err
+	}
+	env.remember(ctx, ledgerFile, in.Path, in.Content)
+	return Changed(effect), nil
+}
+
+// CheckGuardedFile validates a file a module's operation writes inside a
+// directory it guards, with WriteGuarded: below the write roots, inside a
+// guarded directory and root's alone, so nobody but root can change it
+// once it is written. What the file says is the operation's to check.
+func CheckGuardedFile(in WriteFileInput) error {
+	if err := checkManaged(in.Path); err != nil {
+		return err
+	}
+	if guardOf(in.Path) != inGuarded {
+		return fmt.Errorf("%s isn't inside a guarded directory", in.Path)
+	}
+	if len(in.Content) > maxFileContent {
+		return fmt.Errorf("content is larger than %d bytes", maxFileContent)
+	}
+	if err := checkFileMode(in.Mode, false); err != nil {
+		return err
+	}
+	if err := checkOwner(in.Owner); err != nil {
+		return err
+	}
+	if !rootsOnly(in.Mode, in.Owner) {
+		return fmt.Errorf("%s is in a guarded directory, so it is root's and only root may change it", in.Path)
+	}
+	return nil
+}
+
+// WriteGuarded writes a file inside a guarded directory for the operation
+// of the module that guards it, once that operation has checked what the
+// file says, as WriteFile writes others: nothing happens when the file is
+// as asked, and the drift ledger keeps what was written.
+func WriteGuarded(ctx context.Context, env *Env, in WriteFileInput) (Result, error) {
+	if err := CheckGuardedFile(in); err != nil {
+		return Result{}, fmt.Errorf("%w: %w", err, system.ErrInvalid)
+	}
+	f, err := beneathRoot(env.System.Files, in.Path, false)
+	if err != nil {
+		return Result{}, err
+	}
+	return writeFileVia(ctx, env, f, in)
+}
 
 func ownedBy(info system.FileInfo, o system.Owner) bool {
 	user, group := o.User, o.Group
@@ -101,13 +148,21 @@ type EnsureDirInput struct {
 
 // Validate implements Input.
 func (in EnsureDirInput) Validate() error {
-	if err := checkWrite(in.Path); err != nil {
+	if err := checkManaged(in.Path); err != nil {
 		return err
 	}
 	if err := checkFileMode(in.Mode, true); err != nil {
 		return err
 	}
-	return checkOwner(in.Owner)
+	if err := checkOwner(in.Owner); err != nil {
+		return err
+	}
+	// Directories at, in and above a guarded one are root's, so nobody
+	// else can put anything in them or move them aside.
+	if guardOf(in.Path) != unguarded && !rootsOnly(in.Mode, in.Owner) {
+		return fmt.Errorf("%s is guarded or holds a guarded directory, so it is root's and only root may change it", in.Path)
+	}
+	return nil
 }
 
 // EnsureDir makes sure a directory exists with the given mode and owner.
@@ -119,7 +174,7 @@ var EnsureDir = Register(Def[EnsureDirInput, Result]{
 		return []system.Effect{{Type: system.EffectFile, Action: "mkdir", Target: in.Path}}
 	},
 	Run: func(ctx context.Context, env *Env, in EnsureDirInput) (Result, error) {
-		f, err := beneath(env, in.Path, false)
+		f, err := beneathRoot(env.System.Files, in.Path, false)
 		if err != nil {
 			return Result{}, err
 		}
@@ -150,7 +205,7 @@ var EnsureDir = Register(Def[EnsureDirInput, Result]{
 		}
 		var missing []string
 		if in.Parents {
-			for dir := path.Dir(in.Path); checkWrite(dir) == nil; dir = path.Dir(dir) {
+			for dir := path.Dir(in.Path); checkManaged(dir) == nil; dir = path.Dir(dir) {
 				if _, err := f.Stat(ctx, dir); err == nil {
 					break
 				}
@@ -182,9 +237,11 @@ type RemovePathInput struct {
 	Recursive bool   `json:"recursive,omitempty" doc:"Remove a directory with everything in it"`
 }
 
-// Validate implements Input.
+// Validate implements Input. Removing never puts anything where a
+// guarded directory was, since only root's own directories can be made
+// there again, so it is allowed at, inside and above one.
 func (in RemovePathInput) Validate() error {
-	if err := checkWrite(in.Path); err != nil {
+	if err := checkManaged(in.Path); err != nil {
 		return err
 	}
 	if isWriteRoot(in.Path) {
@@ -202,7 +259,7 @@ var RemovePath = Register(Def[RemovePathInput, Result]{
 		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: in.Path, Destructive: true}}
 	},
 	Run: func(ctx context.Context, env *Env, in RemovePathInput) (Result, error) {
-		f, err := beneath(env, in.Path, false)
+		f, err := beneathRoot(env.System.Files, in.Path, false)
 		if err != nil {
 			return Result{}, err
 		}
@@ -237,8 +294,11 @@ type EnsureSymlinkInput struct {
 
 // Validate implements Input.
 func (in EnsureSymlinkInput) Validate() error {
-	if err := checkWrite(in.Path); err != nil {
+	if err := checkManaged(in.Path); err != nil {
 		return err
+	}
+	if guardOf(in.Path) != unguarded && !releaseLink(in) {
+		return errGuarded(in.Path)
 	}
 	if mountPointParent(path.Dir(in.Path)) {
 		return fmt.Errorf("%s is where data disks are mounted, so it holds directories only", path.Dir(in.Path))
@@ -248,6 +308,15 @@ func (in EnsureSymlinkInput) Validate() error {
 		target = path.Join(path.Dir(in.Path), target)
 	}
 	return checkRead(path.Clean(target))
+}
+
+// releaseLink reports whether a link is the one place the generic
+// operations link inside a guarded directory: a name of the directory
+// itself pointing at a sibling, such as a line pointing at its patch
+// release, which keeps everything it reaches inside the directory.
+func releaseLink(in EnsureSymlinkInput) bool {
+	t := in.Target
+	return guardOf(path.Dir(in.Path)) == atGuarded && t != "" && t != "." && t != ".." && !strings.Contains(t, "/")
 }
 
 // EnsureSymlink points a symbolic link at a target, replacing an existing
@@ -260,7 +329,7 @@ var EnsureSymlink = Register(Def[EnsureSymlinkInput, Result]{
 		return []system.Effect{{Type: system.EffectFile, Action: "link", Target: in.Path, Detail: in.Target}}
 	},
 	Run: func(ctx context.Context, env *Env, in EnsureSymlinkInput) (Result, error) {
-		f, err := beneath(env, in.Path, false)
+		f, err := beneathRoot(env.System.Files, in.Path, false)
 		if err != nil {
 			return Result{}, err
 		}

@@ -2,13 +2,13 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
@@ -43,7 +43,7 @@ func newOpenAPICommand() *cobra.Command {
 			}
 			switch {
 			case chosen > 1:
-				return errors.New("--agent, --addon and --kinds print different documents; choose one")
+				return cli.Error("cli.openapi.choose_one")
 			case agentProtocol:
 				doc, err = agent.NewServer(nil, updates.Build().Version, nil).OpenAPI()
 			case addonProtocol:

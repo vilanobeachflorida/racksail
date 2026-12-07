@@ -35,6 +35,45 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
+// racksail dev's newly installed simulated server has the kernel and clock
+// defaults the installer applies, while the one it kept from an earlier
+// run stays as it was left.
+func TestDevStartsWithTheInstallersDefaults(t *testing.T) {
+	ctx := context.Background()
+	dir := shortTemp(t)
+	t.Setenv("XDG_DATA_HOME", dir)
+	cfg, err := config.Dev(dir, config.DevAddresses{Panel: "127.0.0.1:0", EdgeHTTP: "127.0.0.1:0", EdgeHTTPS: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDevServer(ctx, cfg, dir, false, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := d.machine.Backend()
+	if v, err := b.Sysctl.Get(ctx, "net.ipv4.tcp_congestion_control"); err != nil || v != "bbr" {
+		t.Errorf("congestion control = %q, %v; want bbr", v, err)
+	}
+	for _, p := range []string{system.KernelSysctlFile, system.ZramGeneratorFile, system.TimesyncdDropIn} {
+		if _, err := b.Files.Stat(ctx, p); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	if err := b.Sysctl.Set(ctx, "net.ipv4.tcp_congestion_control", "cubic"); err != nil {
+		t.Fatal(err)
+	}
+	d.close(ctx)
+
+	d, err = newDevServer(ctx, cfg, dir, false, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close(ctx)
+	if v, _ := d.machine.Backend().Sysctl.Get(ctx, "net.ipv4.tcp_congestion_control"); v != "cubic" {
+		t.Errorf("the kept server was tuned again: congestion control = %q", v)
+	}
+}
+
 // The panel, the simulated agent and the edge run in one process, as
 // racksail dev runs them: a module's route goes through the panel's edge
 // router, its files through the agent, and the page comes out of the edge.

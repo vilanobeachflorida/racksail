@@ -1,6 +1,7 @@
 package databases
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -287,5 +291,36 @@ func TestReleasesPassTheAgentProtocol(t *testing.T) {
 		if _, err := client.Call(ctx, InstallRelease.Name(), raw, agent.CallOptions{Check: true}); err != nil {
 			t.Errorf("%s %s: %v", r.Engine, r.Series, err)
 		}
+	}
+}
+
+// TestReleasesCheckTheVendorKeyAsTheyUseIt has a key that isn't the
+// vendor's where the vendor's is kept: the release whose signature it
+// would check isn't installed, since only the pinned key vouches for what
+// root runs.
+func TestReleasesCheckTheVendorKeyAsTheyUseIt(t *testing.T) {
+	ctx := context.Background()
+	te := newEnv(t)
+	files := te.Machine.Backend().Files
+	someone, err := openpgp.NewEntity("Someone", "", "someone@example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key bytes.Buffer
+	w, err := armor.Encode(&key, openpgp.PublicKeyType, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := someone.Serialize(w); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	mkdirAll(t, files, keyDir)
+	te.writeFile(t, keyPath("mysql"), key.String(), system.Owner{})
+	if _, err := InstallRelease.Call(ctx, te.Agent, ReleaseInput{Engine: engineMySQL, Version: "8.4"}, agent.CallOptions{}); err == nil || !strings.Contains(err.Error(), "isn't the") {
+		t.Fatalf("installing with someone else's key: %v", err)
+	}
+	if _, err := files.Stat(ctx, modules.RuntimeDir("mysql", "8.4.6")); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the release was unpacked: %v", err)
 	}
 }

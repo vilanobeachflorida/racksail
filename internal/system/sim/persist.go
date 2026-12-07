@@ -38,6 +38,7 @@ func Open(dir string, opts Options) (*Machine, error) {
 	file := filepath.Join(abs, "machine.json")
 	data, err := os.ReadFile(file)
 	var m *Machine
+	loaded := false
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		m = New(opts)
@@ -47,8 +48,9 @@ func Open(dir string, opts Options) (*Machine, error) {
 		if m, err = load(data, opts); err != nil {
 			return nil, fmt.Errorf("the simulated server in %s can't be read (remove the directory to start over): %w", abs, err)
 		}
+		loaded = true
 	}
-	m.store = &store{dir: abs, m: m, mirrored: map[string]mirrorEntry{}}
+	m.store = &store{dir: abs, m: m, mirrored: map[string]mirrorEntry{}, loaded: loaded}
 	// The copy on disk may be stale or missing; start it over.
 	if err := os.RemoveAll(m.store.root()); err != nil {
 		return nil, err
@@ -58,6 +60,10 @@ func Open(dir string, opts Options) (*Machine, error) {
 	}
 	return m, nil
 }
+
+// Loaded reports whether Open found the machine in its directory, rather
+// than installing a new one there.
+func (m *Machine) Loaded() bool { return m.store != nil && m.store.loaded }
 
 // Flush saves a machine opened with Open right away, for callers that need
 // what an operation wrote to be on disk now.
@@ -87,8 +93,9 @@ func (m *Machine) HostPath(p string) string {
 }
 
 type store struct {
-	dir string
-	m   *Machine
+	dir    string
+	m      *Machine
+	loaded bool
 
 	mu      sync.Mutex
 	timer   *time.Timer

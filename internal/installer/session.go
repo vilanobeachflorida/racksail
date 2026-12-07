@@ -86,13 +86,16 @@ func NewSession(ctx context.Context, b *system.Backend, source string) (*Session
 		s.Options.BasicGraphics = KernelBasicGraphics(string(cmdline))
 		s.Options.AbsentPorts = AbsentSerialPorts(ctx, b.Files, s.Options.Consoles)
 	}
+	facts, err := b.Facts.Facts(ctx)
 	if ImageVariant(ctx, b.Files) == "firmware" {
-		facts, err := b.Facts.Facts(ctx)
 		if err != nil {
 			return nil, err
 		}
 		s.Options.Firmware = FirmwarePackages(facts)
 	}
+	// Without the facts the connection tracking table gets its smallest
+	// size rather than the install failing.
+	s.Options.MemoryBytes = facts.MemoryBytes
 	return s, nil
 }
 

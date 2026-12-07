@@ -54,7 +54,7 @@ var warningMessages = map[string]string{
 	"compose.left_out.attach":      "{service}: {key} is left out: output is always kept.",
 	"compose.left_out.develop":     "{service}: {key} is left out: it is for development tools.",
 
-	"unraid.privileged":          "The template runs the app privileged, with every privilege of the server. Accept the risk only if the app needs it.",
+	"unraid.privileged":          "The template runs the app privileged, with every privilege of the server. Accept the risk only if the app needs it; root on this server has to allow such apps too.",
 	"unraid.host_network":        "The template runs the app on the server's own network. Accept the risk, or give it ports on the bridge instead.",
 	"unraid.container_network":   "The template runs the app in the network of the container {container}, which apps here don't, so it gets the bridge instead.",
 	"unraid.custom_network":      "The template puts the app on the network {network}. Choose a container network for it, such as one with addresses on the LAN.",

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ import (
 func TestRulesValidation(t *testing.T) {
 	hash, _ := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
 	good := Rules{
-		Bots:        &BotPolicy{AI: BotBlock, Other: BotLimit, Limit: 30},
+		Bots:        &BotPolicy{AI: BotBlock, Other: BotLimit, Limit: 30, UserAgents: BotUserAgents{AI: []string{"Helper-User", "kangaroo bot", "Fetcher/2"}, Search: []string{"FindItBot"}}},
 		Access:      []AccessRule{{Path: "/admin", Allow: []string{"10.0.0.0/8", "2001:db8::1"}}},
 		WAF:         WAFBlock,
 		Maintenance: &MaintenanceRule{Body: "<p>Back soon</p>", AllowFrom: []string{"203.0.113.7"}, RetryAfter: 600},
@@ -36,6 +37,10 @@ func TestRulesValidation(t *testing.T) {
 	}
 	bad := map[string]Rules{
 		"bot action":        {Bots: &BotPolicy{AI: "maybe"}},
+		"short bot name":    {Bots: &BotPolicy{UserAgents: BotUserAgents{AI: []string{"ab"}}}},
+		"bot name on lines": {Bots: &BotPolicy{UserAgents: BotUserAgents{AI: []string{"Helper\nDisallow: /"}}}},
+		"bot name spaced":   {Bots: &BotPolicy{UserAgents: BotUserAgents{Other: []string{"Helper "}}}},
+		"many bot names":    {Bots: &BotPolicy{UserAgents: BotUserAgents{Search: slices.Repeat([]string{"FindItBot"}, maxBotUserAgents+1)}}},
 		"empty access":      {Access: []AccessRule{{Path: "/x"}}},
 		"address":           {Access: []AccessRule{{Deny: []string{"not-an-ip"}}}},
 		"firewall":          {WAF: "loud"},
@@ -66,7 +71,7 @@ func TestRulesValidation(t *testing.T) {
 func TestClassifyBot(t *testing.T) {
 	for ua, want := range map[string]BotClass{
 		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36": BotHuman,
-		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)":      BotAI,
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2)":                                  BotAI,
 		"Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)":                           BotAI,
 		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)":                                    BotSearch,
 		"Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)":                                     BotSearch,
@@ -77,6 +82,31 @@ func TestClassifyBot(t *testing.T) {
 		if got := ClassifyBot(ua); got != want {
 			t.Errorf("ClassifyBot(%q) = %s, want %s", ua, got, want)
 		}
+	}
+}
+
+// Names a site adds to a class count clients whose user agents hold them,
+// whatever the case, before the edge's own lists: one the lists take for a
+// person or another class moves to the class it was added to, and the rest
+// are told apart as before.
+func TestClassifyBotWithAddedNames(t *testing.T) {
+	added := BotUserAgents{AI: []string{"HELPER-USER", "ExampleCrawler"}, Search: []string{"FindItBot"}, Other: []string{"googlebot"}}
+	for ua, want := range map[string]BotClass{
+		"Helper-User/1.0; +helper-user@example.com": BotAI,
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ExampleCrawler/1.0; +https://example.com/bot)": BotAI,
+		"Mozilla/5.0 (compatible; FindItBot/3.1)":                                                                     BotSearch,
+		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)":                                    BotOther,
+		"Mozilla/5.0 (compatible; GPTBot/1.2)":                                                                        BotAI,
+		"Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)":                                     BotSearch,
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36": BotHuman,
+		"": BotOther,
+	} {
+		if got := added.Classify(ua); got != want {
+			t.Errorf("Classify(%q) = %s, want %s", ua, got, want)
+		}
+	}
+	if got := (BotUserAgents{}).Classify("Helper-User/1.0"); got != BotHuman {
+		t.Errorf("without names added, a client the lists don't know is %s", got)
 	}
 }
 
@@ -119,7 +149,7 @@ func TestRulesAtTheEdge(t *testing.T) {
 	te := startEdge(t, Options{Dev: true})
 	owner := store.NewID("site")
 	rules := &Rules{
-		Bots:       &BotPolicy{AI: BotBlock},
+		Bots:       &BotPolicy{AI: BotBlock, UserAgents: BotUserAgents{AI: []string{"Helper-User"}}},
 		Access:     []AccessRule{{Path: "/intranet", Deny: []string{"127.0.0.0/8", "::1"}}},
 		Answers:    []FixedAnswer{{Path: "/robots.txt", Body: "User-agent: GPTBot\nDisallow: /"}},
 		Redirects:  []RedirectRule{{From: "/old/*", To: "https://new.test{uri}"}},
@@ -158,6 +188,9 @@ func TestRulesAtTheEdge(t *testing.T) {
 	}
 	if resp, _ := do("GET", "/", http.Header{"User-Agent": {"GPTBot/1.2"}}); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("AI crawlers are blocked: %d", resp.StatusCode)
+	}
+	if resp, _ := do("GET", "/added", http.Header{"User-Agent": {"Helper-User/1.0; +helper-user@example.com"}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a crawler the site adds to the AI class is blocked: %d", resp.StatusCode)
 	}
 	if resp, _ := do("GET", "/intranet/page", nil); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("denied addresses get 403: %d", resp.StatusCode)
@@ -231,10 +264,13 @@ func TestRulesAtTheEdge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var sawBot bool
+	var sawBot, sawAdded bool
 	for _, e := range blocked {
 		if e.Bot == string(BotAI) && e.Status == http.StatusForbidden {
 			sawBot = true
+		}
+		if e.Path == "/added" {
+			sawAdded = e.Bot == string(BotAI)
 		}
 		if e.Status < 400 {
 			t.Errorf("only errors were asked for: %+v", e)
@@ -242,6 +278,9 @@ func TestRulesAtTheEdge(t *testing.T) {
 	}
 	if !sawBot {
 		t.Errorf("the blocked crawler is in the log: %+v", blocked)
+	}
+	if !sawAdded {
+		t.Errorf("the crawler the site added is in the log in the AI class: %+v", blocked)
 	}
 }
 

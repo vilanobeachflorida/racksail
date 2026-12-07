@@ -41,10 +41,7 @@ const measureEvery = 6 * time.Hour
 
 // gather reads what resolving a site needs besides its spec.
 func (r *siteReconciler) gather(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request) (siteInputs, error) {
-	in := siteInputs{Runtimes: map[string]*resolvedRuntime{}, Now: time.Now(), FQDN: req.Facts.FQDN}
-	if in.FQDN == "" {
-		in.FQDN = req.Facts.Hostname
-	}
+	in := siteInputs{Runtimes: map[string]*resolvedRuntime{}, Now: time.Now(), FQDN: factsFQDN(req), PanelHost: r.m.panelHost(), Binary: req.Facts.Racksail()}
 	acct, err := account.Kind.Get(ctx, req.Read, obj.Scope.ID)
 	if err != nil {
 		return in, fmt.Errorf("the site's account: %w", err)
@@ -112,6 +109,15 @@ func (r *siteReconciler) gather(ctx context.Context, obj *store.Object[SiteSpec,
 	}
 	in.Address = r.address(ctx, req.Read, capabilities.OwnerOf(&store.Resource{ID: obj.ID, Kind: Site.Name(), Scope: obj.Scope}))
 	return in, nil
+}
+
+// factsFQDN is the name of the server a site runs on, which its temporary
+// address is under.
+func factsFQDN(req reconcile.Request) string {
+	if req.Facts.FQDN != "" {
+		return req.Facts.FQDN
+	}
+	return req.Facts.Hostname
 }
 
 // hostTheme is the theme of whoever hosts an account's sites: its
@@ -653,7 +659,7 @@ func (r *siteReconciler) planApache(ctx context.Context, obj *store.Object[SiteS
 		// Another site keeps the account's Apache; it plans it.
 		return nil, nil, nil
 	}
-	a := apacheConfig{Account: self.Account, Port: apachePort(sites), Sites: sites}
+	a := apacheConfig{Account: self.Account, Port: apachePort(sites), Sites: sites, Binary: self.Binary}
 	units, enable, err := apacheUnits(a)
 	if err != nil {
 		return nil, nil, err
@@ -690,7 +696,7 @@ func (r *siteReconciler) apacheSites(ctx context.Context, req reconcile.Request,
 		case s.Deleted() || s.Spec.Suspended != nil:
 			continue
 		}
-		c, err := resolveSite(s.ID, s.Spec, s.Status, siteInputs{Account: self.Account, Runtimes: map[string]*resolvedRuntime{}, Now: time.Now()})
+		c, err := resolveSite(s.ID, s.Spec, s.Status, siteInputs{Account: self.Account, Runtimes: map[string]*resolvedRuntime{}, Now: time.Now(), FQDN: factsFQDN(req), PanelHost: r.m.panelHost(), Binary: self.Binary})
 		if err != nil {
 			continue
 		}

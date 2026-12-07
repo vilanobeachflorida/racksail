@@ -334,6 +334,11 @@ var InstallRelease = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 				if err != nil {
 					return agent.Result{}, fmt.Errorf("the %s key: %w", vendorKeys[r.Key].Title, err)
 				}
+				// Checked again as it is used: only the vendor's key may
+				// vouch for what root runs.
+				if fp, err := fingerprintOf(key); err != nil || !trusted(env, vendorKeys[r.Key], fp) {
+					return agent.Result{}, fmt.Errorf("%s isn't the %s key Racksail pins: %w", keyPath(r.Key), vendorKeys[r.Key].Title, system.ErrInvalid)
+				}
 				a.Signature = &system.ArchiveSignature{Key: r.Key, URL: f.Signature, PublicKey: key}
 			case verifyChecksum:
 				a.SHA256 = f.SHA256

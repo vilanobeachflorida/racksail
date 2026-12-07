@@ -181,7 +181,7 @@ func TestTheLinuxConsoleTakesThePalette(t *testing.T) {
 func TestWaitingConsolesFollowTheInstall(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "installer.out")
 	var screen strings.Builder
-	w, done, err := mirrorOutput(&screen, file, "tty1")
+	w, done, err := mirrorOutput(&screen, file, "tty1", installer.Words{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestWaitingConsolesFollowTheInstall(t *testing.T) {
 	if none.String() != "" {
 		t.Errorf("a missing copy showed %q", none.String())
 	}
-	if _, _, err := mirrorOutput(io.Discard, filepath.Join(file, "not-a-directory", "out"), "tty1"); err == nil {
+	if _, _, err := mirrorOutput(io.Discard, filepath.Join(file, "not-a-directory", "out"), "tty1", installer.Words{}); err == nil {
 		t.Error("a copy that can't be written is an error")
 	}
 }
@@ -224,7 +224,7 @@ func TestAFollowerShowsAnInstallStartedAgain(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "installer.out")
 	install := func(says string) {
 		t.Helper()
-		w, done, err := mirrorOutput(io.Discard, file, "tty1")
+		w, done, err := mirrorOutput(io.Discard, file, "tty1", installer.Words{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -297,7 +297,7 @@ func TestFollowersSayWhichConsoleTakesTheKeys(t *testing.T) {
 	serial.waitFor(t, "The installer is running on tty1, which takes the keys it asks for. This console follows it.\n")
 
 	var tty1 strings.Builder
-	w, done, err := mirrorOutput(&tty1, l.output, "tty1")
+	w, done, err := mirrorOutput(&tty1, l.output, "tty1", installer.Words{})
 	if err != nil {
 		t.Fatal(err)
 	}

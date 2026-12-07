@@ -10,6 +10,8 @@ import (
 
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // BotClass is what kind of client sent a request, judged by its user
@@ -47,6 +49,44 @@ var (
 	}
 )
 
+// BotUserAgents are names a route counts in a class besides those the
+// edge's lists know, for a bot they miss. A name matches a user agent that
+// contains it, whatever the case, and comes before the edge's lists, so it
+// can also move a client from one class to another.
+type BotUserAgents struct {
+	Search []string `json:"search,omitempty"`
+	AI     []string `json:"ai,omitempty"`
+	Other  []string `json:"other,omitempty"`
+}
+
+// maxBotUserAgents is how many names a class may have added.
+const maxBotUserAgents = 50
+
+// botUserAgentPattern is a name added to a class: what robots.txt's
+// User-agent lines and user agents' product tokens hold, three to 64
+// characters without a space at either end.
+var botUserAgentPattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9 ._+/-]{1,62}[A-Za-z0-9._+/-]$`)
+
+// ValidBotUserAgent reports whether a name may be added to a class.
+func ValidBotUserAgent(name string) bool { return botUserAgentPattern.MatchString(name) }
+
+// Classify says what kind of client a user agent belongs to, by the names
+// added to the classes first and then as ClassifyBot does.
+func (a BotUserAgents) Classify(userAgent string) BotClass {
+	ua := strings.ToLower(userAgent)
+	for _, list := range []struct {
+		names []string
+		class BotClass
+	}{{a.AI, BotAI}, {a.Search, BotSearch}, {a.Other, BotOther}} {
+		for _, name := range list.names {
+			if name != "" && strings.Contains(ua, strings.ToLower(name)) {
+				return list.class
+			}
+		}
+	}
+	return ClassifyBot(userAgent)
+}
+
 // ClassifyBot says what kind of client a user agent belongs to. A request
 // without one is a bot's, since every browser sends one.
 func ClassifyBot(userAgent string) BotClass {
@@ -77,10 +117,11 @@ const (
 // botsHandler applies a route's bot policy: it lets each class through,
 // limits how often one address of it may ask, or refuses it.
 type botsHandler struct {
-	Search BotAction `json:"search,omitempty"`
-	AI     BotAction `json:"ai,omitempty"`
-	Other  BotAction `json:"other,omitempty"`
-	Limit  int       `json:"limit,omitempty"`
+	Search     BotAction     `json:"search,omitempty"`
+	AI         BotAction     `json:"ai,omitempty"`
+	Other      BotAction     `json:"other,omitempty"`
+	Limit      int           `json:"limit,omitempty"`
+	UserAgents BotUserAgents `json:"userAgents,omitzero"`
 
 	limiter *windowLimiter
 }
@@ -114,7 +155,7 @@ func (h *botsHandler) action(c BotClass) BotAction {
 
 // ServeHTTP implements caddyhttp.MiddlewareHandler.
 func (h *botsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
-	class := ClassifyBot(r.UserAgent())
+	class := h.UserAgents.Classify(r.UserAgent())
 	caddyhttp.SetVar(r.Context(), varBot, string(class))
 	switch h.action(class) {
 	case BotBlock:

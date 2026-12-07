@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 )
 
@@ -30,6 +31,6 @@ func (c *core) bootstrap(ctx context.Context, out io.Writer) error {
 		c.log.Warn("keeping the setup code for the console", "error", err)
 	}
 	c.log.Warn("the panel has no admin yet; open it and create one with the setup code printed below, or shown on the server's console")
-	_, err = fmt.Fprintf(out, "\nNo admin yet. Open the panel and create the first admin with this one-time setup code:\n\n    %s\n\n", code)
+	_, err = fmt.Fprintf(out, "\n%s\n\n    %s\n\n", cli.Say("cli.panel.setup_code"), code)
 	return err
 }

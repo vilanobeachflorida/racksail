@@ -25185,7 +25185,7 @@ export interface components {
             containerLabels?: {
                 [key: string]: string;
             };
-            /** @description Where the app's data volumes live on the server. It is chosen when the app is created and can't be changed. */
+            /** @description Where the app's data volumes live on the server: a directory of its own in the app data location, or in the account's apps directory for an account's app. It is chosen when the app is created and can't be changed, and deleting the app deletes it with everything in it. */
             dataDir?: string;
             /** @description A database the app gets on the server's database servers, which the Databases module makes, and the variables it reaches it through */
             database?: components["schemas"]["ContainersAppDatabase"];
@@ -26058,7 +26058,7 @@ export interface components {
              *         image: nginx:1.27
              */
             compose: string;
-            /** @description Where the stack's named volumes and relative paths are on the server. It is chosen when the stack is created and can't be changed. */
+            /** @description Where the stack's named volumes and relative paths are on the server: a directory of its own in the app data location, or in the account's apps directory for an account's stack. It is chosen when the stack is created and can't be changed, and deleting the stack deletes it with everything in it. */
             dataDir?: string;
             /** @description What the stack is for */
             description?: string;
@@ -40652,7 +40652,7 @@ export interface components {
         };
         MonitoringBotRules: {
             /**
-             * @description AI crawlers, which collect pages for training and answering questions: allow, limit or block; allowed when left out
+             * @description AI crawlers, which collect pages for training and answering questions: allow, limit or block; allowed when left out. Racksail knows many by their user agents but not every one; the site's rules can add others
              * @enum {string}
              */
             ai?: "" | "allow" | "limit" | "block";
@@ -52200,7 +52200,7 @@ export interface components {
         };
         WebBotRules: {
             /**
-             * @description AI crawlers, which collect pages for training and answering questions
+             * @description AI crawlers, which collect pages for training and answering questions. Racksail knows many by their user agents but not every one: add others to userAgents.ai
              * @enum {string}
              */
             ai?: "allow" | "limit" | "block";
@@ -52219,6 +52219,16 @@ export interface components {
              * @enum {string}
              */
             search?: "allow" | "limit" | "block";
+            /** @description Bots counted in a class besides those Racksail knows, by a name their user agents hold */
+            userAgents?: components["schemas"]["WebBotUserAgents"];
+        };
+        WebBotUserAgents: {
+            /** @description Names counted as AI crawlers, matching a user agent that contains them, whatever the case; robots.txt's block-ai mode asks them to stay out too */
+            ai?: string[] | null;
+            /** @description Names counted as other bots, matching a user agent that contains them, whatever the case */
+            other?: string[] | null;
+            /** @description Names counted as search engines, matching a user agent that contains them, whatever the case */
+            search?: string[] | null;
         };
         WebBuildSettings: {
             /**

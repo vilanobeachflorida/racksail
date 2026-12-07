@@ -162,7 +162,7 @@ func (r *shellReconciler) Plan(ctx context.Context, obj *store.Object[ShellSpec,
 			agent.RemoveUnit.Step(agent.UnitInput{Name: serviceUnit}),
 		}}, nil
 	}
-	socket, service, err := renderShellUnits(slug)
+	socket, service, err := renderShellUnits(slug, req.Facts.Racksail())
 	if err != nil {
 		return reconcile.Plan{}, err
 	}

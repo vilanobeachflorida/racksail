@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -398,6 +399,57 @@ func TestContainersUpdateRestart(t *testing.T) {
 	info, err := b.Containers.InspectContainer(ctx, dockerRef, "web")
 	if err != nil || info.Restart != "on-failure" || info.MaxRetries != 3 {
 		t.Errorf("inspected %+v (%v)", info, err)
+	}
+}
+
+// Inspecting a container says what of the server it was given, binds and
+// mounts alike, and its devices, so the agent can tell one that could take
+// the server over.
+func TestContainersInspectWhatTheyWereGiven(t *testing.T) {
+	ctx := context.Background()
+	b, _, _, _, _ := engineBackend(t, map[string]http.HandlerFunc{
+		"GET /containers/tools/json": answer(map[string]any{
+			"Id": "c2", "Name": "/tools",
+			"HostConfig": map[string]any{"Privileged": false, "CapAdd": []string{"NET_ADMIN", "sys_admin"}},
+			"Mounts": []map[string]any{
+				{"Type": "bind", "Source": "/var/run/docker.sock", "Destination": "/var/run/docker.sock"},
+				{"Type": "volume", "Source": "/var/lib/docker/volumes/x/_data", "Destination": "/data"},
+				{"Type": "bind", "Source": "/srv/racksail/apps/tools", "Destination": "/config"},
+			},
+		}),
+		"GET /containers/web/json": answer(map[string]any{"Id": "c1", "Name": "/web", "HostConfig": map[string]any{"Privileged": true}}),
+		"GET /containers/kiosk/json": answer(map[string]any{
+			"Id": "c3", "Name": "/kiosk",
+			"HostConfig": map[string]any{"Devices": []map[string]any{
+				{"PathOnHost": "/dev/dri/renderD128", "PathInContainer": "/dev/dri/renderD128", "CgroupPermissions": "rwm"},
+				{"PathOnHost": "/dev/input/event2", "PathInContainer": "/dev/input/event0", "CgroupPermissions": "rwm"},
+			}},
+		}),
+		"GET /containers/media/json": answer(map[string]any{
+			"Id": "c4", "Name": "/media",
+			"HostConfig": map[string]any{"Devices": []map[string]any{{"PathOnHost": "/dev/dri", "PathInContainer": "/dev/dri", "CgroupPermissions": "rwm"}}},
+		}),
+	})
+	info, err := b.Containers.InspectContainer(ctx, dockerRef, "tools")
+	if err != nil || info.Privileged || !slices.Equal(info.CapAdd, []string{"NET_ADMIN", "sys_admin"}) ||
+		!slices.Equal(info.Binds, []string{"/var/run/docker.sock", "/srv/racksail/apps/tools"}) {
+		t.Fatalf("inspected %+v (%v)", info, err)
+	}
+	if got := info.TakesServer(); !strings.Contains(got, "socket") {
+		t.Errorf("the engine's socket could take the server over: %q", got)
+	}
+	if info, err := b.Containers.InspectContainer(ctx, dockerRef, "web"); err != nil || !info.Privileged || info.TakesServer() == "" {
+		t.Errorf("inspected %+v (%v)", info, err)
+	}
+	info, err = b.Containers.InspectContainer(ctx, dockerRef, "kiosk")
+	if err != nil || !slices.Equal(info.Devices, []string{"/dev/dri/renderD128", "/dev/input/event2"}) {
+		t.Fatalf("inspected %+v (%v)", info, err)
+	}
+	if got := info.TakesServer(); !strings.Contains(got, "/dev/input/event2") {
+		t.Errorf("the server's keyboard could take the server over: %q", got)
+	}
+	if info, err := b.Containers.InspectContainer(ctx, dockerRef, "media"); err != nil || !slices.Equal(info.Devices, []string{"/dev/dri"}) || info.TakesServer() != "" {
+		t.Errorf("a GPU can't take the server over: %+v, %q (%v)", info, info.TakesServer(), err)
 	}
 }
 

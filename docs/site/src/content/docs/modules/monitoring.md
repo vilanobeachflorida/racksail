@@ -80,6 +80,8 @@ With the [hosting module](../hosting/) on, an account's sites have visitor analy
 
 A site's **Bots** tab shows who crawls it, by the classes the edge tells clients apart by: people, search engines, AI crawlers and other bots, with each class's share of the requests, a chart by day, and the bots that asked the most, by name. Under **What the edge does with bots**, choose for each class to let them in, limit how many requests a minute one address may make, or block them, and what the site's `robots.txt` says: the site's own, keep AI crawlers out, or keep every crawler out. **Preview the change** shows it as a change of the site, which the edge applies without a reload and you can undo like any other.
 
+The edge knows bots by what their user agents say, from lists of the crawlers it recognizes, and those lists don't cover every AI crawler or bot: one they miss counts as a person when its user agent names no bot. Add it in the site's rules, under **Bots Racksail doesn't know**, as a search engine, an AI crawler or another bot. A name you add counts every client whose user agent contains it, whatever the case, in that class, ahead of the edge's own lists, in what the edge does, in the access log and on the **Bots** tab, and the names added as AI crawlers are also asked to stay out when `robots.txt` keeps AI crawlers out.
+
 ## Early warnings
 
 Monitoring looks for trouble on its own, every five minutes, without any rule:

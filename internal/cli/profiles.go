@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
@@ -47,7 +46,7 @@ func ProfilesPath() (string, error) {
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
-		return "", fmt.Errorf("finding where to keep profiles: %w; set %s", err, ConfigEnv)
+		return "", Wrap(err, "cli.profile.no_config_dir", "env", ConfigEnv)
 	}
 	return filepath.Join(dir, "racksail", "cli.json"), nil
 }
@@ -75,11 +74,11 @@ func LoadProfiles() (*Profiles, error) {
 			return nil, err
 		}
 		if fi.Mode().Perm()&0o077 != 0 {
-			return nil, fmt.Errorf("%s holds API tokens but other users can read it; run chmod 600 %s", path, path)
+			return nil, Error("cli.profile.readable", "file", path)
 		}
 	}
 	if err := json.NewDecoder(f).Decode(p); err != nil {
-		return nil, fmt.Errorf("reading %s: %w", path, err)
+		return nil, Wrap(err, "cli.error.reading", "file", path)
 	}
 	if p.Profiles == nil {
 		p.Profiles = map[string]*Profile{}
@@ -158,7 +157,7 @@ func ProfileName(server string) string {
 func NormalizeServer(server string) (string, error) {
 	server = strings.TrimSpace(server)
 	if server == "" {
-		return "", errors.New("give the panel's address with --server, such as https://panel.example.com")
+		return "", Error("cli.server.missing")
 	}
 	if !strings.Contains(server, "://") {
 		scheme := "https://"
@@ -173,10 +172,10 @@ func NormalizeServer(server string) (string, error) {
 	}
 	u, err := url.Parse(server)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return "", fmt.Errorf("%s isn't a panel address; use one such as https://panel.example.com", server)
+		return "", Error("cli.server.invalid", "server", server)
 	}
 	if u.User != nil {
-		return "", errors.New("put the API token in a profile or RACKSAIL_TOKEN, not in the panel's address")
+		return "", Error("cli.server.token_in_url", "env", TokenEnv)
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/")
 	u.RawQuery, u.Fragment = "", ""

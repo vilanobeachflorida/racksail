@@ -6,23 +6,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"path"
+	"os"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
-	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // The words of the installer's screens, its browser mode's page, what an
-// unattended install writes, and the console's status screen and menu are
-// ICU messages like the panel's: messages/en.json holds them in English,
-// and a translation is messages/<locale>.json with the same keys. The
-// installer speaks the language its answers give the installed system, the
-// browser mode's page the browser's, and the console the installed
-// system's.
+// unattended install and racksail install write, and the console's status
+// screen and menu are ICU messages like the panel's: messages/en.json holds
+// them in English, and a translation is messages/<locale>.json with the
+// same keys. The installer speaks the language its answers give the
+// installed system, the browser mode's page the browser's, the console the
+// installed system's, and racksail install, until it has answers, the
+// terminal's.
 //
 //go:embed messages/*.json
 var messageFiles embed.FS
@@ -32,8 +32,6 @@ var (
 	messages     *i18n.Catalog
 	messagesErr  error
 )
-
-var localeFile = lazyregexp.New(`^([a-z]{2,3}(-[A-Za-z0-9]{2,8})*)\.json$`)
 
 // Messages returns the installer's catalog, in every language there is a
 // translation for.
@@ -52,51 +50,9 @@ func MessagesErr() error {
 // loadMessages reads the message catalogs. A translation may only hold
 // keys the English catalog has.
 func loadMessages(files fs.FS) (*i18n.Catalog, error) {
-	c := i18n.NewCatalog()
-	read := func(name string) (map[string]string, error) {
-		data, err := fs.ReadFile(files, path.Join("messages", name))
-		if err != nil {
-			return nil, err
-		}
-		var m map[string]string
-		if err := json.Unmarshal(data, &m); err != nil {
-			return nil, fmt.Errorf("installer: messages/%s: %w", name, err)
-		}
-		return m, nil
-	}
-	english, err := read("en.json")
+	c, err := i18n.LoadCatalog(files, "messages")
 	if err != nil {
-		return c, err
-	}
-	c.Add(i18n.English, english)
-	entries, err := fs.ReadDir(files, "messages")
-	if err != nil {
-		return c, err
-	}
-	var errs []string
-	for _, e := range entries {
-		m := localeFile.FindStringSubmatch(e.Name())
-		if m == nil {
-			errs = append(errs, "messages/"+e.Name()+" isn't named after a locale")
-			continue
-		}
-		if m[1] == string(i18n.English) {
-			continue
-		}
-		translated, err := read(e.Name())
-		if err != nil {
-			errs = append(errs, err.Error())
-			continue
-		}
-		for key := range translated {
-			if _, ok := english[key]; !ok {
-				errs = append(errs, fmt.Sprintf("messages/%s has %s, which English doesn't", e.Name(), key))
-			}
-		}
-		c.Add(i18n.Locale(m[1]), translated)
-	}
-	if len(errs) > 0 {
-		return c, fmt.Errorf("installer: %s", strings.Join(errs, "; "))
+		return c, fmt.Errorf("installer: %w", err)
 	}
 	return c, nil
 }
@@ -110,6 +66,14 @@ type Words struct {
 // WordsFor returns the words of a locale as answers files write it, such
 // as en-US or de-DE, English for words it has no translation of.
 func WordsFor(locale string) Words { return Words{Locale: i18n.Locale(locale)} }
+
+// TerminalWords are the words of the language the terminal this process
+// runs in names, or else the server's own, as i18n.TerminalLocale picks it:
+// what racksail install says on a running server, and on the installer
+// image before it has answers.
+func TerminalWords() Words {
+	return Words{Locale: i18n.TerminalLocale(os.Getenv, os.ReadFile, Messages().Locales())}
+}
 
 // T returns the message key with its placeholders filled in from pairs of
 // names and values, such as T("installer.account.fetching", "login", "octocat").
@@ -214,7 +178,7 @@ func LocaleTag(posix string) string {
 
 // defaultLocaleFile is where Debian keeps the system's locale, which the
 // install writes.
-const defaultLocaleFile = "/etc/default/locale"
+const defaultLocaleFile = i18n.SystemLocaleFile
 
 // SystemLocale is the installed system's locale, from the LANG of
 // /etc/default/locale, as a tag such as de-DE; it is "" for English or

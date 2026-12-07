@@ -102,6 +102,8 @@ A site serves a domain once it is verified, so nobody can take another person's 
 - the verification file is served at the domain, or
 - the domain already points to the server.
 
+Some names are never a site's to serve. The server's own name and every name under it are where temporary addresses are, the panel's host name and every name under it are the panel's, and names under `sslip.io` are where temporary addresses are when the server has no name, so no site can have them, nor a wildcard that covers one. A site can't have a name the server already serves for another site, such as its www address or a name its wildcard covers, or for someone else, such as an app published there, nor a name in a DNS zone here that is another account's. A name in one of the server's own zones is for the server's admins to give. A site that had one of the server's own names before keeps it in its settings, but isn't served there.
+
 A domain that only points to the server isn't verified when another account's site has a domain above it, such as `example.com` above `shop.example.com`: that account's DNS may send every name below its domain here. The TXT record or the file verify such a domain. Under a domain that isn't verified, **How to verify it** shows the record to make and the address of the file, and **Check again** looks at once rather than at the next check.
 
 When the DNS module hosts the zone, the site's records are made there, pointing at the address the site is reached at: its own dedicated address, its account's or its reseller's, or the server's shared one. When an address is dedicated to the site, its account or its reseller, or freed, the records follow by themselves. Otherwise the **Domains** tab lists the records to make where the domain's DNS is hosted, and **Look them up** says which are in place. The first domain is the main one; a domain's menu makes it the main one, or sends its visitors to the main one rather than serving the site there. The www address can redirect to the bare domain, the other way round, answer as well, or not exist.
@@ -143,7 +145,7 @@ A site's rules run on the edge before the site answers:
 - CORS for pages of other origins, and hotlink protection,
 - error pages and a maintenance page, which addresses you name still get past,
 - the web application firewall, Coraza with the OWASP Core Rule Set, detecting or blocking,
-- what happens to search engines, AI crawlers and other bots, with robots.txt,
+- what happens to search engines, AI crawlers and other bots, with robots.txt, and bots the edge doesn't know by name that the site counts in a class all the same,
 - the page cache, which answers anonymous visitors without asking the site and leaves alone visitors with the framework's sign-in cookies.
 
 ## Tools

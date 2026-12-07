@@ -11,7 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -44,6 +46,28 @@ func TestPackageMatchesTheGoldenFile(t *testing.T) {
 	}
 	if !bytes.Equal(b.Bytes(), want) {
 		t.Errorf("the package's files differ from %s; run go test ./packaging/deb -update after an intended change\n%s", golden, b.String())
+	}
+}
+
+// The package applies the convert plan's defaults by running racksail
+// install --defaults, so it takes only the ones that applies.
+func TestPackageTakesOnlyTheDefaultsTheBinaryApplies(t *testing.T) {
+	p, err := Render(Binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Defaults || !slices.Contains(p.Depends, system.ZramPackage) || !slices.Contains(p.Depends, system.TimeSyncPackage) {
+		t.Errorf("defaults = %v, depends = %v", p.Defaults, p.Depends)
+	}
+	step := installer.Step{Title: "Tune the kernel"}
+	for _, op := range []agent.Step{
+		agent.ApplyKernelDefaults.Step(agent.KernelDefaultsInput{}),
+		agent.ApplyKernelDefaults.Step(agent.KernelDefaultsInput{Zram: true, Overrides: map[string]string{"vm.swappiness": "1"}}),
+		agent.ConfigureTimeSync.Step(agent.TimeSyncInput{Sync: system.TimeSync{Servers: []string{"ntp.example.test"}}}),
+	} {
+		if err := (&Package{}).addDefault(step, op); err == nil {
+			t.Errorf("the package took %+v, which racksail install --defaults doesn't apply", op.Input)
+		}
 	}
 }
 

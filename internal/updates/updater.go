@@ -507,8 +507,9 @@ type settingsReconciler struct {
 	u *Updater
 }
 
-// Plan configures unattended-upgrades as the settings say; the rest of the
-// settings are read when releases are looked for and installed.
+// Plan configures unattended-upgrades as the settings say and keeps a
+// reboot an update scheduled in line with them; the rest of the settings
+// are read when releases are looked for and installed.
 func (r settingsReconciler) Plan(ctx context.Context, obj *store.Object[SettingsSpec, SettingsStatus], req reconcile.Request) (reconcile.Plan, error) {
 	p := obj.Spec.packages()
 	if obj.Deleted() {
@@ -516,7 +517,15 @@ func (r settingsReconciler) Plan(ctx context.Context, obj *store.Object[Settings
 		// updates, as it does when they are left empty.
 		p = SettingsSpec{}.packages()
 	}
-	return reconcile.Plan{Steps: []agent.Step{agent.ConfigureUpdates.Step(unattended(p))}}, nil
+	steps := []agent.Step{agent.ConfigureUpdates.Step(unattended(p))}
+	reboot, err := agent.RebootStatus.Call(ctx, r.u.opts.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		return reconcile.Plan{}, fmt.Errorf("updates: asking whether a reboot is scheduled: %w", err)
+	}
+	if step, ok := rebootStep(p, reboot.Scheduled, r.u.opts.Now()); ok {
+		steps = append(steps, step)
+	}
+	return reconcile.Plan{Steps: steps}, nil
 }
 
 func (r settingsReconciler) Apply(ctx context.Context, obj *store.Object[SettingsSpec, SettingsStatus], plan reconcile.Plan, ex reconcile.Executor) (SettingsStatus, error) {

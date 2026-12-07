@@ -189,6 +189,105 @@ func checkDataDir(ctx context.Context, rd store.Reader, scope store.Scope, dir s
 	return ErrPathOutsideData.New("path", dir)
 }
 
+// accountKept are the names in an account's directory Racksail keeps for
+// itself: the account's apps and its sites, besides hidden ones such as
+// .trash.
+var accountKept = []string{accountAppsDir, "sites"}
+
+// ownDataDir reports whether dir is a place a new app or stack may keep
+// a data directory of its own, which deleting it removes with everything
+// in it: for the server's, inside the app data location, on the system
+// disk or the pool the engine's settings name; for an account's, inside
+// the account's apps directory, or a directory of its own right in the
+// account's directory, named as none Racksail keeps there. Never a pool,
+// a share, a site or anything else of the server's or the account's. It
+// also returns where such directories usually are.
+func ownDataDir(ctx context.Context, rd store.Reader, scope store.Scope, dir string) (bool, string, error) {
+	if scope.Level == store.ScopeAccount {
+		slug, err := accountSlug(ctx, rd, scope)
+		if err != nil {
+			return false, "", err
+		}
+		home := system.AccountDir(slug)
+		apps := path.Join(home, accountAppsDir)
+		name := path.Base(dir)
+		own := under(dir, apps) || (path.Dir(dir) == home && !slices.Contains(accountKept, name) && !strings.HasPrefix(name, "."))
+		return own, apps, nil
+	}
+	roots := []string{serverAppsDir}
+	eng, err := engineSettings(ctx, rd)
+	if err != nil {
+		return false, "", err
+	}
+	if p := eng.Spec.DataPath; p != "" && p != serverAppsDir {
+		roots = append([]string{p}, roots...)
+	}
+	return slices.ContainsFunc(roots, func(r string) bool { return under(dir, r) }), roots[0], nil
+}
+
+// overlaps reports whether two directories are one, or one holds the
+// other.
+func overlaps(a, b string) bool { return a == b || under(a, b) || under(b, a) }
+
+// dataDirUser returns the name of another app or stack of the scope whose
+// data directory is dir, is in it or holds it.
+func dataDirUser(ctx context.Context, rd store.Reader, scope store.Scope, self store.ID, dir string) (string, bool, error) {
+	apps, err := listAll(ctx, rd, AppKind, store.Query{Scope: &scope})
+	if err != nil {
+		return "", false, err
+	}
+	for _, a := range apps {
+		if a.ID != self && !a.Deleted() && a.Spec.DataDir != "" && overlaps(dir, a.Spec.DataDir) {
+			return a.Spec.Name, true, nil
+		}
+	}
+	stacks, err := listAll(ctx, rd, StackKind, store.Query{Scope: &scope})
+	if err != nil {
+		return "", false, err
+	}
+	for _, s := range stacks {
+		if s.ID != self && !s.Deleted() && s.Spec.DataDir != "" && overlaps(dir, s.Spec.DataDir) {
+			return s.Spec.Name, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// checkNewDataDir holds a new app's or stack's data directory to one of
+// its own, apart from every other app's and stack's, since deleting the
+// app or stack removes it with everything in it.
+func checkNewDataDir(ctx context.Context, rd store.Reader, scope store.Scope, self store.ID, dir string, isNew bool) error {
+	if !isNew || dir == "" {
+		return nil
+	}
+	own, root, err := ownDataDir(ctx, rd, scope, dir)
+	if err != nil {
+		return err
+	}
+	if !own {
+		return i18n.Invalid(ErrDataDirPlace.New("path", dir, "root", root).At("spec.dataDir"))
+	}
+	name, used, err := dataDirUser(ctx, rd, scope, self, dir)
+	if err != nil {
+		return err
+	}
+	if used {
+		return i18n.Invalid(ErrDataDirInUse.New("path", dir, "name", name).At("spec.dataDir"))
+	}
+	return nil
+}
+
+// removableDataDir reports whether deleting an app or a stack may remove
+// its data directory with everything in it: one of its own, which no other
+// app or stack uses. One accepted before that was checked is kept.
+func removableDataDir(ctx context.Context, rd store.Reader, scope store.Scope, self store.ID, dir string) bool {
+	if own, _, err := ownDataDir(ctx, rd, scope, dir); err != nil || !own {
+		return false
+	}
+	_, used, err := dataDirUser(ctx, rd, scope, self, dir)
+	return err == nil && !used
+}
+
 // checkHostPath holds a directory of the server an app mounts to what its
 // owner may reach: an account's own directory, and for the server's apps,
 // which its engine running as root mounts, what is below /srv/racksail or
@@ -469,7 +568,10 @@ func validateApp(ctx context.Context, obj, old *store.Object[AppSpec, AppStatus]
 	if rd == nil {
 		return nil
 	}
-	return checkNamesAndPorts(ctx, rd, obj.ID, obj.Scope, s.Name, nil, usedPortsOfApp(obj.ID, obj.Scope, s))
+	if err := checkNamesAndPorts(ctx, rd, obj.ID, obj.Scope, s.Name, nil, usedPortsOfApp(obj.ID, obj.Scope, s)); err != nil {
+		return err
+	}
+	return checkNewDataDir(ctx, rd, obj.Scope, obj.ID, s.DataDir, old == nil)
 }
 
 // checkEnv checks the names of variables.
@@ -989,6 +1091,9 @@ func validateStack(ctx context.Context, obj, old *store.Object[StackSpec, StackS
 		services = append(services, svc.Name)
 	}
 	if err := checkNamesAndPorts(ctx, rd, obj.ID, obj.Scope, s.Name, services, usedPortsOfStack(obj.ID, obj.Scope, s, p)); err != nil {
+		return err
+	}
+	if err := checkNewDataDir(ctx, rd, obj.Scope, obj.ID, s.DataDir, old == nil); err != nil {
 		return err
 	}
 	return checkExternalNetworks(ctx, rd, obj.Scope, p)

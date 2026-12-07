@@ -52,9 +52,15 @@ for unit; do
 	*) echo "deb-systemd-invoke $action" >>"$SYSTEMD/unexpected"; exit 2 ;;
 	esac
 done`,
-	"systemctl":        `echo "systemctl $*" >>"$SYSTEMD/log"`,
+	"systemctl": `echo "systemctl $*" >>"$SYSTEMD/log"`,
+	// The package's binary, which fails while $SYSTEMD/racksail-fails is
+	// there.
+	"racksail": `echo "racksail $*" >>"$SYSTEMD/log"
+[ ! -e "$SYSTEMD/racksail-fails" ] || exit 1`,
 	"systemd-sysusers": `echo "systemd-sysusers $*" >>"$SYSTEMD/log"`,
 	"systemd-tmpfiles": `echo "systemd-tmpfiles $*" >>"$SYSTEMD/log"`,
+	// The processes on the first console, one per line of $SYSTEMD/tty1.
+	"ps": `[ ! -e "$SYSTEMD/tty1" ] || cat "$SYSTEMD/tty1"`,
 }
 
 // The scripts tell a running systemd by this directory; the tests point
@@ -73,6 +79,9 @@ type machine struct {
 	state   string
 	scripts string
 	env     []string
+	// console and consoleWas stand for the package's drop-in for the first
+	// console and where preinst keeps the one an upgrade replaces.
+	console, consoleWas string
 }
 
 func newMachine(t *testing.T, shell string, systemdRuns bool) *machine {
@@ -86,7 +95,8 @@ func newMachine(t *testing.T, shell string, systemdRuns bool) *machine {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	m := &machine{t: t, shell: shell, state: filepath.Join(dir, "systemd"), scripts: filepath.Join(dir, "scripts")}
+	m := &machine{t: t, shell: shell, state: filepath.Join(dir, "systemd"), scripts: filepath.Join(dir, "scripts"),
+		console: filepath.Join(dir, "racksail-console.conf"), consoleWas: filepath.Join(dir, "racksail-console.conf.dpkg-old")}
 	run := filepath.Join(dir, "run")
 	if systemdRuns {
 		mkdir(t, run)
@@ -95,15 +105,19 @@ func newMachine(t *testing.T, shell string, systemdRuns bool) *machine {
 		mkdir(t, filepath.Join(m.state, d))
 	}
 	mkdir(t, m.scripts)
+	bin := filepath.Join(dir, "bin")
 	for name, data := range rendered {
 		text := string(data)
 		// preinst only looks at files, under DPKG_ROOT in these tests.
 		if name != "preinst" && !strings.Contains(text, runningSystemd) {
 			t.Fatalf("%s no longer checks %s, so these tests can't tell it whether systemd runs", name, runningSystemd)
 		}
-		write(t, filepath.Join(m.scripts, name), strings.ReplaceAll(text, runningSystemd, run), 0o755)
+		text = strings.ReplaceAll(text, runningSystemd, run)
+		text = strings.ReplaceAll(text, Binary+" ", filepath.Join(bin, "racksail")+" ")
+		text = strings.ReplaceAll(text, ConsoleDropInFile, m.console)
+		text = strings.ReplaceAll(text, ConsoleDropInWas, m.consoleWas)
+		write(t, filepath.Join(m.scripts, name), text, 0o755)
 	}
-	bin := filepath.Join(dir, "bin")
 	mkdir(t, bin)
 	for name, body := range tools {
 		write(t, filepath.Join(bin, name), "#!/bin/sh\n"+body+"\n", 0o755)
@@ -126,17 +140,20 @@ func write(t *testing.T, file, content string, mode os.FileMode) {
 	}
 }
 
-// dpkg runs a maintainer script with dpkg's arguments.
-func (m *machine) dpkg(script string, args ...string) {
+// dpkg runs a maintainer script with dpkg's arguments and returns what it
+// wrote.
+func (m *machine) dpkg(script string, args ...string) string {
 	m.t.Helper()
 	cmd := exec.Command(m.shell, append([]string{filepath.Join(m.scripts, script)}, args...)...)
 	cmd.Env = m.env
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		m.t.Fatalf("%s %s: %v\n%s", script, strings.Join(args, " "), err, out)
 	}
 	if data, err := os.ReadFile(filepath.Join(m.state, "unexpected")); err == nil {
 		m.t.Fatalf("%s %s called what the package shouldn't:\n%s", script, strings.Join(args, " "), data)
 	}
+	return string(out)
 }
 
 func (m *machine) is(what, unit string) bool {
@@ -160,6 +177,15 @@ func (m *machine) log() string {
 func (m *machine) restarted() []string {
 	data, _ := os.ReadFile(filepath.Join(m.state, "restarted"))
 	return strings.Fields(string(data))
+}
+
+// unpack puts a version's drop-in for the first console in place, as dpkg
+// unpacks the package.
+func (m *machine) unpack(dropIn string) { write(m.t, m.console, dropIn, 0o644) }
+
+// onTTY1 has n processes run on the first console.
+func (m *machine) onTTY1(n int) {
+	write(m.t, filepath.Join(m.state, "tty1"), strings.Repeat("1\n", n), 0o644)
 }
 
 func (m *machine) resetLog() {
@@ -211,6 +237,93 @@ func TestScriptsInstallAndUpgrade(t *testing.T) {
 			m.mustRun("after an upgrade")
 			if got := m.restarted(); !slices.Equal(got, []string{installer.AgentUnit, installer.PanelUnit, installer.EdgeUnit}) {
 				t.Errorf("an upgrade restarted %v; want the services that run, and not the edge's socket", got)
+			}
+		})
+	}
+}
+
+// The first install applies Racksail's kernel, network and clock defaults,
+// as converting a server does, and only the first: upgrades, failed
+// removals and installing the package again keep what the server has. The
+// server works without them, so a failure doesn't fail the install.
+func TestScriptsApplyTheDefaultsOnTheFirstInstall(t *testing.T) {
+	const defaults = "racksail install --defaults\n"
+	for _, shell := range scriptShells() {
+		t.Run(shell, func(t *testing.T) {
+			m := newMachine(t, shell, true)
+			m.dpkg("postinst", "configure")
+			if log := m.log(); !strings.Contains(log, defaults) || strings.Index(log, defaults) > strings.Index(log, "deb-systemd-invoke start") {
+				t.Errorf("the first install didn't apply the defaults before starting the services:\n%s", log)
+			}
+			m.resetLog()
+			m.dpkg("postinst", "configure", "1.0.0")
+			m.dpkg("prerm", "remove")
+			m.dpkg("postinst", "abort-remove")
+			m.dpkg("prerm", "remove")
+			m.dpkg("postrm", "remove")
+			m.dpkg("postinst", "configure", "1.0.0")
+			m.dpkg("postinst", "abort-upgrade", "1.1.0")
+			if log := m.log(); strings.Contains(log, "racksail ") {
+				t.Errorf("only the first install applies the defaults:\n%s", log)
+			}
+
+			m.dpkg("prerm", "remove")
+			m.dpkg("postrm", "remove")
+			m.dpkg("postrm", "purge")
+			m.set("", "racksail-fails")
+			out := m.dpkg("postinst", "configure")
+			if !strings.Contains(out, "run racksail install --defaults to try again") {
+				t.Errorf("a failure to apply the defaults doesn't say how to try again:\n%s", out)
+			}
+			m.mustRun("after the defaults failed")
+		})
+	}
+}
+
+// The first console restarts into the status screen after the first
+// install and after an upgrade that changed its drop-in, and never while a
+// session is open on it, such as the shell the screen's menu opens, which
+// may be running the upgrade itself.
+func TestScriptsRestartTheConsoleOnlyWhenItsDropInChanged(t *testing.T) {
+	const console = "getty@tty1.service"
+	for _, shell := range scriptShells() {
+		t.Run(shell, func(t *testing.T) {
+			m := newMachine(t, shell, true)
+			m.set("active", console)
+			m.onTTY1(1)
+			m.unpack("first")
+			m.dpkg("postinst", "configure")
+			if !slices.Contains(m.restarted(), console) {
+				t.Error("the first install didn't restart the first console")
+			}
+			upgrade := func(dropIn string) bool {
+				m.resetLog()
+				m.dpkg("preinst", "upgrade", "1.0.0")
+				m.unpack(dropIn)
+				m.dpkg("postinst", "configure", "1.0.0")
+				if _, err := os.Stat(m.consoleWas); err == nil {
+					t.Error("postinst left the drop-in the upgrade replaced")
+				}
+				return slices.Contains(m.restarted(), console)
+			}
+			if upgrade("first") {
+				t.Error("an upgrade that kept the drop-in restarted the first console")
+			}
+			if !upgrade("second") {
+				t.Error("an upgrade that changed the drop-in didn't restart the first console")
+			}
+			// The status screen's menu opened a shell, which runs apt.
+			m.onTTY1(3)
+			if upgrade("third") {
+				t.Error("an upgrade restarted the first console under the session open on it")
+			}
+			m.dpkg("prerm", "remove")
+			m.dpkg("postrm", "remove")
+			m.dpkg("postrm", "purge")
+			m.resetLog()
+			m.dpkg("postinst", "configure")
+			if slices.Contains(m.restarted(), console) {
+				t.Error("the first install restarted the first console under the session open on it")
 			}
 		})
 	}
@@ -340,8 +453,8 @@ func TestScriptsWithoutSystemdRunning(t *testing.T) {
 			t.Errorf("%s: enabled %v, running %v; want enabled and not running", u, m.is("enabled", u), m.is("active", u))
 		}
 	}
-	if log := m.log(); strings.Contains(log, "systemctl") || strings.Contains(log, "deb-systemd-invoke") {
-		t.Errorf("the scripts acted on a systemd that doesn't run:\n%s", log)
+	if log := m.log(); strings.Contains(log, "systemctl") || strings.Contains(log, "deb-systemd-invoke") || strings.Contains(log, "racksail ") {
+		t.Errorf("the scripts acted on a system that doesn't run:\n%s", log)
 	}
 }
 
@@ -359,7 +472,7 @@ func TestScriptsIntoAnotherRoot(t *testing.T) {
 			t.Errorf("postinst didn't run %q:\n%s", want, log)
 		}
 	}
-	if strings.Contains(log, "systemctl") || strings.Contains(log, "deb-systemd-invoke") {
+	if strings.Contains(log, "systemctl") || strings.Contains(log, "deb-systemd-invoke") || strings.Contains(log, "racksail ") {
 		t.Errorf("the scripts acted on the running system:\n%s", log)
 	}
 }
@@ -443,6 +556,41 @@ func TestScriptBinaryIsTheInstallScripts(t *testing.T) {
 	}
 	if !strings.Contains(string(script), "\nBINARY="+ScriptBinary+"\n") {
 		t.Errorf("install.sh doesn't install racksail as %s", ScriptBinary)
+	}
+}
+
+// The package depends on the packages the defaults would install, which a
+// maintainer script can't install while dpkg runs it.
+func TestNfpmDependsOnWhatTheDefaultsInstall(t *testing.T) {
+	config, err := os.ReadFile("../nfpm.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Render(Binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Defaults || len(p.Depends) == 0 {
+		t.Fatalf("the package doesn't apply the convert plan's defaults: %v %v", p.Defaults, p.Depends)
+	}
+	_, deps, _ := strings.Cut(string(config), "\ndepends:\n")
+	deps, _, _ = strings.Cut(deps, "recommends:\n")
+	for _, name := range p.Depends {
+		if !strings.Contains(deps, "  - "+name+"\n") {
+			t.Errorf("nfpm.yaml doesn't depend on %s", name)
+		}
+	}
+}
+
+// nfpm installs the first console's drop-in where the maintainer scripts
+// compare it.
+func TestNfpmInstallsTheConsoleWhereTheScriptsLook(t *testing.T) {
+	config, err := os.ReadFile("../nfpm.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(config), "    dst: "+ConsoleDropInFile+"\n") {
+		t.Errorf("nfpm.yaml doesn't install the console's drop-in as %s", ConsoleDropInFile)
 	}
 }
 

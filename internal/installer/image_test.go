@@ -483,14 +483,14 @@ func TestNetworkDown(t *testing.T) {
 		}
 	}
 	unreachable := dial(os.NewSyscallError("connect", syscall.ENETUNREACH))
-	if got := RetryingAnswers(unreachable, 2*time.Minute-3*time.Millisecond); !strings.Contains(got, "network is unreachable. The network may still be coming up, so the installer tries again for 2 minutes.") {
+	if got := RetryingAnswers(Words{}, unreachable, 2*time.Minute-3*time.Millisecond); !strings.Contains(got, "network is unreachable. The network may still be coming up, so the installer tries again for 2 minutes.") {
 		t.Errorf("a network that isn't up: %q", got)
 	}
-	if got := RetryingAnswers(errors.New("downloading https://deploy.example.test/web1.yaml: 404 Not Found"), 95*time.Second); !strings.Contains(got, "404 Not Found. The server answered, so the network is up; the installer tries again for 95 seconds") {
+	if got := RetryingAnswers(Words{}, errors.New("downloading https://deploy.example.test/web1.yaml: 404 Not Found"), 95*time.Second); !strings.Contains(got, "404 Not Found. The server answered, so the network is up; the installer tries again for 95 seconds") {
 		t.Errorf("a server that answered: %q", got)
 	}
 	for d, want := range map[time.Duration]string{time.Minute: "a minute", 2 * time.Minute: "2 minutes", time.Second: "a second", 90 * time.Second: "90 seconds", 1500 * time.Millisecond: "2 seconds"} {
-		if got := HumanDuration(d); got != want {
+		if got := HumanDuration(Words{}, d); got != want {
 			t.Errorf("HumanDuration(%s) = %q, want %q", d, got, want)
 		}
 	}
@@ -561,18 +561,25 @@ func TestExportLog(t *testing.T) {
 }
 
 // The install says the prompts the harness watches for in its answers'
-// language, and the harness's answers keep English, so their English words
-// are the lines in ConsoleWaits.
+// language, and the harness's answers keep English, and the image says the
+// others in its terminal's, which on its consoles is English, so their
+// English words are the lines in ConsoleWaits.
 func TestThePromptsTheHarnessWatchesForAreTheInstallsWords(t *testing.T) {
-	for key, line := range map[string]string{
+	said := map[string]string{
+		"installer.image.asking":                   NoAnswersNotice,
+		"installer.image.fix_answers":              AnswersAgainPrompt,
 		"installer.unattended.press_enter":         RetryPrompt,
 		"installer.unattended.press_enter_restart": RestartPrompt,
-	} {
+	}
+	for key, line := range said {
 		if got := (Words{}).T(key); got != line {
 			t.Errorf("the install says %q for %s in English, but the harness watches for %q", got, key, line)
 		}
 		if !slices.Contains(ConsoleWaits, line) {
 			t.Errorf("the harness doesn't watch for %q", line)
 		}
+	}
+	if len(said) != len(ConsoleWaits) {
+		t.Errorf("the harness watches for %d lines, and the test knows the words of %d", len(ConsoleWaits), len(said))
 	}
 }

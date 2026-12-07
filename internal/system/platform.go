@@ -308,6 +308,9 @@ func (w WakeSpec) Units() (map[string][]byte, error) {
 	if w.IdleTimeout <= 0 || w.StartTimeout <= 0 {
 		return nil, fmt.Errorf("%s needs idle and start timeouts: %w", w.Name, ErrInvalid)
 	}
+	if !path.IsAbs(w.Binary) || path.Base(w.Binary) != "racksail" {
+		return nil, fmt.Errorf("%s needs the path of the racksail executable, not %q: %w", w.Name, w.Binary, ErrInvalid)
+	}
 	upstream := w.Upstream
 	unixUpstream := path.IsAbs(upstream)
 	if !unixUpstream && !addressPattern.MatchString(upstream) && !strings.HasPrefix(upstream, "localhost:") {

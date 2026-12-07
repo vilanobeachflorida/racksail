@@ -47,10 +47,13 @@ const maxAnswersBytes = 1 << 20
 // the end-to-end harness reads one, holds it as it is.
 const (
 	// NoAnswersNotice comes before the terminal installer asks its
-	// questions, when the image found no answers file.
+	// questions, when the image found no answers file. The image says it
+	// in its terminal's language, as installer.image.asking, and its
+	// consoles speak English.
 	NoAnswersNotice = "No answers file was found, so the installer asks its questions on this console."
 	// AnswersAgainPrompt follows answers the image found that didn't pass
-	// the checks, or an install from them that failed before it began.
+	// the checks, or an install from them that failed before it began, in
+	// the terminal's language as installer.image.fix_answers.
 	AnswersAgainPrompt = "Fix the answers or what they need, then press Enter to look for them again."
 	// RetryPrompt follows a step of the install that failed. The install
 	// says it in its answers' language, as installer.unattended.press_enter,
@@ -254,28 +257,24 @@ func NetworkDown(err error) bool {
 	return false
 }
 
-// RetryingAnswers says why the installer tries the answers' URL again after
-// err, and for how much longer: left.
-func RetryingAnswers(err error, left time.Duration) string {
-	wait := HumanDuration(left.Round(time.Second))
+// RetryingAnswers says in the words' language why the installer tries the
+// answers' URL again after err, and for how much longer: left.
+func RetryingAnswers(w Words, err error, left time.Duration) string {
+	wait := HumanDuration(w, left.Round(time.Second))
 	if NetworkDown(err) {
-		return fmt.Sprintf("%v. The network may still be coming up, so the installer tries again for %s.", err, wait)
+		return w.T("installer.image.retrying_network_down", "error", err.Error(), "wait", wait)
 	}
-	return fmt.Sprintf("%v. The server answered, so the network is up; the installer tries again for %s in case that changes.", err, wait)
+	return w.T("installer.image.retrying_network_up", "error", err.Error(), "wait", wait)
 }
 
-// HumanDuration says how long a wait is in words, such as "a minute" or
-// "90 seconds".
-func HumanDuration(d time.Duration) string {
-	switch {
-	case d == time.Minute:
-		return "a minute"
-	case d >= 2*time.Minute && d%time.Minute == 0:
-		return fmt.Sprintf("%d minutes", int(d/time.Minute))
-	case d == time.Second:
-		return "a second"
+// HumanDuration says how long a wait is in the words' language, such as
+// "a minute" or "90 seconds": in minutes when it is whole minutes, else in
+// seconds.
+func HumanDuration(w Words, d time.Duration) string {
+	if d >= time.Minute && d%time.Minute == 0 {
+		return w.T("installer.duration.minutes", "count", int(d/time.Minute))
 	}
-	return fmt.Sprintf("%d seconds", int(d.Round(time.Second)/time.Second))
+	return w.T("installer.duration.seconds", "count", int(d.Round(time.Second)/time.Second))
 }
 
 // Uptime reads how long the machine has been running from /proc/uptime.

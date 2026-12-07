@@ -182,7 +182,7 @@ func passable(f system.MachineFacts, d system.PCIDeviceFact) (bool, string) {
 	if !f.IOMMU || d.IOMMUGroup < 0 {
 		return false, "The IOMMU is off."
 	}
-	if use := hostUse(d); use != "" {
+	if use := d.HostUse(); use != "" {
 		return false, "It is " + use + "."
 	}
 	switch {
@@ -194,23 +194,6 @@ func passable(f system.MachineFacts, d system.PCIDeviceFact) (bool, string) {
 		return true, "Every USB device plugged into it goes with it."
 	}
 	return true, ""
-}
-
-// hostUse is what the server needs a PCI device for, which passing it
-// through would take away from it; empty when nothing. It completes
-// "the device is ...".
-func hostUse(d system.PCIDeviceFact) string {
-	switch {
-	case d.Bridge():
-		return "a bridge the devices behind it hang from"
-	case d.BootVGA:
-		return "the graphics card the server's own console is on"
-	case strings.HasPrefix(d.Class, "06"), d.Class == "0500", d.Class == "0c05", d.Class == "0800":
-		return "part of the motherboard"
-	case len(d.HostUses) > 0:
-		return "in use by the server, for its " + strings.Join(d.HostUses, " and ")
-	}
-	return ""
 }
 
 // checkHardware refuses a machine the server can't run: a virtual machine
@@ -255,7 +238,7 @@ func checkHardware(f system.MachineFacts, id store.ID, s MachineSpec, others []*
 		if !f.IOMMU || d.IOMMUGroup < 0 {
 			return ErrNoIOMMU.New("device", deviceName(d))
 		}
-		if use := hostUse(d); use != "" {
+		if use := d.HostUse(); use != "" {
 			return ErrDeviceHost.New("device", deviceName(d), "use", use)
 		}
 		var missing []string
@@ -263,7 +246,7 @@ func checkHardware(f system.MachineFacts, id store.ID, s MachineSpec, others []*
 			if o.IOMMUGroup != d.IOMMUGroup || o.Address == d.Address || o.Bridge() {
 				continue
 			}
-			if use := hostUse(o); use != "" {
+			if use := o.HostUse(); use != "" {
 				return ErrDeviceHost.New("device", deviceName(o), "use", use)
 			}
 			if !mine[o.Address] {

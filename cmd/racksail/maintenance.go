@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/hooks/addons"
 	"github.com/vilanobeachflorida/racksail/internal/system/linux"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
@@ -49,9 +50,9 @@ func newSafeModeCommand() *cobra.Command {
 			}
 			// The panel runs as racksail and reads the flag for its reason.
 			if err := handToPanel(path, os.Geteuid(), user.Lookup, os.Chown); err != nil {
-				return fmt.Errorf("safe mode is on, but the panel can't read why: %w", err)
+				return cli.Wrap(err, "cli.safe_mode.unreadable")
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "Safe mode is on. Add-ons stop within a few seconds; racksail safe-mode off lets them run again.")
+			fmt.Fprintln(cmd.OutOrStdout(), cli.Say("cli.safe_mode.on"))
 			return nil
 		},
 	}
@@ -68,10 +69,10 @@ func newSafeModeCommand() *cobra.Command {
 				return err
 			}
 			if sm.Active() {
-				fmt.Fprintf(cmd.OutOrStdout(), "Safe mode stays on until the server boots without the %s boot option.\n", addons.BootOption)
+				fmt.Fprintln(cmd.OutOrStdout(), cli.Say("cli.safe_mode.boot_option", "option", addons.BootOption))
 				return nil
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "Safe mode is off. Add-ons start again within a few seconds.")
+			fmt.Fprintln(cmd.OutOrStdout(), cli.Say("cli.safe_mode.off"))
 			return nil
 		},
 	}
@@ -85,17 +86,17 @@ func newSafeModeCommand() *cobra.Command {
 			st := addons.OpenSafeMode(dir, addons.ReadCmdline()).Status()
 			out := cmd.OutOrStdout()
 			if !st.Active {
-				fmt.Fprintln(out, "Safe mode is off.")
+				fmt.Fprintln(out, cli.Say("cli.safe_mode.status.off"))
 				return nil
 			}
-			fmt.Fprintln(out, "Safe mode is on:")
+			fmt.Fprintln(out, cli.Say("cli.safe_mode.status.on"))
 			for _, s := range st.Sources {
 				line := "  " + s.Kind
 				if s.Reason != "" {
 					line += ": " + s.Reason
 				}
 				if !s.Since.IsZero() {
-					line += " (since " + s.Since.Local().Format(time.DateTime) + ")"
+					line += " " + cli.Say("cli.safe_mode.status.since", "time", s.Since.Local().Format(time.DateTime))
 				}
 				fmt.Fprintln(out, line)
 			}
@@ -149,7 +150,7 @@ func newUpdateCommand() *cobra.Command {
 			"from before, and starts Racksail again. --now does so at once, as a rollback from the panel does.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := requireRoot("the update guard"); err != nil {
+			if err := requireRoot("cli.root.update_guard"); err != nil {
 				return err
 			}
 			backend, err := linux.New(cmd.Context())
@@ -161,9 +162,9 @@ func newUpdateCommand() *cobra.Command {
 				return err
 			}
 			if rolled {
-				fmt.Fprintf(cmd.OutOrStdout(), "Rolled back the last update; its record is in %s.\n", updates.StateFile)
+				fmt.Fprintln(cmd.OutOrStdout(), cli.Say("cli.update.rolled_back", "file", updates.StateFile))
 			} else {
-				fmt.Fprintln(cmd.OutOrStdout(), "Nothing to roll back.")
+				fmt.Fprintln(cmd.OutOrStdout(), cli.Say("cli.update.nothing"))
 			}
 			return nil
 		},

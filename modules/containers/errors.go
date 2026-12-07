@@ -20,6 +20,8 @@ var (
 	ErrPathNotClean        = i18n.Define("containers.path_not_clean", http.StatusUnprocessableEntity, "{path} can't be used: use a clean absolute path, such as /srv/racksail/media.")
 	ErrPathOutsideAccount  = i18n.Define("containers.path_outside_account", http.StatusUnprocessableEntity, "{path} can't be used: an account's apps keep their data in, and mount directories of, the account's own directory.")
 	ErrPathInAccount       = i18n.Define("containers.path_in_account", http.StatusUnprocessableEntity, "{path} can't be used: it is in an account's directory.")
+	ErrDataDirPlace        = i18n.Define("containers.data_dir_place", http.StatusUnprocessableEntity, "{path} can't be used: deleting the app or stack deletes its data directory with everything in it, so it is a directory of its own, such as one in {root}.")
+	ErrDataDirInUse        = i18n.Define("containers.data_dir_in_use", http.StatusConflict, "{path} can't be used: {name} keeps its data there, in it or around it, and deleting either would delete the other's.")
 	ErrPathOutsideData     = i18n.Define("containers.path_outside_data", http.StatusUnprocessableEntity, "{path} can't be used: the server's apps keep their data in, and mount directories of, /srv/racksail or a data disk under /mnt/racksail.")
 	ErrPathReserved        = i18n.Define("containers.path_reserved", http.StatusUnprocessableEntity, "{path} can't be used: it holds Racksail's own sockets.")
 	ErrHostPathMissing     = i18n.Define("containers.host_path_missing", http.StatusUnprocessableEntity, "{path} isn't on the server, so it can't be mounted into a container. Make it first, or choose a path that is there.")

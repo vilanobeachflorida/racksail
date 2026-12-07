@@ -22,8 +22,10 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
+	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -152,6 +154,13 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 	// The panel in this process and tools on the socket share one runtime,
 	// so they see the same audit trail and pending changes.
 	d.runtime = agent.NewRuntime(backend, agent.RuntimeOptions{Log: log})
+	if !machine.Loaded() {
+		// A newly installed server has the defaults the installer applies.
+		if err := installer.Convert(ctx, agent.NewLocalRuntime(d.runtime), installer.DefaultSteps(), nil); err != nil {
+			machine.Close()
+			return nil, fmt.Errorf("applying the installer's defaults to the simulated server: %w", err)
+		}
+	}
 	table := edge.NewTable()
 	edgeState := filepath.Join(cfg.Paths.State, "edge")
 	keepCaddyData(edgeState)
@@ -504,7 +513,7 @@ func loopback(flag, addr string) error {
 		return fmt.Errorf("%s %q: %w", flag, addr, err)
 	}
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-		return fmt.Errorf("%s %s isn't a loopback address; racksail dev signs everyone in as the admin, so it only listens on 127.0.0.1, ::1 or localhost", flag, addr)
+		return cli.Error("cli.dev.not_loopback", "flag", flag, "address", addr)
 	}
 	return nil
 }

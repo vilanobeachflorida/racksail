@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -119,7 +120,7 @@ func (o *Options) checkOutput() error {
 			return nil
 		}
 	}
-	return fmt.Errorf("--output is table, json or yaml, not %q", o.Output)
+	return Error("cli.flags.output", "value", strconv.Quote(o.Output))
 }
 
 // Connect works out which panel to call, and with which token: --server or
@@ -147,7 +148,7 @@ func (o *Options) Connect() (*Client, error) {
 		var ok bool
 		name, prof, ok = profiles.Get(name)
 		if !ok && name != "" {
-			return nil, fmt.Errorf("there's no profile called %s; racksail profile list shows them", name)
+			return nil, Error("cli.profile.unknown", "name", name)
 		}
 	}
 	if server == "" && prof != nil {
@@ -214,7 +215,7 @@ func NewClient(server, token, caFile, profile string) (*Client, error) {
 			pool = x509.NewCertPool()
 		}
 		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("%s holds no PEM certificate", caFile)
+			return nil, Error("cli.client.no_pem", "file", caFile)
 		}
 		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
@@ -304,7 +305,7 @@ func (c *Client) Do(ctx context.Context, r Request) (*http.Response, error) {
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return nil, fmt.Errorf("can't reach %s: %w", c.Server, err)
+		return nil, Wrap(err, "cli.client.unreachable", "server", c.Server)
 	}
 	if resp.StatusCode >= 400 && !slices.Contains(r.Answers, resp.StatusCode) {
 		defer resp.Body.Close()
@@ -326,7 +327,7 @@ func (c *Client) Get(ctx context.Context, path string, out any) (int, error) {
 	defer resp.Body.Close()
 	if out != nil {
 		if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(out); err != nil {
-			return resp.StatusCode, fmt.Errorf("unexpected answer from %s: %w", c.Server, err)
+			return resp.StatusCode, Wrap(err, "cli.error.unexpected_answer", "server", c.Server)
 		}
 	}
 	return resp.StatusCode, nil
@@ -381,11 +382,11 @@ func (p *Problem) Error() string {
 	}
 	switch {
 	case p.Status == http.StatusUnauthorized:
-		b.WriteString("\nSign in with racksail login, or set " + TokenEnv + " to an API token.")
+		b.WriteString("\n" + Say("cli.problem.sign_in", "env", TokenEnv))
 	case p.Code == "auth.step_up_required":
-		b.WriteString("\nConfirm it's you in the panel, then try again.")
+		b.WriteString("\n" + Say("cli.problem.step_up"))
 	case p.Code == "changeset.confirm_create":
-		fmt.Fprintf(&b, "\nType it in %s, or leave out --yes and --dry-run to be asked for it.", p.where("body.confirm"))
+		b.WriteString("\n" + Say("cli.problem.confirm_create", "where", p.where("body.confirm")))
 	}
 	return b.String()
 }

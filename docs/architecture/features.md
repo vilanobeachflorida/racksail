@@ -63,7 +63,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - HTTP/1.1, 2 and 3; zstd and gzip compression; static files; FastCGI; reverse proxy to sockets and ports; load balancing and health checks
 - Wake-on-request for sleeping sites
 - Per-site rules: redirects, rewrites, headers with security presets, password-protected paths, IP allow and deny, CORS, hotlink protection, custom error pages, maintenance mode, canonical www and HTTPS redirects, HSTS
-- Bot classification (humans, search engines, AI crawlers, other bots), per-class allow/rate-limit/block, robots.txt management
+- Bot classification (humans, search engines, AI crawlers, other bots), with user agents a site adds to a class for bots the built-in lists miss, per-class allow/rate-limit/block, robots.txt management
 - Web application firewall (Coraza with OWASP CRS) per site, detect or block mode
 - Page cache with purge API
 - Structured access logs feeding analytics and bandwidth accounting
@@ -230,7 +230,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - GPU access: Intel and AMD through /dev/dri
 - Updates: digest checks, snapshot of app data first, rollback, per-app auto-update policy
 - Logs, metrics, shell into a container, start/stop/restart
-- Privileged containers and Docker socket access only after an explicit warning
+- Privileged containers and Docker socket access only after an explicit warning; on the server's own engine they, and containers given the server's input devices, USB bus or own serial ports, run only once root on the server allowed them
 - Backups of app data
 
 ## 18. Virtual machines
@@ -396,7 +396,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - ISO built with live-build for amd64 and arm64; BIOS and UEFI; Secure Boot through Debian's signed chain; under 2 GiB
 - Separate firmware ISO with Debian's non-free firmware, clearly labelled
 - Branding: GRUB menu, Plymouth splash, installer theme, console status screen, SSH login message
-- Terminal installer (Bubble Tea): Welcome (keyboard; Install, Rescue, Restore), Network (DHCP, static, IPv6, VLAN), Disks (single, mirror, custom; existing data detection; reinstall keeping data), Account (password with strength meter, SSH keys, GitHub key import, hostname), Review, Progress, Done
+- Terminal installer (Bubble Tea): Welcome (language, keyboard; Install, Rescue, Restore), Network (DHCP, static, IPv6, VLAN), Disks (single, mirror, custom; existing data detection; reinstall keeping data), Account (password with strength meter, SSH keys, GitHub key import, hostname), Review, Progress, Done
 - Browser install mode with a one-time code; unattended answers file (USB, URL or boot parameter)
 - Install engine: mmdebstrap from Debian mirrors with fallback, Btrfs subvolume layout, bootloader, users, network, Racksail binary and units
 - Rescue mode (shell, mount, reset admin password, repair network) and restore-from-backup mode

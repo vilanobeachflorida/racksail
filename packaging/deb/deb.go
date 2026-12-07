@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"text/template"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
@@ -35,12 +37,27 @@ type Package struct {
 	// ConsoleDropIn runs the status screen on the first console, as the
 	// convert plan installs them.
 	Motd, ConsoleDropIn []byte
+	// Defaults is whether the plan applies Racksail's kernel, network and
+	// clock defaults, which the first install has the binary apply with
+	// racksail install --defaults. Depends are the packages they install,
+	// which the package depends on instead: nothing can install packages
+	// while dpkg runs a maintainer script.
+	Defaults bool
+	Depends  []string
 }
 
 // ConsoleDropInDir is where the package keeps the first console's drop-in,
 // in the vendor directory, where an administrator's own drop-ins in /etc
 // override it.
 const ConsoleDropInDir = "/usr/lib/systemd/system/getty@tty1.service.d/"
+
+// ConsoleDropInFile is the package's drop-in for the first console, and
+// ConsoleDropInWas where preinst keeps the one an upgrade replaces, for
+// postinst to tell whether it changed.
+const (
+	ConsoleDropInFile = ConsoleDropInDir + "racksail-console.conf"
+	ConsoleDropInWas  = "/run/racksail-console.conf.dpkg-old"
+)
 
 // Render builds the package's files for a racksail binary at binary.
 func Render(binary string) (*Package, error) {
@@ -90,6 +107,18 @@ func Render(binary string) (*Package, error) {
 					return nil, fmt.Errorf("the convert plan's step %q has an operation the package can't express: %s", s.Title, op.Op)
 				}
 				p.Start = append(p.Start, in.Name)
+			case agent.KernelDefaultsInput:
+				if err := p.addDefault(s, op); err != nil {
+					return nil, err
+				}
+				if in.Zram {
+					p.Depends = append(p.Depends, system.ZramPackage)
+				}
+			case agent.TimeSyncInput:
+				if err := p.addDefault(s, op); err != nil {
+					return nil, err
+				}
+				p.Depends = append(p.Depends, system.TimeSyncPackage)
 			default:
 				// A new kind of step in the convert plan needs its counterpart
 				// here, or the package would set servers up differently.
@@ -102,6 +131,19 @@ func Render(binary string) (*Package, error) {
 }
 
 const header = "# Written by packaging/deb from the plan of racksail install --convert.\n"
+
+// addDefault leaves one of the plan's defaults to racksail install
+// --defaults, which applies installer.DefaultSteps and nothing else: an
+// operation those steps don't have would go unapplied.
+func (p *Package) addDefault(s installer.Step, op agent.Step) error {
+	for _, d := range installer.DefaultSteps() {
+		if slices.ContainsFunc(d.Ops, func(o agent.Step) bool { return reflect.DeepEqual(o, op) }) {
+			p.Defaults = true
+			return nil
+		}
+	}
+	return fmt.Errorf("the convert plan's step %q has an operation the package can't express: %s", s.Title, op.Op)
+}
 
 func sysusersLine(b *bytes.Buffer, in agent.EnsureUserInput) error {
 	if !in.System || in.UID != 0 || in.Shell != "" || !in.Locked {
@@ -134,8 +176,12 @@ func (p *Package) Scripts() (map[string][]byte, error) {
 	stop := slices.Clone(services)
 	slices.Reverse(stop)
 	data := map[string]any{
+		"Binary":        Binary,
+		"Defaults":      p.Defaults,
 		"ScriptBinary":  ScriptBinary,
 		"ScriptConsole": motd.ConsoleDropInPath,
+		"Console":       ConsoleDropInFile,
+		"ConsoleWas":    ConsoleDropInWas,
 		"Units":         strings.Join(p.UnitOrder, " "),
 		"Enable":        strings.Join(p.Enable, " "),
 		"Start":         strings.Join(p.Start, " "),
@@ -195,6 +241,12 @@ END
 		exit 1
 	fi
 fi
+
+# postinst restarts the first console only when an upgrade changes its
+# drop-in, so the one the upgrade replaces is kept to compare.
+if [ "$1" = upgrade ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
+	cp {{.Console}} {{.ConsoleWas}} 2>/dev/null || true
+fi
 `,
 	"postinst": `#!/bin/sh
 # Written by packaging/deb from the plan of racksail install --convert.
@@ -223,6 +275,15 @@ done
 
 if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
 	systemctl --system daemon-reload >/dev/null || true
+{{- if .Defaults}}
+	# The first install applies Racksail's kernel, network and clock
+	# defaults, as converting a server does. The server works without them,
+	# so a failure only says how to try again.
+	if [ "$1" = configure ] && [ -z "$2" ]; then
+		{{.Binary}} install --defaults >/dev/null ||
+			echo "racksail: the kernel, network and clock defaults weren't applied; run racksail install --defaults to try again" >&2
+	fi
+{{- end}}
 	# Over an earlier version, what runs restarts to run the new binary,
 	# while the edge's socket keeps listening.
 	if [ -n "$2" ]; then
@@ -231,8 +292,17 @@ if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
 	# Then whatever is enabled and stopped starts, such as after the package
 	# was removed and is installed again; disabled units stay stopped.
 	deb-systemd-invoke start {{.Start}} >/dev/null || true
-	# The first console shows Racksail's status in place of its login prompt.
-	deb-systemd-invoke try-restart getty@tty1.service >/dev/null || true
+	# The first console shows Racksail's status in place of its login
+	# prompt once it restarts with the package's drop-in: after the first
+	# install, and after an upgrade that changed the drop-in. A restart ends
+	# a session on it, such as the shell the status screen's menu opens,
+	# which may be running this very upgrade, so with one open the console
+	# keeps what it runs until it next starts.
+	if [ "$1" = configure ] && { [ -z "$2" ] || ! cmp -s {{.Console}} {{.ConsoleWas}}; } &&
+		command -v ps >/dev/null && [ "$(ps -t tty1 -o pid= | wc -l)" -le 1 ]; then
+		deb-systemd-invoke try-restart getty@tty1.service >/dev/null || true
+	fi
+	rm -f {{.ConsoleWas}}
 fi
 `,
 	"prerm": `#!/bin/sh

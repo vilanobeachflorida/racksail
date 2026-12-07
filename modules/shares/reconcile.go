@@ -160,7 +160,7 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		units, err := webdavUnitFiles()
+		units, err := webdavUnitFiles(req.Facts.Racksail())
 		if err != nil {
 			return nil, nil, nil, err
 		}

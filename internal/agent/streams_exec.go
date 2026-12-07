@@ -100,6 +100,20 @@ type ContainerExec interface {
 	ExecContainer(ctx context.Context, in ExecContainerInput) (ExecStream, error)
 }
 
+// CheckTakesServer refuses a container of the server's own engine that
+// gets what, something with which it could take the server over, as
+// system.ContainerSpec.TakesServer names it, unless root made
+// system.PrivilegedContainersMarker.
+func CheckTakesServer(ctx context.Context, env *Env, name, what string) error {
+	if what == "" {
+		return nil
+	}
+	if _, err := env.System.Files.Stat(ctx, system.PrivilegedContainersMarker); err == nil {
+		return nil
+	}
+	return ErrTakesServer.New("name", name, "what", what, "marker", system.PrivilegedContainersMarker)
+}
+
 // startExec validates, starts and audits a command in a container.
 func startExec(ctx context.Context, env *Env, in ExecContainerInput) (system.ExecSession, error) {
 	var session system.ExecSession
@@ -107,6 +121,18 @@ func startExec(ctx context.Context, env *Env, in ExecContainerInput) (system.Exe
 		e, err := engineFor(ctx, env, in.Engine)
 		if err != nil {
 			return false, err
+		}
+		// A command in a container of the server's engine has whatever the
+		// container was given, so one that could take the server over
+		// needs root's leave as making it does.
+		if !e.Rootless() {
+			info, err := env.System.Containers.InspectContainer(ctx, e, in.Name)
+			if err != nil {
+				return false, err
+			}
+			if err := CheckTakesServer(ctx, env, in.Name, info.TakesServer()); err != nil {
+				return false, err
+			}
 		}
 		s, err := env.System.Containers.Exec(ctx, e, in.Name, system.ExecSpec{Cmd: in.Command, User: in.User, Tty: in.Tty, Cols: in.Cols, Rows: in.Rows})
 		if err != nil {

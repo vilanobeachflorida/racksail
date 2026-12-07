@@ -429,7 +429,7 @@ var ConfigureTimeSync = Register(Def[TimeSyncInput, Result]{
 	},
 	Run: func(ctx context.Context, env *Env, in TimeSyncInput) (Result, error) {
 		var effects []system.Effect
-		pkg, err := ensurePackage(ctx, env, "systemd-timesyncd")
+		pkg, err := ensurePackage(ctx, env, system.TimeSyncPackage)
 		if err != nil {
 			return Result{}, err
 		}

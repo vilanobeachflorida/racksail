@@ -18,7 +18,18 @@ var GetFacts = Register(Def[Empty, system.MachineFacts]{
 	Summary:  "Describe the machine",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, _ Empty) (system.MachineFacts, error) {
-		return env.System.Facts.Facts(ctx)
+		facts, err := env.System.Facts.Facts(ctx)
+		if err != nil {
+			return facts, err
+		}
+		// What runs the racksail executable, such as sites' wake proxies,
+		// runs it from wherever this server has it.
+		facts.RacksailBinary = system.FindRacksail(ctx, env.System.Files)
+		// The panel holds back what the agent would refuse without root's
+		// leave, so its previews say so.
+		_, err = env.System.Files.Stat(ctx, system.PrivilegedContainersMarker)
+		facts.PrivilegedContainers = err == nil
+		return facts, nil
 	},
 })
 

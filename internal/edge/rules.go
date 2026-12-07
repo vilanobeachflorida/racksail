@@ -72,6 +72,9 @@ type BotPolicy struct {
 	// Limit is how many requests a minute one address of a limited class
 	// may make; 60 when left out.
 	Limit int `json:"limit,omitempty"`
+	// UserAgents are names counted in a class besides those the edge's
+	// lists know, which the route's access log counts by too.
+	UserAgents BotUserAgents `json:"userAgents,omitzero"`
 }
 
 // AccessRule allows or denies client addresses, on the whole site or
@@ -248,6 +251,16 @@ func (r *Rules) Validate() error {
 		}
 		if p.Limit < 0 || p.Limit > 100000 {
 			return fmt.Errorf("bot limit %d must be between 1 and 100000 requests a minute", p.Limit)
+		}
+		for _, names := range [][]string{p.UserAgents.Search, p.UserAgents.AI, p.UserAgents.Other} {
+			if len(names) > maxBotUserAgents {
+				return fmt.Errorf("more than %d user agents added to a class of bots", maxBotUserAgents)
+			}
+			for _, name := range names {
+				if !ValidBotUserAgent(name) {
+					return fmt.Errorf("bot user agent %q", name)
+				}
+			}
 		}
 	}
 	if len(r.Access) > maxRuleItems {
@@ -476,7 +489,7 @@ func (e *Edge) compileRules(r Route) caddyhttp.RouteList {
 	}
 	if p := rules.Bots; p != nil {
 		add(nil, module("racksail_bots", obj{
-			"search": p.Search, "ai": p.AI, "other": p.Other, "limit": p.Limit,
+			"search": p.Search, "ai": p.AI, "other": p.Other, "limit": p.Limit, "userAgents": p.UserAgents,
 		}))
 	}
 	for _, a := range rules.Access {

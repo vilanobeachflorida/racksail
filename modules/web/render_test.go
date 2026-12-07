@@ -15,6 +15,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // testID is a site's ID that stays the same between runs.
@@ -83,7 +84,7 @@ func configFor(t *testing.T, id store.ID, spec SiteSpec, st SiteStatus, adjust .
 		t.Fatal(err, i18n.From(err).Fields)
 	}
 	spec = obj.Spec
-	in := siteInputs{Account: "acme", Runtimes: map[string]*resolvedRuntime{}, FQDN: "web1.racksail.com", Address: "203.0.113.10", Now: goldenNow,
+	in := siteInputs{Account: "acme", Runtimes: map[string]*resolvedRuntime{}, FQDN: "web1.racksail.com", Address: "203.0.113.10", Now: goldenNow, Binary: system.PackagedRacksail,
 		Secrets: map[string]string{"STRIPE_KEY": "sk_test_123"}}
 	if name := runtimeNameOf(spec); name != "" {
 		in.Runtimes[runtimeRef(name, spec.Runtime.Version, spec.Runtime.Build)] = stockRuntime(name, spec.Runtime.Version, spec.Runtime.Build, goldenNow)
@@ -206,7 +207,7 @@ func TestRenderStaticWithRules(t *testing.T) {
 func TestRenderApache(t *testing.T) {
 	a := configFor(t, testID(7), SiteSpec{Name: "legacy", Domains: []SiteDomain{{Name: "legacy.example.com"}}, Stack: StackApache, Runtime: RuntimeRef{Version: "8.3"}}, verified("legacy.example.com"))
 	b := configFor(t, testID(8), SiteSpec{Name: "forum", Domains: []SiteDomain{{Name: "forum.example.com"}}, Stack: StackApache, Runtime: RuntimeRef{Version: "8.2"}}, verified("forum.example.com"))
-	conf := apacheConfig{Account: "acme", Port: apachePort([]*siteConfig{a, b}), Sites: []*siteConfig{a, b}}
+	conf := apacheConfig{Account: "acme", Port: apachePort([]*siteConfig{a, b}), Sites: []*siteConfig{a, b}, Binary: system.PackagedRacksail}
 	units, enable, err := apacheUnits(conf)
 	if err != nil {
 		t.Fatal(err)

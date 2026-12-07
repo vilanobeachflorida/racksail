@@ -106,6 +106,8 @@ racksail automations workflow export wf_01j9… > deploy.yaml
 racksail automations workflow import --scope account:acct_01j9… --set-file yaml=deploy.yaml
 ```
 
+What the command says itself, in tables and messages, is in the language your terminal is set to, as `LANG` or `LANGUAGE` names it, where there's a [translation](../../community/translations/) into it, and in English otherwise. JSON and YAML are the panel's own, the same in every language, and so is the help, which comes from the API's reference.
+
 ## Changes
 
 Every change goes through the change pipeline. `--dry-run` shows the preview without changing anything: each change with the fields it sets, what happens on the server, what hooks and add-ons added, and what it costs.

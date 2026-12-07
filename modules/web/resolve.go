@@ -69,6 +69,9 @@ type siteConfig struct {
 	IncusAddress string
 	// Sub is the directory of a preview within its site's.
 	Sub string
+	// Binary is the racksail executable of the server the site runs on,
+	// which its wake proxies run.
+	Binary string
 }
 
 // siteDir names the site's directory for the agent's operations.
@@ -80,6 +83,12 @@ func (c *siteConfig) siteDir() SiteDir { return SiteDir{Account: c.Account, Name
 type hostSets struct {
 	Serve, ServeAsk       []string
 	Redirect, RedirectAsk []string
+}
+
+// without returns the sets without the names drop says.
+func (h hostSets) without(drop func(string) bool) hostSets {
+	keep := func(names []string) []string { return slices.DeleteFunc(slices.Clone(names), drop) }
+	return hostSets{Serve: keep(h.Serve), ServeAsk: keep(h.ServeAsk), Redirect: keep(h.Redirect), RedirectAsk: keep(h.RedirectAsk)}
 }
 
 // resolvedRuntime is a runtime as a site uses it.
@@ -135,7 +144,11 @@ type siteInputs struct {
 	Credentials credentials
 	FQDN        string
 	Address     string
-	Now         time.Time
+	// PanelHost is the panel's host name, which no site serves.
+	PanelHost string
+	// Binary is the racksail executable of the server the site runs on.
+	Binary string
+	Now    time.Time
 	// Missing are the runtimes and tools the site needs that aren't
 	// installed yet, as when they come in the same change as the site.
 	Missing []RuntimeSpec
@@ -154,7 +167,7 @@ func resolveSite(id store.ID, spec SiteSpec, st SiteStatus, in siteInputs) (*sit
 		ID: id, Account: in.Account, Name: spec.Name, Base: unitBase(in.Account, spec.Name), Stem: stem(in.Account, spec.Name),
 		Dir: siteDirOf(in.Account, spec.Name), ConfigDir: configDirOf(id), Stack: spec.Stack, Source: spec.Source.Type,
 		Tools: map[string]*resolvedRuntime{}, Port: spec.Port, AlwaysOn: spec.AlwaysOn, Suspended: spec.Suspended != nil,
-		Release: spec.Release, Container: spec.Container, Incus: spec.Incus, Hints: st.Hints(),
+		Release: spec.Release, Container: spec.Container, Incus: spec.Incus, Hints: st.Hints(), Binary: in.Binary,
 	}
 	c.Framework = spec.Framework
 	if c.Framework == "auto" {
@@ -212,11 +225,17 @@ func resolveSite(id store.ID, spec SiteSpec, st SiteStatus, in siteInputs) (*sit
 		label = spec.Name + "-staging-" + in.Account
 	}
 	c.Temp = temporaryHost(label, in.FQDN, in.Address)
-	c.Hosts = siteHosts(spec, st)
+	// The server's own names are never a site's to serve, but for its
+	// temporary address: one a site had before sites were held to that
+	// stays unserved.
+	own := ownNames(in.FQDN, in.PanelHost)
+	c.Hosts = siteHosts(spec, st).without(func(h string) bool { return reservedName(h, own) })
 	c.Hosts.ServeAsk = append(c.Hosts.ServeAsk, c.Temp)
 	c.Primary = c.Temp
 	if len(spec.Domains) > 0 {
-		c.Primary = canonicalHost(spec.Domains[0].Name, spec.WWW)
+		if p := canonicalHost(spec.Domains[0].Name, spec.WWW); !reservedName(p, own) {
+			c.Primary = p
+		}
 	}
 	c.Limits = system.ResourceLimits{
 		MemoryMaxBytes: int64(spec.Limits.MemoryMB) << 20, CPUQuotaPercent: spec.Limits.CPUPercent, TasksMax: spec.Limits.Tasks,

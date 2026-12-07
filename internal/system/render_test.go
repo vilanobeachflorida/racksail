@@ -203,6 +203,10 @@ func TestWakeGolden(t *testing.T) {
 		{Name: "racksail-x", App: ServiceSpec{Description: "x", ExecStart: []string{"/bin/true"}}, IdleTimeout: time.Minute, StartTimeout: time.Minute},
 		{Name: "racksail-x", App: app, Upstream: "/run/x.sock"},
 		{Name: "racksail-x", App: app, Upstream: "not an address", IdleTimeout: time.Minute, StartTimeout: time.Minute},
+		// The proxy runs the racksail executable, wherever it is installed.
+		{Name: "racksail-x", App: app, Upstream: "/run/x.sock", IdleTimeout: time.Minute, StartTimeout: time.Minute},
+		{Name: "racksail-x", App: app, Upstream: "/run/x.sock", IdleTimeout: time.Minute, StartTimeout: time.Minute, Binary: "racksail"},
+		{Name: "racksail-x", App: app, Upstream: "/run/x.sock", IdleTimeout: time.Minute, StartTimeout: time.Minute, Binary: "/usr/bin/bash"},
 	} {
 		if _, err := bad.Units(); !errors.Is(err, ErrInvalid) {
 			t.Errorf("Units(%s) should fail: %v", bad.Name, err)
