@@ -22,11 +22,17 @@ import (
 // RegisterImage for what the containers of an image serve. Connect reaches
 // them as a program on the server would, which is how racksail dev's edge
 // hands visitors to what the simulated server runs. They speak HTTP/1.1,
-// as the edge does with its upstreams.
+// as the edge does with its upstreams, but for those RegisterStream
+// simulates, which speak a protocol of their own, such as a mail server's.
 
 // Handler answers the HTTP requests a simulated server takes. It runs
 // without the machine's lock held, so it may use the machine's adapters.
 type Handler func(m *Machine, w http.ResponseWriter, r *http.Request)
+
+// StreamHandler serves one connection to a simulated server that doesn't
+// speak HTTP, until either end closes it. It runs without the machine's
+// lock held, and closes the connection when it returns.
+type StreamHandler func(m *Machine, conn net.Conn)
 
 // Container is the running container a connection reached.
 type Container struct {
@@ -58,10 +64,12 @@ var (
 	ephemeral atomic.Uint32
 )
 
-// service is the server a unit runs.
+// service is the server a unit runs: serve for one that speaks HTTP,
+// stream for one that doesn't.
 type service struct {
 	unit, network, address string
 	serve                  Handler
+	stream                 StreamHandler
 }
 
 // RegisterService simulates the server a unit runs while it is active, on
@@ -73,6 +81,15 @@ func RegisterService(unit, network, address string, serve Handler) {
 	listenMu.Lock()
 	defer listenMu.Unlock()
 	services = append(services, service{unit: unit, network: network, address: address, serve: serve})
+}
+
+// RegisterStream simulates a server a unit runs that speaks a protocol of
+// its own, such as SMTP, on address, as RegisterService does one that
+// speaks HTTP.
+func RegisterStream(unit, network, address string, serve StreamHandler) {
+	listenMu.Lock()
+	defer listenMu.Unlock()
+	services = append(services, service{unit: unit, network: network, address: address, stream: serve})
 }
 
 // RegisterImage simulates what the containers of an image serve, by the
@@ -95,14 +112,24 @@ func (m *Machine) Connect(ctx context.Context, network, address string) (net.Con
 		return nil, err
 	}
 	client, server := net.Pipe()
-	go serveConn(&pipeConn{Conn: server, local: l.local, remote: l.remote}, l.serve)
+	there := &pipeConn{Conn: server, local: l.local, remote: l.remote}
+	if l.stream != nil {
+		go func() {
+			defer there.Close()
+			l.stream(there)
+		}()
+	} else {
+		go serveConn(there, l.serve)
+	}
 	return &pipeConn{Conn: client, local: l.remote, remote: l.local}, nil
 }
 
-// listener is what answers on an address of the machine: its handler, the
-// address that answers, and where the connection comes from as it sees it.
+// listener is what answers on an address of the machine: its handler, or
+// what serves a connection that doesn't speak HTTP, the address that
+// answers, and where the connection comes from as it sees it.
 type listener struct {
 	serve         http.Handler
+	stream        func(net.Conn)
 	local, remote net.Addr
 }
 
@@ -122,7 +149,7 @@ func (m *Machine) listening(ctx context.Context, network, address string) (liste
 	case "unix":
 		for _, s := range svcs {
 			if s.network == "unix" && s.address == address && m.runs(s.unit) {
-				return listener{serve: m.serviceHandler(s.serve), local: &net.UnixAddr{Name: address, Net: "unix"}, remote: &net.UnixAddr{Net: "unix"}}, nil
+				return m.serviceListener(s, &net.UnixAddr{Name: address, Net: "unix"}, &net.UnixAddr{Net: "unix"}), nil
 			}
 		}
 		return listener{}, refused
@@ -154,7 +181,7 @@ func (m *Machine) listening(ctx context.Context, network, address string) (liste
 			continue
 		}
 		if (at.Addr().Unmap() == to.Addr() || at.Addr().IsUnspecified()) && m.runs(s.unit) {
-			return listener{serve: m.serviceHandler(s.serve), local: net.TCPAddrFromAddrPort(to), remote: net.TCPAddrFromAddrPort(from)}, nil
+			return m.serviceListener(s, net.TCPAddrFromAddrPort(to), net.TCPAddrFromAddrPort(from)), nil
 		}
 	}
 	if l, ok := m.containerListening(to, from, imgs); ok {
@@ -168,8 +195,14 @@ func (m *Machine) runs(unit string) bool {
 	return m.unitState(unit).Active() && !m.frozenUnit(unit)
 }
 
-func (m *Machine) serviceHandler(serve Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serve(m, w, r) })
+// serviceListener is what answers for a unit's server on an address.
+func (m *Machine) serviceListener(s service, local, remote net.Addr) listener {
+	if s.stream != nil {
+		serve := s.stream
+		return listener{stream: func(conn net.Conn) { serve(m, conn) }, local: local, remote: remote}
+	}
+	serve := s.serve
+	return listener{serve: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serve(m, w, r) }), local: local, remote: remote}
 }
 
 // containerListening finds the running container that answers on an

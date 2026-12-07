@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,11 @@ func init() {
 	})
 	RegisterService("listen-test.service", "unix", "/run/listen-test.sock", func(_ *Machine, w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "on the socket")
+	})
+	RegisterStream("listen-test-echo.service", "tcp", "0.0.0.0:7007", func(m *Machine, conn net.Conn) {
+		fmt.Fprintf(conn, "hello from %s to %s\n", m.hostname, conn.RemoteAddr())
+		line, _ := bufio.NewReader(conn).ReadString('\n')
+		fmt.Fprint(conn, strings.ToUpper(line))
 	})
 }
 
@@ -110,6 +116,49 @@ func TestConnectReachesAUnitsServerWhileItRuns(t *testing.T) {
 	}
 	if !strings.Contains(fmt.Sprint(m.Calls()), "probe.connect tcp 127.0.0.1:8099") {
 		t.Errorf("connections aren't recorded: %v", m.Calls())
+	}
+}
+
+// A unit's server that doesn't speak HTTP gets the connection itself, on
+// every address it listens on, while the unit runs.
+func TestConnectReachesAServerOfAnotherProtocol(t *testing.T) {
+	ctx := context.Background()
+	m, b := newMachine(t)
+	if _, err := m.Connect(ctx, "tcp", "127.0.0.1:7007"); !errors.Is(err, system.ErrNotFound) {
+		t.Fatalf("before the unit runs: %v", err)
+	}
+	unit := []byte("[Unit]\nDescription=Echoes\n[Service]\nExecStart=/usr/bin/true\n")
+	if err := b.Units.WriteUnit(ctx, "listen-test-echo.service", unit); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Units.Start(ctx, "listen-test-echo.service"); err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"127.0.0.1", machineAddress} {
+		conn, err := m.Connect(ctx, "tcp", net.JoinHostPort(host, "7007"))
+		if err != nil {
+			t.Fatalf("at %s: %v", host, err)
+		}
+		r := bufio.NewReader(conn)
+		greeting, err := r.ReadString('\n')
+		if err != nil || !strings.HasPrefix(greeting, "hello from test to "+host+":") {
+			t.Errorf("at %s, the server greets with %q, %v", host, greeting, err)
+		}
+		fmt.Fprint(conn, "quit\n")
+		if answer, err := r.ReadString('\n'); err != nil || answer != "QUIT\n" {
+			t.Errorf("at %s, the server answers %q, %v", host, answer, err)
+		}
+		// Once the server is done, it hangs up.
+		if _, err := r.ReadByte(); !errors.Is(err, io.EOF) {
+			t.Errorf("at %s, the connection stays open: %v", host, err)
+		}
+		conn.Close()
+	}
+	if err := b.Units.Stop(ctx, "listen-test-echo.service"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Connect(ctx, "tcp", "127.0.0.1:7007"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("once stopped: %v", err)
 	}
 }
 
