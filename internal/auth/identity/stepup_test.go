@@ -12,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -135,7 +136,7 @@ func TestRedirectPeopleConfirmOnTheProvidersPage(t *testing.T) {
 	}
 
 	// Signing in there as someone else confirms nothing.
-	_, state, err := h.svc.BeginStepUpRedirect(ctx, ada, sso, callback)
+	_, state, err := h.svc.BeginStepUpRedirect(ctx, ada, sso, callback, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestRedirectPeopleConfirmOnTheProvidersPage(t *testing.T) {
 	}
 
 	h.clock.add(time.Minute)
-	to, state, err := h.svc.BeginStepUpRedirect(ctx, ada, sso, callback)
+	to, state, err := h.svc.BeginStepUpRedirect(ctx, ada, sso, callback, client)
 	if err != nil || !strings.HasPrefix(to, "https://idp.example/authorize") {
 		t.Fatalf("begin = %q, %v", to, err)
 	}
@@ -175,7 +176,7 @@ func TestRedirectPeopleConfirmOnTheProvidersPage(t *testing.T) {
 	// Only a provider she signs in with can confirm it.
 	h.provide(hooks.AuthProvider, "other", func(json.RawMessage) (any, error) { return signsInAs{}, nil })
 	other := h.connect(ProviderSpec{Capability: "identity", Provider: "other", Title: "Another provider"})
-	if _, _, err := h.svc.BeginStepUpRedirect(ctx, ada, other, callback); !store.ErrNotFound.Is(err) {
+	if _, _, err := h.svc.BeginStepUpRedirect(ctx, ada, other, callback, client); !store.ErrNotFound.Is(err) {
 		t.Errorf("a provider she isn't linked to = %v", err)
 	}
 }
@@ -190,7 +191,7 @@ func TestSecondStepsFromAddonsConfirmItsYou(t *testing.T) {
 	id := h.connect(ProviderSpec{Capability: "mfa", Provider: "push", Title: "Phone approval"})
 	h.admin("ada")
 	actor, _ := h.signIn("ada")
-	ceremony, _, err := h.svc.BeginMFA(ctx, actor, id)
+	ceremony, _, err := h.svc.BeginMFA(ctx, actor, id, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +208,7 @@ func TestSecondStepsFromAddonsConfirmItsYou(t *testing.T) {
 	if titles := h.svc.StepUpTitles(ctx, methods); titles["mfa:"+string(id)] != "Phone approval" || len(titles) != 1 {
 		t.Errorf("titles = %v", titles)
 	}
-	ceremony, ch, err := h.svc.BeginStepUpMFA(ctx, actor, id)
+	ceremony, ch, err := h.svc.BeginStepUpMFA(ctx, actor, id, client)
 	if err != nil || ch.Prompt == "" {
 		t.Fatalf("begin = %+v, %v", ch, err)
 	}
@@ -232,7 +233,69 @@ func TestSecondStepsFromAddonsConfirmItsYou(t *testing.T) {
 	if err := h.svc.DisableMFA(ctx, h.actor(issued.Secret), id); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := h.svc.BeginStepUpMFA(ctx, h.actor(issued.Secret), id); !store.ErrNotFound.Is(err) {
+	if _, _, err := h.svc.BeginStepUpMFA(ctx, h.actor(issued.Secret), id, client); !store.ErrNotFound.Is(err) {
 		t.Errorf("a second step that's off = %v", err)
+	}
+}
+
+// Starting a second step from an add-on may send the person a code or a
+// push each time, so every start, to confirm it's them, to turn one on or
+// during a sign-in, counts as a try from the address, as starting the other
+// ways to confirm it does; past the burst nothing more is sent.
+func TestStartingChecksCountsAsTries(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	p := &push{}
+	h.provide(hooks.AuthMFA, "push", func(json.RawMessage) (any, error) { return p, nil })
+	id := h.connect(ProviderSpec{Capability: "mfa", Provider: "push", Title: "Phone approval"})
+	h.admin("ada")
+	actor, _ := h.signIn("ada")
+	ceremony, _, err := h.svc.BeginMFA(ctx, actor, id, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.approved = true
+	if err := h.svc.FinishMFA(ctx, actor, ceremony, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	from := auth.Client{IP: "203.0.113.9"}
+	before := p.sent
+	started := 0
+	for ; started <= attemptBurst; started++ {
+		if _, _, err := h.svc.BeginStepUpMFA(ctx, actor, id, from); err != nil {
+			if !i18n.ErrRateLimited.Is(err) {
+				t.Fatalf("start %d = %v", started+1, err)
+			}
+			break
+		}
+	}
+	if started != attemptBurst || p.sent-before != attemptBurst {
+		t.Errorf("%d starts went ahead and %d pushes were sent, of a burst of %d", started, p.sent-before, attemptBurst)
+	}
+	if _, _, err := h.svc.BeginMFA(ctx, actor, id, from); !i18n.ErrRateLimited.Is(err) {
+		t.Errorf("turning one on from the address = %v", err)
+	}
+	if _, err := h.svc.BeginSecondStepMFA(ctx, "made-up", id, from); !i18n.ErrRateLimited.Is(err) {
+		t.Errorf("a second step while signing in from the address = %v", err)
+	}
+	if _, _, err := h.svc.BeginStepUpPasskey(ctx, actor, origin, from); !i18n.ErrRateLimited.Is(err) {
+		t.Errorf("a passkey from the address = %v", err)
+	}
+	if _, _, err := h.svc.BeginStepUpRedirect(ctx, actor, store.NewID("sp"), "https://panel.example.test/cb", from); !i18n.ErrRateLimited.Is(err) {
+		t.Errorf("a provider's page from the address = %v", err)
+	}
+	if _, _, err := h.svc.BeginLinkMine(ctx, actor, store.NewID("sp"), "https://panel.example.test/cb", from); !i18n.ErrRateLimited.Is(err) {
+		t.Errorf("linking from the address = %v", err)
+	}
+	if p.sent-before != attemptBurst {
+		t.Errorf("%d pushes were sent past the limit", p.sent-before-attemptBurst)
+	}
+	if _, _, err := h.svc.BeginStepUpMFA(ctx, actor, id, client); err != nil {
+		t.Errorf("from another address = %v", err)
+	}
+	h.clock.add(attemptEvery)
+	if _, _, err := h.svc.BeginStepUpMFA(ctx, actor, id, from); err != nil {
+		t.Errorf("once the address may try again = %v", err)
 	}
 }

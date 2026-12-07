@@ -439,7 +439,7 @@ func (s *Server) registerAuth() {
 		if err != nil {
 			return nil, err
 		}
-		ch, err := id.BeginSecondStepMFA(ctx, in.Body.Challenge, in.Body.Method)
+		ch, err := id.BeginSecondStepMFA(ctx, in.Body.Challenge, in.Body.Method, auth.ClientFrom(ctx))
 		if err != nil {
 			return nil, err
 		}

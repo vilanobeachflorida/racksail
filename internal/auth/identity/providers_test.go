@@ -53,9 +53,14 @@ func (redirector) Complete(ctx context.Context, state []byte, callback string, q
 type push struct {
 	mu       sync.Mutex
 	approved bool
+	// sent counts the pushes sent.
+	sent int
 }
 
 func (p *push) Challenge(ctx context.Context, u auth.MFAUser) (*auth.MFAChallenge, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sent++
 	return &auth.MFAChallenge{Prompt: "Approve the sign-in on your phone", State: []byte("push:" + u.Username)}, nil
 }
 
@@ -221,7 +226,7 @@ func TestMFAProviders(t *testing.T) {
 	if err != nil || len(options) != 1 || options[0].Enabled {
 		t.Fatalf("options = %+v, %v", options, err)
 	}
-	ceremony, ch, err := h.svc.BeginMFA(ctx, actor, id)
+	ceremony, ch, err := h.svc.BeginMFA(ctx, actor, id, client)
 	if err != nil || ch.Prompt == "" {
 		t.Fatalf("begin = %+v, %v", ch, err)
 	}
@@ -242,7 +247,7 @@ func TestMFAProviders(t *testing.T) {
 	if first.Titles["mfa:"+string(id)] != "Phone approval" {
 		t.Errorf("titles = %v", first.Titles)
 	}
-	if _, err := h.svc.BeginSecondStepMFA(ctx, first.Challenge, id); err != nil {
+	if _, err := h.svc.BeginSecondStepMFA(ctx, first.Challenge, id, client); err != nil {
 		t.Fatal(err)
 	}
 	step := SecondStepInput{Challenge: first.Challenge, Method: "mfa:" + string(id)}
@@ -428,7 +433,7 @@ func TestLinkingThroughARedirect(t *testing.T) {
 		t.Errorf("an identity linked to nobody = %v (%s)", err, to)
 	}
 
-	_, state, err = h.svc.BeginLinkMine(ctx, actor, id, callback)
+	_, state, err = h.svc.BeginLinkMine(ctx, actor, id, callback, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -537,7 +542,7 @@ func TestProvidersFromAddons(t *testing.T) {
 	mfa := h.connect(ProviderSpec{Capability: "mfa", Provider: "push-approval", Title: "Phone"})
 	h.admin("root")
 	actor, _ := h.signIn("root")
-	ceremony, ch, err := h.svc.BeginMFA(ctx, actor, mfa)
+	ceremony, ch, err := h.svc.BeginMFA(ctx, actor, mfa, client)
 	if err != nil || ch.Prompt != "Approve it on your phone" || ch.Input {
 		t.Fatalf("begin = %+v, %v", ch, err)
 	}

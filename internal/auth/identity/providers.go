@@ -709,7 +709,12 @@ func (s *Service) LinkMine(ctx context.Context, actor *auth.Actor, id store.ID, 
 
 // BeginLinkMine starts linking an identity at a provider with its own
 // page to the actor's user: the browser goes there, and back to callback.
-func (s *Service) BeginLinkMine(ctx context.Context, actor *auth.Actor, id store.ID, callback string) (redirect, state string, err error) {
+// It asks the provider as starting a sign-in there does, and counts as a
+// try from the address the same way.
+func (s *Service) BeginLinkMine(ctx context.Context, actor *auth.Actor, id store.ID, callback string, client auth.Client) (redirect, state string, err error) {
+	if err := s.limiter.take(client.IP); err != nil {
+		return "", "", err
+	}
 	u, err := s.linking(ctx, actor)
 	if err != nil {
 		return "", "", err
@@ -824,9 +829,13 @@ func (s *Service) MFAOptions(ctx context.Context, actor *auth.Actor) ([]MFAOptio
 
 // BeginMFA starts a check with an add-on's second step, to turn it on for
 // the actor. It returns what to ask the person, and the ceremony that
-// finishes it.
-func (s *Service) BeginMFA(ctx context.Context, actor *auth.Actor, id store.ID) (string, *auth.MFAChallenge, error) {
+// finishes it. Each check may send them a code or a push, so it counts as
+// a try from the address.
+func (s *Service) BeginMFA(ctx context.Context, actor *auth.Actor, id store.ID, client auth.Client) (string, *auth.MFAChallenge, error) {
 	if err := ownChange(actor, "change their second steps"); err != nil {
+		return "", nil, err
+	}
+	if err := s.limiter.take(client.IP); err != nil {
 		return "", nil, err
 	}
 	u, err := s.User(ctx, actor.Person())
@@ -924,8 +933,13 @@ func (s *Service) DisableMFA(ctx context.Context, actor *auth.Actor, id store.ID
 	return nil
 }
 
-// BeginSecondStepMFA starts an add-on's second step during a sign-in.
-func (s *Service) BeginSecondStepMFA(ctx context.Context, challengeSecret string, id store.ID) (*auth.MFAChallenge, error) {
+// BeginSecondStepMFA starts an add-on's second step during a sign-in. Each
+// start may send the person a code or a push, so it counts as a try from
+// the address.
+func (s *Service) BeginSecondStepMFA(ctx context.Context, challengeSecret string, id store.ID, client auth.Client) (*auth.MFAChallenge, error) {
+	if err := s.limiter.take(client.IP); err != nil {
+		return nil, err
+	}
 	c, err := s.challenges.get(challengeSecret, "signin")
 	if err != nil {
 		return nil, err

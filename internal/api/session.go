@@ -240,7 +240,7 @@ func (s *Server) registerSession() {
 		if err != nil {
 			return nil, err
 		}
-		ceremony, options, err := id.BeginStepUpPasskey(ctx, actor, originOf(ctx))
+		ceremony, options, err := id.BeginStepUpPasskey(ctx, actor, originOf(ctx), auth.ClientFrom(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -263,7 +263,7 @@ func (s *Server) registerSession() {
 		if err != nil {
 			return nil, err
 		}
-		ceremony, ch, err := id.BeginStepUpMFA(ctx, actor, in.ID)
+		ceremony, ch, err := id.BeginStepUpMFA(ctx, actor, in.ID, auth.ClientFrom(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -298,7 +298,7 @@ func (s *Server) registerSession() {
 			back = p
 		}
 		c := auth.ClientFrom(ctx)
-		to, state, err := id.BeginStepUpRedirect(ctx, actor, in.Provider, providerCallback(ctx, in.Provider))
+		to, state, err := id.BeginStepUpRedirect(ctx, actor, in.Provider, providerCallback(ctx, in.Provider), c)
 		if err != nil {
 			return nil, err
 		}

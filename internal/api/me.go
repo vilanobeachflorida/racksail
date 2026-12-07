@@ -662,7 +662,7 @@ func (s *Server) registerMe() {
 			return nil, err
 		}
 		c := auth.ClientFrom(ctx)
-		to, state, err := id.BeginLinkMine(ctx, actor, in.Provider, providerCallback(ctx, in.Provider))
+		to, state, err := id.BeginLinkMine(ctx, actor, in.Provider, providerCallback(ctx, in.Provider), c)
 		if err != nil {
 			return nil, err
 		}
@@ -707,7 +707,7 @@ func (s *Server) registerMe() {
 		if err != nil {
 			return nil, err
 		}
-		ceremony, ch, err := id.BeginMFA(ctx, actor, in.ID)
+		ceremony, ch, err := id.BeginMFA(ctx, actor, in.ID, auth.ClientFrom(ctx))
 		if err != nil {
 			return nil, err
 		}

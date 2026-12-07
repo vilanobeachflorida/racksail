@@ -40,8 +40,12 @@ func (s *Service) stepUpUser(ctx context.Context, actor *auth.Actor) (*User, err
 }
 
 // BeginStepUpPasskey asks for one of the person's passkeys to confirm it's
-// them.
-func (s *Service) BeginStepUpPasskey(ctx context.Context, actor *auth.Actor, origin string) (string, json.RawMessage, error) {
+// them. Starting a way to confirm it counts as a try from the address, as
+// the answer does.
+func (s *Service) BeginStepUpPasskey(ctx context.Context, actor *auth.Actor, origin string, client auth.Client) (string, json.RawMessage, error) {
+	if err := s.limiter.take(client.IP); err != nil {
+		return "", nil, err
+	}
 	u, err := s.stepUpUser(ctx, actor)
 	if err != nil {
 		return "", nil, err
@@ -55,8 +59,12 @@ func (s *Service) BeginStepUpPasskey(ctx context.Context, actor *auth.Actor, ori
 
 // BeginStepUpMFA starts a second step the person has on from an add-on, to
 // confirm it's them. It returns the ceremony to send back with the answer,
-// and what to ask them.
-func (s *Service) BeginStepUpMFA(ctx context.Context, actor *auth.Actor, id store.ID) (string, *auth.MFAChallenge, error) {
+// and what to ask them. Each start may send them a code or a push, so it
+// counts as a try from the address.
+func (s *Service) BeginStepUpMFA(ctx context.Context, actor *auth.Actor, id store.ID, client auth.Client) (string, *auth.MFAChallenge, error) {
+	if err := s.limiter.take(client.IP); err != nil {
+		return "", nil, err
+	}
 	u, err := s.stepUpUser(ctx, actor)
 	if err != nil {
 		return "", nil, err
@@ -77,7 +85,10 @@ func (s *Service) BeginStepUpMFA(ctx context.Context, actor *auth.Actor, id stor
 // send the browser, and the state its cookie keeps until the browser comes
 // back to callback, where CompleteProviderSignIn confirms the session it
 // left from.
-func (s *Service) BeginStepUpRedirect(ctx context.Context, actor *auth.Actor, id store.ID, callback string) (redirect, state string, err error) {
+func (s *Service) BeginStepUpRedirect(ctx context.Context, actor *auth.Actor, id store.ID, callback string, client auth.Client) (redirect, state string, err error) {
+	if err := s.limiter.take(client.IP); err != nil {
+		return "", "", err
+	}
 	u, err := s.stepUpUser(ctx, actor)
 	if err != nil {
 		return "", "", err
