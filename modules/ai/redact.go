@@ -64,11 +64,49 @@ var (
 	// These are the parameters that may hold one; secretParam says which
 	// do.
 	querySecret = lazyregexp.New(`(?i)([?&]([a-z0-9_.-]*(?:ticket|token|password|passwd|secret|sig|key|code|auth)[a-z0-9_.-]*)=)([^&#\s"'<>]+)`)
-	// Assignments of secrets in configuration files and environments,
-	// WireGuard's PrivateKey and PresharedKey among them: the name stays.
-	// An unquoted value ends where a link's next parameter starts.
-	assignment = lazyregexp.New(`(?i)\b([A-Z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|PRESHARED_?KEY|AUTH_?KEY)[A-Z0-9_]*)\s*[=:]\s*("[^"\n]*"|'[^'\n]*'|[^\s"',;&]+)`)
 )
+
+// settingValue is a setting's value: quoted, or unquoted up to where a
+// link's next parameter starts. An unquoted one doesn't start with what
+// makes the separator => or a comparison, ==.
+const settingValue = `"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|"[^"\n]*"|'[^'\n]*'|=?[^\s"',;&=>][^\s"',;&]*`
+
+// settingForms are the forms in which configuration files and
+// environments give settings, each matching a setting's name, quoted or
+// not, then its value: NAME=value and name: value, as .env, INI, YAML and
+// WireGuard files write them, and => and := too; a quoted name, as JSON,
+// YAML, PHP arrays and Python dictionaries write it, PHP's
+// $settings['hash_salt'] = among them; PHP's define('DB_PASSWORD', …);
+// and an XML element, whose closing tag names it again. secretSetting
+// says which settings hold secrets; only their values are replaced.
+var settingForms = []*lazyregexp.Regexp{
+	lazyregexp.New(`(?i:define)[ \t]*\([ \t]*("[^"\n]{1,128}"|'[^'\n]{1,128}')[ \t]*,[ \t]*(` + settingValue + `)`),
+	lazyregexp.New(`<([A-Za-z_][\w.:-]*)(?:[ \t][^<>\n]*)?>(<!\[CDATA\[[^\n]*?\]\]>|[^<\n]+)</([A-Za-z_][\w.:-]*)[ \t]*>`),
+	lazyregexp.New(`("[^"\n]{1,128}"|'[^'\n]{1,128}')(?:[ \t]*\])?[ \t]*(?:=>|:|=)[ \t]*(?:\n[ \t]+)?(` + settingValue + `)`),
+	lazyregexp.New(`(?:^|[^\w.$])\$?([A-Za-z_][\w.-]*)[ \t]*(?:=>|:=|=|:)[ \t]*(?:\n[ \t]+)?(` + settingValue + `)`),
+}
+
+// readsSecret is code that reads a secret from somewhere rather than the
+// secret: an environment variable a shell or Compose expands,
+// ${DB_PASSWORD}; a call or an element given the quoted name of where the
+// secret is, env('DB_PASSWORD') or $_ENV['DB_PASSWORD'], which ends the
+// unquoted value at its quote; and a PHP object's property,
+// $this->password.
+var readsSecret = lazyregexp.New(`^\$\{[A-Za-z_]\w*\}$|^[A-Za-z_$\\][\w.:>$\\-]*[(\[]$|^\$[A-Za-z_]\w*(?:->|::)`)
+
+// secretWords are what the names of settings that hold nothing but
+// secrets have in them: a password, a secret, a token, and the keys whose
+// names say they are secret.
+var secretWords = []string{"password", "passwd", "passphrase", "secret", "token", "apikey", "privatekey", "presharedkey", "authkey"}
+
+// secretKeys are how the names of the other keys that are secrets end,
+// such as Laravel's APP_KEY and WordPress's NONCE_KEY and LOGGED_IN_KEY.
+var secretKeys = []string{"appkey", "noncekey", "loggedinkey", "encryptionkey", "encryptkey", "decryptionkey", "signingkey", "signkey",
+	"masterkey", "hmackey", "sharedkey", "cryptkey", "cryptokey", "cookiekey", "sessionkey", "jwtkey", "licensekey", "accountkey", "storagekey"}
+
+// notPasswords are words that end like a password's short name, pass, but
+// aren't one.
+var notPasswords = []string{"bypass", "compass", "encompass", "overpass", "surpass", "trespass", "underpass"}
 
 // spreadFields are names of JSON fields that hold nothing but secrets,
 // such as a password, a client's secret, an access token or a secret,
@@ -189,14 +227,156 @@ func (r *redactor) shapes(s string) string {
 		}
 		return sub[1] + r.spreadOf(sub[3])
 	})
-	return assignment.ReplaceAllStringFunc(s, func(m string) string {
-		sub := assignment.FindStringSubmatch(m)
-		value := strings.Trim(sub[3], `"'`)
-		if value == "" || isPlaceholder(value) {
-			return m
+	for _, form := range settingForms {
+		s = r.settings(form, s)
+	}
+	return s
+}
+
+// settings replaces the secrets that settings of one form hold in s. A
+// setting that holds none is passed over from the end of its name, so a
+// setting within its value, as in a connection string, is still read.
+func (r *redactor) settings(form *lazyregexp.Regexp, s string) string {
+	var b strings.Builder
+	kept := 0
+	for pos := 0; pos < len(s); {
+		m := form.FindStringSubmatchIndex(s[pos:])
+		if m == nil {
+			break
 		}
-		return sub[1] + "=" + r.spreadOf(value)
-	})
+		for i := range m {
+			if m[i] >= 0 {
+				m[i] += pos
+			}
+		}
+		// The first group is the name and the second the value; a third,
+		// an XML element's closing tag, names the element again.
+		if len(m) > 6 && s[m[2]:m[3]] != s[m[6]:m[7]] {
+			pos = m[3]
+			continue
+		}
+		start, end, quoted := valueSpan(s, m[4], m[5])
+		if secret, spread := r.holdsSecret(unquote(s[m[2]:m[3]]), s, start, end, quoted); secret {
+			b.WriteString(s[kept:start])
+			if spread {
+				b.WriteString(r.spreadOf(s[start:end]))
+			} else {
+				b.WriteString(r.placeholderOf(s[start:end]))
+			}
+			kept, pos = end, m[1]
+			continue
+		}
+		pos = m[3]
+	}
+	if kept == 0 {
+		// Nothing was replaced.
+		return s
+	}
+	b.WriteString(s[kept:])
+	return b.String()
+}
+
+// valueSpan is where a setting's value is in s, within its quotes or an
+// XML element's CDATA section and without the spaces around it, and
+// whether it was quoted.
+func valueSpan(s string, start, end int) (int, int, bool) {
+	v := s[start:end]
+	switch {
+	case strings.HasPrefix(v, "<![CDATA["):
+		return start + len("<![CDATA["), end - len("]]>"), true
+	case len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0]:
+		return start + 1, end - 1, true
+	}
+	for start < end && (s[start] == ' ' || s[start] == '\t') {
+		start++
+	}
+	for end > start && (s[end-1] == ' ' || s[end-1] == '\t') {
+		end--
+	}
+	return start, end, false
+}
+
+// unquote takes a setting's name out of its quotes.
+func unquote(name string) string {
+	if len(name) >= 2 && (name[0] == '"' || name[0] == '\'') && name[len(name)-1] == name[0] {
+		return name[1 : len(name)-1]
+	}
+	return name
+}
+
+// holdsSecret says whether the setting named name holds a secret in
+// s[start:end], and whether it is one to look for wherever text goes on.
+// What is a placeholder already, a resource's ID or a reference to a
+// secret, and code that reads a secret from somewhere, is never one.
+func (r *redactor) holdsSecret(name, s string, start, end int, quoted bool) (secret, spread bool) {
+	value := s[start:end]
+	if value == "" || isPlaceholder(value) || notSecret(value) {
+		return false, false
+	}
+	if readsSecret.MatchString(value) {
+		switch {
+		case strings.HasPrefix(value, "${"):
+			return false, false
+		case quoted:
+			// Quoted, it is what it says, but for a variable to expand.
+		case !strings.HasSuffix(value, "(") && !strings.HasSuffix(value, "["):
+			return false, false
+		case end < len(s) && (s[end] == '"' || s[end] == '\''):
+			// A call or an element, given where the secret is.
+			return false, false
+		}
+	}
+	return secretSetting(name, value)
+}
+
+// secretSetting says whether a setting holds a secret, by its name, and
+// whether that secret is one to look for wherever text goes on. A name
+// that holds a secret as often as something else, a key, an access key
+// or auth alone, which may name a page or a cache entry, holds one only
+// when its value looks like a key, and that secret goes no further, as
+// the value of a field so named doesn't; pwd, which may name a password
+// or the folder a shell is in, holds one unless its value is a path.
+func secretSetting(name, value string) (secret, spread bool) {
+	w := words(name)
+	if len(w) == 0 {
+		return false, false
+	}
+	flat := strings.Join(w, "")
+	last := w[len(w)-1]
+	switch {
+	case slices.ContainsFunc(secretWords, func(word string) bool { return strings.Contains(flat, word) }),
+		slices.ContainsFunc(secretKeys, func(key string) bool { return strings.HasSuffix(flat, key) }),
+		last == "salt",
+		strings.HasSuffix(last, "pass") && !slices.Contains(notPasswords, last):
+		return true, true
+	case last == "pwd":
+		return len(w) > 1 || !strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "~"), true
+	case flat == "key" || flat == "accesskey" || flat == "auth":
+		return looksLikeKey(value), false
+	}
+	return false, false
+}
+
+// looksLikeKey says whether a value looks like a key rather than a word,
+// a name or a path: long, written with the characters keys are, and with
+// letters and digits both.
+func looksLikeKey(v string) bool {
+	if len(v) < 16 {
+		return false
+	}
+	letter, digit := false, false
+	for _, c := range v {
+		switch {
+		case c >= '0' && c <= '9':
+			digit = true
+		case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
+			letter = true
+		case strings.ContainsRune("+/=_-", c):
+		default:
+			return false
+		}
+	}
+	return letter && digit
 }
 
 // flagNamesWhere says whether a flag names where a secret is, such as
