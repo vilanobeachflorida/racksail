@@ -109,3 +109,78 @@ func TestRedactorKeepsCredentialsOfAnswers(t *testing.T) {
 		t.Errorf("a field's value that isn't a secret is replaced elsewhere: %s", out)
 	}
 }
+
+// A field only named like a secret, such as the key that says what a
+// service's metrics or a page's visits are about, is replaced where it is
+// at most, and what it names stays nameable: in the answer's other fields,
+// in later answers and in what the person writes.
+func TestRedactorKeepsWhatKeysName(t *testing.T) {
+	const (
+		site     = "site_01m8t6xhk7fbaa9ztqsrfk60h4"
+		slice    = "racksail-web-01m8t6xhk7fbaa9ztqsrfk60h4.slice"
+		page     = "/blog/2026/12/hello-world"
+		password = "Alice-Secret-DB-Pass-99"
+	)
+	r := newRedactor()
+	overview := string(r.JSON([]byte(`{"services":[` +
+		`{"key":"` + site + `","name":"shop","module":"web","resource":"` + site + `","state":"ok"},` +
+		`{"key":"` + slice + `","name":"shop's processes","module":"web","resource":"` + site + `","state":"ok"}],` +
+		`"top":[{"key":"` + site + `","name":"shop","resource":"` + site + `","cpu":12.5}]}`)))
+	if strings.Count(overview, `"resource":"`+site+`"`) != 3 || !strings.Contains(overview, `"key":"`+site+`"`) {
+		t.Errorf("the monitoring overview lost its site: %s", overview)
+	}
+	analytics := string(r.JSON([]byte(`{"site":"` + site + `","pages":[{"key":"` + page + `","hits":42,"visitors":17}]}`)))
+	if !strings.Contains(analytics, `"site":"`+site+`"`) {
+		t.Errorf("the analytics lost their site: %s", analytics)
+	}
+	later := string(r.JSON([]byte(`{"id":"` + site + `","name":"shop","spec":{"name":"shop","stack":"php"}}`)))
+	if !strings.Contains(later, `"id":"`+site+`"`) {
+		t.Errorf("a later answer lost the site: %s", later)
+	}
+	for _, text := range []string{"Restart " + site + " please", "Why is " + page + " slow?", "Is " + slice + " using the CPU?"} {
+		if out := r.Text(text); out != text {
+			t.Errorf("the person's %q became %q", text, out)
+		}
+	}
+	// What a field holds nothing but, a password, still goes wherever it
+	// turns up afterwards.
+	if out := string(r.JSON([]byte(`{"username":"alice_shop","password":"` + password + `"}`))); strings.Contains(out, password) {
+		t.Errorf("the password reached the model: %s", out)
+	}
+	if out := r.Text("The site signs in with " + password + " and fails"); strings.Contains(out, password) {
+		t.Errorf("the password reached the model later: %s", out)
+	}
+}
+
+// Flags and parameters that say where a secret is, or only share part of
+// a secret's name, keep their values, which then stay everywhere else too.
+func TestRedactorKeepsWhereSecretsAre(t *testing.T) {
+	r := newRedactor()
+	for _, text := range []string{
+		"racksail join --token-file /etc/racksail/join-token.txt",
+		"mariadb --password-file /root/db-password-2026.txt",
+		"docker login --password-stdin registry.example.com",
+		"restic --password-env RESTIC_PASSWORD_2026_BACKUPS",
+		"https://example.com/posts?author=jane-doe-2026-writer&page=2",
+		"https://example.com/docs?authority=ca-2026-example-root",
+	} {
+		if out := r.Text(text); out != text {
+			t.Errorf("%q became %q", text, out)
+		}
+	}
+	if out := r.Text("Read /etc/racksail/join-token.txt and https://example.com/posts?author=jane-doe-2026-writer"); strings.Contains(out, "[secret-") {
+		t.Errorf("what a flag or a parameter named went from later text: %s", out)
+	}
+	for text, secret := range map[string]string{
+		"tailscale up --auth-key hskey-auth-0123456789abcdef":        "hskey-auth-0123456789abcdef",
+		"racksail join --token=0123456789abcdef0123":                 "0123456789abcdef0123",
+		"https://example.com/feed?auth=0123456789abcdef0123":         "0123456789abcdef0123",
+		"https://example.com/feed?x-auth-key=fedcba9876543210fedc":   "fedcba9876543210fedc",
+		"https://example.com/feed?authKey=a1b2c3d4e5f6a7b8c9d0":      "a1b2c3d4e5f6a7b8c9d0",
+		"https://example.com/feed?access_token=z9y8x7w6v5u4t3s2r1q0": "z9y8x7w6v5u4t3s2r1q0",
+	} {
+		if out := r.Text(text); strings.Contains(out, secret) || !strings.Contains(out, "[secret-") {
+			t.Errorf("%q became %q", text, out)
+		}
+	}
+}
