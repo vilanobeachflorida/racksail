@@ -343,31 +343,33 @@ func TestWorkflowsAsFiles(t *testing.T) {
 }
 
 // A module's secret fields stay off the command line too, whether or not
-// its forms take them as passwords: an assistant provider's API key is
-// read from a file or standard input.
+// its forms take them as passwords: a backup destination's S3 secret key
+// is read from a file or standard input.
 func TestSecretsStayOffTheCommandLine(t *testing.T) {
-	s := newStandIn(t, map[string]string{"POST /api/v1/ai/providers": preview})
-	create := []string{"ai", "provider", "create", "--name", "openai", "--type", "openai", "--models", "gpt-4o-mini", "--dry-run"}
-	_, err := s.run("", append(create, "--api-key", "sk-written-out")...)
-	if err == nil || !strings.Contains(err.Error(), "--api-key takes @file") {
-		t.Errorf("an API key on the command line = %v", err)
+	const route = "POST /api/v1/backups/destinations"
+	s := newStandIn(t, map[string]string{route: preview})
+	create := []string{"backups", "destination", "create", "--name", "offsite", "--type", "s3",
+		"--s3-bucket", "backups", "--s3-access-key-id", "AKIDEXAMPLE", "--dry-run"}
+	_, err := s.run("", append(create, "--s3-secret-access-key", "written-out")...)
+	if err == nil || !strings.Contains(err.Error(), "--s3-secret-access-key takes @file") {
+		t.Errorf("a secret key on the command line = %v", err)
 	}
-	if _, sent := s.last("POST /api/v1/ai/providers"); sent {
-		t.Error("an API key on the command line was sent")
+	if _, sent := s.last(route); sent {
+		t.Error("a secret key on the command line was sent")
 	}
 	file := filepath.Join(t.TempDir(), "key")
-	if err := os.WriteFile(file, []byte("sk-from-a-file\n"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte("from-a-file\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"--api-key", "@" + file}, {"--api-key", "-"}} {
-		if out, err := s.run("sk-from-a-file\n", append(create, args...)...); err != nil {
+	for _, args := range [][]string{{"--s3-secret-access-key", "@" + file}, {"--s3-secret-access-key", "-"}} {
+		if out, err := s.run("from-a-file\n", append(create, args...)...); err != nil {
 			t.Fatalf("%v = %s, %v", args, out, err)
 		}
 		var body struct {
 			Secrets map[string]string `json:"secrets"`
 		}
-		r, _ := s.last("POST /api/v1/ai/providers")
-		if err := json.Unmarshal(r.body, &body); err != nil || body.Secrets["apiKey"] != "sk-from-a-file" {
+		r, _ := s.last(route)
+		if err := json.Unmarshal(r.body, &body); err != nil || body.Secrets["s3.secretAccessKey"] != "from-a-file" {
 			t.Errorf("%v sent %s: %v", args, r.body, err)
 		}
 	}
