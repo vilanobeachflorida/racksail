@@ -1,7 +1,9 @@
 package recipes
 
 import (
+	"archive/tar"
 	"bufio"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -36,10 +38,14 @@ import (
 // the catalog release on GitHub.
 const OfficialURL = "https://github.com/vilanobeachflorida/racksail/releases/download/catalog"
 
-// Names of a published catalog's files.
+// Names of a published catalog's files. Beside the index and its signature,
+// a catalog serves the files the index lists at the paths it lists, or the
+// archive of them all, as the official catalog does: its release holds
+// files by name alone, so it can't serve them at their paths.
 const (
 	IndexName     = "index.json"
 	SignatureName = "index.json.sig"
+	ArchiveName   = "catalog.tar.gz"
 )
 
 // Limits on what a catalog serves, as the catalog tool enforces them.
@@ -93,7 +99,8 @@ func OfficialKeys() []ed25519.PublicKey {
 type CatalogSpec struct {
 	Name  string `json:"name" pattern:"^[a-z0-9][a-z0-9-]{1,62}$" doc:"A short name, such as official or acme" example:"acme"`
 	Title string `json:"title" minLength:"1" maxLength:"80" doc:"What the catalog is called in the panel" example:"Acme's apps"`
-	// URL serves index.json, index.json.sig and the files the index lists.
+	// URL serves index.json, index.json.sig and the files the index lists,
+	// at their paths or in catalog.tar.gz.
 	URL     string   `json:"url" format:"uri" maxLength:"2048" doc:"Where the catalog's index.json, its signature and its files are" example:"https://catalog.example.com"`
 	Mirrors []string `json:"mirrors,omitempty" maxItems:"8" doc:"Other places serving the same files, tried after the URL"`
 	// Keys may sign the index: the catalog's .pub file, or its base64 line.
@@ -201,6 +208,10 @@ type Catalogs struct {
 	mu   sync.RWMutex
 	// indexes are the checked indexes, by catalog.
 	indexes map[store.ID]*Index
+	// archives are held while a catalog's archive is read, so the many
+	// files a screen asks for at once, such as the marketplace's icons,
+	// fetch it once.
+	archives map[store.ID]*sync.Mutex
 }
 
 // NewCatalogs builds the catalog client.
@@ -217,7 +228,7 @@ func NewCatalogs(opts CatalogOptions) *Catalogs {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Catalogs{opts: opts, indexes: map[store.ID]*Index{}}
+	return &Catalogs{opts: opts, indexes: map[store.ID]*Index{}, archives: map[store.ID]*sync.Mutex{}}
 }
 
 func (c *Catalogs) active() bool { return c.opts.Active == nil || c.opts.Active() }
@@ -256,6 +267,22 @@ func bases(spec CatalogSpec) []string {
 	return out
 }
 
+// statusError is a catalog's answer other than 200 OK.
+type statusError struct {
+	target string
+	code   int
+	status string
+}
+
+func (e *statusError) Error() string { return e.target + " answered " + e.status }
+
+// notServed reports whether a catalog answered that it doesn't serve what
+// was asked for there.
+func notServed(err error) bool {
+	var se *statusError
+	return errors.As(err, &se) && (se.code == http.StatusNotFound || se.code == http.StatusGone)
+}
+
 // get fetches one URL, refusing more than max bytes.
 func (c *Catalogs) get(ctx context.Context, target string, max int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
@@ -272,7 +299,7 @@ func (c *Catalogs) get(ctx context.Context, target string, max int64) ([]byte, e
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s answered %s", target, resp.Status)
+		return nil, &statusError{target: target, code: resp.StatusCode, status: resp.Status}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
 	if err != nil {
@@ -338,7 +365,7 @@ func (c *Catalogs) fetch(ctx context.Context, obj *store.Object[CatalogSpec, Cat
 	}
 	if err != nil {
 		reason := reasonOf(err)
-		if i18n.CodeOf(err) == i18n.ErrInternal.Code {
+		if !coded(err) {
 			err = ErrSyncFailed.Wrap(err, "catalog", obj.Spec.Title, "reason", err.Error())
 		}
 		return nil, func(st *CatalogStatus) { st.SyncError, st.Official = reason, official }, err
@@ -567,12 +594,8 @@ func (c *Catalogs) File(ctx context.Context, catalog store.ID, item, file string
 	if want.Path == "" {
 		return nil, ErrNoItem.New("catalog", it.CatalogTitle, "item", item+"/"+file)
 	}
-	cached := ""
-	if dir := c.dir(catalog); dir != "" {
-		cached = filepath.Join(dir, "files", want.SHA256)
-		if data, err := os.ReadFile(cached); err == nil && hashOf(data) == want.SHA256 {
-			return data, nil
-		}
+	if data, ok := c.cached(catalog, want); ok {
+		return data, nil
 	}
 	if !c.active() {
 		return nil, ErrMarketplaceOn.New()
@@ -584,25 +607,192 @@ func (c *Catalogs) File(ctx context.Context, catalog store.ID, item, file string
 	var errs []error
 	for _, base := range bases(obj.Spec) {
 		data, err := c.get(ctx, base+"/"+path.Clean(want.Path), maxItemFile)
+		if notServed(err) {
+			// fromArchive checks and keeps what it reads itself.
+			if data, err = c.fromArchive(ctx, catalog, obj.Spec.Title, base, want); err == nil {
+				return data, nil
+			}
+		}
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		if hashOf(data) != want.SHA256 || (want.Size >= 0 && int64(len(data)) != want.Size) {
+		if !matches(data, want) {
 			errs = append(errs, ErrFileMismatch.New("file", want.Path, "catalog", obj.Spec.Title))
 			continue
 		}
-		if cached != "" {
-			if err := os.MkdirAll(filepath.Dir(cached), 0o750); err == nil {
-				os.WriteFile(cached, data, 0o640)
-			}
-		}
+		c.keepFile(catalog, want, data)
 		return data, nil
 	}
-	if len(errs) == 1 {
+	// A file that matched nothing the index says is refused as it is; one
+	// that couldn't be fetched says the catalog couldn't be, as an index
+	// that couldn't be does, rather than pass for the panel's own failure.
+	if len(errs) == 1 && coded(errs[0]) {
 		return nil, errs[0]
 	}
-	return nil, ErrSyncFailed.Wrap(errors.Join(errs...), "catalog", obj.Spec.Title, "reason", errors.Join(errs...).Error())
+	joined := errors.Join(errs...)
+	return nil, ErrSyncFailed.Wrap(joined, "catalog", obj.Spec.Title, "reason", joined.Error())
+}
+
+// matches reports whether data is the file the index lists.
+func matches(data []byte, want IndexFile) bool {
+	return hashOf(data) == want.SHA256 && (want.Size < 0 || int64(len(data)) == want.Size)
+}
+
+// cached returns a file of a catalog kept from before, as the index lists
+// it.
+func (c *Catalogs) cached(catalog store.ID, want IndexFile) ([]byte, bool) {
+	dir := c.dir(catalog)
+	if dir == "" {
+		return nil, false
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "files", want.SHA256))
+	if err != nil || !matches(data, want) {
+		return nil, false
+	}
+	return data, true
+}
+
+// keepFile keeps a file of a catalog that matched its index, by its
+// checksum. It goes in place whole, so nothing reads half of it.
+func (c *Catalogs) keepFile(catalog store.ID, want IndexFile, data []byte) {
+	dir := c.dir(catalog)
+	if dir == "" {
+		return
+	}
+	files := filepath.Join(dir, "files")
+	if err := os.MkdirAll(files, 0o750); err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(files, ".part-*")
+	if err != nil {
+		return
+	}
+	_, werr := tmp.Write(data)
+	if cerr := tmp.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Rename(tmp.Name(), filepath.Join(files, want.SHA256))
+	}
+	if werr != nil {
+		os.Remove(tmp.Name())
+	}
+}
+
+// fromArchive reads a file of a catalog out of the archive at base, for a
+// catalog that serves its files only that way. Every file the archive holds
+// that the index lists, checked against it, is kept as well, so the next
+// file comes from what was kept rather than from the archive again; the
+// rest of what it holds, its index and signature among them, is passed
+// over.
+func (c *Catalogs) fromArchive(ctx context.Context, catalog store.ID, title, base string, want IndexFile) ([]byte, error) {
+	c.mu.Lock()
+	lock, ok := c.archives[catalog]
+	if !ok {
+		lock = &sync.Mutex{}
+		c.archives[catalog] = lock
+	}
+	c.mu.Unlock()
+	lock.Lock()
+	defer lock.Unlock()
+	// Another file's request may have read the archive meanwhile.
+	if data, ok := c.cached(catalog, want); ok {
+		return data, nil
+	}
+	idx, err := c.Index(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	listed := map[string]IndexFile{}
+	for _, it := range idx.Items {
+		if _, ok := listed[it.Path]; !ok {
+			listed[it.Path] = IndexFile{Path: it.Path, SHA256: it.SHA256, Size: -1}
+		}
+		for _, f := range it.Files {
+			listed[f.Path] = f
+		}
+	}
+	listed[want.Path] = want
+	// The archive holds the index, its signature and the files it lists,
+	// each with a header and padding.
+	limit := int64(maxIndex+ed25519.SignatureSize) + 1<<20
+	for _, f := range listed {
+		size := f.Size
+		if size < 0 {
+			size = maxItemFile
+		}
+		limit += size + 2<<10
+	}
+	target := base + "/" + ArchiveName
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.opts.HTTP.Do(req)
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			return nil, fmt.Errorf("%s: %w", target, ue.Err)
+		}
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, &statusError{target: target, code: resp.StatusCode, status: resp.Status}
+	}
+	zr, err := gzip.NewReader(io.LimitReader(resp.Body, limit))
+	if err != nil {
+		return nil, fmt.Errorf("%s isn't a gzip-compressed archive: %w", target, err)
+	}
+	tr := tar.NewReader(io.LimitReader(zr, limit))
+	var found []byte
+	mismatch := false
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			if found != nil {
+				// What it held up to there was kept, and the file was
+				// among it.
+				break
+			}
+			return nil, fmt.Errorf("reading %s: %w", target, err)
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		f, ok := listed[path.Clean(strings.TrimPrefix(hdr.Name, "./"))]
+		if !ok || hdr.Size > maxItemFile {
+			mismatch = mismatch || (ok && f.Path == want.Path)
+			continue
+		}
+		data, err := io.ReadAll(io.LimitReader(tr, maxItemFile+1))
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", target, err)
+		}
+		if !matches(data, f) {
+			mismatch = mismatch || f.Path == want.Path
+			continue
+		}
+		c.keepFile(catalog, f, data)
+		if f.Path == want.Path {
+			found = data
+			if c.dir(catalog) == "" {
+				// Nothing else would be kept.
+				break
+			}
+		}
+	}
+	switch {
+	case found != nil:
+		return found, nil
+	case mismatch:
+		return nil, ErrFileMismatch.New("file", want.Path, "catalog", title)
+	}
+	return nil, fmt.Errorf("%s doesn't hold %s", target, want.Path)
 }
 
 func hashOf(data []byte) string {
@@ -839,7 +1029,7 @@ func (r catalogReconciler) Apply(ctx context.Context, obj *store.Object[CatalogS
 	_, record, err := r.c.fetch(ctx, obj)
 	record(&st)
 	if err != nil {
-		st.Phase, st.Message = store.PhaseDegraded, "Its index couldn't be fetched: "+reasonOf(err)
+		st.Phase, st.Message = store.PhaseDegraded, "Its index couldn't be fetched: "+st.SyncError
 	}
 	return st, nil
 }
@@ -867,3 +1057,7 @@ func reasonOf(err error) string {
 	}
 	return e.Message
 }
+
+// coded reports whether an error says what went wrong in the catalog's
+// words, rather than one the API would answer as its own failure.
+func coded(err error) bool { return i18n.From(err).Code != i18n.ErrInternal.Code }

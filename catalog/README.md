@@ -70,7 +70,7 @@ On every change to `main`, CI checks the catalog and publishes it with `make cat
 - `index.json.sig`: the Ed25519 signature of `index.json`, 64 bytes
 - `catalog.tar.gz`: the index, its signature and every file it lists, at the paths it lists
 
-The three files are attached to the `catalog` release on GitHub and pushed to the GitHub Container Registry as an OCI artifact. A panel fetches `index.json` and its signature, checks the signature with the official public key, and then fetches the archive or individual files, checking each against the index. Mirrors only need to serve the three files.
+The three files are attached to the `catalog` release on GitHub and pushed to the GitHub Container Registry as an OCI artifact. A panel fetches `index.json` and its signature and checks the signature with the official public key. It asks for each file it needs at the path the index lists, and from a catalog that doesn't serve it there, as the release can't, which holds files by name alone, it fetches the archive once and keeps every file of it the index lists. Every file is checked against the index. Mirrors only need to serve the three files.
 
 Build the index locally without signing it:
 

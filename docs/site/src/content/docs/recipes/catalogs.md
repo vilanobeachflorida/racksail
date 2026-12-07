@@ -66,4 +66,4 @@ Every item is listed with the catalog it comes from and whether that is Racksail
 
 ## Mirrors
 
-A catalog can list `mirrors`: other URLs serving the same three files and the files the index lists. The panel tries the catalog's URL first and then each mirror. Since everything is checked against the signed index, a mirror only needs to be reachable, not trusted.
+A catalog can list `mirrors`: other URLs serving the same three files, and the files the index lists or not. The panel asks for each file at the path the index lists, and when a catalog doesn't serve it there, as the official catalog's release can't, which holds files by name alone, it reads the file out of `catalog.tar.gz`, keeping every file of the archive the index lists, so it fetches the archive once for each new index. It tries the catalog's URL first and then each mirror. Since everything is checked against the signed index, a mirror only needs to be reachable, not trusted.
