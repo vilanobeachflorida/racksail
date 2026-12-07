@@ -840,6 +840,12 @@ func (in CopyInput) Validate() error {
 	return (DatabaseInput{Server: in.To, Database: in.ToDatabase, Charset: in.Charset, Collation: in.Collation}).Validate()
 }
 
+// copyEffect is what a copy changes: a copy that replaces what the target
+// holds empties it first, which previews say as they do for a load.
+func copyEffect(in CopyInput) system.Effect {
+	return system.Effect{Type: system.EffectStorage, Action: "copy", Target: "database " + in.ToDatabase, Detail: "from " + in.FromDatabase, Destructive: in.Replace}
+}
+
 // CopyDatabase copies a database's tables and data into another, which may
 // be on another server of the same family, such as a clone for staging.
 var CopyDatabase = agent.Register(agent.Def[CopyInput, agent.Result]{
@@ -847,10 +853,10 @@ var CopyDatabase = agent.Register(agent.Def[CopyInput, agent.Result]{
 	Summary:     "Copy a database into another",
 	Description: "Dumps a database and loads the dump into another one, which may be on another server of the same family, as a clone for staging is made.",
 	Effects: func(in CopyInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectStorage, Action: "copy", Target: "database " + in.ToDatabase, Detail: "from " + in.FromDatabase}}
+		return []system.Effect{copyEffect(in)}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in CopyInput) (agent.Result, error) {
-		effect := system.Effect{Type: system.EffectStorage, Action: "copy", Target: "database " + in.ToDatabase, Detail: "from " + in.FromDatabase}
+		effect := copyEffect(in)
 		// What the copy's engine lacks stops it in its preview, rather than
 		// partway through loading.
 		c, err := copyCompatibility(ctx, env, in)
