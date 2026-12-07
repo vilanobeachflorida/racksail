@@ -1,13 +1,17 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
@@ -151,6 +155,8 @@ func newThemeCommand() *cobra.Command {
 		},
 	})
 
+	cmd.AddCommand(newThemeCatalogItemCommand())
+
 	var size string
 	mark := &cobra.Command{
 		Use:   "mark [THEME]",
@@ -180,5 +186,99 @@ func newThemeCommand() *cobra.Command {
 	}
 	mark.Flags().StringVar(&size, "size", "large", "small or large")
 	cmd.AddCommand(mark)
+	return cmd
+}
+
+// readThemePackage reads a theme package, a directory or a zip archive of
+// one, with the files its theme.yaml refers to.
+func readThemePackage(arg string) (*theme.Package, error) {
+	info, err := os.Stat(arg)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return theme.ReadPackage(os.DirFS(arg))
+	}
+	f, err := os.Open(arg)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return theme.ReadArchive(f, info.Size())
+}
+
+// maintainerArg is a maintainer as --maintainer takes one: a name, then
+// the GitHub login in angle brackets.
+var maintainerArg = lazyregexp.New(`^\s*([^<>]*?)\s*(?:<([^<>]*)>)?\s*$`)
+
+func parseMaintainer(arg string) (recipes.Maintainer, error) {
+	m := maintainerArg.FindStringSubmatch(arg)
+	if m == nil {
+		return recipes.Maintainer{}, fmt.Errorf("--maintainer %q isn't a name with a GitHub login after it, such as \"Ada Lovelace <ada>\"", arg)
+	}
+	return recipes.Maintainer{Name: m[1], GitHub: m[2]}, nil
+}
+
+func newThemeCatalogItemCommand() *cobra.Command {
+	var item recipes.ThemeItem
+	var maintainers []string
+	var licenseClass, out string
+	cmd := &cobra.Command{
+		Use:   "catalog-item PACKAGE",
+		Short: "Lay out a theme package as an item of a catalog's themes",
+		Long: "Lays out a theme package, a directory or a zip archive of one, as an item of a catalog's themes: the package's files, " +
+			"the item's recipe.yaml and an icon drawn in the theme's colors, in themes/<id> under --out, the root of a catalog's " +
+			"directory. The package is checked as the panel checks every theme, and the item as the catalog tool checks every item. " +
+			"Give each maintainer as a name with their GitHub login after it, such as \"Ada Lovelace <ada>\"; at least one has a login.",
+		Example: `  racksail theme catalog-item ./acme-theme --out ./my-catalog --summary "Acme's blues, in both modes" \
+    --maintainer "Ada Lovelace <ada>" --license-class open-source --category blue`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			pkg, err := readThemePackage(args[0])
+			if err != nil {
+				return err
+			}
+			for _, arg := range maintainers {
+				m, err := parseMaintainer(arg)
+				if err != nil {
+					return err
+				}
+				item.Maintainers = append(item.Maintainers, m)
+			}
+			item.LicenseClass = recipes.LicenseClass(licenseClass)
+			files, r, err := recipes.ThemeItemFiles(pkg.Files, item)
+			if err != nil {
+				return err
+			}
+			dir := filepath.Join(out, filepath.FromSlash(recipes.ThemeItemDir(r.ID)))
+			// An item already there is left alone, so laying out a new
+			// version never mixes its files with the old one's.
+			if _, err := os.Stat(dir); err == nil {
+				return fmt.Errorf("%s is already there; remove it to lay out the item again", dir)
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			for p, data := range files {
+				target := filepath.Join(dir, filepath.FromSlash(p))
+				if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+					return err
+				}
+				if err := os.WriteFile(target, data, 0o644); err != nil {
+					return err
+				}
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Laid out %s %s in %s.\n", r.Name, r.Version, dir)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&item.Summary, "summary", "", "the one line the catalog lists the theme with")
+	f.StringVar(&item.Description, "description", "", "what the catalog says about the theme besides its summary")
+	f.StringArrayVar(&item.Categories, "category", nil, "a category the catalog files the theme under, such as dark; up to 5")
+	f.StringArrayVar(&maintainers, "maintainer", nil, "someone who looks after the item, as \"Name <github-login>\"")
+	f.StringVar(&licenseClass, "license-class", "", "open-source, free-to-use or proprietary")
+	f.StringVar(&item.Homepage, "homepage", "", "the theme's web page")
+	f.StringVar(&item.Source, "source", "", "where the theme's sources are")
+	f.StringVar(&out, "out", ".", "the root of the catalog's directory")
 	return cmd
 }
