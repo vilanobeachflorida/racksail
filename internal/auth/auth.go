@@ -543,7 +543,7 @@ func (r *RoleAuthorizer) CanGrant(ctx context.Context, actor *Actor, g Grant) er
 	}
 	// A grant saved before Validate refused names its role doesn't carry is
 	// judged by what it gives, so it can still be taken away.
-	g = effective(g)
+	g, _ = Carried(g)
 	if err := g.Validate(); err != nil {
 		return err
 	}
@@ -562,16 +562,18 @@ func (r *RoleAuthorizer) CanGrant(ctx context.Context, actor *Actor, g Grant) er
 	return ErrGrantNotAllowed.New("role", string(g.Role), "scope", g.Scope.String())
 }
 
-// effective returns g as far as it gives anything: of the permissions it
-// names, a grant other than a collaborator's carries the special ones only.
-func effective(g Grant) Grant {
+// Carried returns g as far as it gives anything, and whether it names more
+// than that: of the permissions it names, a grant other than a
+// collaborator's carries the special ones only. Grants saved before
+// Validate refused the others may still name them.
+func Carried(g Grant) (Grant, bool) {
 	ordinary := func(p Permission) bool { return !p.Special() }
 	if g.Role == RoleCollaborator || !slices.ContainsFunc(g.Permissions, ordinary) {
-		return g
+		return g, false
 	}
 	g = g.Clone()
 	g.Permissions = slices.DeleteFunc(g.Permissions, ordinary)
-	return g
+	return g, true
 }
 
 // patternsOf returns what a grant lets its holder do, as permission

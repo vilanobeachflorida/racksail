@@ -53,7 +53,7 @@ A collaborator gets the permissions their grant names, as names or patterns, suc
 
 ### Special permissions
 
-Three permissions are never part of a role, even an admin's `*`, and are given by name. They're the only names a role other than collaborator takes: an owner or read-only user carries what their role does, and naming more on their grant is refused, since whoever hands out the role needn't have it.
+Three permissions are never part of a role, even an admin's `*`, and are given by name. They're the only names a role other than collaborator takes: an owner or read-only user carries what their role does, and naming more on their grant is refused, since whoever hands out the role needn't have it. Other names on grants saved by an earlier version give nothing, and the panel takes them off by itself, in a change of its own you'll find in the history, so whoever holds those grants can be changed again.
 
 | Permission | What it lets someone do |
 |---|---|

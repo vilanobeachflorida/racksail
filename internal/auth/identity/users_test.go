@@ -1128,6 +1128,111 @@ func TestAccountsTakeTheirUsersAlong(t *testing.T) {
 	}
 }
 
+// Grants saved before Grant.Validate refused permission names their roles
+// don't take lose those names at the next cleanup, through the change
+// pipeline, so whatever holds them can be changed again. The special
+// permissions they name, and a collaborator's names, stay.
+func TestCleanupDropsNamesGrantsDontTake(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	shop := h.createAccount("shop", "")
+	on := store.AccountScope(shop)
+	owner := auth.Grant{Role: auth.RoleOwner, Scope: on}
+	bob := h.user("bob", on, owner)
+	h.saveAsIs(bob.ID, func(s *UserSpec) {
+		s.Grants = []auth.Grant{
+			{Role: auth.RoleOwner, Scope: on, Permissions: []auth.Permission{"files.write"}},
+			owner,
+			{Role: auth.RoleReadOnly, Scope: on, Permissions: []auth.Permission{"web.site.deploy", auth.PermSecretsRead}},
+			{Role: auth.RoleCollaborator, Scope: on, Permissions: []auth.Permission{"web.site.deploy"}},
+		}
+	})
+	email := func(s *UserSpec) { s.Email = "bob@example.test" }
+	if _, err := h.update(root(), bob.ID, email); err == nil {
+		t.Fatal("a user whose grants name what their roles don't take was changed before the cleanup")
+	}
+	h.provide(hooks.AuthProvider, "ldap", func(json.RawMessage) (any, error) { return ldap{secret: "x"}, nil })
+	directory := h.connect(ProviderSpec{
+		Capability: "identity", Provider: "ldap", Title: "Company directory", Match: "username", NewUsers: true,
+		NewUserGrants: []auth.Grant{{Role: auth.RoleReadOnly, Scope: on, Permissions: []auth.Permission{"files.read"}}},
+	})
+	if _, err := h.svc.SignIn(ctx, SignInInput{Username: "carol", Password: "directory pass x"}, "", client); err == nil {
+		t.Fatal("a provider added a user with grants that name what their roles don't take")
+	}
+	// One nothing provides can't go through the pipeline, so it waits.
+	gone := h.connect(ProviderSpec{
+		Capability: "identity", Provider: "gone", Title: "Old directory", Match: "username", NewUsers: true,
+		NewUserGrants: []auth.Grant{{Role: auth.RoleReadOnly, Scope: on, Permissions: []auth.Permission{"files.read"}}},
+	})
+
+	h.svc.cleanup(ctx)
+	want := []auth.Grant{
+		owner,
+		{Role: auth.RoleReadOnly, Scope: on, Permissions: []auth.Permission{auth.PermSecretsRead}},
+		{Role: auth.RoleCollaborator, Scope: on, Permissions: []auth.Permission{"web.site.deploy"}},
+	}
+	if got := h.get(bob.ID).Grants; !slices.EqualFunc(got, want, sameGrant) {
+		t.Errorf("bob's grants = %+v, want %+v", got, want)
+	}
+	updated := func() (out []events.AuditRecord) {
+		for _, r := range h.audit("core.user.update") {
+			if r.Outcome == events.OutcomeSuccess {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	if changed := updated(); len(changed) != 1 || changed[0].Actor.Name != "identity" {
+		t.Errorf("the names were dropped through the change pipeline: %+v", changed)
+	}
+	if _, err := h.update(root(), bob.ID, email); err != nil {
+		t.Errorf("changing bob after the cleanup = %v", err)
+	}
+	p, err := ProviderKind.Get(ctx, h.resources, directory)
+	if err != nil || !slices.EqualFunc(p.Spec.NewUserGrants, []auth.Grant{{Role: auth.RoleReadOnly, Scope: on}}, sameGrant) {
+		t.Errorf("the provider's grants = %+v, %v", p, err)
+	}
+	res, err := h.svc.SignIn(ctx, SignInInput{Username: "carol", Password: "directory pass x"}, "", client)
+	if err != nil || res.Issued == nil {
+		t.Fatalf("a first sign-in after the cleanup = %+v, %v", res, err)
+	}
+	if carol := h.actor(res.Issued.Secret); len(carol.Grants) != 1 || len(carol.Grants[0].Permissions) != 0 {
+		t.Errorf("carol's grants = %+v", carol.Grants)
+	}
+	if p, err := ProviderKind.Get(ctx, h.resources, gone); err != nil || len(p.Spec.NewUserGrants[0].Permissions) != 1 {
+		t.Errorf("a provider nothing provides = %+v, %v", p, err)
+	}
+
+	// With nothing left to drop, a later cleanup changes nothing.
+	before := len(updated())
+	h.svc.cleanup(ctx)
+	if after := len(updated()); after != before {
+		t.Errorf("a cleanup with nothing to drop changed %d users", after-before)
+	}
+}
+
+func TestCarriedGrantsKeepOneOfWhatTheyMadeTheSame(t *testing.T) {
+	on := store.AccountScope(store.NewID("acct"))
+	owner := auth.Grant{Role: auth.RoleOwner, Scope: on}
+	named := auth.Grant{Role: auth.RoleOwner, Scope: on, Permissions: []auth.Permission{"files.write"}}
+	for _, tc := range []struct {
+		name    string
+		in      []auth.Grant
+		want    []auth.Grant
+		changed bool
+	}{
+		{"nothing to drop", []auth.Grant{owner, owner}, []auth.Grant{owner, owner}, false},
+		{"a name first", []auth.Grant{named, owner}, []auth.Grant{owner}, true},
+		{"a name last", []auth.Grant{owner, named}, []auth.Grant{owner}, true},
+		{"a copy kept as it was", []auth.Grant{owner, owner, named}, []auth.Grant{owner, owner}, true},
+	} {
+		got, changed := carriedGrants(tc.in)
+		if changed != tc.changed || !slices.EqualFunc(got, tc.want, sameGrant) {
+			t.Errorf("%s: %+v, %v, want %+v, %v", tc.name, got, changed, tc.want, tc.changed)
+		}
+	}
+}
+
 func TestOrphanCredentialsAreRemoved(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)

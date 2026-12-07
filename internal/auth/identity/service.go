@@ -247,6 +247,7 @@ func (s *Service) cleanup(ctx context.Context) {
 			s.removeAccountUsers(ctx, id)
 		}
 	}
+	s.dropUncarried(ctx)
 }
 
 // forgetUser removes everything kept for a user who is gone: their
@@ -294,7 +295,7 @@ func (s *Service) removeAccountUsers(ctx context.Context, acct store.ID) {
 		if err != nil || len(changes) == 0 {
 			return err
 		}
-		_, err = s.submit(ctx, changeset.Request{Actor: cleanupActor(), Title: "Remove the users of a deleted account", Changes: changes})
+		_, err = s.submit(ctx, changeset.Request{Actor: cleanupActor("accounts"), Title: "Remove the users of a deleted account", Changes: changes})
 		return err
 	})
 	if err != nil {
@@ -302,14 +303,90 @@ func (s *Service) removeAccountUsers(ctx context.Context, acct store.ID) {
 	}
 }
 
-// cleanupActor is the panel taking away what a deleted account's people
-// held. Taking a grant away, or changing its holder, takes holding it, so
-// it holds the special permissions any of them may have been given too.
-func cleanupActor() *auth.Actor {
-	a := auth.System("accounts")
+// cleanupActor is the panel tidying users up under the name who, as when
+// it takes away what a deleted account's people held. Taking a grant away,
+// or changing its holder, takes holding it, so it holds the special
+// permissions any of them may have been given too.
+func cleanupActor(who string) *auth.Actor {
+	a := auth.System(who)
 	a.Grants = []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope(),
 		Permissions: []auth.Permission{auth.PermOverride, auth.PermSecretsRead, auth.PermImpersonate}}}
 	return a
+}
+
+// dropUncarried takes the permission names off grants whose roles don't
+// take them, which users, and the users sign-in providers add, were saved
+// with before Grant.Validate refused them, or come back with from an older
+// backup. Such names give nothing, but Validate refuses every later change
+// of whatever holds them, a new email address included. Each resource goes
+// through the change pipeline in a change set of its own, so one that
+// can't be changed holds up no other and is tried again at the next
+// cleanup. A provider nothing provides waits until something does, since
+// the pipeline refuses it until then.
+func (s *Service) dropUncarried(ctx context.Context) {
+	var changes []changeset.Change
+	err := s.eachUser(ctx, store.Query{}, func(u *store.Object[UserSpec, UserStatus]) error {
+		grants, changed := carriedGrants(u.Spec.Grants)
+		if !changed {
+			return nil
+		}
+		spec := u.Spec
+		spec.Grants = grants
+		raw, err := json.Marshal(spec)
+		if err != nil {
+			return err
+		}
+		changes = append(changes, changeset.Change{Op: changeset.OpUpdate, Kind: KindUser, ID: u.ID, Spec: raw, Revision: u.Revision})
+		return nil
+	})
+	if err != nil {
+		s.opts.Log.Warn("listing users", "error", err)
+		return
+	}
+	providers, _, err := ProviderKind.List(ctx, s.opts.Resources, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		s.opts.Log.Warn("listing sign-in providers", "error", err)
+		return
+	}
+	for _, p := range providers {
+		grants, changed := carriedGrants(p.Spec.NewUserGrants)
+		if p.Deleted() || !changed || !s.provided(p.Spec) {
+			continue
+		}
+		spec := p.Spec
+		spec.NewUserGrants = grants
+		raw, err := json.Marshal(spec)
+		if err != nil {
+			s.opts.Log.Warn("reading a sign-in provider", "provider", p.ID, "error", err)
+			continue
+		}
+		changes = append(changes, changeset.Change{Op: changeset.OpUpdate, Kind: ProviderKind.Name(), ID: p.ID, Spec: raw, Revision: p.Revision})
+	}
+	for _, c := range changes {
+		_, err := s.submit(ctx, changeset.Request{Actor: cleanupActor("identity"), Title: "Drop permission names grants' roles don't take", Changes: []changeset.Change{c}})
+		if err != nil {
+			s.opts.Log.Warn("dropping permission names grants' roles don't take", "resource", c.ID, "error", err)
+		}
+	}
+}
+
+// carriedGrants returns grants as far as each gives anything, and whether
+// any named more than that. A grant that differed from another only by
+// such names is the same grant now, and is kept once.
+func carriedGrants(grants []auth.Grant) ([]auth.Grant, bool) {
+	out := make([]auth.Grant, 0, len(grants))
+	cut := make([]bool, 0, len(grants))
+	changed := false
+	for _, g := range grants {
+		c, more := auth.Carried(g)
+		changed = changed || more
+		if i := slices.IndexFunc(out, func(o auth.Grant) bool { return sameGrant(o, c) }); i >= 0 && (more || cut[i]) {
+			continue
+		}
+		out = append(out, c)
+		cut = append(cut, more)
+	}
+	return out, changed
 }
 
 // eachUser calls fn for every user the query selects, deleted ones left
