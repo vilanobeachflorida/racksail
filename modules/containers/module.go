@@ -47,12 +47,13 @@ func init() {
 	modules.Register(New())
 }
 
-// Paths Racksail writes under on behalf of apps, which the agent's file
-// operations may reach: the engines' settings.
+// The engines' units, which the agent's unit operations may reach. Their
+// settings are no write root: both engines run as root and start what
+// their settings name, such as a runtime in daemon.json or conmon in
+// containers.conf, so only EnsureEngine writes them, once
+// checkEngineSettings has found nothing in them that makes the engine
+// anything but Racksail's.
 func init() {
-	agent.AllowWrite("/etc/docker")
-	agent.AllowWrite("/etc/containers/containers.conf.d")
-	agent.AllowWrite("/etc/containers/registries.conf.d")
 	agent.AllowUnit("docker.service")
 	agent.AllowUnit("docker.socket")
 	agent.AllowUnit("podman.service")
