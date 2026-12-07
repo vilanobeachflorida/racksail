@@ -67,7 +67,7 @@ type File struct {
 // Item is one catalog item: a directory holding its recipe and the files
 // the recipe refers to.
 type Item struct {
-	// Dir is relative to the catalog root, such as apps/wordpress.
+	// Dir is relative to the catalog root, such as apps/wordpress-site.
 	Dir    string
 	Recipe *recipes.Recipe
 	Files  []File
