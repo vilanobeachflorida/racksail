@@ -93,6 +93,29 @@ async function landmarks(page: Page): Promise<Box[]> {
   });
 }
 
+/**
+ * Lays the page out left to right, or back as it was. Radix's parts carry
+ * the direction the panel gives them on their own elements, and so may
+ * others, so every element that says right to left turns, not the
+ * document alone, or what they hold would stay right to left.
+ */
+async function turn(page: Page, leftToRight: boolean): Promise<void> {
+  await page.evaluate((leftToRight) => {
+    const turned = "data-pseudo-turned";
+    if (leftToRight) {
+      for (const el of document.querySelectorAll('[dir="rtl"]')) {
+        el.setAttribute(turned, "");
+        el.setAttribute("dir", "ltr");
+      }
+      return;
+    }
+    for (const el of document.querySelectorAll(`[${turned}]`)) {
+      el.removeAttribute(turned);
+      el.setAttribute("dir", "rtl");
+    }
+  }, leftToRight);
+}
+
 test("every screen reads and fits in the pseudo-locale", async ({ page }, testInfo) => {
   const locale = testInfo.project.use.locale ?? "";
   const rightToLeft = locale.startsWith("ar");
@@ -118,9 +141,9 @@ test("every screen reads and fits in the pseudo-locale", async ({ page }, testIn
       // The same page laid out left to right must be the mirror image.
       const width = await page.evaluate(() => document.documentElement.clientWidth);
       const rtl = await landmarks(page);
-      await page.evaluate(() => document.documentElement.setAttribute("dir", "ltr"));
+      await turn(page, true);
       const ltr = await landmarks(page);
-      await page.evaluate(() => document.documentElement.setAttribute("dir", "rtl"));
+      await turn(page, false);
       expect(rtl.map((b) => b.name), `${name} has other landmarks right to left`).toEqual(ltr.map((b) => b.name));
       const unmirrored = rtl.flatMap((box, i) => {
         const other = ltr[i];
