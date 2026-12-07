@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -139,11 +140,13 @@ func TestTheRolesAreDocumented(t *testing.T) {
 	}
 }
 
-// The commands work against a panel: they sign in, preview and make
-// changes, follow the jobs that carry them out and read the results.
-func TestCommandsAgainstAPanel(t *testing.T) {
+// signedIn runs racksail dev's panel for a test and signs the commands in
+// to it with an API token made in the panel, as the profile dev. It
+// returns what runs a command line against it.
+func signedIn(t *testing.T) func(stdin string, args ...string) (string, error) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(cancel)
 	dir := shortTemp(t)
 	t.Setenv("XDG_DATA_HOME", dir)
 	t.Setenv(cli.ConfigEnv, filepath.Join(dir, "cli.json"))
@@ -158,7 +161,7 @@ func TestCommandsAgainstAPanel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.close(context.Background())
+	t.Cleanup(func() { d.close(context.Background()) })
 	dev, err := d.core.identity.Developer(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -168,10 +171,9 @@ func TestCommandsAgainstAPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(apiServer.Handler())
-	defer srv.Close()
-	defer apiServer.Close()
+	t.Cleanup(srv.Close)
+	t.Cleanup(apiServer.Close)
 
-	// An API token, made in the panel, signs the command in.
 	actor, err := d.core.identity.Actor(ctx, dev, auth.Client{IP: "127.0.0.1"})
 	if err != nil {
 		t.Fatal(err)
@@ -193,6 +195,13 @@ func TestCommandsAgainstAPanel(t *testing.T) {
 	if out, err := cmdIn(token.Token+"\n", "login", "--server", srv.URL, "--token-stdin", "--profile", "dev"); err != nil {
 		t.Fatalf("login = %s, %v", out, err)
 	}
+	return cmdIn
+}
+
+// The commands work against a panel: they sign in, preview and make
+// changes, follow the jobs that carry them out and read the results.
+func TestCommandsAgainstAPanel(t *testing.T) {
+	cmdIn := signedIn(t)
 	out, err := cmdIn("", "whoami")
 	if err != nil || !strings.Contains(out, `the API token "laptop"`) {
 		t.Fatalf("whoami = %s, %v", out, err)
@@ -253,6 +262,88 @@ func TestCommandsAgainstAPanel(t *testing.T) {
 	if err != nil || !strings.Contains(out, "Removed the profile dev") {
 		t.Errorf("logout = %s, %v", out, err)
 	}
+}
+
+// The examples in the commands' help work as they're written, with what
+// they leave to the reader filled in: an account and a reseller belong to
+// themselves, so creating one names no owner, and saving a file sends the
+// file it names rather than reading the account's folder first.
+func TestHelpExamplesWork(t *testing.T) {
+	cmdIn := signedIn(t)
+	// example is the arguments of a command's example, after racksail,
+	// with its placeholders filled in from values.
+	example := func(command string, values map[string]string) []string {
+		t.Helper()
+		words := strings.Fields(command)
+		help, err := cmdIn("", append(words, "--help")...)
+		_, rest, found := strings.Cut(help, "\nExamples:\n")
+		line, _, _ := strings.Cut(strings.TrimSpace(rest), "\n")
+		args := shellWords(line)
+		if err != nil || !found || len(args) <= len(words) || args[0] != "racksail" || !slices.Equal(args[1:1+len(words)], words) {
+			t.Fatalf("racksail %s's example = %q, %v", command, line, err)
+		}
+		args = args[1:]
+		for i, a := range args {
+			if v, ok := values[a]; ok {
+				args[i] = v
+			} else if placeholderPattern.MatchString(a) {
+				t.Fatalf("racksail %s's example leaves %s to fill in: %s", command, a, line)
+			}
+		}
+		return args
+	}
+	out, err := cmdIn("", example("account create", nil)...)
+	if err != nil || !strings.Contains(out, "Done") {
+		t.Fatalf("racksail account create's example = %s, %v", out, err)
+	}
+	acct := ownID(t, cmdIn, "account", "list")
+
+	if out, err := cmdIn("", "module", "on", "hosting"); err != nil {
+		t.Fatalf("module on hosting = %s, %v", out, err)
+	}
+	out, err = cmdIn("", example("hosting reseller create", nil)...)
+	if err != nil || !strings.Contains(out, "Done") {
+		t.Fatalf("racksail hosting reseller create's example = %s, %v", out, err)
+	}
+	ownID(t, cmdIn, "hosting", "reseller", "list")
+
+	for _, content := range []string{"<?php echo 'hello';", "<?php echo 'hello again';"} {
+		save := example("account save-file", map[string]string{"ACCOUNT": acct, "CONTENT": content, "PATH": "index.php"})
+		if out, err := cmdIn("", save...); err != nil {
+			t.Fatalf("racksail account save-file's example = %s, %v", out, err)
+		}
+		out, err := cmdIn("", "account", "open-file", acct, "--path", "index.php", "-o", "json")
+		var file struct {
+			Content string `json:"content"`
+		}
+		if err != nil || json.Unmarshal([]byte(out), &file) != nil || file.Content != content {
+			t.Errorf("index.php after saving %q = %s, %v", content, out, err)
+		}
+	}
+}
+
+// placeholderPattern matches what an example leaves to the reader, such as
+// ACCOUNT or acct_ID.
+var placeholderPattern = regexp.MustCompile(`^([A-Z][A-Z0-9_]*|[a-z]+_ID)$`)
+
+// ownID lists the resources a list command lists, which must be one that
+// belongs to itself, and returns its ID.
+func ownID(t *testing.T, cmdIn func(stdin string, args ...string) (string, error), list ...string) string {
+	t.Helper()
+	out, err := cmdIn("", append(list, "-o", "json")...)
+	var page struct {
+		Items []struct {
+			ID    string      `json:"id"`
+			Scope store.Scope `json:"scope"`
+		} `json:"items"`
+	}
+	if err != nil || json.Unmarshal([]byte(out), &page) != nil || len(page.Items) != 1 {
+		t.Fatalf("racksail %s = %s, %v", strings.Join(list, " "), out, err)
+	}
+	if r := page.Items[0]; string(r.Scope.ID) != r.ID {
+		t.Errorf("%s belongs to %+v, not to itself", r.ID, r.Scope)
+	}
+	return page.Items[0].ID
 }
 
 // shellWords splits a command line as a shell splits the ones the help
