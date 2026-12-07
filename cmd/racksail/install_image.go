@@ -514,8 +514,11 @@ func consolePalette(getenv func(string) string, pal theme.Console, depth theme.C
 }
 
 // terminalInstall runs the terminal installer on the image's console, or on
-// the simulated image with --sim.
+// the simulated image with --sim, when the image found no answers. It says
+// so first, on a line of its own: the log of a serial console holds it as it
+// is, where what the installer draws after it is hard to read.
 func terminalInstall(cmd *cobra.Command, b *system.Backend, source string, simulated bool) error {
+	fmt.Fprintln(cmd.OutOrStdout(), installer.TerminalWords().Say("installer.image.asking"))
 	s, err := newSession(cmd, b, source, simulated)
 	if err != nil {
 		return err

@@ -25,8 +25,11 @@ inputs:
   - name: password
     type: password
     label: Web interface password
-    description: The password of Pi-hole's web interface.
+    description: >-
+      The password of Pi-hole's web interface: letters, digits, spaces and symbols, with no space at either end
+      and no double quote first.
     required: true
+    pattern: "[!#-~]([ -~]{0,254}[!-~])?"
   - name: address
     type: string
     label: Address to answer on
@@ -61,6 +64,7 @@ resources:
       # renovate: datasource=docker depName=pihole/pihole
       image: pihole/pihole:2026.11.0
       digest: sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778
+      updates: {policy: manual}
       env:
         TZ: "${inputs.timezone}"
         # Queries reach the container from the engine's network rather than

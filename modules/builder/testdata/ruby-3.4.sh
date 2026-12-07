@@ -1,13 +1,12 @@
 #!/bin/sh
-# Builds Ruby 3.4.11 for linux/amd64; recipe 3b35d77d1d3385fd1fd5b6c40829129dce3ded832c5c51fb0d532ee7871711cf.
+# Builds Ruby 3.4.11 for linux/amd64; recipe 8b1f02f093ce0aac30749cd5861fb3783342f56c21d97bf85e8b8f7a408f5ef7.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/3b35d77d1d3385fd1fd5b6c40829129dce3ded832c5c51fb0d532ee7871711cf
+PREFIX=/opt/racksail/runtimes/builds/8b1f02f093ce0aac30749cd5861fb3783342f56c21d97bf85e8b8f7a408f5ef7
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
 export LC_ALL=C.UTF-8 HOME="$WORK" TMPDIR="$WORK"
-MULTIARCH="$(gcc -print-multiarch)"
 
 step() { printf '==> %s\n' "$*"; }
 
@@ -52,7 +51,7 @@ touch "$WORK/elves"
 chmod u+w "$LIBS"/* 2>/dev/null || true
 for lib in "$LIBS"/*; do
 	[ -e "$lib" ] || continue
-	patchelf --set-rpath '$ORIGIN' "$lib"
+	patchelf --set-rpath "\$ORIGIN" "$lib"
 done
 while read -r f; do
 	rel="$(realpath --relative-to="$(dirname "$f")" "$LIBS")"

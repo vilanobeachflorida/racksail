@@ -219,6 +219,7 @@ func (m *Module) tick(ctx context.Context, svc *modules.Services, now time.Time)
 	}
 	log("deleting the snapshots past their time", m.expirePoints(ctx, svc))
 	log("deleting the archives past their time", m.expireArchives(ctx, svc, now))
+	log("starting the jobs of applied imports", m.startAppliedImports(ctx, svc))
 }
 
 // daily does what needs doing once a day: it forgets old records, and says
@@ -226,6 +227,9 @@ func (m *Module) tick(ctx context.Context, svc *modules.Services, now time.Time)
 func (m *Module) daily(ctx context.Context, svc *modules.Services, now time.Time) {
 	if err := m.records().Prune(ctx, now.Add(-recordsKept)); err != nil && svc.Log != nil {
 		svc.Log.Warn("backups: forgetting old records", "error", err)
+	}
+	if err := m.records().PruneImports(ctx, now.Add(-importsKept)); err != nil && svc.Log != nil {
+		svc.Log.Warn("backups: forgetting old imports", "error", err)
 	}
 	m.keyRotationDue(ctx, svc, now)
 }

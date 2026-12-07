@@ -187,3 +187,29 @@ func TestExplainAndTheStatusSpeakTheGivenLanguage(t *testing.T) {
 		t.Errorf("the English status:\n%s", out)
 	}
 }
+
+// TestTheConsoleWaitsAreTheCatalogsEnglish checks that the image says the
+// lines it waits after, from its catalog, word for word as ConsoleWaits has
+// them: its consoles speak English, and the end-to-end harness watches a
+// serial console for these lines to know the install stopped.
+func TestTheConsoleWaitsAreTheCatalogsEnglish(t *testing.T) {
+	said := map[string]string{
+		NoAnswersNotice:    "installer.image.asking",
+		AnswersAgainPrompt: "installer.image.fix_answers",
+		RetryPrompt:        "installer.image.press_retry",
+		RestartPrompt:      "installer.image.press_restart",
+	}
+	for _, line := range ConsoleWaits {
+		key, ok := said[line]
+		if !ok {
+			t.Errorf("which message says %q?", line)
+			continue
+		}
+		if got := English().Say(key); got != line {
+			t.Errorf("%s = %q, but the harness watches for %q", key, got, line)
+		}
+	}
+	if len(said) != len(ConsoleWaits) {
+		t.Errorf("ConsoleWaits has %d lines, the test %d", len(ConsoleWaits), len(said))
+	}
+}

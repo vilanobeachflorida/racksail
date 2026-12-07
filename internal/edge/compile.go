@@ -248,6 +248,13 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 			{HandlersRaw: []json.RawMessage{server}},
 		}}))
 	case HandleProxy:
+		if e.opts.MapUpstream != nil && r.Owner != PanelOwner {
+			mapped := make([]Upstream, len(h.Upstreams))
+			for i, u := range h.Upstreams {
+				mapped[i] = e.opts.MapUpstream(u)
+			}
+			h.Upstreams = mapped
+		}
 		transport := obj{"protocol": "http", "dial_timeout": "5s"}
 		if h.Upstreams[0].TLS {
 			// Validation keeps HTTPS upstreams on loopback addresses.

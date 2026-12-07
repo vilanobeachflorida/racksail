@@ -82,10 +82,12 @@ export interface Hop {
   status: number;
   /** Where a redirect sent it. */
   location?: string;
+  /** What answered, the page itself for the last step. */
+  body: string;
 }
 
 /** Asks the panel for one of its own pages at the address it listens on, whatever name the link gave it. */
-function panelPage(panel: Panel, url: URL, headers: Record<string, string>): Promise<{ status: number; headers: IncomingHttpHeaders }> {
+function panelPage(panel: Panel, url: URL, headers: Record<string, string>): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> {
   const listens = new URL(panel.url);
   return new Promise((resolve, reject) => {
     const req = plainRequest(
@@ -97,8 +99,10 @@ function panelPage(panel: Panel, url: URL, headers: Record<string, string>): Pro
         agent: false,
       },
       (res) => {
-        res.resume();
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers }));
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }));
+        res.on("error", reject);
       },
     );
     req.on("error", reject);
@@ -130,7 +134,7 @@ export async function follow(panel: Panel, url: string): Promise<Hop[]> {
       jar.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim());
     }
     const location = answer.headers.location;
-    hops.push({ url: next.href, status: answer.status, ...(location ? { location } : {}) });
+    hops.push({ url: next.href, status: answer.status, ...(location ? { location } : {}), body: answer.body });
     if (answer.status < 300 || answer.status >= 400 || !location) {
       return hops;
     }

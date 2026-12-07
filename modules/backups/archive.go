@@ -569,6 +569,8 @@ type ImportRequest struct {
 // importPlan is an archive planned for an import: read without unpacking
 // anything, which the import's job does once its change set is submitted.
 type importPlan struct {
+	// ID names the import, as the module keeps it.
+	ID store.ID
 	// Dir is where the job unpacks the archive, in a directory of the
 	// import's own in the backups' work, which nobody but root reaches.
 	Dir      string
@@ -736,7 +738,8 @@ func (m *Module) planImport(ctx context.Context, svc *modules.Services, scope st
 	if err != nil {
 		return nil, err
 	}
-	plan := &importPlan{Dir: ArchivesDir + "/import-" + idPart(store.NewID("bkimp")) + "/unpacked", Size: size, ManifestSum: sha256Hex(raw)}
+	id := store.NewID("bkimp")
+	plan := &importPlan{ID: id, Dir: ArchivesDir + "/import-" + idPart(id) + "/unpacked", Size: size, ManifestSum: sha256Hex(raw)}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&plan.Manifest); err != nil {

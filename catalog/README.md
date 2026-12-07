@@ -46,7 +46,7 @@ go run ./catalog/tool validate       # the same, from the repository's root
 go run ./catalog/tool pin -write catalog/apps/wordpress   # refresh checksums after changing a download
 ```
 
-`make check` checks the catalog too, as part of the Go tests. The tool reports every problem it finds at once, with the file it's in. For the install test, it checks that `tests.inputs` gives every input the recipe requires a value the recipe accepts. Running the test itself, installing the item and checking its health, is the marketplace module's job: CI runs the install tests once that module installs recipes.
+`make check` checks the catalog too, as part of the Go tests. The tool reports every problem it finds at once, with the file it's in. For the install test, it checks that `tests.inputs` gives every input the recipe requires a value the recipe accepts. Running the test itself, installing the item and checking its health, is the marketplace module's job, and `make check` does it on a simulated server for every app, stack, runtime, service and theme, as [Testing recipes](https://vilanobeachflorida.github.io/racksail/recipes/testing/#the-install-test) says.
 
 ## Maintenance flags
 

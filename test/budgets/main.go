@@ -9,7 +9,8 @@
 // module that is on. The harness measures
 //
 //   - whether every job the data started succeeded, but those that failed
-//     through a fault it names until it's fixed (budgets.go),
+//     through a fault it names until it's fixed, by the job's type and the
+//     error racksail dev logged for it (budgets.go, joblog.go),
 //   - how long the panel takes to answer, started on a fresh data directory
 //     and started again with the scenario's data,
 //   - how long every list and get operation takes to answer with that data,

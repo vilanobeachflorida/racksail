@@ -1,6 +1,8 @@
 package site
 
 import (
+	"bytes"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path"
@@ -196,6 +198,60 @@ func TestWeblateCommitsAreSignedOff(t *testing.T) {
 	}
 }
 
+// weblateJSONParameters are the file format parameters Weblate's JSON
+// format takes, with the values it accepts: json_sort_keys chooses how
+// the keys are sorted, where it was once a toggle that took false.
+var weblateJSONParameters = map[string]*regexp.Regexp{
+	"json_indent":                 regexp.MustCompile(`^[0-9]+$`),
+	"json_indent_style":           regexp.MustCompile(`^(spaces|tabs)$`),
+	"json_sort_keys":              regexp.MustCompile(`^(none|case_sensitive|case_insensitive)$`),
+	"json_use_compact_separators": regexp.MustCompile(`^(true|false)$`),
+}
+
+// TestWeblateWritesCatalogsAsTheyAre checks the file format parameters
+// a maintainer gives the first component: each is one Weblate's JSON
+// format takes, with a value it accepts, and they have Weblate write the
+// catalogs as they are, indented with two spaces and their keys in the
+// order they were written.
+func TestWeblateWritesCatalogsAsTheyAre(t *testing.T) {
+	params, ok := weblateConfig(t)["file_format_params"]
+	if !ok {
+		t.Fatal(".weblate gives no file format parameters, so Weblate would write the catalogs its own way")
+	}
+	for key, value := range params {
+		accepts, known := weblateJSONParameters[key]
+		switch {
+		case !known:
+			t.Errorf(".weblate's [file_format_params] sets %s, which Weblate's JSON format doesn't take", key)
+		case !accepts.MatchString(value):
+			t.Errorf(".weblate's [file_format_params] sets %s = %s, which Weblate doesn't take; it takes %s", key, value, accepts)
+		}
+	}
+	for key, want := range map[string]string{"json_indent": "2", "json_indent_style": "spaces", "json_sort_keys": "none", "json_use_compact_separators": "false"} {
+		if params[key] != want {
+			t.Errorf(".weblate's [file_format_params] sets %s = %q, and the catalogs need %s", key, params[key], want)
+		}
+	}
+	for _, catalog := range catalogs(t) {
+		data, err := os.ReadFile(filepath.Join(repoRoot, catalog))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var compact, indented bytes.Buffer
+		if err := json.Compact(&compact, data); err != nil {
+			t.Fatalf("%s: %v", catalog, err)
+		}
+		if err := json.Indent(&indented, compact.Bytes(), "", "  "); err != nil {
+			t.Fatal(err)
+		}
+		// Blank lines between groups of messages are the catalog's own.
+		lines := slices.DeleteFunc(strings.Split(string(data), "\n"), func(l string) bool { return l == "" })
+		if indented.String() != strings.Join(lines, "\n") {
+			t.Errorf("%s isn't indented with two spaces, as Weblate writes the catalogs", catalog)
+		}
+	}
+}
+
 var catalogRow = regexp.MustCompile("(?m)^\\| `([^`]+/en\\.json)` \\|")
 
 // TestTranslationsPageListsEveryCatalog checks that the translations page's
@@ -218,5 +274,48 @@ func TestTranslationsPageListsEveryCatalog(t *testing.T) {
 		if !slices.ContainsFunc(found, p.MatchString) {
 			t.Errorf("the translations page lists %s, and there's no such catalog", rows[i])
 		}
+	}
+}
+
+// TestTranslationsPageSaysWhereScreensWordsAre checks the translations
+// page's row for a module's rest catalog against the modules: it says the
+// rest holds the words of a module's screens only while some module keeps
+// them there, without a catalog of their own, and it once said so after
+// every module had one.
+func TestTranslationsPageSaysWhereScreensWordsAre(t *testing.T) {
+	dirs, err := os.ReadDir(filepath.Join(repoRoot, "ui/src/modules"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var without []string
+	for _, d := range dirs {
+		if !d.IsDir() {
+			continue
+		}
+		apart := false
+		for _, catalog := range []string{"screens/messages/en.json", "messages/screens/en.json"} {
+			if _, err := os.Stat(filepath.Join(repoRoot, "ui/src/modules", d.Name(), catalog)); err == nil {
+				apart = true
+			}
+		}
+		if !apart {
+			without = append(without, d.Name())
+		}
+	}
+	var row string
+	for _, line := range strings.Split(page(t, "src/content/docs/community/translations.md"), "\n") {
+		if strings.HasPrefix(line, "| `ui/src/modules/<id>/messages/rest/en.json` |") {
+			row = line
+		}
+	}
+	if row == "" {
+		t.Fatal("the translations page has no row for a module's rest catalog")
+	}
+	says := strings.Contains(row, "words of its screens")
+	switch {
+	case says && len(without) == 0:
+		t.Errorf("the translations page says a module's rest catalog may hold the words of its screens, and every module keeps them in a catalog of their own:\n%s", row)
+	case !says && len(without) > 0:
+		t.Errorf("the translations page doesn't say that the rest catalogs of %s hold the words of their screens", strings.Join(without, ", "))
 	}
 }

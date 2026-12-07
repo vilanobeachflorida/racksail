@@ -5,7 +5,7 @@ description: "What the first visit to the panel asks: profile, names, network ch
 
 The first time you sign in to the panel after installing, the setup wizard walks you through what a new server needs. It has seven steps, shown down its side. Every change previews what it does before it's made, and you can change any of it later in **Settings** and on the modules' own screens.
 
-The wizard keeps its progress on the server, so you can leave it with **Continue later** and pick it up on another computer. **Skip this step** moves on without changing anything. Until the wizard is finished, the home screen offers it with how many steps are done. It's for the server's admins: people without the `core.setup.read` permission don't see it.
+The wizard keeps its progress on the server, so you can leave it with **Continue later** and pick it up on another computer, and a server restored from a backup of itself keeps it too. **Skip this step** moves on without changing anything. Until the wizard is finished, the home screen offers it with how many steps are done. It's for the server's admins: people without the `core.setup.read` permission don't see it.
 
 Each step marked done or skipped, and finishing the wizard, is kept in the audit log with who did it. Skipping a step and finishing the wizard also show on the **Events** screen, as `core.setup.step_skipped` and `core.setup.finished`, so a notification channel or an automation can follow them: a skipped backups step, say.
 

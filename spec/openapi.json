@@ -6162,7 +6162,7 @@
             "description": "The change that makes the archive's resources"
           },
           "job": {
-            "description": "The job that puts the archive's data in place once the change applied",
+            "description": "The job that puts the archive's data in place once the change applied; a preview's starts once it is applied",
             "type": "string"
           },
           "skipped": {
@@ -6183,7 +6183,7 @@
       },
       "BackupsKey": {
         "additionalProperties": false,
-        "description": "Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
+        "description": "Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -82530,7 +82530,7 @@
     },
     "/api/v1/backups/imports": {
       "post": {
-        "description": "Imports an account archive, from Racksail or a migration, that is on the server, such as one uploaded into the account's files: its manifest and every file are checked, each module makes again the things it keeps, as one change, and a job then puts their data in place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept.",
+        "description": "Imports an account archive, from Racksail or a migration, that is on the server, such as one uploaded into the account's files: its manifest and every file are checked, each module makes again the things it keeps, as one change, and a job then puts their data in place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept. A preview applied later by its ID starts the job then, and a retry with the same Idempotency-Key answers with the same change, job and skipped items.",
         "operationId": "importBackupsArchive",
         "parameters": [
           {
@@ -82817,7 +82817,7 @@
     },
     "/api/v1/backups/keys": {
       "get": {
-        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listBackupsKeys",
         "parameters": [
           {
@@ -82951,7 +82951,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createBackupsKey",
         "parameters": [
           {
@@ -83129,7 +83129,7 @@
         "x-racksail-step-up": true
       },
       "get": {
-        "description": "Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
+        "description": "Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
         "operationId": "getBackupsKey",
         "parameters": [
           {

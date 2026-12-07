@@ -51,7 +51,14 @@ inputs:
       - {value: "false", label: "STARTTLS after connecting, usually on port 587"}
       - {value: "true", label: "TLS from the start, usually on port 465"}
   - {name: mailUser, type: string, label: SMTP username, required: true}
-  - {name: mailPassword, type: password, label: SMTP password, required: true}
+  - name: mailPassword
+    type: password
+    label: SMTP password
+    description: >-
+      The password of the SMTP account: letters, digits, spaces and symbols, with no space at either end and no
+      double quote first.
+    required: true
+    pattern: "[!#-~]([ -~]{0,254}[!-~])?"
   - {name: mailFrom, type: email, label: Sender address, description: The address Ghost's email comes from., required: true}
   - name: databasePassword
     type: password
@@ -125,7 +132,7 @@ resources:
       secretEnvNames: [DB_PASSWORD, MAIL_PASSWORD]
       web:
         - {service: ghost, port: 2368, publish: true, host: "${inputs.domain}", access: public, healthPath: /ghost/api/admin/site/}
-      updates: {policy: notify}
+      updates: {policy: manual}
 health:
   - {type: http, target: "https://${inputs.domain}/ghost/api/admin/site/", expect: "200", timeoutSeconds: 300}
 upgrade:

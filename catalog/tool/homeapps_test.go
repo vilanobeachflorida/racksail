@@ -1911,3 +1911,34 @@ func TestHomeAppsWarnAboutTheirFirstVisit(t *testing.T) {
 		}
 	}
 }
+
+// The catalog's container apps and stacks are checked for new images only
+// when someone asks: a new version comes as the catalog's upgrade, with
+// the images its release pins, rather than as whatever a tag points to
+// between releases, which an update would move the app to off its pins.
+func TestContainerAppsFollowTheCatalog(t *testing.T) {
+	cat, err := Load("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, it := range cat.Items {
+		for _, res := range it.Recipe.Resources {
+			if res.Kind != containers.AppKind.Name() && res.Kind != containers.StackKind.Name() {
+				continue
+			}
+			checked++
+			updates, _ := res.Spec["updates"].(map[string]any)
+			policy, _ := updates["policy"].(string)
+			if policy == "" {
+				policy = containers.UpdateNotify
+			}
+			if policy != containers.UpdateManual {
+				t.Errorf("%s's %s has the update policy %s, which checks it on a schedule", it.Recipe.ID, res.Name, policy)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("the catalog has no container apps")
+	}
+}

@@ -232,12 +232,12 @@ func TestMachinesMadeTogetherGetTheirBridges(t *testing.T) {
 		}
 	}
 
-	// Two new machines that need a new NAT bridge between them, in an
-	// account of their own, share it.
+	// Three new machines that need a new NAT bridge between them, in an
+	// account of their own, share it, each at an address of its own on it.
 	acme := e.Account(t)
-	one, two := store.NewID("vm"), store.NewID("vm")
+	one, two, three := store.NewID("vm"), store.NewID("vm"), store.NewID("vm")
 	var changes []changeset.Change
-	for name, id := range map[string]store.ID{"one": one, "two": two} {
+	for name, id := range map[string]store.ID{"one": one, "two": two, "three": three} {
 		changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: vms.Machine.Name(), ID: id, Scope: acme,
 			Spec: modulestest.JSON(t, machine(name, vms.NIC{Name: "eth0", Mode: "nat"}))})
 	}
@@ -251,12 +251,36 @@ func TestMachinesMadeTogetherGetTheirBridges(t *testing.T) {
 	e.Settle(t)
 	var shared []capabilities.NetworkBridge
 	for _, b := range bridges() {
-		if slices.Contains(b.Users, one) || slices.Contains(b.Users, two) {
+		if slices.Contains(b.Users, one) || slices.Contains(b.Users, two) || slices.Contains(b.Users, three) {
 			shared = append(shared, b)
 		}
 	}
-	if len(shared) != 1 || len(shared[0].Users) != 2 {
+	if len(shared) != 1 || len(shared[0].Users) != 3 {
 		t.Fatalf("acme's machines are on %+v", shared)
+	}
+	addresses := map[netip.Addr]store.ID{}
+	for _, id := range []store.ID{one, two, three} {
+		m, err := vms.Machine.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(m.Spec.Networks) != 1 {
+			t.Fatalf("%s has the cards %+v", m.Spec.Name, m.Spec.Networks)
+		}
+		prefix, err := netip.ParsePrefix(m.Spec.Networks[0].Address)
+		if err != nil {
+			t.Errorf("%s has the address %q: %v", m.Spec.Name, m.Spec.Networks[0].Address, err)
+			continue
+		}
+		if !slices.ContainsFunc(shared[0].Subnets, func(subnet netip.Prefix) bool {
+			return subnet.Contains(prefix.Addr()) && subnet.Bits() == prefix.Bits()
+		}) {
+			t.Errorf("%s's address %s isn't on acme's bridge %v", m.Spec.Name, prefix, shared[0].Subnets)
+		}
+		if other, taken := addresses[prefix.Addr()]; taken {
+			t.Errorf("%s and %s were both given %s", other, id, prefix.Addr())
+		}
+		addresses[prefix.Addr()] = id
 	}
 
 	// Machines that go together leave their bridges together: acme's
@@ -265,6 +289,7 @@ func TestMachinesMadeTogetherGetTheirBridges(t *testing.T) {
 	cs, err = e.Submit(t, changeset.Request{Title: "Delete machines", Changes: []changeset.Change{
 		{Op: changeset.OpDelete, Kind: vms.Machine.Name(), ID: one},
 		{Op: changeset.OpDelete, Kind: vms.Machine.Name(), ID: two},
+		{Op: changeset.OpDelete, Kind: vms.Machine.Name(), ID: three},
 		{Op: changeset.OpDelete, Kind: vms.Machine.Name(), ID: web},
 		{Op: changeset.OpDelete, Kind: vms.Machine.Name(), ID: db},
 	}})

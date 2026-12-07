@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -163,13 +164,38 @@ func coverageCheck(l LatencyResult) Check {
 	return c
 }
 
-// faults are the jobs the data starts that fail through a fault of the
-// product's own that isn't fixed yet, by type, with the fault. The run
-// reports them without failing on them; any other job that fails fails it,
-// since the data is then short of what the report says it holds.
-var faults = map[string]string{
-	"backups.archive": "the mail module names each mailbox's data in an account's archive by the mailbox's address, " +
+// fault is a fault of the product's own, not fixed yet, that jobs the data
+// starts fail through: a job of Type whose error, as racksail dev logs it,
+// is Error from start to end. A job only says that something went wrong on
+// the server, so the type alone would excuse any failure of such a job,
+// and an error that also holds another problem isn't excused either.
+type fault struct {
+	Type  string
+	Error *regexp.Regexp
+	Why   string
+}
+
+// faults are the faults the run reports the jobs of without failing on
+// them; any other job that fails fails it, since the data is then short of
+// what the report says it holds.
+var faults = []fault{{
+	Type: "backups.archive",
+	// The archive job's check of its manifest, which finds nothing wrong
+	// but mailboxes' data named with an @.
+	Error: regexp.MustCompile(`^the archive's manifest: the document doesn't match the archive schema: jsonschema validation failed with '[^'\n]*'` +
+		`(\n- at '/contents/[0-9]+/path': 'data/mail/[^'/@\n]+@[^'/\n]+\.tar' does not match pattern '[^'\n]*')+$`),
+	Why: "the mail module names each mailbox's data in an account's archive by the mailbox's address, " +
 		"and the archive schema's paths can't have an @, so archiving an account with mailboxes fails",
+}}
+
+// knownFault returns the fault a failed job failed through, if any.
+func knownFault(j failedJob) (fault, bool) {
+	for _, f := range faults {
+		if f.Type == j.Type && j.Logged != "" && f.Error.MatchString(j.Logged) {
+			return f, true
+		}
+	}
+	return fault{}, false
 }
 
 // jobsCheck holds the data to every job it started succeeding, but those
@@ -177,9 +203,13 @@ var faults = map[string]string{
 func jobsCheck(failed []failedJob) Check {
 	var unknown, known []string
 	for _, j := range failed {
-		if why := faults[j.Type]; why != "" {
-			known = append(known, j.String()+", through a known fault: "+why)
-		} else {
+		f, ok := knownFault(j)
+		switch {
+		case ok:
+			known = append(known, j.String()+", through a known fault: "+f.Why)
+		case j.Logged != "":
+			unknown = append(unknown, j.String()+" (racksail dev logged: "+strings.ReplaceAll(j.Logged, "\n", " ")+")")
+		default:
 			unknown = append(unknown, j.String())
 		}
 	}

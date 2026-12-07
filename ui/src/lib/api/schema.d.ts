@@ -1599,7 +1599,7 @@ export interface paths {
         put?: never;
         /**
          * Import an account archive
-         * @description Imports an account archive, from Racksail or a migration, that is on the server, such as one uploaded into the account's files: its manifest and every file are checked, each module makes again the things it keeps, as one change, and a job then puts their data in place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept.
+         * @description Imports an account archive, from Racksail or a migration, that is on the server, such as one uploaded into the account's files: its manifest and every file are checked, each module makes again the things it keeps, as one change, and a job then puts their data in place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept. A preview applied later by its ID starts the job then, and a retry with the same Idempotency-Key answers with the same change, job and skipped items.
          */
         post: operations["importBackupsArchive"];
         delete?: never;
@@ -1677,13 +1677,13 @@ export interface paths {
         };
         /**
          * List keys
-         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listBackupsKeys"];
         put?: never;
         /**
          * Create a backup key
-         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createBackupsKey"];
         delete?: never;
@@ -1701,7 +1701,7 @@ export interface paths {
         };
         /**
          * Get a backup key
-         * @description Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.
+         * @description Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.
          */
         get: operations["getBackupsKey"];
         /**
@@ -21431,12 +21431,12 @@ export interface components {
         BackupsImportResult: {
             /** @description The change that makes the archive's resources */
             changeSet: components["schemas"]["ChangeSet"];
-            /** @description The job that puts the archive's data in place once the change applied */
+            /** @description The job that puts the archive's data in place once the change applied; a preview's starts once it is applied */
             job?: string;
             /** @description What of the archive wasn't imported, with why */
             skipped?: components["schemas"]["SkippedItem"][] | null;
         };
-        /** @description Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. */
+        /** @description Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. */
         BackupsKey: {
             /**
              * Format: date-time

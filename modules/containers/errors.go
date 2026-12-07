@@ -16,7 +16,7 @@ var (
 	ErrPortTaken           = i18n.Define("containers.port_taken", http.StatusConflict, "Port {port}/{protocol} is already published by {name}. Choose another port.")
 	ErrPortTakenElsewhere  = i18n.Define("containers.port_taken_elsewhere", http.StatusConflict, "Port {port}/{protocol} is already taken on this server. Choose another port.")
 	ErrSecretUnset         = i18n.Define("containers.secret_unset", http.StatusUnprocessableEntity, "The secret variable {name} has no value. Set it with the other secret variables, or stop naming it.")
-	ErrAccountPort         = i18n.Define("containers.account_port", http.StatusUnprocessableEntity, "An account's apps publish ports from {first} to {last}, which nothing else on the server uses. Choose a port in that range.")
+	ErrAccountPort         = i18n.Define("containers.account_port", http.StatusUnprocessableEntity, "An account's apps publish ports from {first} to {last}, which the panel gives nothing else. Choose a port in that range.")
 	ErrPathNotClean        = i18n.Define("containers.path_not_clean", http.StatusUnprocessableEntity, "{path} can't be used: use a clean absolute path, such as /srv/racksail/media.")
 	ErrPathOutsideAccount  = i18n.Define("containers.path_outside_account", http.StatusUnprocessableEntity, "{path} can't be used: an account's apps keep their data in, and mount directories of, the account's own directory.")
 	ErrPathInAccount       = i18n.Define("containers.path_in_account", http.StatusUnprocessableEntity, "{path} can't be used: it is in an account's directory.")

@@ -1,3 +1,4 @@
+import type { APIRequestContext } from "@playwright/test";
 import { applyPreview, turnOn } from "./flows";
 import { expect, test } from "./panel";
 import { offered, scriptedProvider } from "./provider";
@@ -10,6 +11,15 @@ import { offered, scriptedProvider } from "./provider";
 const zone = "example.net";
 const done = `The zone ${zone} is ready for you to review and apply.`;
 
+/** The title of the API a new provider speaks unless told otherwise: the first the panel lists. */
+async function firstApi(request: APIRequestContext): Promise<string> {
+  const answer = await request.get("/api/v1/ai/provider-types");
+  expect(answer.ok(), await answer.text()).toBe(true);
+  const title = ((await answer.json()) as { types: { title: string }[] }).types[0]?.title ?? "";
+  expect(title).not.toBe("");
+  return title;
+}
+
 test("proposes a change set from a scripted model, which the person applies", async ({ page }) => {
   await turnOn(page.request, "dns", "ai");
   const provider = await scriptedProvider([
@@ -19,16 +29,18 @@ test("proposes a change set from a scripted model, which the person applies", as
   ]);
   try {
     await test.step("a provider of models", async () => {
+      // The script speaks the chat completions API, the one a new provider starts with.
+      const api = await firstApi(page.request);
       await page.goto("/ai/providers");
       await page.getByRole("main").getByRole("button", { name: "Add a provider" }).click();
-      await expect(page.getByRole("combobox", { name: "API" })).toHaveText("OpenAI-compatible");
+      await expect(page.getByRole("combobox", { name: "API" })).toHaveText(api);
       await page.getByRole("textbox", { name: "Name" }).fill("scripted");
       await page.getByRole("textbox", { name: "Address" }).fill(provider.baseURL);
       await page.getByRole("textbox", { name: "Models" }).fill("scripted-model");
       await page.getByRole("button", { name: "Preview the change" }).click();
       await applyPreview(page, "Add the provider scripted");
       const added = page.getByRole("main").getByRole("listitem").filter({ hasText: provider.baseURL });
-      await expect(added).toContainText("OpenAI-compatible", { timeout: 60_000 });
+      await expect(added).toContainText(api, { timeout: 60_000 });
       await expect(added).toContainText("scripted-model");
     });
 

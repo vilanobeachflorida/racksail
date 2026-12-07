@@ -1,7 +1,7 @@
 {
   "error.containers.account_engine_failed": "The Podman of the account {account} refused: {reason}.",
   "error.containers.account_engine_stopped": "The Podman of the account {account} isn't running. Turn the Containers module on, or wait for it to start.",
-  "error.containers.account_port": "An account's apps publish ports from {first} to {last}, which nothing else on the server uses. Choose a port in that range.",
+  "error.containers.account_port": "An account's apps publish ports from {first} to {last}, which the panel gives nothing else. Choose a port in that range.",
   "error.containers.bad_image": "{image} isn't an image reference. Use one such as nginx:1.27 or ghcr.io/owner/image:tag.",
   "error.containers.check_failed": "The registry of {image} couldn't be asked: {reason}.",
   "error.containers.compose_invalid": "The compose file can't be used: {reason}.",

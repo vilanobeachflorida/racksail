@@ -418,6 +418,7 @@
   "installer.install.would.convert": "Converting this server would:",
   "installer.install.would.defaults": "Applying the defaults would:",
   "installer.image.no_answers": "no answers file was found. Put answers.yaml at the root of a USB stick labelled {label}, or add {param}=https://… to the kernel command line; {docs} shows the file",
+  "installer.image.asking": "No answers file was found, so the installer asks its questions on this console.",
   "installer.image.retrying.network_down": "{error}. The network may still be coming up, so the installer tries again for {wait}.",
   "installer.image.retrying.network_up": "{error}. The server answered, so the network is up; the installer tries again for {wait} in case that changes.",
   "installer.image.using": "Using the answers from {source}.",

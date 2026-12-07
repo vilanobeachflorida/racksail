@@ -117,7 +117,9 @@ type devServer struct {
 	runtime *agent.Runtime
 	core    *core
 	edge    *edge.Edge
-	cancel  context.CancelFunc
+	// upstreams are where the edge reaches apps on the simulated server.
+	upstreams *devUpstreams
+	cancel    context.CancelFunc
 	// done is closed once the edge and the simulated agent stopped, and err
 	// is then why, when they stopped before racksail dev stopped them.
 	done chan struct{}
@@ -147,7 +149,7 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 	if err != nil {
 		return nil, err
 	}
-	d := &devServer{log: log, machine: machine, done: make(chan struct{})}
+	d := &devServer{log: log, machine: machine, upstreams: newDevUpstreams(machine, log), done: make(chan struct{})}
 	backend := machine.Backend()
 	// The panel in this process and tools on the socket share one runtime,
 	// so they see the same audit trail and pending changes.
@@ -163,14 +165,16 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 	edgeState := filepath.Join(cfg.Paths.State, "edge")
 	keepCaddyData(edgeState)
 	// The edge reads what the agent wrote on the simulated server from its
-	// copy on disk, and answers the panel's questions in this process.
+	// copy on disk, reaches the apps the simulated server runs through
+	// listeners here, and answers the panel's questions in this process.
 	d.edge, err = edge.New(edge.Options{
 		Table: table, HTTP: cfg.Edge.HTTP, HTTPS: cfg.Edge.HTTPS,
 		StateDir: edgeState, Dev: true,
 		Certs: edge.FileCerts{Dir: machine.HostPath(system.CertsDir)}, MapPath: machine.HostPath,
-		Responder: edge.DefaultAnswers, Log: log,
+		MapUpstream: d.upstreams.Map, Responder: edge.DefaultAnswers, Log: log,
 	})
 	if err != nil {
+		d.upstreams.Close()
 		machine.Close()
 		return nil, err
 	}
@@ -185,6 +189,7 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 		}
 	}
 	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, passedSockets{}, reach); err != nil {
+		d.upstreams.Close()
 		machine.Close()
 		return nil, err
 	}
@@ -493,6 +498,7 @@ func (d *devServer) addDownloads(dir string) (int, error) {
 func (d *devServer) close(ctx context.Context) {
 	d.cancel()
 	<-d.done
+	d.upstreams.Close()
 	d.core.stop(ctx)
 	if err := d.machine.Close(); err != nil {
 		d.log.Error("saving the simulated server", "error", err)

@@ -20,7 +20,7 @@ The catalogs are JSON files, one per part of the panel, each in a directory call
 | `ui/src/app/onboarding/messages/en.json` | The setup wizard |
 | `ui/src/design/messages/en.json` | The words of the parts screens are made of: change previews, forms, tables, charts, the code editor, the terminal and job logs |
 | `ui/src/modules/<id>/messages/en.json` | What the panel's first screen shows of each module: its name, its entries in the navigation, the titles of its screens and of its home cards |
-| `ui/src/modules/<id>/messages/rest/en.json` | The rest of what each module adds to the panel: its commands, settings pages, tabs and inbox actions, the names and fields of its kinds and, for a module that doesn't keep them apart, the words of its screens |
+| `ui/src/modules/<id>/messages/rest/en.json` | The rest of what each module adds to the panel: its commands, settings pages, tabs and inbox actions, and the names and fields of its kinds |
 | `ui/src/modules/<id>/messages/errors/en.json` | Each module's error codes |
 | `ui/src/modules/<id>/screens/messages/en.json` | The words of a module's screens, for most modules, which load them with their screens |
 | `ui/src/modules/<id>/messages/screens/en.json` | The words of a module's screens, for the modules that keep them beside their other catalogs, such as Databases and Containers |
