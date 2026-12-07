@@ -65,6 +65,29 @@ func TestThemeCatalogItem(t *testing.T) {
 	if _, err := run(t, args...); err == nil || !strings.Contains(err.Error(), "already there") {
 		t.Errorf("laying out the item again = %v", err)
 	}
+
+	// A theme that refers to no files may come as its JSON alone, and its
+	// item holds it as YAML.
+	bare := theme.Default()
+	bare.ID, bare.Name = "bare", "Bare"
+	doc, err = bare.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "bare.json")
+	if err := os.WriteFile(file, doc, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(t, "theme", "catalog-item", file, "--out", catalog, "--summary", "Bare", "--license-class", "open-source", "--maintainer", "Ada <ada>"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	data, err = os.ReadFile(filepath.Join(catalog, "themes", "bare", theme.ThemeFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := theme.Parse(data); err != nil || again.ID != "bare" || strings.HasPrefix(strings.TrimSpace(string(data)), "{") {
+		t.Errorf("the item's theme.yaml = %s, %v", data, err)
+	}
 	if _, err := run(t, "theme", "catalog-item", pkg, "--out", t.TempDir(), "--license-class", "open-source", "--maintainer", "Ada <ada>"); err == nil ||
 		!strings.Contains(err.Error(), "summary") {
 		t.Errorf("an item without a summary = %v", err)

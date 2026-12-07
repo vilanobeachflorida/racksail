@@ -189,22 +189,49 @@ func newThemeCommand() *cobra.Command {
 	return cmd
 }
 
-// readThemePackage reads a theme package, a directory or a zip archive of
-// one, with the files its theme.yaml refers to.
-func readThemePackage(arg string) (*theme.Package, error) {
+// readThemePackage reads the files of a theme package, a directory or a
+// zip archive of one; a theme.yaml or JSON file alone is the package of a
+// theme that refers to no files.
+func readThemePackage(arg string) (map[string][]byte, error) {
 	info, err := os.Stat(arg)
 	if err != nil {
 		return nil, err
 	}
-	if info.IsDir() {
-		return theme.ReadPackage(os.DirFS(arg))
+	var pkg *theme.Package
+	switch ext := strings.ToLower(filepath.Ext(arg)); {
+	case info.IsDir():
+		pkg, err = theme.ReadPackage(os.DirFS(arg))
+	case ext == ".zip":
+		f, err := os.Open(arg)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		pkg, err = theme.ReadArchive(f, info.Size())
+		if err != nil {
+			return nil, err
+		}
+	default:
+		data, err := os.ReadFile(arg)
+		if err != nil {
+			return nil, err
+		}
+		t, err := theme.Parse(data)
+		if err != nil {
+			return nil, err
+		}
+		// A package's theme.yaml is YAML, which a JSON file becomes.
+		if ext == ".json" {
+			if data, err = t.YAML(); err != nil {
+				return nil, err
+			}
+		}
+		return map[string][]byte{theme.ThemeFile: data}, nil
 	}
-	f, err := os.Open(arg)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	return theme.ReadArchive(f, info.Size())
+	return pkg.Files, nil
 }
 
 // maintainerArg is a maintainer as --maintainer takes one: a name, then
@@ -224,9 +251,10 @@ func newThemeCatalogItemCommand() *cobra.Command {
 	var maintainers []string
 	var licenseClass, out string
 	cmd := &cobra.Command{
-		Use:   "catalog-item PACKAGE",
+		Use:   "catalog-item THEME",
 		Short: "Lay out a theme package as an item of a catalog's themes",
-		Long: "Lays out a theme package, a directory or a zip archive of one, as an item of a catalog's themes: the package's files, " +
+		Long: "Lays out a theme package, a directory or a zip archive of one, or a theme.yaml or JSON file for a theme that refers to " +
+			"no files, as an item of a catalog's themes: the package's files, " +
 			"the item's recipe.yaml and an icon drawn in the theme's colors, in themes/<id> under --out, the root of a catalog's " +
 			"directory. The package is checked as the panel checks every theme, and the item as the catalog tool checks every item. " +
 			"Give each maintainer as a name with their GitHub login after it, such as \"Ada Lovelace <ada>\"; at least one has a login.",
@@ -246,7 +274,7 @@ func newThemeCatalogItemCommand() *cobra.Command {
 				item.Maintainers = append(item.Maintainers, m)
 			}
 			item.LicenseClass = recipes.LicenseClass(licenseClass)
-			files, r, err := recipes.ThemeItemFiles(pkg.Files, item)
+			files, r, err := recipes.ThemeItemFiles(pkg, item)
 			if err != nil {
 				return err
 			}

@@ -34,7 +34,7 @@ Other commands that help during development:
 | `racksail theme export THEME` | Prints a theme as `theme.yaml`, or JSON with `--format json` |
 | `racksail theme spec` | Prints the built-in themes and the rules themes are checked against, as the UI's `themes.json` |
 | `racksail theme list`, `racksail theme mark [THEME]` | List the built-in themes; draw the mark in the terminal in a theme's console colors |
-| `racksail theme catalog-item PACKAGE` | Lays out a theme package as an item of a catalog's themes under `--out` (`recipes.ThemeItemFiles`), as the theme editor does through the API |
+| `racksail theme catalog-item THEME` | Lays out a theme package, or a theme file for a theme without files, as an item of a catalog's themes under `--out` (`recipes.ThemeItemFiles`), as the theme editor does through the API |
 | `go run ./brand/gen` | Writes every brand file from the artwork in `brand/gen`; `-check` writes nothing and lists stale files |
 | `racksail install --answers FILE --dry-run` | Shows the steps a convert-mode answers file would take on this server; `--convert` plans the same without a file, and `--sim` carries them out on a simulated server. Install and restore modes erase disks, so they only run from the installer image |
 | `racksail install` (on the installer image) | Looks for answers on a volume labelled `RACKSAIL` or at the URL of the `racksail.answers` kernel parameter and installs from them, leaving the log on a USB stick when it fails; without answers, on a terminal, it shows the terminal installer, which also offers restore, rescue and the browser mode. `--sim --answers FILE` installs on a simulated image (`installer.SimulatedImage`), `--sim` alone runs the terminal installer on one, and `--dry-run` shows the plan |

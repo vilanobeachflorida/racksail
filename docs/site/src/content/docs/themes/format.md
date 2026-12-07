@@ -231,4 +231,4 @@ Themes can't set the protected palette that safety-critical screens use. A theme
 | `racksail theme css [THEME]` | Prints the CSS the panel uses for a theme; `--layer` prints only the theme's own layer, as the panel applies server and reseller themes |
 | `racksail theme list` | Lists the built-in themes |
 | `racksail theme mark [THEME]` | Draws the mark in the terminal in a theme's console colors, `--size small` or `large` |
-| `racksail theme catalog-item PACKAGE` | Lays out a package folder or zip archive as an item of a catalog's themes, with its recipe and an icon in the theme's colors, under `--out` |
+| `racksail theme catalog-item THEME` | Lays out a package folder, a zip archive, or a theme file for a theme without files, as an item of a catalog's themes, with its recipe and an icon in the theme's colors, under `--out` |
