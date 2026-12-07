@@ -60,7 +60,7 @@ Then zip the folder to install or share it. See [Theme format](../format/) for t
 - **License class:** open source only for a license the Open Source Initiative approved; otherwise free to use or proprietary.
 - **Homepage** and **Source code:** web addresses, if there are any.
 
-The archive holds `themes/<id>/`: the `theme.yaml`, the files it refers to, the item's `recipe.yaml` and an `icon.svg` drawn in the theme's colors. The logos, fonts and templates come from the themes in effect for you, your reseller's and then the server's: their images and fonts, and their templates if you may read that theme's settings. The panel checks the theme as it checks every theme and the item as the catalog tool checks every item, and lists everything that keeps it out of a catalog at once. Nothing changes on the panel.
+The archive holds `themes/<id>/`: the `theme.yaml`, the files it refers to, the item's `recipe.yaml` and an icon drawn in the theme's colors. The logos, fonts and templates come from the themes in effect for you, your reseller's and then the server's: their images and fonts, and their templates if you may read that theme's settings. The panel checks the theme as it checks every theme and the item as the catalog tool checks every item, and lists everything that keeps it out of a catalog at once. Nothing changes on the panel.
 
 Unpack the archive at the root of a catalog's directory: a fork of Racksail's [catalog](https://github.com/vilanobeachflorida/racksail/tree/main/catalog), to propose the theme in a pull request, or a catalog of your own, which the catalog tool checks, indexes and signs (see [Catalogs](../../recipes/catalogs/#catalogs-of-your-own)).
 
@@ -72,4 +72,4 @@ racksail theme catalog-item ./acme-theme --out ./my-catalog \
   --maintainer "Ada Lovelace <ada>" --license-class open-source
 ```
 
-Over the API, `POST /api/v1/themes/catalog-items` (`racksail panel-theme catalog-item`) takes the theme as the JSON of its `theme.yaml`, the item's fields, and any of its files by the hashes [uploading its package](../overview/) answered with, and answers with the archive.
+Over the API, `POST /api/v1/themes/catalog-items` (`racksail panel-theme catalog-item`) takes the theme as the JSON of its `theme.yaml`, the item's fields, and any of its files by the hashes [uploading its package](../overview/#set-the-servers-theme) answered with, and answers with the archive.
