@@ -381,20 +381,21 @@ func keepsOn(srv *store.Object[ServerSpec, ServerStatus], on store.ID) bool {
 // replica listens on the network and lets the replica's server in, which
 // nobody else may open, and what the panel's own code builds from what
 // others wrote, such as a recipe, may carry a place no pair chose. A
-// change that sends the replica back as it is passes, and carryReplica
-// keeps it through one that leaves it out and through an undo.
+// change that sends the replica back as it is passes, as does one placing
+// it on the server it runs on, which keeps none, and carryReplica keeps it
+// through one that leaves it out and through an undo.
 func (m *Module) checkReplica(ctx context.Context, c *hooks.Context) error {
 	ch := c.Change
 	if ch == nil {
 		return nil
 	}
-	after, err := replicaIn(ch.After)
+	after, err := placeIn(ch.After, ch.Server)
 	if err != nil || after == nil {
 		return err
 	}
 	var before *ReplicaPlace
 	if ch.Op != changeset.OpCreate {
-		if before, err = replicaIn(ch.Before); err != nil {
+		if before, err = placeIn(ch.Before, ch.Server); err != nil {
 			return err
 		}
 	}
@@ -405,7 +406,7 @@ func (m *Module) checkReplica(ctx context.Context, c *hooks.Context) error {
 		return ErrReplicaManaged.New()
 	}
 	if c.Requested != nil {
-		asked, err := replicaIn(c.Requested.After)
+		asked, err := placeIn(c.Requested.After, ch.Server)
 		if err != nil {
 			return err
 		}
@@ -449,7 +450,9 @@ func undoing(cs *changeset.ChangeSet, ch *changeset.ResourceChange) bool {
 // does, and an undo, which puts back what the change set it undoes changed
 // but not where a pair placed the replica since, nor where one placed it
 // then, which may have gone with its pair. A server an undo brings back
-// keeps none until its pair places one again.
+// keeps none until its pair places one again. A place on the server the
+// server runs on is none, so a change sending one leaves the replica out,
+// as a form does that sends every field it shows.
 func carryReplica(ctx context.Context, c *hooks.Context) error {
 	for _, i := range c.Changes {
 		ch := &c.ChangeSet.Changes[i]
@@ -459,33 +462,35 @@ func carryReplica(ctx context.Context, c *hooks.Context) error {
 		var before *ReplicaPlace
 		if ch.Op == changeset.OpUpdate {
 			var err error
-			if before, err = replicaIn(ch.Before); err != nil {
+			if before, err = placeIn(ch.Before, ch.Server); err != nil {
 				return err
 			}
 		}
-		after, err := replicaIn(ch.After)
+		sent, err := replicaIn(ch.After)
 		if err != nil {
 			return err
 		}
+		after, err := placeIn(ch.After, ch.Server)
+		if err != nil {
+			return err
+		}
+		keep := after
 		switch {
 		case undoing(c.ChangeSet, ch):
-			if samePlace(before, after) {
-				continue
-			}
-		case ch.Op == changeset.OpUpdate && !hooks.FromPanel(ctx, ch):
-			if before == nil || after != nil {
-				continue
-			}
-		default:
+			keep = before
+		case ch.Op == changeset.OpUpdate && !hooks.FromPanel(ctx, ch) && after == nil:
+			keep = before
+		}
+		if samePlace(keep, sent) {
 			continue
 		}
 		var spec map[string]json.RawMessage
 		if err := json.Unmarshal(ch.After, &spec); err != nil {
 			return err
 		}
-		if before == nil {
+		if keep == nil {
 			delete(spec, "replica")
-		} else if spec["replica"], err = json.Marshal(before); err != nil {
+		} else if spec["replica"], err = json.Marshal(keep); err != nil {
 			return err
 		}
 		if ch.After, err = json.Marshal(spec); err != nil {
@@ -508,6 +513,16 @@ func replicaIn(raw json.RawMessage) (*ReplicaPlace, error) {
 		return nil, err
 	}
 	return spec.Replica, nil
+}
+
+// placeIn reads where a change places the replica of a server running on
+// server. A place on that server itself is none, as replicaHost has it.
+func placeIn(raw json.RawMessage, server store.ID) (*ReplicaPlace, error) {
+	r, err := replicaIn(raw)
+	if err != nil || r == nil || r.On != server {
+		return r, err
+	}
+	return nil, nil
 }
 
 // samePlace reports whether two places of a replica are the same, none

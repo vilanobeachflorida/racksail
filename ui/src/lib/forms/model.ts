@@ -180,7 +180,9 @@ export function buildForm(
 
 /**
  * The value a schema starts with: its default, or for objects the defaults
- * of their properties. Fields without a default stay unset.
+ * of their properties. Fields without a default stay unset, and so do
+ * read-only ones: the form shows no field for them, and the server, which
+ * sets them, may take one sent from outside as an attempt to set it.
  */
 export function defaultValue(schema: JSONSchema, root: JSONSchema, depth = 0): unknown {
   const s = resolveRef(schema, root);
@@ -190,6 +192,9 @@ export function defaultValue(schema: JSONSchema, root: JSONSchema, depth = 0): u
   if (depth < 8 && s.properties && schemaTypes(s).includes("object")) {
     const out: Record<string, unknown> = {};
     for (const [k, child] of Object.entries(s.properties)) {
+      if (resolveRef(child, root).readOnly) {
+        continue;
+      }
       const v = defaultValue(child, root, depth + 1);
       if (v !== undefined) {
         out[k] = v;

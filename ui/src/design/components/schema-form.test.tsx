@@ -83,6 +83,22 @@ describe("the form model", () => {
     });
   });
 
+  it("leaves read-only properties out of the defaults, which the server sets", () => {
+    // As a database server's replica, which only a standby pair places: an
+    // empty one sent from a form would ask for a place of its own.
+    const server: JSONSchema = {
+      type: "object",
+      $defs: { place: { type: "object", properties: { on: { type: "string" } } } },
+      properties: {
+        port: { type: "integer", default: 5432 },
+        replica: { $ref: "#/$defs/place", readOnly: true },
+        state: { type: "string", readOnly: true, default: "new" },
+        limits: { $ref: "#/$defs/place" },
+      },
+    };
+    expect(defaultValue(server, server)).toEqual({ port: 5432, limits: {} });
+  });
+
   it("reads and writes values by path", () => {
     expect(parsePath("spec.domains[0].name")).toEqual(["spec", "domains", 0, "name"]);
     const v = setAt({ a: { b: [1] } }, "a.b[1]", 2);

@@ -590,13 +590,45 @@ func TestReplicaIsThePairsToPlace(t *testing.T) {
 		}
 	}
 
+	applied := func(what string, cs *changeset.ChangeSet, err error) {
+		t.Helper()
+		if err != nil || cs.State != changeset.StateApplied {
+			t.Fatalf("%s: %+v, %v", what, cs, err)
+		}
+	}
+	keepsNone := func(what string, id store.ID) {
+		t.Helper()
+		if r := te.serverObj(t, id).Spec.Replica; r != nil {
+			t.Errorf("%s, the server keeps its replica on %+v", what, r)
+		}
+	}
+
 	spec := te.serverObj(t, srv).Spec
 	spec.Replica = &ReplicaPlace{On: db1}
 	cs, err := outside(update(spec))
 	refused("placing a server's replica by hand where its pair would", cs, err)
+	// The server runs on the panel's own server, so a replica there is
+	// none, as a form sends that sends every field it shows.
 	spec.Replica = &ReplicaPlace{}
 	cs, err = outside(update(spec))
-	refused("placing it on the panel's own server", cs, err)
+	applied("placing it on the server it runs on", cs, err)
+	keepsNone("placed on the server it runs on", srv)
+	made := store.NewID(Server.Info().Prefix)
+	cs, err = outside(create(t, Server.Name(), made, scope,
+		ServerSpec{Name: slug + "-form", Engine: engineMariaDB, Port: 23309, Replica: &ReplicaPlace{}}, nil))
+	applied("making a server whose replica is on the server it runs on", cs, err)
+	keepsNone("made with its replica on the server it runs on", made)
+	// For a server on db1, the panel's own server is another.
+	away := create(t, Server.Name(), store.NewID(Server.Info().Prefix), store.ServerScope(),
+		ServerSpec{Name: "away", Engine: enginePostgreSQL, Port: 25435, Replica: &ReplicaPlace{}}, nil)
+	away.Server = db1
+	cs, err = outside(away)
+	refused("placing the replica of a server on db1 on the panel's own server", cs, err)
+	away.Spec = modulestest.JSON(t, ServerSpec{Name: "away", Engine: enginePostgreSQL, Port: 25435, Replica: &ReplicaPlace{On: db1}})
+	cs, err = outside(away)
+	applied("making a server on db1 whose replica is on db1", cs, err)
+	keepsNone("made on db1 with its replica on db1", away.ID)
+
 	cs, err = outside(create(t, Server.Name(), store.NewID(Server.Info().Prefix), scope,
 		ServerSpec{Name: slug + "-two", Engine: enginePostgreSQL, Port: 25434, Replica: &ReplicaPlace{On: db1}}, nil))
 	refused("placing a new server's replica", cs, err)
@@ -633,6 +665,12 @@ func TestReplicaIsThePairsToPlace(t *testing.T) {
 	}
 	if got := te.serverObj(t, srv).Spec; got.Replica == nil || got.Replica.On != db1 || got.MaxConnections != 60 {
 		t.Errorf("sending the replica back, the server is %+v", got)
+	}
+	got.Replica, got.MaxConnections = &ReplicaPlace{}, 70
+	cs, err = outside(update(got))
+	applied("a change placing the replica on the server it runs on", cs, err)
+	if got := te.serverObj(t, srv).Spec; got.Replica == nil || got.Replica.On != db1 || got.MaxConnections != 70 {
+		t.Errorf("placing the replica on the server it runs on, the server is %+v", got)
 	}
 
 	te.cluster.Unpair("", db1)
