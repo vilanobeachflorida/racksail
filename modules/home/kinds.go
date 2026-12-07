@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -594,9 +594,9 @@ const (
 )
 
 var (
-	serialPortPattern = regexp.MustCompile(`^/dev/(tty(S|USB|ACM|AMA)[0-9]{1,3}|serial/by-(id|path)/[A-Za-z0-9._:+-]{1,200})$`)
-	hostLabelPattern  = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
-	pathPattern       = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]{0,200}$`)
+	serialPortPattern = lazyregexp.New(`^/dev/(tty(S|USB|ACM|AMA)[0-9]{1,3}|serial/by-(id|path)/[A-Za-z0-9._:+-]{1,200})$`)
+	hostLabelPattern  = lazyregexp.New(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+	pathPattern       = lazyregexp.New(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]{0,200}$`)
 )
 
 // privateNetwork reports whether a network lies wholly inside the ranges
@@ -949,7 +949,7 @@ func validateMesh(_ context.Context, obj, _ *store.Object[MeshSpec, MeshStatus])
 	return f.err()
 }
 
-var emailPattern = regexp.MustCompile(`^[^\s@<>"]{1,64}@[A-Za-z0-9.-]{1,253}$`)
+var emailPattern = lazyregexp.New(`^[^\s@<>"]{1,64}@[A-Za-z0-9.-]{1,253}$`)
 
 func validateMeshUser(_ context.Context, obj, old *store.Object[MeshUserSpec, MeshUserStatus]) error {
 	var f fields

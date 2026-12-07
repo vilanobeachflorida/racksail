@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"sort"
 	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
@@ -103,7 +103,7 @@ type Type struct {
 	New     Factory  `json:"-"`
 }
 
-var typeNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
+var typeNamePattern = lazyregexp.New(`^[a-z][a-z0-9-]{1,31}$`)
 
 var types = struct {
 	sync.RWMutex

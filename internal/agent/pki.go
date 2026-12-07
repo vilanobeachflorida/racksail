@@ -17,9 +17,10 @@ import (
 	"fmt"
 	"math/big"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Servers prove who they are to each other with certificates from a CA the
@@ -49,7 +50,7 @@ type Identity struct {
 	Server string `json:"server,omitempty"`
 }
 
-var serverNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+var serverNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 // Validate checks an identity.
 func (id Identity) Validate() error {

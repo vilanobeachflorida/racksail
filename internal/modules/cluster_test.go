@@ -2,6 +2,7 @@ package modules_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -29,6 +30,8 @@ type joined struct {
 	mu       sync.Mutex
 	servers  []capabilities.ClusterServer
 	machines map[store.ID]*sim.Machine
+	// down are the servers whose agents the panel doesn't reach.
+	down map[store.ID]bool
 }
 
 func (j *joined) Servers(ctx context.Context, rd store.Reader) ([]capabilities.ClusterServer, error) {
@@ -44,7 +47,29 @@ func (j *joined) Agent(ctx context.Context, server store.ID) (agent.Client, erro
 	if !ok {
 		return nil, fmt.Errorf("no server %s in the cluster", server)
 	}
+	if j.down[server] {
+		return unanswered{}, nil
+	}
 	return agent.NewLocal(m.Backend(), slog.New(slog.DiscardHandler)), nil
+}
+
+// setDown has the panel reach a server's agent or not.
+func (j *joined) setDown(id store.ID, down bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.down == nil {
+		j.down = map[store.ID]bool{}
+	}
+	j.down[id] = down
+}
+
+// unanswered is the agent of a server that doesn't answer, as the cluster
+// gives it while the server's connections are gone.
+type unanswered struct{}
+
+func (unanswered) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	err := errors.New("dial tcp 10.0.0.12:7443: i/o timeout")
+	return nil, agent.ErrUnreachable.Wrap(err, "reason", err.Error())
 }
 
 func (j *joined) Moved(ctx context.Context, resource, server store.ID) error { return nil }
@@ -233,6 +258,52 @@ func TestTransitionsReachOtherServers(t *testing.T) {
 	}
 }
 
+// A transition that has to run on a server the panel doesn't reach waits
+// for it, after running what it does on the panel's own server: the module
+// keeps its state, its status names the server, and the transition goes
+// through once the server answers again.
+func TestTransitionsWaitForServersThatDontAnswer(t *testing.T) {
+	ctx := context.Background()
+	e, cluster, web2, machine := clusterEnv(t, serverWeb{newWeb()})
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{pageOn(t, web2, "index.html", "Hi"), page(t, "about.html", "About")}})
+	e.RequireState(t, "web", modules.StateActive)
+	cluster.setDown(web2, true)
+
+	req, err := e.Manager.TurnOffRequest("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Submit(t, req); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	e.RequireUnit(t, "webd.service", "inactive")
+	requireUnitOn(t, machine, "webd.service", "active")
+	st := moduleStatus(t, e, "web")
+	want := "Web can't finish changing until the panel reaches web2. The agent isn't reachable: dial tcp 10.0.0.12:7443: i/o timeout. It tries again until then, or until the server is removed from the cluster."
+	if st.State != modules.StateActive || st.Code != modules.ErrUnreachable.Code || st.Message != want {
+		t.Errorf("web is %s, with %s: %q", st.State, st.Code, st.Message)
+	}
+	// The modules' page says so on the module's card.
+	if info, err := e.Manager.Info(ctx, "web"); err != nil || info.Unfinished != want || info.Error != "" {
+		t.Errorf("web's info says %+v, %v", info, err)
+	}
+
+	cluster.setDown(web2, false)
+	rid, _ := e.Manager.Resource("web")
+	if err := e.Runner.Reconcile(ctx, rid, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.RequireState(t, "web", modules.StateOff)
+	requireUnitOn(t, machine, "webd.service", "inactive")
+	if st := moduleStatus(t, e, "web"); st.Code != "" || st.Message != "" {
+		t.Errorf("once web2 answers, web is off with %s: %q", st.Code, st.Message)
+	}
+	if info, err := e.Manager.Info(ctx, "web"); err != nil || info.Unfinished != "" {
+		t.Errorf("once web2 answers, web's info says %+v, %v", info, err)
+	}
+}
+
 // Removing a module uninstalls its software from the servers it ran
 // something on before, but not from one that left the cluster.
 func TestRemovingReachesWhereItRan(t *testing.T) {
@@ -275,6 +346,69 @@ func TestRemovingReachesWhereItRan(t *testing.T) {
 	}
 	if !installed(t, other, "webd") {
 		t.Error("removing web reached a server that left the cluster")
+	}
+}
+
+// removalWeb clears its pages' directory on the other servers of a cluster
+// as it does on the panel's own when it is removed with its data, but
+// can't stop what it runs there.
+type removalWeb struct{ *webModule }
+
+func (w removalWeb) PlanServerRemoval(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
+	if req.Server == "" || !req.Remove {
+		return reconcile.Plan{}, fmt.Errorf("asked to plan a removal on %q, remove %v", req.Server, req.Remove)
+	}
+	if req.KeepData {
+		return reconcile.Plan{}, nil
+	}
+	return w.PlanTransition(ctx, req)
+}
+
+// A module that can't stop what it runs on another server of the cluster,
+// but plans what its removal clears there, still refuses to be turned off
+// while its resources run there. Removed with its data, it clears there,
+// previewing it, what its removal clears on the panel's own server, and
+// removed keeping its data, where none of its resources runs any more,
+// it keeps the data there.
+func TestRemovingClearsElsewhereWhatItClearsHere(t *testing.T) {
+	ctx := context.Background()
+	for _, keep := range []bool{false, true} {
+		e, _, web2, machine := clusterEnv(t, removalWeb{newWeb()})
+		cs := e.MustApply(t, changeset.Request{Changes: []changeset.Change{pageOn(t, web2, "a.html", "A"), page(t, "b.html", "B")}})
+		off, err := e.Manager.TurnOffRequest("web")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Submit(t, off); !errors.Is(err, modules.ErrElsewhere) {
+			t.Errorf("keep %v: turning web off with a page on web2: %v", keep, err)
+		}
+		if keep {
+			// Kept data stays where it is, so what runs on web2 goes first.
+			e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: cs.Changes[0].Kind, ID: cs.Changes[0].ID}}})
+		}
+		req, err := e.Manager.RemoveRequest(ctx, "web", "web", keep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.DryRun = true
+		preview, err := e.Submit(t, req)
+		if err != nil {
+			t.Fatalf("keep %v: %v", keep, err)
+		}
+		cleared := slices.ContainsFunc(preview.Effects, func(eff system.Effect) bool {
+			return eff.Server == string(web2) && eff.Type == system.EffectFile && eff.Action == "delete" && eff.Target == pagesDir
+		})
+		if cleared == keep {
+			t.Errorf("keep %v: the preview clears the pages' directory on web2: %v", keep, cleared)
+		}
+
+		e.Remove(t, "web", keep)
+		if installed(t, machine, "webd") {
+			t.Errorf("keep %v: webd is still installed on web2", keep)
+		}
+		if got := exists(machine, pagesDir); got != keep {
+			t.Errorf("keep %v: the pages' directory is on web2: %v", keep, got)
+		}
 	}
 }
 

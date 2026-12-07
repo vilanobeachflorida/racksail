@@ -714,7 +714,7 @@ func TestUpgradesAndHolds(t *testing.T) {
 		t.Errorf("held = %v, %v", held, err)
 	}
 	want := []string{
-		"/usr/bin/apt-get full-upgrade -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold",
+		"/usr/bin/apt-get full-upgrade -y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold",
 		"/usr/bin/apt-mark hold -- mariadb-server",
 		"/usr/bin/apt-mark showhold",
 	}

@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/spec"
 )
 
@@ -324,7 +324,7 @@ func (m *AddonManifest) checkKinds() error {
 // secretFieldPath is the shape of a secret field's path, which becomes part
 // of the names of the secrets holding its values, as for the panel's own
 // kinds' sensitive fields.
-var secretFieldPath = regexp.MustCompile(`^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$`)
+var secretFieldPath = lazyregexp.New(`^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$`)
 
 // maxSecretFieldPath is the longest a secret field's path may be.
 const maxSecretFieldPath = 48

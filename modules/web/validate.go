@@ -7,25 +7,25 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 var (
-	domainPattern   = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	branchPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
-	branchGlob      = regexp.MustCompile(`^[A-Za-z0-9*][A-Za-z0-9._/*-]{0,199}$`)
-	envKeyPattern   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
-	imagePattern    = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$`)
-	timezonePattern = regexp.MustCompile(`^(UTC|[A-Z][A-Za-z_+-]+(/[A-Za-z0-9_+-]+){1,2})$`)
-	iniLinePattern  = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_.]*\s*=.*|\[[A-Za-z0-9 _.-]+\]|[;#].*|)\s*$`)
-	gitSSHPattern   = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+$`)
-	headerPattern   = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+	domainPattern   = lazyregexp.New(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	branchPattern   = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
+	branchGlob      = lazyregexp.New(`^[A-Za-z0-9*][A-Za-z0-9._/*-]{0,199}$`)
+	envKeyPattern   = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+	imagePattern    = lazyregexp.New(`^[a-z0-9]+([._-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$`)
+	timezonePattern = lazyregexp.New(`^(UTC|[A-Z][A-Za-z_+-]+(/[A-Za-z0-9_+-]+){1,2})$`)
+	iniLinePattern  = lazyregexp.New(`^\s*([A-Za-z_][A-Za-z0-9_.]*\s*=.*|\[[A-Za-z0-9 _.-]+\]|[;#].*|)\s*$`)
+	gitSSHPattern   = lazyregexp.New(`^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+$`)
+	headerPattern   = lazyregexp.New(`^[A-Za-z0-9-]{1,64}$`)
 )
 
 // reservedPorts are what sites' applications can't listen on: Racksail's
@@ -152,10 +152,10 @@ func checkGitURL(u string) error {
 var (
 	// builderVersionPattern is a version the builder may build: a line or
 	// a release.
-	builderVersionPattern = regexp.MustCompile(`^[0-9]{1,2}(\.[0-9]{1,2}(\.[0-9]{1,3})?)?$`)
+	builderVersionPattern = lazyregexp.New(`^[0-9]{1,2}(\.[0-9]{1,2}(\.[0-9]{1,3})?)?$`)
 	// builderExtensionPattern is the name of an extension the builder
 	// may build in.
-	builderExtensionPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	builderExtensionPattern = lazyregexp.New(`^[a-z][a-z0-9_]{0,31}$`)
 )
 
 func validateSite(ctx context.Context, obj, old *store.Object[SiteSpec, SiteStatus]) error {
@@ -388,7 +388,7 @@ func validateSite(ctx context.Context, obj, old *store.Object[SiteSpec, SiteStat
 // maxArchive bounds an app's release.
 const maxArchive = 2 << 30
 
-var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var sha256Hex = lazyregexp.New(`^[0-9a-f]{64}$`)
 
 // archiveFormat is a release's format, as given or from its address.
 func (a ArchiveSource) archiveFormat() string {

@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -285,7 +285,7 @@ func (a *allocation) SnapshotSteps(ctx context.Context, rd store.Reader, req cap
 	return steps, nil
 }
 
-var poolNameChars = regexp.MustCompile(`[^a-z0-9_]`)
+var poolNameChars = lazyregexp.New(`[^a-z0-9_]`)
 
 // adoptedName is the name a pool moved in gets here.
 func adoptedName(req capabilities.AdoptRequest) string {

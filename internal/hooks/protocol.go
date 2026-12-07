@@ -118,8 +118,9 @@ type providedMethod struct {
 }
 
 // providedMethods are the methods of the capabilities whose interfaces the
-// core defines in this package, provide.dns and provide.importer, which
-// the panel checks what goes out and comes back of.
+// core defines in this package, provide.dns, provide.importer, provide.ai,
+// provide.billing and provide.failover-ip, which the panel checks what goes
+// out and comes back of.
 var providedMethods = []providedMethod{
 	{
 		capability: "dns", method: MethodDNSZones, id: "provideDnsZones", output: reflect.TypeFor[DNSZoneList](),
@@ -149,6 +150,30 @@ var providedMethods = []providedMethod{
 		summary: "Say how the chosen items' data comes over",
 		description: "Answers with a transfer for each piece of data of the items chosen for import. The panel refuses an answer whose transfers fill data the items don't have, " +
 			"sign in with anything but the migration's own secret settings, name this server, or carry what ssh, rsync or IMAP would read as an option or a second line.",
+	},
+	{
+		capability: "ai", method: MethodAIChat, id: "provideAiChat",
+		input: reflect.TypeFor[AIChatRequest](), output: reflect.TypeFor[AIChatAnswer](),
+		summary: "Answer one round of a conversation",
+		description: "Answers with the model's whole answer to the round: what it wrote, the tools it calls, and what the round cost. " +
+			"The panel refuses an answer that calls a tool the round didn't offer, gives two calls one ID, or calls a tool with arguments that aren't a JSON object.",
+	},
+	{
+		capability: "billing", method: MethodBillingNotify, id: "provideBillingNotify", input: reflect.TypeFor[BillingNotice](),
+		summary: "Tell the billing system what happened to an account",
+		description: "Takes what happened to an account the billing system bills, such as a suspension or a month's usage, and answers with an empty object once it is taken. " +
+			"A notice sent again after a failure keeps its ID, so repeats can be dropped.",
+	},
+	{
+		capability: "failover-ip", method: MethodFailoverList, id: "provideFailoverIpList", output: reflect.TypeFor[FailoverAddressList](),
+		summary: "List the account's movable addresses",
+		description: "Answers with the floating or failover addresses of the provider's account, each once, with the provider's ID of the server each is routed to. " +
+			"The panel refuses an answer with something that isn't an address or a network, or an ID that isn't a number, a name or an address.",
+	},
+	{
+		capability: "failover-ip", method: MethodFailoverRoute, id: "provideFailoverIpRoute", input: reflect.TypeFor[FailoverRoute](),
+		summary:     "Route an address to a server",
+		description: "Routes the address to the server, by the provider's ID of it, and answers with an empty object once it is done.",
 	},
 }
 
@@ -214,8 +239,9 @@ func ProtocolDocument() ([]byte, error) {
 		},
 	})
 	// The capabilities whose interfaces the core defines for modules and
-	// add-ons alike are described method by method, as RemoteDNSProvider
-	// and RemoteImporter call them, so add-ons in any language learn every
+	// add-ons alike are described method by method, as RemoteDNSProvider,
+	// RemoteImporter, RemoteAIProvider, RemoteBillingProvider and
+	// RemoteFailoverIPs call them, so add-ons in any language learn every
 	// field from the document.
 	for _, m := range providedMethods {
 		input := &huma.Schema{Type: huma.TypeObject, Description: "The method takes nothing: an empty object", AdditionalProperties: false}

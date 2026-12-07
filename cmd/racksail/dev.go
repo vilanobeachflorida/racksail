@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -174,7 +175,7 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 			names.UseResolver(dns.SimulatedWorld(machine))
 		}
 	}
-	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, false, reach); err != nil {
+	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, passedSockets{}, reach); err != nil {
 		machine.Close()
 		return nil, err
 	}
@@ -232,20 +233,24 @@ func simulatedUpstream(backend *system.Backend) *http.Client {
 // edgeVisitor is what health checks visit sites with in racksail dev:
 // whatever name a check visits, it reaches the edge in this process, as the
 // name's DNS would send a visitor to the server, trusting the local CA the
-// edge's certificates come from. Like the checks' own client, it doesn't
-// follow redirects, so a check can expect one.
+// edge's certificates come from. The scheme picks the edge's listener, on
+// whatever port the check names, so https always meets TLS. Like the
+// checks' own client, it doesn't follow redirects, so a check can expect
+// one.
 func edgeVisitor(e *edge.Edge) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
-		httpAddr, httpsAddr := e.Addrs()
-		target := httpAddr
-		if _, port, _ := net.SplitHostPort(addr); port == "443" {
+	edgeConn := func(ctx context.Context, network string, https bool) (net.Conn, error) {
+		target, httpsAddr := e.Addrs()
+		if https {
 			target = httpsAddr
 		}
 		if target == "" {
 			return nil, errors.New("the edge doesn't serve yet")
 		}
 		return dialer.DialContext(ctx, network, target)
+	}
+	dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return edgeConn(ctx, network, false)
 	}
 	dialTLS := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, _, err := net.SplitHostPort(addr)
@@ -259,7 +264,7 @@ func edgeVisitor(e *edge.Edge) *http.Client {
 		}
 		roots := x509.NewCertPool()
 		roots.AppendCertsFromPEM(root)
-		conn, err := dial(ctx, network, addr)
+		conn, err := edgeConn(ctx, network, true)
 		if err != nil {
 			return nil, err
 		}
@@ -335,22 +340,42 @@ func runDevAgent(ctx context.Context, backend *system.Backend, rt *agent.Runtime
 
 // serveOnFirstConnection serves the simulated agent's socket, building its
 // server when a tool first connects. The panel calls the agent in this
-// process, and the server's API takes memory only tools need. It returns
-// nil once ctx ends.
+// process, and the server's API takes memory only tools need. An error
+// that passes, such as running out of file descriptors, is waited out
+// with growing pauses, as the server's own HTTP server does once it
+// serves, rather than ending racksail dev. It returns nil once ctx ends.
 func serveOnFirstConnection(ctx context.Context, ln net.Listener, build func() *agent.Server) error {
 	stop := context.AfterFunc(ctx, func() { ln.Close() })
-	conn, err := ln.Accept()
-	if !stop() {
-		// ctx ended, closing the listener.
-		if conn != nil {
-			conn.Close()
+	for pause := 5 * time.Millisecond; ; pause = min(2*pause, time.Second) {
+		conn, err := ln.Accept()
+		if err != nil && acceptPasses(err) {
+			select {
+			case <-time.After(pause):
+				continue
+			case <-ctx.Done():
+				return nil
+			}
 		}
-		return nil
+		if !stop() {
+			// ctx ended, closing the listener.
+			if conn != nil {
+				conn.Close()
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return build().Serve(ctx, &pendingListener{Listener: ln, conn: conn})
 	}
-	if err != nil {
-		return err
-	}
-	return build().Serve(ctx, &pendingListener{Listener: ln, conn: conn})
+}
+
+// acceptPasses reports whether an error of a listener's Accept passes, as
+// running out of file descriptors or a connection reset before it was
+// accepted does, which the agent's own listeners wait out too.
+func acceptPasses(err error) bool {
+	return errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) ||
+		errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.ECONNRESET)
 }
 
 // pendingListener hands out a connection accepted before it, then those

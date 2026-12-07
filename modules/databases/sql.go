@@ -3,11 +3,12 @@ package databases
 import (
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Names of databases and users are lowercase letters, digits and
@@ -15,10 +16,10 @@ import (
 // and can't be confused with SQL. Statements still quote them. Database
 // names leave room for the roles PostgreSQL databases get beside them.
 var (
-	databaseNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
-	userNamePattern     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
-	serverNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{1,19}$`)
-	charsetPattern      = regexp.MustCompile(`^[a-z0-9_]{2,32}$`)
+	databaseNamePattern = lazyregexp.New(`^[a-z][a-z0-9_]{0,47}$`)
+	userNamePattern     = lazyregexp.New(`^[a-z][a-z0-9_]{0,31}$`)
+	serverNamePattern   = lazyregexp.New(`^[a-z][a-z0-9-]{1,19}$`)
+	charsetPattern      = lazyregexp.New(`^[a-z0-9_]{2,32}$`)
 )
 
 // Names engines keep for themselves, which no database or user may take.

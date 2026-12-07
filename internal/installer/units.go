@@ -14,6 +14,9 @@ const (
 	// the edge from early in the boot and which starts the panel when the
 	// edge reaches it first.
 	PanelSocket = system.PanelSocketUnit
+	// AddonsSocket is the socket add-ons call the panel on, which systemd
+	// holds for the panel the same way.
+	AddonsSocket = system.AddonsSocketUnit
 )
 
 // Units renders the slices and services of Racksail itself, with binary as

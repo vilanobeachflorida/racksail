@@ -22,6 +22,7 @@ var (
 	ErrPathInAccount       = i18n.Define("containers.path_in_account", http.StatusUnprocessableEntity, "{path} can't be used: it is in an account's directory.")
 	ErrPathOutsideData     = i18n.Define("containers.path_outside_data", http.StatusUnprocessableEntity, "{path} can't be used: the server's apps keep their data in, and mount directories of, /srv/racksail or a data disk under /mnt/racksail.")
 	ErrPathReserved        = i18n.Define("containers.path_reserved", http.StatusUnprocessableEntity, "{path} can't be used: it holds Racksail's own sockets.")
+	ErrHostPathMissing     = i18n.Define("containers.host_path_missing", http.StatusUnprocessableEntity, "{path} isn't on the server, so it can't be mounted into a container. Make it first, or choose a path that is there.")
 	ErrNetworkMissing      = i18n.Define("containers.network_missing", http.StatusUnprocessableEntity, "The network {network} isn't one of this owner's container networks. Create it first, or choose another.")
 	ErrNetworkInUse        = i18n.Define("containers.network_in_use", http.StatusConflict, "The network {network} is used by {users}. Move them to another network first.")
 	ErrRuntimeInUse        = i18n.Define("containers.runtime_in_use", http.StatusConflict, "The server's apps, stacks and networks run in {runtime}, and they can't move to another engine. Remove them first to change the engine.")
@@ -76,3 +77,8 @@ var (
 	ErrRiskHostNetwork  = i18n.Define("containers.risk_host_network", http.StatusUnprocessableEntity, "{name} uses the server's own network, with every address and port of the server and the services listening on its loopback. Accept the risk by adding host-network to acceptRisks to go ahead.")
 	ErrRiskCapability   = i18n.Define("containers.risk_capability", http.StatusUnprocessableEntity, "{name} gets {capability}, which gives power over the server as running privileged does. Accept the risk by adding privileged to acceptRisks to go ahead.")
 )
+
+// ErrUnhealthy is what the status of an app or a stack says while one of
+// its containers fails its health check: it is degraded until the check
+// passes again.
+var ErrUnhealthy = i18n.Define("containers.unhealthy", http.StatusServiceUnavailable, "The health check of {container} fails.")

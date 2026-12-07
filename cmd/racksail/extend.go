@@ -86,7 +86,7 @@ func newRecipes(cfg config.Config, st store.Store, kinds *store.KindRegistry, re
 			return rp.Recipes(), true
 		},
 		ModuleOn:  func(id string) bool { return manager.State(id).IsOn() },
-		OnDemand:  manager.TurnsItselfOn,
+		OnDemand:  manager.TurnsItselfOnFor,
 		TurnOn:    manager.TurnOnRequest,
 		DataKinds: func(kind string) bool { _, ok := data.Backup(kind); return ok },
 		DataPaths: func(ctx context.Context, r *store.Resource) ([]string, error) {
@@ -133,28 +133,21 @@ func panelLink(cfg config.Config) func(events.Event) string {
 }
 
 // serveAddonGateway serves add-ons the panel's API on the gateway socket
-// until ctx ends, as the add-on whose token each request carries. The API
-// it serves is built the first time an add-on calls it.
-func (c *core) serveAddonGateway(ctx context.Context) {
+// until ctx ends, as the add-on whose token each request carries. On a
+// server systemd holds the socket, racksail-addons.socket, and passes it in
+// as ln, since the panel can't create files in /run/racksail; the socket
+// stays systemd's when the panel stops. Without one, as under racksail dev,
+// the panel creates the socket in its run directory itself. The API it
+// serves is built the first time an add-on calls it.
+func (c *core) serveAddonGateway(ctx context.Context, ln net.Listener) {
 	cfg := c.services.Config
-	path := filepath.Join(cfg.Paths.Run, "addons.sock")
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		c.log.Warn("add-ons can't reach the panel", "path", path, "error", err)
-		return
-	}
-	ln, err := net.Listen("unix", path)
-	if err != nil {
-		// Paths over about 100 bytes can't hold a socket, as in some
-		// development directories.
-		c.log.Warn("add-ons can't reach the panel", "path", path, "error", err)
-		return
-	}
-	// Any process may connect; only a running add-on's token gets an
-	// answer.
-	if err := os.Chmod(path, 0o666); err != nil {
-		c.log.Warn("add-ons can't reach the panel", "path", path, "error", err)
-		ln.Close()
-		return
+	if ln == nil {
+		path := filepath.Join(cfg.Paths.Run, "addons.sock")
+		var err error
+		if ln, err = listenAddonGateway(path); err != nil {
+			c.log.Warn("add-ons can't reach the panel: systemd passed no socket for them, and the panel can't create one", "path", path, "error", err)
+			return
+		}
 	}
 	apiHandler := sync.OnceValue(func() http.Handler {
 		return api.New(api.Options{
@@ -174,8 +167,28 @@ func (c *core) serveAddonGateway(ctx context.Context) {
 		defer cancel()
 		srv.Shutdown(shutdown)
 	}()
+	// Closing a socket the panel created removes it; closing the one systemd
+	// passed in leaves it to systemd, which keeps it for the next panel.
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		c.log.Error("the add-on gateway stopped", "error", err)
 	}
-	os.Remove(path)
+}
+
+// listenAddonGateway creates the add-ons' socket at path. Any process may
+// connect, since add-ons run as users systemd makes up for them; only a
+// running add-on's token gets an answer. Paths over about 100 bytes can't
+// hold a socket, as in some development directories.
+func listenAddonGateway(path string) (net.Listener, error) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o666); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
 }

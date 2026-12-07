@@ -5,12 +5,15 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -207,5 +210,171 @@ func TestDataDiskLinksSwappedInArentMounted(t *testing.T) {
 		if _, ok := e.Machine.ContainerState(docker, "photos"); ok {
 			t.Fatalf("a container was made mounting %s", src)
 		}
+	}
+}
+
+// missingAt checks that a change was refused for a path of the server that
+// isn't there, at the field that names it.
+func missingAt(t *testing.T, err error, p, field string) {
+	t.Helper()
+	if !has(err, ErrHostPathMissing) {
+		t.Fatalf("refused for something else: %v", err)
+	}
+	fields := i18n.From(err).Fields
+	if len(fields) != 1 || fields[0].Path != field || fields[0].Params["path"] != p {
+		t.Errorf("refused at %+v, want %s at %s", fields, p, field)
+	}
+}
+
+// mkdirs makes directories of the simulated server, as a person would
+// before mounting them.
+func mkdirs(t *testing.T, e *modulestest.Env, dirs ...string) {
+	t.Helper()
+	for _, dir := range dirs {
+		if err := e.Machine.Backend().Files.Mkdir(context.Background(), dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Nothing makes a path of the server that an app or a stack mounts as it
+// is, and an engine won't make a container whose bind mount's source isn't
+// there, so a change that would mount one that isn't is refused when it is
+// previewed, at the field that names it, rather than fail once applied.
+func TestMountedServerPathsMustBeThere(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	media := "/srv/racksail/media"
+	app := AppSpec{Name: "jellyfin", Image: "jellyfin/jellyfin:10.10", Volumes: []AppVolume{
+		{Name: "config", Path: "/config"}, {Type: VolumeHost, Source: media, Path: "/media", ReadOnly: true},
+		{Type: VolumeHost, Source: "/etc/localtime", Path: "/etc/localtime", ReadOnly: true},
+	}}
+	_, err := e.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, app),
+	}}})
+	missingAt(t, err, media, "spec.volumes[1].source")
+	if msg := i18n.From(err).Fields[0].Message; msg != media+" isn't on the server, so it can't be mounted into a container. Make it first, or choose a path that is there." {
+		t.Errorf("the refusal says %q", msg)
+	}
+	// A stack's own directory is made for it, wherever its file names it;
+	// what it binds of the server isn't.
+	logs := path.Join(serverAppsDir, "books", "logs")
+	stack := StackSpec{Name: "books", Compose: "services:\n  web:\n    image: nginx:1.27\n    network_mode: none\n    volumes: ['" + media + ":/media:ro', './html:/usr/share/nginx/html', '" + logs + ":/var/log/nginx']\n"}
+	missingAt(t, refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: StackKind.Name(), Scope: store.ServerScope(), Spec: spec(t, stack)}), media, "spec.compose")
+
+	// Once it is there, both run. The server's time zone, which every
+	// server has and nothing asked about, is mounted as it is.
+	mkdirs(t, e, "/srv/racksail", media)
+	if err := e.Machine.Backend().Files.WriteFile(context.Background(), "/etc/localtime", []byte("TZif2\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	id := create(t, e, AppKind.Name(), store.ServerScope(), app, nil)
+	create(t, e, StackKind.Name(), store.ServerScope(), stack, nil)
+	for _, name := range []string{"jellyfin", "books-web"} {
+		if c, ok := e.Machine.ContainerState(docker, name); !ok || c.State != "running" {
+			t.Errorf("%s: %+v", name, c)
+		}
+	}
+
+	// A change that adds a path that isn't there is refused too.
+	made, err := AppKind.Get(context.Background(), e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	more := made.Spec
+	more.Volumes = append(slices.Clone(more.Volumes), AppVolume{Type: VolumeHost, Source: "/srv/racksail/photos", Path: "/photos"})
+	missingAt(t, refusal(t, e, changeset.Change{Op: changeset.OpUpdate, Kind: AppKind.Name(), ID: id, Spec: spec(t, more)}), "/srv/racksail/photos", "spec.volumes[3].source")
+
+	// An app whose directory went missing since can still be stopped and
+	// removed, but not started again until it is back.
+	if err := e.Machine.Backend().Files.RemoveAll(context.Background(), media); err != nil {
+		t.Fatal(err)
+	}
+	action(t, e, AppKind.Name(), id, "stop", nil)
+	if c, ok := e.Machine.ContainerState(docker, "jellyfin"); !ok || c.State == "running" {
+		t.Errorf("the stopped app: %+v", c)
+	}
+	missingAt(t, refusal(t, e, changeset.Change{Op: changeset.OpAction, Kind: AppKind.Name(), ID: id, Action: "start"}), media, "spec.volumes[1].source")
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: AppKind.Name(), ID: id}}})
+	if _, ok := e.Machine.ContainerState(docker, "jellyfin"); ok {
+		t.Error("the app's container is still there")
+	}
+}
+
+// An account's app mounts directories of the account's own, which the
+// account makes, through its files or its shell.
+func TestAccountAppsMountTheirOwnDirectoriesOnceMade(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	scope := accountOnServer(t, e, 20001)
+	acct, err := account.Kind.Get(ctx, e.Store, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slug := acct.Spec.Slug
+	notes := path.Join(system.AccountDir(slug), "notes")
+	app := AppSpec{Name: "pad", Image: "ghcr.io/example/notes:2", Volumes: []AppVolume{{Type: VolumeHost, Source: notes, Path: "/notes"}}}
+	missingAt(t, refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: scope, Spec: spec(t, app)}), notes, "spec.volumes[0].source")
+	if err := e.Machine.Backend().Files.Mkdir(ctx, notes, 0o755, system.Owner{User: slug, Group: slug}); err != nil {
+		t.Fatal(err)
+	}
+	create(t, e, AppKind.Name(), scope, app, nil)
+	rootless := system.EngineRef{Runtime: system.RuntimePodman, User: slug, UID: 20001}
+	if c, ok := e.Machine.ContainerState(rootless, "pad"); !ok || c.State != "running" {
+		t.Errorf("the account's container: %+v", c)
+	}
+}
+
+// A path of a stack's compose file that takes the value of a secret
+// variable is only known once the stack is applied, and isn't judged by
+// what the compose file says without the secret.
+func TestStackPathsWithSecretsAreFoundWhenApplied(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	mkdirs(t, e, "/srv/racksail", "/srv/racksail/media")
+	stack := StackSpec{Name: "books", SecretEnvNames: []string{"LIBRARY"},
+		Compose: "services:\n  web:\n    image: nginx:1.27\n    network_mode: none\n    volumes: ['/srv/racksail/${LIBRARY}:/media:ro']\n"}
+	create(t, e, StackKind.Name(), store.ServerScope(), stack, map[string]string{"secretEnv": "LIBRARY=media\n"})
+	if c, ok := e.Machine.ContainerState(docker, "books-web"); !ok || c.State != "running" {
+		t.Errorf("the stack's container: %+v", c)
+	}
+}
+
+// The agent refuses to make a container whose bind mount's source isn't
+// there with the module's own error, naming the path, and leaves the
+// container it would have replaced as it was; a preview, which runs
+// before the steps that make data directories, finds nothing to refuse.
+func TestContainersOfMissingPathsArentMade(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "web", Image: "nginx:1.27"}, nil)
+	library := "/srv/racksail/library"
+	mkdirs(t, e, "/srv/racksail", library)
+	if _, err := EnsureContainer.Call(ctx, e.Agent, mounting(docker, "books", library), agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := e.Machine.ContainerState(docker, "books")
+	if err := e.Machine.Backend().Files.RemoveAll(ctx, library); err != nil {
+		t.Fatal(err)
+	}
+	moved := mounting(docker, "books", library)
+	moved.Spec.Image = "nginx:1.28"
+	if _, err := EnsureContainer.Call(ctx, e.Agent, moved, agent.CallOptions{Check: true}); err != nil {
+		t.Errorf("previewing it: %v", err)
+	}
+	_, err := EnsureContainer.Call(ctx, e.Agent, moved, agent.CallOptions{})
+	if !ErrHostPathMissing.Is(err) || !strings.Contains(err.Error(), library) {
+		t.Errorf("making it again without %s: %v", library, err)
+	}
+	if after, ok := e.Machine.ContainerState(docker, "books"); !ok || after.ID != before.ID || after.State != "running" {
+		t.Errorf("the container that ran is %+v, was %+v", after, before)
+	}
+	if _, err := EnsureContainer.Call(ctx, e.Agent, mounting(docker, "fresh", "/srv/racksail/nothing"), agent.CallOptions{}); !ErrHostPathMissing.Is(err) {
+		t.Errorf("making a container of a path that was never there: %v", err)
+	}
+	if _, ok := e.Machine.ContainerState(docker, "fresh"); ok {
+		t.Error("a container was made mounting a path that isn't there")
 	}
 }

@@ -7,10 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Where Knot DNS keeps what Racksail gives it.
@@ -105,8 +106,8 @@ type KnotZone struct {
 }
 
 var (
-	knotIDPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
-	knotLifetimePattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,4}[dhms])$`)
+	knotIDPattern       = lazyregexp.New(`^[a-z0-9][a-z0-9.-]{0,62}$`)
+	knotLifetimePattern = lazyregexp.New(`^(0|[1-9][0-9]{0,4}[dhms])$`)
 	dnssecAlgorithms    = []string{"ecdsap256sha256", "ecdsap384sha384", "ed25519", "ed448", "rsasha256", "rsasha512"}
 )
 

@@ -13,13 +13,13 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -54,8 +54,8 @@ const (
 )
 
 var (
-	countryCode = regexp.MustCompile(`^[A-Z]{2}$`)
-	md5Hex      = regexp.MustCompile(`\b[0-9a-fA-F]{32}\b`)
+	countryCode = lazyregexp.New(`^[A-Z]{2}$`)
+	md5Hex      = lazyregexp.New(`\b[0-9a-fA-F]{32}\b`)
 )
 
 // geoRange is a range of addresses held in one country.

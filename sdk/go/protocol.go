@@ -168,10 +168,12 @@ type ResourceChange struct {
 	Diff         []FieldDiff       `json:"diff,omitempty"`
 	Revision     int64             `json:"revision,omitempty"`
 	Source       Source            `json:"source"`
-	State        string            `json:"state,omitempty"`
-	Steps        []Step            `json:"steps,omitempty"`
-	Checks       []HealthCheck     `json:"checks,omitempty"`
-	Output       json.RawMessage   `json:"output,omitempty"`
+	// State is how far carrying out the change got: started while it runs
+	// or after it failed, done once it is in place; empty until it starts.
+	State  string          `json:"state,omitempty"`
+	Steps  []Step          `json:"steps,omitempty"`
+	Checks []HealthCheck   `json:"checks,omitempty"`
+	Output json.RawMessage `json:"output,omitempty"`
 }
 
 // Contribution is what a hook or add-on added to a change set.

@@ -2,8 +2,9 @@ package hooks
 
 import (
 	"path"
-	"regexp"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Patterns name several hook points at once, segment by segment: * stands
@@ -15,7 +16,7 @@ import (
 // IsPattern reports whether p names points with wildcards.
 func IsPattern(p Point) bool { return strings.ContainsAny(string(p), "*?") }
 
-var patternSegment = regexp.MustCompile(`^[a-z0-9*?][a-z0-9_*?-]*$`)
+var patternSegment = lazyregexp.New(`^[a-z0-9*?][a-z0-9_*?-]*$`)
 
 // validPattern checks a pattern's shape: at least two segments of the
 // characters points use, and wildcards.

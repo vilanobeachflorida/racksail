@@ -14,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/validation"
 
+	"github.com/vilanobeachflorida/racksail/internal/api/httpapi"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -154,19 +155,39 @@ func (s *Server) tagOf(info *store.KindInfo) string {
 // registerKind generates a kind's operations: list, get, create, update,
 // delete and history, and one per action. Changes go through the change
 // pipeline like any other.
+//
+// The panel serves them without their documentation: their parameters,
+// bodies and answers, and the schemas of the kind's resources and requests,
+// took about 15 MiB of its memory, though only the API document and the
+// operations catalog read them. Those come from a server that documents
+// every operation, which documentation builds when they are asked for.
 func (s *Server) registerKind(k store.Kind) {
 	info := k.Info()
-	d := s.kindSchemas(k)
-	s.docs[info.Name] = d
-	tags := []string{s.tagOf(info)}
 	base := KindPath(info)
 	title := sentenceTitle(info)
 	many := plural(info)
-	listID := info.OperationID("list")
-	idParam := pathParam("id", "The "+title+"'s ID, which starts with "+info.Prefix+"_")
-	changeSet := s.schemaOf(typeOfChangeSet, "ChangeSet")
-	handle := func(op *huma.Operation, fn handler) {
+	var (
+		d         kindDoc
+		tags      []string
+		idParam   *huma.Param
+		changeSet *huma.Schema
+	)
+	if s.opts.Documented {
+		d = s.kindSchemas(k)
+		tags = []string{s.tagOf(info)}
+		idParam = pathParam("id", "The "+title+"'s ID, which starts with "+info.Prefix+"_")
+		changeSet = s.schemaOf(typeOfChangeSet, "ChangeSet")
+	}
+	// add serves an operation, and documents it on a documented server.
+	add := func(op *huma.Operation, about Info, fn handler, document func(op *huma.Operation)) {
+		Describe(op, about)
 		s.claimRoute(info, op)
+		if !s.opts.Documented {
+			s.route(op, fn)
+			return
+		}
+		op.Tags = tags
+		document(op)
 		s.handle(op, fn)
 	}
 	changeResponses := func(applied string) map[string]*huma.Response {
@@ -177,121 +198,113 @@ func (s *Server) registerKind(k store.Kind) {
 	}
 
 	// List.
-	op := &huma.Operation{
-		OperationID: listID, Method: http.MethodGet, Path: base, Tags: tags, Security: Protected,
-		Summary: "List " + many,
-		Description: info.Description + " Lists the " + many + " you can see, oldest first unless sort says otherwise, a page at a time: " +
-			"follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
-		Parameters: append(s.listParams(info), pageParams()...),
-		Responses:  map[string]*huma.Response{"200": jsonResponse("A page of "+many, d.list)},
-	}
-	Describe(op, Info{Kind: info.Name, Operation: "list", Permission: string(ReadPermission(info.Name)), Risk: store.RiskRead})
-	handle(op, s.listKind(k))
+	add(&huma.Operation{OperationID: info.OperationID("list"), Method: http.MethodGet, Path: base, Security: Protected},
+		Info{Kind: info.Name, Operation: "list", Permission: string(ReadPermission(info.Name)), Risk: store.RiskRead},
+		s.listKind(k), func(op *huma.Operation) {
+			op.Summary = "List " + many
+			op.Description = info.Description + " Lists the " + many + " you can see, oldest first unless sort says otherwise, a page at a time: " +
+				"follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields."
+			op.Parameters = append(s.listParams(info), pageParams()...)
+			op.Responses = map[string]*huma.Response{"200": jsonResponse("A page of "+many, d.list)}
+		})
 
 	// Get.
-	op = &huma.Operation{
-		OperationID: info.OperationID("get"), Method: http.MethodGet, Path: base + "/{id}", Tags: tags, Security: Protected,
-		Summary:     "Get " + withArticle(title),
-		Description: "Returns one " + title + ": its settings (spec), and what Racksail last saw of it (status). " + info.Description,
-		Parameters:  []*huma.Param{idParam, fieldsParam()},
-		Responses:   map[string]*huma.Response{"200": jsonResponse("The "+title, d.resource)},
-	}
-	Describe(op, Info{Kind: info.Name, Operation: "get", Permission: string(ReadPermission(info.Name)), Risk: store.RiskRead})
-	handle(op, s.getKind(k))
+	add(&huma.Operation{OperationID: info.OperationID("get"), Method: http.MethodGet, Path: base + "/{id}", Security: Protected},
+		Info{Kind: info.Name, Operation: "get", Permission: string(ReadPermission(info.Name)), Risk: store.RiskRead},
+		s.getKind(k), func(op *huma.Operation) {
+			op.Summary = "Get " + withArticle(title)
+			op.Description = "Returns one " + title + ": its settings (spec), and what Racksail last saw of it (status). " + info.Description
+			op.Parameters = []*huma.Param{idParam, fieldsParam()}
+			op.Responses = map[string]*huma.Response{"200": jsonResponse("The "+title, d.resource)}
+		})
 
 	// Create. A kind whose creation can remove data takes a typed
 	// confirmation, and what it removes can't be undone.
-	description := info.Description + " Creating one is a change like any other: with dryRun=true the answer is the change set, " +
-		"what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest."
-	if info.ConfirmCreate != "" {
-		description += " Creating one can remove data that is there now, so a create that does, its preview included, takes the new " + title +
-			"'s " + info.ConfirmCreate + " again in confirm, typed by whoever asks for it, and is refused with changeset.confirm_create otherwise."
-	}
-	op = &huma.Operation{
-		OperationID: info.OperationID("create"), Method: http.MethodPost, Path: base, Tags: tags, Security: Protected,
-		Summary:     "Create " + withArticle(title),
-		Description: description,
-		Parameters:  changeParams(),
-		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: d.create}}},
-		Responses:   changeResponses("The change set, applied to the settings; its job carries out the change on the server"),
-	}
-	Describe(op, Info{
-		Kind: info.Name, Operation: "create", Permission: string(auth.KindPermission(info.Name, "create")), Risk: info.Risks.Create, DryRun: true,
-		Destructive: info.ConfirmCreate != "", Reversible: info.ConfirmCreate == "", StepUp: info.Confirm, Confirm: confirmPath(info),
-	})
-	handle(op, s.createKind(k))
+	add(&huma.Operation{OperationID: info.OperationID("create"), Method: http.MethodPost, Path: base, Security: Protected},
+		Info{
+			Kind: info.Name, Operation: "create", Permission: string(auth.KindPermission(info.Name, "create")), Risk: info.Risks.Create, DryRun: true,
+			Destructive: info.ConfirmCreate != "", Reversible: info.ConfirmCreate == "", StepUp: info.Confirm, Confirm: confirmPath(info),
+		},
+		s.createKind(k), func(op *huma.Operation) {
+			op.Summary = "Create " + withArticle(title)
+			op.Description = info.Description + " Creating one is a change like any other: with dryRun=true the answer is the change set, " +
+				"what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest."
+			if info.ConfirmCreate != "" {
+				op.Description += " Creating one can remove data that is there now, so a create that does, its preview included, takes the new " + title +
+					"'s " + info.ConfirmCreate + " again in confirm, typed by whoever asks for it, and is refused with changeset.confirm_create otherwise."
+			}
+			op.Parameters = changeParams()
+			op.RequestBody = &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: d.create}}}
+			op.Responses = changeResponses("The change set, applied to the settings; its job carries out the change on the server")
+		})
 
 	// Update.
-	op = &huma.Operation{
-		OperationID: info.OperationID("update"), Method: http.MethodPut, Path: base + "/{id}", Tags: tags, Security: Protected,
-		Summary: "Change " + withArticle(title),
-		Description: "Replaces the " + title + "'s settings with new ones, previewed and applied like any change. " +
-			"Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
-		Parameters:  append([]*huma.Param{idParam}, changeParams()...),
-		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: d.edit}}},
-		Responses:   changeResponses("The change set, applied to the settings; its job carries out the change on the server"),
-	}
-	Describe(op, Info{Kind: info.Name, Operation: "update", Permission: string(auth.KindPermission(info.Name, "update")), Risk: info.Risks.Update, DryRun: true, Reversible: true, StepUp: info.Confirm})
-	handle(op, s.updateKind(k))
+	add(&huma.Operation{OperationID: info.OperationID("update"), Method: http.MethodPut, Path: base + "/{id}", Security: Protected},
+		Info{Kind: info.Name, Operation: "update", Permission: string(auth.KindPermission(info.Name, "update")), Risk: info.Risks.Update, DryRun: true, Reversible: true, StepUp: info.Confirm},
+		s.updateKind(k), func(op *huma.Operation) {
+			op.Summary = "Change " + withArticle(title)
+			op.Description = "Replaces the " + title + "'s settings with new ones, previewed and applied like any change. " +
+				"Send the revision you read to make sure nobody changed it in between; leave labels out to keep them."
+			op.Parameters = append([]*huma.Param{idParam}, changeParams()...)
+			op.RequestBody = &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: d.edit}}}
+			op.Responses = changeResponses("The change set, applied to the settings; its job carries out the change on the server")
+		})
 
 	// Delete.
-	revision := queryParam("revision", huma.TypeInteger, "The revision you read; when someone changed the "+title+" since, the delete fails with a conflict")
-	op = &huma.Operation{
-		OperationID: info.OperationID("delete"), Method: http.MethodDelete, Path: base + "/{id}", Tags: tags, Security: Protected,
-		Summary: "Delete " + withArticle(title),
-		Description: "Deletes the " + title + " and removes what it set up on the server, previewed and applied like any change. " +
-			"Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
-		Parameters: append([]*huma.Param{idParam, revision}, changeParams()...),
-		Responses:  changeResponses("The change set; its job removes the " + title + " from the server"),
-	}
-	Describe(op, Info{Kind: info.Name, Operation: "delete", Permission: string(auth.KindPermission(info.Name, "delete")), Risk: info.Risks.Delete, DryRun: true, Destructive: true, Reversible: true, StepUp: info.Confirm})
-	handle(op, s.deleteKind(k))
+	add(&huma.Operation{OperationID: info.OperationID("delete"), Method: http.MethodDelete, Path: base + "/{id}", Security: Protected},
+		Info{Kind: info.Name, Operation: "delete", Permission: string(auth.KindPermission(info.Name, "delete")), Risk: info.Risks.Delete, DryRun: true, Destructive: true, Reversible: true, StepUp: info.Confirm},
+		s.deleteKind(k), func(op *huma.Operation) {
+			revision := queryParam("revision", huma.TypeInteger, "The revision you read; when someone changed the "+title+" since, the delete fails with a conflict")
+			op.Summary = "Delete " + withArticle(title)
+			op.Description = "Deletes the " + title + " and removes what it set up on the server, previewed and applied like any change. " +
+				"Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone."
+			op.Parameters = append([]*huma.Param{idParam, revision}, changeParams()...)
+			op.Responses = changeResponses("The change set; its job removes the " + title + " from the server")
+		})
 
 	// History.
-	op = &huma.Operation{
-		OperationID: info.OperationID("history"), Method: http.MethodGet, Path: base + "/{id}/history", Tags: tags, Security: Protected,
-		Summary:     "Show " + withArticle(title) + "'s history",
-		Description: "Returns every recorded version of the " + title + "'s settings, oldest first, with the change set that wrote it and who made the change.",
-		Parameters:  []*huma.Param{idParam},
-		Responses:   map[string]*huma.Response{"200": jsonResponse("The versions", s.schemaOf(typeOfHistory, "History"))},
-	}
-	Describe(op, Info{Kind: info.Name, Operation: "history", Permission: string(ReadPermission(info.Name)), Risk: store.RiskRead})
-	handle(op, s.kindHistory(k))
+	add(&huma.Operation{OperationID: info.OperationID("history"), Method: http.MethodGet, Path: base + "/{id}/history", Security: Protected},
+		Info{Kind: info.Name, Operation: "history", Permission: string(ReadPermission(info.Name)), Risk: store.RiskRead},
+		s.kindHistory(k), func(op *huma.Operation) {
+			op.Summary = "Show " + withArticle(title) + "'s history"
+			op.Description = "Returns every recorded version of the " + title + "'s settings, oldest first, with the change set that wrote it and who made the change."
+			op.Parameters = []*huma.Param{idParam}
+			op.Responses = map[string]*huma.Response{"200": jsonResponse("The versions", s.schemaOf(typeOfHistory, "History"))}
+		})
 
 	// Actions.
 	for _, a := range info.Actions {
-		description := a.Description
-		if description == "" {
-			description = a.Summary + "."
-		}
-		if a.Long {
-			description += " It runs as a job: the answer is 202 with the change set, whose job reports progress."
-		} else {
-			description += fmt.Sprintf(" The answer comes when it is done, with what it returned in the change set's output; after %s it is 202 and the job carries on.", actionWait)
-		}
-		op = &huma.Operation{
-			OperationID: info.OperationID(a.Name), Method: http.MethodPost, Path: base + "/{id}/actions/" + a.Name, Tags: tags, Security: Protected,
-			Summary:     strings.TrimSuffix(a.Summary, "."),
-			Description: description,
-			Parameters:  append([]*huma.Param{idParam}, changeParams()...),
-			Responses:   changeResponses("The change set; its job carries out the action"),
-		}
-		if in := d.inputs[a.Name]; in != nil {
-			op.RequestBody = &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: in}}}
-		}
-		if !a.Long {
-			op.Responses["200"].Description = "The change set: of a dry run, or once the action is done, with its output"
-		}
-		if out := d.outputs[a.Name]; out != nil {
-			// A schema object rather than a bare string, so the document
-			// keeps the schema it points at.
-			op.Extensions = map[string]any{ExtOutput: out}
-		}
-		Describe(op, Info{
-			Kind: info.Name, Operation: a.Name, Permission: string(auth.KindPermission(info.Name, a.Name)), Risk: a.Risk,
-			DryRun: true, Long: a.Long, Destructive: a.Destructive, Reversible: a.Reversible, StepUp: info.Confirm && a.Risk != store.RiskLow,
-		})
-		handle(op, s.kindAction(k, a))
+		add(&huma.Operation{OperationID: info.OperationID(a.Name), Method: http.MethodPost, Path: base + "/{id}/actions/" + a.Name, Security: Protected},
+			Info{
+				Kind: info.Name, Operation: a.Name, Permission: string(auth.KindPermission(info.Name, a.Name)), Risk: a.Risk,
+				DryRun: true, Long: a.Long, Destructive: a.Destructive, Reversible: a.Reversible, StepUp: info.Confirm && a.Risk != store.RiskLow,
+			},
+			s.kindAction(k, a), func(op *huma.Operation) {
+				description := a.Description
+				if description == "" {
+					description = a.Summary + "."
+				}
+				if a.Long {
+					description += " It runs as a job: the answer is 202 with the change set, whose job reports progress."
+				} else {
+					description += fmt.Sprintf(" The answer comes when it is done, with what it returned in the change set's output; after %s it is 202 and the job carries on.", actionWait)
+				}
+				op.Summary = strings.TrimSuffix(a.Summary, ".")
+				op.Description = description
+				op.Parameters = append([]*huma.Param{idParam}, changeParams()...)
+				op.Responses = changeResponses("The change set; its job carries out the action")
+				if in := d.inputs[a.Name]; in != nil {
+					op.RequestBody = &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: in}}}
+				}
+				if !a.Long {
+					op.Responses["200"].Description = "The change set: of a dry run, or once the action is done, with its output"
+				}
+				if out := d.outputs[a.Name]; out != nil {
+					// A schema object rather than a bare string, so the
+					// document keeps the schema it points at.
+					op.Extensions[ExtOutput] = out
+				}
+			})
 	}
 }
 
@@ -830,27 +843,31 @@ func (s *Server) describeFully(k store.Kind) (KindDescription, error) {
 		}
 		return d, nil
 	}
-	docs := s.docs[k.Info().Name]
+	// The schemas come out as the document has them, built in a registry of
+	// their own: the panel's server doesn't build the document's.
+	reg := httpapi.Registry()
+	spec, status := settingsSchemas(reg, k)
+	inputs, outputs := actionSchemas(reg, k)
 	var err error
-	if d.Spec, err = s.standalone(docs.spec); err != nil {
+	if d.Spec, err = standaloneIn(reg, spec); err != nil {
 		return d, err
 	}
-	if d.Status, err = s.standalone(docs.status); err != nil {
+	if d.Status, err = standaloneIn(reg, status); err != nil {
 		return d, err
 	}
-	for name, sch := range docs.inputs {
+	for name, sch := range inputs {
 		if d.Inputs == nil {
 			d.Inputs = map[string]json.RawMessage{}
 		}
-		if d.Inputs[name], err = s.standalone(sch); err != nil {
+		if d.Inputs[name], err = standaloneIn(reg, sch); err != nil {
 			return d, err
 		}
 	}
-	for name, sch := range docs.outputs {
+	for name, sch := range outputs {
 		if d.Outputs == nil {
 			d.Outputs = map[string]json.RawMessage{}
 		}
-		if d.Outputs[name], err = s.standalone(sch); err != nil {
+		if d.Outputs[name], err = standaloneIn(reg, sch); err != nil {
 			return d, err
 		}
 	}

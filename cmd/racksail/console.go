@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -117,6 +118,13 @@ func newConsoleCommand() *cobra.Command {
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
+			// Installed servers run the console on their first screen for as
+			// long as they run, so it gives back the memory it no longer
+			// uses, as the services do.
+			started := func(context.Context) {}
+			if !once {
+				started = startingUp()
+			}
 			b, err := statusBackend(cmd, simulated)
 			if err != nil {
 				return err
@@ -136,8 +144,10 @@ func newConsoleCommand() *cobra.Command {
 					Version: updates.Build().Version, Palette: theme.Default().Console, Depth: theme.DetectColorDepth(os.Getenv), Every: every,
 					Locale: installer.SystemLocale(cmd.Context(), b),
 				}
+				started(cmd.Context())
 				return tui.RunConsole(cmd.Context(), con, opts, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(out))
 			}
+			started(cmd.Context())
 			for {
 				s, err := gatherStatus(cmd, b, configPath)
 				if err != nil {

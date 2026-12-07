@@ -50,10 +50,14 @@ test.describe("the panel", () => {
 
   test("starts without errors", async ({ page, request }) => {
     // The UI reads the session first and runs without one when the panel
-    // answers 404, as a panel whose API has no session yet does. The browser
-    // logs that answer as an error all the same, so it only counts once the
-    // API has the session.
+    // answers 404, as a panel whose API has no session yet does, or 401, as
+    // an installed server's does before anyone signs in. The browser logs
+    // either answer as an error all the same, so the 404 only counts once
+    // the API has the session, and the 401 only from racksail dev, which
+    // signs everyone in.
     const sessions = (await panelPaths(request)).includes("/api/v1/session");
+    const withoutSession = (status: string) =>
+      (status === "404" && !sessions) || (status === "401" && !process.env.RACKSAIL_E2E_DEV);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
@@ -61,7 +65,8 @@ test.describe("the panel", () => {
         return;
       }
       const from = message.location().url;
-      if (!sessions && from && new URL(from).pathname === "/api/v1/session" && message.text().includes("404")) {
+      const status = /status of (\d{3})/.exec(message.text())?.[1];
+      if (from && new URL(from).pathname === "/api/v1/session" && status && withoutSession(status)) {
         return;
       }
       errors.push(message.text());

@@ -17,9 +17,10 @@ import (
 )
 
 // installStopped are what the installer image says on its consoles when an
-// unattended install can't go on without someone there: the answers didn't
-// pass its checks, or a step failed and the install's log went to the USB
-// stick. Every console shows it, whichever one installs.
+// unattended install can't go on without someone there: it couldn't read or
+// fetch the answers, they didn't pass its checks, or a step failed and the
+// install's log went to the USB stick. Every console shows it, whichever one
+// installs.
 var installStopped = []string{"Press Enter to try again.", "press Enter to look for them again."}
 
 // watchSerial reports the first line of a console's log that holds one of
@@ -58,6 +59,26 @@ func findMarker(file string, markers []string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// serialLogin is what a serial console shows once the installed server
+// boots: the server's name and agetty's login prompt.
+const serialLogin = " login: "
+
+// checkSerialLogin waits for the installed server's serial console, whose
+// log is file, to show a login prompt: the installer kept the consoles the
+// image was started with, so a server installed over its serial console can
+// still be reached there.
+func checkSerialLogin(ctx context.Context, file string, within, every time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, within)
+	defer cancel()
+	select {
+	case line := <-watchSerial(ctx, file, []string{serialLogin}, every):
+		log.Printf("the serial console shows a login prompt: %s", line)
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("the installed server's serial console shows no login prompt within %s; its last lines:\n%s", within, tail(file, 20))
+	}
 }
 
 // saveInstallLog copies the log a failed install left on the answers stick

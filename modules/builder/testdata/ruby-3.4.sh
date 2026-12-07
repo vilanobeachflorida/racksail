@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds Ruby 3.4.11 for linux/amd64; recipe b8082d814b710e27c68a563fab5a6e64fc16076443419cd53280f20311d0703a.
+# Builds Ruby 3.4.11 for linux/amd64; recipe 3b35d77d1d3385fd1fd5b6c40829129dce3ded832c5c51fb0d532ee7871711cf.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/b8082d814b710e27c68a563fab5a6e64fc16076443419cd53280f20311d0703a
+PREFIX=/opt/racksail/runtimes/builds/3b35d77d1d3385fd1fd5b6c40829129dce3ded832c5c51fb0d532ee7871711cf
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -13,7 +13,7 @@ step() { printf '==> %s\n' "$*"; }
 
 step 'Unpacking Ruby 3.4.11'
 mkdir -p "$WORK/ruby"
-cp -R "$SRC/ruby/." "$WORK/ruby"/
+cp -R --preserve=timestamps "$SRC/ruby/." "$WORK/ruby"/
 cd "$WORK/ruby"
 step 'Configuring Ruby 3.4.11'
 ./configure --prefix="$PREFIX" --disable-install-doc --enable-load-relative --enable-yjit
@@ -40,7 +40,7 @@ is_glibc() {
 }
 find "$PREFIX" -type f ! -path "$LIBS/*" > "$WORK/files"
 while read -r f; do
-	file -b "$f" | grep -q '^ELF' || continue
+	file -b "$f" | grep -qE '^ELF [^,]*(executable|shared object), .*dynamically linked' || continue
 	ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | while read -r lib; do
 		name="$(basename "$lib")"
 		is_glibc "$name" && continue

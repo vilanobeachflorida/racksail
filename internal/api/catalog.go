@@ -187,8 +187,9 @@ func Catalog(doc *huma.OpenAPI) []Operation {
 	return out
 }
 
-// Catalog lists the server's operations.
-func (s *Server) Catalog() []Operation { return Catalog(s.api.OpenAPI()) }
+// Catalog lists the server's operations. It is built once, from the
+// document, so callers mustn't change it.
+func (s *Server) Catalog() []Operation { return s.operations() }
 
 type catalogOutput struct {
 	Body struct {

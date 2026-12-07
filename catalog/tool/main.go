@@ -270,7 +270,7 @@ func runKeygen(args []string, stdout, stderr io.Writer) error {
 
 func runPin(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	flags := newFlags("pin", stderr)
-	write := flags.Bool("write", false, "correct checksums and sizes in the recipes")
+	write := flags.Bool("write", false, "correct checksums, sizes and commits' days in the recipes")
 	timeout := flags.Duration("timeout", time.Hour, "how long all downloads may take")
 	if err := parse(flags, args); err != nil {
 		return err
@@ -296,14 +296,18 @@ func pinFiles(ctx context.Context, client *http.Client, files []string, write bo
 			return err
 		}
 		for _, r := range results {
+			got := fmt.Sprintf("sha256 %s, %d bytes", r.SHA256, r.Size)
+			if r.Version != "" {
+				got += ", version " + r.Version
+			}
 			switch {
 			case !r.Changed:
 				fmt.Fprintf(stdout, "%s: %s matches\n", file, r.URL)
 			case write:
-				fmt.Fprintf(stdout, "%s: %s corrected to sha256 %s, %d bytes\n", file, r.URL, r.SHA256, r.Size)
+				fmt.Fprintf(stdout, "%s: %s corrected to %s\n", file, r.URL, got)
 			default:
 				differs++
-				fmt.Fprintf(stdout, "%s: %s is sha256 %s, %d bytes, which the recipe doesn't say\n", file, r.URL, r.SHA256, r.Size)
+				fmt.Fprintf(stdout, "%s: %s is %s, which the recipe doesn't say\n", file, r.URL, got)
 			}
 		}
 	}

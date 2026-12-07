@@ -35,7 +35,7 @@ var (
 // commands under test are built from.
 func apiDocument() ([]byte, error) {
 	docOnce.Do(func() {
-		docRaw, docErr = api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}}).OpenAPI()
+		docRaw, docErr = api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Documented: true}).OpenAPI()
 	})
 	return docRaw, docErr
 }

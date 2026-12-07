@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"regexp"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // FailoverIPs is what provide.failover-ip providers implement: an account
@@ -44,19 +44,19 @@ const (
 
 // FailoverAddressList is the movable addresses of an account.
 type FailoverAddressList struct {
-	Addresses []FailoverAddress `json:"addresses"`
+	Addresses []FailoverAddress `json:"addresses" doc:"The account's movable addresses, each once"`
 }
 
 // FailoverRoute asks for an address to be routed to a server.
 type FailoverRoute struct {
-	Address netip.Addr `json:"address"`
-	Server  string     `json:"server"`
+	Address netip.Addr `json:"address" doc:"The address to route" example:"198.51.100.40"`
+	Server  string     `json:"server" doc:"The provider's ID of the server to route it to" example:"4815162342"`
 }
 
 // failoverIDPattern is what a provider's IDs of servers and addresses may
 // look like: a number, a name or an address, nothing that could break out
 // of a URL path or a log line.
-var failoverIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
+var failoverIDPattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
 
 // ValidFailoverID reports whether s is something a provider names a
 // server or an address by.

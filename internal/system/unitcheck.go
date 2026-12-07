@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Unit files the panel asks the agent to install are read the way systemd
@@ -393,7 +394,7 @@ func oneOf(values ...string) valueCheck {
 	}
 }
 
-func matching(re *regexp.Regexp) valueCheck {
+func matching(re *lazyregexp.Regexp) valueCheck {
 	return func(_ *unitChecker, v string) error {
 		if re.MatchString(v) {
 			return nil
@@ -413,29 +414,29 @@ func intBetween(min, max int64) valueCheck {
 }
 
 var (
-	timeSpanPattern  = regexp.MustCompile(`^(infinity|([0-9]+(\.[0-9]+)?[ \t]*[a-zA-Z]{0,7}[ \t]*)+)$`)
-	resourcePattern  = regexp.MustCompile(`^(infinity|[0-9]+(\.[0-9]+)?[KMGTPE%]?)$`)
-	cpuQuotaPattern  = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?%$`)
-	weightPattern    = regexp.MustCompile(`^(idle|[0-9]{1,5})$`)
-	cpuSetPattern    = regexp.MustCompile(`^[0-9]+(-[0-9]+)?([ ,][0-9]+(-[0-9]+)?)*$`)
-	ioLimitPattern   = regexp.MustCompile(`^/dev/[A-Za-z0-9][A-Za-z0-9/_.:-]*[ \t]+(infinity|[0-9]+[KMGT]?)$`)
-	ioWeightPattern  = regexp.MustCompile(`^/dev/[A-Za-z0-9][A-Za-z0-9/_.:-]*[ \t]+[0-9]{1,5}$`)
-	rlimitPattern    = regexp.MustCompile(`^(infinity|[0-9]+[KMGTPE]?)(:(infinity|[0-9]+[KMGTPE]?))?$`)
-	signalPattern    = regexp.MustCompile(`^(SIG)?[A-Z][A-Z0-9+]{1,15}$|^[0-9]{1,2}$`)
-	exitListPattern  = regexp.MustCompile(`^([0-9]{1,3}|(SIG)?[A-Z][A-Z0-9]{1,15})([ \t]+([0-9]{1,3}|(SIG)?[A-Z][A-Z0-9]{1,15}))*$`)
-	modePattern      = regexp.MustCompile(`^0?[0-7]{3,4}$`)
-	envNamesPattern  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*([ \t]+[A-Za-z_][A-Za-z0-9_]*)*$`)
-	addressFamilies  = regexp.MustCompile(`^~?(none|AF_[A-Z0-9]+([ \t]+AF_[A-Z0-9]+)*)$`)
-	syscallPattern   = regexp.MustCompile(`^~?[@a-z0-9_:+ \t-]*$`)
-	errnoPattern     = regexp.MustCompile(`^([A-Z][A-Z0-9]{1,15}|[0-9]{1,4}|kill|log)$`)
-	capsPattern      = regexp.MustCompile(`^~?([A-Z_]+([ \t]+[A-Z_]+)*)?$`)
-	bindRuleList     = regexp.MustCompile(`^(((ipv4|ipv6):)?((tcp|udp):)?(any|[0-9]{1,5}(-[0-9]{1,5})?)([ \t]+|$))*$`)
-	ipListPattern    = regexp.MustCompile(`^((any|localhost|link-local|multicast|[0-9a-fA-F.:]+(/[0-9]{1,3})?)([ \t]+|$))*$`)
-	fsListPattern    = regexp.MustCompile(`^~?[@a-z0-9_ \t-]*$`)
-	ifaceListPattern = regexp.MustCompile(`^~?[A-Za-z0-9_.:@ \t-]*$`)
-	descriptorName   = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,255}$`)
-	instancePattern  = regexp.MustCompile(`^[A-Za-z0-9:_.-]{1,64}$`)
-	pathOptionWord   = regexp.MustCompile(`^[a-z0-9,=]*$`)
+	timeSpanPattern  = lazyregexp.New(`^(infinity|([0-9]+(\.[0-9]+)?[ \t]*[a-zA-Z]{0,7}[ \t]*)+)$`)
+	resourcePattern  = lazyregexp.New(`^(infinity|[0-9]+(\.[0-9]+)?[KMGTPE%]?)$`)
+	cpuQuotaPattern  = lazyregexp.New(`^[0-9]+(\.[0-9]+)?%$`)
+	weightPattern    = lazyregexp.New(`^(idle|[0-9]{1,5})$`)
+	cpuSetPattern    = lazyregexp.New(`^[0-9]+(-[0-9]+)?([ ,][0-9]+(-[0-9]+)?)*$`)
+	ioLimitPattern   = lazyregexp.New(`^/dev/[A-Za-z0-9][A-Za-z0-9/_.:-]*[ \t]+(infinity|[0-9]+[KMGT]?)$`)
+	ioWeightPattern  = lazyregexp.New(`^/dev/[A-Za-z0-9][A-Za-z0-9/_.:-]*[ \t]+[0-9]{1,5}$`)
+	rlimitPattern    = lazyregexp.New(`^(infinity|[0-9]+[KMGTPE]?)(:(infinity|[0-9]+[KMGTPE]?))?$`)
+	signalPattern    = lazyregexp.New(`^(SIG)?[A-Z][A-Z0-9+]{1,15}$|^[0-9]{1,2}$`)
+	exitListPattern  = lazyregexp.New(`^([0-9]{1,3}|(SIG)?[A-Z][A-Z0-9]{1,15})([ \t]+([0-9]{1,3}|(SIG)?[A-Z][A-Z0-9]{1,15}))*$`)
+	modePattern      = lazyregexp.New(`^0?[0-7]{3,4}$`)
+	envNamesPattern  = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_]*([ \t]+[A-Za-z_][A-Za-z0-9_]*)*$`)
+	addressFamilies  = lazyregexp.New(`^~?(none|AF_[A-Z0-9]+([ \t]+AF_[A-Z0-9]+)*)$`)
+	syscallPattern   = lazyregexp.New(`^~?[@a-z0-9_:+ \t-]*$`)
+	errnoPattern     = lazyregexp.New(`^([A-Z][A-Z0-9]{1,15}|[0-9]{1,4}|kill|log)$`)
+	capsPattern      = lazyregexp.New(`^~?([A-Z_]+([ \t]+[A-Z_]+)*)?$`)
+	bindRuleList     = lazyregexp.New(`^(((ipv4|ipv6):)?((tcp|udp):)?(any|[0-9]{1,5}(-[0-9]{1,5})?)([ \t]+|$))*$`)
+	ipListPattern    = lazyregexp.New(`^((any|localhost|link-local|multicast|[0-9a-fA-F.:]+(/[0-9]{1,3})?)([ \t]+|$))*$`)
+	fsListPattern    = lazyregexp.New(`^~?[@a-z0-9_ \t-]*$`)
+	ifaceListPattern = lazyregexp.New(`^~?[A-Za-z0-9_.:@ \t-]*$`)
+	descriptorName   = lazyregexp.New(`^[A-Za-z0-9_.:-]{1,255}$`)
+	instancePattern  = lazyregexp.New(`^[A-Za-z0-9:_.-]{1,64}$`)
+	pathOptionWord   = lazyregexp.New(`^[a-z0-9,=]*$`)
 )
 
 func timeSpan(c *unitChecker, v string) error         { return matching(timeSpanPattern)(c, v) }
@@ -496,7 +497,7 @@ func absolutePaths(allowPrefix bool) valueCheck {
 
 // User and group names. Specifiers are refused: a template's instance name
 // could otherwise choose the user.
-var unitNamePart = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+var unitNamePart = lazyregexp.New(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 // platformUsers are the identities a unit written for the panel never runs
 // as: root, the panel, whose group reaches the agent's socket, and the
@@ -712,7 +713,7 @@ func unitSlice(_ *unitChecker, v string) error {
 // names must start with racksail- and stay clear of the platform's, since
 // systemd hands over a directory that already exists, with everything in
 // it, and removes runtime directories when the service stops.
-var serviceDirPattern = regexp.MustCompile(`^racksail-[a-z0-9][a-z0-9_.-]{0,54}(/[a-z0-9][a-z0-9_.-]{0,63}){0,3}$`)
+var serviceDirPattern = lazyregexp.New(`^racksail-[a-z0-9][a-z0-9_.-]{0,54}(/[a-z0-9][a-z0-9_.-]{0,63}){0,3}$`)
 
 var platformDirs = []string{"racksail-agent", "racksail-edge", "racksail-panel"}
 
@@ -797,7 +798,7 @@ func listen(c *unitChecker, v string) error {
 
 var (
 	mountFSTypes       = []string{"btrfs", "ext4", "xfs", "vfat", "exfat", "f2fs"}
-	mountOptionPattern = regexp.MustCompile(`^[a-z0-9_.-]+(=[A-Za-z0-9_.:/@+-]+)?$`)
+	mountOptionPattern = lazyregexp.New(`^[a-z0-9_.-]+(=[A-Za-z0-9_.:/@+-]+)?$`)
 	// mountOptions are the options a mount may use; anything that gives
 	// files on the filesystem more power than an account's, such as suid,
 	// dev or a loop device, is missing on purpose.
@@ -972,7 +973,7 @@ var resourceKeys = map[string]valueCheck{
 
 // nftSetPattern is what NFTSet= may name: a set of control groups in
 // Racksail's firewall table.
-var nftSetPattern = regexp.MustCompile(`^cgroup:inet:` + FirewallTable + `:[a-z][a-z0-9_]{0,30}$`)
+var nftSetPattern = lazyregexp.New(`^cgroup:inet:` + FirewallTable + `:[a-z][a-z0-9_]{0,30}$`)
 
 // sandboxKeys confine a service further. A service that runs as an account
 // can't gain anything with them, so they're accepted as written.
@@ -986,11 +987,11 @@ var sandboxKeys = map[string]valueCheck{
 	"ProtectControlGroups": oneOf("yes", "no", "true", "false", "private", "strict"),
 	"ProtectProc":          oneOf("default", "noaccess", "invisible", "ptraceable"),
 	"ProcSubset":           oneOf("all", "pid"),
-	"RestrictNamespaces":   matching(regexp.MustCompile(`^(yes|no|true|false|~?[a-z]+([ \t]+[a-z]+)*)$`)),
+	"RestrictNamespaces":   matching(lazyregexp.New(`^(yes|no|true|false|~?[a-z]+([ \t]+[a-z]+)*)$`)),
 	"RestrictRealtime":     boolean, "RestrictSUIDSGID": boolean, "LockPersonality": boolean,
 	"MemoryDenyWriteExecute": boolean, "NoNewPrivileges": boolean, "RemoveIPC": boolean,
 	"CapabilityBoundingSet":   matching(capsPattern),
-	"SystemCallArchitectures": matching(regexp.MustCompile(`^[a-z0-9_ \t-]*$`)),
+	"SystemCallArchitectures": matching(lazyregexp.New(`^[a-z0-9_ \t-]*$`)),
 	"SystemCallFilter":        matching(syscallPattern), "SystemCallErrorNumber": matching(errnoPattern),
 	"RestrictAddressFamilies": emptyOr(matching(addressFamilies)),
 	"RestrictFileSystems":     matching(fsListPattern), "RestrictNetworkInterfaces": matching(ifaceListPattern),
@@ -999,7 +1000,7 @@ var sandboxKeys = map[string]valueCheck{
 	"BindPaths": absolutePaths(true), "BindReadOnlyPaths": absolutePaths(true),
 	"SocketBindAllow": emptyOr(matching(bindRuleList)), "SocketBindDeny": emptyOr(matching(bindRuleList)),
 	"IPAddressAllow": matching(ipListPattern), "IPAddressDeny": matching(ipListPattern),
-	"Delegate": matching(regexp.MustCompile(`^(yes|no|true|false|[a-z]+([ \t]+[a-z]+)*)$`)),
+	"Delegate": matching(lazyregexp.New(`^(yes|no|true|false|[a-z]+([ \t]+[a-z]+)*)$`)),
 	"UMask":    octalMode,
 }
 
@@ -1012,7 +1013,7 @@ var serviceKeys = map[string]valueCheck{
 	"RuntimeDirectory": serviceDirs, "StateDirectory": serviceDirs, "CacheDirectory": serviceDirs, "LogsDirectory": serviceDirs,
 	"RuntimeDirectoryMode": octalMode, "StateDirectoryMode": octalMode, "CacheDirectoryMode": octalMode, "LogsDirectoryMode": octalMode,
 	"RuntimeDirectoryPreserve": oneOf("no", "yes", "restart"),
-	"WorkingDirectory":         matching(regexp.MustCompile(`^(~|-?/[^%]*)$`)),
+	"WorkingDirectory":         matching(lazyregexp.New(`^(~|-?/[^%]*)$`)),
 	"Environment":              anything, "EnvironmentFile": environmentFile,
 	"PassEnvironment": emptyOr(matching(envNamesPattern)), "UnsetEnvironment": emptyOr(matching(envNamesPattern)),
 	"Restart":    oneOf("no", "on-success", "on-failure", "on-abnormal", "on-watchdog", "on-abort", "always"),
@@ -1022,13 +1023,13 @@ var serviceKeys = map[string]valueCheck{
 	"RestartPreventExitStatus": emptyOr(matching(exitListPattern)), "RestartForceExitStatus": emptyOr(matching(exitListPattern)),
 	"SuccessExitStatus": emptyOr(matching(exitListPattern)),
 	"RemainAfterExit":   boolean, "GuessMainPID": boolean,
-	"PIDFile":      matching(regexp.MustCompile(`^/run/[A-Za-z0-9_./-]+$`)),
+	"PIDFile":      matching(lazyregexp.New(`^/run/[A-Za-z0-9_./-]+$`)),
 	"NotifyAccess": oneOf("none", "main", "exec", "all"),
 	"KillMode":     oneOf("control-group", "mixed", "process"),
 	"KillSignal":   signal, "RestartKillSignal": signal, "FinalKillSignal": signal, "WatchdogSignal": signal,
 	"ReloadSignal": signal, "SendSIGKILL": boolean, "SendSIGHUP": boolean,
 	"LogNamespace": matching(namespacePattern), "SyslogIdentifier": matching(identPattern),
-	"SyslogFacility": matching(regexp.MustCompile(`^[a-z0-9]{2,8}$`)),
+	"SyslogFacility": matching(lazyregexp.New(`^[a-z0-9]{2,8}$`)),
 	"SyslogLevel":    oneOf("emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"),
 	"LogLevelMax":    oneOf("emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"),
 	"StandardInput":  oneOf("null", "socket"),

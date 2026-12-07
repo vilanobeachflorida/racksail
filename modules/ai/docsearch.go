@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"strings"
 	"sync"
 
 	"github.com/vilanobeachflorida/racksail/docs/site"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // The documentation is searched with SQLite's full-text search: its pages
@@ -95,8 +95,8 @@ func (d *docsIndex) build(ctx context.Context, conn *sql.Conn) error {
 }
 
 var (
-	headingPattern = regexp.MustCompile(`^(#{1,4})\s+(.+?)\s*#*$`)
-	slugDrop       = regexp.MustCompile(`[^a-z0-9 -]+`)
+	headingPattern = lazyregexp.New(`^(#{1,4})\s+(.+?)\s*#*$`)
+	slugDrop       = lazyregexp.New(`[^a-z0-9 -]+`)
 )
 
 // fill indexes every page, section by section.
@@ -207,7 +207,7 @@ func slug(heading string) string {
 	return strings.ReplaceAll(strings.TrimSpace(s), " ", "-")
 }
 
-var queryWord = regexp.MustCompile(`[\p{L}\p{N}]+`)
+var queryWord = lazyregexp.New(`[\p{L}\p{N}]+`)
 
 // Search returns the sections that match the words of a query, best
 // first.

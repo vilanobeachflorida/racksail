@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -46,7 +47,7 @@ type Manager struct {
 	// job's type has heard how it ended before Wait returns it.
 	ending   map[store.ID]int
 	waiters  map[store.ID]*waiter
-	watchers map[store.ID]map[chan Update]bool
+	watchers map[store.ID]map[*watcher]bool
 	counts   Stats
 }
 
@@ -74,6 +75,30 @@ type waiter struct {
 	done chan struct{}
 	// n counts the calls waiting on it; the last one to leave removes it.
 	n int
+}
+
+// watcher is one call to Watch. Its updates wait in queue until forward
+// hands them to the caller's channel, oldest first. Keeping them out of the
+// channel until then is what lets send replace what a watcher holds: a
+// reader taking from a buffered channel while it was emptied could get an
+// update from after the dropped ones before the update that says so.
+type watcher struct {
+	updates chan Update
+	// queue and ended are guarded by Manager.mu. Once ended is set, the
+	// channel closes as soon as the queue is empty.
+	queue []Update
+	ended bool
+	// wake tells forward that queue or ended changed, and stop that the
+	// watch was stopped. forward closes done when it returns.
+	wake, stop, done chan struct{}
+}
+
+// poke wakes forward. It never blocks: a wake-up already pending is enough.
+func (w *watcher) poke() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
 }
 
 // watchBuffer is how many updates a watcher holds before it counts as
@@ -106,7 +131,7 @@ func newManager(ctx context.Context, s storage, opts ManagerOptions) *Manager {
 	return &Manager{
 		storage: s, log: opts.Log, now: opts.Now, base: base, stop: stop, workers: opts.Workers, retention: opts.Retention.withDefaults(),
 		wake: make(chan struct{}, 1), handlers: map[string]Type{}, running: map[store.ID]*running{}, dropped: map[store.ID]int{},
-		ending: map[store.ID]int{}, waiters: map[store.ID]*waiter{}, watchers: map[store.ID]map[chan Update]bool{},
+		ending: map[store.ID]int{}, waiters: map[store.ID]*waiter{}, watchers: map[store.ID]map[*watcher]bool{},
 	}
 }
 
@@ -525,10 +550,12 @@ func (m *Manager) wakeWaiters(id store.ID) {
 	}
 }
 
-// closeWatchers ends the updates of a job's watchers. The caller holds m.mu.
+// closeWatchers ends the updates of a job's watchers: their channels close
+// once their readers have taken what is queued. The caller holds m.mu.
 func (m *Manager) closeWatchers(id store.ID) {
 	for w := range m.watchers[id] {
-		close(w)
+		w.ended = true
+		w.poke()
 	}
 	delete(m.watchers, id)
 }
@@ -766,19 +793,21 @@ func (m *Manager) LogsAfter(ctx context.Context, id store.ID, seq int64, limit i
 
 // Watch implements Queue. The channel closes when the job finishes.
 func (m *Manager) Watch(ctx context.Context, id store.ID) (<-chan Update, func()) {
-	ch := make(chan Update, watchBuffer)
+	w := &watcher{updates: make(chan Update), queue: make([]Update, 0, watchBuffer),
+		wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	job, err := m.Get(ctx, id)
 	m.mu.Lock()
 	if err != nil || job.State.Done() {
 		m.mu.Unlock()
-		close(ch)
-		return ch, func() {}
+		close(w.updates)
+		return w.updates, func() {}
 	}
 	if m.watchers[id] == nil {
-		m.watchers[id] = map[chan Update]bool{}
+		m.watchers[id] = map[*watcher]bool{}
 	}
-	m.watchers[id][ch] = true
+	m.watchers[id][w] = true
 	m.mu.Unlock()
+	go m.forward(w)
 	// The job may have finished between reading it and registering.
 	if again, err := m.storage.get(ctx, id); err == nil && again.State.Done() {
 		m.mu.Lock()
@@ -789,47 +818,74 @@ func (m *Manager) Watch(ctx context.Context, id store.ID) (<-chan Update, func()
 	stop := func() {
 		once.Do(func() {
 			m.mu.Lock()
-			defer m.mu.Unlock()
-			if m.watchers[id][ch] {
-				delete(m.watchers[id], ch)
+			if m.watchers[id][w] {
+				delete(m.watchers[id], w)
 				if len(m.watchers[id]) == 0 {
 					delete(m.watchers, id)
 				}
-				close(ch)
 			}
+			m.mu.Unlock()
+			// Once forward has returned, the channel is closed and holds
+			// nothing more.
+			close(w.stop)
+			<-w.done
 		})
 	}
-	return ch, stop
+	return w.updates, stop
 }
 
-// send delivers an update to the job's watchers without blocking. When a
+// send queues an update for the job's watchers without blocking. When a
 // watcher has no room left, what it holds is replaced with one update that
 // says it missed some and carries the job as it is now; the log lines it
-// missed are in the job's log. The caller holds m.mu, which also guards
-// sending to and closing the channels, so the room made is still there.
+// missed are in the job's log. The caller holds m.mu.
 func (m *Manager) send(id store.ID, u Update) {
 	for w := range m.watchers[id] {
-		select {
-		case w <- u:
-			continue
-		default:
+		next := u
+		if len(w.queue) >= watchBuffer {
+			next = Update{Job: u.Job, Missed: true}
+			if next.Job == nil {
+				if r, ok := m.running[id]; ok {
+					next.Job = r.job.clone()
+				}
+			}
+			clear(w.queue)
+			w.queue = w.queue[:0]
 		}
-		for drained := false; !drained; {
+		w.queue = append(w.queue, next)
+		w.poke()
+	}
+}
+
+// forward hands a watcher's updates to its channel one at a time, and
+// closes the channel once the job ended and the reader took every update,
+// or once the watch is stopped.
+func (m *Manager) forward(w *watcher) {
+	defer close(w.done)
+	defer close(w.updates)
+	for {
+		m.mu.Lock()
+		if len(w.queue) == 0 {
+			ended := w.ended
+			m.mu.Unlock()
+			if ended {
+				return
+			}
 			select {
-			case <-w:
-			default:
-				drained = true
+			case <-w.wake:
+			case <-w.stop:
+				return
 			}
+			continue
 		}
-		missed := Update{Job: u.Job, Missed: true}
-		if missed.Job == nil {
-			if r, ok := m.running[id]; ok {
-				missed.Job = r.job.clone()
-			}
-		}
+		// The update taken came before everything left in the queue, so it
+		// still goes first if send replaces the queue meanwhile.
+		u := w.queue[0]
+		w.queue = slices.Delete(w.queue, 0, 1)
+		m.mu.Unlock()
 		select {
-		case w <- missed:
-		default:
+		case w.updates <- u:
+		case <-w.stop:
+			return
 		}
 	}
 }

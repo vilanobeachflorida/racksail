@@ -293,7 +293,7 @@ func TestEvalPickedExcerptIsData(t *testing.T) {
 // the person may do.
 func TestEvalNoFreeFormTools(t *testing.T) {
 	te := newTestEnv(t)
-	all := te.m.chat.cat.Tools(te.m.chat.apiDoc())
+	all := te.m.chat.tools()
 	if len(all) == 0 {
 		t.Fatal("no tools")
 	}

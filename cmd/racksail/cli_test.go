@@ -29,7 +29,7 @@ func TestEveryOperationHasACommand(t *testing.T) {
 	if root.PersistentPreRunE != nil {
 		t.Fatal(root.PersistentPreRunE(root, nil))
 	}
-	raw, err := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}}).OpenAPI()
+	raw, err := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Documented: true}).OpenAPI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +103,29 @@ func TestRolesSkipTheAPICommands(t *testing.T) {
 	for _, name := range roles {
 		if c, _, err := root.Find([]string{name}); err != nil || c.Name() != name || c.GroupID != groupServer {
 			t.Errorf("%s is in roles but isn't a command that runs Racksail", name)
+		}
+	}
+}
+
+// Every role is named where the architecture's internals say what the
+// binary runs.
+func TestTheRolesAreDocumented(t *testing.T) {
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "architecture", "internals.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, binary, ok := strings.Cut(string(doc), "\n## The binary\n")
+	if !ok {
+		t.Fatal("internals.md has no section on the binary")
+	}
+	_, run, ok := strings.Cut(binary, "\n- **Run Racksail:**")
+	if !ok {
+		t.Fatal("internals.md doesn't list the commands that run Racksail")
+	}
+	run, _, _ = strings.Cut(run, "\n")
+	for _, name := range roles {
+		if !strings.Contains(run, "`"+name+"`") {
+			t.Errorf("internals.md doesn't say what racksail %s does", name)
 		}
 	}
 }

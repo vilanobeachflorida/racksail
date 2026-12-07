@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -219,7 +219,7 @@ type UserGrant struct {
 	Locked bool `json:"locked,omitempty" doc:"Whether the database's writes are locked because it is over its quota"`
 }
 
-var hashPattern = regexp.MustCompile(`^[A-Za-z0-9*$./:+=-]{16,512}$`)
+var hashPattern = lazyregexp.New(`^[A-Za-z0-9*$./:+=-]{16,512}$`)
 
 // Validate implements agent.Input.
 func (in UserInput) Validate() error {
@@ -433,7 +433,7 @@ const (
 	placeDir = "dir"
 )
 
-var dumpNamePattern = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}$`)
+var dumpNamePattern = lazyregexp.New(`^[0-9]{8}-[0-9]{6}$`)
 
 // FilePlace says where a dump file is: one of the server's own dumps by
 // name, a file in an account's directory, or a file where an archive is
@@ -970,7 +970,7 @@ type SchemaInput struct {
 	Tables   []string  `json:"tables" doc:"The tables to describe"`
 }
 
-var tableNamePattern = regexp.MustCompile(`^[A-Za-z0-9_$]{1,64}$`)
+var tableNamePattern = lazyregexp.New(`^[A-Za-z0-9_$]{1,64}$`)
 
 // Validate implements agent.Input.
 func (in SchemaInput) Validate() error {

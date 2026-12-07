@@ -10,7 +10,9 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -98,6 +100,130 @@ func TestRecipesWithOneHashShareABuild(t *testing.T) {
 		if linkTarget(t, e, id) != obj.Status.Path {
 			t.Errorf("%s links to %q", id, linkTarget(t, e, id))
 		}
+	}
+}
+
+// startingQueue has one build job, which it lists as queued until it has
+// listed jobs once, and as running after, as when the job starts between
+// two lists.
+type startingQueue struct {
+	jobs.Queue
+	mu     sync.Mutex
+	job    jobs.Job
+	listed bool
+}
+
+func (q *startingQueue) List(_ context.Context, f jobs.Filter) ([]*jobs.Job, string, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	j := q.job
+	j.State = jobs.StateQueued
+	if q.listed {
+		j.State = jobs.StateRunning
+	}
+	q.listed = true
+	if f.State != j.State {
+		return nil, "", nil
+	}
+	return []*jobs.Job{&j}, "", nil
+}
+
+// A build job that starts while the build jobs are listed is found all the
+// same, and counted once, so a recipe of its hash shares it rather than
+// start another.
+func TestBuildsThatStartWhileListedAreFound(t *testing.T) {
+	m := newModule()
+	hash := RecipeSpec{Runtime: PHP, Version: "8.3", Extensions: []RecipeExtension{{Name: "intl"}}}.Hash()
+	m.svc = &modules.Services{Jobs: &startingQueue{job: jobs.Job{
+		ID: store.NewID(store.PrefixJob), Type: BuildJob, Args: modulestest.JSON(t, buildArgs{Hash: hash}),
+	}}}
+	byHash, n, err := m.pendingBuilds(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := byHash[hash]; n != 1 || j == nil || j.State != jobs.StateRunning {
+		t.Errorf("%d builds pending, the one of the hash %+v", n, j)
+	}
+}
+
+// heldChecker holds every check until its gate opens, telling when one
+// starts.
+type heldChecker struct {
+	started chan<- struct{}
+	gate    <-chan struct{}
+}
+
+func (c heldChecker) Check(ctx context.Context, _ store.ID, _ reconcile.HealthCheck) error {
+	select {
+	case c.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-c.gate:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// holdChecks makes recipes' checks wait until released, telling when one
+// starts.
+func holdChecks(m *Module) (started chan struct{}, release func()) {
+	started = make(chan struct{}, 1)
+	gate := make(chan struct{})
+	var once sync.Once
+	m.checker = heldChecker{started: started, gate: gate}
+	return started, func() { once.Do(func() { close(gate) }) }
+}
+
+// A recipe may record that it shares a build only once the job recorded
+// that the build succeeded, as when its reconcile found the build running
+// a moment before. The job switching the recipes of the hash records it
+// for that recipe too, rather than leave its build running once the job
+// is done.
+func TestRecipesThatShareABuildLateHearItSucceeded(t *testing.T) {
+	ctx := context.Background()
+	m := newModule()
+	checking, releaseChecks := holdChecks(m)
+	defer releaseChecks()
+	e := newEnv(t, m)
+	building, releaseBuilds := holdBuilds(e)
+	defer releaseBuilds()
+	spec := RecipeSpec{Runtime: PHP, Version: "8.3", Extensions: []RecipeExtension{{Name: "intl"}}}
+	// The checks of the recipe the build was started for hold the job as
+	// it switches that recipe, before the one that shares the build.
+	checked := spec
+	checked.Checks = []reconcile.HealthCheck{{Name: "site", Type: reconcile.CheckHTTP, Target: "http://127.0.0.1:1/"}}
+	createRecipes(t, e, store.ServerScope(), checked)
+	select {
+	case <-building:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the build didn't start")
+	}
+	id := createRecipes(t, e, store.ServerScope(), spec)[0]
+	releaseBuilds()
+	select {
+	case <-checking:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the build didn't switch the recipe it was started for")
+	}
+	// The recipe that shares the build records it only now.
+	err := m.updateRecipeStatus(ctx, id, func(st *RecipeStatus) {
+		if st.Build != nil {
+			st.Build.State, st.Build.Finished = BuildRunning, time.Time{}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseChecks()
+	settleBuilds(t, e, m)
+	if n := len(buildJobs(t, e)); n != 1 {
+		t.Fatalf("%d builds of one hash", n)
+	}
+	obj := getRecipe(t, e, id)
+	if obj.Status.Phase != store.PhaseReady || obj.Status.Active == nil || obj.Status.Build == nil || obj.Status.Build.State != BuildSucceeded {
+		t.Errorf("status: %+v, build %+v", obj.Status, obj.Status.Build)
 	}
 }
 

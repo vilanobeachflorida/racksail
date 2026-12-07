@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"strings"
 	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // The words notifications add to what they are about, such as how urgent a
@@ -27,7 +27,7 @@ var (
 	messagesErr  error
 )
 
-var localeFile = regexp.MustCompile(`^([a-z]{2,3}(-[A-Za-z0-9]{2,8})*)\.json$`)
+var localeFile = lazyregexp.New(`^([a-z]{2,3}(-[A-Za-z0-9]{2,8})*)\.json$`)
 
 // Messages returns the catalog of the words notifications add, in every
 // language there is a translation for.

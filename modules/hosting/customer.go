@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -331,8 +331,8 @@ func init() {
 }
 
 var (
-	emailPattern  = regexp.MustCompile(`^[^@\s<>()",;:]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$`)
-	localePattern = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
+	emailPattern  = lazyregexp.New(`^[^@\s<>()",;:]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$`)
+	localePattern = lazyregexp.New(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
 )
 
 // effectiveState is the state a spec asks for.

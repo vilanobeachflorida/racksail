@@ -72,6 +72,18 @@
       "groupName": "Immich in the catalog"
     },
     {
+      "description": "A starter project's commits carry no release time to wait from, so a catalog recipe moves to the newest commit of the branch it follows on the next run.",
+      "matchFileNames": ["catalog/**"],
+      "matchDatasources": ["git-refs"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "The Symfony recipe deploys the skeleton of the 7.4 long-term support release, whose tags go on to 8 and later.",
+      "matchFileNames": ["catalog/apps/symfony/recipe.yaml"],
+      "matchDepNames": ["symfony/skeleton"],
+      "allowedVersions": "<8"
+    },
+    {
       "description": "Magento's security releases add -p1, -p2 and so on to the version they patch, which are newer releases rather than previews of it.",
       "matchFileNames": ["catalog/**"],
       "matchDepNames": ["magento/magento2"],
@@ -102,6 +114,15 @@
         "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*-?\\s*(url|[A-Z][A-Z0-9_]*_URL):\\s*\"?[^\"\\s]*?(?<currentValue>[0-9]+\\.[0-9]+(\\.[0-9]+)?(-p[0-9]+)?)[^\"\\s]*\"?",
         "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*image:\\s*\"?[^\"\\s@]+:(?<currentValue>[^\"\\s:@]+)\"?\\s*\\n\\s*digest:\\s*\"?(?<currentDigest>sha256:[a-f0-9]{64})\"?"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Catalog recipes that start from a commit of a starter project pin the commit's archive from codeload.github.com, marked with a renovate comment on the line before that names the repository and the branch it follows. Each update moves the archive to the branch's newest commit; the pins workflow writes its checksum and size, and the day of the commit as the version.",
+      "managerFilePatterns": ["/^catalog/.+/recipe\\.yaml$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>git-refs)\\s+depName=(?<depName>[^\\s/]+/[^\\s/]+)\\s+branch=(?<currentValue>\\S+)\\s*\\n\\s*-?\\s*url:\\s*\"?https://codeload\\.github\\.com/[^\\s/]+/[^\\s/]+/tar\\.gz/(?<currentDigest>[0-9a-f]{40})\"?"
+      ],
+      "packageNameTemplate": "https://github.com/{{{depName}}}"
     },
     {
       "customType": "regex",

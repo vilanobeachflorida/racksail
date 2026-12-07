@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +14,8 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/ext"
 	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Expressions are CEL, as in the panel's rules: they can't loop, change
@@ -259,7 +260,7 @@ func fromCEL(v ref.Val) (any, error) {
 var reflectJSON = reflect.TypeFor[*structpb.Value]()
 
 // templatePattern finds the expressions in a text.
-var templatePattern = regexp.MustCompile(`\{\{(.*?)\}\}`)
+var templatePattern = lazyregexp.New(`\{\{(.*?)\}\}`)
 
 // checkTemplate reports whether every expression in a text compiles.
 func checkTemplate(s string) error {

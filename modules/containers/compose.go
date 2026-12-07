@@ -7,7 +7,6 @@ import (
 	"math"
 	"net/netip"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -147,10 +147,10 @@ func composeErr(format string, args ...any) error {
 }
 
 var (
-	serviceNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`)
-	envNamePattern     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`)
-	capPattern         = regexp.MustCompile(`^(CAP_)?[A-Z][A-Z_]{1,31}$`)
-	signalPattern      = regexp.MustCompile(`^(SIG)?[A-Z0-9]{2,10}$`)
+	serviceNamePattern = lazyregexp.New(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`)
+	envNamePattern     = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`)
+	capPattern         = lazyregexp.New(`^(CAP_)?[A-Z][A-Z_]{1,31}$`)
+	signalPattern      = lazyregexp.New(`^(SIG)?[A-Z0-9]{2,10}$`)
 )
 
 // ParseCompose reads a compose file, with ${...} replaced from vars, the

@@ -3,9 +3,9 @@ package capabilities
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -54,7 +54,7 @@ type UsageMeter struct {
 	Kind string `json:"kind,omitempty" doc:"The kind whose resources the meter counts"`
 }
 
-var meterPattern = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
+var meterPattern = lazyregexp.New(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
 
 // Validate checks a meter.
 func (m UsageMeter) Validate() error {

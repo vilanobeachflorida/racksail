@@ -6,11 +6,12 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Vhost is what an Apache virtual host of CWP's says about a site.
@@ -24,8 +25,8 @@ type Vhost struct {
 }
 
 var (
-	fpmSocket = regexp.MustCompile(`php-fpm([0-9])([0-9]{1,2})\b`)
-	hostWord  = regexp.MustCompile(`^[a-z0-9*]([a-z0-9.-]*[a-z0-9])?$`)
+	fpmSocket = lazyregexp.New(`php-fpm([0-9])([0-9]{1,2})\b`)
+	hostWord  = lazyregexp.New(`^[a-z0-9*]([a-z0-9.-]*[a-z0-9])?$`)
 )
 
 // ParseVhosts reads the virtual hosts of one of CWP's Apache files, as
@@ -167,7 +168,7 @@ func ParsePasswd(data []byte) map[int]string {
 	return out
 }
 
-var versionNumber = regexp.MustCompile(`\b([0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?)\b`)
+var versionNumber = lazyregexp.New(`\b([0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?)\b`)
 
 // ParseVersion finds CWP's version in its version file.
 func ParseVersion(data []byte) string {
@@ -177,7 +178,7 @@ func ParseVersion(data []byte) string {
 	return ""
 }
 
-var phpVersion = regexp.MustCompile(`\bPHP ([0-9]+)\.([0-9]+)\.[0-9]+`)
+var phpVersion = lazyregexp.New(`\bPHP ([0-9]+)\.([0-9]+)\.[0-9]+`)
 
 // ParsePHPVersion reads the version line of php -v as major.minor.
 func ParsePHPVersion(data []byte) string {
@@ -227,7 +228,7 @@ func ParseCertificate(data []byte) (Certificate, bool) {
 	return Certificate{}, false
 }
 
-var wpDBName = regexp.MustCompile(`define\(\s*['"]DB_NAME['"]\s*,\s*['"]([A-Za-z0-9_$-]{1,64})['"]\s*\)`)
+var wpDBName = lazyregexp.New(`define\(\s*['"]DB_NAME['"]\s*,\s*['"]([A-Za-z0-9_$-]{1,64})['"]\s*\)`)
 
 // WordPressDatabase finds the database a wp-config.php names.
 func WordPressDatabase(data []byte) string {

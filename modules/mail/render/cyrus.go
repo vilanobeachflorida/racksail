@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 )
 
@@ -97,7 +97,7 @@ func IMAPDDoc(s Server) Patched {
 	return doc
 }
 
-var cyrusKeyPattern = regexp.MustCompile(`^[a-z0-9_-]{1,100}$`)
+var cyrusKeyPattern = lazyregexp.New(`^[a-z0-9_-]{1,100}$`)
 
 // CheckIMAPD checks imapd.conf as a hook left it. How Cyrus sends its
 // mailboxes' mail stays as the module writes it, for any of its services:
@@ -195,7 +195,7 @@ func CyrusDoc(s Server) Patched {
 	}
 }
 
-var cyrusNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,30}$`)
+var cyrusNamePattern = lazyregexp.New(`^[a-z][a-z0-9]{0,30}$`)
 
 // CheckCyrus checks cyrus.conf as a hook left it: names, and commands of
 // Cyrus's own programs.
@@ -230,7 +230,7 @@ func CheckCyrus(doc Patched) error {
 // cyrusProgram names programs Cyrus's master may run. notifyd isn't one:
 // it would send Sieve's notifications with the sendmail command, past what
 // holds Cyrus's mail to its mailboxes.
-var cyrusProgram = regexp.MustCompile(`^(imapd|pop3d|lmtpd|timsieved|httpd|nntpd|fud|idled|ctl_cyrusdb|cyr_expire|tls_prune|squatter|ctl_deliver|ctl_conversationsdb)$`)
+var cyrusProgram = lazyregexp.New(`^(imapd|pop3d|lmtpd|timsieved|httpd|nntpd|fud|idled|ctl_cyrusdb|cyr_expire|tls_prune|squatter|ctl_deliver|ctl_conversationsdb)$`)
 
 // WriteCyrus writes cyrus.conf.
 func WriteCyrus(doc Patched) []byte {

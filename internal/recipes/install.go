@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -202,11 +202,12 @@ type EngineOptions struct {
 	// ModuleOn says whether a module is on.
 	ModuleOn func(id string) bool
 	// OnDemand says a module that is off turns itself on now when a recipe
-	// needs it, as the builder does for a custom build while the modules
-	// it needs are on, and TurnOn returns the changes that turn it on,
-	// which go first in the recipe's change set. Without them, a recipe
-	// that needs a module that is off waits for it to be turned on.
-	OnDemand func(id string) bool
+	// needs it, for the person ctx carries, as the builder does for a
+	// custom build while the modules it needs are on and they may turn it
+	// on, and TurnOn returns the changes that turn it on, which go first in
+	// the recipe's change set. Without them, a recipe that needs a module
+	// that is off waits for it to be turned on.
+	OnDemand func(ctx context.Context, id string) bool
 	TurnOn   func(ctx context.Context, id string) (changeset.Request, error)
 	// DataKinds says whether resources of a kind hold data, which
 	// uninstalling may keep; DataPaths says where, for snapshots.
@@ -300,10 +301,11 @@ func (e *Engine) Recipe(ctx context.Context, src Source) (*Recipe, *provenance, 
 }
 
 // Fit checks a recipe's requirements against the server: the modules it
-// needs, memory, architecture and hardware features.
+// needs, of which one that is off must turn itself on for the person ctx
+// carries, memory, architecture and hardware features.
 func (e *Engine) Fit(ctx context.Context, r *Recipe) error {
 	for _, m := range r.Requires.Modules {
-		if e.opts.ModuleOn != nil && !e.opts.ModuleOn(m) && !e.onDemand(m) {
+		if e.opts.ModuleOn != nil && !e.opts.ModuleOn(m) && !e.onDemand(ctx, m) {
 			return ErrModuleOff.New("name", r.Name, "module", m)
 		}
 	}
@@ -353,9 +355,10 @@ func HasFeature(facts system.MachineFacts, f string) bool {
 // SAHF, POPCNT, SSE3 (pni), SSE4.1, SSE4.2 and SSSE3.
 var x8664v2 = []string{"cx16", "lahf_lm", "pni", "popcnt", "sse4_1", "sse4_2", "ssse3"}
 
-// onDemand reports whether a module turns itself on for a recipe.
-func (e *Engine) onDemand(id string) bool {
-	return e.opts.OnDemand != nil && e.opts.TurnOn != nil && e.opts.OnDemand(id)
+// onDemand reports whether a module turns itself on for a recipe the
+// person ctx carries asks for.
+func (e *Engine) onDemand(ctx context.Context, id string) bool {
+	return e.opts.OnDemand != nil && e.opts.TurnOn != nil && e.opts.OnDemand(ctx, id)
 }
 
 // turnOn returns the changes that turn on the modules a recipe needs that
@@ -363,7 +366,7 @@ func (e *Engine) onDemand(id string) bool {
 func (e *Engine) turnOn(ctx context.Context, r *Recipe) ([]changeset.Change, error) {
 	var out []changeset.Change
 	for _, m := range r.Requires.Modules {
-		if e.opts.ModuleOn == nil || e.opts.ModuleOn(m) || !e.onDemand(m) {
+		if e.opts.ModuleOn == nil || e.opts.ModuleOn(m) || !e.onDemand(ctx, m) {
 			continue
 		}
 		req, err := e.opts.TurnOn(ctx, m)
@@ -633,7 +636,7 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 	// resources made last first.
 	var gone []InstalledResource
 	specs := map[store.ID][]byte{}
-	kept := map[store.ID]bool{}
+	kept, holds := map[store.ID]bool{}, map[store.ID]bool{}
 	for _, ch := range changes {
 		specs[ch.ID], kept[ch.ID] = ch.Spec, true
 	}
@@ -655,9 +658,10 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 			return changeset.Request{}, err
 		}
 		specs[res.ID] = cur.Spec
-		if kept[res.ID], err = e.keeps(ctx, cur, true); err != nil {
+		if holds[res.ID], err = e.keeps(ctx, cur, true); err != nil {
 			return changeset.Request{}, err
 		}
+		kept[res.ID] = holds[res.ID]
 		if !kept[res.ID] {
 			if kept[res.ID], err = e.inUse(ctx, cur); err != nil {
 				return changeset.Request{}, err
@@ -665,7 +669,7 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 		}
 		gone = append(gone, res)
 	}
-	keepReferenced(gone, specs, e.needs(before, gone), kept)
+	keepReferenced(gone, specs, needs(before, gone, holds), kept)
 	var dropped []changeset.Change
 	for i := len(gone) - 1; i >= 0; i-- {
 		res := gone[i]
@@ -998,7 +1002,7 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 	}
 	gone := map[store.ID]bool{}
 	specs := map[store.ID][]byte{}
-	kept := map[store.ID]bool{}
+	kept, holds := map[store.ID]bool{}, map[store.ID]bool{}
 	for _, res := range inst.Spec.Resources {
 		r, err := e.opts.Store.Get(ctx, res.ID)
 		if store.ErrNotFound.Is(err) {
@@ -1009,16 +1013,17 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 			return changeset.Request{}, err
 		}
 		specs[res.ID] = r.Spec
-		if kept[res.ID], err = e.keeps(ctx, r, keepData); err != nil {
+		if holds[res.ID], err = e.keeps(ctx, r, true); err != nil {
 			return changeset.Request{}, err
 		}
+		kept[res.ID] = keepData && holds[res.ID]
 		if !kept[res.ID] {
 			if kept[res.ID], err = e.inUse(ctx, r); err != nil {
 				return changeset.Request{}, err
 			}
 		}
 	}
-	keepReferenced(inst.Spec.Resources, specs, e.needs(recipe, inst.Spec.Resources), kept)
+	keepReferenced(inst.Spec.Resources, specs, needs(recipe, inst.Spec.Resources, holds), kept)
 	req := changeset.Request{Title: "Uninstall " + inst.Spec.Name}
 	for i := len(inst.Spec.Resources) - 1; i >= 0; i-- {
 		res := inst.Spec.Resources[i]
@@ -1059,10 +1064,12 @@ func (e *Engine) keeps(ctx context.Context, r *store.Resource, keepData bool) (b
 }
 
 // needs maps each of the resources given to those of them its entry in
-// the recipe depends on that hold no data, such as the database user a
-// site connects as, which its spec doesn't name. Whether a resource
-// holding data is worth keeping was asked of it alone.
-func (e *Engine) needs(r *Recipe, resources []InstalledResource) map[store.ID][]store.ID {
+// the recipe depends on that hold no data worth keeping, holds saying
+// which do, whatever their kind: the database user a site connects as,
+// which its spec doesn't name, or the broker an app reaches by its host
+// name, whose queue holds nothing worth keeping. Whether a resource that
+// holds data worth keeping stays was asked of it alone.
+func needs(r *Recipe, resources []InstalledResource, holds map[store.ID]bool) map[store.ID][]store.ID {
 	if r == nil {
 		return nil
 	}
@@ -1077,7 +1084,7 @@ func (e *Engine) needs(r *Recipe, resources []InstalledResource) map[store.ID][]
 			continue
 		}
 		for _, name := range res.DependsOn {
-			if dep, ok := installed[name]; ok && (e.opts.DataKinds == nil || !e.opts.DataKinds(dep.Kind)) {
+			if dep, ok := installed[name]; ok && !holds[dep.ID] {
 				out[from.ID] = append(out[from.ID], dep.ID)
 			}
 		}
@@ -1118,11 +1125,11 @@ func checks(inst *store.Object[InstallationSpec, InstallationStatus]) ([]HealthC
 	}
 	var out []HealthCheck
 	for _, hc := range r.Health {
-		target, err := substitute(hc.Target, inst.Spec.Inputs, ids)
+		target, err := substitute(hc.Target, inst.Spec.Inputs, ids, fields{})
 		if err != nil {
 			return nil, err
 		}
-		hc.Target = fmt.Sprint(target)
+		hc.Target = asText(target)
 		out = append(out, hc)
 	}
 	return out, nil
@@ -1268,7 +1275,7 @@ func (e *Engine) waitReady(ctx context.Context, inst *store.Object[InstallationS
 }
 
 // labelChars are what snapshot labels can't hold.
-var labelChars = regexp.MustCompile(`[^a-z0-9]+`)
+var labelChars = lazyregexp.New(`[^a-z0-9]+`)
 
 // checkEvery is how often installations are checked.
 const checkEvery = 5 * time.Minute

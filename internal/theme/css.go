@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/spec"
 )
 
@@ -122,9 +122,9 @@ var TextSizes = []struct {
 // with a brace, or leave a parenthesis open and swallow the rest of its
 // layer.
 var (
-	shadowPattern   = regexp.MustCompile(schemaPattern("shadow"))
-	lengthPattern   = regexp.MustCompile(schemaPattern("length"))
-	durationPattern = regexp.MustCompile(schemaPattern("duration"))
+	shadowPattern   = lazyregexp.New(schemaPattern("shadow"))
+	lengthPattern   = lazyregexp.New(schemaPattern("length"))
+	durationPattern = lazyregexp.New(schemaPattern("duration"))
 )
 
 // schemaPattern returns the pattern of a definition in the theme schema.
@@ -164,7 +164,7 @@ func cssDuration(s string) string {
 	return matching(durationPattern, s)
 }
 
-func matching(pattern *regexp.Regexp, s string) string {
+func matching(pattern *lazyregexp.Regexp, s string) string {
 	if pattern.MatchString(s) {
 		return s
 	}

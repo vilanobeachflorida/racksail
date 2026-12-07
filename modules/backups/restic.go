@@ -9,13 +9,13 @@ import (
 	"net"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -51,15 +51,15 @@ type SSHAccess struct {
 }
 
 var (
-	destinationNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-	hostPattern            = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$`)
-	userPattern            = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$`)
-	bucketPattern          = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,62}$`)
-	prefixPattern          = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$`)
-	regionPattern          = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
-	hostKeyPattern         = regexp.MustCompile(`^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|ssh-rsa) [A-Za-z0-9+/]+={0,3}$`)
-	snapshotIDPattern      = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
-	tagPattern             = regexp.MustCompile(`^[a-z][a-z0-9]*:[A-Za-z0-9_.-]{1,80}$|^racksail$`)
+	destinationNamePattern = lazyregexp.New(`^[a-z][a-z0-9-]{0,39}$`)
+	hostPattern            = lazyregexp.New(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$`)
+	userPattern            = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$`)
+	bucketPattern          = lazyregexp.New(`^[a-z0-9][a-z0-9.-]{1,62}$`)
+	prefixPattern          = lazyregexp.New(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$`)
+	regionPattern          = lazyregexp.New(`^[a-z0-9-]{1,40}$`)
+	hostKeyPattern         = lazyregexp.New(`^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|ssh-rsa) [A-Za-z0-9+/]+={0,3}$`)
+	snapshotIDPattern      = lazyregexp.New(`^[0-9a-f]{8,64}$`)
+	tagPattern             = lazyregexp.New(`^[a-z][a-z0-9]*:[A-Za-z0-9_.-]{1,80}$|^racksail$`)
 )
 
 // restic reads credentials only from these, so a destination can't set

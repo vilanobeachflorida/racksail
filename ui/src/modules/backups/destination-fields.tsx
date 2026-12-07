@@ -1,6 +1,6 @@
 import { ScanSearch } from "lucide-react";
 import { useState } from "react";
-import { useIntl } from "react-intl";
+import { type IntlShape, useIntl } from "react-intl";
 import { resourceTitle } from "@/app/screens/resources/kinds";
 import { useResourceList } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
@@ -16,8 +16,9 @@ import {
   SelectValue,
 } from "@/design/components/ui/select";
 import { ErrorState } from "@/design/components/ui/states";
+import { ApiError, type Problem } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, errorMessageId } from "@/lib/errors";
 import {
   type DestinationSpec,
   type DestinationType,
@@ -154,16 +155,96 @@ export function draftSecrets(draft: DestinationDraft): Record<string, string> {
   return path && value.trim() !== "" ? { [path]: value } : {};
 }
 
+type FieldProblem = NonNullable<Problem["errors"]>[number];
+
+/** A field's problem in the reader's language: its code's words, or the server's English. */
+function problemText(intl: IntlShape, p: FieldProblem): string {
+  const id = errorMessageId(p.code);
+  if (!Object.hasOwn(intl.messages, id)) {
+    return p.message;
+  }
+  const values: Record<string, string> = {};
+  for (const [k, v] of Object.entries(p.params ?? {})) {
+    values[k] = typeof v === "string" ? v : JSON.stringify(v);
+  }
+  return intl.formatMessage({ id }, values);
+}
+
+/**
+ * What the panel found wrong with a new destination's fields, by their
+ * paths in the spec or the secrets, such as name, sftp.host or
+ * sftp.privateKey. Problems elsewhere are left to what the error says.
+ */
+export function destinationProblems(intl: IntlShape, error: unknown): Record<string, string> {
+  const fields: Record<string, string> = {};
+  if (!(error instanceof ApiError)) {
+    return fields;
+  }
+  for (const p of error.problem.errors ?? []) {
+    const location = (p.location ?? "").replace(/^body\./, "");
+    const path = location.replace(/^(?:spec|secrets)\./, "");
+    if (path !== location) {
+      fields[path] ??= problemText(intl, p);
+    }
+  }
+  return fields;
+}
+
+/** The path a problem with one of a type's fields names. */
+function problemPath(type: DestinationType, field: string): string {
+  if (type === "local" && field === "quotaGiB") {
+    return "local.quotaBytes";
+  }
+  if (type === "provider" && field === "provider") {
+    return "provider.name";
+  }
+  return `${type}.${field}`;
+}
+
+/**
+ * The problems still worth showing once a draft changes: those of the
+ * fields that changed go, and all of the type's once the type or the pool
+ * does, since the fields shown then change. Problems of fields outside the
+ * draft, such as the name, stay for their own fields to clear.
+ */
+export function problemsAfter(
+  problems: Readonly<Record<string, string>>,
+  before: DestinationDraft,
+  after: DestinationDraft,
+): Record<string, string> {
+  const own = (path: string) =>
+    path === "type" || path === before.type || path.startsWith(`${before.type}.`);
+  const reset =
+    before.type !== after.type || (before.fields.pool ?? "") !== (after.fields.pool ?? "");
+  const changed = new Set<string>();
+  for (const k of new Set([...Object.keys(before.fields), ...Object.keys(after.fields)])) {
+    if ((before.fields[k] ?? "") !== (after.fields[k] ?? "")) {
+      changed.add(problemPath(before.type, k));
+    }
+  }
+  for (const k of new Set([...Object.keys(before.secrets), ...Object.keys(after.secrets)])) {
+    if ((before.secrets[k] ?? "") !== (after.secrets[k] ?? "")) {
+      changed.add(k);
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(problems).filter(([path]) => !own(path) || (!reset && !changed.has(path))),
+  );
+}
+
 /** Reads an SFTP server's keys for a person to check and pin one. */
 function HostKeyField({
   host,
   port,
   value,
+  problem,
   onChange,
 }: {
   host: string;
   port: string;
   value: string;
+  /** What the panel found wrong with the key. */
+  problem?: string | undefined;
   onChange: (key: string) => void;
 }) {
   const intl = useIntl();
@@ -188,6 +269,7 @@ function HostKeyField({
       <Field
         label={intl.formatMessage(m("backups.dest.hostKey"))}
         description={intl.formatMessage(m("backups.dest.hostKeyHelp"))}
+        error={problem}
       >
         <Textarea
           rows={2}
@@ -245,13 +327,25 @@ export function DestinationFields({
   draft,
   onChange,
   pools = true,
+  problems,
 }: {
   draft: DestinationDraft;
   onChange: (draft: DestinationDraft) => void;
   /** Whether a local destination may go on a storage pool, which only a new one may. */
   pools?: boolean;
+  /**
+   * What the panel found wrong, by the paths destinationProblems gives:
+   * each shows under its field, and those of no field shown above them.
+   */
+  problems?: Readonly<Record<string, string>>;
 }) {
   const intl = useIntl();
+  // The problems the fields shown take, so the rest still show somewhere.
+  const placed = new Set<string>();
+  const problemAt = (path: string) => {
+    placed.add(path);
+    return problems?.[path];
+  };
   const poolKind = useKind("storage.pool").kind;
   const poolList = useResourceList(pools ? poolKind : undefined);
   const providerList = useProviders();
@@ -282,6 +376,7 @@ export function DestinationFields({
       key={k}
       label={intl.formatMessage(m(label))}
       {...(options.help ? { description: intl.formatMessage(m(options.help)) } : {})}
+      error={problemAt(problemPath(draft.type, k))}
     >
       <Input
         value={f[k] ?? ""}
@@ -304,6 +399,7 @@ export function DestinationFields({
     <Field
       label={intl.formatMessage(m(label))}
       {...(help ? { description: intl.formatMessage(m(help)) } : {})}
+      error={secret ? problemAt(secret) : undefined}
     >
       {area ? (
         <Textarea
@@ -325,33 +421,11 @@ export function DestinationFields({
     </Field>
   );
   const poolItems = list(poolList.data?.items).filter((p) => !p.deletedAt);
-  return (
-    <div className="flex flex-col gap-4">
-      <RadioGroup
-        value={draft.type}
-        onValueChange={(v) => onChange({ type: v as DestinationType, fields: {}, secrets: {} })}
-        aria-label={intl.formatMessage(m("backups.dest.type"))}
-        className="sm:grid-cols-2"
-      >
-        {types.map((t) => (
-          <div key={t} className="flex items-start gap-3 rounded-md border border-border p-3">
-            <RadioGroupItem id={`dest-type-${t}`} value={t} />
-            <Label htmlFor={`dest-type-${t}`} className="flex flex-col items-start gap-0.5">
-              <span>{intl.formatMessage(typeMessages[t])}</span>
-              <span className="font-normal text-muted-foreground text-xs">
-                {intl.formatMessage(m(`backups.dest.typeHelp.${t}`))}
-              </span>
-            </Label>
-          </div>
-        ))}
-      </RadioGroup>
-      {providerList.isError ? (
-        <ErrorState
-          title={intl.formatMessage(m("backups.dest.providersFailed"))}
-          error={providerList.error}
-          onRetry={() => void providerList.refetch()}
-        />
-      ) : null}
+  const settingsProblem = draft.type === "provider" ? problemAt("provider.settings") : undefined;
+  // The chosen type's fields come first, so what they leave of the
+  // problems is known before the rest renders.
+  const fields = (
+    <>
       {draft.type === "local" ? (
         <>
           {pools && poolList.isError ? (
@@ -365,6 +439,7 @@ export function DestinationFields({
             <Field
               label={intl.formatMessage(m("backups.dest.pool"))}
               description={intl.formatMessage(m("backups.dest.poolHelp"))}
+              error={problemAt("local.pool")}
             >
               <Select
                 value={f.pool || noPool}
@@ -439,6 +514,7 @@ export function DestinationFields({
             host={f.host ?? ""}
             port={f.port ?? ""}
             value={f.hostKey ?? ""}
+            problem={problemAt("sftp.hostKey")}
             onChange={(v) => set("hostKey", v)}
           />
           {secretInput("backups.dest.privateKey", "backups.dest.privateKeyHelp", true)}
@@ -475,6 +551,7 @@ export function DestinationFields({
           <Field
             label={intl.formatMessage(m("backups.dest.provider"))}
             description={chosen?.description ?? intl.formatMessage(m("backups.dest.providerHelp"))}
+            error={problemAt("provider.name")}
           >
             <Select value={f.provider ?? ""} onValueChange={(v) => set("provider", v)}>
               <SelectTrigger>
@@ -492,7 +569,9 @@ export function DestinationFields({
           <Field
             label={intl.formatMessage(m("backups.dest.settings"))}
             description={intl.formatMessage(m("backups.dest.settingsHelp"))}
-            error={badSettings ? intl.formatMessage(m("backups.dest.badSettings")) : undefined}
+            error={
+              badSettings ? intl.formatMessage(m("backups.dest.badSettings")) : settingsProblem
+            }
           >
             <Textarea
               rows={4}
@@ -506,6 +585,46 @@ export function DestinationFields({
           {secretInput("backups.dest.providerSecret", "backups.dest.providerSecretHelp")}
         </>
       ) : null}
+    </>
+  );
+  const unplaced = Object.entries(problems ?? {}).filter(([path]) => !placed.has(path));
+  return (
+    <div className="flex flex-col gap-4">
+      <RadioGroup
+        value={draft.type}
+        onValueChange={(v) => onChange({ type: v as DestinationType, fields: {}, secrets: {} })}
+        aria-label={intl.formatMessage(m("backups.dest.type"))}
+        className="sm:grid-cols-2"
+      >
+        {types.map((t) => (
+          <div key={t} className="flex items-start gap-3 rounded-md border border-border p-3">
+            <RadioGroupItem id={`dest-type-${t}`} value={t} />
+            <Label htmlFor={`dest-type-${t}`} className="flex flex-col items-start gap-0.5">
+              <span>{intl.formatMessage(typeMessages[t])}</span>
+              <span className="font-normal text-muted-foreground text-xs">
+                {intl.formatMessage(m(`backups.dest.typeHelp.${t}`))}
+              </span>
+            </Label>
+          </div>
+        ))}
+      </RadioGroup>
+      {providerList.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m("backups.dest.providersFailed"))}
+          error={providerList.error}
+          onRetry={() => void providerList.refetch()}
+        />
+      ) : null}
+      {unplaced.length > 0 ? (
+        <Alert tone="danger">
+          <ul className="flex flex-col gap-1">
+            {unplaced.map(([path, text]) => (
+              <li key={path}>{text}</li>
+            ))}
+          </ul>
+        </Alert>
+      ) : null}
+      {fields}
     </div>
   );
 }

@@ -358,11 +358,13 @@ func TestUpdateConfirmAndRollBack(t *testing.T) {
 	ctx := context.Background()
 	g := newGitHub(t, release{"v1.2.0", []byte("racksail 1.2.0")}, release{"v1.3.0", []byte("racksail 1.3.0")}, release{"v1.4.0-beta.1", []byte("racksail beta")})
 	s := newServer(t, g, "1.2.0", nil)
-	told := make(chan string, 4)
-	for _, p := range []hooks.Point{hooks.CoreUpdateBefore, hooks.CoreUpdateAfter} {
+	// Observe hooks run in the background, and those of one point don't wait
+	// for those of another, so each point has a channel to report through.
+	told := map[hooks.Point]chan string{hooks.CoreUpdateBefore: make(chan string, 4), hooks.CoreUpdateAfter: make(chan string, 4)}
+	for p, ch := range told {
 		err := s.hooks.Register(hooks.Registration{Point: p, Kind: hooks.Observe, Owner: "module:mail", OnObserve: func(ctx context.Context, c *hooks.Context) {
 			d := c.Data.(UpdateHookData)
-			told <- string(c.Point) + " " + d.From + " " + d.To
+			ch <- d.From + " " + d.To
 		}})
 		if err != nil {
 			t.Fatal(err)
@@ -432,15 +434,21 @@ func TestUpdateConfirmAndRollBack(t *testing.T) {
 		t.Error("the update is announced once it works")
 	}
 	// Modules hear about the update before and after.
-	// The agent records the version of the binary it replaced, its own.
-	for _, want := range []string{"core.update.before 1.2.0 1.3.0", "core.update.after " + Build().Version + " 1.3.0"} {
+	for _, hook := range []struct {
+		point hooks.Point
+		want  string
+	}{
+		{hooks.CoreUpdateBefore, "1.2.0 1.3.0"},
+		// The agent records the version of the binary it replaced, its own.
+		{hooks.CoreUpdateAfter, Build().Version + " 1.3.0"},
+	} {
 		select {
-		case got := <-told:
-			if got != want {
-				t.Errorf("hook got %q, want %q", got, want)
+		case got := <-told[hook.point]:
+			if got != hook.want {
+				t.Errorf("%s hook got %q, want %q", hook.point, got, hook.want)
 			}
 		case <-time.After(5 * time.Second):
-			t.Fatalf("no %s", want)
+			t.Fatalf("no %s", hook.point)
 		}
 	}
 	// The guard finds nothing to do.

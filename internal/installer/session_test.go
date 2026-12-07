@@ -2,6 +2,7 @@ package installer
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,5 +39,32 @@ func TestSetKeyboardLoadsTheLayoutOnTheConsole(t *testing.T) {
 	}
 	if err := s.SetKeyboard(ctx, "not a layout"); err == nil {
 		t.Error("a layout that isn't one was loaded")
+	}
+}
+
+// A session keeps the consoles the image was started with, from its kernel
+// command line, for the server it installs; a machine that doesn't say has
+// none to keep.
+func TestSessionKeepsTheImagesConsoles(t *testing.T) {
+	ctx := context.Background()
+	m, err := SimulatedImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewSession(ctx, m.Backend(), ImageSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"ttyS0,115200n8", "tty0"}; !slices.Equal(s.Options.Consoles, want) {
+		t.Errorf("consoles = %q, want %q", s.Options.Consoles, want)
+	}
+	if err := m.Backend().Files.WriteFile(ctx, "/proc/cmdline", []byte("boot=live console=tty0 console=ttyAMA0,115200n8\n"), 0o444, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = NewSession(ctx, m.Backend(), ImageSource); err != nil || !slices.Equal(s.Options.Consoles, []string{"tty0", "ttyAMA0,115200n8"}) {
+		t.Errorf("arm64's consoles = %q, %v", s.Options.Consoles, err)
+	}
+	if s, err = NewSession(ctx, sim.New(sim.Options{}).Backend(), ImageSource); err != nil || s.Options.Consoles != nil {
+		t.Errorf("without a kernel command line: %q, %v", s.Options.Consoles, err)
 	}
 }

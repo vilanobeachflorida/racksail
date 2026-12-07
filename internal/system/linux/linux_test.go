@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -515,8 +516,38 @@ func TestPackagesCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	argv := runner.argv()
-	if !slices.Contains(argv, "/usr/bin/apt-get install -y -q --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -- knot unbound=1.22.0-2") {
+	if !slices.Contains(argv, "/usr/bin/apt-get install -y -q --no-install-recommends -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -- knot unbound=1.22.0-2") {
 		t.Errorf("install command missing from %v", argv)
+	}
+}
+
+// What apt says when its package lists have no such package or version, or
+// name a file the mirror no longer has, counts as not found; its other
+// failures don't.
+func TestPackagesTheListsLack(t *testing.T) {
+	ctx := context.Background()
+	unfetched := "\nE: Unable to fetch some archives, maybe run apt-get update or try with --fix-missing?\n"
+	stderr := map[string]string{
+		"nftables":       "E: Unable to locate package nftables\n",
+		"knot":           "Package knot is not available, but is referred to by another package.\nE: Package 'knot' has no installation candidate\n",
+		"knot=3.4.7-1":   "E: Version '3.4.7-1' for 'knot' was not found\n",
+		"unbound":        "E: Failed to fetch http://deb.debian.org/debian/pool/main/u/unbound/unbound_1.22.0-2_amd64.deb  404  Not Found [IP: 151.101.2.132 80]" + unfetched,
+		"bind9":          "E: Failed to fetch http://deb.debian.org/debian/pool/main/b/bind9/bind9_9.20.9-1_amd64.deb  Temporary failure resolving 'deb.debian.org'" + unfetched,
+		"postfix":        "E: Sub-process /usr/bin/dpkg returned an error code (1)\n",
+		"postfix=3.10.1": "",
+	}
+	b, _, _, _ := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		return system.Output{ExitCode: 100}, &system.ExitError{Program: cmd.Path, ExitCode: 100, Stderr: stderr[cmd.Args[len(cmd.Args)-1]]}
+	})
+	for arg, lacking := range map[string]bool{"nftables": true, "knot": true, "knot=3.4.7-1": true, "unbound": true, "bind9": false, "postfix": false, "postfix=3.10.1": false} {
+		name, version, _ := strings.Cut(arg, "=")
+		err := b.Packages.Install(ctx, system.PackageRequest{Name: name, Version: version})
+		if err == nil || errors.Is(err, system.ErrNotFound) != lacking {
+			t.Errorf("installing %s: %v", arg, err)
+		}
+	}
+	if _, err := b.Packages.Candidates(ctx, "nftables"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("resolving a package the lists lack: %v", err)
 	}
 }
 
@@ -962,8 +993,19 @@ func TestOSRunner(t *testing.T) {
 	if err != nil || len(out.Stdout) != 10 {
 		t.Errorf("output cap: %d bytes, %v", len(out.Stdout), err)
 	}
-	if _, err := r.Run(ctx, system.Command{Path: "/bin/sleep", Args: []string{"5"}, Timeout: 50 * time.Millisecond}); err == nil {
-		t.Error("the timeout should stop the program")
+	// A program a signal ends says which: systemd terminates what it stops,
+	// and a program that runs out of time is killed.
+	_, err = r.Run(ctx, system.Command{Path: "/bin/sh", Args: []string{"-c", "kill -TERM $$"}})
+	if !errors.As(err, &exitErr) || exitErr.Signal != syscall.SIGTERM || exitErr.ExitCode != -1 || !strings.Contains(err.Error(), "was ended by signal 15") {
+		t.Errorf("terminated program: %v", err)
+	}
+	err = r.Stream(ctx, system.Command{Path: "/bin/sh", Args: []string{"-c", "kill -TERM $$"}}, strings.NewReader(""), io.Discard)
+	if !errors.As(err, &exitErr) || exitErr.Signal != syscall.SIGTERM {
+		t.Errorf("terminated stream: %v", err)
+	}
+	_, err = r.Run(ctx, system.Command{Path: "/bin/sleep", Args: []string{"5"}, Timeout: 50 * time.Millisecond})
+	if !errors.As(err, &exitErr) || exitErr.Signal != syscall.SIGKILL {
+		t.Errorf("the timeout should kill the program: %v", err)
 	}
 	if _, err := r.Run(ctx, system.Command{Path: "/bin/echo", User: "nobody"}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("running as a user without a lookup: %v", err)

@@ -35,6 +35,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The catalog's writers count revisions from where HEAD left main,
+          # and refuse to in CI without it.
+          fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -46,6 +49,17 @@ jobs:
             ui/package-lock.json
             sdk/ts/package-lock.json
             test/e2e/package-lock.json
+      # make check runs the FOSSBilling server manager's tests, which need
+      # PHP 8.1 or later, and not every runner image has PHP.
+      - name: Install PHP
+        run: |
+          if command -v php >/dev/null; then php --version; exit 0; fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install php
+          else
+            sudo apt-get update
+            sudo apt-get install -y php-cli php-mbstring
+          fi
       - run: make check
 
   race:
@@ -55,6 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -242,18 +257,21 @@ jobs:
             done
             systemctl is-active racksail-edge.socket
           }
-          sudo apt-get install -y ./dist/racksail_*_amd64.deb
+          # Once installed, Racksail installs what its modules need with apt
+          # itself, so the apt here waits for dpkg's lock as Racksail's does.
+          apt=(sudo apt-get -o DPkg::Lock::Timeout=300)
+          "${apt[@]}" install -y ./dist/racksail_*_amd64.deb
           /usr/bin/racksail version
           systemctl cat "${units[@]}"
           getent passwd racksail racksail-edge
           check "the install"
-          sudo apt-get remove -y racksail
+          "${apt[@]}" remove -y racksail
           for unit in "${units[@]}"; do
             if systemctl is-active --quiet "$unit"; then echo "$unit still runs after the removal"; exit 1; fi
           done
-          sudo apt-get install -y ./dist/racksail_*_amd64.deb
+          "${apt[@]}" install -y ./dist/racksail_*_amd64.deb
           check "installing it again"
-          sudo apt-get purge -y racksail
+          "${apt[@]}" purge -y racksail
           left=$(sudo find /var/lib/systemd/deb-systemd-helper-enabled -name 'racksail*')
           if [ -n "$left" ]; then echo "purging left the units' state behind: $left"; exit 1; fi
 

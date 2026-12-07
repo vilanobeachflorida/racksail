@@ -5,7 +5,7 @@ description: "Runtime build recipes, era-matched build roots, the build cache an
 
 The builder makes runtimes that no package offers: PHP with exactly the extensions a site needs, an old PHP that a site can't leave yet, or a Node.js, Python or Ruby version with the options you choose. You describe what you want as a recipe, and the builder either downloads a prebuilt bundle that Racksail's build service signed, or compiles it on your server at low priority. A site whose runtime settings say **Build with the builder** gets a recipe of its own, built with its extensions; a site can also run on any recipe's build by naming it.
 
-The builder is in no profile. It needs the web hosting module, and while web hosting is on, it turns itself on when a catalog item needs a custom build, such as the runtime of a PHP line no package carries any more, in the same change as the install, which its preview shows; otherwise turn it on in **Settings → Modules**.
+The builder is in no profile. It needs the web hosting module, and while web hosting is on, it turns itself on when someone who may turn modules on, as the server's admins may, installs a catalog item that needs a custom build, such as the runtime of a PHP line no package carries any more, in the same change as the install, which its preview shows; otherwise turn it on in **Settings → Modules**, as installing such an item into an account tells the account's own people to have done.
 
 ## Recipes
 

@@ -5,11 +5,12 @@ import (
 	"io/fs"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // QuoteExec renders an argument vector as a systemd command line. Every
@@ -34,7 +35,7 @@ func QuoteExec(argv []string) (string, error) {
 	return strings.Join(parts, " "), nil
 }
 
-var plainArg = regexp.MustCompile(`^[A-Za-z0-9_@+=:,./-]+$`)
+var plainArg = lazyregexp.New(`^[A-Za-z0-9_@+=:,./-]+$`)
 
 func quoteArg(a string, program bool) (string, error) {
 	for _, r := range a {
@@ -51,7 +52,7 @@ func quoteArg(a string, program bool) (string, error) {
 	return `"` + escaped + `"`, nil
 }
 
-var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+var envKeyPattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 
 // quoteEnvironment renders one Environment= assignment.
 func quoteEnvironment(key, value string) (string, error) {
@@ -98,7 +99,7 @@ type IODeviceLimit struct {
 	WriteIOPS     int64  `json:"writeIops,omitempty"`
 }
 
-var blockDevicePattern = regexp.MustCompile(`^/dev/[A-Za-z0-9][A-Za-z0-9/_.:-]*$`)
+var blockDevicePattern = lazyregexp.New(`^/dev/[A-Za-z0-9][A-Za-z0-9/_.:-]*$`)
 
 // Entries returns the directives for the limits.
 func (l ResourceLimits) Entries() ([]UnitEntry, error) {
@@ -172,7 +173,7 @@ var ResourceControlProperties = []string{
 	"CPUQuota", "CPUWeight", "AllowedCPUs", "IOWeight", "TasksMax",
 }
 
-var limitAmount = regexp.MustCompile(`^([0-9]+)([KMGTPE]?)$`)
+var limitAmount = lazyregexp.New(`^([0-9]+)([KMGTPE]?)$`)
 
 // CanonicalLimit reduces a resource-control property's value to a base-unit
 // string, so two spellings of the same limit compare equal: memory and task
@@ -340,9 +341,9 @@ type ServiceSpec struct {
 var (
 	serviceTypes    = []string{"simple", "exec", "notify", "oneshot", "forking"}
 	restartValues   = []string{"no", "on-failure", "on-abnormal", "always"}
-	identPattern    = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
-	umaskPattern    = regexp.MustCompile(`^0[0-7]{3}$`)
-	userNamePattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	identPattern    = lazyregexp.New(`^[A-Za-z0-9_.-]{1,64}$`)
+	umaskPattern    = lazyregexp.New(`^0[0-7]{3}$`)
+	userNamePattern = lazyregexp.New(`^[a-z_][a-z0-9_-]{0,31}$`)
 )
 
 // Render returns the unit file.
@@ -506,7 +507,7 @@ type SocketSpec struct {
 	WantedBy     []string
 }
 
-var addressPattern = regexp.MustCompile(`^(\[[0-9a-fA-F:.]+\]|[0-9.]+)?:?[0-9]{1,5}$`)
+var addressPattern = lazyregexp.New(`^(\[[0-9a-fA-F:.]+\]|[0-9.]+)?:?[0-9]{1,5}$`)
 
 // Render returns the unit file.
 func (s SocketSpec) Render() ([]byte, error) {
@@ -578,7 +579,7 @@ type TimerSpec struct {
 	WantedBy []string
 }
 
-var calendarPattern = regexp.MustCompile(`^[A-Za-z0-9*:.,/~ -]{1,128}$`)
+var calendarPattern = lazyregexp.New(`^[A-Za-z0-9*:.,/~ -]{1,128}$`)
 
 // Render returns the unit file.
 func (t TimerSpec) Render() ([]byte, error) {

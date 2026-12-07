@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // ScopeLevel says who owns resources of a kind.
@@ -257,7 +257,7 @@ func (c Condition) same(o Condition) bool {
 }
 
 var (
-	labelKeyPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._/-]{0,61}[a-z0-9])?$`)
+	labelKeyPattern = lazyregexp.New(`^[a-z0-9]([a-z0-9._/-]{0,61}[a-z0-9])?$`)
 	maxLabelValue   = 255
 	maxLabels       = 64
 )

@@ -42,6 +42,7 @@ inputs:
 # workflow writes for it reach the site's archive too.
 downloads:
   - &release
+    # renovate: datasource=git-refs depName=nuxt/starter branch=v4
     url: https://codeload.github.com/nuxt/starter/tar.gz/13659102e9c35042f8c56e5d9deb3e1bd8c96fac
     sha256: b2ec37b71289aea897e97172f3d0735ae2108d6a97049028f13feb5e67327947
     size: 1915

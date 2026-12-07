@@ -3,7 +3,6 @@ package automations
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -333,11 +333,11 @@ var Workflow = store.Define[WorkflowSpec, WorkflowStatus](store.KindInfo{
 })
 
 var (
-	stepIDPattern    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]*$`)
-	triggerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	kindPattern      = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
-	eventPattern     = regexp.MustCompile(`^[a-z0-9_*]+(\.[a-z0-9_*]+)*$`)
-	varPattern       = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]*$`)
+	stepIDPattern    = lazyregexp.New(`^[a-zA-Z][a-zA-Z0-9_]*$`)
+	triggerIDPattern = lazyregexp.New(`^[a-z0-9][a-z0-9-]*$`)
+	kindPattern      = lazyregexp.New(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
+	eventPattern     = lazyregexp.New(`^[a-z0-9_*]+(\.[a-z0-9_*]+)*$`)
+	varPattern       = lazyregexp.New(`^[a-zA-Z][a-zA-Z0-9_]*$`)
 )
 
 // validateSpec checks everything a workflow says that the schema can't:

@@ -391,7 +391,7 @@ func TestMediaPastTheCheckIsReadOnceLive(t *testing.T) {
 	// The release the deploy made live, the newest, which the check may
 	// have rolled back from already.
 	releases := e.siteObj(t, blog).Status.Releases
-	if len(releases) == 0 || releases[0].ID == first {
+	if len(releases) == 0 || releases[0].ID == "" || releases[0].ID == first {
 		t.Fatalf("the releases after the deploy = %+v", releases)
 	}
 	second := releases[0].ID

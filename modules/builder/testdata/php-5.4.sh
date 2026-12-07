@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 5.4.45 for linux/amd64; recipe 8a50e857663cd209a9bf2a21cdfd22a533802ba237ebde53651890e564f836db.
+# Builds PHP 5.4.45 for linux/amd64; recipe fb5454d0fa8f80e5364992d50bd990c73bb048468b8d491983c386c5a47f56c7.
 # Written by Racksail's builder; it runs in a Debian jessie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/8a50e857663cd209a9bf2a21cdfd22a533802ba237ebde53651890e564f836db
+PREFIX=/opt/racksail/runtimes/builds/fb5454d0fa8f80e5364992d50bd990c73bb048468b8d491983c386c5a47f56c7
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -13,7 +13,7 @@ step() { printf '==> %s\n' "$*"; }
 
 step 'Unpacking PHP 5.4.45'
 mkdir -p "$WORK/php"
-cp -R "$SRC/php/." "$WORK/php"/
+cp -R --preserve=timestamps "$SRC/php/." "$WORK/php"/
 mkdir -p /build/tmp/compat/include "/build/tmp/compat/lib/$MULTIARCH"
 for h in gmp.h; do
 	if [ -e "/usr/include/$MULTIARCH/$h" ]; then ln -sf "/usr/include/$MULTIARCH/$h" /build/tmp/compat/include/$h; fi
@@ -23,6 +23,7 @@ for l in libgmp.so; do
 done
 cd "$WORK/php"
 step 'Configuring PHP 5.4.45'
+sed -i 's/-lsystemd-daemon/-lsystemd/g' configure
 ./configure \
 	--prefix="$PREFIX" \
 	--with-config-file-path="$PREFIX/etc" \
@@ -45,16 +46,8 @@ mkdir -p "$PREFIX/etc/conf.d"
 cp php.ini-production "$PREFIX/etc/php.ini"
 step 'Building opcache 7.0.5'
 mkdir -p "$WORK/pecl/opcache"
-cp -R "$SRC/pecl-opcache/." "$WORK/pecl/opcache"/
+cp -R --preserve=timestamps "$SRC/pecl-opcache/." "$WORK/pecl/opcache"/
 cd "$(find "$WORK/pecl/opcache" -maxdepth 3 -name config.m4 | awk '{ print length($0), $0 }' | sort -n | head -n 1 | cut -d' ' -f2- | xargs dirname)"
-"$PREFIX/bin/phpize"
-./configure --with-php-config="$PREFIX/bin/php-config"
-make -j"$JOBS"
-make install
-step 'Building sodium 1.0.7'
-mkdir -p "$WORK/pecl/sodium"
-cp -R "$SRC/pecl-sodium/." "$WORK/pecl/sodium"/
-cd "$(find "$WORK/pecl/sodium" -maxdepth 3 -name config.m4 | awk '{ print length($0), $0 }' | sort -n | head -n 1 | cut -d' ' -f2- | xargs dirname)"
 "$PREFIX/bin/phpize"
 ./configure --with-php-config="$PREFIX/bin/php-config"
 make -j"$JOBS"
@@ -66,7 +59,6 @@ EXTDIR='${RACKSAIL_PHP_ROOT}'"/${EXTDIR#"$PREFIX"/}"
 	echo '; The extensions this build loads, from wherever the bundle is.'
 	echo "extension_dir = \"$EXTDIR\""
 	echo "zend_extension = \"$EXTDIR/opcache.so\""
-	echo 'extension = libsodium.so'
 } > "$PREFIX/etc/conf.d/10-extensions.ini"
 step 'Making PHP run from wherever the bundle is'
 mkdir -p "$PREFIX/libexec"
@@ -116,7 +108,7 @@ is_glibc() {
 }
 find "$PREFIX" -type f ! -path "$LIBS/*" > "$WORK/files"
 while read -r f; do
-	file -b "$f" | grep -q '^ELF' || continue
+	file -b "$f" | grep -qE '^ELF [^,]*(executable|shared object), .*dynamically linked' || continue
 	ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | while read -r lib; do
 		name="$(basename "$lib")"
 		is_glibc "$name" && continue
@@ -138,7 +130,7 @@ done < "$WORK/elves"
 step 'Checking the build'
 "$PREFIX/bin/php" -v
 "$PREFIX/bin/php" -m > "$WORK/modules"
-for m in gmp mcrypt mysql 'Zend OPcache' libsodium; do
+for m in gmp mcrypt mysql 'Zend OPcache'; do
 	grep -qix "$m" "$WORK/modules" || { echo "The build doesn't load $m." >&2; exit 1; }
 done
 step 'Done'

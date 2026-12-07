@@ -12,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
@@ -394,8 +395,8 @@ var (
 )
 
 var (
-	sourceName   = regexpMust(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	slugPattern  = regexpMust(`^[a-z][a-z0-9]{2,15}$`)
+	sourceName   = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	slugPattern  = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
 	dnsName      = capabilities.ValidDNSName
 	reservedSlug = []string{"root", "admin", "racksail", "www", "mail", "ftp"}
 )
@@ -597,4 +598,4 @@ func validateMapping(m *source.Mapping) []i18n.FieldError {
 	return fields
 }
 
-var dbName = regexpMust(`^[A-Za-z0-9_][A-Za-z0-9_$-]{0,63}$`)
+var dbName = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_$-]{0,63}$`)

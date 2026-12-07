@@ -86,7 +86,7 @@ Inputs are what installing asks for:
 
 Each resource has a `name` the recipe refers to it by, a `kind`, a `spec` and optionally `labels` and `dependsOn`. Resources are created in one change set, after what they depend on, so a site can name the database created for it.
 
-Strings in a spec may use `${inputs.<name>}` and `${resources.<name>.id}`. A string that is exactly one input reference takes the input's value with its type, so `port: "${inputs.port}"` gives a number. Health check targets may use input references too.
+Strings in a spec may use `${inputs.<name>}` and `${resources.<name>.id}`. A string that is exactly one input reference takes the input's value with its type, so `port: "${inputs.port}"` gives a number. In a field that only takes text, such as a name or an environment variable's value, the value is written as text instead, so `env: {SSH_PORT: "${inputs.sshPort}"}` gives `"2222"`. Health check targets may use input references too.
 
 ## Downloads
 
@@ -106,7 +106,7 @@ downloads:
 | `gpg` | The name of a vendor's OpenPGP key the panel has, which a module adds. Recipes name keys and never carry them |
 | `sigstore` | The signer's identity, then after a space the OIDC issuer; GitHub Actions when there is none. The Sigstore bundle at `url` is checked against Sigstore's trusted root as Racksail pins it |
 
-New upstream releases wait a few days before an official recipe offers them, unless they fix a security problem. `go run ./catalog/tool pin -write <item>` downloads what a recipe lists and fills in the checksums and sizes.
+New upstream releases wait a few days before an official recipe offers them, unless they fix a security problem. A recipe that starts from a commit of a starter project, rather than a release, pins GitHub's archive of the commit and carries the day of the commit, in UTC, as its version, such as `2026.11.09`; its commits have no release time to wait from, so a new commit comes on the next run, reviewed like any update. `go run ./catalog/tool pin -write <item>` downloads what a recipe lists and fills in the checksums and sizes, and the day of the commit such a recipe starts from.
 
 ## Health checks
 
@@ -121,7 +121,7 @@ New upstream releases wait a few days before an official recipe offers them, unl
 | `unit` | A systemd unit | Its state; `active` when empty |
 | `resource` | The name of one of the recipe's resources, or the recipe's id for all of them | |
 
-A `resource` check passes once the resource is ready: its module applied it and its own checks pass. Items that run nothing of their own, such as DNS templates, automations, tuning presets, models and themes, use resource checks. `timeoutSeconds`, up to 600, is how long a check may take to pass.
+A `resource` check passes once the resource is ready: its module applied it and its own checks pass. It goes on telling whether they do after the install: a container app or a compose stack isn't ready while one of its containers fails its health check, so the checks that run every five minutes fail until the check passes again, whether or not the item has a domain to check it at. Items that run nothing of their own, such as DNS templates, automations, tuning presets, models and themes, use resource checks. `timeoutSeconds`, up to 600, is how long a check may take to pass.
 
 ## Upgrades and uninstalling
 

@@ -12,13 +12,13 @@ import (
 	"io"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -228,7 +228,7 @@ type WriteInput struct {
 	Mode   uint32 `json:"mode,omitempty" doc:"The permission bits of a new file, such as 420 for 0644; a file that is there keeps its own"`
 }
 
-var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var sha256Pattern = lazyregexp.New(`^[0-9a-f]{64}$`)
 
 // Validate implements agent.Input.
 func (in WriteInput) Validate() error {
@@ -699,7 +699,7 @@ type trashInfo struct {
 	DeletedBy string    `json:"deletedBy,omitempty"`
 }
 
-var trashIDPattern = regexp.MustCompile(`^[0-9]{14}-[0-9a-f]{8}$`)
+var trashIDPattern = lazyregexp.New(`^[0-9]{14}-[0-9a-f]{8}$`)
 
 // trashItemDir is where an item's directory is in the trash.
 func trashItemDir(id string) string { return path.Join(trashDir, id) }

@@ -227,8 +227,9 @@ var phpExtensions = []Extension{
 	{Name: "soap", Summary: "SOAP clients and servers", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--enable-soap"})}},
 	{Name: "sockets", Summary: "Low-level sockets", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--enable-sockets"})}},
 	{Name: "sodium", Summary: "Modern cryptography through libsodium", Builds: []ExtensionBuild{
-		// The 1.x releases register their module as libsodium.
-		peclBuild("5.4", "5.6", PECLRelease{Package: "libsodium", Listed: "libsodium", Version: "1.0.7", SHA256: "416af03f284bd56de7d1cf93c777d7dac49a948f859e0d123416beca4d9a6fb1", Size: 170352}, []string{"libsodium-dev"}),
+		// The 1.x releases register their module as libsodium. 1.0.7's
+		// configure looks for sodium_add, which libsodium has from 1.0.7.
+		peclBuild("5.4", "5.6", PECLRelease{Package: "libsodium", Listed: "libsodium", Version: "1.0.7", SHA256: "416af03f284bd56de7d1cf93c777d7dac49a948f859e0d123416beca4d9a6fb1", Size: 170352}, []string{"libsodium-dev"}, LibraryNeed{"libsodium", "1.0.7"}),
 		peclBuild("7.0", "7.1", PECLRelease{Package: "libsodium", Module: "sodium", Version: "2.0.23", SHA256: "f8c04533de8e4b48077f65de61b187e195c0919c41d4543e2263604fa0c50379", Size: 28505}, []string{"libsodium-dev"}, LibraryNeed{"libsodium", "1.0.8"}),
 		bundled("7.2", "", []string{"--with-sodium"}, "libsodium-dev"),
 	}},

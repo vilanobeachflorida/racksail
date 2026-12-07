@@ -50,6 +50,12 @@ func validName(name string) bool {
 
 func validZone(zone string) bool { return validName(zone) && !strings.HasPrefix(zone, "*.") }
 
+// validValue reports whether a record's value is one the panel holds: not
+// blank, on one line, with no NUL.
+func validValue(value string) bool {
+	return strings.TrimSpace(value) != "" && !strings.ContainsAny(value, "\x00\r\n")
+}
+
 func inZone(name, zone string) bool { return name == zone || strings.HasSuffix(name, "."+zone) }
 
 // Zones lists the zones the provider's account holds.
@@ -91,7 +97,7 @@ func (d *DNS) Records(zone string) ([]addon.DNSRecord, error) {
 			return nil, fmt.Errorf("the provider answered with a record that can't be read: %w", err)
 		}
 		switch {
-		case !validName(rec.Name) || !slices.Contains(DNSTypes, rec.Type) || strings.TrimSpace(rec.Value) == "":
+		case !validName(rec.Name) || !slices.Contains(DNSTypes, rec.Type) || !validValue(rec.Value):
 			return nil, fmt.Errorf("the provider answered with a record that isn't valid: %+v", rec.DNSRecord)
 		case !inZone(rec.Name, zone):
 			return nil, fmt.Errorf("the provider answered for %s with a record of %s, which isn't in it", zone, rec.Name)
@@ -106,7 +112,8 @@ func (d *DNS) Records(zone string) ([]addon.DNSRecord, error) {
 // SetRecords makes the records of one name and type in a zone the values
 // given.
 func (d *DNS) SetRecords(zone string, set addon.DNSRecordSet) error {
-	if !validZone(zone) || !validName(set.Name) || !inZone(set.Name, zone) || !slices.Contains(DNSTypes, set.Type) {
+	if !validZone(zone) || !validName(set.Name) || !inZone(set.Name, zone) || !slices.Contains(DNSTypes, set.Type) ||
+		slices.ContainsFunc(set.Values, func(v string) bool { return !validValue(v) }) {
 		return fmt.Errorf("the panel never sends %+v for %s", set, zone)
 	}
 	if set.Values == nil {

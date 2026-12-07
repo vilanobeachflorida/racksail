@@ -3,10 +3,11 @@ package system
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // RAID manages Linux software RAID arrays with mdadm. Arrays are named by
@@ -105,8 +106,8 @@ type MDCreate struct {
 }
 
 var (
-	mdNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
-	mdUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}:[0-9a-f]{8}:[0-9a-f]{8}:[0-9a-f]{8}$`)
+	mdNamePattern = lazyregexp.New(`^[a-z][a-z0-9_-]{0,31}$`)
+	mdUUIDPattern = lazyregexp.New(`^[0-9a-f]{8}:[0-9a-f]{8}:[0-9a-f]{8}:[0-9a-f]{8}$`)
 )
 
 // ValidMDName reports whether a name may name an array.
@@ -303,11 +304,11 @@ type ZSnapshot struct {
 }
 
 var (
-	zpoolNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
-	zdatasetPattern    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}(/[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}){0,8}$`)
-	zsnapshotPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$`)
-	zfsPropertyPattern = regexp.MustCompile(`^[a-z][a-z0-9:_.]{0,63}$`)
-	zfsValuePattern    = regexp.MustCompile(`^[A-Za-z0-9_./:@+-]{1,255}$`)
+	zpoolNamePattern   = lazyregexp.New(`^[a-z][a-z0-9_-]{0,47}$`)
+	zdatasetPattern    = lazyregexp.New(`^[a-z][a-z0-9_-]{0,47}(/[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}){0,8}$`)
+	zsnapshotPattern   = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$`)
+	zfsPropertyPattern = lazyregexp.New(`^[a-z][a-z0-9:_.]{0,63}$`)
+	zfsValuePattern    = lazyregexp.New(`^[A-Za-z0-9_./:@+-]{1,255}$`)
 )
 
 // reservedZPoolPrefixes are the starts zpool refuses in a new pool's name,

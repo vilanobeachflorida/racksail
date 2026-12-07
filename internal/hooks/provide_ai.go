@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // AIProvider is what provide.ai providers implement: a model provider the
@@ -90,7 +90,7 @@ const (
 
 // aiCallIDPattern is what a call's ID may look like: what providers give,
 // nothing that breaks a line or a JSON string.
-var aiCallIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$`)
+var aiCallIDPattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$`)
 
 // Validate checks a request before it goes to a provider.
 func (r AIChatRequest) Validate() error {

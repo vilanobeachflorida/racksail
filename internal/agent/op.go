@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -110,7 +110,9 @@ func (env *Env) audit(op string, in any, raw []byte, out any, err error, start t
 	}
 	// A hash of a secret would let anyone holding the trail test guesses
 	// of it.
-	if e, ok := Lookup(op); !ok || !e.sensitive() {
+	e, known := Lookup(op)
+	secret := known && e.sensitive()
+	if !secret {
 		if raw == nil {
 			raw, _ = json.Marshal(in)
 		}
@@ -125,8 +127,14 @@ func (env *Env) audit(op string, in any, raw []byte, out any, err error, start t
 		if r.Changed || r.Failed() {
 			level = slog.LevelInfo
 		}
-		env.Log.Log(context.Background(), level, "agent operation", "op", op, "caller", r.Caller, "owner", r.Owner,
-			"check", r.Check, "targets", r.Targets, "changed", r.Changed, "code", r.Code, "duration", r.Duration)
+		attrs := []any{"op", op, "caller", r.Caller, "owner", r.Owner,
+			"check", r.Check, "targets", r.Targets, "changed", r.Changed, "code", r.Code, "duration", r.Duration}
+		// The log says why an operation failed, as the trail does, but for
+		// operations on secrets, whose errors may quote them.
+		if r.Error != "" && !secret {
+			attrs = append(attrs, "error", r.Error)
+		}
+		env.Log.Log(context.Background(), level, "agent operation", attrs...)
 	}
 }
 
@@ -223,7 +231,7 @@ var registry = struct {
 	errs []error
 }{ops: map[string]Entry{}}
 
-var opNamePattern = regexp.MustCompile(`^([a-z][a-z0-9]*\.)?[A-Z][A-Za-z0-9]*$`)
+var opNamePattern = lazyregexp.New(`^([a-z][a-z0-9]*\.)?[A-Z][A-Za-z0-9]*$`)
 
 // Register adds an operation to the allowlist. It is meant for package
 // variables:

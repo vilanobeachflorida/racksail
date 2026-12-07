@@ -2555,7 +2555,7 @@
             "type": "boolean"
           },
           "asksFor": {
-            "description": "The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names",
+            "description": "The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, or accept something for you, such as a license",
             "items": {
               "type": "string"
             },
@@ -8060,7 +8060,7 @@
             "type": "string"
           },
           "hostKey": {
-            "description": "The server's SSH public key, such as ssh-ed25519 AAAA..., which every connection must find; scanBackupsHostKey reads it for you to check",
+            "description": "The server's SSH public key, such as ssh-ed25519 AAAA..., which every connection must find; check it with the server's owner",
             "type": "string"
           },
           "path": {
@@ -45089,6 +45089,10 @@
           "suspends": {
             "description": "Whether the module can be turned off while resources use it, keeping them",
             "type": "boolean"
+          },
+          "unfinished": {
+            "description": "Why the module's last change hasn't finished, such as a server of the cluster it waits for; it is tried again",
+            "type": "string"
           },
           "usage": {
             "$ref": "#/components/schemas/Usage",

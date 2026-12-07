@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"path/filepath"
 	"time"
 
@@ -23,16 +24,43 @@ func consoleActor(by string) *auth.Actor {
 
 // serveConsoleRequests answers what the server's console asks of the
 // panel: sign-in links for panel users who lost their password, and
-// records of what was done at the console for the audit log.
+// records of what was done at the console for the audit log. Serving that
+// stops on an error, as when the directory can't be read, starts again,
+// and the health check and the metrics say so meanwhile.
 func (c *core) serveConsoleRequests(ctx context.Context) {
 	// Linux wakes the panel when a request lands; elsewhere, as in
 	// development, it looks every second.
-	reqs := installer.Requests{Dir: filepath.Join(c.services.Config.Paths.State, installer.RequestsDir), Poll: time.Second}
-	go func() {
-		if err := reqs.Serve(ctx, c.answerConsole); err != nil {
-			c.log.Warn("answering the server's console", "error", err)
+	reqs := installer.Requests{Dir: filepath.Join(c.services.Config.Paths.State, installer.RequestsDir), Poll: time.Second, Stats: &c.consoleRequests}
+	go serveRetrying(ctx, reqs, c.answerConsole, c.log, consoleRetry)
+}
+
+// consoleRetry is the longest serving the console's requests waits to
+// start again; it waits a second at first and twice as long each time
+// after.
+const consoleRetry = time.Minute
+
+// serveRetrying serves the console's requests until ctx ends, starting
+// again after an error, a little later each time it stops, at most longest.
+func serveRetrying(ctx context.Context, reqs installer.Requests, handle func(context.Context, installer.ConsoleRequest) installer.ConsoleResponse, log *slog.Logger, longest time.Duration) {
+	wait := min(time.Second, longest)
+	for {
+		start := time.Now()
+		err := reqs.Serve(ctx, handle)
+		if ctx.Err() != nil {
+			return
 		}
-	}()
+		// Serving that went on for a while starts again soon.
+		if time.Since(start) > longest {
+			wait = min(time.Second, longest)
+		}
+		log.Warn("answering the server's console; trying again", "error", err, "in", wait)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, longest)
+	}
 }
 
 func (c *core) answerConsole(ctx context.Context, req installer.ConsoleRequest) installer.ConsoleResponse {

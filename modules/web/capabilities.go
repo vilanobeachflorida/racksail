@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -356,7 +356,7 @@ func accountOfDir(dir string) string {
 	return acct
 }
 
-var nameCleaner = regexp.MustCompile(`[^a-z0-9-]+`)
+var nameCleaner = lazyregexp.New(`[^a-z0-9-]+`)
 
 // siteNameFor makes a site's short name from a domain.
 func siteNameFor(domain string, taken map[string]bool) string {

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -28,11 +29,11 @@ import (
 // programs get fixed paths and argument vectors.
 
 var (
-	accountPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
-	sitePattern    = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$`)
-	releasePattern = regexp.MustCompile(`^r[0-9]{1,9}$`)
-	gitRefPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
-	commitPattern  = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+	accountPattern = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
+	sitePattern    = lazyregexp.New(`^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$`)
+	releasePattern = lazyregexp.New(`^r[0-9]{1,9}$`)
+	gitRefPattern  = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
+	commitPattern  = lazyregexp.New(`^[0-9a-f]{7,64}$`)
 )
 
 // SiteDir names a site's directory by its account and name, which is how
@@ -1451,7 +1452,7 @@ type ReadLogInput struct {
 	Grep  string `json:"grep,omitempty" doc:"Keep lines that contain this text, ignoring case"`
 }
 
-var logNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}\.log$`)
+var logNamePattern = lazyregexp.New(`^[a-z][a-z0-9_.-]{0,63}\.log$`)
 
 // Validate checks the input.
 func (in ReadLogInput) Validate() error {
@@ -1531,7 +1532,7 @@ type InstallPythonInput struct {
 	Line string `json:"line" doc:"The Python line" example:"3.13"`
 }
 
-var pythonLinePattern = regexp.MustCompile(`^3\.[0-9]{1,2}$`)
+var pythonLinePattern = lazyregexp.New(`^3\.[0-9]{1,2}$`)
 
 // Validate checks the input.
 func (in InstallPythonInput) Validate() error {
@@ -1616,7 +1617,7 @@ type BundleInput struct {
 	Build string `json:"build" doc:"The recipe hash"`
 }
 
-var buildPattern = regexp.MustCompile(`^[0-9a-f]{16,64}$`)
+var buildPattern = lazyregexp.New(`^[0-9a-f]{16,64}$`)
 
 // Validate checks the hash.
 func (in BundleInput) Validate() error {
@@ -1654,7 +1655,7 @@ type IncusInput struct {
 	Instance string `json:"instance" doc:"The instance"`
 }
 
-var incusPattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9-]{0,62}$`)
+var incusPattern = lazyregexp.New(`^[a-zA-Z][a-zA-Z0-9-]{0,62}$`)
 
 // Validate checks the name.
 func (in IncusInput) Validate() error {

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path"
@@ -395,6 +397,98 @@ func TestPlatformUnits(t *testing.T) {
 	}
 	if _, err := InstallPlatformUnits.Call(ctx, c, PlatformUnitsInput{Binary: "/usr/local/bin/racksail"}, CallOptions{}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a binary that isn't there: %v", err)
+	}
+}
+
+// A server whose package lists were never downloaded, as Debian's cloud
+// images come, gets them when it installs a package, and so does one whose
+// lists are out of date, when the mirror no longer has the package's file.
+// A check leaves the lists as they are, and so does an install that fails
+// for another reason.
+func TestInstallingDownloadsThePackageLists(t *testing.T) {
+	ctx := context.Background()
+	in := InstallPackagesInput{Packages: []system.PackageRequest{{Name: "nftables"}}}
+	downloads := func(m *sim.Machine) int {
+		n := 0
+		for _, c := range m.Calls() {
+			if c.Area == "packages" && c.Op == "update_index" {
+				n++
+			}
+		}
+		return n
+	}
+	installed := func(m *sim.Machine) bool {
+		pkgs, err := m.Backend().Packages.Installed(ctx, "nftables")
+		return err == nil && len(pkgs) == 1
+	}
+
+	cloud := sim.New(sim.Options{NoPackageLists: true})
+	c := NewLocal(cloud.Backend(), nil)
+	if _, err := InstallPackages.Call(ctx, c, in, CallOptions{Check: true}); err == nil || downloads(cloud) != 0 {
+		t.Errorf("a check without package lists: %v, after %d downloads of the lists", err, downloads(cloud))
+	}
+	if res, err := InstallPackages.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed || len(res.Effects) == 0 {
+		t.Fatalf("installing without package lists = %+v, %v", res, err)
+	}
+	if downloads(cloud) != 1 || !installed(cloud) {
+		t.Errorf("the lists were downloaded %d times, and nftables is installed: %v", downloads(cloud), installed(cloud))
+	}
+
+	stale := sim.New(sim.Options{})
+	stale.FailNext("packages.install", "nftables", errors.Join(errors.New("E: Failed to fetch nftables_1.1.3-1_amd64.deb  404  Not Found"), system.ErrNotFound))
+	if _, err := InstallPackages.Call(ctx, NewLocal(stale.Backend(), nil), in, CallOptions{}); err != nil {
+		t.Fatalf("installing with out of date lists: %v", err)
+	}
+	if downloads(stale) != 1 || !installed(stale) {
+		t.Errorf("the lists were downloaded %d times, and nftables is installed: %v", downloads(stale), installed(stale))
+	}
+
+	broken := sim.New(sim.Options{})
+	broken.FailNext("packages.install", "nftables", errors.New("E: Sub-process /usr/bin/dpkg returned an error code (1)"))
+	if _, err := InstallPackages.Call(ctx, NewLocal(broken.Backend(), nil), in, CallOptions{}); err == nil || downloads(broken) != 0 {
+		t.Errorf("an install dpkg failed: %v, after %d downloads of the lists", err, downloads(broken))
+	}
+}
+
+// The log says why an operation failed, but for operations on secrets.
+func TestFailedOperationsLogWhy(t *testing.T) {
+	ctx := context.Background()
+	var logs bytes.Buffer
+	m := sim.New(sim.Options{})
+	c := NewLocal(m.Backend(), slog.New(slog.NewJSONHandler(&logs, nil)))
+	m.FailNext("packages.install", "nftables", errors.New("E: Sub-process /usr/bin/dpkg returned an error code (1)"))
+	if _, err := InstallPackages.Call(ctx, c, InstallPackagesInput{Packages: []system.PackageRequest{{Name: "nftables"}}}, CallOptions{}); err == nil {
+		t.Fatal("the install should fail")
+	}
+	if !strings.Contains(logs.String(), `"error":"`) || !strings.Contains(logs.String(), "returned an error code (1)") {
+		t.Errorf("the log doesn't say why the install failed:\n%s", logs.String())
+	}
+	logs.Reset()
+	if _, err := UnsealCredential.Call(ctx, c, CredentialInput{Name: "racksail-none"}, CallOptions{}); err == nil {
+		t.Fatal("unsealing a credential that isn't there should fail")
+	}
+	if !strings.Contains(logs.String(), `"op":"UnsealCredential"`) || strings.Contains(logs.String(), `"error":`) {
+		t.Errorf("the log of a failed operation on a secret:\n%s", logs.String())
+	}
+}
+
+// Looking up only what is installed leaves out what installing the rest
+// would bring in, which takes apt resolving it.
+func TestQueryPackages(t *testing.T) {
+	ctx := context.Background()
+	_, c := newLocal(t)
+	if _, err := InstallPackages.Call(ctx, c, InstallPackagesInput{Packages: []system.PackageRequest{{Name: "nftables"}}}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	in := QueryPackagesInput{Names: []string{"nftables", "mariadb-server"}}
+	q, err := QueryPackages.Call(ctx, c, in, CallOptions{})
+	if err != nil || len(q.Installed) != 1 || len(q.Candidates) == 0 {
+		t.Fatalf("query = %+v, %v", q, err)
+	}
+	in.InstalledOnly = true
+	q, err = QueryPackages.Call(ctx, c, in, CallOptions{})
+	if err != nil || len(q.Installed) != 1 || q.Installed[0].Name != "nftables" || len(q.Candidates) != 0 {
+		t.Errorf("query of what is installed = %+v, %v", q, err)
 	}
 }
 
@@ -855,6 +949,53 @@ func TestNetworkAndSystemOps(t *testing.T) {
 	_ = m
 }
 
+// SetHostname given the fully qualified name sets it for 127.0.1.1 in
+// /etc/hosts and leaves the file's other lines as they were.
+func TestSetHostnameWithTheFullName(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	files := m.Backend().Files
+	debian := "127.0.0.1\tlocalhost\n127.0.1.1\tagent-test\n\n::1     localhost ip6-localhost ip6-loopback\n"
+	if err := files.WriteFile(ctx, system.HostsFile, []byte(debian), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	names := HostnameInput{Name: "web1", FQDN: "web1.example.com"}
+	if effects, err := PlannedEffects([]Step{SetHostname.Step(names)}); err != nil || len(effects) != 2 || effects[1].Target != system.HostsFile {
+		t.Errorf("planned effects = %+v, %v", effects, err)
+	}
+	if res, err := SetHostname.Call(ctx, c, names, CallOptions{Check: true}); err != nil || !res.Changed || len(res.Effects) != 2 {
+		t.Errorf("checking = %+v, %v", res, err)
+	}
+	if hosts, _ := files.ReadFile(ctx, system.HostsFile, 0); string(hosts) != debian {
+		t.Errorf("checking changed /etc/hosts to %q", hosts)
+	}
+	if res, err := SetHostname.Call(ctx, c, names, CallOptions{}); err != nil || !res.Changed || len(res.Effects) != 2 {
+		t.Fatalf("result = %+v, %v", res, err)
+	}
+	hosts, _ := files.ReadFile(ctx, system.HostsFile, 0)
+	if want := "127.0.0.1\tlocalhost\n127.0.1.1\tweb1.example.com web1\t# racksail\n\n::1     localhost ip6-localhost ip6-loopback\n"; string(hosts) != want {
+		t.Errorf("/etc/hosts = %q, want %q", hosts, want)
+	}
+	if facts, err := GetFacts.Call(ctx, c, Empty{}, CallOptions{}); err != nil || facts.Hostname != "web1" || facts.FQDN != "web1.example.com" {
+		t.Errorf("facts = %q, %q, %v", facts.Hostname, facts.FQDN, err)
+	}
+	if res, err := SetHostname.Call(ctx, c, names, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("the same names again = %+v, %v", res, err)
+	}
+	// Without the full name, /etc/hosts stays as it is.
+	if _, err := SetHostname.Call(ctx, c, HostnameInput{Name: "web2"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := files.ReadFile(ctx, system.HostsFile, 0); !bytes.Equal(again, hosts) {
+		t.Errorf("/etc/hosts changed to %q", again)
+	}
+	for _, bad := range []string{"web2.example.com", "web1", "web1.", "web1..com", "web1.Example.com", "web1.-x.com", "web1." + strings.Repeat("a.", 125) + "com"} {
+		if _, err := SetHostname.Call(ctx, c, HostnameInput{Name: "web1", FQDN: bad}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("fully qualified name %q: %v", bad, err)
+		}
+	}
+}
+
 func TestExecuteAndPlannedEffects(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)
@@ -915,6 +1056,49 @@ func TestHTTPServerRoundTrip(t *testing.T) {
 	unreachable := NewHTTPClient("http://127.0.0.1:1", nil)
 	if _, err := unreachable.Health(ctx); !errors.Is(err, ErrUnreachable) {
 		t.Errorf("unreachable agent: %v", err)
+	}
+}
+
+// The server builds an operation's handler the first time it's called, and
+// refuses what doesn't name an operation as a router with every operation
+// registered would.
+func TestOperationsAreBuiltWhenCalled(t *testing.T) {
+	srv := NewServer(sim.New(sim.Options{}).Backend(), "test", nil)
+	for name, o := range srv.ops {
+		if o.h != nil {
+			t.Fatalf("%s was built before anyone called it", name)
+		}
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	if _, err := GetFacts.Call(context.Background(), NewHTTPClient(ts.URL, ts.Client()), Empty{}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	built := true
+	srv.ops["GetFacts"].once.Do(func() { built = false })
+	if !built || srv.ops["WriteFile"].h != nil {
+		t.Errorf("after a call of GetFacts, GetFacts built %t, WriteFile built %t", built, srv.ops["WriteFile"].h != nil)
+	}
+	for _, tc := range []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodGet, "/v1/ops/GetFacts", http.StatusMethodNotAllowed},
+		{http.MethodPost, "/v1/ops/NoSuchOperation", http.StatusNotFound},
+		{http.MethodPost, "/v1/ops/GetFacts/more", http.StatusNotFound},
+	} {
+		req, err := http.NewRequest(tc.method, ts.URL+tc.path, strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.status || (tc.status == http.StatusMethodNotAllowed && resp.Header.Get("Allow") != http.MethodPost) {
+			t.Errorf("%s %s = %d, Allow %q, want %d", tc.method, tc.path, resp.StatusCode, resp.Header.Get("Allow"), tc.status)
+		}
 	}
 }
 

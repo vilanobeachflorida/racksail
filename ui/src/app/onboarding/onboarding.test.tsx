@@ -1,8 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
+import type { Kind } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderApp, renderShell } from "@/test/render";
+import { changeSet } from "@/test/resources";
 import { type StepId, splitName, stepIds, suggestModel } from "./api";
 
 function wizard(states: Partial<Record<StepId, string>> = {}, finished = false) {
@@ -39,6 +41,46 @@ const publicAddresses = {
   ipv4: "203.0.113.10",
   nat: false,
 };
+
+const destinationKind = {
+  name: "backups.destination",
+  module: "backups",
+  title: "Backup destination",
+  plural: "destinations",
+  description: "Where backups go.",
+  prefix: "bkdest",
+  scope: "server",
+  path: "/api/v1/backups/destinations",
+  risks: { create: "medium", update: "medium", delete: "high" },
+  actions: [],
+  indexes: [],
+  events: [],
+  backup: { covered: true },
+  ui: { titleField: "name" },
+  spec: { type: "object", properties: {} },
+  status: { type: "object", properties: {} },
+  inputs: {},
+  outputs: {},
+} as unknown as Kind;
+
+/** The wizard at its backups step, with the key kept and no destination yet. */
+function backupsStep(create: (request: Request) => Response | Promise<Response>) {
+  renderShell({
+    modules: [],
+    messages: shellMessages,
+    api: fakeApi({
+      "GET /api/v1/setup": () =>
+        json(wizard({ profile: "done", name: "done", network: "done", assistant: "skipped" })),
+      "GET /api/v1/backups/destinations": () => json({ items: [] }),
+      "GET /api/v1/backups/key": () => json({ exists: true, fingerprint: "7f3a-91c2" }),
+      "GET /api/v1/backups/providers": () => json({ providers: [] }),
+      "GET /api/v1/kinds": () => json({ kinds: [destinationKind] }),
+      "POST /api/v1/backups/destinations": create,
+    }),
+    path: "/welcome",
+    states: { backups: "on" },
+  });
+}
 
 describe("the setup wizard", () => {
   it("opens the first step to do and checks the server's name as it is typed", async () => {
@@ -169,6 +211,104 @@ describe("the setup wizard", () => {
     expect(screen.getByText(/a destination comes once the key is kept/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview and add" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  it("asks only for what the chosen place needs, and adds storage elsewhere with its secret apart", async () => {
+    const user = userEvent.setup();
+    const sent: { dryRun: string | null; body: unknown }[] = [];
+    backupsStep(async (request) => {
+      const dryRun = new URL(request.url).searchParams.get("dryRun");
+      sent.push({ dryRun, body: await request.json() });
+      return json(changeSet({ id: "chg_dest", title: "Add the destination offsite" }));
+    });
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    // A disk of this server comes first, and only its folder is asked for.
+    expect(screen.getByRole("radio", { name: /This server/ })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: "Folder" })).toBeInTheDocument();
+    for (const other of ["Endpoint", "Bucket", "Server", "User"]) {
+      expect(screen.queryByRole("textbox", { name: other })).not.toBeInTheDocument();
+    }
+    await user.type(name, "offsite");
+    await user.click(screen.getByRole("radio", { name: /S3-compatible storage/ }));
+    expect(screen.queryByRole("textbox", { name: "Folder" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Server" })).not.toBeInTheDocument();
+    await user.type(
+      screen.getByRole("textbox", { name: "Endpoint" }),
+      "s3.eu-central-003.backblazeb2.com",
+    );
+    await user.type(screen.getByRole("textbox", { name: "Bucket" }), "acme-backups");
+    await user.type(screen.getByRole("textbox", { name: "Access key ID" }), "AKIA4EXAMPLE");
+    await user.type(screen.getByLabelText("Secret access key"), "wJalrXUtnFEMI");
+    await user.click(screen.getByRole("button", { name: "Preview and add" }));
+    const preview = await screen.findByRole("dialog");
+    // Only the chosen place's settings go, so the panel takes them.
+    const body = {
+      spec: {
+        name: "offsite",
+        type: "s3",
+        s3: {
+          endpoint: "s3.eu-central-003.backblazeb2.com",
+          bucket: "acme-backups",
+          accessKeyId: "AKIA4EXAMPLE",
+        },
+      },
+      scope: { level: "server" },
+      secrets: { "s3.secretAccessKey": "wJalrXUtnFEMI" },
+    };
+    expect(sent).toEqual([{ dryRun: "true", body }]);
+    // The panel keeps no secret for a preview, so applying sends it again.
+    await user.click(within(preview).getByRole("button", { name: "Apply" }));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { dryRun: "true", body },
+        { dryRun: null, body },
+      ]),
+    );
+  });
+
+  it("shows what the panel finds wrong under the field it's about", async () => {
+    const user = userEvent.setup();
+    const problem = (location: string, reason: string) => ({
+      code: "core.bad_value",
+      location,
+      message: `This value isn't valid: ${reason}.`,
+      params: { reason },
+    });
+    backupsStep(() =>
+      json(
+        {
+          type: "about:blank",
+          status: 422,
+          code: "core.invalid",
+          errors: [
+            problem(
+              "body.spec.sftp.hostKey",
+              "paste one of the server's SSH public keys, such as ssh-ed25519 AAAA...",
+            ),
+            problem("body.spec.type", "choose where the backups go"),
+          ],
+        },
+        422,
+      ),
+    );
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "offsite");
+    await user.click(screen.getByRole("radio", { name: /SFTP server/ }));
+    await user.type(screen.getByRole("textbox", { name: "Server" }), "backup.example.com");
+    await user.type(screen.getByRole("textbox", { name: "User" }), "racksail");
+    await user.type(screen.getByRole("textbox", { name: "Folder on the server" }), "/backups/web1");
+    const hostKey = screen.getByRole("textbox", { name: "The server's key" });
+    await user.type(hostKey, "AAAAC3Nza");
+    await user.click(screen.getByRole("button", { name: "Preview and add" }));
+    await waitFor(() => expect(hostKey).toHaveAttribute("aria-invalid", "true"));
+    expect(hostKey).toHaveAccessibleDescription(/paste one of the server's SSH public keys/);
+    // What no field shows is said above the fields rather than lost.
+    const elsewhere = "This value isn't valid: choose where the backups go.";
+    expect(screen.getByText(elsewhere)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // Changing the key takes its problem away; the rest stay until they're dealt with.
+    await user.type(hostKey, "x");
+    expect(hostKey).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByText(elsewhere)).toBeInTheDocument();
   });
 
   it("says what NAT, a blocked port 25 and missing reverse DNS need", async () => {

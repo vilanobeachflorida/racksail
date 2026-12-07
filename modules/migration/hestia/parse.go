@@ -13,7 +13,6 @@ import (
 	"io"
 	"net/netip"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,11 +24,12 @@ import (
 	"golang.org/x/net/idna"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // confPair is one KEY='value' pair of a settings line. A value never holds
 // a quote: the panels write one as %quote%.
-var confPair = regexp.MustCompile(`([A-Z][A-Z0-9_]*)='([^']*)'`)
+var confPair = lazyregexp.New(`([A-Z][A-Z0-9_]*)='([^']*)'`)
 
 // maxRecords bounds the records read of one settings file.
 const maxRecords = 100_000
@@ -157,12 +157,12 @@ type Vhost struct {
 }
 
 var (
-	apacheRoot = regexp.MustCompile(`(?mi)^[ \t]*DocumentRoot[ \t]+"?([^"\s]+)"?`)
-	nginxRoot  = regexp.MustCompile(`(?m)^[ \t]*root[ \t]+"?([^";\s]+)"?[ \t]*;`)
+	apacheRoot = lazyregexp.New(`(?mi)^[ \t]*DocumentRoot[ \t]+"?([^"\s]+)"?`)
+	nginxRoot  = lazyregexp.New(`(?m)^[ \t]*root[ \t]+"?([^";\s]+)"?[ \t]*;`)
 	// fpmSocket is the pool a request goes to, such as
 	// /run/php/php8.2-fpm-example.com.sock.
-	fpmSocket  = regexp.MustCompile(`php-?([5-9]\.[0-9]{1,2})-fpm`)
-	backendPHP = regexp.MustCompile(`(?i)^php-([5-9])_([0-9]{1,2})$`)
+	fpmSocket  = lazyregexp.New(`php-?([5-9]\.[0-9]{1,2})-fpm`)
+	backendPHP = lazyregexp.New(`(?i)^php-([5-9])_([0-9]{1,2})$`)
 )
 
 // ParseVhost reads a web domain's Apache or nginx settings, as the panels
@@ -200,8 +200,8 @@ func BackendPHP(backend string) string {
 // recordName is a record's name as the panels keep it: @, a name below the
 // zone or one ending in a dot.
 var (
-	recordName = regexp.MustCompile(`^(@|\*|(\*\.)?[A-Za-z0-9_]([A-Za-z0-9_.-]{0,252})?)$`)
-	recordType = regexp.MustCompile(`^[A-Z0-9]{1,10}$`)
+	recordName = lazyregexp.New(`^(@|\*|(\*\.)?[A-Za-z0-9_]([A-Za-z0-9_.-]{0,252})?)$`)
+	recordType = lazyregexp.New(`^[A-Z0-9]{1,10}$`)
 )
 
 // ZoneLine writes one of a zone's records, as the panels keep them, as the
@@ -299,9 +299,9 @@ func HasPrivateKey(data []byte) bool {
 const maxDumpHead = 64 << 10
 
 var (
-	serverVersion = regexp.MustCompile(`(?m)^-- Server version\s+([0-9]+\.[0-9]+[^\s]*)`)
-	distrib       = regexp.MustCompile(`(?m)^-- (?:MySQL|MariaDB) dump [0-9.]+\s+Distrib ([0-9]+\.[0-9]+[^\s,]*)`)
-	pgVersion     = regexp.MustCompile(`(?m)^-- Dumped from database version ([0-9]+)(?:\.[0-9]+)?`)
+	serverVersion = lazyregexp.New(`(?m)^-- Server version\s+([0-9]+\.[0-9]+[^\s]*)`)
+	distrib       = lazyregexp.New(`(?m)^-- (?:MySQL|MariaDB) dump [0-9.]+\s+Distrib ([0-9]+\.[0-9]+[^\s,]*)`)
+	pgVersion     = lazyregexp.New(`(?m)^-- Dumped from database version ([0-9]+)(?:\.[0-9]+)?`)
 )
 
 // DumpEngine reads the engine and version a dump came from in its first

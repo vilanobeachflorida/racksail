@@ -3,12 +3,12 @@ package dns
 import (
 	"fmt"
 	"net/netip"
-	"regexp"
 	"strings"
 
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Names in specs are lowercase and have no final dot. A zone's name is
@@ -22,7 +22,7 @@ const Apex = "@"
 // maxName is the longest name DNS carries, without the final dot.
 const maxName = 253
 
-var labelPattern = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$`)
+var labelPattern = lazyregexp.New(`^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$`)
 
 // cleanName lowercases a name and drops its final dot and surrounding
 // spaces, as people type names.

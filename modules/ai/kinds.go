@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -122,8 +122,8 @@ type SpeedResult struct {
 }
 
 var (
-	providerNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
-	modelIDPattern      = regexp.MustCompile(`^[A-Za-z0-9._:/@+-]{1,128}$`)
+	providerNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	modelIDPattern      = lazyregexp.New(`^[A-Za-z0-9._:/@+-]{1,128}$`)
 )
 
 // Provider is the ai.provider kind.
@@ -278,7 +278,7 @@ func validateProvider(s ProviderSpec) error {
 }
 
 // settingNamePattern is what an add-on provider's settings may be called.
-var settingNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`)
+var settingNamePattern = lazyregexp.New(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`)
 
 // maxSetting bounds an add-on provider's setting.
 const maxSetting = 1000

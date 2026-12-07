@@ -203,7 +203,7 @@ The module's settings are part of its `core.module` resource, which you change l
 
 ## Who can do what
 
-The server's admins do everything. Resellers manage their own plans, customers, customer emails and brand, within their allocation, but don't change their allocation or addresses. An account's own people see their plan, limits and usage on the account's **Hosting** tab, and the emails they get, but can't change the plan, suspend or reinstate the account, or give it more. An account's limits come from its plan: only the server's admins give an account limits other than its plan's, and an account of a reseller's never gets more than the reseller's allocation allows.
+The server's admins do everything. Resellers manage their own plans, customers, customer emails and brand, within their allocation, but don't change their allocation or addresses. An account's own people see their plan, limits and usage on the account's **Hosting** tab, and the emails they get, but can't change the plan, suspend or reinstate the account, or give it more. An account's limits come from its plan: only the server's admins give an account limits other than its plan's, and an account of a reseller's never gets more than the reseller's allocation allows. A reseller can undo moving a customer to another plan, changing a plan, or the address a plan dedicates, as any change: the account's limits and address go back with it.
 
 ## Moving accounts
 

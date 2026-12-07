@@ -1,0 +1,13 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail panel socket for add-ons
+Documentation=https://github.com/vilanobeachflorida/racksail
+
+[Socket]
+ListenStream=/run/racksail/addons.sock
+SocketMode=0666
+Service=racksail-panel.service
+
+[Install]
+WantedBy=sockets.target

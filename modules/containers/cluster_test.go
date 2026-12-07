@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -150,6 +151,22 @@ func TestAppOnAnotherServer(t *testing.T) {
 	for _, eng := range engines {
 		if strings.Contains(eng.String(), slug) {
 			t.Errorf("the module's transitions take the account's engine on web2: %v", engines)
+		}
+	}
+
+	// Removed with its data, the module clears on web2 what the engines
+	// kept there, as on the panel's own server, once its software is gone.
+	m.ResetCalls()
+	e.Remove(t, "containers", false)
+	if _, ok := m.ContainerState(named, "notes"); ok {
+		t.Error("the app's container is still on web2")
+	}
+	if installed, _ := b.Packages.Installed(ctx, "podman"); len(installed) != 0 {
+		t.Error("Podman is still installed on web2")
+	}
+	for _, eng := range []string{"docker", "podman"} {
+		if !slices.Contains(m.Calls(), sim.Call{Area: "containers", Op: "remove_engine_data", Target: eng}) {
+			t.Errorf("what %s kept on web2 wasn't removed: %v", eng, m.Calls())
 		}
 	}
 }

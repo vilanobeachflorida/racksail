@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -53,9 +53,9 @@ var journaldKeys = []string{
 }
 
 var (
-	journalValue     = regexp.MustCompile(`^[A-Za-z0-9.+_-]{1,64}$`)
-	journalNamespace = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
-	namespaceFile    = regexp.MustCompile(`^journald@([a-z][a-z0-9_-]{0,63})\.conf$`)
+	journalValue     = lazyregexp.New(`^[A-Za-z0-9.+_-]{1,64}$`)
+	journalNamespace = lazyregexp.New(`^[a-z][a-z0-9_-]{0,63}$`)
+	namespaceFile    = lazyregexp.New(`^journald@([a-z][a-z0-9_-]{0,63})\.conf$`)
 )
 
 // journalSettings are what the settings give the system journal and every

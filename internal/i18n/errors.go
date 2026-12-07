@@ -3,17 +3,18 @@ package i18n
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Code is a stable, translatable identifier for one kind of failure, in the
 // form <module>.<snake_case>.
 type Code string
 
-var codePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*)+$`)
+var codePattern = lazyregexp.New(`^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*)+$`)
 
 // Valid reports whether c follows the <module>.<snake_case> pattern.
 func (c Code) Valid() bool { return codePattern.MatchString(string(c)) }

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -160,7 +160,7 @@ func ModulePoints(id string) []Point {
 	return []Point{ModuleOn(id), ModuleOff(id)}
 }
 
-var configPointPattern = regexp.MustCompile(`^system\.[a-z0-9-]+\.[a-z0-9-]+$`)
+var configPointPattern = lazyregexp.New(`^system\.[a-z0-9-]+\.[a-z0-9-]+$`)
 
 // IsConfigPoint reports whether p is a system.<service>.<part> point,
 // where system hooks patch generated configuration.
@@ -259,7 +259,7 @@ func (r *Registration) Name() string {
 	return r.Owner
 }
 
-var ownerPattern = regexp.MustCompile(`^(module|addon|rule|core):[a-z0-9][a-z0-9._-]*$`)
+var ownerPattern = lazyregexp.New(`^(module|addon|rule|core):[a-z0-9][a-z0-9._-]*$`)
 
 func (r *Registration) check() error {
 	if !ownerPattern.MatchString(r.Owner) {

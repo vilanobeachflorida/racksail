@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -63,9 +63,9 @@ type ReplicaSource struct {
 }
 
 var (
-	slotPattern = regexp.MustCompile(`^[a-z0-9_]{1,63}$`)
-	gtidPattern = regexp.MustCompile(`^(?:[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,20}(?:,[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,20})*)?$`)
-	lsnPattern  = regexp.MustCompile(`^[0-9A-F]{1,8}/[0-9A-F]{1,8}$`)
+	slotPattern = lazyregexp.New(`^[a-z0-9_]{1,63}$`)
+	gtidPattern = lazyregexp.New(`^(?:[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,20}(?:,[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,20})*)?$`)
+	lsnPattern  = lazyregexp.New(`^[0-9A-F]{1,8}/[0-9A-F]{1,8}$`)
 )
 
 // check checks a replication of a server's configuration.

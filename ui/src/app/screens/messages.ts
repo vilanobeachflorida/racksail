@@ -364,6 +364,7 @@ export const moduleSettingsMessages = {
   modulesDependents: m("app.modules.dependents"),
   modulesCantRun: m("app.modules.cantRun"),
   modulesFailed: m("app.modules.failed"),
+  modulesUnfinished: m("app.modules.unfinished"),
   modulesTurnOn: m("app.modules.turnOn"),
   modulesTurnOff: m("app.modules.turnOff"),
   modulesRemove: m("app.modules.remove"),

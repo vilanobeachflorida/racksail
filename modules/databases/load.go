@@ -9,10 +9,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"regexp"
 	"strconv"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -290,7 +290,7 @@ func loadStaged(ctx context.Context, env *agent.Env, s ServerRef, database, stag
 const mysqlAccountName = "(?:`(?:[^`]|``)*`|'(?:[^'\\\\]|\\\\.|'')*'|\"(?:[^\"\\\\]|\\\\.|\"\")*\"|[A-Za-z0-9_$.%:-]+)"
 
 // definerClause follows the D of DEFINER, which has been read.
-var definerClause = regexp.MustCompile("^(?i:efiner)[ \t\r\n]*=[ \t\r\n]*(?:(?i:current_user)(?:[ \t\r\n]*\\([ \t\r\n]*\\))?|" +
+var definerClause = lazyregexp.New("^(?i:efiner)[ \t\r\n]*=[ \t\r\n]*(?:(?i:current_user)(?:[ \t\r\n]*\\([ \t\r\n]*\\))?|" +
 	mysqlAccountName + "(?:[ \t\r\n]*@[ \t\r\n]*" + mysqlAccountName + ")?)")
 
 // mysqlDefiners copies SQL with the definers of the views, triggers,
@@ -350,10 +350,13 @@ func mysqlDefiners(r io.Reader, w io.Writer) error {
 					if _, err := br.Discard(len(m)); err != nil {
 						return err
 					}
-					if _, err := bw.WriteString("DEFINER=CURRENT_USER"); err != nil {
+					// With its parentheses, which the engines take either way,
+					// so a ( that follows can't join it when the SQL is read
+					// again: the rewrite gives the same for its own output.
+					if _, err := bw.WriteString("DEFINER=CURRENT_USER()"); err != nil {
 						return err
 					}
-					prev = 'R'
+					prev = ')'
 					continue
 				}
 			}
@@ -403,9 +406,9 @@ func mysqlNameByte(c byte) bool {
 var (
 	// restrictLine is how pg_dump starts and ends its dumps, which can't
 	// go into psql's restricted mode a second time.
-	restrictLine = regexp.MustCompile(`^\\(?:un)?restrict [A-Za-z0-9]+\r?\n?$`)
+	restrictLine = lazyregexp.New(`^\\(?:un)?restrict [A-Za-z0-9]+\r?\n?$`)
 	// copyFromStdin starts the rows a COPY reads, up to a line of \. alone.
-	copyFromStdin = regexp.MustCompile(`(?i)^COPY .* FROM stdin;\s*$`)
+	copyFromStdin = lazyregexp.New(`(?i)^COPY .* FROM stdin;\s*$`)
 )
 
 // postgresRestricted copies SQL for psql to read in restricted mode, under

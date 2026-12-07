@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -89,8 +90,8 @@ func simFile(ctx context.Context, m *sim.Machine, p string) string {
 }
 
 var (
-	fpmConfigPattern = regexp.MustCompile(`--fpm-config[= ](\S+)`)
-	iniLinePattern   = regexp.MustCompile(`(?m)^\s*([A-Za-z0-9_.\[\]]+)\s*=\s*"?([^"\n]*)"?\s*$`)
+	fpmConfigPattern = lazyregexp.New(`--fpm-config[= ](\S+)`)
+	iniLinePattern   = lazyregexp.New(`(?m)^\s*([A-Za-z0-9_.\[\]]+)\s*=\s*"?([^"\n]*)"?\s*$`)
 )
 
 // simIni reads the settings of a configuration file of key = value lines.

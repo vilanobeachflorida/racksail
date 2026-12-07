@@ -6,12 +6,12 @@ import (
 	"errors"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -29,7 +29,7 @@ import (
 const forwardingFile = "/etc/sysctl.d/90-racksail-network-forwarding.conf"
 
 // sysctlInterface is an interface name a kernel parameter can name.
-var sysctlInterface = regexp.MustCompile(`^[a-z0-9_-]{1,15}$`)
+var sysctlInterface = lazyregexp.New(`^[a-z0-9_-]{1,15}$`)
 
 // acceptRADropIn is the drop-in that keeps an interface another networkd
 // file configures taking router advertisements. It sorts early, so a
@@ -44,7 +44,7 @@ var networkdDirs = []string{system.NetworkdDir, "/run/systemd/network", "/usr/lo
 
 // networkFileName is a .network file's name that a drop-in directory can
 // be named after.
-var networkFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{0,200}\.network$`)
+var networkFileName = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._@-]{0,200}\.network$`)
 
 // acceptRAPath returns where the drop-in goes that keeps an interface
 // taking router advertisements once the server forwards IPv6: for one that

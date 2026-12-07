@@ -6,13 +6,13 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -317,11 +317,11 @@ var (
 )
 
 var (
-	ifaceNamePattern    = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
-	bridgeNamePattern   = regexp.MustCompile(`^rsbr[0-9]{1,5}$`)
-	countryPattern      = regexp.MustCompile(`^[A-Z]{2}$`)
-	providerNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	domainLabelPattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	ifaceNamePattern    = lazyregexp.New(`^[A-Za-z0-9_.-]{1,15}$`)
+	bridgeNamePattern   = lazyregexp.New(`^rsbr[0-9]{1,5}$`)
+	countryPattern      = lazyregexp.New(`^[A-Z]{2}$`)
+	providerNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	domainLabelPattern  = lazyregexp.New(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
 // invalid turns field errors into the error a validator returns.
@@ -918,7 +918,7 @@ func openingFamiliesMeet(o capabilities.FirewallOpening) bool {
 	return familiesMeet(prefixes(o.From), to, target)
 }
 
-var nftCommentPattern = regexp.MustCompile(`^[A-Za-z0-9 ._:/()-]{1,64}$`)
+var nftCommentPattern = lazyregexp.New(`^[A-Za-z0-9 ._:/()-]{1,64}$`)
 
 func nftComment(s string) bool { return nftCommentPattern.MatchString(s) }
 

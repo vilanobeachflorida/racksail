@@ -2,10 +2,10 @@ package api
 
 import (
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -14,7 +14,7 @@ import (
 // path to a field a resource doesn't have selects nothing.
 var resourceFields = []string{"id", "kind", "scope", "server", "labels", "generation", "revision", "createdAt", "updatedAt", "deletedAt", "spec", "status"}
 
-var fieldPathPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$`)
+var fieldPathPattern = lazyregexp.New(`^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$`)
 
 // fieldSelection is the parsed fields parameter: dotted paths such as
 // spec.domains or status.phase.

@@ -3,9 +3,9 @@ package capabilities
 import (
 	"context"
 	"fmt"
-	"regexp"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -64,7 +64,7 @@ type RuntimeExtension struct {
 	Version string `json:"version,omitempty" doc:"Its PECL release; the builder's choice when empty"`
 }
 
-var runtimeNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+var runtimeNamePattern = lazyregexp.New(`^[a-z][a-z0-9-]{0,31}$`)
 
 // RuntimeRequest asks for a build for an owner.
 type RuntimeRequest struct {

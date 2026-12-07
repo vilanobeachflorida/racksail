@@ -8,6 +8,7 @@ import binascii
 import copy
 import http
 import http.server
+import ipaddress
 import json
 import logging
 import os
@@ -17,6 +18,7 @@ import socket
 import socketserver
 import sys
 import threading
+import time
 import urllib.parse
 
 from . import _manifest, _yaml
@@ -30,6 +32,10 @@ API_VERSIONS = _manifest.API_VERSIONS
 MAX_CALL = 8 << 20
 
 log = logging.getLogger("racksail_addon")
+
+#: How long the panel waits for a validate, modify or system hook that
+#: declares no deadline, in seconds.
+_DEFAULT_DEADLINE = 2.0
 
 _TITLES = {400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 413: "Request Entity Too Large",
            422: "Unprocessable Entity", 500: "Internal Server Error", 501: "Not Implemented", 502: "Bad Gateway"}
@@ -109,9 +115,15 @@ def _check_call(body, members, where=""):
 
 class Call:
     """A hook call: the point, who makes the change, the change set with only
-    what the add-on may read, and data at points outside the pipeline."""
+    what the add-on may read, and data at points outside the pipeline.
 
-    def __init__(self, body):
+    deadline is the time.monotonic() by which the hook is to be done: once
+    its deadline has passed since the call came, for a validate, modify or
+    system hook, as the panel stops waiting then, and once the add-on's
+    observe_timeout has, for an observe hook."""
+
+    def __init__(self, body, deadline=None):
+        self.deadline = deadline
         self.point = body.get("point", "")
         self.actor = body.get("actor")
         self.change_set = body.get("changeSet")
@@ -124,6 +136,14 @@ class Call:
         config = body.get("config") or {}
         self.service = config.get("service", "")
         self.config = config.get("config") or {}
+
+    def time_left(self):
+        """Return the seconds left before the deadline, or None for a call
+        with none: pass it on as the timeout of what the hook waits for, so
+        that it stops in time."""
+        if self.deadline is None:
+            return None
+        return max(0.0, self.deadline - time.monotonic())
 
     def add(self, change):
         """Add a change to the change set, from a modify hook, which the
@@ -174,6 +194,15 @@ def _strict(raw, known, what):
     return raw
 
 
+def _seconds(deadline):
+    # A hook's deadline as the manifest has it, such as 1500ms or 2s.
+    if not deadline:
+        return _DEFAULT_DEADLINE
+    if deadline.endswith("ms"):
+        return int(deadline[:-2]) / 1000
+    return float(deadline[:-1])
+
+
 def _unbase64(value, what):
     if not value:
         return b""
@@ -183,9 +212,27 @@ def _unbase64(value, what):
         raise Invalid(f"{what} isn't base64") from None
 
 
+def _is_number(value):
+    # JSON's true and false read as Python's bools, which are ints too.
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_address(value):
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
+
+
 class Addon:
     """An add-on: its manifest, and what it answers on its socket. Each
     registration adds itself to the manifest with the hook level it needs."""
+
+    #: How long an observe hook may run, in seconds, a minute as in the other
+    #: SDKs: its call's deadline is then, and the add-on stops waiting for
+    #: it, so a hook stuck on a slow service never keeps it from stopping.
+    observe_timeout = 60.0
 
     def __init__(self, manifest):
         self._manifest = dict(manifest)
@@ -344,6 +391,73 @@ class Addon:
 
         self.provide("notifier", "send")(send)
 
+    def provide_ai(self, open_provider):
+        """Provide ai: the assistant sends each round of a conversation to
+        open_provider(settings), an object with chat(round). A round has the
+        model, the system instructions, the messages so far, each with a
+        role of user, assistant or tool, the tools the model may call and
+        maxTokens; chat returns {"text", "toolCalls": [{"id", "name",
+        "arguments"}], "usage": {"input", "output"}, "stop"}. The panel
+        refuses an answer that calls a tool the round didn't offer or gives
+        two calls one ID."""
+
+        def chat(settings, round_):
+            # A round may carry more than this SDK knows of, which the model
+            # does without.
+            if not isinstance(round_, dict):
+                raise Invalid("the round can't be read: it isn't an object")
+            if not isinstance(round_.get("model"), str):
+                raise Invalid("the round can't be read: model isn't a string")
+            messages = round_.get("messages")
+            if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages):
+                raise Invalid("the round can't be read: messages isn't a list of messages")
+            if not _is_number(round_.get("maxTokens")):
+                raise Invalid("the round can't be read: maxTokens isn't a number")
+            answer = dict(open_provider(settings).chat(round_))
+            if answer.get("toolCalls"):
+                answer["toolCalls"] = [{**c, "arguments": c.get("arguments") or {}} for c in answer["toolCalls"]]
+            return answer
+
+        self.provide("ai", "chat")(chat)
+
+    def provide_billing(self, open_billing):
+        """Provide billing: the hosting module tells open_billing(settings),
+        an object with notify(notice), what happens to the accounts it
+        bills. A notice has its id, the hosting module's event, its time,
+        the account, and the plan, reason, usage and period where they
+        apply; one that fails comes again later with the same id."""
+
+        def notify(settings, notice):
+            # The hosting module may tell more than this SDK knows of.
+            if not isinstance(notice, dict):
+                raise Invalid("the notice can't be read: it isn't an object")
+            for key in ("id", "event", "time"):
+                if not isinstance(notice.get(key), str):
+                    raise Invalid(f"the notice can't be read: {key} isn't a string")
+            if not isinstance(notice.get("account"), dict):
+                raise Invalid("the notice can't be read: account isn't an object")
+            open_billing(settings).notify(notice)
+            return {}
+
+        self.provide("billing", "notify")(notify)
+
+    def provide_failover_ips(self, open_account):
+        """Provide failover-ip: open_account(settings) returns a hosting
+        provider's account with list(), returning its movable addresses as
+        {"address", "target", "id"}, each once, and route(address, server),
+        which routes an address to a server by the provider's ID of it."""
+
+        def route(settings, call):
+            call = _strict(call, ("address", "server"), "the route call")
+            address, server = call.get("address"), call.get("server")
+            if not isinstance(address, str) or not _is_address(address) or not isinstance(server, str) or not server:
+                raise Invalid("the route call needs an address and a server")
+            open_account(settings).route(address, server)
+            return {}
+
+        self.provide("failover-ip", "list")(lambda s, _: {"addresses": list(open_account(s).list())})
+        self.provide("failover-ip", "route")(route)
+
     def kind(self, decl, plan, apply):
         """Add a kind: plan(call) returns its plan, and apply(call) what
         applying it gave once the plan's steps ran."""
@@ -400,14 +514,19 @@ class Addon:
         return _manifest.validate(self.manifest())
 
     def wait(self):
-        """Wait for observe hooks still at work."""
+        """Wait for observe hooks still at work, each until its deadline: one
+        still at work then is left to its thread, which ends with the
+        program."""
         while True:
             with self._lock:
-                threads, self._threads = self._threads, []
-            if not threads:
+                running, self._threads = self._threads, []
+            if not running:
                 return
-            for t in threads:
-                t.join()
+            for thread, call, limit in running:
+                thread.join(call.time_left())
+                if thread.is_alive():
+                    log.warning("an observe hook at %s ran for %g s, as long as observe hooks may, so the add-on stopped waiting for it",
+                                call.point, limit)
 
     # Answering calls.
 
@@ -429,7 +548,7 @@ class Addon:
             covering = " and ".join(d["point"] for d, _ in hooks)
             return 500, problem(500, "addon.overlapping_hooks",
                                 f"The add-on's {kind} hooks on {covering} all cover {point}, so the panel calls it once for each.")
-        fn = hooks[0][1]
+        decl, fn = hooks[0]
         cs = body.get("changeSet")
         if cs is not None and not isinstance(cs, dict):
             raise _BadCall("The hook call isn't what the add-on protocol says: its change set isn't an object.")
@@ -437,12 +556,16 @@ class Addon:
             index = body["change"]
             if not isinstance(index, int) or not 0 <= index < len(cs.get("changes") or []):
                 raise _BadCall("The call names a change the change set doesn't have.")
-        call = Call(body)
+        limit = self.observe_timeout if kind == "observe" else _seconds(decl.get("deadline"))
+        call = Call(body, deadline=time.monotonic() + limit)
         if kind == "observe":
-            t = threading.Thread(target=self._observe, args=(fn, call), daemon=True)
+            thread = threading.Thread(target=self._observe, args=(fn, call), daemon=True)
             with self._lock:
-                self._threads.append(t)
-            t.start()
+                # Started here, so that a thread at work is never taken for
+                # one that is done.
+                self._threads = [running for running in self._threads if running[0].is_alive()]
+                thread.start()
+                self._threads.append((thread, call, limit))
             return 200, {}
         if kind == "validate":
             try:
@@ -472,8 +595,11 @@ class Addon:
             return 404, problem(404, "addon.no_method", detail)
         _check_call(body, (("input", dict),))
         call = body.get("input") or {}
-        _check_call(call, (("settings", dict), ("input", dict)), "input")
-        out = fn(call.get("settings") or {}, call.get("input") or {})
+        _check_call(call, (("settings", dict),), "input")
+        # What a method takes is its capability's to say, which the protocol
+        # leaves open, so it gets any JSON; the typed helpers check theirs.
+        given = call.get("input")
+        out = fn(call.get("settings") or {}, {} if given is None else given)
         return 200, out if out is not None else {}
 
     def _answer_kind(self, kind, stage, body):

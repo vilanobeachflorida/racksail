@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -23,7 +23,7 @@ import (
 // settingPathPattern is what a setting's path may be: words joined by dots,
 // the last of which may be an environment variable's name or an engine
 // setting's.
-var settingPathPattern = regexp.MustCompile(`^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]{1,64}){0,4}$`)
+var settingPathPattern = lazyregexp.New(`^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]{1,64}){0,4}$`)
 
 // decodeDoc reads a spec as a document, keeping numbers as they are
 // written.

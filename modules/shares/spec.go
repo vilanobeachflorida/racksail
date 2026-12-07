@@ -3,11 +3,11 @@ package shares
 import (
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -128,9 +128,9 @@ type GroupSpec struct {
 }
 
 var (
-	shareNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-	userNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,16}$`)
-	groupNamePattern = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,16}$`)
+	shareNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	userNamePattern  = lazyregexp.New(`^[a-z][a-z0-9._-]{0,16}$`)
+	groupNamePattern = lazyregexp.New(`^[a-z][a-z0-9._-]{0,16}$`)
 )
 
 // reservedShareNames are section names smb.conf gives a meaning of its own,

@@ -3,11 +3,11 @@ package capabilities
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -89,7 +89,7 @@ type DNSRecord struct {
 	Owner store.ID `json:"owner,omitempty" doc:"The resource the record is kept for; left out for records people added"`
 }
 
-var dnsNamePattern = regexp.MustCompile(`^(\*\.)?([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
+var dnsNamePattern = lazyregexp.New(`^(\*\.)?([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 
 // Validate checks a record's name, type and value as far as they can be
 // checked without its zone.

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,6 +88,60 @@ func TestRenderUnits(t *testing.T) {
 	if !strings.Contains(string(templates[ServiceTemplate]), "DynamicUser=yes") || !strings.Contains(string(templates[SocketTemplate]), "SocketUser=racksail") {
 		t.Error("add-ons run as users of their own, and only the panel reaches their socket")
 	}
+}
+
+// Add-ons call the panel on the socket systemd holds for it,
+// racksail-addons.socket: the panel can't create one in /run/racksail
+// itself. Their sandbox hides the rest of the panel's, but not that one.
+func TestAddonsCallThePanelOnTheSocketSystemdHolds(t *testing.T) {
+	platform, err := system.PlatformUnits("/usr/bin/racksail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock, err := system.ParseUnitFile(platform[system.AddonsSocketUnit])
+	if err != nil {
+		t.Fatal(err)
+	}
+	listen := values(sock, "Socket", "ListenStream")
+	if len(listen) != 1 || listen[0] != GatewaySocket {
+		t.Fatalf("%s listens on %v, add-ons call %s", system.AddonsSocketUnit, listen, GatewaySocket)
+	}
+	templates, err := RenderTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := system.ParseUnitFile(templates[ServiceTemplate])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env := values(svc, "Service", "Environment"); !slices.Contains(env, "RACKSAIL_PANEL_SOCKET="+GatewaySocket) {
+		t.Errorf("add-ons are told to call the panel elsewhere: %v", env)
+	}
+	if rw := values(svc, "Service", "ReadWritePaths"); !slices.Contains(rw, GatewaySocket) {
+		t.Errorf("add-ons may only write to %v", rw)
+	}
+	for _, p := range values(svc, "Service", "InaccessiblePaths") {
+		p = strings.TrimPrefix(p, "-")
+		if GatewaySocket == p || strings.HasPrefix(GatewaySocket, p+"/") {
+			t.Errorf("InaccessiblePaths=%s hides %s from add-ons", p, GatewaySocket)
+		}
+	}
+}
+
+// values returns every value given to key in a section.
+func values(u system.UnitFile, section, key string) []string {
+	var out []string
+	for _, s := range u.Sections {
+		if s.Name != section {
+			continue
+		}
+		for _, e := range s.Entries {
+			if e.Key == key {
+				out = append(out, e.Value)
+			}
+		}
+	}
+	return out
 }
 
 func call(t *testing.T, c agent.Client, op string, in any, check bool) agent.Result {

@@ -60,7 +60,7 @@ The documentation is at [vilanobeachflorida.github.io/racksail](https://vilanobe
 
 ## Development
 
-You need Go 1.27, Node.js 22.22.2 or later with npm (24.15 or later on Node.js 24), git and make, on macOS or Linux. `make check` also needs Python 3.11 or later for the Python add-on SDK's tests and PHP 8.1 or later for the FOSSBilling server manager's. No root and no Debian server are needed: `racksail dev` simulates one.
+You need Go 1.27, Node.js 22.23.4 or later with npm (24.15 or later on Node.js 24), git and make, on macOS or Linux. `make check` also needs Python 3.11 or later for the Python add-on SDK's tests and PHP 8.1 or later for the FOSSBilling server manager's. No root and no Debian server are needed: `racksail dev` simulates one.
 
 ```sh
 git clone https://github.com/vilanobeachflorida/racksail.git
@@ -72,7 +72,7 @@ make dev
 
 | Command | What it does |
 |---|---|
-| `make check` | What a pull request must pass: formatting, vet and staticcheck, builds for darwin and Linux, the Go tests, the UI's checks and build, and the tests of the add-on SDKs, the official add-ons and the FOSSBilling server manager. CI also runs the Go tests with the race detector, the end-to-end suites and the dependency checks, and builds the docs |
+| `make check` | What a pull request must pass: formatting, vet and staticcheck, builds for darwin and Linux, the Go tests, the UI's checks and build, the tests of the add-on SDKs, the official add-ons and the FOSSBilling server manager, and the end-to-end suites' own tools. CI also runs the Go tests with the race detector, the end-to-end suites, the resource and performance budgets and the dependency checks, and builds the docs |
 | `make build` | Builds the UI and `bin/racksail` with the UI embedded |
 | `make gen` | Regenerates the OpenAPI documents and the UI's generated types and theme |
 | `make docs` | Builds the documentation site |
@@ -86,4 +86,4 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get starte
 
 ## License
 
-Racksail is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Recipes in the official catalog are licensed under MIT, and the documentation under CC BY 4.0. The name and logo are looked after as described in [GOVERNANCE.md](GOVERNANCE.md).
+Racksail is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Recipes in the official catalog are licensed under [MIT](catalog/LICENSE), and the documentation under [CC BY 4.0](docs/LICENSE). The name and logo are looked after as described in [GOVERNANCE.md](GOVERNANCE.md).

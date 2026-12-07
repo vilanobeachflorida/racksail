@@ -9,13 +9,13 @@ import (
 	"io"
 	"math"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -81,8 +81,8 @@ const (
 )
 
 var (
-	slugPattern     = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
-	siteNamePattern = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$`)
+	slugPattern     = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
+	siteNamePattern = lazyregexp.New(`^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$`)
 )
 
 // PHPInput names a PHP site whose pool is read.

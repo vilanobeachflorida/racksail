@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -102,7 +103,10 @@ func (p *packages) unpack(ctx context.Context, a system.Archive, parent, archive
 		_, err := p.h.exec(ctx, progTar, "--extract", "--xz", "--file", p.h.path(path.Join(parent, archive)),
 			"--directory", p.h.path(path.Join(parent, staging)),
 			"--strip-components="+strconv.Itoa(a.StripComponents), "--no-same-owner", "--no-same-permissions")
-		return err
+		if err != nil {
+			return err
+		}
+		return readableByAll(p.h.path(path.Join(parent, staging)))
 	}
 	t, err := (&files{p.h}).OpenTree(ctx, parent)
 	if err != nil {
@@ -112,7 +116,35 @@ func (p *packages) unpack(ctx context.Context, a system.Archive, parent, archive
 	_, err = system.Unpack(ctx, t, system.UnpackSpec{
 		Archive: archive, Dest: staging, Format: system.ArchiveFormat(a.Format), StripComponents: a.StripComponents,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return readableByAll(p.h.path(path.Join(parent, staging)))
+}
+
+// readableByAll lets everyone read what an archive unpacked, as with any
+// installed software. Some releases ship files only their owner may read,
+// such as PHP's generated parsers, and builds read their sources as an
+// account of their own. Links are left alone.
+func readableByAll(dir string) error {
+	return filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.Type()&fs.ModeSymlink != 0 {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		mode := info.Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)
+		want := mode | 0o444
+		if d.IsDir() || mode&0o100 != 0 {
+			want |= 0o111
+		}
+		if want == mode {
+			return nil
+		}
+		return os.Chmod(name, want)
+	})
 }
 
 // fetch downloads url into w, refusing anything bigger than size, and

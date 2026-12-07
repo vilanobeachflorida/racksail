@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Capability points. A capability is a standard Go interface that providers
@@ -62,7 +62,7 @@ func IsCapability(p Point) bool {
 // registered, for example because its add-on was removed.
 var ErrUnknownProvider = i18n.Define("hooks.unknown_provider", http.StatusNotFound, "There is no {capability} provider called {provider}.")
 
-var providerNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+var providerNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // Provider is one implementation of a capability, such as Cloudflare for
 // provide.dns or LDAP for auth.provider. Modules register their built-in

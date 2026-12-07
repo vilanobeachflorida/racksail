@@ -2,7 +2,9 @@ package changeset
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -113,6 +115,57 @@ func (p *draft) changeOf(id store.ID) (op Op, action, kind string, scope store.S
 		}
 	}
 	return "", "", "", store.Scope{}, false
+}
+
+// ownersOfMade lists the resources that what modules' hooks changed for
+// others in a change set was made for, as its kinds say (ownersOf): an
+// undo reverts those changes as made for the same resources.
+func (e *Engine) ownersOfMade(ctx context.Context, cs *ChangeSet) (map[store.ID]bool, error) {
+	madeFor, err := e.madeForOthers(ctx, cs)
+	if err != nil {
+		return nil, err
+	}
+	out := map[store.ID]bool{}
+	for _, c := range cs.Changes {
+		if !madeFor[c.ID] || c.Scope.Level != store.ScopeServer {
+			continue
+		}
+		kind, ok := e.opts.Kinds.Get(c.Kind)
+		if !ok {
+			continue
+		}
+		k, ok := kind.(store.OwnersKind)
+		if !ok {
+			continue
+		}
+		next, old := c.states(cs.CreatedAt)
+		owners, ok := k.ChangeOwners(next, old)
+		if !ok {
+			continue
+		}
+		for _, id := range owners {
+			out[id] = true
+		}
+	}
+	return out, nil
+}
+
+// states returns the resource as a change left it, deleted at the time
+// given for a delete, and as the change found it, nil for a create.
+func (c ResourceChange) states(at time.Time) (next, old *store.Resource) {
+	state := func(spec json.RawMessage, labels map[string]string) *store.Resource {
+		return &store.Resource{Meta: store.Meta{ID: c.ID, Kind: c.Kind, Scope: c.Scope, Server: c.Server, Labels: labels}, Spec: spec}
+	}
+	switch c.Op {
+	case OpCreate:
+		return state(c.After, c.Labels), nil
+	case OpDelete:
+		old = state(c.Before, c.Labels)
+		next = old.Clone()
+		next.DeletedAt = &at
+		return next, old
+	}
+	return state(c.After, c.Labels), state(c.Before, c.LabelsBefore)
 }
 
 // maxUndoDepth bounds how far back an undo of undos is followed to find

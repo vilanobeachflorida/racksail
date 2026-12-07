@@ -15,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -29,9 +30,24 @@ func pending(t *testing.T, e *modulestest.Env) *agent.NetworkChange {
 	return st.Pending
 }
 
+// quiet waits until the reconcile queue has nothing queued or running.
+// Settle waits for jobs only, while what a change set or an outcome queues
+// is reconciled in the background. A test that stands in for the agent,
+// keeping a change or going back and then recording the outcome, waits for
+// quiet first: a reconcile between the two would apply the change again,
+// with a countdown of its own, as only the outcome says not to.
+func quiet(t *testing.T, e *modulestest.Env) {
+	t.Helper()
+	waitFor(t, "the reconcile queue to be quiet", func() bool {
+		s := e.Runner.Stats()
+		return s.Queued == 0 && s.Running == 0
+	})
+}
+
 // keep keeps the change waiting, as the panel's confirm operation does.
 func keep(t *testing.T, e *modulestest.Env, m *Module) {
 	t.Helper()
+	quiet(t, e)
 	p := pending(t, e)
 	if p == nil {
 		t.Fatal("no network change waits to be kept")
@@ -218,7 +234,10 @@ func TestAChangeMadeWhileAnotherWaitsGetsACountdownOfItsOwn(t *testing.T) {
 	}
 
 	// Nobody keeps it, so it goes back, taking the route with it, and the
-	// first change stays. Nothing applies it again on its own.
+	// first change stays. Nothing applies it again on its own. The route
+	// was applied by the first of the reconciles keeping the first change
+	// queued, so the others are waited for before it goes back.
+	quiet(t, e)
 	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: second.Token}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -287,6 +306,53 @@ func TestBridgesDontWaitForAnotherChange(t *testing.T) {
 	}
 }
 
+// executor runs steps through the agent, as the reconcile runner does.
+type executor struct{ agent agent.Client }
+
+func (x executor) Run(ctx context.Context, steps []agent.Step) ([]agent.StepResult, error) {
+	return agent.Execute(ctx, x.agent, steps, agent.CallOptions{}, nil)
+}
+
+// A reconcile planned before a change was committed applies the
+// configuration as it is when the reconcile applies it, so it doesn't take
+// the change back: an address planned before a VM's bridge was added, as
+// keeping a change has every address reconciled, leaves the bridge.
+func TestAReconcilePlannedBeforeAChangeDoesntTakeItBack(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	takeOver(t, e)
+	keep(t, e, m)
+	quiet(t, e)
+	a := addressOf(t, e, "203.0.113.20")
+	r := addressReconciler{m}
+	plan, err := r.Plan(ctx, a, reconcile.Request{Read: e.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "A VM's bridge", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Bridge.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, BridgeSpec{Name: "rsbr4", Mode: capabilities.BridgeNAT, Subnets: []string{"10.64.4.0/24"}}),
+	}}})
+	bridged := func() bool {
+		cfg, _ := e.Machine.Backend().Network.Config(ctx)
+		_, ok := cfg["50-racksail-rsbr4.netdev"]
+		return ok
+	}
+	if !bridged() {
+		t.Fatal("the bridge wasn't applied")
+	}
+	if _, err := r.Apply(ctx, a, plan, executor{e.Agent}); err != nil {
+		t.Fatal(err)
+	}
+	if !bridged() {
+		cfg, _ := e.Machine.Backend().Network.Config(ctx)
+		t.Errorf("the address took the bridge away: %v", slices.Sorted(maps.Keys(cfg)))
+	}
+	if p := pending(t, e); p != nil {
+		t.Errorf("pending = %+v", p)
+	}
+}
+
 func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	e, m := started(t, modulestest.Options{})
 	ctx := context.Background()
@@ -296,6 +362,7 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 		Spec: spec(t, AddressSpec{Address: "192.0.2.5", Prefix: 24, Interface: "enp9s0", External: true, Role: capabilities.AddressReserved}),
 	}}})
 	takeOver(t, e)
+	quiet(t, e)
 	p := pending(t, e)
 	if p == nil {
 		t.Fatal("nothing waits")
@@ -354,6 +421,7 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	next := a.Spec
 	next.Prefix = 25
 	cs := e.MustApply(t, changeset.Request{Title: "Narrow it", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Address.Name(), ID: a.ID, Spec: spec(t, next)}}})
+	quiet(t, e)
 	p = pending(t, e)
 	if p == nil {
 		t.Fatal("nothing waits")
@@ -399,8 +467,8 @@ func TestHostname(t *testing.T) {
 	if name, _ := e.Machine.Backend().Network.Hostname(ctx); name != "web1" {
 		t.Errorf("hostname = %q", name)
 	}
-	hosts, err := e.Machine.Backend().Files.ReadFile(ctx, hostsFile, 1<<20)
-	if err != nil || !strings.Contains(string(hosts), "127.0.1.1\tweb1.example.com web1\t"+hostsMarker) {
+	hosts, err := e.Machine.Backend().Files.ReadFile(ctx, system.HostsFile, 1<<20)
+	if err != nil || !strings.Contains(string(hosts), "127.0.1.1\tweb1.example.com web1\t"+system.HostsMarker) {
 		t.Errorf("/etc/hosts = %q, %v", hosts, err)
 	}
 	if st := settingsOf(t, e).Status; st.FQDN != "web1.example.com" {
@@ -410,24 +478,6 @@ func TestHostname(t *testing.T) {
 	bad.Domain = "not a domain"
 	if _, err := e.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Settings.Name(), ID: s.ID, Spec: spec(t, bad)}}}); err == nil {
 		t.Error("a bad domain was taken")
-	}
-}
-
-func TestRenderHosts(t *testing.T) {
-	debian := "127.0.0.1\tlocalhost\n127.0.1.1\tdebian.lan\tdebian\n\n::1     localhost ip6-localhost ip6-loopback\n"
-	got := string(RenderHosts([]byte(debian), "web1", "web1.example.com"))
-	want := "127.0.0.1\tlocalhost\n127.0.1.1\tweb1.example.com web1\t# racksail\n\n::1     localhost ip6-localhost ip6-loopback\n"
-	if got != want {
-		t.Errorf("hosts = %q, want %q", got, want)
-	}
-	if again := string(RenderHosts([]byte(got), "web1", "web1.example.com")); again != got {
-		t.Errorf("rendering twice changed it: %q", again)
-	}
-	if fresh := string(RenderHosts(nil, "box", "")); fresh != "127.0.1.1\tbox\t# racksail\n" {
-		t.Errorf("an empty file = %q", fresh)
-	}
-	if two := string(RenderHosts([]byte("127.0.1.1 a\n127.0.1.1 b\n10.0.0.1 db\n"), "c", "")); two != "127.0.1.1\tc\t# racksail\n10.0.0.1 db\n" {
-		t.Errorf("two lines for the address = %q", two)
 	}
 }
 

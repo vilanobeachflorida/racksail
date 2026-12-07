@@ -79,8 +79,9 @@ func (m *Module) Kinds() []store.Kind { return []store.Kind{Recipe, Cache} }
 
 // Reconcilers implements modules.ReconcilerProvider.
 func (m *Module) Reconcilers() []reconcile.Reconciler {
+	recipes := recipeReconciler{m: m}
 	return []reconcile.Reconciler{
-		reconcile.Typed(Recipe, recipeReconciler{m: m}),
+		merging{Reconciler: reconcile.Typed(Recipe, recipes), r: recipes},
 		reconcile.Typed(Cache, cacheReconciler{m: m}),
 	}
 }

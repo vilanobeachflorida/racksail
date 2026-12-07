@@ -3,10 +3,11 @@ package security
 import (
 	"bytes"
 	"path"
-	"regexp"
 	"regexp/syntax"
 	"strings"
 	"sync"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // The web-shell rules find PHP files that let whoever reaches them run
@@ -54,7 +55,7 @@ type Rule struct {
 	Severity Severity `json:"severity" enum:"critical,high,medium" doc:"How sure the rule is: critical for a known shell, high for code that runs what a request sends, medium for code hidden the way shells hide"`
 	// re reads content whose ASCII letters were lowered; a rule without
 	// one finds its match with find, in the content as it is.
-	re   *regexp.Regexp
+	re   *lazyregexp.Regexp
 	find func(content []byte) []int
 	// needs is what content holds wherever the rule matches.
 	needs *cond
@@ -73,7 +74,7 @@ func rule(id, title string, sev Severity, pattern string) Rule {
 	if err := lowerPattern(tree); err != nil {
 		panic("rule " + id + ": " + err.Error())
 	}
-	return Rule{ID: id, Title: title, Severity: sev, re: regexp.MustCompile(tree.String()), needs: needOf(tree).cond()}
+	return Rule{ID: id, Title: title, Severity: sev, re: lazyregexp.New(tree.String()), needs: needOf(tree).cond()}
 }
 
 // imageMagic are how GIF, PNG and JPEG files start. They are raw bytes,
@@ -121,8 +122,9 @@ var rules = []Rule{
 }
 
 // needles finds the strings the rules need, which the rules' conditions
-// refer to by their place in it.
-var needles = func() *automaton {
+// refer to by their place in it. It is built when content is first
+// scanned, rather than in every process the binary starts.
+var needles = sync.OnceValue(func() *automaton {
 	var strs []string
 	for _, r := range rules {
 		strs = r.needs.strings(strs)
@@ -136,7 +138,7 @@ var needles = func() *automaton {
 		r.needs.index(of)
 	}
 	return newAutomaton(strs)
-}()
+})
 
 // lowered holds the buffers content is lowered into, as large as the
 // largest file the rules read.
@@ -217,8 +219,9 @@ func ScanContent(name string, content []byte) []Match {
 	if !LooksLikePHP(name, content) {
 		return nil
 	}
-	found := make([]bool, needles.count)
-	needles.find(content, found)
+	n := needles()
+	found := make([]bool, n.count)
+	n.find(content, found)
 	var out []Match
 	var low *[]byte
 	for _, r := range rules {

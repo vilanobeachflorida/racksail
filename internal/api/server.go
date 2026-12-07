@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"reflect"
-	"regexp"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -29,6 +28,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
@@ -132,6 +132,11 @@ type Options struct {
 	UI  http.Handler
 	Log *slog.Logger
 	Now func() time.Time
+	// Documented builds a server for its document rather than to serve it,
+	// as the racksail command does: one that documents the operations of
+	// kinds, which the panel's server leaves to one built when its document
+	// or its operations are asked for.
+	Documented bool
 }
 
 // Errors of the API itself.
@@ -149,8 +154,10 @@ type Server struct {
 	mux     *http.ServeMux
 	api     huma.API
 	kinds   *store.KindRegistry
-	docs    map[string]kindDoc
 	limiter *limiter
+	// operations is the operations catalog, built the first time it is
+	// asked for.
+	operations func() []Operation
 	// catalog is the answer of GET /events/types.
 	catalog eventCatalog
 	// crossOrigin keeps other sites' pages from changing anything with the
@@ -222,10 +229,11 @@ func New(opts Options) *Server {
 	}
 	closing, close := context.WithCancel(context.Background())
 	s := &Server{
-		opts: opts, mux: mux, api: humago.New(mux, cfg), kinds: kinds, docs: map[string]kindDoc{},
+		opts: opts, mux: mux, api: humago.New(mux, cfg), kinds: kinds,
 		limiter: newLimiter(opts.RateLimit, opts.Now), noSignIn: noSignIn, closing: closing, close: close,
 		crossOrigin: http.NewCrossOriginProtection(),
 	}
+	s.operations = sync.OnceValue(func() []Operation { return Catalog(s.documentation().api.OpenAPI()) })
 	if noSignIn && opts.Services.Store != nil {
 		opts.Log.Error("the panel has no way to sign anyone in, so it refuses every request that needs a signed-in user")
 	}
@@ -249,7 +257,7 @@ func New(opts Options) *Server {
 	if opts.Modules != nil {
 		for _, m := range opts.Modules.All() {
 			if p, ok := m.(modules.APIProvider); ok {
-				p.RegisterAPI(s.api, opts.Services)
+				p.RegisterAPI(moduleAPI{API: s.api, server: s}, opts.Services)
 			}
 		}
 	}
@@ -260,6 +268,9 @@ func New(opts Options) *Server {
 	if _, err := s.eventTypeList(); err != nil {
 		// Like a schema Huma can't build, this is a mistake in the code.
 		panic(fmt.Sprintf("api: describing event types: %v", err))
+	}
+	if !s.opts.Documented {
+		s.forgetAnswers()
 	}
 	mux.HandleFunc("GET "+Prefix+"/openapi.json", s.serveOpenAPI)
 	// Everything under /api is the API's, so paths no operation matches get
@@ -309,7 +320,46 @@ func (s *Server) API() huma.API { return s.api }
 
 // OpenAPI returns the OpenAPI document.
 func (s *Server) OpenAPI() ([]byte, error) {
-	return json.MarshalIndent(s.api.OpenAPI(), "", "  ")
+	return json.MarshalIndent(s.documentation().api.OpenAPI(), "", "  ")
+}
+
+// documentation returns a server that documents every operation: this one
+// when it does, otherwise one built like it. Modules don't use their
+// services while they register operations, and only keep services that
+// hold a store, so it needs none but the kinds.
+func (s *Server) documentation() *Server {
+	if s.opts.Documented {
+		return s
+	}
+	return New(Options{Modules: s.opts.Modules, Services: &modules.Services{Kinds: s.kinds}, Documented: true})
+}
+
+// moduleAPI is the API a server gives modules to register their operations
+// on: the server's own, through which Document finds the server.
+type moduleAPI struct {
+	huma.API
+	server *Server
+}
+
+// Config is the API's configuration, which Huma reads from the API it
+// registers operations on.
+func (a moduleAPI) Config() huma.Config {
+	if c, ok := a.API.(interface{ Config() huma.Config }); ok {
+		return c.Config()
+	}
+	return huma.Config{}
+}
+
+// Document returns the whole API document of the server that gave a module
+// its API. The document of that API leaves out the operations of kinds,
+// which the panel's server doesn't document, so Document builds a server
+// that does: it takes a while and a lot of memory, so keep what you need
+// of it rather than the document.
+func Document(a huma.API) *huma.OpenAPI {
+	if m, ok := a.(moduleAPI); ok {
+		return m.server.documentation().api.OpenAPI()
+	}
+	return a.OpenAPI()
 }
 
 func (s *Server) serveOpenAPI(w http.ResponseWriter, r *http.Request) {
@@ -442,7 +492,7 @@ func (s *Server) requireActor(ctx huma.Context, next func(huma.Context)) {
 	next(ctx)
 }
 
-var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{8,128}$`)
+var requestIDPattern = lazyregexp.New(`^[A-Za-z0-9_.-]{8,128}$`)
 
 type statusRecorder struct {
 	http.ResponseWriter

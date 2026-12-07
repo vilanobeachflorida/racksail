@@ -15,12 +15,13 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Outcome is what becomes of a line here.
@@ -216,16 +217,16 @@ func split(s string) []string {
 }
 
 var (
-	frontTarget = regexp.MustCompile(`^/?index\.php(/\$1|\?.*)?$`)
-	anyPattern  = regexp.MustCompile(`^(\^|\.|\.\*|\.\+|\^\(\.\*\)\$|\^\(\.\+\)\$|\^\.\*\$|\(\.\*\)|\^\(\.\*\)|\.\?|\^/?\(\.\*\)\$?)$`)
-	fileCond    = regexp.MustCompile(`^%\{(REQUEST_FILENAME|SCRIPT_FILENAME)\}$`)
-	notFile     = regexp.MustCompile(`^!-[fdl]$`)
-	httpsOff    = regexp.MustCompile(`(?i)^(off|!on|!=on|!https|^off$)$`)
-	httpsTarget = regexp.MustCompile(`^https://%\{(HTTP_HOST|SERVER_NAME)\}(/\$1|%\{REQUEST_URI\}|\$1|/%1)?$`)
+	frontTarget = lazyregexp.New(`^/?index\.php(/\$1|\?.*)?$`)
+	anyPattern  = lazyregexp.New(`^(\^|\.|\.\*|\.\+|\^\(\.\*\)\$|\^\(\.\+\)\$|\^\.\*\$|\(\.\*\)|\^\(\.\*\)|\.\?|\^/?\(\.\*\)\$?)$`)
+	fileCond    = lazyregexp.New(`^%\{(REQUEST_FILENAME|SCRIPT_FILENAME)\}$`)
+	notFile     = lazyregexp.New(`^!-[fdl]$`)
+	httpsOff    = lazyregexp.New(`(?i)^(off|!on|!=on|!https|^off$)$`)
+	httpsTarget = lazyregexp.New(`^https://%\{(HTTP_HOST|SERVER_NAME)\}(/\$1|%\{REQUEST_URI\}|\$1|/%1)?$`)
 	securityHdr = []string{"x-content-type-options", "x-frame-options", "strict-transport-security", "referrer-policy", "x-xss-protection"}
 	indexFiles  = []string{"index.php", "index.html", "index.htm"}
 	// trailingSlash is Laravel's rule that sends /path/ to /path.
-	trailingSlash = regexp.MustCompile(`^%1$`)
+	trailingSlash = lazyregexp.New(`^%1$`)
 )
 
 // rule is a RewriteRule with the conditions before it.
@@ -385,7 +386,7 @@ func classify(d directive) (Outcome, string, string) {
 // hiddenPatterns are what <Files> sections that only keep hidden and
 // configuration files from visitors match, which the native stack never
 // serves anyway.
-var hiddenPatterns = regexp.MustCompile(`(?i)^(\^?\\?\.(ht|user\.ini|env|git).*|\.ht\*|\.htaccess|\.htpasswd|\.user\.ini|\.env|\^\\\.)$`)
+var hiddenPatterns = lazyregexp.New(`(?i)^(\^?\\?\.(ht|user\.ini|env|git).*|\.ht\*|\.htaccess|\.htpasswd|\.user\.ini|\.env|\^\\\.)$`)
 
 func protectsHidden(args []string) bool {
 	if len(args) == 0 {
@@ -471,11 +472,11 @@ const MaxPasswordFile = 256 << 10
 
 // passwordName is a user's or a group's name in a password file: no
 // spaces, colons or control characters.
-var passwordName = regexp.MustCompile(`^[^\s:#]{1,255}$`)
+var passwordName = lazyregexp.New(`^[^\s:#]{1,255}$`)
 
 // digestHash is the hash of a line of htdigest's files: the MD5 of the
 // user, the realm and the password, in hexadecimal.
-var digestHash = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var digestHash = lazyregexp.New(`^[0-9a-f]{32}$`)
 
 // CheckPasswordFile reports whether data is what AuthUserFile or
 // AuthGroupFile read: text whose every line but comments and blank ones
@@ -529,7 +530,7 @@ func CheckPasswordFile(data []byte) error {
 
 // passwordDirective matches the lines that name a password file, with the
 // indentation before them and the directive's name.
-var passwordDirective = regexp.MustCompile(`(?i)^([ \t]*)(AuthUserFile|AuthGroupFile)[ \t]+(.*)$`)
+var passwordDirective = lazyregexp.New(`(?i)^([ \t]*)(AuthUserFile|AuthGroupFile)[ \t]+(.*)$`)
 
 // RewritePasswordFiles returns a .htaccess file whose AuthUserFile and
 // AuthGroupFile lines name the files to says instead of those they named,
