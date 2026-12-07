@@ -3,18 +3,34 @@
 //
 //   bin/racksail dev --fresh --data .dev-docs
 //   npm --prefix docs/site run screenshots
+//   npm --prefix docs/site run screenshots -- command-bar home-dark
 //
+// It takes every screenshot, or only those it is given the names of.
 // RACKSAIL_DOCS_PANEL is the panel's address, http://127.0.0.1:7070 unless
 // set. The script gives the simulated server something to show first,
 // through the API as the developer racksail dev signs everyone in as: a
 // customer's account with a site, a DNS zone and mail. Then it opens each
-// screen in Chromium, as Playwright installs it for the end-to-end suites
-// (npm --prefix test/e2e run browsers), and writes it to
+// screen in Chromium, with the Playwright the end-to-end suites pin
+// (npm --prefix test/e2e ci, and npm --prefix test/e2e run browsers once),
+// so the site installs nothing for it, and writes it to
 // src/assets/screenshots/, in the light theme unless its name says dark.
 import { mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
 
+/** Loads Playwright from the end-to-end suites' packages. */
+function playwright() {
+  const require = createRequire(new URL("../../../test/e2e/package.json", import.meta.url));
+  try {
+    return require("@playwright/test");
+  } catch (err) {
+    throw new Error("the screenshots use the end-to-end suites' Playwright: run npm --prefix test/e2e ci first", {
+      cause: err,
+    });
+  }
+}
+
+const { chromium } = playwright();
 const panel = (process.env.RACKSAIL_DOCS_PANEL ?? "http://127.0.0.1:7070").replace(/\/$/, "");
 const out = fileURLToPath(new URL("../src/assets/screenshots/", import.meta.url));
 const domain = "northwind.example";
@@ -157,33 +173,60 @@ async function shoot(page, name) {
   console.log(`src/assets/screenshots/${name}.png`);
 }
 
-const { site, zone } = await seed();
+/** A change's preview, before anything is applied: a new zone's. */
+async function changePreview(context) {
+  const page = await open(context, "/dns/zones/new");
+  const dialog = page.getByRole("dialog", { name: "Add a zone" });
+  await dialog.getByRole("textbox", { name: /Domain/ }).fill(`docs.${domain}`);
+  await dialog.getByRole("button", { name: "Preview the change" }).click();
+  await page.getByRole("dialog", { name: `Add the zone docs.${domain}` }).waitFor();
+  await settle(page);
+  return page;
+}
+
+/** The command bar over the home screen, finding what the customer has by its name. */
+async function commandBar(context) {
+  const page = await open(context, "/");
+  await page.keyboard.press("ControlOrMeta+k");
+  const bar = page.getByRole("dialog", { name: "Command bar" });
+  await bar.getByRole("combobox").fill("northwind");
+  await bar.getByRole("group", { name: "Resources" }).getByRole("option").first().waitFor();
+  await settle(page);
+  return page;
+}
+
+// Each screenshot by its name, opened in the light appearance unless its
+// name says dark, with what seed made.
+const shots = {
+  home: (context) => open(context, "/"),
+  site: (context, made) => open(context, `/web/sites/${made.site}`),
+  "dns-zone": (context, made) => open(context, `/dns/zones/${made.zone}`),
+  mailboxes: (context) => open(context, "/mail/mailboxes"),
+  modules: (context) => open(context, "/settings/modules"),
+  changes: (context) => open(context, "/changes"),
+  "command-bar": commandBar,
+  "change-preview": changePreview,
+  "home-dark": (context) => open(context, "/"),
+};
+const names = process.argv.slice(2);
+for (const name of names) {
+  if (!Object.hasOwn(shots, name)) {
+    throw new Error(`there is no screenshot called ${name}; there are ${Object.keys(shots).join(", ")}`);
+  }
+}
+
+const made = await seed();
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch();
 try {
   const options = { viewport: { width: 1440, height: 900 }, locale: "en-US", timezoneId: "UTC" };
   const light = await browser.newContext({ ...options, colorScheme: "light" });
-  await shoot(await open(light, "/"), "home");
-  await shoot(await open(light, `/web/sites/${site}`), "site");
-  await shoot(await open(light, `/dns/zones/${zone}`), "dns-zone");
-  await shoot(await open(light, "/mail/mailboxes"), "mailboxes");
-  await shoot(await open(light, "/settings/modules"), "modules");
-  await shoot(await open(light, "/changes"), "changes");
-
-  // A change's preview, before anything is applied: a new zone's.
-  const zonePage = await open(light, "/dns/zones/new");
-  const dialog = zonePage.getByRole("dialog", { name: "Add a zone" });
-  await dialog.getByRole("textbox", { name: /Domain/ }).fill(`docs.${domain}`);
-  await dialog.getByRole("button", { name: "Preview the change" }).click();
-  await zonePage.getByRole("dialog", { name: `Add the zone docs.${domain}` }).waitFor();
-  await settle(zonePage);
-  await shoot(zonePage, "change-preview");
-
-  await light.close();
-
   const dark = await browser.newContext({ ...options, colorScheme: "dark" });
-  await shoot(await open(dark, "/"), "home-dark");
-  await dark.close();
+  for (const [name, take] of Object.entries(shots)) {
+    if (names.length === 0 || names.includes(name)) {
+      await shoot(await take(name.endsWith("-dark") ? dark : light, made), name);
+    }
+  }
 } finally {
   await browser.close();
 }

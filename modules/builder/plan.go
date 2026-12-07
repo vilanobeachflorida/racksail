@@ -223,9 +223,14 @@ func RenderScript(p BuildPlan) string {
 	w("PREFIX=%s", shellQuote(scriptPrefix(p)))
 	w("SRC=/build/src")
 	w("WORK=/build/tmp")
-	w("JOBS=\"${RACKSAIL_JOBS:-2}\"")
-	w("export LC_ALL=C.UTF-8 HOME=\"$WORK\" TMPDIR=\"$WORK\"")
+	// The script names only what it uses, so ShellCheck finds no variable
+	// left unused: the jobs of what compiles, and the multiarch directory
+	// PHP's configure and its links to Debian's headers are told of.
 	if !p.Binary {
+		w("JOBS=\"${RACKSAIL_JOBS:-2}\"")
+	}
+	w("export LC_ALL=C.UTF-8 HOME=\"$WORK\" TMPDIR=\"$WORK\"")
+	if c.Runtime == PHP {
 		w("MULTIARCH=\"$(gcc -print-multiarch)\"")
 	}
 	w("")
@@ -271,10 +276,11 @@ const pythonScriptHead = `printf '%s\n' '#!/bin/sh' "'''exec' \"\$(dirname -- \"
 // PHP one, as phar, asks the PATH for php. Ruby writes its commands that
 // way itself, built with --enable-load-relative.
 func renderRelativeScripts(b *strings.Builder, runtime string) {
-	var pattern, head string
+	var pattern, head, interp string
 	switch runtime {
 	case Python:
-		pattern, head = "python", pythonScriptHead
+		// The new first line runs the python the old one named.
+		pattern, head, interp = "python", pythonScriptHead, "\t\tinterp=\"${first##*/}\"\n"
 	case PHP:
 		pattern, head = "php", `printf '%s\n' '#!/usr/bin/env php'`
 	default:
@@ -286,8 +292,7 @@ for f in "$PREFIX"/bin/*; do
 	first="$(head -n 1 "$f" | tr -d '\000')"
 	case "$first" in
 	"#!$PREFIX/bin/` + pattern + `"*)
-		interp="${first##*/}"
-		{ ` + head + `; tail -n +2 "$f"; } > "$WORK/script"
+` + interp + `		{ ` + head + `; tail -n +2 "$f"; } > "$WORK/script"
 		cat "$WORK/script" > "$f"
 		;;
 	esac
@@ -359,8 +364,14 @@ func phpOptions(p BuildPlan) []string {
 }
 
 // compatDir holds links to headers Debian keeps in its multiarch
-// directories, where configure scripts of old PHP versions don't look.
+// directories, where configure scripts of old PHP versions don't look:
+// compatHeaders in its include directory and compatLibraries in its lib.
 const compatDir = "/build/tmp/compat"
+
+var (
+	compatHeaders   = []string{"gmp.h"}
+	compatLibraries = []string{"libgmp.so"}
+)
 
 func renderPHP(b *strings.Builder, p BuildPlan) {
 	c := p.Recipe
@@ -368,12 +379,12 @@ func renderPHP(b *strings.Builder, p BuildPlan) {
 	w("step %s", shellQuote("Unpacking PHP "+c.Version))
 	copySource(b, p.Sources[0].Name, `"$WORK/php"`)
 	w("mkdir -p %s/include \"%s/lib/$MULTIARCH\"", compatDir, compatDir)
-	w("for h in gmp.h; do")
-	w("\tif [ -e \"/usr/include/$MULTIARCH/$h\" ]; then ln -sf \"/usr/include/$MULTIARCH/$h\" %s/include/$h; fi", compatDir)
-	w("done")
-	w("for l in libgmp.so; do")
-	w("\tif [ -e \"/usr/lib/$MULTIARCH/$l\" ]; then ln -sf \"/usr/lib/$MULTIARCH/$l\" \"%s/lib/$MULTIARCH/$l\"; fi", compatDir)
-	w("done")
+	for _, h := range compatHeaders {
+		w("if [ -e \"/usr/include/$MULTIARCH/%s\" ]; then ln -sf \"/usr/include/$MULTIARCH/%s\" %s/include/%s; fi", h, h, compatDir, h)
+	}
+	for _, l := range compatLibraries {
+		w("if [ -e \"/usr/lib/$MULTIARCH/%s\" ]; then ln -sf \"/usr/lib/$MULTIARCH/%s\" \"%s/lib/$MULTIARCH/%s\"; fi", l, l, compatDir, l)
+	}
 	w("cd \"$WORK/php\"")
 	w("step %s", shellQuote("Configuring PHP "+c.Version))
 	if compareVersions(versionLine(c.Version), "5.5") < 0 {
@@ -422,8 +433,9 @@ func renderPHP(b *strings.Builder, p BuildPlan) {
 	// PHP finds the extensions through the variable the bundle's commands
 	// set to wherever the bundle is, which PHP reads in ini files. Zend
 	// extensions load by their full path, as PHP before 5.5 takes no other.
+	// The variable is written as it is, for PHP to expand.
 	b.WriteString(`EXTDIR="$("$PREFIX/bin/php-config" --extension-dir)"
-EXTDIR='${` + phpRootVar + `}'"/${EXTDIR#"$PREFIX"/}"
+EXTDIR="\${` + phpRootVar + `}/${EXTDIR#"$PREFIX"/}"
 {
 	echo '; The extensions this build loads, from wherever the bundle is.'
 	echo "extension_dir = \"$EXTDIR\""
@@ -573,7 +585,7 @@ func renderBundleLibraries(b *strings.Builder) {
 	w("chmod u+w \"$LIBS\"/* 2>/dev/null || true")
 	w("for lib in \"$LIBS\"/*; do")
 	w("\t[ -e \"$lib\" ] || continue")
-	w("\tpatchelf --set-rpath '$ORIGIN' \"$lib\"")
+	w("\tpatchelf --set-rpath \"\\$ORIGIN\" \"$lib\"")
 	w("done")
 	w("while read -r f; do")
 	w("\trel=\"$(realpath --relative-to=\"$(dirname \"$f\")\" \"$LIBS\")\"")
@@ -592,14 +604,15 @@ func renderCheck(b *strings.Builder, p BuildPlan) {
 	case PHP:
 		w("\"$PREFIX/bin/php\" -v")
 		w("\"$PREFIX/bin/php\" -m > \"$WORK/modules\"")
-		var names []string
-		for _, e := range p.Extensions {
-			names = append(names, shellQuote(e.Listed))
-		}
-		if len(names) > 0 {
-			w("for m in %s; do", strings.Join(names, " "))
-			w("\tgrep -qix \"$m\" \"$WORK/modules\" || { echo \"The build doesn't load $m.\" >&2; exit 1; }")
-			w("done")
+		// One line for each extension, as a loop over one would be a
+		// mistake to ShellCheck.
+		if len(p.Extensions) > 0 {
+			w("check_module() {")
+			w("\tgrep -qix \"$1\" \"$WORK/modules\" || { echo \"The build doesn't load $1.\" >&2; exit 1; }")
+			w("}")
+			for _, e := range p.Extensions {
+				w("check_module %s", shellQuote(e.Listed))
+			}
 		}
 	case Node:
 		w("\"$PREFIX/bin/node\" --version")

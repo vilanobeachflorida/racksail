@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 8.4.26 for linux/amd64; recipe 2bcbda9e7611f34dc169da000e1fbcafba4be52f03fa756cdf9a4e502aa28b0b.
+# Builds PHP 8.4.26 for linux/amd64; recipe 51d615f4690dc8d97db1f9de93343bb57ba5b7ca800916b119cc320cb04d74f8.
 # Written by Racksail's builder; it runs in a Debian bookworm build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/2bcbda9e7611f34dc169da000e1fbcafba4be52f03fa756cdf9a4e502aa28b0b
+PREFIX=/opt/racksail/runtimes/builds/51d615f4690dc8d97db1f9de93343bb57ba5b7ca800916b119cc320cb04d74f8
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -15,12 +15,8 @@ step 'Unpacking PHP 8.4.26'
 mkdir -p "$WORK/php"
 cp -R --preserve=timestamps "$SRC/php/." "$WORK/php"/
 mkdir -p /build/tmp/compat/include "/build/tmp/compat/lib/$MULTIARCH"
-for h in gmp.h; do
-	if [ -e "/usr/include/$MULTIARCH/$h" ]; then ln -sf "/usr/include/$MULTIARCH/$h" /build/tmp/compat/include/$h; fi
-done
-for l in libgmp.so; do
-	if [ -e "/usr/lib/$MULTIARCH/$l" ]; then ln -sf "/usr/lib/$MULTIARCH/$l" "/build/tmp/compat/lib/$MULTIARCH/$l"; fi
-done
+if [ -e "/usr/include/$MULTIARCH/gmp.h" ]; then ln -sf "/usr/include/$MULTIARCH/gmp.h" /build/tmp/compat/include/gmp.h; fi
+if [ -e "/usr/lib/$MULTIARCH/libgmp.so" ]; then ln -sf "/usr/lib/$MULTIARCH/libgmp.so" "/build/tmp/compat/lib/$MULTIARCH/libgmp.so"; fi
 cd "$WORK/php"
 step 'Configuring PHP 8.4.26'
 ./configure \
@@ -66,7 +62,7 @@ make -j"$JOBS"
 make install
 step 'Writing the ini files'
 EXTDIR="$("$PREFIX/bin/php-config" --extension-dir)"
-EXTDIR='${RACKSAIL_PHP_ROOT}'"/${EXTDIR#"$PREFIX"/}"
+EXTDIR="\${RACKSAIL_PHP_ROOT}/${EXTDIR#"$PREFIX"/}"
 {
 	echo '; The extensions this build loads, from wherever the bundle is.'
 	echo "extension_dir = \"$EXTDIR\""
@@ -112,7 +108,6 @@ for f in "$PREFIX"/bin/*; do
 	first="$(head -n 1 "$f" | tr -d '\000')"
 	case "$first" in
 	"#!$PREFIX/bin/php"*)
-		interp="${first##*/}"
 		{ printf '%s\n' '#!/usr/bin/env php'; tail -n +2 "$f"; } > "$WORK/script"
 		cat "$WORK/script" > "$f"
 		;;
@@ -141,7 +136,7 @@ touch "$WORK/elves"
 chmod u+w "$LIBS"/* 2>/dev/null || true
 for lib in "$LIBS"/*; do
 	[ -e "$lib" ] || continue
-	patchelf --set-rpath '$ORIGIN' "$lib"
+	patchelf --set-rpath "\$ORIGIN" "$lib"
 done
 while read -r f; do
 	rel="$(realpath --relative-to="$(dirname "$f")" "$LIBS")"
@@ -151,7 +146,13 @@ done < "$WORK/elves"
 step 'Checking the build'
 "$PREFIX/bin/php" -v
 "$PREFIX/bin/php" -m > "$WORK/modules"
-for m in gd intl 'Zend OPcache' pdo_mysql redis xdebug; do
-	grep -qix "$m" "$WORK/modules" || { echo "The build doesn't load $m." >&2; exit 1; }
-done
+check_module() {
+	grep -qix "$1" "$WORK/modules" || { echo "The build doesn't load $1." >&2; exit 1; }
+}
+check_module gd
+check_module intl
+check_module 'Zend OPcache'
+check_module pdo_mysql
+check_module redis
+check_module xdebug
 step 'Done'

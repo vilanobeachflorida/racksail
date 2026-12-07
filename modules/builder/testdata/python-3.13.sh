@@ -1,13 +1,12 @@
 #!/bin/sh
-# Builds Python 3.13.16 for linux/amd64; recipe 5b245d434cfb479344bb4042a7bd7e7e18536e070bd8697d5f51208cfbdf6d5c.
+# Builds Python 3.13.16 for linux/amd64; recipe 9f382d9a937e1212ab92584c34c62d31cdfd8e05d811128a9e4252e4130eee60.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/5b245d434cfb479344bb4042a7bd7e7e18536e070bd8697d5f51208cfbdf6d5c
+PREFIX=/opt/racksail/runtimes/builds/9f382d9a937e1212ab92584c34c62d31cdfd8e05d811128a9e4252e4130eee60
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
 export LC_ALL=C.UTF-8 HOME="$WORK" TMPDIR="$WORK"
-MULTIARCH="$(gcc -print-multiarch)"
 
 step() { printf '==> %s\n' "$*"; }
 
@@ -64,7 +63,7 @@ touch "$WORK/elves"
 chmod u+w "$LIBS"/* 2>/dev/null || true
 for lib in "$LIBS"/*; do
 	[ -e "$lib" ] || continue
-	patchelf --set-rpath '$ORIGIN' "$lib"
+	patchelf --set-rpath "\$ORIGIN" "$lib"
 done
 while read -r f; do
 	rel="$(realpath --relative-to="$(dirname "$f")" "$LIBS")"

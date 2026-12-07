@@ -464,11 +464,12 @@ sdk-check: $(SDK_TS_DEPS)
 	cd sdk/python && PYTHONPATH=src $(PYTHON) -B -m unittest discover -s tests
 
 # Every shell script in the repository, found by its first line whatever
-# its name, such as iso/auto/config and the live system's hooks. Golden
-# files in testdata and the fixtures' synthetic servers are left out: they
-# are data, and the renderers that write them have their own tests. The
+# its name, such as iso/auto/config, the live system's hooks and the build
+# scripts the builder's golden files keep, which its own test checks for
+# every popular build too. The fixtures' synthetic servers are left out:
+# their scripts are data, what a migrated server happens to hold. The
 # number sign is written \043 because make versions disagree on escaping it.
-SHELL_SCRIPTS = $(shell git ls-files | grep -v -e '^\.' -e '/testdata/' -e '^test/fixtures/' | \
+SHELL_SCRIPTS = $(shell git ls-files | grep -v -e '^\.' -e '^test/fixtures/' | \
 	xargs awk 'FNR == 1 { if (substr($$0, 1, 2) == "\043!" && $$0 ~ /^..(\/usr\/bin\/env |\/bin\/)(ba|da)?sh( |$$)/) print FILENAME; nextfile }')
 
 # Lints the workflows and the shell scripts; CI runs it. actionlint also

@@ -3,6 +3,7 @@ package docs
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -156,7 +157,9 @@ func TestGuidesSayWhatMakeCheckRuns(t *testing.T) {
 
 // TestDevelopmentPageNamesWhatCIRuns holds the development page to the CI
 // workflow, which runs on every push and pull request: every target the
-// workflow runs is one the page names.
+// workflow runs is one the page names and says what it does, the checks
+// after make check and the builds in the table of what the packages' jobs
+// build, as make budgets once wasn't.
 func TestDevelopmentPageNamesWhatCIRuns(t *testing.T) {
 	ran := map[string]bool{}
 	for _, line := range strings.Split(read(t, "../.github/workflows/ci.yml"), "\n") {
@@ -171,8 +174,8 @@ func TestDevelopmentPageNamesWhatCIRuns(t *testing.T) {
 			}
 		}
 	}
-	if !ran["check"] {
-		t.Fatal("found no make check in the CI workflow")
+	if !ran["check"] || !ran["ci-lint"] {
+		t.Fatalf("the CI workflow runs %v, without make check and make ci-lint", slices.Sorted(maps.Keys(ran)))
 	}
 	body := read(t, page("architecture/development"))
 	code := strings.Join(append(fencedCode.FindAllString(body, -1), inlineCode.FindAllString(body, -1)...), "\n")

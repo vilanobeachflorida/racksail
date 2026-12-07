@@ -812,6 +812,9 @@ type failedJob struct {
 	ID, Type, Title string
 	Resource        string
 	Error           string
+	// Logged is the error racksail dev logged for the job, when it failed
+	// through one of the panel's own, which the job doesn't show (joblog.go).
+	Logged string
 }
 
 func (j failedJob) String() string {

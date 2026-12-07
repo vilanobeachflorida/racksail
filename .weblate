@@ -51,7 +51,7 @@ pull_message =
 [file_format_params]
 json_indent = 2
 json_indent_style = spaces
-json_sort_keys = false
+json_sort_keys = none
 json_use_compact_separators = false
 
 # Component discovery, installed on the first component, makes a component
