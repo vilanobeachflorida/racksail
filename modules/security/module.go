@@ -235,8 +235,8 @@ func settingsFrom(ctx context.Context, rd store.Reader) settings {
 	if raw, err := json.Marshal(objs[0].Spec.Settings); err == nil {
 		_ = json.Unmarshal(raw, &s)
 	}
-	s.MaxFileMB = min(max(s.MaxFileMB, 1), 2048)
-	s.SignatureChecks = min(max(s.SignatureChecks, 1), 50)
+	s.MaxFileMB = min(max(s.MaxFileMB, minClamFileMB), maxClamFileMB)
+	s.SignatureChecks = min(max(s.SignatureChecks, minSignatureChecks), maxSignatureChecks)
 	s.QuarantineDays = min(max(s.QuarantineDays, 1), 3650)
 	return s
 }

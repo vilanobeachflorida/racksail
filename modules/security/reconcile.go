@@ -52,9 +52,7 @@ func clamSteps(ctx context.Context, rd store.Reader, s settings, stopScanner, re
 		return nil, err
 	}
 	return append(steps,
-		WriteClamConfig.Titled("Configure ClamAV's scanner and signature updates", ClamConfigInput{
-			Clamd: renderClamd(s), Freshclam: renderFreshclam(s), RestartScanner: restartScanner && !stopScanner,
-		}),
+		WriteClamConfig.Titled("Configure ClamAV's scanner and signature updates", clamConfig(s, restartScanner && !stopScanner)),
 		agent.DisableUnits.Titled("Start ClamAV's scanner only when a scan needs it", agent.UnitsInput{Names: []string{clamdUnit}, Now: stopScanner, IfPresent: true}),
 		agent.EnableUnits.Titled("Keep ClamAV's signatures current", agent.UnitsInput{Names: []string{freshclamUnit}, Now: true, IfPresent: true}),
 	), nil

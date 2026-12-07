@@ -58,7 +58,7 @@ func TestCatalogModels(t *testing.T) {
 			t.Errorf("%s: the model says %+v, the picker %+v", r.ID, spec, *m)
 		}
 		need := int64(r.Requires.MemoryMB)
-		if room := modelSizeClasses[m.Size]; need > room {
+		if room := recipes.ModelMemoryMB[m.Size]; need > room {
 			t.Errorf("%s needs %d MB, more than the %d MB of a %s model", r.ID, need, room, m.Size)
 		}
 		if capped := settingsFor(LocalSpec{}, spec, system.MachineFacts{}).MemoryMax >> 20; capped < need {

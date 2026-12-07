@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -79,19 +82,71 @@ func newServer(t *testing.T, e Env) *Server {
 	return s
 }
 
-// client talks to the browser mode's handler as one browser would.
+// origin is where the tests' browsers load the page from.
+const origin = "https://192.0.2.10"
+
+// client talks to the browser mode's handler as one browser would. It adds
+// the headers a browser adds, as browsers set them, rather than ones a test
+// picks: Sec-Fetch-Site and Sec-Fetch-Mode, and Origin as the Fetch
+// standard sets it from the kind of request and the page's Referrer-Policy.
 type client struct {
 	t      *testing.T
 	h      http.Handler
 	addr   string
 	cookie *http.Cookie
+	// legacy is a browser too old for Sec-Fetch-Site, such as Safari
+	// before 16.4, which says where a request comes from in Origin alone.
+	legacy bool
+	// policy is the Referrer-Policy of the page the browser last loaded.
+	policy string
 }
 
-func (c *client) do(method, path, contentType, body string) *httptest.ResponseRecorder {
+// What sends a request: the address bar or a redirect, a form on the page,
+// or the page's script.
+type requestKind int
+
+const (
+	navigation requestKind = iota
+	formPost
+	script
+)
+
+// requestOrigin is the Origin header a browser sends with a request the
+// page makes to its own server, as the Fetch standard's "append a request
+// Origin header" sets it: none on a GET or HEAD, the page's origin on the
+// script's requests, and on a form's POST what the page's Referrer-Policy
+// leaves of it, which under no-referrer is "null".
+func requestOrigin(kind requestKind, method, policy string) string {
+	switch {
+	case method == http.MethodGet || method == http.MethodHead:
+		return ""
+	case kind == script:
+		return origin
+	case policy == "no-referrer":
+		return "null"
+	default:
+		return origin
+	}
+}
+
+func (c *client) send(kind requestKind, method, path, contentType, body string) *httptest.ResponseRecorder {
 	c.t.Helper()
-	r := httptest.NewRequest(method, "https://192.0.2.10"+path, strings.NewReader(body))
+	r := httptest.NewRequest(method, origin+path, strings.NewReader(body))
 	r.RemoteAddr = c.addr + ":51000"
-	r.Header.Set("Origin", "https://192.0.2.10")
+	if !c.legacy {
+		site, mode := "same-origin", "cors"
+		switch kind {
+		case navigation:
+			site, mode = "none", "navigate"
+		case formPost:
+			mode = "navigate"
+		}
+		r.Header.Set("Sec-Fetch-Site", site)
+		r.Header.Set("Sec-Fetch-Mode", mode)
+	}
+	if o := requestOrigin(kind, method, c.policy); o != "" {
+		r.Header.Set("Origin", o)
+	}
 	if contentType != "" {
 		r.Header.Set("Content-Type", contentType)
 	}
@@ -100,12 +155,23 @@ func (c *client) do(method, path, contentType, body string) *httptest.ResponseRe
 	}
 	w := httptest.NewRecorder()
 	c.h.ServeHTTP(w, r)
+	if kind == navigation && w.Code == http.StatusOK {
+		c.policy = w.Header().Get("Referrer-Policy")
+	}
 	return w
 }
 
+// open loads a page, as typing its address does.
+func (c *client) open(path string) *httptest.ResponseRecorder {
+	c.t.Helper()
+	return c.send(navigation, http.MethodGet, path, "", "")
+}
+
+// signIn opens the page and sends its form with the code.
 func (c *client) signIn(code string) *httptest.ResponseRecorder {
 	c.t.Helper()
-	w := c.do("POST", "/sign-in", "application/x-www-form-urlencoded", url.Values{"code": {code}}.Encode())
+	c.open("/")
+	w := c.send(formPost, http.MethodPost, "/sign-in", "application/x-www-form-urlencoded", url.Values{"code": {code}}.Encode())
 	for _, ck := range w.Result().Cookies() {
 		if ck.Name == sessionCookie {
 			c.cookie = ck
@@ -121,18 +187,60 @@ func (c *client) json(method, path string, in, out any) int {
 		data, _ := json.Marshal(in)
 		body = string(data)
 	}
-	w := c.do(method, path, "application/json", body)
+	w := c.send(script, method, path, "application/json", body)
 	if out != nil {
 		_ = json.Unmarshal(w.Body.Bytes(), out)
 	}
 	return w.Code
 }
 
+// TestBrowsersSignIn signs in as browsers send the page's form, those that
+// say where a request comes from in Sec-Fetch-Site and those that say it
+// in Origin alone, and refuses the same form sent from another site.
+func TestBrowsersSignIn(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%v", legacy), func(t *testing.T) {
+			s := newServer(t, newEnv(t))
+			c := &client{t: t, h: s.Handler(), addr: "192.0.2.50", legacy: legacy}
+			if w := c.signIn(s.Code()); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" || c.cookie == nil {
+				t.Fatalf("signing in under Referrer-Policy %q = %d %s", c.policy, w.Code, w.Body)
+			}
+			if code := c.json("GET", "/api/machine", nil, nil); code != http.StatusOK {
+				t.Errorf("machine after signing in = %d", code)
+			}
+		})
+	}
+	s := newServer(t, newEnv(t))
+	h := s.Handler()
+	for _, headers := range []map[string]string{
+		{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Origin": "https://evil.example"},
+		{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Origin": "null"},
+		{"Origin": "https://evil.example"},
+	} {
+		r := httptest.NewRequest("POST", origin+"/sign-in", strings.NewReader(url.Values{"code": {s.Code()}}.Encode()))
+		r.RemoteAddr = "198.51.100.7:51000"
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for k, v := range headers {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden || len(w.Result().Cookies()) != 0 {
+			t.Errorf("another site's sign-in form with %v = %d", headers, w.Code)
+		}
+	}
+	// The code still works: another site's form didn't use it up.
+	c := &client{t: t, h: h, addr: "192.0.2.50"}
+	if w := c.signIn(s.Code()); c.cookie == nil {
+		t.Errorf("signing in after another site's forms = %d", w.Code)
+	}
+}
+
 func TestTheCodeSignsInOneBrowserOnce(t *testing.T) {
 	s := newServer(t, newEnv(t))
 	h := s.Handler()
 	alice := &client{t: t, h: h, addr: "192.0.2.50"}
-	if w := alice.do("GET", "/", "", ""); !strings.Contains(w.Body.String(), "Type the code the server's console shows") {
+	if w := alice.open("/"); !strings.Contains(w.Body.String(), "Type the code the server's console shows") {
 		t.Fatalf("page = %s", w.Body)
 	}
 	if code := alice.json("GET", "/api/machine", nil, nil); code != http.StatusUnauthorized {
@@ -148,7 +256,7 @@ func TestTheCodeSignsInOneBrowserOnce(t *testing.T) {
 	if !alice.cookie.Secure || !alice.cookie.HttpOnly || alice.cookie.SameSite != http.SameSiteStrictMode {
 		t.Errorf("cookie = %+v", alice.cookie)
 	}
-	if w := alice.do("GET", "/", "", ""); !strings.Contains(w.Body.String(), "id=\"step-network\"") {
+	if w := alice.open("/"); !strings.Contains(w.Body.String(), "id=\"step-network\"") {
 		t.Errorf("signed-in page = %s", w.Body)
 	}
 	bob := &client{t: t, h: h, addr: "192.0.2.51"}
@@ -156,17 +264,24 @@ func TestTheCodeSignsInOneBrowserOnce(t *testing.T) {
 		t.Errorf("the code worked twice: %d", w.Code)
 	}
 	// State changes need the page's own JSON requests.
-	if w := alice.do("POST", "/api/power", "text/plain", `{"action":"reboot"}`); w.Code != http.StatusForbidden {
+	if w := alice.send(formPost, "POST", "/api/power", "text/plain", `{"action":"reboot"}`); w.Code != http.StatusForbidden {
 		t.Errorf("a form post = %d", w.Code)
 	}
-	r := httptest.NewRequest("POST", "https://192.0.2.10/api/power", strings.NewReader(`{"action":"reboot"}`))
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Origin", "https://evil.example")
-	r.AddCookie(alice.cookie)
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	if w.Code != http.StatusForbidden {
-		t.Errorf("another site's request = %d", w.Code)
+	for _, headers := range []map[string]string{
+		{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors", "Origin": "https://evil.example"},
+		{"Origin": "https://evil.example"},
+	} {
+		r := httptest.NewRequest("POST", origin+"/api/power", strings.NewReader(`{"action":"reboot"}`))
+		r.Header.Set("Content-Type", "application/json")
+		for k, v := range headers {
+			r.Header.Set(k, v)
+		}
+		r.AddCookie(alice.cookie)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("another site's request with %v = %d", headers, w.Code)
+		}
 	}
 }
 
@@ -188,7 +303,7 @@ func TestWrongCodesAreLimited(t *testing.T) {
 	if w := other.signIn(s.Code()); w.Code != http.StatusTooManyRequests {
 		t.Errorf("after %d wrong codes in all = %d", maxWrongInAll, w.Code)
 	}
-	if w := other.do("GET", "/", "", ""); !strings.Contains(w.Body.String(), "Too many wrong codes") {
+	if w := other.open("/"); !strings.Contains(w.Body.String(), "Too many wrong codes") {
 		t.Errorf("page = %s", w.Body)
 	}
 }
@@ -283,6 +398,51 @@ func TestInstallsFromTheBrowser(t *testing.T) {
 	hostname, err := e.Backend.Files.ReadFile(context.Background(), system.InstallTarget+"/etc/hostname", 0)
 	if err != nil || strings.TrimSpace(string(hostname)) != "web2" {
 		t.Errorf("hostname = %q, %v", hostname, err)
+	}
+}
+
+// The page offers the keyboard layouts the console does, tells screen
+// readers how the install goes as its bar shows it, and moves the focus to
+// each step it shows, since the button that showed it may have been in a
+// step it hid.
+func TestThePageKeepsUpWithTheConsoleAndScreenReaders(t *testing.T) {
+	s := newServer(t, newEnv(t))
+	c := &client{t: t, h: s.Handler(), addr: "192.0.2.50"}
+	c.signIn(s.Code())
+	page := c.open("/").Body.String()
+	sel := regexp.MustCompile(`(?s)<select id="keyboard">(.*?)</select>`).FindStringSubmatch(page)
+	if sel == nil {
+		t.Fatalf("the page has no keyboard to choose:\n%s", page)
+	}
+	var offered []installer.Keyboard
+	for _, o := range regexp.MustCompile(`<option value="([^"]+)">([^<]+)</option>`).FindAllStringSubmatch(sel[1], -1) {
+		offered = append(offered, installer.Keyboard{Layout: o[1], Name: html.UnescapeString(o[2])})
+	}
+	if !slices.Equal(offered, installer.Keyboards) {
+		t.Errorf("the page offers %v, the console %v", offered, installer.Keyboards)
+	}
+	bar := regexp.MustCompile(`<div class="bar"[^>]*>`).FindString(page)
+	for _, want := range []string{`role="progressbar"`, `aria-labelledby="progress-title"`, `aria-valuemin="0"`, `aria-valuemax=`, `aria-valuenow=`} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("the progress bar %s lacks %s", bar, want)
+		}
+	}
+	for _, want := range []string{`role="status" aria-live="polite"`, `setAttribute("aria-valuenow", done)`, `setAttribute("aria-valuetext", now)`, `announce(`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	steps := regexp.MustCompile(`<section id="step-[a-z]+"[^>]*>\s*<h[12][^>]*>`).FindAllString(page, -1)
+	if len(steps) != 5 {
+		t.Errorf("%d steps with a heading: %q", len(steps), steps)
+	}
+	for _, step := range steps {
+		if !strings.Contains(step, `tabindex="-1"`) {
+			t.Errorf("the heading of %s can't take the focus", step)
+		}
+	}
+	if m := regexp.MustCompile(`\$\("step-[a-z]+"\)\.hidden`).FindString(page); m != "" {
+		t.Errorf("the script sets %s itself rather than through show, which moves the focus", m)
 	}
 }
 

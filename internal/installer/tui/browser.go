@@ -94,7 +94,7 @@ func (s *browserScreen) view(m *Model) string {
 		b.WriteString("  " + m.st.accent(m.st.bold(u)) + "\n")
 	}
 	if len(s.mode.URLs) == 0 {
-		b.WriteString(m.st.warning("  This machine has no network address yet. Check the cable or the network's DHCP server.") + "\n")
+		b.WriteString(m.st.warning("  This server has no network address yet. Check the cable or the network's DHCP server.") + "\n")
 	}
 	b.WriteString("\n  Code         " + m.st.bold(s.mode.Code) + "\n")
 	fp := s.mode.Fingerprint

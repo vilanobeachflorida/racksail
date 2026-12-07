@@ -252,7 +252,16 @@ func (m *Model) View() string {
 		}
 	}
 	b.WriteString(m.st.dim(m.cur.help()))
-	return b.String()
+	if m.con != nil {
+		return b.String()
+	}
+	// The installer's screens are on the palette's background, navy by
+	// default, across the whole screen.
+	full := m.width
+	if full <= 0 {
+		full = width
+	}
+	return m.st.canvas(b.String(), full)
 }
 
 // surveyScreen waits for the survey of the machine.
@@ -261,7 +270,7 @@ type surveyScreen struct{}
 func (*surveyScreen) title() string                            { return "Starting" }
 func (*surveyScreen) update(*Model, tea.Msg) (screen, tea.Cmd) { return nil, nil }
 func (*surveyScreen) view(*Model) string {
-	return "Looking at this machine's disks and network ports…"
+	return "Looking at this server's disks and network ports…"
 }
 func (*surveyScreen) help() string          { return "" }
 func (s *failedSurveyScreen) title() string { return "Something is wrong" }
@@ -279,7 +288,7 @@ func (s *failedSurveyScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (s *failedSurveyScreen) view(m *Model) string {
-	return m.st.danger("The installer couldn't look at this machine:") + "\n\n" + wrap(s.err.Error(), 76) + "\n"
+	return m.st.danger("The installer couldn't look at this server:") + "\n\n" + wrap(s.err.Error(), 76) + "\n"
 }
 func (s *failedSurveyScreen) help() string { return "Enter try again · q leave the installer" }
 

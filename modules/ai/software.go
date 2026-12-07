@@ -166,21 +166,3 @@ func llamaUnitFiles(s serviceSettings) (map[string][]byte, error) {
 		Binary: racksailBinary, App: app,
 	}.Units()
 }
-
-// modelSizeClasses are the memory a server needs for each size class of
-// model, in MB, which the model picker recommends by.
-var modelSizeClasses = map[string]int64{"small": 4096, "medium": 8192, "large": 16384}
-
-// recommendedSize is the largest size class a server's memory fits, with
-// room for what else it runs.
-func recommendedSize(memoryMB int64) string {
-	switch {
-	case memoryMB >= 2*modelSizeClasses["large"]:
-		return "large"
-	case memoryMB >= 2*modelSizeClasses["medium"]:
-		return "medium"
-	case memoryMB >= modelSizeClasses["small"]:
-		return "small"
-	}
-	return ""
-}

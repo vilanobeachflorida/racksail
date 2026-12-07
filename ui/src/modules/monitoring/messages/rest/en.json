@@ -10,6 +10,7 @@
   "monitoring.command.security": "Show security updates and vulnerabilities",
   "monitoring.command.siteAnalytics": "Show the analytics of {name}",
   "monitoring.command.siteBots": "Show the bots on {name}",
+  "monitoring.tabs.metrics": "Metrics",
   "monitoring.tabs.analytics": "Analytics",
   "monitoring.tabs.bots": "Bots",
   "monitoring.inbox.openSecurity": "Show security",

@@ -103,8 +103,10 @@ function WorkflowRow({
 }
 
 /**
- * Asks the assistant to draft a workflow from plain words; it previews
- * the workflow as a dry run and saves it only once the person agrees.
+ * Asks the assistant to draft a workflow from plain words, as an
+ * automations job, which the assistant's routing may give a model of its
+ * own; it previews the workflow as a dry run and saves it only once the
+ * person agrees.
  */
 function Describe() {
   const intl = useIntl();
@@ -117,7 +119,11 @@ function Describe() {
     if (text.trim() === "") {
       return;
     }
-    ask(intl.formatMessage(m("automations.describe.prompt"), { text: text.trim() }));
+    ask(
+      intl.formatMessage(m("automations.describe.prompt"), { text: text.trim() }),
+      undefined,
+      "automations",
+    );
     setText("");
   };
   return (

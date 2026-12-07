@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { safeStorage } from "@/design/theme/prefs";
 import { useMediaQuery } from "@/lib/media";
-import type { AssistantContribution } from "@/modules/types";
+import type { AssistantContribution, AssistantJob } from "@/modules/types";
 import { isOn, useModuleStates } from "./modules";
 import { OnScreenProvider } from "./on-screen";
 
@@ -31,6 +31,17 @@ function loadDock(): DockState {
   }
 }
 
+/** A question for the assistant, as the shell hands it to the assistant's panel. */
+export interface AssistantQuestion {
+  text: string;
+  /** Changes with each ask, even of the same question again. */
+  id: number;
+  /** What it is about, when that was copied from the panel, such as log lines. */
+  excerpt?: string;
+  /** What it asks the assistant to do; a command when left out. */
+  job?: AssistantJob;
+}
+
 export interface ShellState {
   commandOpen: boolean;
   setCommandOpen: (open: boolean) => void;
@@ -57,10 +68,11 @@ export interface ShellState {
   /**
    * A question from the command bar for the assistant, and a counter that
    * changes with each ask, with what it is about when that was copied from
-   * the panel, such as log lines.
+   * the panel, such as log lines, and what it asks the assistant to do when
+   * that isn't a command, such as drafting a workflow.
    */
-  question: { text: string; id: number; excerpt?: string } | null;
-  ask: (text: string, excerpt?: string) => void;
+  question: AssistantQuestion | null;
+  ask: (text: string, excerpt?: string, job?: AssistantJob) => void;
 }
 
 const ShellContext = createContext<ShellState | null>(null);
@@ -95,9 +107,7 @@ export function ShellStateProvider({
   // The sheet covers most of a phone's screen, so it opens only when asked
   // for and isn't remembered; the dock stays as it was left.
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [question, setQuestion] = useState<{ text: string; id: number; excerpt?: string } | null>(
-    null,
-  );
+  const [question, setQuestion] = useState<AssistantQuestion | null>(null);
 
   const saveDock = useCallback((next: DockState) => {
     setDock(next);
@@ -135,8 +145,13 @@ export function ShellStateProvider({
       setDockWidth: (share) =>
         saveDock({ ...dock, width: Math.min(dockLimits.max, Math.max(dockLimits.min, share)) }),
       question,
-      ask: (text, excerpt) => {
-        setQuestion((q) => ({ text, id: (q?.id ?? 0) + 1, ...(excerpt ? { excerpt } : {}) }));
+      ask: (text, excerpt, job) => {
+        setQuestion((q) => ({
+          text,
+          id: (q?.id ?? 0) + 1,
+          ...(excerpt ? { excerpt } : {}),
+          ...(job ? { job } : {}),
+        }));
         setAssistantOpen(true);
       },
     };

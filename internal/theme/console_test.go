@@ -50,6 +50,9 @@ func TestConsoleMark(t *testing.T) {
 	if MarkWidth(MarkSmall) != 16 || MarkWidth(MarkLarge) != 32 {
 		t.Errorf("widths %d, %d", MarkWidth(MarkSmall), MarkWidth(MarkLarge))
 	}
+	if MarkLines(MarkSmall) != 7 || MarkLines(MarkLarge) != 13 {
+		t.Errorf("lines %d, %d", MarkLines(MarkSmall), MarkLines(MarkLarge))
+	}
 	truecolor := c.Mark(MarkLarge, TrueColor)
 	if !strings.Contains(truecolor, "\x1b[38;2;230;237;245m") || !strings.Contains(truecolor, "\x1b[38;2;61;155;255m") {
 		t.Error("the mark uses the console's foreground and accent")
@@ -97,6 +100,54 @@ func TestSGR(t *testing.T) {
 		if got := xterm256(tt.r, tt.g, tt.b); got != tt.want {
 			t.Errorf("xterm256(%d,%d,%d) = %d, want %d", tt.r, tt.g, tt.b, got, tt.want)
 		}
+	}
+}
+
+func TestConsoleBackground(t *testing.T) {
+	c := Default().Console
+	if got := c.BackgroundSGR(TrueColor); got != "\x1b[48;2;1;33;79m" {
+		t.Errorf("true color = %q", got)
+	}
+	if got := c.BackgroundSGR(Color256); got != "\x1b[48;5;17m" {
+		t.Errorf("256 colors = %q", got)
+	}
+	// Sixteen colors have no navy, and no color leaves the terminal's own.
+	if c.BackgroundSGR(Color16) != "" || c.BackgroundSGR(NoColor) != "" {
+		t.Error("a terminal without a color near navy keeps its background")
+	}
+}
+
+func TestLinuxPalette(t *testing.T) {
+	c := Default().Console
+	got := c.LinuxPalette()
+	entries := strings.Split(strings.TrimPrefix(got, "\x1b]P"), "\x1b]P")
+	set := map[string]string{}
+	for _, e := range entries {
+		if len(e) != 7 {
+			t.Fatalf("an entry of %q isn't a color's index and its six hex digits", e)
+		}
+		set[e[:1]] = "#" + e[1:]
+	}
+	want := map[string]Color{
+		"0": c.Background, "7": c.Foreground, "F": c.Foreground,
+		"4": c.Accent, "C": c.Accent, "2": c.Success, "A": c.Success,
+		"3": c.Warning, "B": c.Warning, "1": c.Danger, "9": c.Danger,
+	}
+	for index, col := range want {
+		if set[index] != string(col) {
+			t.Errorf("color %s = %s, want %s", index, set[index], col)
+		}
+	}
+	// Dim text stays readable on the background.
+	dim := Color(set["8"])
+	if ratio, err := Contrast(dim, c.Background); err != nil || ratio < TextContrast {
+		t.Errorf("dim text %s on %s is %.2f:1", dim, c.Background, ratio)
+	}
+	if len(set) != 12 {
+		t.Errorf("%d colors set, want 12: %v", len(set), set)
+	}
+	if (Console{Background: "navy"}).LinuxPalette() != "" {
+		t.Error("colors that don't parse are left as the console has them")
 	}
 }
 

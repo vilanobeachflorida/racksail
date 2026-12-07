@@ -166,6 +166,16 @@ function ServiceTable({ services, all }: { services: Service[]; all: Service[] }
                     })}
                   </span>
                 ) : null}
+                <Link
+                  to={`${base}/timeline`}
+                  search={{ target: s.key }}
+                  aria-label={intl.formatMessage(m("monitoring.services.chartOf"), {
+                    name: s.name,
+                  })}
+                  className="w-fit text-primary text-xs hover:underline focus-visible:focus-ring"
+                >
+                  {intl.formatMessage(m("monitoring.services.chart"))}
+                </Link>
               </div>
             </TableCell>
             <TableCell>

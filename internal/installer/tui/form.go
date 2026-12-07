@@ -224,13 +224,19 @@ func (f *form) view(st styles) string {
 			value = fl.input.View()
 		}
 		b.WriteString(marker + label + "  " + value + "\n")
+		// Notes and mistakes sit under the value, every line of them.
+		indent := strings.Repeat(" ", width+4)
 		if fl.note != nil {
 			if n := fl.note(); n != "" {
-				b.WriteString(strings.Repeat(" ", width+4) + n + "\n")
+				for _, line := range strings.Split(n, "\n") {
+					b.WriteString(indent + line + "\n")
+				}
 			}
 		}
 		if fl.err != "" {
-			b.WriteString(strings.Repeat(" ", width+4) + st.danger(wrap(fl.err, 72-width)) + "\n")
+			for _, line := range strings.Split(wrap(fl.err, 76-len(indent)), "\n") {
+				b.WriteString(indent + st.danger(line) + "\n")
+			}
 		}
 	}
 	return b.String()

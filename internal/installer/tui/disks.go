@@ -158,7 +158,7 @@ func (s *disksScreen) read(m *Model) (installer.Disks, error) {
 	d.KeepData = s.racksailChosen(m) && s.form.value("keep") == "keep"
 	switch {
 	case len(s.disks) == 0:
-		return d, errors.New("this machine has no disk Racksail can go on: each needs 20 GB or more and mustn't be the installer's own")
+		return d, errors.New("this server has no disk Racksail can go on: each needs 20 GB or more and mustn't be the installer's own")
 	case len(d.Devices) == 0:
 		return d, errors.New("choose a disk with Space")
 	case d.Layout == "single" && len(d.Devices) > 1:
