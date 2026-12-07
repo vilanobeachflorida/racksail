@@ -585,7 +585,9 @@ describe("confirming it's you", () => {
     const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
     expect(within(dialog).getByText(/The panel has no way to check it's you/)).toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/Password/)).not.toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "Check and continue" })).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "Check and continue" }),
+    ).not.toBeInTheDocument();
   });
 
   it("reads what the browser came back with from a provider's page", () => {
