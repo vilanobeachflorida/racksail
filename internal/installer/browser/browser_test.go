@@ -372,8 +372,8 @@ func TestInstallsFromTheBrowser(t *testing.T) {
 	if code := c.json("POST", "/api/review", bad, &problem); code != http.StatusUnprocessableEntity || !strings.Contains(problem["error"], "stronger password") {
 		t.Errorf("weak password review = %d %v", code, problem)
 	}
-	var review map[string][]string
-	if code := c.json("POST", "/api/review", installRequest(disk), &review); code != http.StatusOK || len(review["erases"]) != 0 {
+	var review struct{ Erases []string }
+	if code := c.json("POST", "/api/review", installRequest(disk), &review); code != http.StatusOK || len(review.Erases) != 0 {
 		t.Errorf("review = %d %v", code, review)
 	}
 	if code := c.json("POST", "/api/install", installRequest(disk), nil); code != http.StatusAccepted {
@@ -677,6 +677,10 @@ func TestTheServerSpeaksTheBrowsersLanguage(t *testing.T) {
 	}
 	var m machineView
 	german.json("GET", "/api/machine", nil, &m)
+	var review struct{ Language string }
+	if code := german.json("POST", "/api/review", installRequest(m.Disks[0].Path), &review); code != http.StatusOK || review.Language != "Deutsch (de-DE)" {
+		t.Errorf("the German review = %d %+v", code, review)
+	}
 	if code := german.json("POST", "/api/install", installRequest(m.Disks[0].Path), nil); code != http.StatusAccepted {
 		t.Fatalf("install = %d", code)
 	}
@@ -696,6 +700,19 @@ func TestTheServerSpeaksTheBrowsersLanguage(t *testing.T) {
 		if err != nil || a.Locale != installer.DefaultLocale {
 			t.Errorf("a browser in %s installs in %v (%v)", language, a, err)
 		}
+	}
+
+	// An installer that speaks English alone has no language to name.
+	english, err := os.ReadFile("../messages/en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.catalog, err = i18n.LoadCatalog(fstest.MapFS{"messages/en.json": {Data: english}}, "messages"); err != nil {
+		t.Fatal(err)
+	}
+	var plain map[string]any
+	if code := german.json("POST", "/api/review", installRequest(m.Disks[0].Path), &plain); code != http.StatusOK || plain["language"] != nil {
+		t.Errorf("an English-only review = %d %v", code, plain)
 	}
 }
 

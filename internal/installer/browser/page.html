@@ -273,6 +273,7 @@ $("review").addEventListener("click", async () => {
     const network = req.network.mode === "static" ? t("installer.review.network.static", { address: req.network.address, gateway: req.network.gateway }) : t("installer.review.network.dhcp");
     const rows = [["installer.review.hostname", req.hostname || "racksail"], ["installer.review.network", network], ["installer.review.disks", disks],
       ["installer.review.admin.label", req.account.username], ["installer.review.keyboard", $("keyboard").selectedOptions[0].textContent]];
+    if (r.language) rows.push(["installer.review.language", r.language]);
     $("summary").replaceChildren(...rows.flatMap(([k, v]) => { const dt = document.createElement("dt"); dt.textContent = t(k); const dd = document.createElement("dd"); dd.textContent = v; return [dt, dd]; }));
     const er = $("erases");
     er.replaceChildren();

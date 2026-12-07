@@ -413,7 +413,7 @@ var scriptMessages = []string{
 	"installer.disks.none_found", "installer.disks.holds",
 	"installer.page.password.empty", "installer.page.meter.weak", "installer.page.meter.fair", "installer.page.meter.good", "installer.page.meter.strong",
 	"installer.form.passwords_differ",
-	"installer.review.hostname", "installer.review.network", "installer.review.disks", "installer.review.admin.label", "installer.review.keyboard",
+	"installer.review.hostname", "installer.review.network", "installer.review.disks", "installer.review.admin.label", "installer.review.keyboard", "installer.review.language",
 	"installer.review.network.dhcp", "installer.review.network.static", "installer.list.and", "installer.review.disks.mirror", "installer.review.disks.keep",
 	"installer.page.erases", "installer.page.erase_install", "installer.page.install",
 	"installer.page.restarting", "installer.page.shutting_down",
@@ -640,7 +640,14 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"erases": nonNil(m.ErasesIn(s.words(r), a))})
+	say := s.words(r)
+	out := map[string]any{"erases": nonNil(m.ErasesIn(say, a))}
+	// Where the installer speaks more than one language, the review names
+	// the one the server gets, the browser's.
+	if len(s.catalog.Locales()) > 1 {
+		out["language"] = say.Say("installer.review.language.value", "language", installer.LanguageName(say), "locale", a.Locale)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func nonNil(v []string) []string {
