@@ -22,9 +22,9 @@ const (
 )
 
 // attempts limits how often each address may try to sign in, set up the
-// first admin, use a sign-in link or confirm it's someone, and start what
-// those send people to, such as an add-on's second step, which may send a
-// code or a push each time.
+// first admin, use a sign-in link, confirm it's someone or give a current
+// password to change it, and start what those send people to, such as an
+// add-on's second step, which may send a code or a push each time.
 type attempts struct {
 	now func() time.Time
 	mu  sync.Mutex

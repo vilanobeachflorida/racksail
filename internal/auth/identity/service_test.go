@@ -571,6 +571,71 @@ func TestChangePassword(t *testing.T) {
 	}
 }
 
+// Someone holding a session, such as one left open, can't guess the
+// current password any faster than at signing in, or during a lockout.
+func TestChangePasswordGuesses(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	h.admin("ada")
+	actor, _ := h.signIn("ada")
+	guess := "marmalade lantern sextant"
+	next := "another long passphrase"
+
+	// A new password that would be refused is refused before the current
+	// one is checked, so the answer says nothing about it.
+	for _, current := range []string{guess, password} {
+		if err := h.svc.ChangePassword(ctx, actor, PasswordInput{Current: current, New: "short"}); !i18n.ErrInvalid.Is(err) {
+			t.Errorf("a weak new password with %q = %v", current, err)
+		}
+		if err := h.svc.ChangePassword(ctx, actor, PasswordInput{Current: current, New: current}); !i18n.ErrInvalid.Is(err) {
+			t.Errorf("%q as both = %v", current, err)
+		}
+	}
+	if n := len(h.audit("core.user.change_password")); n != 0 {
+		t.Errorf("refused new passwords made %d audit records", n)
+	}
+
+	// Wrong guesses lock the user out as failed sign-ins do, and then even
+	// the right password changes nothing.
+	for range DefaultPolicy().LockoutAttempts {
+		if err := h.svc.ChangePassword(ctx, actor, PasswordInput{Current: guess, New: next}); !auth.ErrWrongPassword.Is(err) {
+			t.Fatalf("a wrong guess = %v", err)
+		}
+	}
+	err := h.svc.ChangePassword(ctx, actor, PasswordInput{Current: password, New: next, EndOtherSessions: true})
+	if !auth.ErrLocked.Is(err) {
+		t.Fatalf("the right password during a lockout = %v", err)
+	}
+	if p := i18n.From(err).Params; p["minutes"] != "15" || p["retryAfter"] != "900" {
+		t.Errorf("a lockout's params = %v", p)
+	}
+	denied := h.audit("core.user.change_password")
+	if last := denied[0]; last.Outcome != events.OutcomeDenied || last.Reason != "locked out" {
+		t.Errorf("the refusal was audited as %+v", last)
+	}
+	h.clock.add(16 * time.Minute)
+	if _, err := h.svc.SignIn(ctx, SignInInput{Username: "ada", Password: password}, "", client); err != nil {
+		t.Errorf("the password after the lockout = %v", err)
+	}
+
+	// Every check of the current password uses up one of the address's
+	// attempts, which signing in uses too.
+	from := *actor
+	from.IP = "203.0.113.8"
+	var limited error
+	for range attemptBurst + 1 {
+		if err := h.svc.ChangePassword(ctx, &from, PasswordInput{Current: guess, New: next}); i18n.ErrRateLimited.Is(err) {
+			limited = err
+		}
+	}
+	if limited == nil {
+		t.Fatal("an address guessing too often isn't slowed down")
+	}
+	if _, err := h.svc.SignIn(ctx, SignInInput{Username: "ada", Password: password}, "", auth.Client{IP: from.IP}); !i18n.ErrRateLimited.Is(err) {
+		t.Errorf("signing in from the same address = %v", err)
+	}
+}
+
 // mustFind returns the ID of the user with a username.
 func (h *harness) mustFind(username string) store.ID {
 	h.t.Helper()
