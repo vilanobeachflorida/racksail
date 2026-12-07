@@ -68,7 +68,7 @@ What an operation is about comes first, as arguments: `racksail user get user_01
 - **Lists** take commas or the flag again: `--events 'web.site.*,*.failed'` or `--events 'web.site.*' --events '*.failed'`.
 - **Maps** take `key=value`, again for each: `--labels team=ops --labels env=prod`.
 - **Sizes** take bytes or units, counting in 1024s as systemd does: `512M`, `2G`.
-- **Owners** take `server`, `account:ID`, `reseller:ID` or an account's ID on its own.
+- **Owners** take `server`, `account:ID`, `reseller:ID` or an account's ID on its own. A new account or reseller belongs to itself, so `racksail account create` and `racksail hosting reseller create` need no `--scope`: the command gives the new one its own ID, the one `--id` names or a new one.
 - **Roles** take `ROLE` or `ROLE@OWNER`: `--grants admin`, `--grants owner@acct_01j9…`.
 - **Secrets**, such as a webhook's signing secret or an assistant provider's API key, go apart from the settings, as in the panel. Read them from a file with `@file`, or from standard input with `-`, so they stay out of your history: `--secret @secret.txt`. A secret written on the command line is refused; an empty one, `--secret ''`, clears it.
 - **Passwords**, such as the one `racksail user password` sets, and the fields the panel's forms take as passwords, such as a mailbox's password or a webhook's signing secret, take `-` to type them without showing them, or to read them from standard input in scripts, and `@file` to read them from a file. A password written on the command line is refused, since shells keep it in their history and other people on the machine can see it in the process list.

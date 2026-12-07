@@ -27,6 +27,10 @@ type Config struct {
 	// Kind describes a kind, for help and the columns of tables; it may
 	// be nil.
 	Kind func(name string) (*store.KindInfo, bool)
+	// Owner describes the kind whose resources own the resources of a
+	// scope level, as store.KindRegistry.OwnerKind says, for what a new
+	// resource belongs to; it may be nil.
+	Owner func(level store.ScopeLevel) (*store.KindInfo, bool)
 	// Module returns a module's title, for help; it may be nil.
 	Module func(id string) (string, bool)
 	// Options are the shared flags' values.
@@ -193,6 +197,38 @@ func (b *builder) kind(name string) (*store.KindInfo, bool) {
 	return b.cfg.Kind(name)
 }
 
+func (b *builder) owner(level store.ScopeLevel) (*store.KindInfo, bool) {
+	if b.cfg.Owner == nil {
+		return nil, false
+	}
+	return b.cfg.Owner(level)
+}
+
+// ownsItself reports whether an operation creates a resource of a kind
+// whose resources own themselves, as an account belongs to itself: the
+// scope of a new one is its own ID.
+func (b *builder) ownsItself(op *Operation, kind *store.KindInfo) bool {
+	body := b.doc.Resolve(op.Body)
+	if kind == nil || op.Operation != "create" || body == nil || body.Properties["id"] == nil || body.Properties["scope"] == nil {
+		return false
+	}
+	owner, ok := b.owner(kind.Scope)
+	return ok && owner.Name == kind.Name
+}
+
+// ownerExample is how examples name what a new resource of a kind belongs
+// to: an account's ID, or a reseller for the kinds whose resources belong
+// to resellers.
+func (b *builder) ownerExample(kind *store.KindInfo) string {
+	if kind == nil || kind.Scope != store.ScopeReseller {
+		return "acct_ID"
+	}
+	if owner, ok := b.owner(store.ScopeReseller); ok {
+		return "reseller:" + owner.Prefix + "_ID"
+	}
+	return "reseller:ID"
+}
+
 // currentOf is the operation that reads what an update replaces, for the
 // update to start from: the GET at its path. An update whose body has a
 // field that GET takes in its query, as saving a file has the file's path,
@@ -242,6 +278,10 @@ type opCommand struct {
 	// current is the operation that reads what an update replaces.
 	current *Operation
 	kind    *store.KindInfo
+	// self is set for a create of a kind whose resources own themselves,
+	// which gives the new resource its own ID as its scope when the
+	// request names none.
+	self bool
 	// opened is the file --file names for a body that is a file, which
 	// the command closes once it's sent.
 	opened *os.File
@@ -253,6 +293,7 @@ func (b *builder) command(op *Operation, name string) *cobra.Command {
 	oc.in.sets.typ, oc.in.sets.repeat = "path=value", true
 	oc.in.setFiles.typ, oc.in.setFiles.repeat = "path=file", true
 	oc.kind, _ = b.kind(op.Kind)
+	oc.self = b.ownsItself(op, oc.kind)
 	if op.Method == http.MethodPut {
 		oc.current = currentOf(b.doc, op)
 	}
@@ -283,6 +324,9 @@ func (b *builder) command(op *Operation, name string) *cobra.Command {
 		if oc.kind != nil {
 			oc.flags.markKind(oc.kind)
 		}
+		if oc.self {
+			oc.flags.markOwnScope()
+		}
 		f := cmd.Flags()
 		f.VarP(&oc.in.file, "file", "f", "read the request body from a JSON or YAML file, or - for standard input; flags change it further")
 		f.Var(&oc.in.sets, "set", "set a field of the request body, as path=value, such as spec.limits.cpu=200; values are JSON when they parse as JSON")
@@ -294,7 +338,7 @@ func (b *builder) command(op *Operation, name string) *cobra.Command {
 		cmd.Flags().VarP(&oc.in.file, "file", "f", "the file to send, as "+op.FileType+", or - for standard input (required)")
 	}
 	// The help names flags, so it's written once they're known.
-	cmd.Long, cmd.Example = oc.long(), oc.example()
+	cmd.Long, cmd.Example = oc.long(), oc.example(b.ownerExample(oc.kind))
 	if paged(oc.doc, op) {
 		cmd.Flags().BoolVar(&oc.in.all, "all", false, "read every page, not just the first")
 	}
@@ -467,6 +511,9 @@ func (oc *opCommand) long() string {
 	if op.Stream {
 		notes = append(notes, "It goes on until you stop it with Ctrl-C.")
 	}
+	if scope, id := oc.flags.byPath["scope"], oc.flags.byPath["id"]; oc.self && scope != "" && id != "" {
+		notes = append(notes, "It belongs to itself: without --"+scope+", the command gives it its own ID as its scope, the one --"+id+" names or a new one.")
+	}
 	if oc.current != nil && op.Body != nil {
 		notes = append(notes, "It starts from the current settings, so flags only change what they name; --replace sends only what you give.")
 	}
@@ -477,8 +524,9 @@ func (oc *opCommand) long() string {
 }
 
 // example writes a command line that uses the operation, with the flags
-// its required fields need.
-func (oc *opCommand) example() string {
+// its required fields need. owner is how it names what a new resource
+// belongs to.
+func (oc *opCommand) example(owner string) string {
 	words := CommandPath(oc.op)
 	line := "  racksail " + strings.Join(words, " ")
 	for _, p := range oc.op.PathParams() {
@@ -490,7 +538,7 @@ func (oc *opCommand) example() string {
 		if !f.required {
 			continue
 		}
-		line += " --" + f.flag + " " + exampleValue(oc.doc, f)
+		line += " --" + f.flag + " " + exampleValue(oc.doc, f, owner)
 		if oc.current != nil {
 			break
 		}
@@ -505,7 +553,9 @@ func placeholder(p *Param) string {
 	return strings.ToUpper(strings.ReplaceAll(kebab(p.Name), "-", "_"))
 }
 
-func exampleValue(doc *Document, f *field) string {
+// exampleValue is what an example gives a flag. owner is how it names what
+// a new resource belongs to, in its scope.
+func exampleValue(doc *Document, f *field, owner string) string {
 	s := f.schema
 	if f.password {
 		// Typed when asked, never on the command line.
@@ -533,6 +583,9 @@ func exampleValue(doc *Document, f *field) string {
 	}
 	switch f.shape {
 	case shapeScope:
+		if f.in == "body" && slices.Equal(f.path, []string{"scope"}) {
+			return owner
+		}
 		return "acct_ID"
 	case shapeGrant, shapeGrants:
 		return "admin"

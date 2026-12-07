@@ -23,6 +23,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // Every operation of the binary that API tokens may use has a command,
@@ -252,6 +253,101 @@ func TestCommandsAgainstAPanel(t *testing.T) {
 	if err != nil || !strings.Contains(out, "Removed the profile dev") {
 		t.Errorf("logout = %s, %v", out, err)
 	}
+}
+
+// shellWords splits a command line as a shell splits the ones the help
+// writes: at spaces, with single quotes around values that need them.
+func shellWords(line string) []string {
+	var words []string
+	var word strings.Builder
+	quoted, escaped, started := false, false, false
+	for _, r := range line {
+		switch {
+		case escaped:
+			word.WriteRune(r)
+			escaped = false
+		case r == '\\' && !quoted:
+			escaped, started = true, true
+		case r == '\'':
+			quoted, started = !quoted, true
+		case r == ' ' && !quoted:
+			if started {
+				words = append(words, word.String())
+				word.Reset()
+				started = false
+			}
+		default:
+			word.WriteRune(r)
+			started = true
+		}
+	}
+	if started {
+		words = append(words, word.String())
+	}
+	return words
+}
+
+// Every create's example says what the new resource belongs to as its
+// kind allows: an owner at a level the kind's resources belong to, and
+// none for a kind whose resources own themselves, as an account or a
+// reseller belongs to itself.
+func TestCreateExamplesNameOwnersTheirKindsTake(t *testing.T) {
+	root := newRootCommand()
+	raw, err := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Documented: true}).OpenAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := cli.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, op := range doc.Operations {
+		k, known := store.Kinds().Get(op.Kind)
+		if op.Operation != "create" || !known {
+			continue
+		}
+		info := k.Info()
+		words := cli.CommandPath(op)
+		cmd, _, err := root.Find(words)
+		if err != nil || cmd.Name() != words[len(words)-1] {
+			t.Errorf("racksail %s isn't a command: %v", strings.Join(words, " "), err)
+			continue
+		}
+		checked++
+		scope := ""
+		args := shellWords(strings.TrimSpace(cmd.Example))
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == "--scope" {
+				scope = args[i+1]
+			}
+		}
+		owner, ok := store.Kinds().OwnerKind(info.Scope)
+		switch level := ownerLevel(scope); {
+		case scope == "":
+		case ok && owner.Info().Name == info.Name:
+			t.Errorf("racksail %s's example names %s, but a new %s belongs to itself", strings.Join(words, " "), scope, strings.ToLower(info.Title))
+		case level != info.Scope && !slices.Contains(info.Levels, level):
+			t.Errorf("racksail %s's example names %s, which a %s can't belong to", strings.Join(words, " "), scope, info.Name)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no create's example was checked")
+	}
+}
+
+// ownerLevel is the level of an owner as the commands read one: server,
+// account:ID, reseller:ID or an account's ID.
+func ownerLevel(owner string) store.ScopeLevel {
+	switch level, _, named := strings.Cut(owner, ":"); {
+	case owner == "server":
+		return store.ScopeServer
+	case named:
+		return store.ScopeLevel(level)
+	case strings.HasPrefix(owner, "acct_"):
+		return store.ScopeAccount
+	}
+	return ""
 }
 
 // standIn stands in for a panel: it answers the routes it's given with

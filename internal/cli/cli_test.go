@@ -56,6 +56,14 @@ func kindInfo(name string) (*store.KindInfo, bool) {
 	return k.Info(), true
 }
 
+func ownerInfo(level store.ScopeLevel) (*store.KindInfo, bool) {
+	k, ok := store.Kinds().OwnerKind(level)
+	if !ok {
+		return nil, false
+	}
+	return k.Info(), true
+}
+
 // isolate keeps a test's profiles and environment to itself.
 func isolate(t *testing.T) string {
 	t.Helper()
@@ -79,7 +87,7 @@ func runWith(t *testing.T, document func() ([]byte, error), stdin string, args .
 	t.Helper()
 	root := &cobra.Command{Use: "racksail", SilenceErrors: true, SilenceUsage: true}
 	root.AddGroup(&cobra.Group{ID: "client", Title: "Manage a server:"})
-	if err := AddCommands(root, Config{Document: document, Kind: kindInfo, Options: &Options{}, Group: "client"}); err != nil {
+	if err := AddCommands(root, Config{Document: document, Kind: kindInfo, Owner: ownerInfo, Options: &Options{}, Group: "client"}); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
@@ -295,6 +303,106 @@ func TestSavingAFileSendsWhatItsGiven(t *testing.T) {
 	help, _ := runWith(t, binaryDocument, "", "account", "save-file", "--help")
 	if !strings.Contains(help, "racksail account save-file ACCOUNT --content CONTENT --path PATH\n") || strings.Contains(help, "--replace") || strings.Contains(help, "current settings") {
 		t.Errorf("save-file's help:\n%s", help)
+	}
+}
+
+// An account belongs to itself, so the scope of a new one is its own ID:
+// the command gives it the one the request names, or a new one, when the
+// request names no scope, as the panel's forms do, and its help needs none.
+func TestNewAccountsBelongToThemselves(t *testing.T) {
+	isolate(t)
+	p := newPanel(t)
+	p.json("POST /api/v1/core/accounts", http.StatusOK, fmt.Sprintf(changeSetJSON, "planned", true, ""))
+	create := []string{"account", "create", "--server", p.URL, "--name", "Acme Inc.", "--slug", "acme", "--dry-run"}
+	send := func(args []string, stdin string) map[string]any {
+		t.Helper()
+		if out, err := run(t, stdin, args...); err != nil {
+			t.Fatal(err, out)
+		}
+		return p.last("POST", "/api/v1/core/accounts").Body
+	}
+	made := map[string]bool{}
+	for range 2 {
+		body := send(create, "")
+		id, _ := body["id"].(string)
+		if !store.ID(id).Valid() || store.ID(id).Prefix() != "acct" || jsonOf(body["scope"]) != `{"id":"`+id+`","level":"account"}` {
+			t.Errorf("body = %s", jsonOf(body))
+		}
+		made[id] = true
+	}
+	if len(made) != 2 {
+		t.Errorf("two accounts were given one ID: %v", made)
+	}
+	const chosen = "acct_01m98s0000a0b1c2d3e4f5g6h7"
+	want := `{"id":"` + chosen + `","scope":{"id":"` + chosen + `","level":"account"},"spec":{"name":"Acme Inc.","slug":"acme"}}`
+	if got := jsonOf(send(append(create, "--id", chosen), "")); got != want {
+		t.Errorf("with --id, body = %s, want %s", got, want)
+	}
+	file := `{"id":"` + chosen + `","spec":{"name":"Acme Inc.","slug":"acme"}}`
+	if got := jsonOf(send([]string{"account", "create", "--server", p.URL, "-f", "-", "--dry-run"}, file)); got != want {
+		t.Errorf("from a file, body = %s, want %s", got, want)
+	}
+	// A scope the request names is the panel's to check.
+	if got := jsonOf(send(append(create, "--scope", "acct_other"), "")); got != `{"scope":{"id":"acct_other","level":"account"},"spec":{"name":"Acme Inc.","slug":"acme"}}` {
+		t.Errorf("with --scope, body = %s", got)
+	}
+	// What belongs to an account is the account's, not its own.
+	p.json("POST /api/v1/core/account-policies", http.StatusOK, fmt.Sprintf(changeSetJSON, "planned", true, ""))
+	if out, err := run(t, "", "account-policy", "create", "--server", p.URL, "--name", "No PHP 7", "--type", "validate", "--dry-run"); err != nil {
+		t.Fatal(err, out)
+	}
+	if body := p.last("POST", "/api/v1/core/account-policies").Body; body["scope"] != nil || body["id"] != nil {
+		t.Errorf("a policy was given an owner: %s", jsonOf(body))
+	}
+	help, _ := run(t, "", "account", "create", "--help")
+	for _, s := range []string{"racksail account create --name 'Acme Inc.' --slug acme\n", "It belongs to itself: without --scope", "its own ID when left out)"} {
+		if !strings.Contains(help, s) {
+			t.Errorf("help lacks %q:\n%s", s, help)
+		}
+	}
+	if help, _ := run(t, "", "account-policy", "create", "--help"); !strings.Contains(help, "--scope acct_ID") || strings.Contains(help, "belongs to itself") {
+		t.Errorf("account-policy create's help:\n%s", help)
+	}
+}
+
+// Examples name what a new resource belongs to at the level its kind's
+// resources belong to, and leave it out for a kind whose resources own
+// themselves, as a reseller belongs to itself.
+func TestExamplesNameOwnersTheKindTakes(t *testing.T) {
+	reseller := &store.KindInfo{Name: "hosting.reseller", Prefix: "rsl", Scope: store.ScopeReseller, Title: "Reseller", Plural: "resellers"}
+	root := &cobra.Command{Use: "racksail"}
+	err := AddCommands(root, Config{
+		Document: binaryDocument,
+		Kind: func(name string) (*store.KindInfo, bool) {
+			if name == reseller.Name {
+				return reseller, true
+			}
+			return kindInfo(name)
+		},
+		Owner: func(level store.ScopeLevel) (*store.KindInfo, bool) {
+			if level == store.ScopeReseller {
+				return reseller, true
+			}
+			return ownerInfo(level)
+		},
+		Options: &Options{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for command, want := range map[string]string{
+		"reseller-policy create":  "racksail reseller-policy create --name NAME --type validate --scope reseller:rsl_ID",
+		"account-policy create":   "racksail account-policy create --name NAME --type validate --scope acct_ID",
+		"hosting reseller create": "racksail hosting reseller create --name 'Brightweb Hosting'",
+		"account create":          "racksail account create --name 'Acme Inc.' --slug acme",
+	} {
+		cmd, _, err := root.Find(strings.Fields(command))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(cmd.Example); got != want {
+			t.Errorf("racksail %s's example = %q, want %q", command, got, want)
+		}
 	}
 }
 
