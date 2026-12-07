@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
@@ -401,5 +403,44 @@ func TestThemeCatalogItemOverTheAPI(t *testing.T) {
 				t.Errorf("%s: the answer doesn't say %s: %s", name, w, bodyOf(resp))
 			}
 		}
+	}
+
+	// What a catalog's item can't hold is refused before a file is read.
+	many := theme.Default()
+	many.ID, many.Assets.Illustrations = "many", map[string]string{}
+	for i := range recipes.MaxThemeItemFiles + 1 {
+		many.Assets.Illustrations[fmt.Sprintf("art%d", i)] = fmt.Sprintf("art/%d.svg", i)
+	}
+	doc, _ := many.JSON()
+	body := request(nil)
+	body["theme"] = json.RawMessage(doc)
+	if resp := makeItem("admin", body); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(bodyOf(resp), "the theme refers to 62 files") {
+		t.Errorf("a theme with too many files = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	fonts := theme.Default()
+	fonts.ID, fonts.Tokens.Typography.Sans = "fonts", theme.Font{Family: "Big Sans"}
+	files := map[string][]byte{}
+	for i := range 4 {
+		p := fmt.Sprintf("fonts/%d.woff2", i)
+		fonts.Tokens.Typography.Sans.Files = append(fonts.Tokens.Typography.Sans.Files, p)
+		files[p] = append([]byte("wOF2"), make([]byte, theme.MaxFileBytes-4)...)
+	}
+	doc, _ = fonts.YAML()
+	files[theme.ThemeFile] = doc
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for p, data := range files {
+		w, _ := zw.Create(p)
+		w.Write(data)
+	}
+	zw.Close()
+	big, err := s.themes.Upload(ctx, buf.Bytes(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = request(big.Files)
+	body["theme"] = big.Theme
+	if resp := makeItem("admin", body); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(bodyOf(resp), "the theme's files hold more than") {
+		t.Errorf("a theme whose files are too large = %d %s", resp.StatusCode, bodyOf(resp))
 	}
 }

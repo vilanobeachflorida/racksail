@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"path"
@@ -191,13 +192,29 @@ func (s *Server) themeItemPackage(ctx context.Context, in ThemeCatalogItemReques
 	if err != nil {
 		return nil, nil, err
 	}
+	// What a catalog's item can't hold isn't read at all, so a theme that
+	// names many large files costs nothing.
 	paths := t.FilePaths()
+	if len(paths) > recipes.MaxThemeItemFiles {
+		return nil, nil, i18n.Invalid(i18n.Field("body.theme", i18n.ErrBadValue, "reason",
+			fmt.Sprintf("the theme refers to %d files, and a catalog's theme refers to at most %d", len(paths), recipes.MaxThemeItemFiles)))
+	}
 	for p := range in.Files {
 		if !slices.Contains(paths, p) {
 			return nil, nil, i18n.Invalid(i18n.Field("body.files", i18n.ErrBadValue, "reason", p+" isn't a file the theme refers to"))
 		}
 	}
 	pkg := map[string][]byte{theme.ThemeFile: doc}
+	total := len(doc)
+	keep := func(p string, data []byte) error {
+		total += len(data)
+		if total > recipes.MaxItemBytes {
+			return i18n.Invalid(i18n.Field("body.theme", i18n.ErrBadValue, "reason",
+				fmt.Sprintf("the theme's files hold more than %d bytes, the most a catalog's item holds", recipes.MaxItemBytes)))
+		}
+		pkg[p] = data
+		return nil
+	}
 	var inEffect []themeInEffect
 	looked := false
 	for _, p := range paths {
@@ -206,10 +223,12 @@ func (s *Server) themeItemPackage(ctx context.Context, in ThemeCatalogItemReques
 			if store.ErrNotFound.Is(err) {
 				return nil, nil, themes.ErrFileMissing.New("path", p)
 			}
+			if err == nil {
+				err = keep(p, data)
+			}
 			if err != nil {
 				return nil, nil, err
 			}
-			pkg[p] = data
 			continue
 		}
 		if !looked {
@@ -223,10 +242,12 @@ func (s *Server) themeItemPackage(ctx context.Context, in ThemeCatalogItemReques
 				continue
 			}
 			data, _, err := svc.File(ctx, e.obj.Spec, p)
+			if err == nil {
+				err = keep(p, data)
+			}
 			if err != nil {
 				return nil, nil, err
 			}
-			pkg[p] = data
 			break
 		}
 	}

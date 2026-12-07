@@ -31,6 +31,10 @@ const (
 // RecipeFile is an item's recipe, in its directory.
 const RecipeFile = "recipe.yaml"
 
+// MaxThemeItemFiles is the most files the theme of a catalog's item refers
+// to, since the item's directory holds its theme.yaml, recipe and icon too.
+const MaxThemeItemFiles = MaxItemFiles - 3
+
 // ThemeItem is what a theme's catalog item says besides the theme itself:
 // what every item of a catalog carries, as a theme's recipe has it.
 type ThemeItem struct {
