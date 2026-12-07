@@ -35,9 +35,10 @@ import {
 } from "@/design/components/ui/table";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { AccountSelect } from "../account-select";
 import { filesKey, kindNames, type SFTPUserSpec, type SFTPUserStatus, type SSHKey } from "../api";
+import { useChange } from "../change";
 import {
-  AccountSelect,
   FilesPage,
   FilesScreen,
   ListSkeleton,
@@ -45,7 +46,6 @@ import {
   NoAccounts,
   Section,
   useAccountChoice,
-  useChange,
 } from "../parts";
 
 /** An SFTP user as the screen reads it. */

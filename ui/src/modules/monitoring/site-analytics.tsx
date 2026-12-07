@@ -247,7 +247,7 @@ function Analytics({ resource }: ResourceContext) {
           label={intl.formatMessage(m("monitoring.analytics.response"))}
           value={ms(t.avgMs)}
           delta={intl.formatMessage(m("monitoring.analytics.p95"), {
-            value: f.number(t.p95Ms, { maximumFractionDigits: 0 }),
+            value: f.number(t.p95Ms, { maximumFractionDigits: 1 }),
           })}
         />
         <StatTile

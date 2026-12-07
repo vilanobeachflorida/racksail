@@ -1,20 +1,25 @@
 import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useIntl } from "react-intl";
 import { isOn, useModuleStates } from "@/app/modules";
 import { ScreenSkeleton } from "@/app/screens/catalog";
 import { useKinds } from "@/app/screens/resources/kinds";
 import { ModuleOff } from "@/app/screens/resources/layout";
 import { Card, CardContent } from "@/design/components/ui/card";
+import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { AppForm } from "./app-form";
-import { OwnerField, ownerOf, useOwners } from "./components";
+import { ownerOf } from "./components";
 import { ContainersScreen } from "./i18n";
 import { messages as m } from "./messages";
 import { appKind, emptyDraft, networkKind, type Owner, stackKind } from "./model";
-import { StackForm } from "./stack-form";
+import { OwnerField, useOwners } from "./select-fields";
 import { TemplateForm } from "./template-form";
+
+// A compose file is written in the code editor, which loads with this form
+// when its tab first opens.
+const StackForm = lazy(() => import("./stack-form").then((form) => ({ default: form.StackForm })));
 
 type Source = "image" | "compose" | "template";
 
@@ -90,7 +95,9 @@ function Install() {
         <TabsContent value="compose">
           <Card>
             <CardContent className="pt-6">
-              <StackForm kind={stack} owner={owner} onCancel={back} />
+              <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+                <StackForm kind={stack} owner={owner} onCancel={back} />
+              </Suspense>
             </CardContent>
           </Card>
         </TabsContent>

@@ -123,16 +123,28 @@ func (m *Module) catchUpUploads(ctx context.Context, feed *uploadFeed) {
 // upload is in place.
 const eventUploadFinished = "files.upload.finished"
 
+// failedEvents are the failures of changes and reconciles of any kind,
+// after which the module takes what a release check of the resource
+// refused, as its plan's failure carries only its message.
+var failedEvents = []string{"*.*.failed"}
+
 // schedule runs until ctx ends: every minute it starts the scans and
-// checks that are due, deletes expired quarantined files and stops an
-// idle scanner, and in between it scans files as they are uploaded and
-// notes the releases sites make live.
+// checks that are due, takes what release checks refused, deletes expired
+// quarantined files and stops an idle scanner, and in between it scans
+// files as they are uploaded, notes the releases sites make live and takes
+// what a release check refused once its plan fails.
 func (m *Module) schedule(ctx context.Context) {
 	var uploads <-chan events.Event
 	feed := m.followUploads(ctx)
 	if feed != nil {
 		defer feed.sub.Close()
 		uploads = feed.sub.C
+	}
+	var failures <-chan events.Event
+	if svc := m.services(); svc != nil && svc.Events != nil {
+		sub := svc.Events.Subscribe(events.Filter{Types: failedEvents}, 64)
+		defer sub.Close()
+		failures = sub.C
 	}
 	var written <-chan store.Notice
 	sites := m.watchSites(ctx)
@@ -158,6 +170,12 @@ func (m *Module) schedule(ctx context.Context) {
 				continue
 			}
 			m.siteWritten(ctx, sites, n)
+		case e, ok := <-failures:
+			if !ok {
+				failures = nil
+				continue
+			}
+			m.refusedPlanned(auth.WithActor(ctx, auth.System("security")), e)
 		case <-tick.C:
 			m.catchUpUploads(ctx, feed)
 			m.catchUpSites(ctx, sites)
@@ -221,6 +239,7 @@ func (m *Module) tick(ctx context.Context) {
 			}
 		}
 	}
+	m.collectRefusals(ctx, m.refusalServers(ctx))
 	m.expireQuarantine(ctx, now)
 	m.stopIdleClam(ctx, now)
 	m.refreshClamInfo(ctx, now)
@@ -257,16 +276,6 @@ func (m *Module) isRunning(key string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.running[key]
-}
-
-// clamBusy reports whether a scan is using ClamAV's scanner now, holding
-// clamLock shared, or the scheduler is stopping it.
-func (m *Module) clamBusy() bool {
-	if m.clamLock.TryLock() {
-		m.clamLock.Unlock()
-		return false
-	}
-	return true
 }
 
 // expireQuarantine deletes quarantined files whose time is up.

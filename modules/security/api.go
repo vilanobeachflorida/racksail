@@ -70,7 +70,8 @@ type findingsInput struct {
 	State   string   `query:"state" enum:"open,quarantined,ignored,resolved," doc:"Only findings in this state"`
 	Account store.ID `query:"account" doc:"Only findings in this account's files"`
 	Scan    store.ID `query:"scan" doc:"Only what this scan found"`
-	Folder  string   `query:"folder" maxLength:"1024" doc:"Only findings of files below this folder of the account's files, such as sites/blog; needs account"`
+	Folder  string   `query:"folder" maxLength:"1024" doc:"Only findings of files below this folder of the account's files, such as sites/blog; needs account or site"`
+	Site    store.ID `query:"site" doc:"Only findings of this site's files, in its account's"`
 	Limit   int      `query:"limit" minimum:"0" maximum:"500" doc:"How many to list; 100 when left out"`
 	Cursor  string   `query:"cursor" maxLength:"200" doc:"Where to go on from: the previous page's next"`
 }
@@ -364,10 +365,23 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			}
 			if in.Folder != "" {
 				clean, ok := cleanScanPath(strings.TrimSuffix(in.Folder, "/"))
-				if !ok || clean == "" || in.Account == "" {
+				if !ok || clean == "" || (in.Account == "" && in.Site == "") {
 					return nil, i18n.Invalid(i18n.Field("query.folder", ErrBadFilePath, "path", in.Folder))
 				}
 				q.Folder = clean + "/"
+			}
+			if in.Site != "" {
+				// Where a site's files are is web hosting's to say, so the
+				// folder is worked out here rather than by each screen.
+				acct, dir, ok := m.siteFolder(ctx, in.Site)
+				dir += "/"
+				switch {
+				case !ok, in.Account != "" && in.Account != acct, !strings.HasPrefix(q.Folder, dir) && !strings.HasPrefix(dir, q.Folder):
+					return &findingListOutput{Body: FindingList{Items: []Finding{}}}, nil
+				case len(dir) > len(q.Folder):
+					q.Folder = dir
+				}
+				q.All, q.Accounts = false, []string{string(acct)}
 			}
 			limit := in.Limit
 			if limit == 0 {
@@ -523,6 +537,9 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			// The copy is kept on the server its account ran on, and goes
 			// back into the account's files only while it runs there.
 			if accountServer(ctx, svc.Store, qf.Account) != qf.Server {
+				if qf.Server == "" {
+					return nil, ErrMovedOffPanel.New("path", qf.Path)
+				}
 				return nil, ErrRestoreMoved.New("path", qf.Path, "server", serverName(ctx, svc, qf.Server))
 			}
 			client, err := agentOn(ctx, svc, qf.Server)

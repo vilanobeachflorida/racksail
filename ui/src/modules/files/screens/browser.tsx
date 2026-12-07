@@ -70,6 +70,7 @@ import {
 import { toast } from "@/design/components/ui/toaster";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
+import { AccountSelect } from "../account-select";
 import {
   baseName,
   changePermissions,
@@ -100,7 +101,6 @@ import {
   useTrash,
 } from "../api";
 import {
-  AccountSelect,
   FilesPage,
   FilesScreen,
   ListSkeleton,

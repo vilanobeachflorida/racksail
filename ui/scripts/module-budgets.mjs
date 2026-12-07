@@ -1,11 +1,12 @@
 // Holds each module to its budgets (docs/architecture/conventions.md), the
 // way bundle-budget.mjs holds the first screen to its own: what turning a
 // module on adds to every page, its rest with the English words that load
-// with it, and what each of its screens then adds as it opens, with the
-// English words it may load as it renders, compressed. What the shell loads
-// before it renders, every module's entry file among it, is the first
-// screen's and doesn't count again; neither does a module's rest for its
-// screens, since it loads first.
+// with it, and what each of its screens then adds as it opens, with what it
+// may load lazily as it renders, compressed: the English words, the shared
+// parts that load themselves, such as the code editor, and the libraries
+// it loads itself. What the shell loads before it renders, every module's
+// entry file among it, is the first screen's and doesn't count again;
+// neither does a module's rest for its screens, since it loads first.
 
 import { compressedSize, firstLoad } from "./bundle-budget.mjs";
 
@@ -14,6 +15,10 @@ import { compressedSize, firstLoad } from "./bundle-budget.mjs";
  * @typedef {import("./bundle-budget.mjs").Chunk & { dynamicImports?: string[] }} Chunk
  * @typedef {{ rest: string[], words: string[], screens: string[] }} ModuleChunks
  * @typedef {{ module: string, rest: number, screens: { file: string, size: number }[] }} ModuleSizes
+ * @typedef {{ importedIds: readonly string[], dynamicallyImportedIds: readonly string[] }} ModuleInfo
+ * @typedef {(id: string) => ModuleInfo | null | undefined} ModuleInfoOf
+ *   what the build knows of a module, as Rolldown's getModuleInfo tells it
+ * @typedef {{ info: ModuleInfoOf, chunkOf: (id: string) => string | undefined }} ModuleGraph
  */
 
 /**
@@ -87,17 +92,144 @@ export function moduleChunks(bundle) {
 }
 
 /**
+ * The build's modules, what each imports, and the chunk that holds each.
+ * @param {Bundle} bundle
+ * @param {ModuleInfoOf} info
+ * @returns {ModuleGraph}
+ */
+export function moduleGraph(bundle, info) {
+  /** @type {Map<string, string>} */
+  const chunks = new Map();
+  for (const item of Object.values(bundle)) {
+    if (item.type === "chunk") {
+      for (const id of item.moduleIds ?? []) {
+        chunks.set(id, item.fileName);
+      }
+    }
+  }
+  return { info, chunkOf: (id) => chunks.get(id) };
+}
+
+/** @param {string} id */
+const slashed = (id) => id.split("\\").join("/");
+// The panel's own code outside its modules: the shell's and the design
+// system's, and their words.
+/** @param {string} id */
+const isShared = (id) => {
+  const path = slashed(id);
+  return /\/src\//.test(path) && !path.includes("/node_modules/") && !inModule.test(path);
+};
+// What loads with another language than English: its catalogs, wherever
+// they are, those of error codes, which the panel's answers explain in
+// English, and the pseudo-locales.
+const withALanguage = [otherLanguage, /\/messages\/errors\//, /\/src\/lib\/pseudo\.ts$/];
+
+/**
+ * The chunks outside its module that a module's screen may load lazily as it
+ * renders: the shared parts that its own code, or shared code it imports
+ * directly that the shell hasn't loaded, loads lazily, such as the code
+ * editor and the terminal, with what those load lazily in turn, and the
+ * libraries its own code loads lazily, such as a console's client. Which of
+ * them it asks for is only known as it runs, so each counts toward every
+ * screen that could load it. What code the shell has loaded loads lazily,
+ * such as a language's catalogs or a dialog the shell opens, is the shell's,
+ * and a library that shared code loads lazily, such as the language the
+ * code editor highlights a file in, is one of several it chooses from, so
+ * none counts.
+ * @param {Bundle} bundle
+ * @param {string} file the screen's chunk
+ * @param {ModuleGraph} graph
+ * @param {ReadonlySet<string>} loaded the files the shell and the module's rest have loaded
+ * @returns {Set<string>}
+ */
+export function lazyParts(bundle, file, graph, loaded) {
+  /** @type {Set<string>} */
+  const parts = new Set();
+  const item = bundle[file];
+  const facade = item?.type === "chunk" ? item.facadeModuleId : null;
+  const module = facade ? inModule.exec(slashed(facade))?.[1] : undefined;
+  if (!facade || !module) {
+    return parts;
+  }
+  /** @param {string} id */
+  const isOwn = (id) => inModule.exec(slashed(id))?.[1] === module;
+  /** @param {string} id */
+  const imports = (id) => graph.info(id)?.importedIds ?? [];
+  /** @param {string} id */
+  const sharedToLoad = (id) => {
+    const chunk = graph.chunkOf(id);
+    return isShared(id) && !(chunk && loaded.has(chunk));
+  };
+
+  // The module's own code the screen runs, and the shared code it imports
+  // directly.
+  /** @type {Set<string>} */
+  const own = new Set();
+  /** @type {string[]} */
+  const loaders = [];
+  for (const queue = [facade]; queue.length > 0; ) {
+    const id = /** @type {string} */ (queue.pop());
+    if (own.has(id)) {
+      continue;
+    }
+    own.add(id);
+    loaders.push(id);
+    for (const imported of imports(id)) {
+      if (isOwn(imported)) {
+        queue.push(imported);
+      } else if (sharedToLoad(imported)) {
+        loaders.push(imported);
+      }
+    }
+  }
+
+  /** @type {Set<string>} */
+  const seen = new Set();
+  while (loaders.length > 0) {
+    const id = /** @type {string} */ (loaders.pop());
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    for (const target of graph.info(id)?.dynamicallyImportedIds ?? []) {
+      // Its own lazy chunks have budgets of their own, and its words are
+      // counted as catalogs.
+      if (isOwn(target) || withALanguage.some((pattern) => pattern.test(slashed(target)))) {
+        continue;
+      }
+      if (!isShared(target) && !own.has(id)) {
+        continue;
+      }
+      const chunk = graph.chunkOf(target);
+      if (chunk) {
+        parts.add(chunk);
+      }
+      if (isShared(target)) {
+        loaders.push(target, ...imports(target).filter(sharedToLoad));
+      }
+    }
+  }
+  return parts;
+}
+
+/**
  * The files a module's screen downloads as it opens and renders: what it
- * loads, and the module's English catalogs that what it loads imports
- * lazily. Which of them it asks for is only known as it runs, so each
- * counts toward every screen that could load it.
+ * loads, the parts outside its module it may load lazily (lazyParts), and
+ * the module's English catalogs that any of them imports lazily. Which of
+ * them it asks for is only known as it runs, so each counts toward every
+ * screen that could load it.
  * @param {Bundle} bundle
  * @param {string} file
  * @param {readonly string[]} catalogs the module's English catalogs beside its entry's and its rest's
+ * @param {ModuleGraph} graph
+ * @param {ReadonlySet<string>} [before] the files the shell and the module's rest have loaded
  * @returns {Set<string>}
  */
-export function screenLoads(bundle, file, catalogs) {
+export function screenLoads(bundle, file, catalogs, graph, before = new Set()) {
   const files = loads(bundle, file);
+  for (const part of lazyParts(bundle, file, graph, before)) {
+    loads(bundle, part, files);
+  }
   for (const loaded of [...files]) {
     const item = bundle[loaded];
     if (item?.type !== "chunk") {
@@ -116,14 +248,16 @@ export function screenLoads(bundle, file, catalogs) {
 
 /**
  * What each module adds, compressed: its rest beyond what the shell loads,
- * and each of its screens, with the words it loads, beyond the shell and
- * the rest.
+ * and each of its screens, with what it may load as it renders, beyond the
+ * shell and the rest.
  * @param {Bundle} bundle
  * @param {readonly RegExp[]} atStart the modules, by path, that the shell loads lazily before it renders
+ * @param {ModuleInfoOf} info what the build knows of each module
  * @returns {ModuleSizes[]}
  */
-export function moduleSizes(bundle, atStart) {
+export function moduleSizes(bundle, atStart, info) {
   const shell = new Set(firstLoad(bundle, atStart));
+  const graph = moduleGraph(bundle, info);
   /** @param {Iterable<string>} files @param {Set<string>} loaded */
   const added = (files, loaded) => {
     let size = 0;
@@ -147,9 +281,10 @@ export function moduleSizes(bundle, atStart) {
       return {
         module,
         rest: added(rest, shell),
-        screens: chunks.screens
-          .sort()
-          .map((file) => ({ file, size: added(screenLoads(bundle, file, chunks.words), before) })),
+        screens: chunks.screens.sort().map((file) => ({
+          file,
+          size: added(screenLoads(bundle, file, chunks.words, graph, before), before),
+        })),
       };
     });
 }
@@ -171,7 +306,7 @@ export function moduleBudgets({ rest, screen, atStart }) {
     apply: "build",
     /** @param {unknown} _options @param {Bundle} bundle */
     writeBundle(_options, bundle) {
-      const sizes = moduleSizes(bundle, atStart);
+      const sizes = moduleSizes(bundle, atStart, (id) => this.getModuleInfo(id));
       if (sizes.length === 0) {
         return;
       }

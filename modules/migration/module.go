@@ -44,7 +44,8 @@ type Module struct {
 	svc atomic.Pointer[modules.Services]
 	// resolve finds the addresses of sources' names; tests replace it.
 	resolve remote.Resolver
-	// dial connects to a source's API; tests replace it.
+	// dial connects to a source's API at the address the dialer checked;
+	// tests replace it.
 	dial source.Dialer
 
 	mu       sync.Mutex

@@ -74,7 +74,7 @@ func TestKeepOwnersOverSSH(t *testing.T) {
 	mkdirs(t, env, remote.StagingRoot)
 	s := env.Dial(t, src, migID)
 	dest := remote.StagingDir(migID) + "/server/app/plex/config"
-	if _, err := s.Pull(ctx, "", "/mnt/user/appdata/plex", dest, true, []string{"Cache"}, 0); err != nil {
+	if _, err := s.Pull(ctx, "", "/mnt/user/appdata/plex", dest, true, []string{"Cache"}, 0, 1<<20); err != nil {
 		t.Fatal(err)
 	}
 	mig := migrationUser(t, env)
@@ -121,7 +121,7 @@ func TestKeepOwnersOverSSH(t *testing.T) {
 	// the owners kept keep the migration's user out, as rsync is, until
 	// the copy is given back to it.
 	fixture["files/mnt/user/appdata/plex/Library/db/plex.db-wal"] = &fstest.MapFile{Data: []byte("more rows")}
-	if _, err := s.Pull(ctx, "", "/mnt/user/appdata/plex", dest, true, []string{"Cache"}, 0); err == nil {
+	if _, err := s.Pull(ctx, "", "/mnt/user/appdata/plex", dest, true, []string{"Cache"}, 0, 1<<20); err == nil {
 		t.Error("rsync wrote into a directory of plex's")
 	}
 	stats, err = remote.Reclaim(ctx, env.Agent, migID, dest)
@@ -139,7 +139,7 @@ func TestKeepOwnersOverSSH(t *testing.T) {
 	if got := ownersOf(t, env, outside+"/thumbs/a.jpg"); got != [2]int{0, 0} {
 		t.Errorf("giving the copy back followed its link to %v", got)
 	}
-	if _, err := s.Pull(ctx, "", "/mnt/user/appdata/plex", dest, true, []string{"Cache"}, 0); err != nil {
+	if _, err := s.Pull(ctx, "", "/mnt/user/appdata/plex", dest, true, []string{"Cache"}, 0, 1<<20); err != nil {
 		t.Errorf("a copy again of what was given back: %v", err)
 	}
 	if got, err := files.ReadFile(ctx, dest+"/Library/db/plex.db-wal", 1<<10); err != nil || string(got) != "more rows" {
@@ -152,7 +152,7 @@ func TestKeepOwnersOverSSH(t *testing.T) {
 
 	// A file copied alone is given its own owners.
 	file := remote.StagingDir(migID) + "/server/app/plex/pid"
-	if _, err := s.PullFile(ctx, "", "/mnt/user/appdata/plex/Library/db/plex.db", file, 0); err != nil {
+	if _, err := s.PullFile(ctx, "", "/mnt/user/appdata/plex/Library/db/plex.db", file, 0, 1<<20); err != nil {
 		t.Fatal(err)
 	}
 	if stats, err := s.KeepOwners(ctx, "/mnt/user/appdata/plex/Library/db/plex.db", file); err != nil || stats.Set != 1 || ownersOf(t, env, file) != [2]int{1001, 1001} {

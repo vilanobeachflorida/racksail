@@ -12,6 +12,13 @@ const ui = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // ALM, LRM and RLM, embeddings, overrides and isolates.
 const hidden = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 
+// Loading shows skeletons, not spinners (docs/architecture/conventions.md):
+// nothing spins, and none of the icons drawn to spin is used.
+const spinners = [
+  /\banimate-spin\b/,
+  /import\s*{[^}]*\b(?:Loader|Loader2|LoaderCircle|LoaderPinwheel)\b[^}]*}\s*from\s*"lucide-react"/,
+];
+
 /** The UI's sources among the files its tools look at (trackedFiles). */
 function trackedSources(): string[] {
   return trackedFiles(ui).filter((file) =>
@@ -31,5 +38,22 @@ describe("the UI's sources", () => {
       expect(hidden.test(`a${String.fromCodePoint(code)}b`), code.toString(16)).toBe(true);
     }
     expect(hidden.test("Plain text · with punctuation")).toBe(false);
+  });
+
+  it("show loading with skeletons, not spinners", () => {
+    const code = trackedSources().filter(
+      (file) => /^src\/.*\.(?:tsx?|css)$/.test(file) && !/\.test\.tsx?$/.test(file),
+    );
+    expect(code).toContain("src/app/onboarding/checks.tsx");
+    expect(
+      code.filter((file) => {
+        const text = readFileSync(join(ui, file), "utf8");
+        return spinners.some((spinner) => spinner.test(text));
+      }),
+    ).toEqual([]);
+    expect(spinners.some((s) => s.test(`<i className="size-4 animate-spin" />`))).toBe(true);
+    expect(
+      spinners.some((s) => s.test(`import { Check, LoaderCircle } from "lucide-react";`)),
+    ).toBe(true);
   });
 });

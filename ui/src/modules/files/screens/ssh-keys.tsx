@@ -28,9 +28,10 @@ import {
 } from "@/design/components/ui/table";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { AccountSelect } from "../account-select";
 import { filesKey, kindNames, type ShellSpec, type ShellStatus, useKeys } from "../api";
+import { useChange } from "../change";
 import {
-  AccountSelect,
   FilesPage,
   FilesScreen,
   ListSkeleton,
@@ -38,7 +39,6 @@ import {
   NoAccounts,
   Section,
   useAccountChoice,
-  useChange,
 } from "../parts";
 import { keysFromText, keysToText } from "./sftp-users";
 import { useShellOf } from "./terminal";

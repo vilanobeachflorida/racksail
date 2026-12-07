@@ -472,11 +472,12 @@ func (b *backup) siteItem(s site, sites []site, dbs []string, certs map[string]C
 		b.warn(s.key, "The backup has no files of %s, so the site comes over empty", s.domain)
 	}
 	for _, r := range s.redirects {
-		what := r
+		what, answer, it := r, "answers", "it"
 		if slices.Contains(s.aliases, "www."+r) {
-			what = r + " and www." + r
+			what, answer, it = r+" and www."+r, "answer", "they"
 		}
-		b.warn(s.key, "%s redirected to %s on the old server, and answers with the site here; add the redirect to the site if it should still redirect", what, s.domain)
+		b.warn(s.key, "%s redirected to %s on the old server, and %s with the site here; add the redirect to the site if %s should still redirect",
+			what, s.domain, answer, it)
 	}
 	if len(s.dropped) > 0 {
 		b.warn(s.key, "%s answered on %d other names on the old server, and a site here answers on %d at most, its own among them, so these don't come over with it: %s; "+
@@ -891,8 +892,9 @@ func pathByte(c byte) bool {
 // ftpItems adds the FTP users of the account's domains as SFTP users, but
 // for the account's own login, which is the account here. Each is kept to
 // the folder here that holds the files it was kept to: the account's whole
-// folder for the whole home, and the folder of a site's files for what is
-// in a site's, as folders names them.
+// folder for the whole home, the folder of a site's files for what is in a
+// site's, as folders names them, and for a directory that held sites'
+// directories, such as domains, the folder that holds their folders.
 func (b *backup) ftpItems(sites []site, folders map[string]string, items *[]capabilities.ArchiveItem, keep keeper) {
 	user := b.username()
 	home := "/home/" + user
@@ -911,10 +913,18 @@ func (b *backup) ftpItems(sites []site, folders map[string]string, items *[]capa
 				b.warn("", "The FTP user %q is kept to %q, outside %s's files, so it doesn't come over", u.Login, u.Path, user)
 				continue
 			}
-			folder, in := rel, (*site)(nil)
+			folder, in, below, holds := rel, (*site)(nil), []*site(nil), false
 			if rel != "" {
-				if f, s := b.folderOf(rel, sites, folders); s != nil {
-					folder, in = f, s
+				var f string
+				f, in, below = b.folderOf(rel, sites, folders)
+				switch {
+				case in != nil:
+					folder = f
+				case len(below) > 0:
+					folder, holds = holding(below, folders)
+					if !holds {
+						folder = rel
+					}
 				}
 			}
 			key := source.Key(capabilities.ItemSFTPUser, u.Login)
@@ -932,13 +942,38 @@ func (b *backup) ftpItems(sites []site, folders map[string]string, items *[]capa
 			}
 			const lead = "%s used FTP, which Racksail doesn't serve: it comes over as an SFTP user, %s, that signs in as %s rather than %s, " +
 				"as SFTP users here sign in after their account's name, and is "
+			// where names the folders the files of sites go to, by the names
+			// the sites get.
+			where := func(list []*site) string {
+				out := make([]string, len(list))
+				for i, s := range list {
+					out[i] = folders[s.key] + " for " + s.domain
+				}
+				return someOf(out)
+			}
 			switch {
 			case rel == "":
 				b.warn(key, lead+"kept to the account's whole folder, as it was kept to the whole home", u.Login, password, login, u.Login)
+			case in != nil && len(below) > 0:
+				b.warn(key, lead+"kept to %s, where %s's files go when the site is imported under the name %s, while the sites whose directories were "+
+					"within %s, which it was kept to, bring their files to folders of their own, which it doesn't reach: %s; check the folders once the sites are imported",
+					u.Login, password, login, u.Login, folder, in.domain, folderName(folders[in.key]), u.Path, where(below))
 			case in != nil:
-				name := strings.TrimSuffix(strings.TrimPrefix(folders[in.key], "sites/"), "/files")
 				b.warn(key, lead+"kept to %s, where %s's files go when the site is imported under the name %s; check the folder once it is imported",
-					u.Login, password, login, u.Login, folder, in.domain, name)
+					u.Login, password, login, u.Login, folder, in.domain, folderName(folders[in.key]))
+			case holds && len(below) == 1:
+				b.warn(key, lead+"kept to %s, where %s's files go when the site is imported under the name %s, as those are what comes over of %s, "+
+					"which it was kept to; check the folder once it is imported",
+					u.Login, password, login, u.Login, folder, below[0].domain, folderName(folders[below[0].key]), u.Path)
+			case holds:
+				b.warn(key, lead+"kept to %s, which holds the folders the sites whose directories were within %s, which it was kept to, bring their files to: "+
+					"%s; check the folders once the sites are imported",
+					u.Login, password, login, u.Login, folder, u.Path, where(below))
+			case len(below) > 0:
+				b.warn(key, lead+"kept to %s in the account's folder, which starts empty, as the sites whose directories were within %s, which it was kept to, "+
+					"bring their files to folders of their own, and no folder holds those alone: %s; give it one of them once the sites are imported "+
+					"if it should reach their files",
+					u.Login, password, login, u.Login, folder, u.Path, where(below))
 			default:
 				b.warn(key, lead+"kept to %s in the account's folder, which starts empty, as the files it was kept to don't come over",
 					u.Login, password, login, u.Login, folder)
@@ -947,31 +982,71 @@ func (b *backup) ftpItems(sites []site, folders map[string]string, items *[]capa
 	}
 }
 
+// folderName is the name of the site whose files a folder of folders
+// holds.
+func folderName(folder string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(folder, "sites/"), "/files")
+}
+
 // folderOf is the folder here, within the account's, that holds what was
 // at rel in the old home, and the site whose files those are; none when
 // they don't come over. The home's public_html leads to the main domain's,
-// as DirectAdmin links it.
-func (b *backup) folderOf(rel string, sites []site, folders map[string]string) (string, *site) {
+// as DirectAdmin links it. below are the sites whose directories were
+// within rel, whose files go to folders of their own.
+func (b *backup) folderOf(rel string, sites []site, folders map[string]string) (folder string, in *site, below []*site) {
 	if main := b.mainDomain(); main != nil && (rel == "public_html" || strings.HasPrefix(rel, "public_html/")) {
 		rel = "domains/" + main.name + "/" + rel
 	}
-	// The deepest site, as a subdomain's is within its domain's.
-	var in *site
 	for i, s := range sites {
-		if folders[s.key] != "" && (rel == s.dir || strings.HasPrefix(rel, s.dir+"/")) && (in == nil || len(s.dir) > len(in.dir)) {
-			in = &sites[i]
+		switch {
+		case folders[s.key] == "":
+		// The deepest site, as a subdomain's is within its domain's.
+		case rel == s.dir || strings.HasPrefix(rel, s.dir+"/"):
+			if in == nil || len(s.dir) > len(in.dir) {
+				in = &sites[i]
+			}
+		case strings.HasPrefix(s.dir, rel+"/"):
+			below = append(below, &sites[i])
 		}
 	}
 	if in == nil {
-		return "", nil
+		return "", nil, below
 	}
 	within := strings.TrimPrefix(strings.TrimPrefix(rel, in.dir), "/")
 	for _, skip := range in.skip {
 		if within == skip || strings.HasPrefix(within, skip+"/") {
-			return "", nil
+			return "", nil, below
 		}
 	}
-	return path.Join(folders[in.key], within), in
+	return path.Join(folders[in.key], within), in, below
+}
+
+// holding is the deepest folder here that holds the folders of sites,
+// when it holds no other site's, so that a user kept to it reaches no
+// files it couldn't before.
+func holding(sites []*site, folders map[string]string) (string, bool) {
+	common := folders[sites[0].key]
+	for _, s := range sites[1:] {
+		f := folders[s.key]
+		for common != "" && f != common && !strings.HasPrefix(f, common+"/") {
+			if common = path.Dir(common); common == "." {
+				common = ""
+			}
+		}
+	}
+	if common == "" {
+		return "", false
+	}
+	mine := map[string]bool{}
+	for _, s := range sites {
+		mine[s.key] = true
+	}
+	for key, f := range folders {
+		if !mine[key] && (f == common || strings.HasPrefix(f, common+"/")) {
+			return "", false
+		}
+	}
+	return common, true
 }
 
 // siteFolders are the folders here, within the account's, that hold the

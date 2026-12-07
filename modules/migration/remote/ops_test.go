@@ -148,32 +148,152 @@ func TestPullFileAs(t *testing.T) {
 		t.Errorf("resolved %q, %v", got, err)
 	}
 	dest := remote.StagingDir(id) + "/acme/site/htpasswd-1"
-	if _, err := s.PullFile(ctx, "acme", "/home/acme/private/shop.htpasswd", dest, 0); err != nil {
+	if _, err := s.PullFile(ctx, "acme", "/home/acme/private/shop.htpasswd", dest, 0, 1<<20); err != nil {
 		t.Fatalf("acme's own file: %v", err)
 	}
 	if data, err := files.ReadFile(ctx, dest, 1<<20); err != nil || !strings.HasPrefix(string(data), "staff:") {
 		t.Errorf("the copy holds %q, %v", data, err)
 	}
 	for _, p := range []string{"/home/acme/linked/.my.cnf", "/home/bluebird/public_html/index.html"} {
-		if _, err := s.PullFile(ctx, "acme", p, dest, 0); err == nil || !strings.Contains(err.Error(), "Permission denied") {
+		if _, err := s.PullFile(ctx, "acme", p, dest, 0, 1<<20); err == nil || !strings.Contains(err.Error(), "Permission denied") {
 			t.Errorf("acme read %s: %v", p, err)
 		}
 	}
 	root := remote.Conn{Addr: src.Addr, User: "root", HostKey: src.HostKey, Fingerprint: src.Fingerprint, Password: "pw"}
 	for _, in := range []remote.PullInput{
-		{Conn: root, Source: "/home/acme/x", Dest: dest, As: "-u"},
-		{Conn: root, Source: "/home/acme/x", Dest: dest, As: "acme root"},
-		{Conn: root, Source: "/home/acme/x/", Dest: dest, As: "acme", Directory: true},
+		{Conn: root, Source: "/home/acme/x", Dest: dest, As: "-u", MaxBytes: 1 << 20},
+		{Conn: root, Source: "/home/acme/x", Dest: dest, As: "acme root", MaxBytes: 1 << 20},
+		{Conn: root, Source: "/home/acme/x/", Dest: dest, As: "acme", Directory: true, MaxBytes: 1 << 20},
 		// Only root reads as another user.
 		{Conn: remote.Conn{Addr: src.Addr, User: "admin", HostKey: src.HostKey, Fingerprint: src.Fingerprint, Password: "pw"},
-			Source: "/home/acme/public_html", Dest: dest, As: "acme", Directory: true},
+			Source: "/home/acme/public_html", Dest: dest, As: "acme", Directory: true, MaxBytes: 1 << 20},
+		// Every copy is held to the room it has.
+		{Conn: root, Source: "/home/acme/public_html", Dest: dest, As: "acme", Directory: true},
+		{Conn: root, Source: "/home/acme/public_html", Dest: dest, As: "acme", Directory: true, MaxBytes: -1},
+		{Conn: root, Source: "/home/acme/public_html", Dest: dest, As: "acme", Directory: true, MaxBytes: remote.MaxCopyBytes + 1},
 	} {
 		if err := in.Validate(); err == nil {
 			t.Errorf("%+v was valid", in)
 		}
 	}
-	if err := (remote.PullInput{Conn: root, Source: "/home/acme/public_html", Dest: dest, As: "acme", Directory: true}).Validate(); err != nil {
+	if err := (remote.PullInput{Conn: root, Source: "/home/acme/public_html", Dest: dest, As: "acme", Directory: true, MaxBytes: 1 << 20}).Validate(); err != nil {
 		t.Errorf("a directory read as its account's user: %v", err)
+	}
+	// The room of a disk of many TiB holds a copy to it alone, as one of a
+	// share of media or a VM's disk image larger than an extraction takes.
+	if err := (remote.PullInput{Conn: root, Source: "/mnt/user/media", Dest: dest, Directory: true, MaxBytes: 12 << 40}).Validate(); err != nil {
+		t.Errorf("a copy with 12 TiB of room: %v", err)
+	}
+}
+
+// rsync names each file before it writes it, and a copy that would write
+// more than the room it has, as one of a site that grew since it was
+// measured, is stopped then, before that file: what it wrote by then
+// stays for the next copy, which brings only what changed, so a copy
+// again of what the room holds goes through.
+func TestPullStopsAtTheRoomItHas(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.157", fixtures.CWP(), cwp.Queries)
+	files := env.Machine.Backend().Files
+	for _, dir := range []string{"/srv", "/srv/racksail", remote.StagingRoot} {
+		if _, err := files.Stat(ctx, dir); err != nil {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	id := store.ID("mig_01h455vb4pex5vsknk084sn02s")
+	s := env.Dial(t, src, id)
+	dest := remote.StagingDir(id) + "/acme/site/files"
+	full, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0, 12<<40)
+	if err != nil || full.Bytes == 0 || full.Transferred < 2 {
+		t.Fatalf("the whole site: %+v %v", full, err)
+	}
+	if err := files.RemoveAll(ctx, remote.StagingDir(id)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0, full.Bytes-1); err == nil || !strings.Contains(err.Error(), "more than the room") {
+		t.Fatalf("a copy past the room it has: %v", err)
+	}
+	copied := 0
+	var walk func(dir string)
+	walk = func(dir string) {
+		list, err := files.ReadDir(ctx, dir)
+		if err != nil {
+			return
+		}
+		for _, f := range list {
+			if f.IsDir() {
+				walk(f.Path)
+			} else {
+				copied++
+			}
+		}
+	}
+	walk(dest)
+	if copied >= int(full.Transferred) {
+		t.Errorf("the copy past the room wrote all %d files", copied)
+	}
+	// What is copied already counts no more, so the rest fits.
+	again, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0, full.Bytes-1)
+	if err != nil || again.Transferred != full.Transferred-int64(copied) || again.Bytes != full.Bytes {
+		t.Errorf("a copy again: %+v %v, want %d files more", again, err, full.Transferred-int64(copied))
+	}
+	// Copying again with nothing changed writes nothing, so it needs no room.
+	if same, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0, 1); err != nil || same.Sent != 0 {
+		t.Errorf("copying again with nothing changed: %+v, %v", same, err)
+	}
+	if _, err := s.PullFile(ctx, "", "/home/acme/public_html/wp-config.php", remote.StagingDir(id)+"/acme/wp-config.php", 0, 10); err == nil || !strings.Contains(err.Error(), "more than the room") {
+		t.Errorf("a file past the room it has: %v", err)
+	}
+}
+
+// A copy again writes each file that changed whole, but each takes the
+// place of its copy before, so a share whose files all changed copies
+// again in a room that holds only one of them; a file that really adds to
+// the disk still stops the copy once the room is used.
+func TestPullAgainCountsWhatItGivesBack(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.158", fixtures.CWP(), cwp.Queries)
+	files := env.Machine.Backend().Files
+	for _, dir := range []string{"/srv", "/srv/racksail", remote.StagingRoot} {
+		if _, err := files.Stat(ctx, dir); err != nil {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	share := fstest.MapFS{}
+	fill := func(name string, c byte, size int) {
+		share["mnt/user/media/"+name] = &fstest.MapFile{Data: bytes.Repeat([]byte{c}, size), Mode: 0o644}
+	}
+	for _, name := range []string{"a.mkv", "b.mkv", "c.mkv", "d.mkv"} {
+		fill(name, 'a', 4000)
+	}
+	src.Sim.Files = share
+	id := store.ID("mig_01h455vb4pex5vsknk084sn02t")
+	s := env.Dial(t, src, id)
+	dest := remote.StagingDir(id) + "/media/files"
+	if st, err := s.Pull(ctx, "", "/mnt/user/media", dest, true, nil, 0, 12<<40); err != nil || st.Transferred != 4 {
+		t.Fatalf("the first copy: %+v %v", st, err)
+	}
+	for _, name := range []string{"a.mkv", "b.mkv", "c.mkv", "d.mkv"} {
+		fill(name, 'b', 4000)
+	}
+	st, err := s.Pull(ctx, "", "/mnt/user/media", dest, true, nil, 0, 5000)
+	if err != nil || st.Transferred != 4 {
+		t.Fatalf("a copy again of four changed files in the room of one: %+v %v", st, err)
+	}
+	if data, err := files.ReadFile(ctx, dest+"/d.mkv", 1<<20); err != nil || !bytes.Equal(data, bytes.Repeat([]byte{'b'}, 4000)) {
+		t.Errorf("the last file changed holds %d bytes, %v", len(data), err)
+	}
+	fill("e.mkv", 'e', 3000)
+	fill("f.mkv", 'f', 3000)
+	if _, err := s.Pull(ctx, "", "/mnt/user/media", dest, true, nil, 0, 5000); err == nil || !strings.Contains(err.Error(), "more than the room") {
+		t.Errorf("two new files past the room: %v", err)
 	}
 }
 
@@ -199,7 +319,7 @@ func TestPullDirectoryAs(t *testing.T) {
 	// A file of root's in the account's site, as a backup root made there.
 	src.Sim.Owners["/home/acme/public_html/wp-cron.php"] = "root"
 	src.Sim.Modes["/home/acme/public_html/wp-cron.php"] = "600"
-	stats, err := s.Pull(ctx, "acme", "/home/acme/public_html", dest, true, nil, 0)
+	stats, err := s.Pull(ctx, "acme", "/home/acme/public_html", dest, true, nil, 0, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,11 +333,11 @@ func TestPullDirectoryAs(t *testing.T) {
 		t.Error("root's file came over")
 	}
 	// Read as root, everything comes over.
-	if stats, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0); err != nil || stats.Unreadable != 0 {
+	if stats, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0, 1<<20); err != nil || stats.Unreadable != 0 {
 		t.Errorf("as root: %+v, %v", stats, err)
 	}
 	src.Sim.Links = map[string]string{"/home/acme/public_html": "/root"}
-	if _, err := s.Pull(ctx, "acme", "/home/acme/public_html", dest, true, nil, 0); err == nil || !strings.Contains(err.Error(), "Permission denied") {
+	if _, err := s.Pull(ctx, "acme", "/home/acme/public_html", dest, true, nil, 0, 1<<20); err == nil || !strings.Contains(err.Error(), "Permission denied") {
 		t.Errorf("acme's site leading to root's directory: %v", err)
 	}
 	if _, err := files.Stat(ctx, dest+"/.my.cnf"); err == nil {

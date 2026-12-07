@@ -604,6 +604,42 @@ func CatchAll(param string) string {
 	return addr
 }
 
+// CatchAlls reads each domain's catch-all from rows of its ID, a parameter
+// and its value: nonexist_mail, which is catch:address, or catch with the
+// address in catch_addr, when the mail goes on there, and catch_addr. A
+// parameter in a later row says what one of its domain did before. lost
+// are the domains whose mail is caught for no address that can be read.
+func CatchAlls(rows [][]string) (addrs map[int64]string, lost map[int64]bool) {
+	type params struct{ mode, addr string }
+	by := map[int64]*params{}
+	for _, r := range rows {
+		id := num(r[0])
+		p := by[id]
+		if p == nil {
+			p = &params{}
+			by[id] = p
+		}
+		switch strings.TrimSpace(r[1]) {
+		case "nonexist_mail":
+			p.mode = strings.TrimSpace(r[2])
+		case "catch_addr":
+			p.addr = strings.ToLower(strings.TrimSpace(r[2]))
+		}
+	}
+	addrs, lost = map[int64]string{}, map[int64]bool{}
+	for id, p := range by {
+		switch {
+		case CatchAll(p.mode) != "":
+			addrs[id] = CatchAll(p.mode)
+		case strings.EqualFold(p.mode, "catch") && capabilities.ValidEmail(p.addr):
+			addrs[id] = p.addr
+		case strings.EqualFold(p.mode, "catch") || strings.HasPrefix(strings.ToLower(p.mode), "catch:"):
+			lost[id] = true
+		}
+	}
+	return addrs, lost
+}
+
 var wpDBName = lazyregexp.New(`define\(\s*['"]DB_NAME['"]\s*,\s*['"]([A-Za-z0-9_$-]{1,64})['"]\s*\)`)
 
 // WordPressDatabase finds the database a wp-config.php names.

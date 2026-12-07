@@ -9,35 +9,11 @@ import {
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-export const badgeVariants = cva(
-  "inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 font-medium text-xs [&_svg]:size-3",
-  {
-    variants: {
-      variant: {
-        neutral: "border-border bg-muted text-foreground",
-        brand: "border-transparent bg-brand text-brand-foreground",
-        accent: "border-transparent bg-primary-subtle text-foreground",
-        success: "border-transparent bg-success text-success-foreground",
-        warning: "border-transparent bg-warning text-warning-foreground",
-        danger: "border-transparent bg-danger text-danger-foreground",
-        info: "border-transparent bg-info text-info-foreground",
-        outline: "border-border-strong text-foreground",
-      },
-    },
-    defaultVariants: { variant: "neutral" },
-  },
-);
-
-/** A short label: a state, a count or a category. */
-export function Badge({
-  className,
-  variant,
-  ...props
-}: ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
-  return (
-    <span data-slot="badge" className={cn(badgeVariants({ variant }), className)} {...props} />
-  );
-}
+// The badges and keys the shell shows on every screen are in files of
+// their own, so the shell loads none of the rest of this file; screens
+// take all of it from here.
+export { Badge, badgeVariants } from "./badge";
+export { Kbd } from "./kbd";
 
 const alertVariants = cva(
   "relative grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-1 rounded-lg border p-4 text-foreground text-sm [&>svg]:mt-0.5 [&>svg]:size-4",
@@ -108,20 +84,6 @@ export function Separator({
       className={cn(
         "shrink-0 bg-border",
         orientation === "horizontal" ? "h-px w-full" : "h-full w-px",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-/** A key or key combination, as in a shortcut. */
-export function Kbd({ className, ...props }: ComponentProps<"kbd">) {
-  return (
-    <kbd
-      data-slot="kbd"
-      className={cn(
-        "inline-flex h-5 min-w-5 items-center justify-center rounded-sm border border-border bg-muted px-1 font-mono font-medium text-muted-foreground text-xs",
         className,
       )}
       {...props}

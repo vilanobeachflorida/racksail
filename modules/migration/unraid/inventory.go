@@ -1425,12 +1425,40 @@ func (b *builder) shareSizes() {
 const maxNamed = 10
 
 // leftOut warns of what the scan couldn't find, or found in no share: the
-// shares whose settings were never saved, while it read neither emhttp's
-// list of the shares nor the places they are in, and what is at the top of
-// the disks besides folders.
+// places mounted here it couldn't list, the shares whose settings were
+// never saved, while it read neither emhttp's list of the shares nor the
+// places they are in, and what is at the top of the disks besides folders.
 func (b *builder) leftOut() {
+	unread := 0
+	for _, place := range sortedKeys(b.c.Unlisted) {
+		where := ""
+		switch {
+		case b.array != "" && place == b.array:
+			where = "The array"
+		case b.slots[place]:
+			where = "The array's " + place
+		case b.pools[place]:
+			where = "The pool " + place
+		default:
+			continue
+		}
+		unread++
+		msg := where + " mounted here wasn't listed: " + b.c.Unlisted[place] + "."
+		if !b.listed {
+			msg += " Until a scan lists it, shares come over where their settings keep them"
+			switch {
+			case b.c.SharesListed:
+			case len(b.c.Folders) > 0:
+				msg += ", and those whose settings were never saved are found only in the places that were listed"
+			default:
+				msg += ", and those whose settings were never saved aren't found"
+			}
+			msg += "."
+		}
+		b.warn("", "%s", msg)
+	}
 	switch {
-	case b.c.SharesListed || b.listed:
+	case b.c.SharesListed || b.listed || unread > 0:
 	case b.opts.Network:
 		b.warn("", "Neither the old server's list of its shares nor /mnt/user could be read, as while its array is stopped, so shares whose settings were never saved, such as folders Docker or a plugin made, aren't found: start the array, then scan again.")
 	default:
@@ -1516,7 +1544,7 @@ func (b *builder) notes() {
 		b.warn("", "The old disks become this server's pools read-only, and stay so until you make each writable on its page in Storage once the migration finishes, which builds the new parity. Until then the shares taken in place are read-only, and the apps whose data stays on them come over stopped: start them once their pool is writable, and turn off read-only on each share people write to.")
 	}
 	if !b.opts.Network && len(b.c.Domains) == 0 && b.c.VMs {
-		b.warn("", "The old server's VMs come over only from their definitions copied to racksail/qemu on the flash drive, as it keeps them in its libvirt image: copy /etc/libvirt/qemu there while it runs to bring them.")
+		b.warn("", "The old server's VMs come over only from their definitions copied to racksail/qemu on the flash drive, as it keeps them in its libvirt image: copy /etc/libvirt/qemu there while it runs to bring them. A server that no longer starts can't give them, so make its VMs again in Virtual machines, from their XML if you kept a copy.")
 	}
 	if b.opts.Network && len(b.c.Domains) == 0 && b.c.VMs {
 		b.warn("", "No VM definitions were found in /etc/libvirt/qemu on the old server: start its VM service to bring its VMs.")
@@ -1556,7 +1584,7 @@ func (b *builder) notes() {
 			}
 		}
 		if len(unsized) > 0 {
-			b.warn("", "The sizes of %s couldn't be measured on the old server, so the copies don't check that this server has room for them: start its array if it is stopped, then scan again.", joinWords(unsized))
+			b.warn("", "The sizes of %s couldn't be measured on the old server, so the copies can't check before they start that this server has room for them, though each stops before it would fill the disk: start its array if it is stopped, then scan again.", joinWords(unsized))
 		}
 	}
 }

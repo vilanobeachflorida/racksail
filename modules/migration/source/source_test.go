@@ -129,9 +129,6 @@ func TestSmallParsers(t *testing.T) {
 	if got := ParseDu([]byte("12\t/a\nx\t/b\n7\tnot-abs\n")); len(got) != 1 || got["/a"] != 12 {
 		t.Errorf("du = %v", got)
 	}
-	if got := ParseOSRelease([]byte("NAME=\"Debian\"\nID=debian\n#X=y\n")); got["NAME"] != "Debian" || got["ID"] != "debian" {
-		t.Errorf("os-release = %v", got)
-	}
 }
 
 func FuzzParseTSV(f *testing.F) {
@@ -189,7 +186,7 @@ func FuzzPasswordHash(f *testing.F) {
 }
 
 func FuzzSmallParsers(f *testing.F) {
-	f.Add([]byte("12\t/a\n/b\x00/c\x00NAME=x\n"))
+	f.Add([]byte("12\t/a\n/b\x00/c\x00"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		for p, n := range ParseDu(data) {
 			if n < 0 || !strings.HasPrefix(p, "/") {
@@ -201,7 +198,6 @@ func FuzzSmallParsers(f *testing.F) {
 				t.Fatalf("find %q", p)
 			}
 		}
-		ParseOSRelease(data)
 	})
 }
 

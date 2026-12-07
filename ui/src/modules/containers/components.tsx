@@ -1,28 +1,21 @@
-import { useId, useMemo, useState } from "react";
+import { ExternalLink } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { type IntlShape, type PrimitiveType, useIntl } from "react-intl";
 import { useAccountNames } from "@/app/identity/grants";
 import { useSession } from "@/app/identity/session";
-import { type Resource, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
-import { isForbidden, useResourceList } from "@/app/screens/resources/queries";
-import { Checkbox, Switch } from "@/design/components/ui/choice";
+import type { ChangeFlow } from "@/app/screens/changes/flow";
+import type { Resource } from "@/app/screens/resources/kinds";
 import { Alert, Badge } from "@/design/components/ui/display";
-import { Field, Label } from "@/design/components/ui/field";
+import { Field } from "@/design/components/ui/field";
 import { Input, Textarea } from "@/design/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/design/components/ui/select";
 import { ApiError } from "@/lib/api/client";
 import { errorMessage, problemMessage } from "@/lib/errors";
-import { messages as m, selectKey } from "./messages";
+import { whenIdle } from "@/lib/idle";
+import { messages as m } from "./messages";
 import {
   type ContainerState,
   type Owner,
   parseVars,
-  type Risk,
   stateTone,
   type Warning,
   type WebState,
@@ -65,7 +58,6 @@ export function StateBadge({ container }: { container: ContainerState | undefine
   );
 }
 
-/** A checkbox with its label beside it, and help under it. */
 /** How to sign in to a private registry, as a form edits it. */
 export interface RegistryDraft {
   server: string;
@@ -136,96 +128,6 @@ export function RegistryFields({
   );
 }
 
-export function CheckField({
-  checked,
-  onChange,
-  label,
-  description,
-  disabled,
-  toggle,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  label: string;
-  description?: string;
-  disabled?: boolean;
-  /** A switch rather than a checkbox, for something that shows more of the form. */
-  toggle?: boolean;
-}) {
-  const id = useId();
-  const describedBy = description ? `${id}-help` : undefined;
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        {toggle ? (
-          <Switch
-            id={id}
-            checked={checked}
-            onCheckedChange={(v) => onChange(v)}
-            {...(disabled ? { disabled } : {})}
-            {...(describedBy ? { "aria-describedby": describedBy } : {})}
-          />
-        ) : (
-          <Checkbox
-            id={id}
-            checked={checked}
-            onCheckedChange={(v) => onChange(v === true)}
-            {...(disabled ? { disabled } : {})}
-            {...(describedBy ? { "aria-describedby": describedBy } : {})}
-          />
-        )}
-        <Label htmlFor={id} className="font-normal">
-          {label}
-        </Label>
-      </div>
-      {description ? (
-        <p id={describedBy} className="ms-6 text-muted-foreground text-xs">
-          {description}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-/** A choice among values, each named by a message. */
-export function ChoiceField<T extends string>({
-  label,
-  description,
-  value,
-  values,
-  onChange,
-  name,
-  disabled,
-}: {
-  label: string;
-  description?: string;
-  value: T;
-  values: readonly T[];
-  onChange: (value: T) => void;
-  /** What a value is called. */
-  name: (value: T) => string;
-  disabled?: boolean;
-}) {
-  return (
-    <Field label={label} {...(description ? { description } : {})}>
-      {(control) => (
-        <Select value={value} onValueChange={(v) => onChange(v as T)} disabled={disabled ?? false}>
-          <SelectTrigger {...control} className="max-w-md">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {values.map((v) => (
-              <SelectItem key={v} value={v}>
-                {name(v)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-    </Field>
-  );
-}
-
 /**
  * NAME=value lines, with the lines that aren't once the person has left
  * the field or sent the form, rather than while a line is half typed.
@@ -276,43 +178,6 @@ export function VarsField({
   );
 }
 
-/**
- * Who a new app or stack can belong to: the server, and the accounts the
- * person can see, with why the accounts didn't load when they didn't.
- */
-export function useOwners(): {
-  choices: { value: string; label: string }[];
-  error: unknown;
-  retry: () => void;
-} {
-  const intl = useIntl();
-  const { session } = useSession();
-  const kinds = useKinds();
-  const accountKind = kinds.data?.find((k) => k.name === "core.account");
-  const listed = useResourceList(accountKind);
-  const choices = useMemo(() => {
-    const out = [{ value: "server", label: intl.formatMessage(m.ownerServer) }];
-    const seen = new Set<string>();
-    for (const a of listed.data?.items ?? []) {
-      seen.add(a.id);
-      out.push({ value: a.id, label: resourceTitle(accountKind, a) });
-    }
-    for (const a of session?.accounts ?? []) {
-      if (!seen.has(a.id)) {
-        seen.add(a.id);
-        out.push({ value: a.id, label: a.name });
-      }
-    }
-    return out;
-  }, [intl, listed.data, session?.accounts, accountKind]);
-  return {
-    choices,
-    // Someone who may not list the accounts is offered their own instead.
-    error: listed.isError && !isForbidden(listed.error) ? listed.error : null,
-    retry: () => void listed.refetch(),
-  };
-}
-
 /** An owner from the value of the owner field. */
 export function ownerOf(value: string): Owner {
   return value === "server" ? { level: "server" } : { level: "account", id: value };
@@ -321,78 +186,6 @@ export function ownerOf(value: string): Owner {
 /** The value of the owner field for an owner. */
 export function ownerValue(owner: Owner): string {
   return owner.level === "server" ? "server" : (owner.id ?? "");
-}
-
-/** Who a new app or stack belongs to. */
-export function OwnerField({
-  owner,
-  onChange,
-  choices,
-}: {
-  owner: Owner;
-  onChange: (owner: Owner) => void;
-  choices: { value: string; label: string }[];
-}) {
-  const intl = useIntl();
-  return (
-    <Field label={intl.formatMessage(m.owner)} description={intl.formatMessage(m.ownerHelp)}>
-      {(control) => (
-        <Select value={ownerValue(owner)} onValueChange={(v) => onChange(ownerOf(v))}>
-          <SelectTrigger {...control} className="max-w-md">
-            <SelectValue placeholder={intl.formatMessage(m.choose)} />
-          </SelectTrigger>
-          <SelectContent>
-            {choices.map((c) => (
-              <SelectItem key={c.value} value={c.value}>
-                {c.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-    </Field>
-  );
-}
-
-/**
- * The warnings settings come with, before they go ahead: each says what
- * the setting gives the containers and asks to be accepted.
- */
-export function RiskWarnings({
-  needed,
-  accepted,
-  onChange,
-}: {
-  needed: readonly Risk[];
-  accepted: readonly Risk[];
-  onChange: (accepted: Risk[]) => void;
-}) {
-  const intl = useIntl();
-  if (needed.length === 0) {
-    return null;
-  }
-  return (
-    <div className="flex flex-col gap-3">
-      {needed.map((risk) => (
-        <Alert
-          key={risk}
-          tone="warning"
-          title={intl.formatMessage(m.riskTitle, { risk: selectKey(risk) })}
-        >
-          <div className="flex flex-col gap-3">
-            <p>{intl.formatMessage(m.riskBody, { risk: selectKey(risk) })}</p>
-            <CheckField
-              checked={accepted.includes(risk)}
-              onChange={(on) =>
-                onChange(on ? [...accepted, risk] : accepted.filter((r) => r !== risk))
-              }
-              label={intl.formatMessage(m.riskAccept)}
-            />
-          </div>
-        </Alert>
-      ))}
-    </div>
-  );
 }
 
 /** What kept a change from planning: the panel's message and the fields it found wrong. */
@@ -487,4 +280,81 @@ export function webNote(intl: IntlShape, state: WebState | null | undefined): st
     detail: state.note,
     params: messageValues(state.noteParams),
   });
+}
+
+/** An engine as statuses name it, in words: docker, podman, or podman:<user> for an account's own. */
+export function engineLabel(intl: IntlShape, engine: string | undefined): string {
+  if (!engine) {
+    return "";
+  }
+  const [runtime, user] = engine.split(":");
+  return user
+    ? intl.formatMessage(m.engineAccount, { account: user })
+    : intl.formatMessage(m.engineRuntimeName, { runtime: runtime ?? "" });
+}
+
+/** What the firewall lets through to a published port. */
+export function firewall(
+  intl: IntlShape,
+  open: boolean | undefined,
+  from: readonly string[] | null | undefined,
+) {
+  if (!open) {
+    return intl.formatMessage(m.firewallValue, { state: "closed", from: "" });
+  }
+  return from?.length
+    ? intl.formatMessage(m.firewallValue, {
+        state: "some",
+        from: intl.formatList(from, { type: "conjunction" }),
+      })
+    : intl.formatMessage(m.firewallValue, { state: "everyone", from: "" });
+}
+
+/** A link to a web interface, which opens apart from the panel. */
+export function WebLink({ url }: { url: string }) {
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
+    >
+      <span className="truncate" translate="no">
+        {url.replace(/^https?:\/\//, "")}
+      </span>
+      <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+    </a>
+  );
+}
+
+export interface ReviewDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** What the change is, such as the app it installs. */
+  title: string;
+  flow: ChangeFlow;
+}
+
+const load = () => import("./review-dialog");
+const Loaded = lazy(load);
+
+/**
+ * The change dialog the module's forms send their changes to. A form needs
+ * it only once it's sent, so its code, the change preview's and the job
+ * log's, loads when the browser is first idle after the form shows, or as
+ * the dialog opens, rather than with the form.
+ */
+export function ReviewDialog(props: ReviewDialogProps) {
+  // Once open, it stays mounted, so it closes as it would have.
+  const [opened, setOpened] = useState(props.open);
+  if (props.open && !opened) {
+    setOpened(true);
+  }
+  // A load that fails here is tried again as the dialog opens.
+  useEffect(() => whenIdle(() => void load().catch(() => {})), []);
+  return opened ? (
+    <Suspense fallback={null}>
+      <Loaded {...props} />
+    </Suspense>
+  ) : null;
 }

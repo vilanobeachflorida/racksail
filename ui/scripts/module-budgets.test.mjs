@@ -1,10 +1,20 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { compressedSize } from "./bundle-budget.mjs";
-import { loads, moduleBudgets, moduleChunks, moduleSizes, screenLoads } from "./module-budgets.mjs";
+import { compressedSize, firstLoad } from "./bundle-budget.mjs";
+import {
+  lazyParts,
+  loads,
+  moduleBudgets,
+  moduleChunks,
+  moduleGraph,
+  moduleSizes,
+  screenLoads,
+} from "./module-budgets.mjs";
 
 /**
+ * @typedef {import("./bundle-budget.mjs").Bundle} Bundle
  * @typedef {import("./bundle-budget.mjs").Chunk & { dynamicImports?: string[] }} Chunk
+ * @typedef {import("./module-budgets.mjs").ModuleInfo} ModuleInfo
  */
 
 /**
@@ -20,14 +30,20 @@ const chunk = (fileName, extra = {}) => ({
   isEntry: false,
   isDynamicEntry: false,
   facadeModuleId: null,
+  moduleIds: extra.facadeModuleId ? [extra.facadeModuleId] : [],
   ...extra,
 });
 
-/** @param {string} fileName @param {string} facadeModuleId @param {string[]} [imports] */
-const lazy = (fileName, facadeModuleId, imports = []) =>
-  chunk(fileName, { isDynamicEntry: true, facadeModuleId, imports });
+/**
+ * @param {string} fileName
+ * @param {string} facadeModuleId
+ * @param {string[]} [imports]
+ * @param {Partial<Chunk>} [extra]
+ */
+const lazy = (fileName, facadeModuleId, imports = [], extra = {}) =>
+  chunk(fileName, { isDynamicEntry: true, facadeModuleId, imports, ...extra });
 
-/** @type {import("./bundle-budget.mjs").Bundle} */
+/** @type {Bundle} */
 const bundle = {
   "index.js": chunk("index.js", {
     isEntry: true,
@@ -76,12 +92,18 @@ const atStart = [
   /\/src\/modules\/[^/]+\/messages\/en\.json$/,
 ];
 
-/** @param {string[]} files */
-const sizeOf = (files) =>
+/** What a build that knows nothing more of its modules than their chunks says. */
+const unknown = () => null;
+
+/** @param {Bundle} of @param {string[]} files */
+const sizeIn = (of, files) =>
   files.reduce((sum, file) => {
-    const item = bundle[file];
+    const item = of[file];
     return sum + compressedSize(item.type === "chunk" ? item.code : item.source);
   }, 0);
+
+/** @param {string[]} files */
+const sizeOf = (files) => sizeIn(bundle, files);
 
 describe("the module budgets", () => {
   it("follows what a chunk imports and its styles", () => {
@@ -106,17 +128,20 @@ describe("the module budgets", () => {
   });
 
   it("adds to a screen the module's words it loads lazily, and no other language's", () => {
-    expect([...screenLoads(bundle, "site.js", ["screens-en.js"])].sort()).toEqual([
+    const graph = moduleGraph(bundle, unknown);
+    expect([...screenLoads(bundle, "site.js", ["screens-en.js"], graph)].sort()).toEqual([
       "catalog.js",
       "screens-en.js",
       "site.js",
       "table.js",
     ]);
-    expect([...screenLoads(bundle, "sites.js", ["screens-en.js"])]).not.toContain("screens-en.js");
+    expect([...screenLoads(bundle, "sites.js", ["screens-en.js"], graph)]).not.toContain(
+      "screens-en.js",
+    );
   });
 
   it("counts what the shell loaded once, and the rest before a module's screens", () => {
-    expect(moduleSizes(bundle, atStart)).toEqual([
+    expect(moduleSizes(bundle, atStart, unknown)).toEqual([
       { module: "dns", rest: 0, screens: [{ file: "zones.js", size: sizeOf(["zones.js"]) }] },
       {
         module: "web",
@@ -131,6 +156,7 @@ describe("the module budgets", () => {
 
   it("fails the build when a rest or a screen is over budget and names them", () => {
     const context = {
+      getModuleInfo: unknown,
       /** @param {string} message */
       error: (message) => {
         throw new Error(message);
@@ -158,5 +184,147 @@ describe("the module budgets", () => {
       `a module's rest loads at most ${(rest / 1000).toFixed(1)} KB compressed (web), of a ${(rest / 1000).toFixed(1)} KB budget, ` +
         `and one of its screens at most ${(site / 1000).toFixed(1)} KB (web, site.js), of ${(site / 1000).toFixed(1)} KB.`,
     );
+  });
+});
+
+// A screen that shows a file in the code editor, which loads itself and a
+// language as it's shown, and a console whose client the module loads as
+// it connects; the shell, which opens a dialog of its own lazily.
+/** @param {string} path */
+const src = (path) => `/ui/src/${path}`;
+const edit = src("modules/web/screens/edit.tsx");
+const console_ = src("modules/web/console.ts");
+const compare = src("modules/web/screens/compare.tsx");
+const shell = src("app/shell.tsx");
+const editorEntry = src("design/code-editor/index.tsx");
+const editor = src("design/code-editor/editor.tsx");
+const languages = src("design/code-editor/languages.ts");
+
+/** @type {Bundle} */
+const parts = {
+  "index.js": chunk("index.js", {
+    isEntry: true,
+    facadeModuleId: "/ui/index.html",
+    moduleIds: ["/ui/index.html", src("main.tsx"), shell],
+  }),
+  "dialog.js": lazy("dialog.js", src("app/dialog.tsx")),
+  "web.js": lazy("web.js", src("modules/web/index.ts"), ["index.js"]),
+  "edit.js": lazy("edit.js", edit, ["index.js", "code-editor.js"], {
+    moduleIds: [edit, console_],
+  }),
+  "compare.js": lazy("compare.js", compare, ["index.js"]),
+  "spice.js": lazy("spice.js", "/ui/node_modules/spice/index.js"),
+  "code-editor.js": chunk("code-editor.js", { moduleIds: [editorEntry] }),
+  "editor.js": lazy("editor.js", editor, ["index.js", "codemirror.js"], {
+    moduleIds: [editor, languages],
+  }),
+  "codemirror.js": chunk("codemirror.js", { moduleIds: ["/ui/node_modules/codemirror/index.js"] }),
+  "yaml.js": lazy("yaml.js", "/ui/node_modules/lang-yaml/index.js"),
+  "editor-en.js": lazy("editor-en.js", src("design/code-editor/messages/en.json")),
+  "editor-de.js": lazy("editor-de.js", src("design/code-editor/messages/de.json")),
+  "pseudo.js": lazy("pseudo.js", src("lib/pseudo.ts")),
+};
+
+/** @type {Record<string, Partial<ModuleInfo>>} */
+const partsGraph = {
+  [src("main.tsx")]: {
+    importedIds: [shell],
+    dynamicallyImportedIds: [src("modules/web/index.ts")],
+  },
+  [shell]: { dynamicallyImportedIds: [src("app/dialog.tsx")] },
+  [edit]: { importedIds: [console_, editorEntry, shell], dynamicallyImportedIds: [compare] },
+  [console_]: { dynamicallyImportedIds: ["/ui/node_modules/spice/index.js"] },
+  [editorEntry]: {
+    dynamicallyImportedIds: [
+      editor,
+      src("design/code-editor/messages/en.json"),
+      src("design/code-editor/messages/de.json"),
+      src("lib/pseudo.ts"),
+    ],
+  },
+  [editor]: { importedIds: ["/ui/node_modules/codemirror/index.js", languages] },
+  [languages]: { dynamicallyImportedIds: ["/ui/node_modules/lang-yaml/index.js"] },
+};
+
+/** @param {string} id @returns {ModuleInfo | null} */
+const partsInfo = (id) => {
+  const info = partsGraph[id];
+  return info ? { importedIds: [], dynamicallyImportedIds: [], ...info } : null;
+};
+
+const partsAtStart = [/\/src\/modules\/[^/]+\/index\.tsx?$/];
+
+describe("what a module's screen may load lazily", () => {
+  const graph = moduleGraph(parts, partsInfo);
+  const loaded = new Set(firstLoad(parts, partsAtStart));
+
+  it("counts the shared parts its code loads and the libraries it loads itself", () => {
+    expect([...lazyParts(parts, "edit.js", graph, loaded)].sort()).toEqual([
+      // The code editor, with its English words.
+      "editor-en.js",
+      "editor.js",
+      // The console's client.
+      "spice.js",
+    ]);
+  });
+
+  it("leaves out its own lazy chunks, the shell's lazy loads, the languages shared code picks among, and other languages' words", () => {
+    const counted = lazyParts(parts, "edit.js", graph, loaded);
+    for (const file of ["compare.js", "dialog.js", "yaml.js", "editor-de.js", "pseudo.js"]) {
+      expect(counted).not.toContain(file);
+    }
+  });
+
+  it("counts nothing the shell already loaded the code for", () => {
+    const shellHasTheEditor = new Set([...loaded, "code-editor.js"]);
+    expect([...lazyParts(parts, "edit.js", graph, shellHasTheEditor)]).toEqual(["spice.js"]);
+  });
+
+  it("adds them to the screen's size, with what they import, and keeps its own lazy chunk apart", () => {
+    expect(moduleSizes(parts, partsAtStart, partsInfo)).toEqual([
+      {
+        module: "web",
+        rest: 0,
+        screens: [
+          { file: "compare.js", size: sizeIn(parts, ["compare.js"]) },
+          {
+            file: "edit.js",
+            size: sizeIn(parts, [
+              "edit.js",
+              "code-editor.js",
+              "editor.js",
+              "codemirror.js",
+              "editor-en.js",
+              "spice.js",
+            ]),
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("reads the module graph from the build", () => {
+    const context = {
+      getModuleInfo: partsInfo,
+      /** @param {string} message */
+      error: (message) => {
+        throw new Error(message);
+      },
+    };
+    const editSize = sizeIn(parts, [
+      "edit.js",
+      "code-editor.js",
+      "editor.js",
+      "codemirror.js",
+      "editor-en.js",
+      "spice.js",
+    ]);
+    const run = (/** @type {number} */ screen) =>
+      /** @type {Function} */ (
+        moduleBudgets({ rest: 20_000, screen, atStart: partsAtStart }).writeBundle
+      ).call(context, {}, parts);
+    expect(() => run(editSize - 1)).toThrow(/edit\.js, a screen of the web module$/);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(() => run(editSize)).not.toThrow();
   });
 });

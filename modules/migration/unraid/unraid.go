@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -365,7 +366,7 @@ var configDirs = map[string]string{"shares": ".cfg", "pools": ".cfg", templateDi
 // places opens.
 type mountedFiles struct {
 	m      *remote.Mounted
-	places func(ctx context.Context) (map[string]*remote.Mounted, error)
+	places func(ctx context.Context) (map[string]*remote.Mounted, map[string]error)
 }
 
 func (r mountedFiles) read(ctx context.Context) (Files, error) {
@@ -431,41 +432,55 @@ func (r mountedFiles) read(ctx context.Context) (Files, error) {
 		f.Containers, f.ContainersKnown = names, true
 	}
 	if r.places != nil {
-		if f.Folders, f.Loose, err = listPlaces(ctx, r.places); err != nil {
-			return Files{}, err
-		}
+		f.Folders, f.Loose, f.Unlisted = listPlaces(ctx, r.places)
 	}
 	return f, nil
 }
 
 // listPlaces lists the top of each place of the old disks mounted here,
 // where each folder is a share to Unraid; none before a copy mounted them.
-// A place with more there than a listing holds is left out, as if it
-// weren't mounted.
-func listPlaces(ctx context.Context, open func(context.Context) (map[string]*remote.Mounted, error)) (folders, loose map[string][]string, err error) {
-	places, err := open(ctx)
-	if err != nil || len(places) == 0 {
-		return nil, nil, err
+// A place that can't be read, has more there than a listing holds, or has
+// nothing at its top where no filesystem is mounted, as where its disk
+// didn't mount, says nothing of the shares: it is left out, as if it
+// weren't mounted, with why. A filesystem mounted there that is empty, as
+// a data disk newly added is, has no share.
+func listPlaces(ctx context.Context, open func(context.Context) (map[string]*remote.Mounted, map[string]error)) (folders, loose map[string][]string, unlisted map[string]string) {
+	places, failed := open(ctx)
+	if len(places) == 0 && len(failed) == 0 {
+		return nil, nil, nil
 	}
-	folders, loose = map[string][]string{}, map[string][]string{}
+	folders, loose, unlisted = map[string][]string{}, map[string][]string{}, map[string]string{}
+	for place, err := range failed {
+		unlisted[place] = "it couldn't be read: " + err.Error()
+	}
 	for _, place := range sortedKeys(places) {
-		entries, truncated, err := places[place].List(ctx, "", 0)
-		if err != nil {
-			return nil, nil, fmt.Errorf("listing %s: %w", places[place].Root(), err)
-		}
-		if truncated {
+		entries, truncated, mounted, err := places[place].ListTop(ctx)
+		switch {
+		case err != nil:
+			unlisted[place] = "it couldn't be read: " + err.Error()
+			continue
+		case truncated:
+			unlisted[place] = "it holds more at its top than a listing takes"
 			continue
 		}
-		folders[place] = []string{}
+		var dirs, other []string
 		for _, e := range entries {
 			if e.Type == remote.EntryDir {
-				folders[place] = append(folders[place], e.Name)
+				dirs = append(dirs, e.Name)
 			} else {
-				loose[place] = append(loose[place], e.Name)
+				other = append(other, e.Name)
 			}
 		}
+		if len(dirs) == 0 && !mounted {
+			unlisted[place] = "no filesystem is mounted there, as when its disk didn't mount"
+			continue
+		}
+		folders[place], loose[place] = dirs, other
 	}
-	return folders, loose, nil
+	if len(folders) == 0 {
+		folders, loose = nil, nil
+	}
+	return folders, loose, unlisted
 }
 
 // parseNames reads the containers' names people list on the flash drive,
@@ -546,14 +561,9 @@ func (r sshFiles) read(ctx context.Context) (Files, error) {
 	// images first, then the shares, so a share too large to measure in
 	// time leaves no VM behind unmeasured.
 	shares, others := sizedPaths(f)
-	if f.Sizes, err = r.measure(ctx, others); err != nil {
+	if f.Sizes, err = r.measure(ctx, others, shares); err != nil {
 		return Files{}, err
 	}
-	sizes, err := r.measure(ctx, shares)
-	if err != nil {
-		return Files{}, err
-	}
-	maps.Copy(f.Sizes, sizes)
 	return f, nil
 }
 
@@ -574,13 +584,16 @@ func (r sshFiles) top(ctx context.Context) (folders, loose map[string][]string, 
 func parseTop(out []byte) (folders, loose map[string][]string) {
 	var dirs, other []string
 	for entry := range strings.SplitSeq(string(out), "\x00") {
-		kind, p, ok := strings.Cut(entry, " ")
+		kind, p, _ := strings.Cut(entry, " ")
+		// find prints /mnt/user and an entry's name, which is never empty,
+		// . nor .., nor has a slash: anything else is no entry of it.
+		name, ok := strings.CutPrefix(p, userDir+"/")
 		switch {
-		case !ok || path.Dir(p) != userDir:
+		case !ok || !folderName(name):
 		case kind == "d":
-			dirs = append(dirs, path.Base(p))
+			dirs = append(dirs, name)
 		default:
-			other = append(other, path.Base(p))
+			other = append(other, name)
 		}
 	}
 	if len(dirs) == 0 {
@@ -591,31 +604,85 @@ func parseTop(out []byte) (folders, loose map[string][]string) {
 	return map[string][]string{userPlace: dirs}, map[string][]string{userPlace: other}
 }
 
-// duBatch is how many paths one du measures, so a batch that takes too
-// long leaves few of them unmeasured.
+// duBatch is how many paths one du measures, which saves a call to the
+// server for each.
 const duBatch = 20
 
-// measure sizes paths of the server with du. A batch du can't finish, as
-// one of a share of millions of files that takes longer than a command
-// may, leaves its paths unsized for the plan to say, rather than failing
-// the scan.
-func (r sshFiles) measure(ctx context.Context, paths []string) (map[string]int64, error) {
+// duRetryRoom is how much of the scan's time measuring paths again on
+// their own leaves for what the scan does once the shares are measured.
+const duRetryRoom = 30 * time.Minute
+
+// measure sizes groups of paths of the server with du.
+func (r sshFiles) measure(ctx context.Context, groups ...[]string) (map[string]int64, error) {
+	return measurePaths(ctx, groups, r.du)
+}
+
+// du sizes paths with one du on the server. A path du can't read, as while
+// the array is stopped, has no size; a du that can't finish, as one of a
+// share of millions of files that takes longer than a command may, fails.
+func (r sshFiles) du(ctx context.Context, paths []string) (map[string]int64, error) {
+	res, err := r.s.Run(ctx, append([]string{duBin, "-sb", "--"}, paths...)...)
+	if err != nil {
+		return nil, err
+	}
 	out := map[string]int64{}
-	for _, batch := range duBatches(paths, duBatch) {
-		res, err := r.s.Run(ctx, append([]string{duBin, "-sb", "--"}, batch...)...)
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if err != nil {
-			continue
-		}
-		for p, n := range source.ParseDu(res.Stdout) {
-			if slices.Contains(batch, p) {
-				out[p] = n
-			}
+	for p, n := range source.ParseDu(res.Stdout) {
+		if slices.Contains(paths, p) {
+			out[p] = n
 		}
 	}
 	return out, nil
+}
+
+// measurePaths sizes groups of paths in batches with du, in the order
+// given, each group's batches of its own paths alone, so a path du can't
+// finish leaves no other group's unsized. Once every batch of every group
+// has had its du, the paths of those du couldn't finish are measured each
+// on its own, the first group's first, while the scan has time for one
+// more du that can't finish, which takes as long as a command may, and for
+// what it does after measuring. Only what du can't finish alone is left
+// unsized, for the plan to say, rather than every path of its batch, and
+// measuring again never takes the time a batch still to come needs, which
+// would fail the scan.
+func measurePaths(ctx context.Context, groups [][]string, du func(context.Context, []string) (map[string]int64, error)) (map[string]int64, error) {
+	out := map[string]int64{}
+	var again []string
+	for _, paths := range groups {
+		for _, batch := range duBatches(paths, duBatch) {
+			sizes, err := du(ctx, batch)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			switch {
+			case err == nil:
+				maps.Copy(out, sizes)
+			case len(batch) > 1:
+				again = append(again, batch...)
+			}
+		}
+	}
+	for _, p := range again {
+		if !timeLeft(ctx, duRetryRoom+remote.RunTimeout) {
+			break
+		}
+		one, err := du(ctx, []string{p})
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err == nil {
+			maps.Copy(out, one)
+		}
+	}
+	return out, nil
+}
+
+// now is the time a scan's time left is counted from; tests set it.
+var now = time.Now
+
+// timeLeft reports whether ctx has at least d left before its deadline.
+func timeLeft(ctx context.Context, d time.Duration) bool {
+	deadline, ok := ctx.Deadline()
+	return !ok || deadline.Sub(now()) >= d
 }
 
 // duBatches splits paths into batches of up to n, none of which holds a

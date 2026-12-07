@@ -1,11 +1,24 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
-import type { ResourceCommandContext } from "@/modules/types";
-import { fakeApi, fakeLive, json, Providers, renderShell } from "@/test/render";
+import type { ResourceCommandContext, ResourceContext } from "@/modules/types";
+import {
+  fakeApi,
+  fakeLive,
+  json,
+  Providers,
+  renderShell,
+  renderWithProviders,
+} from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { type Finding, useAccountFindings } from "./api";
 import security from "./index";
@@ -440,19 +453,22 @@ describe("security scanning", () => {
     expect(await screen.findByText(finding.path)).toBeTruthy();
   });
 
-  it("pages a site's findings by its folder", async () => {
+  it("pages a site's findings by the site, whose folder the server knows", async () => {
     const queries: string[] = [];
     const next = { ...finding, id: "f0123456789abcdef01234568", path: "sites/blog/old.php" };
     const api = fakeApi({
       "GET /api/v1/security/findings": (request) => {
         const url = new URL(request.url);
-        queries.push(`${url.searchParams.get("folder")}|${url.searchParams.get("cursor") ?? ""}`);
+        queries.push(
+          `${url.searchParams.get("site")}|${url.searchParams.get("folder")}|${url.searchParams.get("cursor") ?? ""}`,
+        );
         return reply(
           url.searchParams.get("cursor") ? { items: [next] } : { items: [finding], next: "p2" },
         )();
       },
     });
-    const { result } = renderHook(() => useAccountFindings(account, "sites/blog"), {
+    const site = "site_01jq0000000000000000000001";
+    const { result } = renderHook(() => useAccountFindings(account, site), {
       wrapper: ({ children }) => <Providers api={api}>{children}</Providers>,
     });
     await waitFor(() => expect(result.current.data?.pages).toHaveLength(1));
@@ -463,7 +479,42 @@ describe("security scanning", () => {
       finding.path,
       next.path,
     ]);
-    expect(queries).toEqual(["sites/blog|", "sites/blog|p2"]);
+    expect(queries).toEqual([`${site}|null|`, `${site}|null|p2`]);
+  });
+
+  it("lists a site's findings on its tab by the site rather than a folder of its own", async () => {
+    const queries: URLSearchParams[] = [];
+    const api = fakeApi({
+      "GET /api/v1/security/findings": (request) => {
+        queries.push(new URL(request.url).searchParams);
+        return reply({ items: [finding] })();
+      },
+    });
+    const tab = (rest.tabs ?? []).find((t) => t.kinds.includes("web.site"));
+    if (!tab) {
+      throw new Error("no tab for sites");
+    }
+    const { default: Tab } = await tab.tab();
+    const site = {
+      id: "site_01jq0000000000000000000001",
+      kind: "web.site",
+      scope: { level: "account", id: account },
+      generation: 1,
+      revision: 1,
+      createdAt: "2026-11-09T03:00:00Z",
+      updatedAt: "2026-11-09T03:00:00Z",
+      spec: { name: "blog" },
+    } as ResourceContext["resource"];
+    const root = createRootRoute({ component: () => <Tab kind="web.site" resource={site} /> });
+    const router = createRouter({ routeTree: root, history: createMemoryHistory() });
+    renderWithProviders(<RouterProvider router={router} />, {
+      api,
+      messages: { ...shellMessages, ...entry, ...screens, ...errors },
+    });
+    expect(await screen.findByText(finding.path)).toBeTruthy();
+    expect(queries.map((q) => [q.get("account"), q.get("site"), q.get("folder")])).toEqual([
+      [account, site.id, null],
+    ]);
   });
 });
 

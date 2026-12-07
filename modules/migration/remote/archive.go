@@ -1070,9 +1070,11 @@ func readAll(names []string, read func([]string) (ReadOutput, error)) (map[strin
 }
 
 // Extract takes members out of the archive into its staging directory, in
-// one pass, writing no more than maxBytes.
+// one pass, writing no more than maxBytes, such as the room the migration
+// has, nor than any one extraction writes.
 func (a *Archive) Extract(ctx context.Context, members []ExtractMember, maxBytes int64) ([]ExtractStats, error) {
 	var stats []ExtractStats
+	maxBytes = min(maxBytes, MaxExtractBytes)
 	for start := 0; start < len(members); start += 10000 {
 		out, err := Extract.Call(ctx, a.client, ExtractInput{Archive: a.ref, Members: members[start:min(start+10000, len(members))], MaxBytes: maxBytes}, a.opts())
 		if err != nil {

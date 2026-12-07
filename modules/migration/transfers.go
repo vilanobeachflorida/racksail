@@ -743,14 +743,9 @@ type copyDest struct {
 	decompress bool
 }
 
-// room is the most a copy may write: what the staging directory's disk
-// has free beyond what the server keeps, or the most any copy writes when
-// the server can't tell.
+// room is the most a copy may add to the staging directory's disk.
 func (o *opened) room(ctx context.Context) int64 {
-	if r := o.m.stagingRoom(ctx); r.ok {
-		return max(min(r.free, remote.MaxExtractBytes), 1)
-	}
-	return remote.MaxExtractBytes
+	return o.m.stagingRoom(ctx).forCopies()
 }
 
 // copyMounted copies a mounted transfer's data from where its place is

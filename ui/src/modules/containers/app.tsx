@@ -27,9 +27,9 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { useFormat } from "@/lib/format";
+import { execPermission } from "./api";
 import { AppForm } from "./app-form";
-import { StateBadge, webNote } from "./components";
-import ConsoleTab, { execPermission } from "./console-tab";
+import { engineLabel, firewall, StateBadge, WebLink, webNote } from "./components";
 import {
   ActionButton,
   Fact,
@@ -39,6 +39,7 @@ import {
   type WorkloadView,
 } from "./detail";
 import { ContainersScreen } from "./i18n";
+import { ConsoleTab } from "./lazy-tabs";
 import LogsTab from "./logs-tab";
 import { messages as m, selectKey } from "./messages";
 import {
@@ -53,51 +54,6 @@ import {
 } from "./model";
 import UpdatesTab from "./updates-tab";
 import UsageTab from "./usage-tab";
-
-/** An engine as statuses name it, in words: docker, podman, or podman:<user> for an account's own. */
-export function engineLabel(intl: IntlShape, engine: string | undefined): string {
-  if (!engine) {
-    return "";
-  }
-  const [runtime, user] = engine.split(":");
-  return user
-    ? intl.formatMessage(m.engineAccount, { account: user })
-    : intl.formatMessage(m.engineRuntimeName, { runtime: runtime ?? "" });
-}
-
-/** What the firewall lets through to a published port. */
-export function firewall(
-  intl: IntlShape,
-  open: boolean | undefined,
-  from: readonly string[] | null | undefined,
-) {
-  if (!open) {
-    return intl.formatMessage(m.firewallValue, { state: "closed", from: "" });
-  }
-  return from?.length
-    ? intl.formatMessage(m.firewallValue, {
-        state: "some",
-        from: intl.formatList(from, { type: "conjunction" }),
-      })
-    : intl.formatMessage(m.firewallValue, { state: "everyone", from: "" });
-}
-
-/** A link to a web interface, which opens apart from the panel. */
-export function WebLink({ url }: { url: string }) {
-  return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noreferrer"
-      className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
-    >
-      <span className="truncate" translate="no">
-        {url.replace(/^https?:\/\//, "")}
-      </span>
-      <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
-    </a>
-  );
-}
 
 /** A file share's name as its own screens show it, or its ID while its kind isn't known. */
 function ShareTitle({ id }: { id: string }) {

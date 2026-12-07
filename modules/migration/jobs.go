@@ -275,9 +275,9 @@ func withData(items []capabilities.ArchiveItem) []capabilities.ArchiveItem {
 
 // copyAll copies what transfers say into the staging directory, item by
 // item, and records how each went; a copy that fails doesn't stop the
-// others. The archives downloads and archive transfers with an ID keep
-// come first, then the archive transfers, archive by archive and those of
-// one archive in one pass over it, then the rest.
+// others. The archives downloads keep come first, then those the source
+// copies itself, which may read them, then the archive transfers, archive
+// by archive and those of one archive in one pass over it, then the rest.
 func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []hooks.ImportTransfer, rep jobs.Reporter) ([]TransferState, int) {
 	mig := o.mig
 	items := map[string]capabilities.ArchiveItem{}
@@ -317,25 +317,40 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 			},
 		}
 	}
-	// The archives downloads keep, and those the source copies itself,
-	// before anything is taken out of them.
-	for i, t := range transfers {
-		if !t.KeepsArchive() || t.Method != hooks.TransferDownload && !ownCopy(t) {
-			continue
+	// The archives downloads keep, then those the source copies itself,
+	// before anything is taken out of them. The source's own may read a
+	// download's, so every download is had first, whatever the order the
+	// source gave its transfers in.
+	keptPass := func(t hooks.ImportTransfer) int {
+		switch {
+		case !t.KeepsArchive():
+			return -1
+		case t.Method == hooks.TransferDownload:
+			return 0
+		case ownCopy(t):
+			return 1
 		}
-		rep.Progress(0, int64(len(transfers)), "Fetching "+t.ID)
-		var err error
-		if ownCopy(t) {
-			_, err = copier.Copy(ctx, t, target(i))
-		} else {
-			_, err = o.fetch(ctx, *t.HTTP, dests[i].path)
-		}
-		if err == nil {
-			set.open[t.ID], err = remote.OpenArchive(ctx, m.services().Agent, mig.ID, dests[i].path)
-		}
-		if err != nil {
-			set.errs[t.ID] = err
-			rep.Log(slog.LevelWarn, "an archive couldn't be had", "archive", t.ID, "err", err)
+		return -1
+	}
+	for pass := range 2 {
+		for i, t := range transfers {
+			if keptPass(t) != pass {
+				continue
+			}
+			rep.Progress(0, int64(len(transfers)), "Fetching "+t.ID)
+			var err error
+			if ownCopy(t) {
+				_, err = copier.Copy(ctx, t, target(i))
+			} else {
+				_, err = o.fetch(ctx, *t.HTTP, dests[i].path)
+			}
+			if err == nil {
+				set.open[t.ID], err = remote.OpenArchive(ctx, m.services().Agent, mig.ID, dests[i].path)
+			}
+			if err != nil {
+				set.errs[t.ID] = err
+				rep.Log(slog.LevelWarn, "an archive couldn't be had", "archive", t.ID, "err", err)
+			}
 		}
 	}
 	done := m.copyArchives(ctx, o, transfers, dests, states, set, ownCopy, rep)
@@ -369,7 +384,7 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 				var stats remote.PullStats
 				var as string
 				if isPasswordData(t.Data) {
-					stats, as, err = pullPasswordFile(ctx, s, mig, t, dest)
+					stats, as, err = pullPasswordFile(ctx, s, mig, t, dest, o.room(ctx))
 				} else if as, err = readAs(s, t, it.Title); err == nil {
 					// rsync writes as the migration's user, whom the owners
 					// the last copy kept would keep out.
@@ -377,7 +392,7 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 						_, err = remote.Reclaim(ctx, m.services().Agent, mig.ID, dest)
 					}
 					if err == nil {
-						stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
+						stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB, o.room(ctx))
 					}
 					if err == nil && keepsOwners(t) {
 						var owners remote.OwnersStats

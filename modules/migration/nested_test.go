@@ -15,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration"
@@ -319,5 +320,107 @@ func TestUnsupportedNestedArchives(t *testing.T) {
 	lone := []hooks.ImportTransfer{{Item: site.Key, Data: "files", Method: hooks.TransferArchive, Archive: "gone", Path: "public_html"}}
 	if got := o.unsupported(lone, items); len(got) != 1 || got[0].Why != whyNoDownload || got[0].Params["download"] != "gone" {
 		t.Fatalf("an archive no transfer keeps: %+v", got)
+	}
+}
+
+// sealedSource stands in for a source whose backup is in a format of its
+// own: a download fetches the backup, and the importer copies the archive
+// of the sites out of it itself, listing that copy before the download it
+// reads.
+const sealedSource = "test-sealed"
+
+// sealedURL is where the sealed backup is fetched from.
+const sealedURL = "https://198.51.100.22/backups/acme.sealed"
+
+func init() {
+	source.Register(source.Source{
+		Name: sealedSource, Title: "A sealed backup", Description: "Sites from a backup in a format of its own, fetched over HTTPS.",
+		Reaches: []source.Reach{source.ReachMounted},
+		Open: func(context.Context, source.Env) (hooks.Importer, error) {
+			return sealedImporter{}, nil
+		},
+	})
+}
+
+type sealedImporter struct{}
+
+func (sealedImporter) Scan(context.Context) (*hooks.ImportInventory, error) {
+	site := capabilities.ArchiveItem{
+		Type: capabilities.ItemSite, Key: source.Key(capabilities.ItemSite, "example.com"), Title: "example.com",
+		Site: &capabilities.SiteItem{Domain: "example.com", Runtime: "static"},
+		Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}},
+	}
+	return &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: sealedSource}, Accounts: []hooks.ImportAccount{{
+		Account: capabilities.ArchivedAccount{Slug: "acme", Name: "Acme"}, Items: []capabilities.ArchiveItem{site},
+	}}}, nil
+}
+
+func (sealedImporter) Transfers(_ context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
+	out := []hooks.ImportTransfer{
+		{ID: "sites", Method: hooks.TransferArchive, Archive: "backup", Path: "sites.tar"},
+		{ID: "backup", Method: hooks.TransferDownload, HTTP: &hooks.HTTPEndpoint{URL: sealedURL}},
+	}
+	for _, it := range items {
+		out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferArchive, Archive: "sites", Path: it.Site.Domain})
+	}
+	return out, nil
+}
+
+// Copies implements source.Copier: the archive of the sites, which only
+// the importer reads out of the backup.
+func (sealedImporter) Copies(t hooks.ImportTransfer) bool { return t.ID == "sites" }
+
+// Copy implements source.Copier.
+func (sealedImporter) Copy(ctx context.Context, t hooks.ImportTransfer, to source.CopyTarget) (source.CopyStats, error) {
+	backup, err := to.Archive(t.Archive)
+	if err != nil {
+		return source.CopyStats{}, err
+	}
+	stats, err := backup.Extract(ctx, []remote.ExtractMember{{Path: t.Path, Dest: to.Dest}}, to.MaxBytes)
+	if err != nil {
+		return source.CopyStats{}, err
+	}
+	if !stats[0].Found {
+		return source.CopyStats{}, fmt.Errorf("the backup has no %s", t.Path)
+	}
+	return source.CopyStats{Files: 1, Bytes: stats[0].Bytes}, nil
+}
+
+// The archives a source copies itself are had once every download is,
+// whatever order its transfers come in, so one it reads out of a download
+// listed after it is there for what is taken out of it.
+func TestSourceCopiesAfterDownloads(t *testing.T) {
+	f := newFlow(t, "192.0.2.175")
+	ctx := context.Background()
+	sites := makeArchive(t, []tarEntry{{name: "example.com/index.html", body: "<h1>Sealed</h1>"}})
+	dl := &remote.SimDownload{Data: makeArchive(t, []tarEntry{{name: "sites.tar", body: string(sites)}})}
+	t.Cleanup(remote.SimulateDownload(sealedURL, dl))
+	files := f.Machine.Backend().Files
+	for _, dir := range ancestorsOf("/mnt/sealed") {
+		if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !isExist(err) {
+			t.Fatal(err)
+		}
+	}
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Acme's sealed backup", Source: sealedSource, Settings: source.Settings{Mounted: &source.MountedSettings{Path: "/mnt/sealed"}}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+	}}})
+
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	if len(mig.Status.Unsupported) != 0 || mig.Status.Plan == nil || mig.Status.Plan.Blocked {
+		t.Fatalf("the plan = %+v, unsupported %+v", mig.Status.Plan, mig.Status.Unsupported)
+	}
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if tr := transferOf(mig, "site:example.com"); tr.Error != "" || tr.Files == 0 {
+		t.Fatalf("the site's files: %+v", tr)
+	}
+	if got, err := files.ReadFile(ctx, stagedPath(t, mig, "site:example.com", "files")+"/index.html", 1<<20); err != nil || string(got) != "<h1>Sealed</h1>" {
+		t.Errorf("index.html = %q %v", got, err)
+	}
+	if dl.Fetches() != 1 {
+		t.Errorf("the backup was fetched %d times", dl.Fetches())
 	}
 }

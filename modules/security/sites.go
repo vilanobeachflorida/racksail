@@ -2,10 +2,10 @@ package security
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -14,20 +14,21 @@ import (
 // hooks check it, has time to finish first.
 const noticeGrace = time.Minute
 
-// liveRelease is a release seen going live on a site, and the one live
-// before it.
+// liveRelease is a release seen going live on a site, the folder it is
+// served from and the one live before it.
 type liveRelease struct {
 	account  store.ID
-	name     string
 	release  string
+	dir      string
 	previous string
 	at       time.Time
 }
 
 // siteWatch follows the releases web hosting makes live. The hooks check
-// what changes of sites put live; a release that goes live outside one, as
-// one fetched once the runtime its site waits for is built, is only seen
-// in the site's status, and is checked from there.
+// what changes of sites put live and the releases plans build are read
+// before they go live; a release that goes live outside both, as one
+// built while the module's checks weren't planned, is only seen in the
+// site's live files, as web hosting tells them, and is checked from there.
 type siteWatch struct {
 	w       *store.Watcher
 	dropped int64
@@ -62,7 +63,8 @@ func (m *Module) watchSites(ctx context.Context) *siteWatch {
 // live unseen.
 func (m *Module) readSites(ctx context.Context, sw *siteWatch, notice bool) {
 	svc := m.services()
-	if svc == nil || svc.Store == nil {
+	sites := m.siteReleases()
+	if svc == nil || svc.Store == nil || sites == nil {
 		return
 	}
 	now := m.clock()
@@ -75,8 +77,13 @@ func (m *Module) readSites(ctx context.Context, sw *siteWatch, notice bool) {
 			return
 		}
 		for _, r := range page.Items {
+			files, ok, err := sites.Files(ctx, svc.Store, r.ID)
+			if err != nil {
+				m.log().Warn("reading a site's live release", "site", r.ID, "error", err)
+				continue
+			}
 			seen[r.ID] = true
-			sw.saw(r, notice, now)
+			sw.saw(r.ID, files, ok, notice, now)
 		}
 		if page.Next == "" {
 			break
@@ -93,31 +100,27 @@ func (m *Module) readSites(ctx context.Context, sw *siteWatch, notice bool) {
 	}
 }
 
-// saw records a site's live release, and notices it when it changed.
-func (sw *siteWatch) saw(r *store.Resource, notice bool, now time.Time) {
-	var spec siteSpec
-	var st siteStatus
-	if json.Unmarshal(r.Spec, &spec) != nil || spec.Name == "" || (len(r.Status) > 0 && json.Unmarshal(r.Status, &st) != nil) {
-		return
-	}
+// saw records a site's live release, as web hosting tells it, and notices
+// it when it changed; a site that is gone is forgotten.
+func (sw *siteWatch) saw(id store.ID, files capabilities.SiteFiles, ok, notice bool, now time.Time) {
 	sw.mu.Lock()
 	defer sw.mu.Unlock()
-	if r.Deleted() {
-		delete(sw.live, r.ID)
-		delete(sw.noticed, r.ID)
+	if !ok {
+		delete(sw.live, id)
+		delete(sw.noticed, id)
 		return
 	}
-	prev, known := sw.live[r.ID]
-	sw.live[r.ID] = st.Release
-	if !notice || spec.direct() || r.Scope.Level != store.ScopeAccount || st.Release == "" || (known && st.Release == prev) {
+	prev, known := sw.live[id]
+	sw.live[id] = files.Release
+	if !notice || files.InPlace || files.Release == "" || files.Live == "" || (known && files.Release == prev) {
 		return
 	}
-	if n, ok := sw.noticed[r.ID]; ok {
+	if n, ok := sw.noticed[id]; ok {
 		// The release before is still unchecked, so the one to go back to
 		// stays the one live before it.
 		prev = n.previous
 	}
-	sw.noticed[r.ID] = liveRelease{account: r.Scope.ID, name: spec.Name, release: st.Release, previous: prev, at: now}
+	sw.noticed[id] = liveRelease{account: files.Account, release: files.Release, dir: files.Live, previous: prev, at: now}
 }
 
 // siteWritten handles the notice of a write to a site.
@@ -130,14 +133,15 @@ func (m *Module) siteWritten(ctx context.Context, sw *siteWatch, n store.Notice)
 		return
 	}
 	svc := m.services()
-	if svc == nil || svc.Store == nil {
+	sites := m.siteReleases()
+	if svc == nil || svc.Store == nil || sites == nil {
 		return
 	}
-	r, err := svc.Store.Get(ctx, n.ID)
+	files, ok, err := sites.Files(ctx, svc.Store, n.ID)
 	if err != nil {
 		return
 	}
-	sw.saw(r, true, m.clock())
+	sw.saw(n.ID, files, ok, true, m.clock())
 }
 
 // catchUpSites reads the sites again when notices of them were dropped.
@@ -164,17 +168,22 @@ func (m *Module) checkNoticed(ctx context.Context, sw *siteWatch, now time.Time)
 		}
 	}
 	sw.mu.Unlock()
+	svc := m.services()
+	sites := m.siteReleases()
+	if svc == nil || svc.Store == nil || sites == nil {
+		return
+	}
 	for id, n := range due {
-		if _, st, ok := m.siteState(ctx, id); !ok || st.Release != n.release {
+		if files, ok, err := sites.Files(ctx, svc.Store, id); err != nil || !ok || files.Release != n.release {
 			continue
 		}
 		if !m.firstCheck(checkKey("", id, n.release)) {
 			continue
 		}
-		if m.settingsOf(ctx).BlockDeploys {
+		if m.settingsOf(ctx).BlockDeploys && !m.checkedBefore(id, n.release) {
 			m.enqueueReleaseCheck(ctx, releaseArgs{Site: id, Account: n.account, Release: n.release, Previous: n.previous, Action: actionDeploy})
 		}
-		m.scanNew(ctx, n.account, []string{releaseDir(n.name, n.release)}, "deploy")
+		m.scanNew(ctx, n.account, []string{n.dir}, "deploy")
 	}
 }
 

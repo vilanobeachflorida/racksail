@@ -77,7 +77,7 @@ function Security() {
           title={intl.formatMessage(m("monitoring.security.title"))}
           description={intl.formatMessage(m("monitoring.security.description"))}
           actions={
-            allowed("monitoring.server.read") ? (
+            allowed("monitoring.server.read") && !(r?.updatesOff && r?.vulnerabilitiesOff) ? (
               <Button variant="outline" onClick={() => check.mutate()} busy={check.isPending}>
                 <RefreshCw aria-hidden="true" />
                 {intl.formatMessage(m("monitoring.security.check"))}
@@ -94,11 +94,18 @@ function Security() {
             tone={found.error ? "warning" : "success"}
             title={intl.formatMessage(m("monitoring.security.checked"))}
           >
-            {intl.formatMessage(m("monitoring.security.checkedSummary"), {
-              updates: found.updates,
-              security: found.securityUpdates,
-              vulnerabilities: found.vulnerabilities,
-            })}
+            {intl.formatMessage(
+              found.updatesOff
+                ? m("monitoring.security.checkedVulnerabilities")
+                : found.vulnerabilitiesOff
+                  ? m("monitoring.security.checkedUpdates")
+                  : m("monitoring.security.checkedSummary"),
+              {
+                updates: found.updates,
+                security: found.securityUpdates,
+                vulnerabilities: found.vulnerabilities,
+              },
+            )}
             {found.error ? <p className="mt-1">{found.error}</p> : null}
           </Alert>
         ) : null}
@@ -106,11 +113,13 @@ function Security() {
         <Section
           title={intl.formatMessage(m("monitoring.security.updates"))}
           description={
-            r?.updatesChecked
-              ? intl.formatMessage(m("monitoring.security.updatesChecked"), {
-                  when: f.relative(new Date(r.updatesChecked)),
-                })
-              : intl.formatMessage(m("monitoring.security.notChecked"))
+            r?.updatesOff
+              ? intl.formatMessage(m("monitoring.security.updatesOff"))
+              : r?.updatesChecked
+                ? intl.formatMessage(m("monitoring.security.updatesChecked"), {
+                    when: f.relative(new Date(r.updatesChecked)),
+                  })
+                : intl.formatMessage(m("monitoring.security.notChecked"))
           }
         >
           {updates.length === 0 ? (
@@ -168,14 +177,16 @@ function Security() {
         <Section
           title={intl.formatMessage(m("monitoring.security.vulnerabilities"))}
           description={
-            r?.vulnerabilitiesChecked
-              ? intl.formatMessage(m("monitoring.security.vulnerabilitiesChecked"), {
-                  when: f.relative(new Date(r.vulnerabilitiesChecked)),
-                })
-              : intl.formatMessage(m("monitoring.security.notChecked"))
+            r?.vulnerabilitiesOff
+              ? intl.formatMessage(m("monitoring.security.vulnerabilitiesOff"))
+              : r?.vulnerabilitiesChecked
+                ? intl.formatMessage(m("monitoring.security.vulnerabilitiesChecked"), {
+                    when: f.relative(new Date(r.vulnerabilitiesChecked)),
+                  })
+                : intl.formatMessage(m("monitoring.security.notChecked"))
           }
         >
-          {r?.vulnerabilitiesError ? (
+          {r?.vulnerabilitiesError && !r.vulnerabilitiesOff ? (
             <Alert tone="warning" title={intl.formatMessage(m("monitoring.security.osvFailed"))}>
               {r.vulnerabilitiesError}
             </Alert>

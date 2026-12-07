@@ -1,25 +1,13 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { type LucideIcon, Plus } from "lucide-react";
-import { type ReactNode, useCallback, useId, useState } from "react";
+import { type ReactNode, useCallback } from "react";
 import { useIntl } from "react-intl";
 import { isOn, useModuleStates, usePermission } from "@/app/modules";
-import { ChangeDialog } from "@/app/screens/changes/dialog";
-import { type ChangeRequest, useChangeFlow } from "@/app/screens/changes/flow";
-import { useKindLabels } from "@/app/screens/resources/labels";
 import { ModuleOff } from "@/app/screens/resources/layout";
 import { Button } from "@/design/components/ui/button";
-import { Label } from "@/design/components/ui/field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/design/components/ui/select";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
-import type { ChangeSet } from "@/lib/changes";
 import { errorMessage } from "@/lib/errors";
 import { type Account, useAccounts } from "./api";
 import { FilesMessages } from "./i18n";
@@ -158,43 +146,6 @@ export function NoAccounts({ icon }: { icon?: LucideIcon }) {
   );
 }
 
-/** Chooses the account a screen works on, when there is more than one. */
-export function AccountSelect({
-  accounts,
-  value,
-  onChange,
-}: {
-  accounts: readonly Account[];
-  value: string;
-  onChange: (id: string) => void;
-}) {
-  const intl = useIntl();
-  const id = useId();
-  if (accounts.length < 2) {
-    return null;
-  }
-  return (
-    <div className="flex items-center gap-2">
-      <Label htmlFor={id}>{intl.formatMessage(m("files.account.label"))}</Label>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger id={id} className="w-64">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {accounts.map((a) => (
-            <SelectItem key={a.id} value={a.id}>
-              {intl.formatMessage(m("files.account.option"), {
-                name: a.spec.name,
-                slug: a.spec.slug,
-              })}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
 /** A screen of the module, with its words, saying so while the module is off. */
 export function FilesScreen({ children }: { children: ReactNode }) {
   return (
@@ -216,45 +167,4 @@ function WhenOn({ children }: { children: ReactNode }) {
 export function useFailure(): (error: unknown) => void {
   const intl = useIntl();
   return useCallback((error: unknown) => toast.error(errorMessage(intl, error)), [intl]);
-}
-
-/**
- * Takes a change of the module's settings through its preview and
- * applying it, in the panel's change dialog: start opens the dialog on the
- * preview.
- */
-export function useChange(options: { onApplied?: (applied: ChangeSet) => void } = {}): {
-  start: (title: string, description: string | undefined, request: ChangeRequest) => void;
-  dialog: ReactNode;
-} {
-  const labels = useKindLabels();
-  const flow = useChangeFlow(options.onApplied ? { onApplied: options.onApplied } : {});
-  const [open, setOpen] = useState(false);
-  const [what, setWhat] = useState<{ title: string; description?: string } | null>(null);
-  const start = useCallback(
-    (title: string, description: string | undefined, request: ChangeRequest) => {
-      setWhat(description ? { title, description } : { title });
-      setOpen(true);
-      // What kept the change from planning shows in the dialog.
-      flow.preview(request).catch(() => {});
-    },
-    [flow],
-  );
-  const dialog = what ? (
-    <ChangeDialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) {
-          setWhat(null);
-        }
-      }}
-      title={what.title}
-      {...(what.description ? { description: what.description } : {})}
-      flow={flow}
-      kindLabel={labels.kind}
-      resourceName={labels.resourceName}
-    />
-  ) : null;
-  return { start, dialog };
 }

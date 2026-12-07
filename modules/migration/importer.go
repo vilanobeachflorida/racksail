@@ -240,28 +240,33 @@ func (r reacher) Mount(ctx context.Context, p string) (*remote.Mounted, error) {
 }
 
 // places opens where the storage module mounted the places of the
-// source's pools for the migration.
-func (o *opened) places(ctx context.Context) (map[string]*remote.Mounted, error) {
-	out := map[string]*remote.Mounted{}
+// source's pools for the migration, and says why it couldn't open those it
+// leaves out.
+func (o *opened) places(ctx context.Context) (map[string]*remote.Mounted, map[string]error) {
+	out, failed := map[string]*remote.Mounted{}, map[string]error{}
 	for place, dir := range o.mig.Status.Mounts {
 		m, err := remote.OpenMounted(ctx, o.m.services().Agent, o.mig.ID, dir)
 		if err != nil {
-			return nil, err
+			failed[place] = err
+			continue
 		}
 		out[place] = m
 	}
-	return out, nil
+	return out, failed
 }
 
 // dialer connects to sources' hosts at an address that isn't this
-// server's, as SSH sessions check theirs; tests replace it.
+// server's, as SSH sessions check theirs. Tests replace only how the
+// address checked is connected to, so the check always runs.
 func (m *Module) dialer(ctx context.Context) (source.Dialer, error) {
-	if m.dial != nil {
-		return m.dial, nil
-	}
 	own, err := remote.OwnAddresses(ctx, m.services().Agent)
 	if err != nil {
 		return nil, err
+	}
+	connect := m.dial
+	if connect == nil {
+		d := &net.Dialer{Timeout: 30 * time.Second}
+		connect = d.DialContext
 	}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
@@ -272,8 +277,7 @@ func (m *Module) dialer(ctx context.Context) (source.Dialer, error) {
 		if err != nil {
 			return nil, err
 		}
-		d := net.Dialer{Timeout: 30 * time.Second}
-		return d.DialContext(ctx, network, net.JoinHostPort(a.String(), port))
+		return connect(ctx, network, net.JoinHostPort(a.String(), port))
 	}, nil
 }
 

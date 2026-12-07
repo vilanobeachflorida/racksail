@@ -3,12 +3,10 @@ import { Plus, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { isOn, useModuleStates } from "@/app/modules";
-import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { useChangeFlow } from "@/app/screens/changes/flow";
 import { createResource, updateResource } from "@/app/screens/resources/api";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { resourcePath, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
-import { useKindLabels } from "@/app/screens/resources/labels";
 import { useResourceList } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
 import {
@@ -29,14 +27,8 @@ import {
 import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
-import {
-  CheckField,
-  ChoiceField,
-  ProblemAlert,
-  RegistryFields,
-  RiskWarnings,
-  VarsField,
-} from "./components";
+import { AccessChoice, CheckField, RiskWarnings } from "./checks";
+import { ProblemAlert, RegistryFields, ReviewDialog, VarsField } from "./components";
 import { messages as m, selectKey } from "./messages";
 import {
   type AppDraft,
@@ -60,7 +52,7 @@ import {
   volumePathOK,
   volumeSourceOK,
 } from "./model";
-import { AccessChoice } from "./publishing";
+import { ChoiceField } from "./select-fields";
 
 const policies = ["notify", "manual", "auto"] as const;
 const restarts = ["default", "unless-stopped", "always", "on-failure", "no"] as const;
@@ -483,7 +475,6 @@ export function AppForm({
   const intl = useIntl();
   const api = useApi();
   const navigate = useNavigate();
-  const labels = useKindLabels();
   const errorId = useId();
   const editing = existing !== undefined;
   const [draft, setDraft] = useState<AppDraft>(initial);
@@ -1088,13 +1079,11 @@ export function AppForm({
           {intl.formatMessage(m.cancel)}
         </Button>
       </div>
-      <ChangeDialog
+      <ReviewDialog
         open={open}
         onOpenChange={setOpen}
         title={intl.formatMessage(editing ? m.reviewAppChange : m.reviewApp, { name: draft.name })}
         flow={flow}
-        kindLabel={labels.kind}
-        resourceName={labels.resourceName}
       />
     </form>
   );

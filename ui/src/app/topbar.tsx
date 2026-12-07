@@ -11,9 +11,9 @@ import {
   Sun,
 } from "lucide-react";
 import { useIntl } from "react-intl";
+import { Badge } from "@/design/components/ui/badge";
 import { Button } from "@/design/components/ui/button";
 import { DeferredMenu } from "@/design/components/ui/deferred-menu";
-import { Badge } from "@/design/components/ui/display";
 import { Tooltip } from "@/design/components/ui/tooltip";
 import type { Preferences } from "@/design/theme/prefs";
 import { useTheme } from "@/design/theme/provider";

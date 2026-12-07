@@ -293,42 +293,10 @@ func (s *Service) authenticateToken(ctx context.Context, secret string, client a
 
 // tokenGrants narrows a user's grants to what a token may do: its
 // permissions, and its accounts, which grants on the server or a reseller
-// reach as an owner would.
+// reach as an owner would (auth.TokenGrants, which whatever acts later in
+// a token's name narrows its grants with too).
 func (s *Service) tokenGrants(ctx context.Context, u *User, t *Token) ([]auth.Grant, error) {
-	var out []auth.Grant
-	for _, g := range u.Grants {
-		n := g.Clone()
-		// Special permissions stay with people, unless the token names one.
-		n.Permissions = slices.DeleteFunc(n.Permissions, func(p auth.Permission) bool {
-			return p.Special() && !slices.Contains(t.Permissions, string(p))
-		})
-		limit, ok := auth.NarrowLimit(g.Limit, t.Permissions)
-		if !ok {
-			continue
-		}
-		n.Limit = limit
-		if len(t.Accounts) == 0 {
-			out = append(out, n)
-			continue
-		}
-		for _, a := range t.Accounts {
-			scope := store.AccountScope(a)
-			reaches, err := s.covers(ctx, g.Scope, scope)
-			if err != nil {
-				return nil, err
-			}
-			if !reaches {
-				continue
-			}
-			on := n.Clone()
-			on.Scope = scope
-			if on.Role == auth.RoleAdmin || on.Role == auth.RoleReseller {
-				on.Role = auth.RoleOwner
-			}
-			out = append(out, on)
-		}
-	}
-	return out, nil
+	return auth.TokenGrants(ctx, u.Grants, t.Permissions, t.Accounts, s.covers)
 }
 
 // pendingFor says what someone must do once signed in before anything

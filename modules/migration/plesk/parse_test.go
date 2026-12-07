@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"io/fs"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration"
 )
@@ -287,6 +289,37 @@ func TestPlanLimits(t *testing.T) {
 	}
 }
 
+// A catch-all is nonexist_mail's catch:address, or catch with the
+// address in catch_addr, as either place a Plesk keeps them has it, and
+// a later row says what an earlier one of its domain did.
+func TestCatchAlls(t *testing.T) {
+	addrs, lost := CatchAlls([][]string{
+		{"1", "nonexist_mail", "catch:Info@Example.com"},
+		{"2", "catch_addr", "Sales@Example.com"},
+		{"2", "nonexist_mail", "catch"},
+		{"3", "nonexist_mail", "bounce:No such address"},
+		{"4", "nonexist_mail", "reject"},
+		{"5", "nonexist_mail", "catch"},
+		{"6", "nonexist_mail", "catch:not an address"},
+		{"7", "catch_addr", "kept@example.com"},
+		{"8", "nonexist_mail", "catch"},
+		{"8", "catch_addr", "nobody"},
+		// Where a newer Plesk keeps them, after an older one's.
+		{"3", "nonexist_mail", "catch:new@example.com"},
+		{"1", "nonexist_mail", "reject"},
+	})
+	want := map[int64]string{2: "sales@example.com", 3: "new@example.com"}
+	if !maps.Equal(addrs, want) {
+		t.Errorf("addresses = %v, want %v", addrs, want)
+	}
+	if !maps.Equal(lost, map[int64]bool{5: true, 6: true, 8: true}) {
+		t.Errorf("lost = %v", lost)
+	}
+	if addrs, lost := CatchAlls(nil); addrs == nil || len(addrs) != 0 || len(lost) != 0 {
+		t.Errorf("no rows = %v, %v", addrs, lost)
+	}
+}
+
 func TestSmallParsers(t *testing.T) {
 	if CatchAll("catch:Info@Example.com") != "info@example.com" || CatchAll("bounce:gone") != "" || CatchAll("reject") != "" {
 		t.Error("catch-all addresses aren't read")
@@ -377,6 +410,12 @@ func FuzzSmallParsers(f *testing.F) {
 	f.Fuzz(func(t *testing.T, param string, shadow []byte) {
 		if a := CatchAll(param); a != "" && strings.ContainsAny(a, " \n") {
 			t.Errorf("catch-all = %q", a)
+		}
+		addrs, lost := CatchAlls([][]string{{"1", "nonexist_mail", param}, {"2", "nonexist_mail", "catch"}, {"2", "catch_addr", param}})
+		for id, a := range addrs {
+			if !capabilities.ValidEmail(a) || lost[id] {
+				t.Errorf("catch-all %d = %q, lost %v", id, a, lost[id])
+			}
 		}
 		for user, h := range ParseShadow(shadow) {
 			if user == "" || h == "" || strings.Contains(user, ":") {

@@ -20,6 +20,15 @@ import (
 // read out of the backup.
 const maxConf = 4 << 20
 
+// maxSettings bounds what a read holds of those in all, so a backup of
+// many large ones, which compress to little, can't have the panel hold
+// more than that. Files count at the sizes the listing gives. Tests make
+// it small.
+var maxSettings int64 = 32 << 20
+
+// maxNamed is how many names a warning lists before it counts the rest.
+const maxNamed = 10
+
 // maxDump bounds a compressed dump read for the first lines that say what
 // it came from; larger dumps are taken for the engine the panel's settings
 // name.
@@ -62,6 +71,10 @@ type backup struct {
 	// its web domains as sites.
 	excludes exclusions
 	sites    []site
+	// held is what the read holds of the settings files, at the sizes the
+	// listing gives, and unread those left past maxSettings.
+	held     int64
+	unread   map[string]bool
 	warnings []hooks.ImportWarning
 }
 
@@ -194,14 +207,21 @@ func (im *Importer) read(ctx context.Context, full bool) (*backup, error) {
 	}
 	sort.Strings(b.userDirs)
 
-	var want []string
+	// The settings are wanted in the order they matter, within what a read
+	// holds of them in all: what makes the user's items first, then what
+	// the sites' servers said of them, and last the zone files, which the
+	// records stand in for, the certificates and the automatic replies.
+	var want, unread []string
 	add := func(name string) {
 		size, ok := b.sizes[name]
 		switch {
 		case !ok:
 		case size > maxConf:
 			b.warn("", "%s in the backup is larger than 4 MiB, so it isn't read and what it says doesn't come over", name)
+		case b.held+size > maxSettings:
+			unread = append(unread, name)
 		default:
+			b.held += size
 			want = append(want, name)
 		}
 	}
@@ -209,20 +229,11 @@ func (im *Importer) read(ctx context.Context, full bool) (*backup, error) {
 		add(n)
 	}
 	for _, d := range sorted(webDirs) {
-		for _, n := range []string{"web/" + d + "/" + p + "/web.conf", "web/" + d + "/conf/nginx.conf", "web/" + d + "/conf/apache2.conf", "web/" + d + "/conf/httpd.conf",
-			"web/" + d + "/" + p + "/" + d + ".crt", "web/" + d + "/" + p + "/" + d + ".pem"} {
-			add(n)
-		}
+		add("web/" + d + "/" + p + "/web.conf")
 	}
 	for _, d := range sorted(mailDirs) {
 		add("mail/" + d + "/" + p + "/mail.conf")
 		add("mail/" + d + "/" + p + "/" + d + ".conf")
-	}
-	for name := range b.sizes {
-		// Automatic replies, mail/<domain>/<panel>/<account>@<domain>.msg.
-		if parts := strings.Split(name, "/"); len(parts) == 4 && parts[0] == "mail" && parts[2] == p && strings.HasSuffix(parts[3], "@"+parts[1]+".msg") {
-			add(name)
-		}
 	}
 	for _, d := range sorted(dbDirs) {
 		add("db/" + d + "/" + p + "/db.conf")
@@ -230,7 +241,37 @@ func (im *Importer) read(ctx context.Context, full bool) (*backup, error) {
 	for _, d := range sorted(dnsDirs) {
 		add("dns/" + d + "/" + p + "/dns.conf")
 		add("dns/" + d + "/" + p + "/" + d + ".conf")
+	}
+	for _, d := range sorted(webDirs) {
+		for _, n := range []string{"nginx.conf", "apache2.conf", "httpd.conf"} {
+			add("web/" + d + "/conf/" + n)
+		}
+	}
+	for _, d := range sorted(dnsDirs) {
 		add("dns/" + d + "/conf/" + d + ".db")
+	}
+	for _, d := range sorted(webDirs) {
+		add("web/" + d + "/" + p + "/" + d + ".crt")
+		add("web/" + d + "/" + p + "/" + d + ".pem")
+	}
+	var replies []string
+	for name := range b.sizes {
+		// Automatic replies, mail/<domain>/<panel>/<account>@<domain>.msg.
+		if parts := strings.Split(name, "/"); len(parts) == 4 && parts[0] == "mail" && parts[2] == p && strings.HasSuffix(parts[3], "@"+parts[1]+".msg") {
+			replies = append(replies, name)
+		}
+	}
+	slices.Sort(replies)
+	for _, n := range replies {
+		add(n)
+	}
+	if len(unread) > 0 {
+		b.unread = map[string]bool{}
+		for _, n := range unread {
+			b.unread[n] = true
+		}
+		b.warn("", "The backup's settings come to more than the %s a scan reads of them, so these weren't read and what they say doesn't come over: %s",
+			sizeText(maxSettings), someOf(unread))
 	}
 	slices.Sort(want)
 	if b.files, err = a.ReadFiles(ctx, maxConf, want...); err != nil {
@@ -648,4 +689,12 @@ func sorted(set map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// someOf names the first maxNamed of names and counts the rest.
+func someOf(names []string) string {
+	if len(names) <= maxNamed {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:maxNamed], ", "), len(names)-maxNamed)
 }

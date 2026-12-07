@@ -73,6 +73,8 @@ type measureInput struct {
 	ID store.ID `path:"id" doc:"The site's or database server's ID"`
 }
 
+// measureOutput answers a measurement as the API answers what it changes:
+// with 200 for a dry run, and 202 once it is done.
 type measureOutput struct {
 	Status int
 	Body   Findings
@@ -229,11 +231,13 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	op = huma.Operation{
 		OperationID: "measurePerformanceTarget", Method: http.MethodPost, Path: api.Prefix + "/performance/targets/{id}/measure", Tags: tags, Security: api.Protected,
 		Summary: "Measure a site or a database server now",
-		Description: "Measures a site or a database server now rather than at the next round, and runs the rules again on what it found. " +
-			"Measuring changes no settings; a site that sleeps isn't woken. A dry run answers with what the latest round found, measuring nothing.",
+		Description: "Measures a site or a database server now rather than at the next round, runs the rules again on what it found and " +
+			"answers once it is done. Measuring changes no settings; a site that sleeps isn't woken. Since measuring runs programs in the " +
+			"site's PHP pool or on the database server, each is measured this way at most once a minute: asking again sooner is refused " +
+			"with how many seconds to wait. A dry run checks that and answers with what the latest round found, measuring nothing.",
 		Responses: api.ChangeResponses(a, reflect.TypeFor[Findings](),
 			"What the latest round found, without measuring, for a dry run",
-			"What measuring it now found, with the rules' suggestions"),
+			"What measuring it now found, with the rules' suggestions, once it is done"),
 	}
 	api.Describe(&op, api.Info{Kind: Profile.Name(), Operation: "measure", Permission: string(profileRead), Risk: store.RiskLow, DryRun: true})
 	huma.Register(a, op, func(ctx context.Context, in *measureInput) (*measureOutput, error) {
@@ -244,6 +248,9 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			}
 			if !m.on() {
 				return nil, i18n.ErrUnavailable.New("what", "Performance")
+			}
+			if wait, ok := m.measureTurn(t.res().ID, !in.DryRun); !ok {
+				return nil, ErrMeasuredRecently.New("target", t.name(), "retryAfter", wait)
 			}
 			if !in.DryRun {
 				if err := m.measureNow(ctx, t.res().ID); err != nil {

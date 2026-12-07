@@ -139,6 +139,9 @@ export function statsStreamURL(workload: Workload, id: string): string {
   return `/api/v1/containers/${workload}/${encodeURIComponent(id)}/stats/stream`;
 }
 
+/** Who may open a shell in a container. */
+export const execPermission = "containers.app.exec";
+
 /** Where a shell in a workload's container opens, over a WebSocket. */
 export function execURL(
   workload: Workload,

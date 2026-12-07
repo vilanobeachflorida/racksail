@@ -11,7 +11,7 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { AddonFrame } from "@/app/addon-frame";
 import { addonEntryKey, useAddonEntries } from "@/app/addons";
@@ -37,7 +37,6 @@ import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { asMachine, type Machine, machinePath } from "../api";
 import { useChange } from "../change";
-import { ConsoleTab } from "../console/console";
 import { m } from "../m";
 import {
   MachineState,
@@ -54,6 +53,11 @@ import { SettingsTab } from "./machine/settings";
 import { SnapshotsTab } from "./machine/snapshots";
 import { SaveTemplateDialog } from "./machine/template";
 import { powerLabels } from "./machines";
+
+// The console brings the terminal, which only its tab needs.
+const ConsoleTab = lazy(() =>
+  import("../console/console").then((loaded) => ({ default: loaded.ConsoleTab })),
+);
 
 export const machineTabs = [
   "overview",
@@ -291,7 +295,11 @@ function MachineDetail({ kind, isoKind, id }: { kind: Kind; isoKind: Kind; id: s
           <OverviewTab machine={machine} />
         </TabsContent>
         <TabsContent value="console">
-          {tab === "console" ? <ConsoleTab kind={kind} machine={machine} run={run} /> : null}
+          {tab === "console" ? (
+            <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+              <ConsoleTab kind={kind} machine={machine} run={run} />
+            </Suspense>
+          ) : null}
         </TabsContent>
         <TabsContent value="snapshots">
           <SnapshotsTab kind={kind} machine={machine} run={run} change={change} />

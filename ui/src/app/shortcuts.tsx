@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useIntl } from "react-intl";
-import { Kbd } from "@/design/components/ui/display";
+import { Kbd } from "@/design/components/ui/kbd";
 import { withKeys } from "@/lib/utils";
 import { useGeneralPreferences } from "./general";
 import { messages } from "./messages";

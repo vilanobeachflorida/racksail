@@ -2,11 +2,18 @@ package security
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"path"
+	"reflect"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -14,6 +21,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -30,18 +38,29 @@ type web2 struct {
 	machine *sim.Machine
 	agent   agent.Client
 	edge    *edge.Table
+	// away has the server's agent not answer, offline has the cluster say
+	// so, and unlisted has the cluster fail to list its servers.
+	away     atomic.Bool
+	offline  atomic.Bool
+	unlisted atomic.Bool
 }
 
 func (w *web2) Servers(ctx context.Context, rd store.Reader) ([]capabilities.ClusterServer, error) {
+	if w.unlisted.Load() {
+		return nil, errors.New("reading the servers: database is locked")
+	}
 	return []capabilities.ClusterServer{
 		{Name: "panel", Address: netip.MustParseAddr("10.0.0.10"), Online: true},
-		{ID: w.id, Name: "web2", Address: netip.MustParseAddr("10.0.0.12"), Online: true, Roles: []string{"web"}},
+		{ID: w.id, Name: "web2", Address: netip.MustParseAddr("10.0.0.12"), Online: !w.offline.Load(), Roles: []string{"web"}},
 	}, nil
 }
 
 func (w *web2) Agent(ctx context.Context, server store.ID) (agent.Client, error) {
 	if server == "" {
 		return w.panel, nil
+	}
+	if w.away.Load() {
+		return nil, fmt.Errorf("dial tcp 10.0.0.12:7443: connect: connection refused")
 	}
 	return w.agent, nil
 }
@@ -52,7 +71,9 @@ func (w *web2) Edge(ctx context.Context, server store.ID) (edge.Router, error) {
 
 // A site that runs on another server of the cluster has what its deploys
 // put live checked there, where its files are: a shell in an upload is
-// refused, and a clean one goes live.
+// refused, a clean one goes live once its release is read there, and a
+// release that check refuses never goes live, what it found taken from
+// that server once the deploy fails.
 func TestDeployOnAnotherServerIsChecked(t *testing.T) {
 	m := sim.New(sim.Options{Hostname: "web2"})
 	w := &web2{id: store.NewID("srv"), machine: m, agent: agent.NewLocal(m.Backend(), nil), edge: edge.NewTable()}
@@ -99,16 +120,17 @@ func TestDeployOnAnotherServerIsChecked(t *testing.T) {
 		Op: changeset.OpCreate, Kind: web.Site.Name(), ID: blog, Scope: scope, Server: w.id,
 		Spec: mustJSON(web.SiteSpec{Name: "blog", Domains: []web.SiteDomain{{Name: "blog.example.com"}}, Stack: web.StackStatic, Source: web.SiteSource{Type: web.SourceUpload}}),
 	}}})
-	upload := func(name string, files map[string]string) {
+	uploadZip := func(name string, data []byte) {
 		t.Helper()
 		dir := path.Join(system.AccountDir(env.slug), "sites", "blog", ".racksail", "uploads")
 		if _, err := agent.EnsureDir.Call(ctx, w.agent, agent.EnsureDirInput{Path: dir, Mode: 0o755, Parents: true}, agent.CallOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		if err := m.Backend().Files.WriteFile(ctx, path.Join(dir, name), zipOf(t, files), 0o644, system.Owner{User: env.slug, Group: env.slug}); err != nil {
+		if err := m.Backend().Files.WriteFile(ctx, path.Join(dir, name), data, 0o644, system.Owner{User: env.slug, Group: env.slug}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	upload := func(name string, files map[string]string) { t.Helper(); uploadZip(name, zipOf(t, files)) }
 
 	upload("u0000000000000001.zip", map[string]string{"index.php": "<?php echo 'hello';", "x.php": evalShell})
 	if _, err := env.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000001.zip"}); !ErrWebShell.Is(err) {
@@ -118,27 +140,78 @@ func TestDeployOnAnotherServerIsChecked(t *testing.T) {
 		t.Fatalf("findings = %+v", found)
 	}
 
+	// The clean upload's release is read where it is built, on web2, as
+	// the release is only there, before it is marked complete; it isn't
+	// read again once live.
 	upload("u0000000000000002.zip", map[string]string{"index.php": "<?php echo 'hello';"})
-	if _, err := env.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000002.zip"}); err != nil {
+	cs, err := env.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000002.zip"})
+	if err != nil {
 		t.Fatalf("the clean deploy on web2 = %v", err)
 	}
 	live := env.siteObj(t, blog).Status.Release
 	if live == "" {
 		t.Fatalf("the clean release isn't live: %s", env.siteObj(t, blog).Status.Message)
 	}
-	title := "Check release " + live + " for web shells"
-	env.awaitJob(t, jobRelease, title)
-	list, _, err := e.Queue.List(ctx, jobs.Filter{Type: jobRelease, Limit: 20})
-	if err != nil {
-		t.Fatal(err)
+	if !slices.ContainsFunc(cs.Changes[0].Steps, func(s agent.Step) bool { return s.Op == CheckRelease.Name() }) {
+		t.Errorf("the deploy on web2 didn't read its release: %+v", cs.Changes[0].Steps)
 	}
-	for _, j := range list {
-		if j.Title == title && j.State != jobs.StateSucceeded {
-			t.Errorf("the check of the live release on web2 ended %s: %s", j.State, j.Error)
-		}
+	env.awaitObserved(t, blog, live)
+	if n := env.releaseJobs(t, live); n != 0 {
+		t.Errorf("the release read before it went live was read %d times once live", n)
 	}
 	if found := env.findings(t); len(found) != 1 {
 		t.Errorf("findings after the clean deploy = %+v", found)
+	}
+
+	// A shell hidden in an image past what the hook reads in time is
+	// refused by that read, so the release never goes live, and what it
+	// found is taken from web2, where it was kept, once the deploy fails.
+	entries := [][2]string{{"index.php", "<?php echo 2;"}}
+	for i := range 40 {
+		entries = append(entries, [2]string{fmt.Sprintf("media/%02d.jpg", i), "\xff\xd8\xff\xe0JFIF photo"})
+	}
+	entries = append(entries, [2]string{"media/zz-shell.jpg", "GIF89a" + evalShell})
+	uploadZip("u0000000000000003.zip", zipInOrder(t, entries))
+	steppingClock(t)
+	why := env.fails(t, changeset.Request{Title: "Deploy on web2", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: web.Site.Name(), ID: blog, Action: "deploy", Input: mustJSON(web.DeployInput{Upload: "u0000000000000003.zip"}),
+	}}})
+	if !strings.Contains(why, "zz-shell.jpg") {
+		t.Errorf("the refusal on web2 says %q", why)
+	}
+	if got := env.siteObj(t, blog).Status.Release; got != live {
+		t.Fatalf("live %q after the release was refused on web2, wanted %q", got, live)
+	}
+	f := env.awaitFinding(t, "zz-shell.jpg")
+	if !strings.HasPrefix(f.Path, "sites/blog/releases/") || f.State != StateOpen {
+		t.Errorf("the finding of the refused release = %+v", f)
+	}
+	refused := env.refusals(t)
+	if i := slices.IndexFunc(refused, func(r DeployRefusal) bool { return r.File == f.Path }); len(refused) != 2 || i < 0 || refused[i].Release == "" || refused[i].Finding != f.ID {
+		t.Errorf("refusals = %+v", refused)
+	}
+
+	// While web2 can't be reached, what a deploy puts live there can't be
+	// read, so the deploy is refused, saying which server to wait for and
+	// nothing of how reaching it failed.
+	upload("u0000000000000004.zip", map[string]string{"index.php": "<?php echo 4;"})
+	w.away.Store(true)
+	_, err = env.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000004.zip"})
+	w.away.Store(false)
+	var away *i18n.Error
+	for e := err; e != nil && away == nil; e = errors.Unwrap(e) {
+		if ie, ok := e.(*i18n.Error); ok && ie.Code == ErrCheckerAway.Code {
+			away = ie
+		}
+	}
+	if away == nil || away.Params["site"] != "blog" || away.Params["server"] != "web2" || len(away.Params) != 2 {
+		t.Errorf("the deploy while web2 is away = %v (%+v)", err, away)
+	}
+	if shown := i18n.From(err).Message; !strings.Contains(shown, "web2") || strings.Contains(shown, "connection refused") {
+		t.Errorf("the deploy while web2 is away says %q", shown)
+	}
+	if got := env.siteObj(t, blog).Status.Release; got != live {
+		t.Errorf("live %q after the deploy that couldn't be checked, wanted %q", got, live)
 	}
 }
 
@@ -274,5 +347,156 @@ func TestScanOfAccountOnAnotherServer(t *testing.T) {
 	}
 	if err := mod.purge(ctx, again, "admin"); err != nil {
 		t.Fatal(err)
+	}
+
+	// A copy kept on the panel's own server isn't put back once the
+	// account runs on web2, and the refusal names no server in words a
+	// translation would leave as they are.
+	here := QuarantinedFile{ID: newQuarantineID(), Account: scope.ID, Scope: scope, Path: "sites/blog/old.php", Reason: "A web shell", At: time.Now().UTC()}
+	row, err := encodeRow(recQuarantine, here.ID, string(scope.ID), "", "", here.At, here)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mod.records().put(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	runOn(t, e, nil, scope.ID, w.id)
+	resp = api.Post("/api/v1/security/quarantine/"+here.ID+"/restore", "Idempotency-Key: restore-3", map[string]any{})
+	refusal := decodeBody[struct {
+		Code   string         `json:"code"`
+		Params map[string]any `json:"params"`
+	}](t, resp.Body.Bytes())
+	if resp.Code != http.StatusConflict || refusal.Code != string(ErrMovedOffPanel.Code) || !reflect.DeepEqual(refusal.Params, map[string]any{"path": here.Path}) {
+		t.Errorf("putting back a copy kept on the panel's own server = %d %s", resp.Code, resp.Body)
+	}
+}
+
+// olderAgent is the agent of a server that runs an older Racksail, which
+// doesn't know the operations named.
+type olderAgent struct {
+	agent.Client
+	unknown []string
+}
+
+func (a olderAgent) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	if slices.Contains(a.unknown, op) {
+		return nil, agent.ErrUnknownOperation.New("op", op)
+	}
+	return a.Client.Call(ctx, op, input, opts)
+}
+
+// newSweepEnv is a cluster of the panel's own server and web2 with the
+// module off, whose sweep a test starts and ticks itself, as Start and
+// the scheduler would.
+func newSweepEnv(t *testing.T) (*modulestest.Env, *web2, *Module) {
+	t.Helper()
+	m := sim.New(sim.Options{Hostname: "web2"})
+	w := &web2{id: store.NewID("srv"), machine: m, agent: agent.NewLocal(m.Backend(), nil), edge: edge.NewTable()}
+	mod := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), modulestest.StandIn("cluster", capabilities.Servers.Provide(w)), mod)...)
+	for _, id := range []string{"files", "cluster"} {
+		e.TurnOn(t, id)
+	}
+	w.panel = e.Agent
+	mod.mu.Lock()
+	mod.sweep = map[store.ID]bool{}
+	mod.mu.Unlock()
+	return e, w, mod
+}
+
+// sweepTick takes what checks refused where the scheduler's tick would.
+func sweepTick(mod *Module) { mod.collectRefusals(ctx, mod.refusalServers(ctx)) }
+
+func sweeping(mod *Module) bool {
+	mod.mu.Lock()
+	defer mod.mu.Unlock()
+	return mod.sweep != nil
+}
+
+// What a check refused on a joined server before the panel started is
+// taken from there once it can be: a server the cluster says is offline
+// isn't asked, one that can't be reached is asked again on the next tick,
+// and while the cluster can't list its servers the sweep waits for it.
+// The sweep ends once every server was swept.
+func TestSweepReachesEveryServerOfTheCluster(t *testing.T) {
+	e, w, mod := newSweepEnv(t)
+	scope := e.Account(t)
+	dir := "sites/blog/releases/r2"
+	rec := Refusal{
+		Key: refusalKey("acme", dir), Resource: store.NewID("site"), AccountID: scope.ID, Name: "blog", Release: "r2", Dir: dir, At: time.Now().UTC(),
+		Matches: []FileMatch{{Path: "x.php", Match: Match{Rule: "php.eval.request", Title: "Runs PHP code a request sends", Severity: SeverityHigh}, SHA256: sumOf(evalShell), Size: int64(len(evalShell))}},
+	}
+	files := w.machine.Backend().Files
+	for _, d := range []string{path.Dir(system.AgentStateDir), system.AgentStateDir, StateDir, RefusedDir} {
+		if err := files.Mkdir(ctx, d, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	if err := files.WriteFile(ctx, refusalFile(rec.Key), mustJSON(rec), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	left := func() int {
+		t.Helper()
+		out, err := TakeRefusals.Call(ctx, w.agent, TakeRefusalsInput{}, agent.CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(out.Refusals)
+	}
+	found := func() []Finding {
+		t.Helper()
+		rows, err := mod.records().list(ctx, recordQuery{Kind: recFinding, All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decodeRows[Finding](rows)
+	}
+
+	w.unlisted.Store(true)
+	if got := mod.refusalServers(ctx); !reflect.DeepEqual(got, []store.ID{""}) {
+		t.Fatalf("while the cluster can't list its servers, looked for on %v", got)
+	}
+	sweepTick(mod)
+	if got := mod.refusalServers(ctx); len(got) != 0 || !sweeping(mod) {
+		t.Fatalf("with the panel's own server swept, looked for on %v, the sweep going on: %v", got, sweeping(mod))
+	}
+	w.unlisted.Store(false)
+
+	w.offline.Store(true)
+	if got := mod.refusalServers(ctx); len(got) != 0 || !sweeping(mod) {
+		t.Fatalf("with web2 offline, looked for on %v, the sweep going on: %v", got, sweeping(mod))
+	}
+	w.offline.Store(false)
+
+	w.away.Store(true)
+	sweepTick(mod)
+	w.away.Store(false)
+	if n := left(); n != 1 || len(found()) != 0 {
+		t.Fatalf("while web2 couldn't be reached, %d records were left there, and findings are %+v", n, found())
+	}
+	if got := mod.refusalServers(ctx); !reflect.DeepEqual(got, []store.ID{w.id}) {
+		t.Fatalf("after web2 couldn't be reached, looked for on %v", got)
+	}
+
+	sweepTick(mod)
+	if f := found(); len(f) != 1 || f[0].Path != dir+"/x.php" || f[0].Account != scope.ID {
+		t.Fatalf("findings once web2 answered = %+v", f)
+	}
+	if n := left(); n != 0 {
+		t.Fatalf("%d records are still on web2", n)
+	}
+	if got := mod.refusalServers(ctx); len(got) != 0 || sweeping(mod) {
+		t.Errorf("once every server was swept, looked for on %v, the sweep going on: %v", got, sweeping(mod))
+	}
+}
+
+// A joined server that runs a Racksail older than release checks never
+// ran one, so it is swept rather than asked again on every tick.
+func TestSweepPassesAServerWithoutReleaseChecks(t *testing.T) {
+	_, w, mod := newSweepEnv(t)
+	w.agent = olderAgent{Client: w.agent, unknown: []string{TakeRefusals.Name()}}
+	sweepTick(mod)
+	if got := mod.refusalServers(ctx); len(got) != 0 || sweeping(mod) {
+		t.Errorf("looked for on %v, the sweep going on: %v", got, sweeping(mod))
 	}
 }

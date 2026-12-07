@@ -48,6 +48,17 @@ func (m *Module) stagingRoom(ctx context.Context) room {
 	return room{free: max(fs.FreeBytes-kept, 0), kept: kept, ok: true}
 }
 
+// forCopies is the room a copy is given: what the disk has free beyond
+// what the server keeps, however large, or no limit a disk could reach
+// when the server can't tell. An extraction is held to the most one
+// writes as well (remote.Archive.Extract).
+func (r room) forCopies() int64 {
+	if !r.ok {
+		return remote.MaxCopyBytes
+	}
+	return min(max(r.free, 1), remote.MaxCopyBytes)
+}
+
 // fits says whether size bytes fit, with err made from the room when not.
 func (r room) fits(size int64, err *i18n.Def) error {
 	if !r.ok || size <= r.free {

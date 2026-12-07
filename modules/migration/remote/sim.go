@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/netip"
@@ -1045,14 +1046,32 @@ func (s *SimSource) du(args []string) SimOutput {
 }
 
 // simRsync copies from a simulated source into the machine, as rsync over
-// ssh would, and prints its statistics.
+// ssh would, and prints its statistics. With --out-format, it prints a
+// line of rsyncItems before each file it writes and each directory it
+// makes, on the output the agent reads as it is written, and stops when
+// the agent stops reading it, as rsync stops when it is killed.
 func simRsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	var rsh, as string
 	var excludes []string
+	var items strings.Builder
+	var emit func(item string, size int64) error
 	i := 0
 	for ; i < len(cmd.Args) && cmd.Args[i] != "--"; i++ {
 		a := cmd.Args[i]
 		switch {
+		case strings.HasPrefix(a, "--out-format="):
+			if f := strings.TrimPrefix(a, "--out-format="); f != rsyncItems {
+				return fail(1, "rsync: unexpected output format %q", f), nil
+			}
+			emit = func(item string, size int64) error {
+				line := item + " " + strconv.FormatInt(size, 10) + "\n"
+				if cmd.Stdout == nil {
+					items.WriteString(line)
+					return nil
+				}
+				_, err := io.WriteString(cmd.Stdout, line)
+				return err
+			}
 		case strings.HasPrefix(a, "--rsh="):
 			rsh = strings.TrimPrefix(a, "--rsh=")
 		case strings.HasPrefix(a, "--exclude="):
@@ -1102,11 +1121,19 @@ func simRsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 	if !strings.HasSuffix(src, "/") && !source.readable(as, src) {
 		return fail(23, "rsync: [sender] send_files failed to open \"%s\": Permission denied (13)", src), nil
 	}
-	stats, denied, err := source.copyTo(ctx, m.Backend().Files, as, src, dest, excludes)
+	if emit == nil {
+		emit = func(string, int64) error { return nil }
+	}
+	stats, denied, err := source.copyTo(ctx, m.Backend().Files, as, src, dest, excludes, emit)
+	var stopped *stoppedError
+	if errors.As(err, &stopped) {
+		return system.Output{}, stopped.err
+	}
 	if err != nil {
 		return fail(23, "rsync: %v", err), nil
 	}
 	var b strings.Builder
+	b.WriteString(items.String())
 	fmt.Fprintf(&b, "\nNumber of files: %d (reg: %d, dir: %d)\n", stats.Files, stats.Files-stats.dirs, stats.dirs)
 	fmt.Fprintf(&b, "Number of regular files transferred: %d\n", stats.Transferred)
 	fmt.Fprintf(&b, "Total file size: %d bytes\n", stats.Bytes)
@@ -1127,6 +1154,12 @@ type copyStats struct {
 	dirs int64
 }
 
+// stoppedError is a simulated copy whose output was no longer read, which
+// kills rsync.
+type stoppedError struct{ err error }
+
+func (e *stoppedError) Error() string { return "stopped: " + e.err.Error() }
+
 func excluded(rel string, patterns []string) bool {
 	for _, p := range patterns {
 		p = strings.TrimSuffix(strings.TrimPrefix(p, "/"), "/")
@@ -1143,8 +1176,15 @@ func excluded(rel string, patterns []string) bool {
 // copyTo mirrors src, a directory's contents when it ends with a slash,
 // into dest on the machine, owned by User, read on the source as as: what
 // that user can't read stays behind, and denied says what rsync would
-// have said of each.
-func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, dest string, excludes []string) (st copyStats, denied []string, err error) {
+// have said of each. emit is told of each file before it is written and
+// each directory made, and stops the copy when it fails.
+func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, dest string, excludes []string, emit func(item string, size int64) error) (st copyStats, denied []string, err error) {
+	announce := func(item string, size int64) error {
+		if err := emit(item, size); err != nil {
+			return &stoppedError{err}
+		}
+		return nil
+	}
 	owner := system.Owner{User: User}
 	directory := strings.HasSuffix(src, "/")
 	given := strings.TrimSuffix(src, "/")
@@ -1160,6 +1200,13 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, des
 		st.Files, st.Bytes = 1, int64(len(data))
 		old, err := files.ReadFile(ctx, dest, int64(len(data))+1)
 		if err != nil || !bytes.Equal(old, data) {
+			item := ">f.st......"
+			if err != nil {
+				item = ">f+++++++++"
+			}
+			if err := announce(item, int64(len(data))); err != nil {
+				return st, nil, err
+			}
 			if err := files.WriteFile(ctx, dest, data, 0o600, owner); err != nil {
 				return st, nil, err
 			}
@@ -1183,6 +1230,9 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, des
 			return nil
 		}
 		if err := writable(path.Dir(p)); err != nil {
+			return err
+		}
+		if err := announce("cd+++++++++", 4096); err != nil {
 			return err
 		}
 		return files.Mkdir(ctx, p, 0o755, owner)
@@ -1230,11 +1280,18 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, des
 		if err == nil && bytes.Equal(old, data) {
 			return nil
 		}
-		st.Transferred++
-		st.Sent += int64(len(data))
+		item := ">f.st......"
+		if err != nil {
+			item = ">f+++++++++"
+		}
 		if err := writable(path.Dir(target)); err != nil {
 			return err
 		}
+		if err := announce(item, int64(len(data))); err != nil {
+			return err
+		}
+		st.Transferred++
+		st.Sent += int64(len(data))
 		return files.WriteFile(ctx, target, data, info.Mode().Perm()&0o777, owner)
 	})
 	if err != nil {

@@ -58,6 +58,10 @@ const (
 	keyscanDeadline = 30 * time.Second
 )
 
+// RunTimeout is the most a command run on a source takes before it is
+// stopped, which a caller budgeting its own time counts each command as.
+const RunTimeout = runTimeout
+
 var userPattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
 
 // Conn is how an operation reaches a source over SSH: an address the panel
@@ -718,6 +722,11 @@ type PullInput struct {
 	Exclude   []string `json:"exclude,omitempty" doc:"Patterns of what is left out"`
 	// BandwidthKiB caps the copy, in KiB a second.
 	BandwidthKiB int `json:"bandwidthKiB,omitempty" minimum:"0" doc:"The most the copy takes, in KiB a second; no cap when left out"`
+	// MaxBytes is the room the copy has on the disk it writes to, which
+	// stops a copy of files that grew since they were measured before it
+	// fills the disk. What the copies it replaces and the files it
+	// removes give back counts, so a copy again may write more than this.
+	MaxBytes int64 `json:"maxBytes" minimum:"1" doc:"The most the copy may add to the disk it writes to, in bytes"`
 	// As has rsync read on the source as another user, with runuser, so
 	// the copy brings nothing that user couldn't read there, whatever
 	// links it made on the way: an account's site, or its own file named
@@ -737,6 +746,9 @@ func (in PullInput) Validate() error {
 	}
 	if in.BandwidthKiB < 0 {
 		return errors.New("the bandwidth cap is negative")
+	}
+	if in.MaxBytes <= 0 || in.MaxBytes > MaxCopyBytes {
+		return fmt.Errorf("a copy has 1 to %d bytes of room", int64(MaxCopyBytes))
 	}
 	if in.As != "" && (!userPattern.MatchString(in.As) || in.Conn.User != "root") {
 		return fmt.Errorf("a copy reads as %q only on a source signed in to as root", in.As)
@@ -759,7 +771,9 @@ var Pull = agent.Register(agent.Def[PullInput, PullStats]{
 	Description: "Copies a directory or file from a server a migration imports from into the migration's staging directory with " +
 		"rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. " +
 		"On a source signed in to as root, it can read there as another user, such as the account whose files they are, " +
-		"so the copy brings nothing that user couldn't read. Copying again only brings what changed.",
+		"so the copy brings nothing that user couldn't read. Copying again only brings what changed. rsync names each file before " +
+		"it writes it, so a copy that would add more to the disk than the room it is given, with what the copies it replaced and " +
+		"the files it removed gave back, is stopped before the file that would take it past.",
 	Sensitive: true,
 	Effects: func(in PullInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "copy", Target: in.Dest, Source: in.Source}}
@@ -784,11 +798,20 @@ var Pull = agent.Register(agent.Def[PullInput, PullStats]{
 			Dir: cl.dir, Port: in.Conn.Port, Password: in.Conn.Password != "", User: in.Conn.User, Addr: in.Conn.Addr,
 			Source: in.Source, Dest: in.Dest, Directory: in.Directory, Exclude: in.Exclude, BandwidthKiB: in.BandwidthKiB, As: in.As,
 		})
-		out, err := env.System.Exec.Run(ctx, system.Command{
-			Path: programRsync, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 1 << 20,
+		// The files rsync names are held to the room as it goes, and the
+		// copy stopped, rsync with it, at one that doesn't fit: a share
+		// that grew since it was measured doesn't fill the disk.
+		copyCtx, stop := context.WithCancelCause(ctx)
+		defer stop(nil)
+		log := &rsyncLog{room: &copyRoom{room: in.MaxBytes, measure: diskUse(ctx, env, in.Dest)}, stop: stop}
+		out, err := env.System.Exec.Run(copyCtx, system.Command{
+			Path: programRsync, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 1 << 20, Stdout: log,
 		})
+		if errors.Is(context.Cause(copyCtx), errPastRoom) {
+			return PullStats{}, fmt.Errorf("copying %s: %w", in.Source, errPastRoom)
+		}
 		code, err := exitOf(out, err)
-		stats := ParseRsyncStats(out.Stdout)
+		stats := ParseRsyncStats(log.kept)
 		switch {
 		case err != nil:
 			return PullStats{}, err

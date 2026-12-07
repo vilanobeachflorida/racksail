@@ -2,11 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
-import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { useChangeFlow } from "@/app/screens/changes/flow";
 import { updateResource } from "@/app/screens/resources/api";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
-import { useKindLabels } from "@/app/screens/resources/labels";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
@@ -14,27 +12,31 @@ import { Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { useApi } from "@/lib/api/context";
 import { containersKey, parseCompose } from "./api";
+import { CheckField } from "./checks";
 import {
-  CheckField,
-  ChoiceField,
   ProblemAlert,
   type RegistryDraft,
   RegistryFields,
+  ReviewDialog,
   VarsField,
 } from "./components";
 import { messages as m } from "./messages";
-import { compact, type Owner, parseVars, type StackSpec, varLines } from "./model";
 import {
   badOpenings,
+  compact,
   type OpeningChoice,
-  OpeningFields,
+  type Owner,
   openingsOf,
+  parseVars,
+  type StackSpec,
   stackOpenings,
   stackWeb,
+  varLines,
   type WebChoice,
-  WebFields,
   webChoicesOf,
-} from "./stack-form";
+} from "./model";
+import { ChoiceField } from "./select-fields";
+import { OpeningFields, WebFields } from "./stack-fields";
 
 const policies = ["notify", "manual", "auto"] as const;
 
@@ -89,7 +91,6 @@ export function StackSettings({
   const intl = useIntl();
   const api = useApi();
   const allowed = usePermission();
-  const labels = useKindLabels();
   const spec = resource.spec as StackSpec;
   const owner: Owner =
     resource.scope.level === "server"
@@ -310,13 +311,11 @@ export function StackSettings({
           {intl.formatMessage(m.cancel)}
         </Button>
       </div>
-      <ChangeDialog
+      <ReviewDialog
         open={open}
         onOpenChange={setOpen}
         title={intl.formatMessage(m.reviewStackChange, { name: spec.name })}
         flow={flow}
-        kindLabel={labels.kind}
-        resourceName={labels.resourceName}
       />
     </form>
   );

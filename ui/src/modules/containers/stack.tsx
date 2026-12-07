@@ -15,10 +15,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
-import { engineLabel, firewall, WebLink } from "./app";
-import { StateBadge, WarningList, webNote } from "./components";
-import ComposeTab from "./compose-tab";
-import ConsoleTab, { execPermission } from "./console-tab";
+import { execPermission } from "./api";
+import { engineLabel, firewall, StateBadge, WarningList, WebLink, webNote } from "./components";
 import {
   ActionButton,
   Fact,
@@ -28,6 +26,7 @@ import {
   type WorkloadView,
 } from "./detail";
 import { ContainersScreen } from "./i18n";
+import { ComposeTab, ConsoleTab } from "./lazy-tabs";
 import LogsTab from "./logs-tab";
 import { messages as m } from "./messages";
 import { type StackSpec, type StackStatus, shortDigest, stackKind } from "./model";

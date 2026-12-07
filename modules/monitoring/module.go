@@ -177,8 +177,9 @@ func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
 	return m.inboxSources()
 }
 
-// Capabilities implements modules.CapabilityProvider: an account's checks
-// and alert rules travel in its portable archive.
+// Capabilities implements modules.CapabilityProvider: an account's checks,
+// alert rules and site analytics travel in its portable archive, the
+// analytics with what was counted of each site and its access logs.
 func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	m.bind(svc)
 	return []capabilities.Provision{capabilities.Archive.Provide(accountArchive{m: m})}

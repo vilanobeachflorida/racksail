@@ -141,6 +141,7 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 		capabilities.Usage.Provide(usageReporter{}),
 		capabilities.Archive.Provide(accountArchive{m: m}),
 		capabilities.DNSNames.Provide(dnsNames{m: m}),
+		capabilities.SiteReleases.Provide(siteReleases{m: m}),
 	}
 }
 

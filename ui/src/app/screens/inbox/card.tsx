@@ -16,10 +16,10 @@ import {
 } from "@/app/modules";
 import { useShell } from "@/app/shell-state";
 import { docsURL } from "@/app/topbar";
+import { Badge } from "@/design/components/ui/badge";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { DeferredMenu, type MenuEntry } from "@/design/components/ui/deferred-menu";
-import { Badge } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import { toast, toastWithUndo } from "@/design/components/ui/toaster";

@@ -1,2 +1,2 @@
-1	catch:info@example.com
-4	bounce:No such address here
+1	nonexist_mail	catch:info@example.com
+4	nonexist_mail	bounce:No such address here
