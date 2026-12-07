@@ -53,6 +53,9 @@ type planEnv struct {
 	spec     ServerSpec
 	hostname string
 	effects  []system.Effect
+	// choosesCertificate says the plan is the mail server's, which
+	// chooses the certificate every plan's configuration names.
+	choosesCertificate bool
 }
 
 // newPlan reads what the module's plans share.
@@ -145,10 +148,23 @@ func (p *planEnv) platformFrom() string {
 // reportsAddress is where DMARC and TLS reports are sent.
 func (p *planEnv) reportsAddress() string { return "reports@" + p.hostname }
 
-// certificate is the certificate Postfix and Cyrus present: the edge's,
-// once it has one for the mail hostname, or the server's self-signed one
-// until then.
+// certificate is the certificate Postfix and Cyrus present, which every
+// plan's configuration names. The mail server's plan chooses it; the other
+// plans keep to the one the server chose last, as its status says, so a
+// certificate installed in between reaches the configuration through the
+// server, which is reconciled for it at once, and never through a domain's
+// or a mailbox's resync, which would take the change for drift.
 func (p *planEnv) certificate() ServerCertificate {
+	if !p.choosesCertificate && p.server != nil && p.server.Status.Certificate.Chain != "" {
+		return p.server.Status.Certificate
+	}
+	return p.chooseCertificate()
+}
+
+// chooseCertificate is the certificate the mail server chooses: the
+// edge's, once it has one installed for the mail hostname, or the server's
+// self-signed one until then.
+func (p *planEnv) chooseCertificate() ServerCertificate {
 	svc := p.m.services()
 	if svc != nil && p.server != nil {
 		if certs, err := capabilities.Certificates.Get(svc.Capabilities); err == nil {

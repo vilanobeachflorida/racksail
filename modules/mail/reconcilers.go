@@ -76,6 +76,7 @@ func (r *serverReconciler) Plan(ctx context.Context, obj *store.Object[ServerSpe
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
+	p.choosesCertificate = true
 	need := parts{postfix: true, rspamd: true, cyrus: mailboxes}
 	steps, err := p.baseSteps(need)
 	if err != nil {
@@ -90,17 +91,20 @@ func (r *serverReconciler) Apply(ctx context.Context, obj *store.Object[ServerSp
 		waiting(&st.Status, obj.Generation, "NoDomains", "The mail server is set up with the first mail domain.")
 		return st, nil
 	}
-	if _, err := run(ctx, obj.Generation, plan, ex, &st.Status); err != nil {
-		return st, err
-	}
+	_, err := run(ctx, obj.Generation, plan, ex, &st.Status)
 	svc := r.m.services()
 	if svc == nil {
-		return st, nil
+		return st, err
 	}
-	facts := r.m.cachedFacts(ctx)
-	st.Hostname = hostnameOf(effectiveServer(obj.Spec), facts)
-	p := &planEnv{m: r.m, ctx: ctx, rd: svc.Store, secrets: svc.Secrets, server: obj, spec: effectiveServer(obj.Spec), hostname: st.Hostname}
+	// The other plans keep to the certificate recorded here, so it is
+	// recorded even when a step failed, as the configuration may name it
+	// already.
+	p := &planEnv{m: r.m, ctx: ctx, rd: svc.Store, secrets: svc.Secrets, server: obj, spec: effectiveServer(obj.Spec), choosesCertificate: true}
 	st.Certificate = p.certificate()
+	if err != nil {
+		return st, err
+	}
+	st.Hostname = hostnameOf(p.spec, r.m.cachedFacts(ctx))
 	st.Services = r.m.serviceStates(ctx)
 	if err := r.m.setServerRoutes(ctx, obj); err != nil {
 		return st, err
