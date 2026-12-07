@@ -1250,10 +1250,13 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 					return ContainerResult{}, engineErr(e, err)
 				}
 			}
-		} else if !env.Check {
+		} else if !env.Check && (in.Running || missingBind(ctx, env, e, spec.Mounts) == nil) {
 			// What the pins hold is checked again, so a directory put in the
 			// place of one since is what the container mounts from its next
-			// start, whoever starts it.
+			// start, whoever starts it. A container being stopped whose
+			// directory went missing is stopped all the same: nothing starts
+			// it again on its own, and a start pins it again first, which
+			// waits for the directory to be back.
 			if _, err := pin(ctx, env, e, spec.Name, spec.Mounts, false); err != nil {
 				return ContainerResult{}, err
 			}
