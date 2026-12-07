@@ -1739,12 +1739,42 @@ func setTimers(ctx context.Context, env *Env, timers []string, on bool) ([]syste
 	return effects, nil
 }
 
+// legacySnapraidConfig is where a parity pool's configuration was kept
+// before it left the locations the general file operations write. Setting
+// the pool up again, or removing it, takes away what is left there.
+func legacySnapraidConfig(pool string) string {
+	return system.GeneratedDir + "/storage/snapraid-" + pool + ".conf"
+}
+
+// removeSnapraidConfig removes a parity pool's configuration, and the
+// copy an earlier release kept, reporting what it removed.
+func removeSnapraidConfig(ctx context.Context, env *Env, pool string) ([]system.Effect, error) {
+	var effects []system.Effect
+	for _, f := range []struct{ root, file string }{
+		{path.Dir(system.SnapraidConfigDir), system.SnapraidConfigPath(pool)},
+		{system.ConfigDir, legacySnapraidConfig(pool)},
+	} {
+		removed, err := removeManagedFile(ctx, env, f.root, f.file)
+		if err != nil {
+			return nil, err
+		}
+		if removed {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: f.file})
+		}
+	}
+	return effects, nil
+}
+
 // EnsureParity writes a parity pool's SnapRAID configuration and the
-// services and timers that sync and scrub it.
+// services and timers that sync and scrub it. SnapRAID runs as root and
+// writes the parity and content files its configuration names, so the
+// configuration is the agent's alone to write: it goes in /etc/snapraid,
+// which no general file operation reaches, rendered from input whose every
+// path is on a data disk.
 var EnsureParity = Register(Def[ParityInput, Result]{
 	Name:    "EnsureParity",
 	Summary: "Set up a parity pool's SnapRAID",
-	Description: "Writes a parity pool's SnapRAID configuration under /etc/racksail/generated/storage and the services and timers that bring its parity up to date " +
+	Description: "Writes a parity pool's SnapRAID configuration under /etc/snapraid and the services and timers that bring its parity up to date " +
 		"and check its data against it on schedule, and starts the timers, or keeps them off when asked.",
 	Effects: func(in ParityInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: system.SnapraidConfigPath(in.Pool)}}
@@ -1762,7 +1792,7 @@ var EnsureParity = Register(Def[ParityInput, Result]{
 			return Result{}, err
 		}
 		var effects []system.Effect
-		changed, err := writeManagedFile(ctx, env, system.ConfigDir, system.SnapraidConfigPath(in.Pool), config, 0o644)
+		changed, err := writeManagedFile(ctx, env, path.Dir(system.SnapraidConfigDir), system.SnapraidConfigPath(in.Pool), config, 0o644)
 		if err != nil {
 			return Result{}, err
 		}
@@ -1774,6 +1804,16 @@ var EnsureParity = Register(Def[ParityInput, Result]{
 			return Result{}, err
 		}
 		effects = append(effects, written...)
+		// The units read the configuration where it is now, so the copy an
+		// earlier release left in a write root goes.
+		legacy := legacySnapraidConfig(in.Pool)
+		removed, err := removeManagedFile(ctx, env, system.ConfigDir, legacy)
+		if err != nil {
+			return Result{}, err
+		}
+		if removed {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: legacy})
+		}
 		timers, err := setTimers(ctx, env, parityTimers(in.Pool), in.Timers)
 		if err != nil {
 			return Result{}, err
@@ -1860,13 +1900,11 @@ var RemoveParity = Register(Def[PoolNameInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
-		removed, err := removeManagedFile(ctx, env, system.ConfigDir, system.SnapraidConfigPath(in.Pool))
+		removed, err := removeSnapraidConfig(ctx, env, in.Pool)
 		if err != nil {
 			return Result{}, err
 		}
-		if removed {
-			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: system.SnapraidConfigPath(in.Pool)})
-		}
+		effects = append(effects, removed...)
 		if len(effects) == 0 {
 			return Unchanged(), nil
 		}

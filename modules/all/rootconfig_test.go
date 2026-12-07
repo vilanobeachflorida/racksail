@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // Configuration a root service reads to decide what it runs is no write
@@ -32,6 +33,11 @@ func TestRootServicesConfigurationIsNoWriteRoot(t *testing.T) {
 		"/etc/postgresql-common/createcluster.conf", "/etc/postgresql-common/createcluster.d/50-racksail.conf",
 		// clamd and freshclam start as root.
 		"/etc/clamav/clamd.conf", "/etc/clamav/freshclam.conf",
+		// SnapRAID's syncs, scrubs and rebuilds write the parity and
+		// content files their configuration names, as root; mdadm
+		// assembles what its configuration names and smartd runs its
+		// mail program, both as root.
+		system.SnapraidConfigPath("media"), system.MDConfigPath("tank"), system.SmartdConfigFile,
 		// What systemd, cron, sudo and sshd run as root.
 		"/etc/systemd/system/racksail.service", "/etc/systemd/system/racksail.service.d/racksail.conf",
 		"/etc/cron.d/racksail", "/etc/sudoers.d/racksail", "/etc/ssh/sshd_config.d/racksail.conf",

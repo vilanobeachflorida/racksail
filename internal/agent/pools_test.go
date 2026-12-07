@@ -168,6 +168,72 @@ func TestParityOperations(t *testing.T) {
 	}
 }
 
+// SnapRAID runs as root and writes whatever parity and content files its
+// configuration names, so the configuration is out of reach of the
+// general file operations, which a compromised panel could otherwise use
+// to point root's syncs at any file on the server.
+func TestParityConfigurationIsTheAgentsAlone(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	files := m.Backend().Files
+	install(t, c, "snapraid")
+	legacy := legacySnapraidConfig("media")
+	if err := files.Mkdir(ctx, system.GeneratedDir+"/storage", 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, legacy, []byte("parity /root/.ssh/authorized_keys\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	parity := ParityInput{
+		Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity"},
+		Content: []string{"/mnt/racksail/media.disk1/.snapraid.content"}, Data: []system.SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}},
+		Sync: system.Schedule{Every: "daily", At: "02:30"}, Scrub: system.Schedule{Every: "weekly"}, ScrubPct: 8, ScrubAge: 10,
+	}
+	res, err := EnsureParity.Call(ctx, c, parity, CallOptions{})
+	if err != nil || !res.Changed {
+		t.Fatalf("parity = %+v, %v", res, err)
+	}
+	if !slices.ContainsFunc(res.Effects, func(e system.Effect) bool { return e.Action == "delete" && e.Target == legacy }) {
+		t.Errorf("the configuration an earlier release left in a write root stays: %+v", res.Effects)
+	}
+	if _, err := files.Stat(ctx, legacy); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the old configuration is still there: %v", err)
+	}
+	conf := system.SnapraidConfigPath("media")
+	if !strings.HasPrefix(conf, system.SnapraidConfigDir+"/") {
+		t.Fatalf("the configuration is at %s", conf)
+	}
+	if _, err := files.Stat(ctx, conf); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := m.Backend().Units.ReadUnit(ctx, system.SnapraidUnitName("media", "sync", "service"))
+	if err != nil || !strings.Contains(string(unit), "--conf "+conf+" sync") {
+		t.Fatalf("the sync service reads %q, %v", unit, err)
+	}
+	if err := CheckWrite(conf); err == nil {
+		t.Errorf("the general file operations may write %s", conf)
+	}
+	payload := WriteFileInput{Path: conf, Content: []byte("parity /root/.ssh/authorized_keys\n"), Mode: 0o644}
+	if _, err := WriteFile.Call(ctx, c, payload, CallOptions{}); err == nil {
+		t.Error("WriteFile replaced the configuration root's syncs read")
+	}
+	for _, in := range []any{
+		EnsureDirInput{Path: system.SnapraidConfigDir, Mode: 0o755, Owner: system.Owner{User: "racksail"}},
+		EnsureSymlinkInput{Path: conf, Target: "/var/lib/racksail/x.conf"},
+		RemovePathInput{Path: conf},
+	} {
+		if err := in.(Input).Validate(); err == nil {
+			t.Errorf("%T reaches the configuration: %+v", in, in)
+		}
+	}
+	if res, err := RemoveParity.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("remove = %+v, %v", res, err)
+	}
+	if _, err := files.Stat(ctx, conf); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the configuration is left: %v", err)
+	}
+}
+
 func TestSpinDownAndMonitoring(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)

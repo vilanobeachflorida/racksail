@@ -397,13 +397,11 @@ var RemovePoolServices = Register(Def[PoolNameInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
-		removed, err := removeManagedFile(ctx, env, system.ConfigDir, system.SnapraidConfigPath(in.Pool))
+		removed, err := removeSnapraidConfig(ctx, env, in.Pool)
 		if err != nil {
 			return Result{}, err
 		}
-		if removed {
-			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: system.SnapraidConfigPath(in.Pool)})
-		}
+		effects = append(effects, removed...)
 		if len(effects) == 0 {
 			return Unchanged(), nil
 		}

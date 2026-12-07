@@ -29999,7 +29999,7 @@
     },
     "/v1/ops/EnsureParity": {
       "post": {
-        "description": "Writes a parity pool's SnapRAID configuration under /etc/racksail/generated/storage and the services and timers that bring its parity up to date and check its data against it on schedule, and starts the timers, or keeps them off when asked.",
+        "description": "Writes a parity pool's SnapRAID configuration under /etc/snapraid and the services and timers that bring its parity up to date and check its data against it on schedule, and starts the timers, or keeps them off when asked.",
         "operationId": "EnsureParity",
         "parameters": [
           {

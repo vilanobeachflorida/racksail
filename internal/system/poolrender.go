@@ -11,11 +11,13 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
-// Where the storage module keeps what it renders.
+// Where the storage module keeps what it renders. Root runs what each of
+// these names, so none is in a location the agent's general file
+// operations write.
 const (
-	// StorageConfigDir holds generated storage configuration, such as each
-	// parity pool's SnapRAID configuration.
-	StorageConfigDir = GeneratedDir + "/storage"
+	// SnapraidConfigDir holds each parity pool's SnapRAID configuration,
+	// which names the files root's syncs, scrubs and rebuilds write.
+	SnapraidConfigDir = "/etc/snapraid"
 	// MDConfigDir is read by mdadm after mdadm.conf, so each array Racksail
 	// made or assembled is named the same at every boot.
 	MDConfigDir = "/etc/mdadm/mdadm.conf.d"
@@ -345,7 +347,7 @@ func (c SnapraidConfig) Render() ([]byte, error) {
 }
 
 // SnapraidConfigPath is where a parity pool's configuration is written.
-func SnapraidConfigPath(pool string) string { return StorageConfigDir + "/snapraid-" + pool + ".conf" }
+func SnapraidConfigPath(pool string) string { return SnapraidConfigDir + "/racksail-" + pool + ".conf" }
 
 // SnapraidLockPath is the lock a parity pool's sync, scrub, rebuild and
 // mover take in turn. SnapRAID refuses to start while another run holds its

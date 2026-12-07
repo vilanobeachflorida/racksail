@@ -2,7 +2,11 @@
 # Managed by Racksail. Changes made here are overwritten.
 ARRAY /dev/md/tank metadata=1.2 UUID=3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f
 
-### /etc/racksail/generated/storage/snapraid-media.conf
+### /etc/smartd.conf
+# Managed by Racksail. Changes made here are overwritten.
+DEVICESCAN -a -o on -S on -n standby,q -s (S/../../7/02|L/../01/./03) -W 4,50,60
+
+### /etc/snapraid/racksail-media.conf
 # Managed by Racksail. Changes made here are overwritten.
 # The parity pool media.
 
@@ -24,10 +28,6 @@ exclude /downloads/incomplete/
 
 blocksize 256
 autosave 500
-
-### /etc/smartd.conf
-# Managed by Racksail. Changes made here are overwritten.
-DEVICESCAN -a -o on -S on -n standby,q -s (S/../../7/02|L/../01/./03) -W 4,50,60
 
 ### /etc/udev/rules.d/65-racksail-degraded-tank.rules
 # Managed by Racksail. Changes made here are overwritten.
@@ -233,7 +233,7 @@ RequiresMountsFor=/mnt/racksail/media
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf fix -d disk2
+ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf fix -d disk2
 Nice=19
 IOSchedulingClass=idle
 
@@ -244,7 +244,7 @@ RequiresMountsFor=/mnt/racksail/media.disk1 /mnt/racksail/media.parity1
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf scrub --plan 8 --older-than 10
+ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf scrub --plan 8 --older-than 10
 Nice=19
 IOSchedulingClass=idle
 
@@ -267,7 +267,7 @@ RequiresMountsFor=/mnt/racksail/media.disk1 /mnt/racksail/media.parity1
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf sync
+ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf sync
 Nice=19
 IOSchedulingClass=idle
 
