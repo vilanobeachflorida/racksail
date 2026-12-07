@@ -584,7 +584,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | Capability | Interface | Provided by | Used by |
 |---|---|---|---|
 | `dns.records` | `DNSRecords` | dns | web, mail, hosting, home, network, cluster, migration |
-| `dns.names` | `DNSNameUsers` | web, mail: the names sites, their temporary addresses and mail domains use, and the server's own name, which those addresses are under | dns, which makes a zone over names in use only for whoever uses them |
+| `dns.names` | `DNSNameUsers` | web, mail: the names sites, their temporary addresses and mail domains use, and the server's own name, which those addresses are under | dns, which makes a zone over names in use only for whoever uses them, and mail, which keeps another account's domain off them |
 | `databases.provisioning` | `DatabaseProvisioning` | databases | web, containers |
 | `storage.pools` | `StorageAllocation` | storage | shares, containers, vms, backups, migration |
 | `network.addresses` | `AddressAllocation` | network | web, mail, hosting, dns, containers, vms, cluster, migration |

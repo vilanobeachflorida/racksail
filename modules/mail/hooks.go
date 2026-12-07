@@ -247,21 +247,19 @@ func (m *Module) reserved(ctx context.Context, c *hooks.Context) error {
 // sites' domains are refused: that account's DNS decides where the
 // domain's mail goes, and its mailboxes would take that account's mail, its
 // sites' and the panel's too, which go to this server's mailboxes whatever
-// the MX says. A domain's name can't change, so only a new one is checked.
+// the MX says. Without a zone, it refuses a domain whose name, or a name
+// below it, another account's sites or mail domains use, as the DNS module
+// refuses a zone over them: those sites send their mail there, such as a
+// shop's orders to the domain above it. Who may make domains for that
+// account too may make it, as when the domain changes hands. A domain's
+// name can't change, so only a new one is checked.
 func (m *Module) checkZone(ctx context.Context, c *hooks.Context) error {
 	if c.Change == nil || c.Change.Kind != kindDomain {
 		return nil
 	}
 	svc := m.services()
-	if svc == nil {
-		return nil
-	}
-	dns, err := capabilities.DNS.Get(svc.Capabilities)
-	if err != nil {
-		return nil
-	}
 	rd := m.reader(ctx)
-	if rd == nil {
+	if svc == nil || rd == nil {
 		return nil
 	}
 	var doc struct {
@@ -270,14 +268,41 @@ func (m *Module) checkZone(ctx context.Context, c *hooks.Context) error {
 	if err := json.Unmarshal(c.Change.After, &doc); err != nil || doc.Name == "" {
 		return nil
 	}
-	zone, found, err := dns.Zone(ctx, rd, strings.ToLower(doc.Name))
-	if err != nil {
-		return err
+	name := strings.ToLower(doc.Name)
+	if dns, err := capabilities.DNS.Get(svc.Capabilities); err == nil {
+		zone, found, err := dns.Zone(ctx, rd, name)
+		if err != nil {
+			return err
+		}
+		if found && zone.Scope != c.Change.Scope && zone.Scope.Level == store.ScopeAccount {
+			return i18n.Invalid(i18n.Field("spec.name", ErrZoneElsewhere, "domain", doc.Name))
+		}
 	}
-	if found && zone.Scope != c.Change.Scope && zone.Scope.Level == store.ScopeAccount {
-		return i18n.Invalid(i18n.Field("spec.name", ErrZoneElsewhere, "domain", doc.Name))
+	for _, p := range capabilities.DNSNames.Every(svc.Capabilities) {
+		uses, err := p.Impl.NamesUnder(ctx, rd, name)
+		if err != nil {
+			return err
+		}
+		for _, u := range uses {
+			// The server's own names are the reserved check's, and a domain
+			// of the same name is taken already, which says so itself.
+			if u.Scope.Level != store.ScopeAccount || u.Scope == c.Change.Scope || (u.Kind == kindDomain && strings.EqualFold(u.Name, name)) ||
+				mayFor(ctx, c.Actor, u.Scope) {
+				continue
+			}
+			return i18n.Invalid(i18n.Field("spec.name", ErrNameElsewhere, "domain", doc.Name, "name", u.Name))
+		}
 	}
 	return nil
+}
+
+// mayFor reports whether an actor may make mail domains for an owner too.
+func mayFor(ctx context.Context, actor *auth.Actor, scope store.Scope) bool {
+	az, ok := auth.AuthorizerFrom(ctx)
+	if !ok || actor == nil {
+		return actor != nil && actor.Type == auth.ActorSystem
+	}
+	return az.Authorize(ctx, actor, auth.KindPermission(kindDomain, "create"), auth.Target{Scope: scope}) == nil
 }
 
 // outboundTaken refuses a domain that names another account's address for
