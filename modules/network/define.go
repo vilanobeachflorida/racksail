@@ -802,8 +802,11 @@ func sameFamilies(a, b []string) bool {
 func validateOpening(ctx context.Context, obj, old *store.Object[OpeningSpec, OpeningStatus]) error {
 	s := obj.Spec
 	var fields []i18n.FieldError
-	if !s.Owner.Valid() {
+	switch {
+	case s.Owner == "":
 		fields = append(fields, i18n.Field("spec.owner", i18n.ErrRequired))
+	case !s.Owner.Valid():
+		fields = append(fields, i18n.Field("spec.owner", i18n.ErrBadValue, "reason", "name a resource by its ID"))
 	}
 	if strings.TrimSpace(s.OwnerKind) == "" {
 		fields = append(fields, i18n.Field("spec.ownerKind", i18n.ErrRequired))

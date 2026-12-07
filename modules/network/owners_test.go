@@ -100,6 +100,45 @@ func TestChangesMadeForOthers(t *testing.T) {
 	}
 }
 
+// An opening names the resource it is for by its ID: one that names none
+// is told the owner is needed, and one whose owner isn't an ID is told
+// how to name it, as an address's owner is, rather than that it is
+// missing.
+func TestOpeningOwnerIsAnID(t *testing.T) {
+	web := capabilities.FirewallOpening{Name: "web", Protocol: "tcp", Port: 8080, Description: "Web"}
+	for _, c := range []struct {
+		name  string
+		owner store.ID
+		code  i18n.Code
+	}{
+		{"none", "", i18n.ErrRequired.Code},
+		{"not an ID", "my-app", i18n.ErrBadValue.Code},
+		{"an ID", store.NewID("app"), ""},
+	} {
+		err := validateOpening(context.Background(), obj(Opening, "01open", OpeningSpec{
+			Owner: c.owner, OwnerKind: "containers.app", Openings: []capabilities.FirewallOpening{web},
+		}), nil)
+		var got []i18n.FieldError
+		if err != nil {
+			for _, f := range i18n.From(err).Fields {
+				if f.Path == "spec.owner" {
+					got = append(got, f)
+				}
+			}
+		}
+		switch {
+		case c.code == "" && len(got) > 0:
+			t.Errorf("an opening whose owner is %s: %+v", c.name, got)
+		case c.code != "" && (len(got) != 1 || got[0].Code != c.code):
+			t.Errorf("an opening whose owner is %s: %+v, want one %s", c.name, got, c.code)
+		}
+	}
+	err := validateOpening(context.Background(), obj(Opening, "01open", OpeningSpec{Owner: "my-app", OwnerKind: "containers.app"}), nil)
+	if e := i18n.From(err); len(e.Fields) == 0 || !strings.Contains(e.Fields[0].Message, "name a resource by its ID") {
+		t.Errorf("a malformed owner is explained as %+v", e)
+	}
+}
+
 // An opening that stands only as made for its owner reaches only what is
 // the owner's: a forward on its own addresses to its own bridge, and an
 // opening on the shared addresses on a port nothing else uses.
