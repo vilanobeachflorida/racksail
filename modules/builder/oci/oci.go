@@ -109,8 +109,6 @@ func ParseRepository(s string) (Repository, error) {
 	return Repository{Registry: registry, Name: name}, nil
 }
 
-func (r Repository) String() string { return r.Registry + "/" + r.Name }
-
 // ValidReference reports whether ref is a tag or a digest.
 func ValidReference(ref string) bool { return tagPattern.MatchString(ref) || ValidDigest(ref) }
 

@@ -451,8 +451,8 @@ func serverPorts(cfg config.Config) map[string]string {
 		return fallback
 	}
 	https := listens(cfg.Edge.HTTPS, "443")
-	out["tcp/"+listens(cfg.Edge.HTTP, "80")] = "websites"
-	out["tcp/"+https], out["udp/"+https] = "websites", "websites"
+	out["tcp/"+listens(cfg.Edge.HTTP, "80")] = "sites"
+	out["tcp/"+https], out["udp/"+https] = "sites", "sites"
 	out["tcp/"+listens(cfg.Panel.Listen, "8443")] = "the panel"
 	for _, mod := range modules.Default().All() {
 		man := mod.Manifest()

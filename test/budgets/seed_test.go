@@ -576,7 +576,7 @@ func (f *jobsPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var jobs []map[string]any
 	for _, id := range f.pages[n] {
 		jobs = append(jobs, map[string]any{"id": id, "type": "backups.archive", "title": "Make an archive of the account", "resource": "bkarch_1",
-			"error": map[string]string{"code": "core.internal", "message": "Something went wrong on the server."}})
+			"error": map[string]string{"code": "core.internal", "message": "The server ran into an unexpected error."}})
 	}
 	next := ""
 	if n+1 < len(f.pages) {
@@ -599,7 +599,7 @@ func TestFailedJobsListsEveryPage(t *testing.T) {
 	if !slices.Equal(ids, []string{"job_1", "job_2", "job_3"}) {
 		t.Errorf("failed jobs = %v", ids)
 	}
-	if want := "Make an archive of the account (backups.archive of bkarch_1, job_1): Something went wrong on the server."; got[0].String() != want {
+	if want := "Make an archive of the account (backups.archive of bkarch_1, job_1): The server ran into an unexpected error."; got[0].String() != want {
 		t.Errorf("a failed job reads %q, want %q", got[0], want)
 	}
 }

@@ -618,7 +618,7 @@
           },
           "site": {
             "$ref": "#/components/schemas/SiteItem",
-            "description": "A website"
+            "description": "A site"
           },
           "siteAnalytics": {
             "$ref": "#/components/schemas/SiteAnalyticsItem",

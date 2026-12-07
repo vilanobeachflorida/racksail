@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo } from "react";
-import { createIntl, createIntlCache, type IntlShape, RawIntlProvider, useIntl } from "react-intl";
+import { createIntl, createIntlCache, type IntlShape, useIntl } from "react-intl";
 import { messageIds } from "@/lib/messages";
 import { designMessages } from "./messages";
 import english from "./messages/en.json";
@@ -220,9 +220,4 @@ export function joinDetails(intl: IntlShape, parts: readonly ReactNode[]): React
 export function useDesignIntl(): IntlShape {
   const intl = useIntl();
   return useMemo(() => withDesignWords(intl), [intl]);
-}
-
-/** Gives what it wraps the words of the design system's parts. */
-export function DesignWords({ children }: { children: ReactNode }) {
-  return <RawIntlProvider value={useDesignIntl()}>{children}</RawIntlProvider>;
 }

@@ -101,7 +101,7 @@ func (r *siteReconciler) gather(ctx context.Context, obj *store.Object[SiteSpec,
 		}
 	}
 	if obj.Spec.Database != "" {
-		env, _, err := r.databaseEnv(ctx, req, obj.Spec.Database)
+		env, _, err := r.databaseEnv(ctx, req, obj)
 		if err != nil {
 			return in, err
 		}
@@ -176,13 +176,19 @@ func (r *siteReconciler) address(ctx context.Context, rd store.Reader, owner cap
 }
 
 // databaseEnv is how a site's processes reach its database, as the usual
-// environment variables, with the password resolved where it's used.
-func (r *siteReconciler) databaseEnv(ctx context.Context, req reconcile.Request, db store.ID) (map[string]string, *DatabaseSummary, error) {
+// environment variables, with the password resolved where it's used. Only
+// a database of the site's own account is reached, whatever a site saved
+// before validation held it to that says.
+func (r *siteReconciler) databaseEnv(ctx context.Context, req reconcile.Request, obj *store.Object[SiteSpec, SiteStatus]) (map[string]string, *DatabaseSummary, error) {
 	provider, err := capabilities.Databases.Get(r.m.caps())
 	if err != nil {
 		// Without the databases module the site runs without its
 		// database's variables.
 		return nil, nil, nil
+	}
+	db := obj.Spec.Database
+	if err := ownDatabase(ctx, req.Read, obj, db); err != nil {
+		return nil, nil, err
 	}
 	conn, err := provider.Connection(ctx, req.Read, db)
 	if err != nil {
@@ -197,6 +203,21 @@ func (r *siteReconciler) databaseEnv(ctx context.Context, req reconcile.Request,
 		password = string(data)
 	}
 	return connectionEnv(conn, password), &DatabaseSummary{Engine: conn.Engine, Version: conn.Version, Database: conn.Database, Username: conn.Username}, nil
+}
+
+// ownDatabase refuses a database that isn't one of the site's account.
+func ownDatabase(ctx context.Context, rd store.Reader, site *store.Object[SiteSpec, SiteStatus], db store.ID) error {
+	r, err := rd.Get(ctx, db)
+	if err != nil {
+		return fmt.Errorf("the database of %s: %w", site.Spec.Name, err)
+	}
+	if r.Kind != databaseKind {
+		return fmt.Errorf("%s, which %s names as its database, isn't a database", db, site.Spec.Name)
+	}
+	if r.Scope != site.Scope {
+		return ErrDatabaseElsewhere.New("database", string(db))
+	}
+	return nil
 }
 
 // connectionEnv names a database's connection the way frameworks look for
@@ -988,7 +1009,7 @@ func (r *siteReconciler) finish(ctx context.Context, obj *store.Object[SiteSpec,
 	}
 	st.Database = nil
 	if obj.Spec.Database != "" {
-		if _, summary, err := r.databaseEnv(ctx, req, obj.Spec.Database); err == nil {
+		if _, summary, err := r.databaseEnv(ctx, req, obj); err == nil {
 			st.Database = summary
 		}
 	}

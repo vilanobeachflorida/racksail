@@ -65,7 +65,7 @@ var sampleFaults = []fault{{
 }}
 
 func archiveJob(logged string) failedJob {
-	return failedJob{ID: "job_1", Type: "backups.archive", Title: "Make an archive of the account", Error: "Something went wrong on the server.", Logged: logged}
+	return failedJob{ID: "job_1", Type: "backups.archive", Title: "Make an archive of the account", Error: "The server ran into an unexpected error.", Logged: logged}
 }
 
 // A fault the harness names excuses only its own error: an archive whose
@@ -86,7 +86,7 @@ func TestOnlyTheKnownFaultIsExcused(t *testing.T) {
 		"an archive whose site is named so the schema refuses it too": archiveJob(archiveError(t, "data/web/cust 001.tar", "data/mail/box0@cust001.example.com.tar")),
 		"an archive whose site can't be packed":                       archiveJob("packing cust001.example.com: making data/web: too many levels of symbolic links"),
 		"an archive whose job logged nothing":                         archiveJob(""),
-		"another job failing with the fault's error":                  {ID: "job_2", Type: "backups.run", Title: "Back up the server", Error: "Something went wrong on the server.", Logged: known},
+		"another job failing with the fault's error":                  {ID: "job_2", Type: "backups.run", Title: "Back up the server", Error: "The server ran into an unexpected error.", Logged: known},
 	} {
 		if _, ok := knownFault(job, sampleFaults); ok {
 			t.Errorf("%s is excused as the known fault: %s", what, job.Logged)
@@ -112,7 +112,7 @@ func TestFailedJobsAreExplainedFromTheLog(t *testing.T) {
 	if err := os.WriteFile(path, log.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	failed := []failedJob{archiveJob(""), {ID: "job_2", Type: "web.deploy", Title: "Deploy shop", Error: "Something went wrong on the server."}, {ID: "job_3", Type: "web.deploy", Title: "Deploy blog", Error: "The disk is full."}}
+	failed := []failedJob{archiveJob(""), {ID: "job_2", Type: "web.deploy", Title: "Deploy shop", Error: "The server ran into an unexpected error."}, {ID: "job_3", Type: "web.deploy", Title: "Deploy blog", Error: "The disk is full."}}
 	if err := explain(failed, path); err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +120,8 @@ func TestFailedJobsAreExplainedFromTheLog(t *testing.T) {
 		t.Errorf("explained %+v", failed)
 	}
 	c := jobsCheck(failed, sampleFaults)
-	if c.Passed || c.Measured != "2 failed, 1 through known faults" || !strings.Contains(c.Detail, "Deploy shop (web.deploy, job_2): Something went wrong on the server. (racksail dev logged: the disk is full)") ||
-		!strings.Contains(c.Detail, "Make an archive of the account (backups.archive, job_1): Something went wrong on the server., through a known fault") {
+	if c.Passed || c.Measured != "2 failed, 1 through known faults" || !strings.Contains(c.Detail, "Deploy shop (web.deploy, job_2): The server ran into an unexpected error. (racksail dev logged: the disk is full)") ||
+		!strings.Contains(c.Detail, "Make an archive of the account (backups.archive, job_1): The server ran into an unexpected error., through a known fault") {
 		t.Errorf("the check: %+v", c)
 	}
 	if err := explain(nil, filepath.Join(t.TempDir(), "absent.log")); err != nil {

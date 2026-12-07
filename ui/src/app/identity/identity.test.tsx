@@ -303,7 +303,7 @@ describe("confirming it's you", () => {
       within(dialog).getByLabelText("Password", { selector: "input" }),
       "my password",
     );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Check and continue" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("made"));
     expect(password).toBe("my password");
   });
@@ -400,7 +400,7 @@ describe("confirming it's you", () => {
       within(dialog).getByLabelText("Password", { selector: "input" }),
       "my password",
     );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Check and continue" }));
     await waitFor(() => expect(saved).toEqual([profile]));
     expect(await screen.findByText("Your details are saved.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Change your details" })).not.toBeInTheDocument();
@@ -506,7 +506,7 @@ describe("confirming it's you", () => {
       within(dialog).getByLabelText("Your password at Company directory"),
       "directory secret",
     );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Check and continue" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("made"));
     expect(sent).toEqual({ password: "directory secret", provider: "signprov_1" });
   });
@@ -571,7 +571,7 @@ describe("confirming it's you", () => {
     const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
     expect(await within(dialog).findByText("Type the code we texted you.")).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText("Answer"), "424242");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Check and continue" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("made"));
     expect(sent).toEqual({ ceremony: "cer_1", code: "424242" });
   });
@@ -585,7 +585,9 @@ describe("confirming it's you", () => {
     const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
     expect(within(dialog).getByText(/The panel has no way to check it's you/)).toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/Password/)).not.toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "Check and continue" }),
+    ).not.toBeInTheDocument();
   });
 
   it("reads what the browser came back with from a provider's page", () => {

@@ -3,6 +3,8 @@
   "error.dns.zone_missing": "The zone {zone} doesn't exist or is being deleted.",
   "error.dns.zone_scope": "A record belongs to whoever its zone {zone} belongs to.",
   "error.dns.zone_nested": "{name} can't be a zone here: the zone {zone} on this server belongs to someone else.",
+  "error.dns.name_in_use": "{zone} can't be a zone here: someone else's site or mail domain on this server uses {name}.",
+  "error.dns.server_name": "{zone} can't be a zone here: it holds this server's own name, {name}, which sites' temporary addresses are under.",
   "error.dns.reverse_owned": "{zone} is a reverse zone, which only the server's administrators create, for the address blocks the server owns.",
   "error.dns.public_suffix": "{name} is a public suffix, which its registry hands out names under, so it can't be a zone. Add the domain registered under it instead.",
   "error.dns.shared_suffix": "{name} is a domain whose owner hands out names under it to others, so only the server's administrators can make it a zone.",

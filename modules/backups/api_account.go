@@ -101,7 +101,8 @@ func (m *Module) registerAccounts(a huma.API, svc *modules.Services) {
 		Security: api.Protected,
 		Summary:  "Restore a whole account from a backup",
 		Description: "Restores an account as one of its backups has it, in one change: the resources deleted since are made again from the settings " +
-			"the backup kept, by the modules that keep them, and every resource's data is put back. What is there now is snapshotted first, so the " +
+			"the backup kept, by the modules that keep them, those still there get back the settings their modules put back, such as a zone's records, " +
+			"and every resource's data is put back. What is there now is snapshotted first, so the " +
 			"restore can be put back too.",
 		Responses: api.ChangeSetResponses(a, "The restore, applied; its job puts the data back"),
 	}
@@ -162,7 +163,7 @@ func (m *Module) backUpAccount(ctx context.Context, svc *modules.Services, scope
 		if err != nil || pol.Deleted() || pol.Spec.Paused {
 			continue
 		}
-		work, err := (resolver{rd: svc.Store, kinds: svc.Kinds, data: data}).resolve(ctx, pol.Spec.Target)
+		work, err := newResolver(svc, data).resolve(ctx, pol.Spec.Target)
 		if err != nil {
 			return nil, err
 		}

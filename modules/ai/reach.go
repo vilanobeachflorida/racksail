@@ -100,10 +100,13 @@ var reachRules = []reachRule{
 	{on: "web.site", fields: []string{"source.archive.url", "source.git.url", "container.image"}, reach: reachAsks},
 	// Environments are free-form, and their values tell code where to send
 	// mail, errors or data, such as an SMTP relay, an error tracker's DSN
-	// or a database's URL.
-	{on: "web.site", fields: []string{"env"}, reach: reachAsks},
-	{on: "containers.app", fields: []string{"env"}, reach: reachAsks},
-	{on: "containers.stack", fields: []string{"env"}, reach: reachAsks},
+	// or a database's URL. Encrypted variables reach as far and override
+	// the plain ones: they arrive in a change's secrets, which give the
+	// field referring to them a new reference, whether the resource's own
+	// update sets them or an operation sets one of them.
+	{on: "web.site", fields: []string{"env", "secrets"}, reach: reachAsks},
+	{on: "containers.app", fields: []string{"env", "secretEnv"}, reach: reachAsks},
+	{on: "containers.stack", fields: []string{"env", "secretEnv"}, reach: reachAsks},
 	// A catalog's keys are those whose signature on its index the panel
 	// trusts, so they decide which recipes it installs from wherever the
 	// index comes, with root's reach on the server.
@@ -245,6 +248,9 @@ var reachRules = []reachRule{
 	// copied, none of which the call's arguments show: they could bring
 	// back a forwarding, a relay or an address someone removed.
 	{on: "restoreBackupsAccount", reach: reachAsks},
+	// A restore of resources puts their settings back with their data,
+	// such as a zone's records, in changes the backups module's hook adds.
+	{on: "backups.restore", fields: []string{"resources"}, reach: reachAsks},
 	{on: "importMigrationAccounts", reach: reachAsks},
 	{on: "rollbackBuilderRecipe", reach: reachAsks},
 	{on: "rollbackCoreUpdateSettings", reach: reachAsks},

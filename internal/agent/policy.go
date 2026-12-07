@@ -81,15 +81,15 @@ func AllowUnit(pattern string) { allow(&policy.units, pattern) }
 func RenderUnit(name string) { allow(&policy.rendered, name) }
 
 // Guard keeps a directory below the write roots from the generic file
-// operations: the configuration of a daemon that runs as root, such as
-// /etc/postfix, or software root runs, such as
-// /opt/racksail/runtimes/restic. Only the module's own operations, which
-// check what they write, put anything in it, with WriteGuarded or from an
-// archive pinned with PinArchive; the generic operations may only read
-// what is there, remove it, link a release to a sibling and make
-// directories root's. The directories that hold it can't be removed,
-// replaced or handed to anyone but root either. Call it from an init
-// function.
+// operations: software root runs, such as /opt/racksail/runtimes/restic,
+// or the keys it is checked with. The configuration of a daemon that runs
+// as root what it names is no write root at all. Only the module's own
+// operations, which check what they write, put anything in it, with
+// WriteGuarded or from an archive pinned with PinArchive; the generic
+// operations may only read what is there, remove it, link a release to a
+// sibling and make directories root's. The directories that hold it can't
+// be removed, replaced or handed to anyone but root either. Call it from
+// an init function.
 func Guard(dir string) {
 	if err := cleanAbs(dir); err != nil || dir == "/" {
 		registry.Lock()

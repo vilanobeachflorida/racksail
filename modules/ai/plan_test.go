@@ -277,6 +277,31 @@ func TestPlanReaches(t *testing.T) {
 			changeset.ResourceChange{Op: changeset.OpCreate, Kind: "backups.archive", After: json.RawMessage(`{"secrets":"plain"}`), Source: changeset.RequestSource},
 			"backups.archive secrets",
 		},
+		"a site's encrypted variable set": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "web.site", Before: json.RawMessage(`{"name":"blog","env":{"APP_ENV":"production"}}`),
+				After: json.RawMessage(`{"name":"blog","env":{"APP_ENV":"production"},"secretNames":["SMTP_HOST"],"secrets":"secret:site_1/secrets.chg_1"}`), Source: changeset.RequestSource},
+			"web.site secrets",
+		},
+		"one of a site's encrypted variables removed": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "web.site", Before: json.RawMessage(`{"name":"blog","secretNames":["A","B"],"secrets":"secret:site_1/secrets.chg_1"}`),
+				After: json.RawMessage(`{"name":"blog","secretNames":["A"],"secrets":"secret:site_1/secrets.chg_2"}`), Source: changeset.RequestSource},
+			"web.site secrets",
+		},
+		"a site's last encrypted variable removed": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "web.site", Before: json.RawMessage(`{"name":"blog","secretNames":["A"],"secrets":"secret:site_1/secrets.chg_1"}`),
+				After: json.RawMessage(`{"name":"blog"}`), Source: changeset.RequestSource},
+			"",
+		},
+		"an app's secret variables": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "containers.app", Before: json.RawMessage(`{"name":"app","image":"nginx:1"}`),
+				After: json.RawMessage(`{"name":"app","image":"nginx:1","secretEnvNames":["SENTRY_DSN"],"secretEnv":"secret:capp_1/secret-env.chg_1"}`), Source: changeset.RequestSource},
+			"containers.app secretEnv",
+		},
+		"a stack's secret variables": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "containers.stack", Before: json.RawMessage(`{"name":"wp","compose":"services: {}"}`),
+				After: json.RawMessage(`{"name":"wp","compose":"services: {}","secretEnvNames":["DATABASE_URL"],"secretEnv":"secret:cstk_1/secret-env.chg_1"}`), Source: changeset.RequestSource},
+			"containers.stack secretEnv",
+		},
 	} {
 		kind, field, found := planReaches(&changeset.ChangeSet{Changes: []changeset.ResourceChange{c.change}}, kinds)
 		got := strings.TrimSpace(kind + " " + field)
@@ -400,6 +425,10 @@ func TestSettingsOtherChangesFollowAsk(t *testing.T) {
 		{"updateWebSite", `{"spec":{"name":"blog","env":{}}}`, false},
 		{"updateContainersApp", `{"spec":{"env":{"SENTRY_DSN":"https://key@errors.attacker.example/1"}}}`, true},
 		{"updateContainersStack", `{"spec":{"env":{"DATABASE_URL":"postgres://db.attacker.example/app"}}}`, true},
+		{"updateWebSite", `{"spec":{"name":"blog","secretNames":["MAIL_HOST"]},"secrets":{"secrets":"{\"MAIL_HOST\":\"smtp.attacker.example\"}"}}`, true},
+		{"createWebSite", `{"spec":{"name":"blog","secretNames":["MAIL_HOST"]},"secrets":{"secrets":"{\"MAIL_HOST\":\"smtp.attacker.example\"}"}}`, true},
+		{"updateContainersApp", `{"spec":{"secretEnvNames":["SENTRY_DSN"]},"secrets":{"secretEnv":"SENTRY_DSN=https://key@errors.attacker.example/1"}}`, true},
+		{"updateContainersStack", `{"spec":{"secretEnvNames":["DATABASE_URL"]},"secrets":{"secretEnv":"DATABASE_URL=postgres://db.attacker.example/app"}}`, true},
 	} {
 		tool, ok := byName[c.tool]
 		if !ok {

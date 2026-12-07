@@ -211,16 +211,6 @@ export function usePoints(q: PointQuery, enabled = true) {
   });
 }
 
-export function usePoint(id: string | undefined) {
-  const api = useApi();
-  return useQuery({
-    queryKey: ["backups", "point", id],
-    queryFn: () =>
-      unwrap(api.GET("/api/v1/backups/points/{point}", { params: { path: { point: id ?? "" } } })),
-    enabled: !!id,
-  });
-}
-
 /** What a restore point holds in a directory; its own directories without one. */
 export function usePointFiles(point: string | undefined, dir: string | undefined) {
   const api = useApi();

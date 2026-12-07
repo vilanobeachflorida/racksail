@@ -136,7 +136,7 @@ func TestStandbysBehind(t *testing.T) {
 		t.Errorf("a pair whose primary answers but couldn't be frozen = %v", err)
 	}
 	if !ErrStandbyHeld.Is(err) || !strings.Contains(err.Error(), "doesn't reach web2, the primary of the standby pair held,") ||
-		strings.Count(err.Error(), "the standby reaches its websites") != 1 {
+		strings.Count(err.Error(), "the standby reaches its sites") != 1 {
 		t.Errorf("a pair whose standby reaches the websites of the primary the panel lost = %v", err)
 	}
 	if ErrLitestreamDown.Is(err) {

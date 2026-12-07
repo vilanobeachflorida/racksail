@@ -30,7 +30,7 @@ type BillingSpec struct {
 	Events []string `json:"events,omitempty" maxItems:"32" doc:"Which of the hosting module's events it is told about, as patterns such as hosting.customer.*; every one when left out" example:"[\"hosting.customer.*\",\"hosting.usage.*\"]"`
 	// UsageReports sends each account's usage at the start of every month.
 	UsageReports bool `json:"usageReports,omitempty" doc:"Whether every account's usage of the month before is sent at the start of each month, for billing by usage"`
-	Disabled     bool `json:"disabled,omitempty" doc:"Stops telling the billing system anything until it is enabled again"`
+	Disabled     bool `json:"disabled,omitempty" doc:"Stops telling the billing system anything until it is resumed"`
 }
 
 // BillingStatus is how telling a billing system goes.

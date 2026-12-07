@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -199,6 +200,40 @@ func TestLoadsStayWithinTheirLimit(t *testing.T) {
 	} {
 		if got := sqlLimit(c.account, c.quota); got != c.want {
 			t.Errorf("sqlLimit(%v, %d) = %d, want %d", c.account, c.quota, got, c.want)
+		}
+	}
+}
+
+// A load or a copy that replaces what a database holds empties it first,
+// as pushing a staging site's database to production does, so previews
+// and reviews say it destroys what is there; one that adds to it doesn't.
+func TestReplacingADatabasesDataIsDestructive(t *testing.T) {
+	f := newFixture(t, engineMariaDB, "11.8")
+	_, ref, err := serverOf(f.ctx, f.Store, f.srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyID := store.NewID(Database.Info().Prefix)
+	f.apply(t, "Create the copy", create(t, Database.Name(), copyID, f.scope, DatabaseSpec{Server: f.srv, Name: f.slug + "_copy"}, nil))
+	for _, replace := range []bool{false, true} {
+		cp := CopyInput{From: ref, FromDatabase: f.dbName(), To: ref, ToDatabase: f.slug + "_copy", Replace: replace}
+		load := LoadInput{Server: ref, Database: f.dbName(), From: FilePlace{Place: placeDumps, Name: "20261206-120000"}, Replace: replace}
+		planned, err := agent.PlannedEffects([]agent.Step{CopyDatabase.Step(cp), LoadDump.Step(load)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked, err := CopyDatabase.Call(f.ctx, f.Services.Agent, cp, agent.CallOptions{Check: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		effects := append(planned, checked.Effects...)
+		if len(effects) != 3 {
+			t.Fatalf("replacing %v: %+v", replace, effects)
+		}
+		for _, e := range effects {
+			if e.Destructive != replace {
+				t.Errorf("replacing %v: %s of %s says destructive %v", replace, e.Action, e.Target, e.Destructive)
+			}
 		}
 	}
 }

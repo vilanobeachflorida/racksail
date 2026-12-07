@@ -655,8 +655,10 @@ type AccountRestore struct {
 
 // accountRestoreRequest builds the change set that restores an account
 // from one of its backups: the resources deleted since are made again
-// from the settings the backup kept, by the modules that keep them, and a
-// restore puts every resource's data back.
+// from the settings the backup kept, by the modules that keep them, those
+// still there get their settings back where their modules put them back,
+// such as a zone's records, and a restore puts every resource's data
+// back.
 func (m *Module) accountRestoreRequest(ctx context.Context, svc *modules.Services, scope store.Scope, in AccountRestore) (changeset.Request, error) {
 	point, err := m.pointOf(ctx, svc, svc.Store, in.Point)
 	if err != nil {
@@ -668,16 +670,28 @@ func (m *Module) accountRestoreRequest(ctx context.Context, svc *modules.Service
 	req := changeset.Request{Title: "Restore the account from " + point.Time.Format("2006-01-02 15:04")}
 	var restore []RestoreResource
 	var gone []PointResource
+	var there []*store.Resource
 	for _, pr := range point.Resources {
 		res, err := svc.Store.Get(ctx, pr.ID)
 		if err == nil && !res.Deleted() {
 			restore = append(restore, RestoreResource{ID: pr.ID})
+			there = append(there, res)
 			continue
 		}
 		gone = append(gone, pr)
 	}
-	if len(gone) > 0 && point.Manifest {
-		changes, mapped, err := m.recreate(ctx, svc, scope, point, gone)
+	restorers := settingsRestorers(svc)
+	if point.Manifest && (len(gone) > 0 || slices.ContainsFunc(there, func(r *store.Resource) bool { return restorers[r.Kind] != nil })) {
+		man, secretList, err := m.manifestOf(ctx, svc, scope, point)
+		if err != nil {
+			return changeset.Request{}, err
+		}
+		back, err := settingsBack(ctx, svc.Store, restorers, scope, man, there, in.Replace)
+		if err != nil {
+			return changeset.Request{}, err
+		}
+		req.Changes = append(req.Changes, back...)
+		changes, mapped, err := m.recreate(ctx, svc, scope, man, secretList, gone)
 		if err != nil {
 			return changeset.Request{}, err
 		}
@@ -699,14 +713,58 @@ func (m *Module) accountRestoreRequest(ctx context.Context, svc *modules.Service
 	return req, nil
 }
 
-// recreate reads the settings a backup kept of an account's resources and
-// asks the modules that keep them for the changes that make the deleted
-// ones again. It answers with the changes and, by each resource in the
-// backup, the resource made in its place.
-func (m *Module) recreate(ctx context.Context, svc *modules.Services, scope store.Scope, point Point, gone []PointResource) ([]changeset.Change, map[store.ID]store.ID, error) {
+// settingsRestorers are the modules that put back the settings of
+// resources still there, by the kinds they keep.
+func settingsRestorers(svc *modules.Services) map[string]capabilities.ArchiveRestorer {
+	out := map[string]capabilities.ArchiveRestorer{}
+	for _, p := range capabilities.Archive.All(svc.Capabilities) {
+		r, ok := p.Impl.(capabilities.ArchiveRestorer)
+		if !ok {
+			continue
+		}
+		for _, k := range p.Impl.Kinds() {
+			out[k] = r
+		}
+	}
+	return out
+}
+
+// settingsBack asks the modules that keep resources still there for the
+// changes that put their settings back as a backup's manifest has them,
+// such as a zone's records: restoring their data leaves those as they are
+// now. Resources of another scope than the restore's are left alone.
+func settingsBack(ctx context.Context, rd store.Reader, restorers map[string]capabilities.ArchiveRestorer, scope store.Scope,
+	man capabilities.ArchiveManifest, there []*store.Resource, replace bool) ([]changeset.Change, error) {
+	resources := map[store.ID]capabilities.ArchivedResource{}
+	for _, r := range man.Resources {
+		resources[r.ID] = r
+	}
+	var changes []changeset.Change
+	for _, res := range there {
+		r := restorers[res.Kind]
+		if r == nil || res.Scope != scope {
+			continue
+		}
+		i := slices.IndexFunc(man.Items, func(it capabilities.ArchiveItem) bool { return it.Resource == res.ID })
+		if i < 0 {
+			continue
+		}
+		got, err := r.Restore(ctx, rd, capabilities.ArchiveRestore{Resource: res, Item: man.Items[i], Resources: resources, Replace: replace})
+		if err != nil {
+			return nil, err
+		}
+		changes = append(changes, got...)
+	}
+	return changes, nil
+}
+
+// manifestOf reads the manifest a backup of an account kept beside its
+// data, with the secrets kept with it that the backup key opens.
+func (m *Module) manifestOf(ctx context.Context, svc *modules.Services, scope store.Scope, point Point) (capabilities.ArchiveManifest, []capabilities.ArchiveSecret, error) {
+	var man capabilities.ArchiveManifest
 	repo, err := m.repoOf(ctx, svc, point.Destination)
 	if err != nil {
-		return nil, nil, err
+		return man, nil, err
 	}
 	dir := stagingOf(scope)
 	staging := StagingDir + "/recreate-" + idPart(store.NewID("bkrec"))
@@ -716,17 +774,16 @@ func (m *Module) recreate(ctx context.Context, svc *modules.Services, scope stor
 	if _, err := RestoreFiles.Call(ctx, svc.Agent, RestoreInput{
 		Repo: repo, Snapshot: point.Snapshot, Include: []string{dir + "/" + capabilities.ManifestFile, dir + "/" + capabilities.SecretsFileAge}, Target: staging, Foreground: true,
 	}, agent.CallOptions{}); err != nil {
-		return nil, nil, err
+		return man, nil, err
 	}
 	raw, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: staging + dir + "/" + capabilities.ManifestFile, MaxBytes: 64 << 20}, agent.CallOptions{})
 	if err != nil {
-		return nil, nil, ErrNotInPoint.New("point", point.ID, "what", "the settings of the account's resources")
+		return man, nil, ErrNotInPoint.New("point", point.ID, "what", "the settings of the account's resources")
 	}
-	var man capabilities.ArchiveManifest
 	dec := json.NewDecoder(bytes.NewReader(raw.Content))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&man); err != nil {
-		return nil, nil, ErrBadArchive.New("reason", err.Error())
+		return man, nil, ErrBadArchive.New("reason", err.Error())
 	}
 	var secretList []capabilities.ArchiveSecret
 	if man.Secrets != nil {
@@ -749,6 +806,18 @@ func (m *Module) recreate(ctx context.Context, svc *modules.Services, scope stor
 				}
 			}
 		}
+	}
+	return man, secretList, nil
+}
+
+// recreate asks the modules that keep an account's resources for the
+// changes that make those deleted since a backup again, from the settings
+// its manifest kept. It answers with the changes and, by each resource in
+// the backup, the resource made in its place.
+func (m *Module) recreate(ctx context.Context, svc *modules.Services, scope store.Scope, man capabilities.ArchiveManifest, secretList []capabilities.ArchiveSecret,
+	gone []PointResource) ([]changeset.Change, map[store.ID]store.ID, error) {
+	if len(gone) == 0 {
+		return nil, nil, nil
 	}
 	wanted := map[store.ID]bool{}
 	for _, pr := range gone {

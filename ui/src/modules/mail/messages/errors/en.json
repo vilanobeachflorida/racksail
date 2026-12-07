@@ -14,5 +14,7 @@
   "error.mail.source_unreachable": "{host} isn't a server mail can be copied from: {reason}.",
   "error.mail.no_fix": "There is nothing for {fix} to fix on {domain}.",
   "error.mail.not_queued": "Message {id} isn't in the mail queue.",
-  "error.mail.not_set_up": "This server's mail server isn't set up yet. Add a mail domain, or set up a mail relay in the notification settings."
+  "error.mail.not_set_up": "This server's mail server isn't set up yet. Add a mail domain, or set up a mail relay in the notification settings.",
+  "error.mail.zone_elsewhere": "{domain} is in a DNS zone another account has on this server, so only that account can receive its mail.",
+  "error.mail.name_elsewhere": "{domain} can't receive mail here: another account's site or mail domain on this server uses {name}."
 }

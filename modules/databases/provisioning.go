@@ -14,6 +14,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
@@ -205,7 +206,10 @@ func (m *Module) keepGenerated(ctx context.Context, now time.Time) error {
 
 type provisioning struct{ m *Module }
 
-var _ capabilities.DatabaseProvisioning = (*provisioning)(nil)
+var (
+	_ capabilities.DatabaseProvisioning = (*provisioning)(nil)
+	_ capabilities.DatabaseCopies       = (*provisioning)(nil)
+)
 
 var provisionNamePattern = lazyregexp.New(`^[a-z][a-z0-9_]{0,23}$`)
 
@@ -562,6 +566,36 @@ func connectionOf(ref ServerRef, database, username string, password secrets.Ref
 // others on them.
 func (p *provisioning) Release(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error) {
 	return capabilities.ReleaseOwned(ctx, rd, owner, User.Name(), Database.Name(), Server.Name())
+}
+
+// CopySteps implements capabilities.DatabaseCopies: the copy reaches both
+// servers on their sockets, as a clone's does.
+func (p *provisioning) CopySteps(ctx context.Context, rd store.Reader, from, to store.ID) ([]agent.Step, error) {
+	src, err := Database.Get(ctx, rd, from)
+	if err != nil {
+		return nil, fmt.Errorf("the database copied: %w", err)
+	}
+	dst, err := Database.Get(ctx, rd, to)
+	if err != nil {
+		return nil, fmt.Errorf("the database copied into: %w", err)
+	}
+	srcServer, fromRef, err := serverOf(ctx, rd, src.Spec.Server)
+	if err != nil {
+		return nil, err
+	}
+	dstServer, toRef, err := serverOf(ctx, rd, dst.Spec.Server)
+	if err != nil {
+		return nil, err
+	}
+	if srcServer.Server != dstServer.Server {
+		return nil, ErrCopyElsewhere.New("source", src.Spec.Name, "database", dst.Spec.Name,
+			"from", p.m.placeName(ctx, rd, srcServer.Server), "to", p.m.placeName(ctx, rd, dstServer.Server))
+	}
+	in := databaseInput(toRef, dst.Spec)
+	return []agent.Step{CopyDatabase.Titled("Copy "+src.Spec.Name+" into "+dst.Spec.Name, CopyInput{
+		From: fromRef, FromDatabase: src.Spec.Name, To: toRef, ToDatabase: dst.Spec.Name,
+		Replace: true, Charset: in.Charset, Collation: in.Collation,
+	})}, nil
 }
 
 // Connection implements capabilities.DatabaseProvisioning.

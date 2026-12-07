@@ -8,19 +8,26 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // Secrets never reach a model: whatever looks like one is replaced with a
 // placeholder before a message, a page's context or a tool's result is
-// sent, whoever wrote it.
+// sent, whoever wrote it. A secret known by its shape, such as a token
+// given to a command's flag, or by the field that holds it, such as a
+// password, is replaced wherever it turns up again too, such as a join
+// token a command repeats. A field that may hold one but as often holds
+// something else, such as a key, which may name a page or a service, is
+// replaced where it is and nowhere else, so what it names stays nameable.
 
-// privateKeys find private keys of any kind, whole.
-var privateKeys = lazyregexp.New(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----`)
-
-// secretPatterns find secrets that are replaced whole: API keys with the
-// prefixes their issuers give them, and JSON web tokens.
-var secretPatterns = []*lazyregexp.Regexp{
+// wholeSecrets are secrets matched whole.
+var wholeSecrets = []*lazyregexp.Regexp{
+	// Private keys of any kind.
+	lazyregexp.New(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----`),
+	// API keys with prefixes their issuers give them.
 	lazyregexp.New(`\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}`),
 	lazyregexp.New(`\b(sk|pk|rk)_(live|test)_[A-Za-z0-9]{16,}`),
 	lazyregexp.New(`\bgh[pousr]_[A-Za-z0-9]{30,}`),
@@ -30,34 +37,57 @@ var secretPatterns = []*lazyregexp.Regexp{
 	lazyregexp.New(`\bAIza[0-9A-Za-z_-]{35}\b`),
 	lazyregexp.New(`\bglpat-[A-Za-z0-9_-]{20,}`),
 	lazyregexp.New(`\brs_[A-Za-z0-9]{24,}`),
+	// Racksail's own: API tokens, sessions, devices, and the codes of
+	// sign-in links, such as an account's owner's, wherever they are in
+	// the link.
+	lazyregexp.New(`\b(?:` + auth.TokenPrefix + `|` + auth.SessionPrefix + `|` + auth.DevicePrefix + `|` + auth.InvitePrefix + `)[A-Za-z0-9_-]{32,}`),
+	// JSON web tokens.
 	lazyregexp.New(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),
+	// Files given inline, such as a QR code of a VPN's configuration with
+	// its keys, which a model can't read anyway.
+	lazyregexp.New(`\bdata:[a-z]+/[a-z0-9.+-]+(;[a-z0-9=.-]+)*;base64,[A-Za-z0-9+/=]{16,}`),
 }
 
 var (
-	// urlPassword finds passwords in URLs, keeping the scheme and user.
-	urlPassword = lazyregexp.New(`(?i)\b([a-z][a-z0-9+.-]*://[^\s:/@]+):[^\s@/]+@`)
-	// authHeader finds authorization headers and bearer tokens.
-	authHeader = lazyregexp.New(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}`)
-	// secretAssignment finds secrets assigned in configuration files and
-	// environments, such as the private key of a WireGuard configuration.
-	secretAssignment = lazyregexp.New(`(?i)\b([A-Z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|PRESHARED_?KEY|AUTH_?KEY)[A-Z0-9_]*)\s*[=:]\s*("[^"\n]*"|'[^'\n]*'|[^\s"',;&]+)`)
-	// secretParameter finds secrets in the query of an address, such as the
-	// ticket of a link that signs in once.
-	secretParameter = lazyregexp.New(`(?i)([?&][a-z0-9_.-]*(?:token|ticket|code|key|sig|signature|auth|secret|password|passwd)[a-z0-9_.-]*=)([^&#\s"'<>]+)`)
-	// secretFlag finds secrets given to a command as flags, such as the key
-	// after --auth-key in the command that joins a device to the mesh.
-	secretFlag = lazyregexp.New(`(?i)(--?[a-z0-9-]*(?:password|passwd|secret|token|auth-?key|api-?key|private-?key)[a-z0-9-]*)(\s*=\s*|\s+)("[^"\n]*"|'[^'\n]*'|[^\s"'-][^\s"']*)`)
+	// Passwords in URLs: the user stays.
+	urlPassword = lazyregexp.New(`(?i)\b([a-z][a-z0-9+.-]*://[^\s:/@]+):([^\s@/]+)@`)
+	// Authorization headers and bearer tokens: the scheme stays.
+	authScheme = lazyregexp.New(`(?i)\b(bearer|basic)\s+([A-Za-z0-9._~+/=-]{12,})`)
+	// Secrets commands are given, such as tailscale's --auth-key, quoted
+	// or not: the flag stays. A flag starts a word, so hyphenated words in
+	// prose aren't taken for one, and a value doesn't start with a dash,
+	// so the flag after one is never taken for its secret; flagNamesWhere
+	// passes over flags that say where the secret is rather than what it
+	// is.
+	flagSecret = lazyregexp.New(`(?i)(^|[\s"'(\[=])(--?[a-z0-9-]*(?:auth-?key|token|password|passwd|secret|api-?key|private-?key|pre-?shared-?key)[a-z0-9-]*)(=|\s+)("[^"\n]*"|'[^'\n]*'|[^\s"'<>-][^\s"'<>]*)`)
+	// Secrets in links, such as a sign-in ticket: the parameter stays.
+	// These are the parameters that may hold one; secretParam says which
+	// do.
+	querySecret = lazyregexp.New(`(?i)([?&]([a-z0-9_.-]*(?:ticket|token|password|passwd|secret|sig|key|code|auth)[a-z0-9_.-]*)=)([^&#\s"'<>]+)`)
+	// Assignments of secrets in configuration files and environments,
+	// WireGuard's PrivateKey and PresharedKey among them: the name stays.
+	// An unquoted value ends where a link's next parameter starts.
+	assignment = lazyregexp.New(`(?i)\b([A-Z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|PRESHARED_?KEY|AUTH_?KEY)[A-Z0-9_]*)\s*[=:]\s*("[^"\n]*"|'[^'\n]*'|[^\s"',;&]+)`)
 )
 
-// secretFields are names of JSON fields whose values are secrets, a QR
-// code that carries a configuration with a key among them.
-var secretFields = lazyregexp.New(`(?i)^(password|passwd|secret|token|apikey|api_key|privatekey|private_key|accesskey|secretaccesskey|clientsecret|passphrase|key|presharedkey|preauthkey|authkey|qr|qrcode)$|password|secret|token$|privatekey`)
+// spreadFields are names of JSON fields that hold nothing but secrets,
+// such as a password, a client's secret, an access token or a secret,
+// signing or API key, whose values are looked for wherever text goes on
+// as well.
+var spreadFields = lazyregexp.New(`(?i)(password|passwd|passphrase|secret|token|(private|api|auth|pre[_-]?shared|shared|secret|secret[_-]?access|signing|encryption|master|hmac)[_-]?key|secret[_-]?value)$`)
 
-// minEcho is the shortest value of a field named like a secret that is
-// also replaced wherever else its document holds it: a shorter one, such
-// as a name some field called key holds, would take words out of the text
-// around it.
-const minEcho = 12
+// secretFields are names of the other fields whose values may be secrets,
+// which are replaced where they are alone: a key is as often a page's
+// path, a service's unit or a resource's ID, and a field named for
+// passwords or secrets may only list their names. A QR code carries what
+// it encodes, such as a VPN's configuration with its keys.
+var secretFields = lazyregexp.New(`(?i)^(accesskey|key|qr|qrcode)$|password|secret|privatekey`)
+
+// knownSecret says which secrets found by their shape or their field are
+// looked for wherever text goes on: long enough, with a digit, and on one
+// line, so a word that only stands where a secret would, such as what
+// prose says after a flag's name, doesn't go from everything else.
+var knownSecret = lazyregexp.New(`^[^\s]{16,}$`)
 
 // redactor replaces secrets with numbered placeholders, the same secret
 // with the same placeholder for as long as the redactor is kept: the
@@ -65,9 +95,13 @@ const minEcho = 12
 type redactor struct {
 	mu   sync.Mutex
 	seen map[string]string
+	// spread are the secrets replaced wherever they turn up.
+	spread map[string]bool
 }
 
-func newRedactor() *redactor { return &redactor{seen: map[string]string{}} }
+func newRedactor() *redactor {
+	return &redactor{seen: map[string]string{}, spread: map[string]bool{}}
+}
 
 func (r *redactor) placeholder(secret string) string {
 	r.mu.Lock()
@@ -80,109 +114,241 @@ func (r *redactor) placeholder(secret string) string {
 	return p
 }
 
-// redacted reports whether a value is already a placeholder.
-func redacted(s string) bool { return strings.HasPrefix(s, "[secret-") }
+// placeholderOf replaces a secret, unless it is already a placeholder.
+func (r *redactor) placeholderOf(secret string) string {
+	if isPlaceholder(secret) {
+		return secret
+	}
+	return r.placeholder(secret)
+}
+
+// spreadOf replaces a secret and, when it is a known one, looks for it
+// wherever text goes on.
+func (r *redactor) spreadOf(secret string) string {
+	if isPlaceholder(secret) {
+		return secret
+	}
+	p := r.placeholder(secret)
+	if knownSecret.MatchString(secret) && strings.ContainsAny(secret, "0123456789") {
+		r.mu.Lock()
+		r.spread[secret] = true
+		r.mu.Unlock()
+	}
+	return p
+}
+
+func isPlaceholder(s string) bool { return strings.HasPrefix(s, "[secret-") }
+
+// notSecret says what is never a secret whatever field holds it: a
+// resource's ID and a reference to a secret, which name what they stand
+// for in links, previews and change sets.
+func notSecret(s string) bool {
+	if strings.Contains(s, "_") && store.ID(s).Valid() {
+		return true
+	}
+	_, _, err := secrets.Ref(s).Parse()
+	return err == nil
+}
 
 // Text redacts free text.
 func (r *redactor) Text(s string) string {
-	s = privateKeys.ReplaceAllStringFunc(s, r.placeholder)
-	s = urlPassword.ReplaceAllStringFunc(s, func(m string) string {
-		return urlPassword.FindStringSubmatch(m)[1] + ":" + r.placeholder(m) + "@"
-	})
-	s = authHeader.ReplaceAllStringFunc(s, func(m string) string {
-		return strings.Fields(m)[0] + " " + r.placeholder(m)
-	})
-	for _, re := range secretPatterns {
-		s = re.ReplaceAllStringFunc(s, r.placeholder)
+	return r.known(r.shapes(s))
+}
+
+// shapes replaces the secrets known by their shape, which go wherever
+// they turn up from then on.
+func (r *redactor) shapes(s string) string {
+	for _, re := range wholeSecrets {
+		s = re.ReplaceAllStringFunc(s, r.spreadOf)
 	}
-	s = secretAssignment.ReplaceAllStringFunc(s, func(m string) string {
-		sub := secretAssignment.FindStringSubmatch(m)
-		value := strings.Trim(sub[3], `"'`)
-		if value == "" || redacted(value) {
-			return m
-		}
-		return sub[1] + "=" + r.placeholder(value)
+	s = urlPassword.ReplaceAllStringFunc(s, func(m string) string {
+		sub := urlPassword.FindStringSubmatch(m)
+		return sub[1] + ":" + r.spreadOf(sub[2]) + "@"
 	})
-	s = secretParameter.ReplaceAllStringFunc(s, func(m string) string {
-		sub := secretParameter.FindStringSubmatch(m)
-		if redacted(sub[2]) {
-			return m
-		}
-		return sub[1] + r.placeholder(sub[2])
+	s = authScheme.ReplaceAllStringFunc(s, func(m string) string {
+		sub := authScheme.FindStringSubmatch(m)
+		return sub[1] + " " + r.spreadOf(sub[2])
 	})
-	return secretFlag.ReplaceAllStringFunc(s, func(m string) string {
-		sub := secretFlag.FindStringSubmatch(m)
-		value := strings.Trim(sub[3], `"'`)
-		// A flag's value is taken for a secret when it looks like a key or a
-		// token, so the words after a flag named in prose stay.
-		if len(value) < 8 || redacted(value) || !strings.ContainsFunc(value, unicode.IsDigit) {
+	s = flagSecret.ReplaceAllStringFunc(s, func(m string) string {
+		sub := flagSecret.FindStringSubmatch(m)
+		value := strings.Trim(sub[4], `"'`)
+		// What follows a flag after a space, unquoted, is taken for its
+		// secret only when it looks like a key or a token, so the word
+		// after a flag prose names, as in "pass the --password argument",
+		// stays.
+		prose := sub[3] != "=" && value == sub[4] && !strings.ContainsFunc(value, unicode.IsDigit)
+		if flagNamesWhere(sub[2]) || len(value) < 8 || prose {
 			return m
 		}
-		return sub[1] + sub[2] + r.placeholder(value)
+		return sub[1] + sub[2] + sub[3] + r.spreadOf(value)
+	})
+	s = querySecret.ReplaceAllStringFunc(s, func(m string) string {
+		sub := querySecret.FindStringSubmatch(m)
+		if !secretParam(sub[2]) {
+			return m
+		}
+		return sub[1] + r.spreadOf(sub[3])
+	})
+	return assignment.ReplaceAllStringFunc(s, func(m string) string {
+		sub := assignment.FindStringSubmatch(m)
+		value := strings.Trim(sub[3], `"'`)
+		if value == "" || isPlaceholder(value) {
+			return m
+		}
+		return sub[1] + "=" + r.spreadOf(value)
 	})
 }
 
+// flagNamesWhere says whether a flag names where a secret is, such as
+// --token-file, --passwordfile or --password-stdin, rather than giving
+// it.
+func flagNamesWhere(flag string) bool {
+	parts := strings.Split(strings.ToLower(flag), "-")
+	last := parts[len(parts)-1]
+	switch last {
+	case "dir", "fd", "env", "stdin":
+		return true
+	}
+	return strings.HasSuffix(last, "file") || strings.HasSuffix(last, "path")
+}
+
+// secretParam says whether a link's parameter holds a secret: one named
+// for a ticket, a token, a password, a secret, a signature or an API key,
+// one with a word that is code, key or sig, as an authorization code, an
+// access key and a shared access signature are given, or with a word that
+// starts with auth, as auth, x-auth-key, authKey and authcode have, but
+// for author and authority, which name a writer and a certificate's
+// issuer.
+func secretParam(name string) bool {
+	lower := strings.ToLower(name)
+	for _, w := range []string{"ticket", "token", "password", "passwd", "secret", "signature", "apikey", "api_key", "api-key"} {
+		if strings.Contains(lower, w) {
+			return true
+		}
+	}
+	for _, w := range words(name) {
+		switch {
+		case w == "code" || w == "key" || w == "sig":
+			return true
+		case strings.HasPrefix(w, "auth") && (!strings.HasPrefix(w, "author") || strings.HasPrefix(w, "authoriz")):
+			return true
+		}
+	}
+	return false
+}
+
+// words splits a name into its words, in lowercase: at anything but a
+// letter or a digit, and where a capital follows a small letter or a
+// digit, as in authKey.
+func words(name string) []string {
+	var out []string
+	var b strings.Builder
+	flush := func() {
+		if b.Len() > 0 {
+			out = append(out, b.String())
+			b.Reset()
+		}
+	}
+	prev := rune(0)
+	for _, c := range name {
+		switch {
+		case unicode.IsUpper(c):
+			if unicode.IsLower(prev) || unicode.IsDigit(prev) {
+				flush()
+			}
+			b.WriteRune(unicode.ToLower(c))
+		case unicode.IsLetter(c) || unicode.IsDigit(c):
+			b.WriteRune(c)
+		default:
+			flush()
+		}
+		prev = c
+	}
+	flush()
+	return out
+}
+
+// known replaces the secrets found so far that go wherever they are in
+// text, the longest first, so one that holds another goes whole.
+func (r *redactor) known(s string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var found []string
+	for secret := range r.spread {
+		if strings.Contains(s, secret) {
+			found = append(found, secret)
+		}
+	}
+	slices.SortFunc(found, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	for _, secret := range found {
+		s = strings.ReplaceAll(s, secret, r.seen[secret])
+	}
+	return s
+}
+
 // JSON redacts a JSON document: the values of fields named like secrets,
-// wherever else the document holds them too, such as a key in the command
-// that uses it or a token in a link, and secrets in every string.
+// and secrets in every string. A secret found anywhere in it that goes
+// wherever it turns up, such as a key a command was given, goes from every
+// string of the document, those before it too.
 func (r *redactor) JSON(raw []byte) []byte {
 	var v any
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return []byte(r.Text(string(raw)))
 	}
-	var echoes []string
-	secretValues("", v, &echoes)
-	// The longest first, so a secret that holds another goes whole, and
-	// the same secret twice side by side, for Compact.
-	slices.SortFunc(echoes, func(a, b string) int { return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b)) })
-	out, err := json.Marshal(r.value("", v, slices.Compact(echoes)))
+	v = r.value("", v)
+	out, err := json.Marshal(eachString(v, r.known))
 	if err != nil {
 		return []byte(r.Text(string(raw)))
 	}
 	return out
 }
 
-// secretValues lists the values of a document's fields named like secrets
-// that are long enough to replace wherever else the document holds them.
-func secretValues(field string, v any, out *[]string) {
+// value replaces the values of fields named like secrets and the secrets
+// in other strings, the names of fields among them, by their shape.
+func (r *redactor) value(field string, v any) any {
 	switch t := v.(type) {
 	case map[string]any:
+		out := make(map[string]any, len(t))
 		for k, val := range t {
-			secretValues(k, val, out)
+			out[r.shapes(k)] = r.value(k, val)
 		}
-	case []any:
-		for _, val := range t {
-			secretValues(field, val, out)
-		}
-	case string:
-		if field != "" && secretFields.MatchString(field) && len(t) >= minEcho && !redacted(t) && !strings.ContainsFunc(t, unicode.IsSpace) {
-			*out = append(*out, t)
-		}
-	}
-}
-
-func (r *redactor) value(field string, v any, echoes []string) any {
-	switch t := v.(type) {
-	case map[string]any:
-		for k, val := range t {
-			t[k] = r.value(k, val, echoes)
-		}
-		return t
+		return out
 	case []any:
 		for i, val := range t {
-			t[i] = r.value(field, val, echoes)
+			t[i] = r.value(field, val)
 		}
 		return t
 	case string:
-		if field != "" && secretFields.MatchString(field) && t != "" && !redacted(t) {
-			return r.placeholder(t)
+		switch {
+		case field == "" || t == "" || notSecret(t):
+			return r.shapes(t)
+		case spreadFields.MatchString(field):
+			return r.spreadOf(t)
+		case secretFields.MatchString(field):
+			return r.placeholderOf(t)
 		}
-		for _, secret := range echoes {
-			if strings.Contains(t, secret) {
-				t = strings.ReplaceAll(t, secret, r.placeholder(secret))
-			}
+		return r.shapes(t)
+	}
+	return v
+}
+
+// eachString applies f to every string of a JSON document, the names of
+// its fields among them, which may be secrets too, such as the tokens a
+// list of them is keyed by.
+func eachString(v any, f func(string) string) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, val := range t {
+			out[f(k)] = eachString(val, f)
 		}
-		return r.Text(t)
+		return out
+	case []any:
+		for i, val := range t {
+			t[i] = eachString(val, f)
+		}
+	case string:
+		return f(t)
 	}
 	return v
 }

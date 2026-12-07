@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"context"
 	"encoding/json"
 	"path"
 	"slices"
@@ -501,6 +502,83 @@ func TestWholeAccountRestore(t *testing.T) {
 	}
 	if len(spec.Resources) != 1 || spec.Resources[0].ID != site || spec.Resources[0].Into == "" || spec.Resources[0].Into == site {
 		t.Errorf("the restore = %+v", spec)
+	}
+}
+
+// Restoring resources that are still there puts their settings back as
+// well as their data, where their modules do, as the DNS module does a
+// zone's records: a whole account's restore asks for them as it builds its
+// change, and a restore asked for through the API gets them from the
+// module's hook, in its preview too.
+func TestRestoresPutSettingsBack(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	scope, _ := te.account(t)
+	site := te.site(t, scope, "shop", map[string]string{"index.php": "v1"})
+	note := func(note string) {
+		t.Helper()
+		te.MustApply(t, changeset.Request{Title: "Note", Changes: []changeset.Change{{
+			Op: changeset.OpUpdate, Kind: siteKind.Name(), ID: site, Scope: scope, Spec: modulestest.JSON(t, siteSpec{Name: "shop", Note: note}),
+		}}})
+	}
+	noteOf := func(c changeset.Change) string {
+		t.Helper()
+		var s siteSpec
+		if err := json.Unmarshal(c.Spec, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s.Note
+	}
+	note("as backed up")
+	pol := te.policy(t, PolicySpec{Name: "nightly", Target: Target{AllAccounts: true}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+	te.run(t, pol)
+	points := te.points(t, PointFilter{Scopes: []store.Scope{scope}, Source: SourceBackup})
+	if len(points) != 1 || !points[0].Manifest {
+		t.Fatalf("points = %+v", points)
+	}
+	note("changed since")
+
+	req, err := te.m.accountRestoreRequest(ctx, te.Services, scope, AccountRestore{Point: points[0].ID, Replace: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Changes) != 2 || req.Changes[0].ID != site || req.Changes[0].Op != changeset.OpUpdate || noteOf(req.Changes[0]) != "as backed up" ||
+		req.Changes[1].Kind != Restore.Name() {
+		t.Errorf("the account's restore = %+v", req.Changes)
+	}
+	if req, err := te.m.accountRestoreRequest(ctx, te.Services, scope, AccountRestore{Point: points[0].ID}); err != nil || len(req.Changes) != 1 {
+		t.Errorf("the account's restore without replace = %+v, %v", req.Changes, err)
+	}
+
+	restore := changeset.Change{Op: changeset.OpCreate, Kind: Restore.Name(), ID: store.NewID(Restore.Info().Prefix), Scope: scope,
+		Spec: modulestest.JSON(t, RestoreSpec{Point: points[0].ID, Resources: []RestoreResource{{ID: site}}, Replace: true})}
+	asked := changeset.Request{Actor: owner(scope), Title: "Restore shop", DryRun: true, Changes: []changeset.Change{restore}}
+	outside := store.WithOutsideChanges(ctx)
+	preview, err := te.Pipeline.Submit(outside, asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Changes) != 2 || preview.Changes[1].ID != site || preview.Changes[1].Source.Name != "backups" {
+		t.Fatalf("the restore's preview = %+v", preview.Changes)
+	}
+	// The panel's own restores bring the settings they need themselves.
+	if own, err := te.Pipeline.Submit(ctx, asked); err != nil || len(own.Changes) != 1 {
+		t.Errorf("a restore the panel builds = %+v, %v", own, err)
+	}
+	asked.DryRun = false
+	cs, err := te.Pipeline.Submit(outside, asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if _, err := te.Queue.Wait(waitCtx, cs.Job); err != nil {
+		t.Fatal(err)
+	}
+	te.Settle(t)
+	if s, err := siteKind.Get(ctx, te.Store, site); err != nil || s.Spec.Note != "as backed up" {
+		t.Errorf("the site after the restore = %+v, %v", s, err)
 	}
 }
 

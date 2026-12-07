@@ -129,7 +129,7 @@ type ArchiveItem struct {
 	Mailbox       *MailboxItem       `json:"mailbox,omitempty" doc:"A mailbox"`
 	MailAlias     *MailAliasItem     `json:"mailAlias,omitempty" doc:"An alias or forwarder"`
 	Autoresponder *AutoresponderItem `json:"autoresponder,omitempty" doc:"An automatic reply"`
-	Site          *SiteItem          `json:"site,omitempty" doc:"A website"`
+	Site          *SiteItem          `json:"site,omitempty" doc:"A site"`
 	CronJob       *CronJobItem       `json:"cronJob,omitempty" doc:"A scheduled job"`
 	SFTPUser      *SFTPUserItem      `json:"sftpUser,omitempty" doc:"A user who reaches files over SFTP"`
 	ShareUser     *ShareUserItem     `json:"shareUser,omitempty" doc:"A user of file shares"`

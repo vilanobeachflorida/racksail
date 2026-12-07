@@ -14,7 +14,7 @@ The web hosting module runs websites and web applications. Each site belongs to 
 - **Files edited in place.** One copy of the files, changed through the file manager, SFTP or the app's own updates. There is nothing to deploy.
 - **An app from the catalog**, such as WordPress, installed ready to use. The wizard lists the apps and stacks the catalogs offer for sites, asks for the values the chosen one needs, such as its domain and an admin password, and previews everything it installs as one change. Apps appear once the marketplace module is on.
 
-Every site gets a temporary address right away, such as `shop-acme.web1.racksail.com`, which works before its own domain points to the server.
+Every site gets a temporary address right away, such as `shop-acme.web1.example.com`, which works before its own domain points to the server.
 
 ## Stacks and runtimes
 

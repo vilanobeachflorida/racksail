@@ -21,7 +21,6 @@ import (
 	"unicode"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
-	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -648,20 +647,4 @@ func keyPinOf(der []byte) (string, error) {
 	}
 	key := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 	return base64.StdEncoding.EncodeToString(key[:]), nil
-}
-
-// Fetcher fetches files over HTTPS for a migration.
-type Fetcher struct {
-	client agent.Client
-	owner  store.ID
-}
-
-// NewFetcher returns a fetcher for the migration owner.
-func NewFetcher(client agent.Client, owner store.ID) *Fetcher {
-	return &Fetcher{client: client, owner: owner}
-}
-
-// Fetch fetches a file into the migration's staging directory.
-func (f *Fetcher) Fetch(ctx context.Context, in FetchInput) (FetchStats, error) {
-	return Fetch.Call(ctx, f.client, in, agent.CallOptions{Owner: f.owner})
 }

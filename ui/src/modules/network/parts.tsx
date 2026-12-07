@@ -132,9 +132,3 @@ export function RowActions({
     </div>
   );
 }
-
-/** Yes or no, in words. */
-export function YesNo({ value }: { value: boolean | undefined }) {
-  const intl = useIntl();
-  return <>{intl.formatMessage(m("network.value.yes_no"), { value: value ? "yes" : "no" })}</>;
-}

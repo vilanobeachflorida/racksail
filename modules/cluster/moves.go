@@ -92,7 +92,7 @@ var Move = store.Define[MoveSpec, MoveStatus](store.KindInfo{
 	Title: "Account move", Plural: "moves",
 	Description: "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, " +
 		"with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. " +
-		"The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. " +
+		"The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. " +
 		"Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
 	Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskLow, Delete: store.RiskMedium},
 	Actions: []store.Action{

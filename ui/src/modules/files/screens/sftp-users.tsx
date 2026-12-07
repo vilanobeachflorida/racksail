@@ -38,6 +38,7 @@ import { useApi } from "@/lib/api/context";
 import { AccountSelect } from "../account-select";
 import { filesKey, kindNames, type SFTPUserSpec, type SFTPUserStatus, type SSHKey } from "../api";
 import { useChange } from "../change";
+import { NoAccounts } from "../no-accounts";
 import { FilesPage, FilesScreen, ListSkeleton, m, Section, useAccountChoice } from "../parts";
 
 /** An SFTP user as the screen reads it. */
@@ -329,11 +330,7 @@ function SFTPUsers() {
           onRetry={() => void users.refetch()}
         />
       ) : !choice.account ? (
-        <EmptyState
-          icon={FolderKey}
-          title={intl.formatMessage(m("files.account.none"))}
-          description={intl.formatMessage(m("files.account.noneHelp"))}
-        />
+        <NoAccounts icon={FolderKey} />
       ) : (users.data ?? []).length === 0 ? (
         <EmptyState
           icon={FolderKey}

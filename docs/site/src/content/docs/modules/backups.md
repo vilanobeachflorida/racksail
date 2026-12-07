@@ -52,7 +52,7 @@ Keep backups in more than one place, such as a disk of this server and storage e
 
 A policy says what is backed up, how often, where to and how long backups are kept. **Backups → Choose what to back up** asks for:
 
-- **What**: the server itself, which takes the panel's settings, people and secrets and the data that belongs to the server rather than an account, so the whole server can be restored; every account, those opened later too, or some of them; further folders under `/srv/racksail` or on a data disk; and patterns of what to leave out, such as `*.tmp`, beside the caches each module already leaves out.
+- **What**: the server itself, which takes the panel's settings, people and secrets and the data that belongs to the server rather than an account, so the whole server can be restored; every account, those opened later too; the accounts on some hosting plans, those opened on or moved to them later too; or some accounts; further folders under `/srv/racksail` or on a data disk; and patterns of what to leave out, such as `*.tmp`, beside the caches each module already leaves out.
 - **How often**: every hour, every day or every week.
 - **How long**: how many hourly, daily, weekly, monthly and yearly backups are kept, and how many of the newest whatever their age. A daily policy keeps 7 daily, 4 weekly and 6 monthly backups unless you say otherwise.
 - **Where**: one or more destinations, each of which gets every backup.
@@ -71,6 +71,8 @@ Backups run at the lowest CPU and disk priority, in a sandbox that can only writ
 
 On a server with [hosting plans](../hosting/), an account's plan says how often its account is backed up and how many backups are kept. A policy that takes accounts on a plan backs them up no more often, and keeps no more of their backups, than their plan allows; an account whose plan takes no backups is left out. Turn on **Follow the hosting plans** and the policy backs each account up exactly as its plan says. Changing a policy to ask more of an account than its plan allows is refused, saying which plan leaves it out. An account's own people see their plan's backup policy on their overview.
 
+Where a plan's backups go is up to the policies that take its accounts. Choose **The accounts on some hosting plans** under **What to back up**, tick the plans, and the policy takes every account on those plans, those opened on them or moved to them later too, and none that leave them, so one policy can send the accounts on a premium plan to storage elsewhere while another keeps the rest on a disk of the server. Snapshot schedules and replications can take the accounts on plans the same way.
+
 ## Snapshot schedules
 
 A snapshot schedule takes read-only Btrfs snapshots of what it targets every few minutes, every hour by default, and keeps 24 hourly and 7 daily ones unless you say otherwise. A snapshot takes no time and only the space of what changed since, so it's the quickest way back from a mistake: a file deleted ten minutes ago comes back from the last snapshot. Snapshots stay on the server's own disks, so they don't replace backups. Find them under **Backups → More → Snapshot schedules**.
@@ -81,14 +83,14 @@ Racksail also snapshots on its own before risky work: before a change that delet
 
 **Backups → Restore** is the time browser. Choose a moment on the left, newest first, or **Go back to** a date to see older ones; narrow the list to backups, snapshots or what was taken before changes and updates. A moment shows what it holds:
 
-- **Sites, databases and more**: tick one to put its data back. A database is loaded from its dump. **Back into itself** can instead be another resource of the same kind, such as a new database for a copy you want to look at.
+- **Sites, databases and more**: tick one to put its data back. A database is loaded from its dump, and a DNS zone gets its records back as the backup has them, in changes the restore's preview lists. **Back into itself** can instead be another resource of the same kind, such as a new database for a copy you want to look at.
 - **Files and folders**: open folders as you would in a file manager, and tick what to bring back.
 
 By default only what is missing comes back and everything else stays as it is; **Replace what is there** puts it all back as it was. **Restore to another folder** brings files back below another folder, keeping the paths they had, so you can compare before replacing anything.
 
 Where the data is on Btrfs, every restore first snapshots what it replaces, so it can be put back too: **Backups → Restores** lists every restore with how far it is, and **Put back** on a finished one brings back what it replaced. A restore runs as a job you can follow, above the backups' priority, since someone waits for it, and it never waits for a backup to finish first.
 
-A backup of an account also offers **Restore the whole account**: everything of the account comes back as the backup has it, what was deleted since is made again from the settings the backup kept, and every resource's data is put back, in one change you preview first.
+A backup of an account also offers **Restore the whole account**: everything of the account comes back as the backup has it, what was deleted since is made again from the settings the backup kept, what is still there gets the settings back that its module puts back, such as a zone's records, and every resource's data is put back, in one change you preview first.
 
 Every site, database, mailbox, app and VM has a **Backups** tab listing the moments it can be restored from, and the command bar offers **Restore … from a backup** on its page.
 

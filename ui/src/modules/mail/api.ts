@@ -45,9 +45,6 @@ export const kinds = {
   webmail: "mail.webmail",
 } as const;
 
-/** The queries of what isn't a resource start with this. */
-export const mailKey = ["mail"] as const;
-
 /** The most of a kind's resources one request lists; lists follow pages up to listCap. */
 const pageSize = 1000;
 const listCap = 5000;

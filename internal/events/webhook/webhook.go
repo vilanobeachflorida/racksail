@@ -47,7 +47,7 @@ type WebhookSpec struct {
 	// the change's secrets and never shown again.
 	Secret string `json:"secret,omitempty" doc:"The signing secret. Send its value in the change's secrets, as secret; receivers use the same value to check signatures"`
 	// Disabled stops deliveries without forgetting the webhook.
-	Disabled    bool   `json:"disabled,omitempty" doc:"Stops sending events until the webhook is enabled again"`
+	Disabled    bool   `json:"disabled,omitempty" doc:"Stops sending events until the webhook is resumed"`
 	Description string `json:"description,omitempty" maxLength:"200" doc:"What the webhook is for"`
 }
 

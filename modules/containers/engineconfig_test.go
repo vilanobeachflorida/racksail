@@ -1,10 +1,14 @@
 package containers
 
 import (
+	"context"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 func TestTheAgentKeepsEnginesRacksails(t *testing.T) {
@@ -69,4 +73,59 @@ func FuzzEngineSettings(f *testing.F) {
 		}
 		_ = checkEngineSettings(runtime, raw, raw)
 	})
+}
+
+// Both engines run as root and start what their settings name, so no file
+// operation reaches their settings, over the agent's HTTP protocol as the
+// panel calls it: EnsureEngine writes them alone, once checked.
+func TestEnginesSettingsTakeNoRawFiles(t *testing.T) {
+	if err := agent.Err(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	m := sim.New(sim.Options{})
+	ts := httptest.NewServer(agent.NewServer(m.Backend(), "test", nil).Handler())
+	defer ts.Close()
+	c := agent.NewHTTPClient(ts.URL, ts.Client())
+	pkgs := []system.PackageRequest{{Name: "docker.io"}, {Name: "podman"}}
+	if _, err := agent.InstallPackages.Call(ctx, c, agent.InstallPackagesInput{Packages: pkgs}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.StartUnit.Call(ctx, c, agent.UnitInput{Name: "docker.service"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// What Racksail renders goes in, and the directories are there as on
+	// a server whose engines were set up.
+	good := DaemonConfig(EngineSpec{}, DaemonNeeds{})
+	if _, err := EnsureEngine.Call(ctx, c, EnsureEngineInput{Engine: docker, Config: good}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"/etc/containers", "/etc/containers/containers.conf.d", "/etc/containers/registries.conf.d"} {
+		if err := m.Backend().Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	evil := []byte(`{"default-runtime": "x", "runtimes": {"x": {"path": "/etc/docker/x"}}}`)
+	for _, p := range []string{dockerConfigFile, "/etc/docker/x", podmanConfigFile, podmanRegistriesFile} {
+		if _, err := agent.WriteFile.Call(ctx, c, agent.WriteFileInput{Path: p, Content: evil, Mode: 0o755}, agent.CallOptions{}); err == nil {
+			t.Errorf("WriteFile wrote %s", p)
+		}
+	}
+	if _, err := agent.EnsureDir.Call(ctx, c, agent.EnsureDirInput{Path: "/etc/docker/plugins", Mode: 0o755}, agent.CallOptions{}); err == nil {
+		t.Error("EnsureDir made a directory in /etc/docker")
+	}
+	if _, err := agent.RemovePath.Call(ctx, c, agent.RemovePathInput{Path: dockerConfigFile}, agent.CallOptions{}); err == nil {
+		t.Error("RemovePath reached daemon.json")
+	}
+	if _, err := EnsureEngine.Call(ctx, c, EnsureEngineInput{Engine: docker, Config: evil}, agent.CallOptions{}); err == nil {
+		t.Error("EnsureEngine took a runtime of the caller's")
+	}
+	if data, err := m.Backend().Files.ReadFile(ctx, dockerConfigFile, 0); err != nil || string(data) != string(good) {
+		t.Errorf("daemon.json = %s, %v", data, err)
+	}
+	for _, p := range []string{"/etc/docker/x", podmanConfigFile, podmanRegistriesFile} {
+		if _, err := m.Backend().Files.Stat(ctx, p); err == nil {
+			t.Errorf("%s was written", p)
+		}
+	}
 }

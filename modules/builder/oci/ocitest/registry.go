@@ -51,23 +51,6 @@ func (r *Registry) Requests() []string {
 	return append([]string(nil), r.requests...)
 }
 
-// Blob returns a blob that was pushed.
-func (r *Registry) Blob(digest string) ([]byte, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	b, ok := r.blobs[digest]
-	return b, ok
-}
-
-// Manifest returns a manifest that was pushed, by repository name and
-// tag or digest.
-func (r *Registry) Manifest(name, ref string) ([]byte, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	m, ok := r.manifests[name+":"+ref]
-	return m.content, ok
-}
-
 const (
 	pullToken = "pull-token"
 	pushToken = "push-token"

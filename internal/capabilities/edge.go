@@ -29,7 +29,7 @@ var (
 	// and DNS use it.
 	Certificates = Define[ServiceCertificates](Info{
 		Name: "edge.certificates", Title: "Certificates for services", Core: true,
-		Description: "Obtains and renews certificates for services that aren't websites, such as mail and DNS over TLS, and installs them where the service reads them.",
+		Description: "Obtains and renews certificates for services that aren't sites, such as mail and DNS over TLS, and installs them where the service reads them.",
 	})
 )
 

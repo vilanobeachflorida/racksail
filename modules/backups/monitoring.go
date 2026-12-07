@@ -189,18 +189,19 @@ func (m *Module) Hints() []modules.Hint {
 				"Back up to the USB disk mounted at /mnt/racksail/usb1"}},
 		{Kind: Destination.Name(), Action: "check", Description: "Checks a destination's repository and test-restores a sample of its newest backup, as the monthly test does.",
 			Examples: []string{"Check that the offsite backups can be restored"}},
-		{Kind: Policy.Name(), Description: "What is backed up, how often and to which destinations: the server itself, every account, some accounts, " +
-			"single resources such as one site or database, or directories. Accounts on a hosting plan are backed up no more often, and kept no " +
-			"longer, than their plan says; followPlans backs them up exactly as their plan says.",
+		{Kind: Policy.Name(), Description: "What is backed up, how often and to which destinations: the server itself, every account, the accounts " +
+			"on some hosting plans (target.plans, which takes accounts opened on or moved to them later too), some accounts, single resources such " +
+			"as one site or database, or directories. Accounts on a hosting plan are backed up no more often, and kept no longer, than their plan " +
+			"says; followPlans backs them up exactly as their plan says.",
 			Examples: []string{"Back up every account nightly to offsite and keep 14 daily backups", "Back up the server and its panel every week",
-				"Follow the hosting plans' backup policies for every account"}},
+				"Follow the hosting plans' backup policies for every account", "Send the Pro plan's accounts to the offsite destination every night"}},
 		{Kind: Policy.Name(), Action: "run", Description: "Starts a backup of what a policy takes now, beside its schedule.",
 			Examples: []string{"Back up nightly now"}},
 		{Kind: Schedule.Name(), Description: "Takes read-only Btrfs snapshots of what it targets every few minutes and keeps as many as it says, " +
 			"for quick restores from the time browser.",
 			Examples: []string{"Snapshot every account's files every hour and keep a day of them"}},
 		{Kind: Restore.Name(), Description: "Puts data back from a restore point, as listBackupsPoints names them: files and folders by their paths, " +
-			"or resources' data, in their place or another. What is there is snapshotted first so the restore can be put back.",
+			"or resources' data, in their place or another; a DNS zone restored into itself gets its records back too. What is there is snapshotted first so the restore can be put back.",
 			Examples: []string{"Restore wp-config.php of example.com from yesterday's backup", "Restore the shop database from last night into a new database"}},
 		{Kind: Archive.Name(), Description: "A portable archive of an account, to download or to move it to another server, with its secrets " +
 			"encrypted to the backup key or to an age or SSH key given.",

@@ -124,9 +124,12 @@ type Target struct {
 	// and the data of what belongs to the server rather than an account.
 	Server bool `json:"server,omitempty" doc:"Whether it takes the server itself: the panel's settings and secrets, and the data of what belongs to the server rather than an account"`
 	// AllAccounts takes every account, those opened later too.
-	AllAccounts bool       `json:"allAccounts,omitempty" doc:"Whether it takes every account, those opened later too"`
-	Accounts    []store.ID `json:"accounts,omitempty" doc:"Accounts it takes, with everything they have"`
-	Resources   []store.ID `json:"resources,omitempty" doc:"Single resources it takes, such as one site or one database"`
+	AllAccounts bool `json:"allAccounts,omitempty" doc:"Whether it takes every account, those opened later too"`
+	// Plans take the accounts on hosting plans, as the plans hold them
+	// when it runs.
+	Plans     []store.ID `json:"plans,omitempty" maxItems:"64" doc:"Hosting plans whose accounts it takes, with everything they have, those opened on or moved to them later too"`
+	Accounts  []store.ID `json:"accounts,omitempty" doc:"Accounts it takes, with everything they have"`
+	Resources []store.ID `json:"resources,omitempty" doc:"Single resources it takes, such as one site or one database"`
 	// Paths are further directories of the server's to take.
 	Paths []string `json:"paths,omitempty" maxItems:"64" doc:"Further directories to take, under /srv/racksail or on the data disks under /mnt/racksail" example:"[\"/mnt/racksail/tank/media\"]"`
 	// Exclude are patterns of what to leave out, as restic matches them.

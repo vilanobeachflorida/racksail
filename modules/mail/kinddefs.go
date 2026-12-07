@@ -22,6 +22,8 @@ var (
 	ErrNoWebmail     = i18n.Define("mail.no_webmail", http.StatusConflict, "Webmail isn't set up on this server. Set it up in the mail settings first.")
 	ErrImportRunning = i18n.Define("mail.import_running", http.StatusConflict, "Mail is being copied into this mailbox already.")
 	ErrUnreachable   = i18n.Define("mail.source_unreachable", http.StatusUnprocessableEntity, "{host} isn't a server mail can be copied from: {reason}.")
+	ErrZoneElsewhere = i18n.Define("mail.zone_elsewhere", http.StatusForbidden, "{domain} is in a DNS zone another account has on this server, so only that account can receive its mail.")
+	ErrNameElsewhere = i18n.Define("mail.name_elsewhere", http.StatusForbidden, "{domain} can't receive mail here: another account's site or mail domain on this server uses {name}.")
 )
 
 // The names of the module's kinds.

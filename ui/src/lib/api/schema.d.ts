@@ -1335,7 +1335,7 @@ export interface paths {
         put?: never;
         /**
          * Restore a whole account from a backup
-         * @description Restores an account as one of its backups has it, in one change: the resources deleted since are made again from the settings the backup kept, by the modules that keep them, and every resource's data is put back. What is there now is snapshotted first, so the restore can be put back too.
+         * @description Restores an account as one of its backups has it, in one change: the resources deleted since are made again from the settings the backup kept, by the modules that keep them, those still there get back the settings their modules put back, such as a zone's records, and every resource's data is put back. What is there now is snapshotted first, so the restore can be put back too.
          */
         post: operations["restoreBackupsAccount"];
         delete?: never;
@@ -1829,13 +1829,13 @@ export interface paths {
         };
         /**
          * List policies
-         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Lists the policies you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy. Lists the policies you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listBackupsPolicies"];
         put?: never;
         /**
          * Create a backup policy
-         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createBackupsPolicy"];
         delete?: never;
@@ -1853,7 +1853,7 @@ export interface paths {
         };
         /**
          * Get a backup policy
-         * @description Returns one backup policy: its settings (spec), and what Racksail last saw of it (status). What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy.
+         * @description Returns one backup policy: its settings (spec), and what Racksail last saw of it (status). What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy.
          */
         get: operations["getBackupsPolicy"];
         /**
@@ -2033,13 +2033,13 @@ export interface paths {
         };
         /**
          * List restores
-         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Lists the restores you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points. Lists the restores you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listBackupsRestores"];
         put?: never;
         /**
          * Create a restore
-         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createBackupsRestore"];
         delete?: never;
@@ -2057,7 +2057,7 @@ export interface paths {
         };
         /**
          * Get a restore
-         * @description Returns one restore: its settings (spec), and what Racksail last saw of it (status). Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points.
+         * @description Returns one restore: its settings (spec), and what Racksail last saw of it (status). Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points.
          */
         get: operations["getBackupsRestore"];
         /**
@@ -2785,13 +2785,13 @@ export interface paths {
         };
         /**
          * List moves
-         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Lists the moves you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Lists the moves you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listClusterMoves"];
         put?: never;
         /**
          * Create an account move
-         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createClusterMove"];
         delete?: never;
@@ -2809,7 +2809,7 @@ export interface paths {
         };
         /**
          * Get an account move
-         * @description Returns one account move: its settings (spec), and what Racksail last saw of it (status). Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.
+         * @description Returns one account move: its settings (spec), and what Racksail last saw of it (status). Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.
          */
         get: operations["getClusterMove"];
         /**
@@ -5421,13 +5421,13 @@ export interface paths {
         };
         /**
          * List service certificates
-         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Lists the service certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Lists the service certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listCoreServiceCertificates"];
         put?: never;
         /**
          * Create a service certificate
-         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createCoreServiceCertificate"];
         delete?: never;
@@ -5445,7 +5445,7 @@ export interface paths {
         };
         /**
          * Get a service certificate
-         * @description Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.
+         * @description Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.
          */
         get: operations["getCoreServiceCertificate"];
         /**
@@ -17989,13 +17989,13 @@ export interface paths {
         };
         /**
          * List sites
-         * @description A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Lists the sites you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Lists the sites you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listWebSites"];
         put?: never;
         /**
          * Create a site
-         * @description A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createWebSite"];
         delete?: never;
@@ -18013,7 +18013,7 @@ export interface paths {
         };
         /**
          * Get a site
-         * @description Returns one site: its settings (spec), and what Racksail last saw of it (status). A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.
+         * @description Returns one site: its settings (spec), and what Racksail last saw of it (status). A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.
          */
         get: operations["getWebSite"];
         /**
@@ -20133,7 +20133,7 @@ export interface components {
             shareGroup?: components["schemas"]["ShareGroupItem"];
             /** @description A user of file shares */
             shareUser?: components["schemas"]["ShareUserItem"];
-            /** @description A website */
+            /** @description A site */
             site?: components["schemas"]["SiteItem"];
             /** @description A site's visitor analytics */
             siteAnalytics?: components["schemas"]["SiteAnalyticsItem"];
@@ -21778,7 +21778,7 @@ export interface components {
              */
             time: string;
         };
-        /** @description Backup policy: What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. */
+        /** @description Backup policy: What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy. */
         BackupsPolicy: {
             /**
              * Format: date-time
@@ -22147,7 +22147,7 @@ export interface components {
             /** @description The replication's new settings, which replace the old ones whole */
             spec: components["schemas"]["BackupsReplicationSpec"];
         };
-        /** @description Restore: Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. */
+        /** @description Restore: Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points. */
         BackupsRestore: {
             /**
              * Format: date-time
@@ -22700,6 +22700,8 @@ export interface components {
              *     ]
              */
             paths?: string[] | null;
+            /** @description Hosting plans whose accounts it takes, with everything they have, those opened on or moved to them later too */
+            plans?: string[] | null;
             /** @description Single resources it takes, such as one site or one database */
             resources?: string[] | null;
             /** @description Whether it takes the server itself: the panel's settings and secrets, and the data of what belongs to the server rather than an account */
@@ -23599,7 +23601,7 @@ export interface components {
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         ChannelSpec: {
-            /** @description Stops sending until the channel is enabled again */
+            /** @description Stops sending until the channel is resumed */
             disabled?: boolean;
             /**
              * @description Event types to send, as patterns such as *.failed or backups.*; * sends every event, and when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules
@@ -23833,7 +23835,7 @@ export interface components {
              * @description How long the primary may not answer before an automatic failover, in minutes; 5 when left out
              */
             afterMinutes?: number;
-            /** @description Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its websites */
+            /** @description Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its sites */
             automatic?: boolean;
             /**
              * @description dns points the accounts' DNS records at the standby, and keeps their TTLs at 300 seconds at most while the pair stands, so resolvers soon follow; floating-ip moves a failover address to it through its provider. dns when left out
@@ -23888,7 +23890,7 @@ export interface components {
             /** @description The one-time join token, which isn't kept anywhere and isn't shown again; empty for a dry run */
             token?: string;
         };
-        /** @description Account move: Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. */
+        /** @description Account move: Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. */
         ClusterMove: {
             /**
              * Format: date-time
@@ -24803,7 +24805,7 @@ export interface components {
             provider?: string;
             /**
              * Format: date-time
-             * @description Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own
+             * @description Since when the standby reaches the sites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own
              */
             reached?: string;
             /** @description How the replicas the primary's database servers keep on the standby stand, as the last copy left them and as read every minute since; while the pair fails back, those kept on the primary */
@@ -24817,7 +24819,7 @@ export interface components {
             state?: "standing-by" | "failing-over" | "failed-over" | "failing-back";
             /** @description The subvolumes copied, with the last copy of each */
             subvolumes?: components["schemas"]["ClusterCopiedSubvolume"][] | null;
-            /** @description Why the standby couldn't tell whether the websites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own */
+            /** @description Why the standby couldn't tell whether the sites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own */
             unchecked?: string;
             /** @description Why freezing what the primary still runs for the accounts the standby serves failed, while the primary answers */
             unfrozen?: string;
@@ -27407,7 +27409,7 @@ export interface components {
             /** @description The installed item's new settings, which replace the old ones whole */
             spec: components["schemas"]["InstallationSpec"];
         };
-        /** @description Service certificate: A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. */
+        /** @description Service certificate: A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. */
         CoreServiceCertificate: {
             /**
              * Format: date-time
@@ -34288,7 +34290,7 @@ export interface components {
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         HostingBillingSpec: {
-            /** @description Stops telling the billing system anything until it is enabled again */
+            /** @description Stops telling the billing system anything until it is resumed */
             disabled?: boolean;
             /**
              * @description Which of the hosting module's events it is told about, as patterns such as hosting.customer.*; every one when left out
@@ -53267,7 +53269,7 @@ export interface components {
              */
             when: string;
         };
-        /** @description Site: A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. */
+        /** @description Site: A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. */
         WebSite: {
             /**
              * Format: date-time
@@ -53779,7 +53781,7 @@ export interface components {
         WebhookSpec: {
             /** @description What the webhook is for */
             description?: string;
-            /** @description Stops sending events until the webhook is enabled again */
+            /** @description Stops sending events until the webhook is resumed */
             disabled?: boolean;
             /**
              * @description Event types to send, as patterns such as web.site.* or *.failed; * sends every event
@@ -58642,7 +58644,7 @@ export interface operations {
                 phase?: string[];
                 /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
                 q?: string;
-                /** @description The order: id, createdAt, updatedAt, generation, phase, name, destination, account, resource, with - in front for the reverse */
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, destination, plan, account, resource, with - in front for the reverse */
                 sort?: string;
                 /** @description Also list those being removed */
                 includeDeleted?: boolean;
@@ -58652,6 +58654,8 @@ export interface operations {
                 name?: string;
                 /** @description Only those whose destinations is this value */
                 destination?: string;
+                /** @description Only those whose target.plans is this value */
+                plan?: string;
                 /** @description Only those whose target.accounts is this value */
                 account?: string;
                 /** @description Only those whose target.resources is this value */

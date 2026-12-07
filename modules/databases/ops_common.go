@@ -20,11 +20,12 @@ import (
 )
 
 func init() {
-	// PostgreSQL's packages read whether to make a cluster of their own
-	// from here, as root; servers keep everything else under Racksail's
-	// own roots. Only InstallPostgres writes it.
-	agent.AllowWrite(path.Dir(clusterConfigPath))
-	agent.Guard(path.Dir(clusterConfigPath))
+	// Servers keep everything under Racksail's own roots. createcluster.d,
+	// where PostgreSQL's packages read whether and where to make a cluster
+	// of their own as root, is no write root: only
+	// EnsurePostgresRepository and RemoveClusterConfig change it, and only
+	// Racksail's own file there.
+	//
 	// The vendor keys releases are checked with, and the releases
 	// themselves, whose clients root runs: only the module's own
 	// operations put anything there.

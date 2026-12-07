@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
@@ -19,9 +20,10 @@ import (
 // virtual deliver and what they run, the aliases local reads, the lookup
 // tables root opens, the files they come from and the settings files of
 // the libraries it loads.
-// Racksail keeps all of that as Postfix or the module has it, so neither a
-// hook's patch nor the files the agent is given may change it: the agent
-// writes Postfix's directory only once these checks pass.
+// Racksail keeps all of that as Postfix or the module has it, so a hook's
+// patch can't change it, and the agent writes Postfix's directory only
+// from settings and services that pass these checks, in files that pass
+// them too as Postfix reads them (mail.ConfigurePostfix).
 
 // protectedSettings are the main.cf settings that decide what Postfix
 // runs, loads or writes as root or as the users mail is for, with the one
@@ -37,7 +39,7 @@ var protectedSettings = map[string]string{
 	"debugger_command":             "",
 	"default_privs":                "",
 	"export_environment":           "",
-	"html_directory":               "",
+	"html_directory":               "no",
 	"import_environment":           "",
 	"mail_owner":                   "",
 	"maillog_file":                 "",
@@ -45,7 +47,7 @@ var protectedSettings = map[string]string{
 	"maillog_file_permissions":     "",
 	"maillog_file_prefixes":        "",
 	"mailq_path":                   "",
-	"manpage_directory":            "",
+	"manpage_directory":            "no",
 	"meta_directory":               "",
 	"multi_instance_directories":   "",
 	"multi_instance_enable":        "",
@@ -56,7 +58,7 @@ var protectedSettings = map[string]string{
 	"process_id_directory":         "",
 	"queue_directory":              "",
 	"readme_directory":             "no",
-	"sample_directory":             "",
+	"sample_directory":             "no",
 	"sendmail_path":                "",
 	"setgid_group":                 "",
 	"shlib_directory":              "",
@@ -92,11 +94,57 @@ var protectedSettings = map[string]string{
 	"tls_config_name":        "",
 }
 
-// shapedSettings may change only within a shape: smtpd_sasl_path names
-// Cyrus SASL's settings in the sasl directory, which smtpd reads as root,
-// so it is a name rather than a path.
-var shapedSettings = map[string]*lazyregexp.Regexp{
-	"smtpd_sasl_path": lazyregexp.New(`^[A-Za-z0-9_-]{1,64}$`),
+// shape is what a shaped setting may hold, with an example.
+type shape struct {
+	pattern *lazyregexp.Regexp
+	example string
+}
+
+// saslName is the name of a SASL application, whose settings are a file
+// of that name in cyrus_sasl_config_path.
+var saslName = shape{lazyregexp.New(`^[A-Za-z0-9_-]{1,64}$`), "smtpd"}
+
+// shapedSettings may change only within a shape: the SASL paths name
+// Cyrus SASL's settings in the sasl directory, which daemons read as root,
+// so they are names rather than paths, and the type of the caches, which
+// their values may name (cacheValue), is one the caches take, never a
+// table whose library reads settings of its own.
+var shapedSettings = map[string]shape{
+	"smtpd_sasl_path":       saslName,
+	"smtp_sasl_path":        saslName,
+	"lmtp_sasl_path":        saslName,
+	"default_cache_db_type": {lazyregexp.New(`^(btree|lmdb|hash|sdbm)$`), "btree"},
+}
+
+// Every other setting of a directory or a program's path, the environment
+// and the instances and log files of Postfix's own keeps Postfix's
+// default, whatever new settings of those Postfix comes to have.
+var (
+	rootSuffixes = []string{"_directory", "_directories", "_path", "_environment"}
+	rootPrefixes = []string{"multi_instance_", "maillog_file"}
+)
+
+// The caches verify(8), postscreen(8) and tlsmgr(8) open, making them if
+// need be, before they drop root's rights, and the random state tlsmgr(8)
+// writes as root: a .db or .lmdb file, or any file, elsewhere would be
+// made or overwritten as root, so they stay files of Postfix's data
+// directory, under a name of their own, given as $data_directory/name, as
+// Postfix's defaults are, or by its path.
+var (
+	rootCaches      = []string{"address_verify_map"}
+	rootCacheSuffix = []string{"_cache_map", "_cache_database", "_cache_name"}
+	cacheValue      = lazyregexp.New(`^(proxy:)?(btree|lmdb|hash|sdbm|` + postfixVariable("default_cache_db_type") + `):` + dataFile + `$`)
+	randomState     = "tls_random_exchange_name"
+	randomValue     = lazyregexp.New(`^` + dataFile + `$`)
+)
+
+// dataFile is a file of Postfix's data directory, by a name of its own.
+var dataFile = `(` + postfixVariable("data_directory") + `|` + postfixDataDir + `)/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}`
+
+// postfixVariable matches a setting's value named as Postfix expands it:
+// $name, ${name} or $(name).
+func postfixVariable(name string) string {
+	return `\$(` + name + `|\{` + name + `\}|\(` + name + `\))`
 }
 
 // unsafeTables are the lookup tables whose libraries read settings of
@@ -121,8 +169,8 @@ var fileTables = lazyregexp.New(`(?i)(^|[^a-z0-9_])(btree|cdb|cidr|dbm|hash|lmdb
 const postfixDataDir = "/var/lib/postfix"
 
 // tableFile reports whether a lookup table may come from a file: one in
-// Postfix's directory, which only the package and WriteConfig write, one
-// in its data directory, or root's aliases.
+// Postfix's directory, which only the package and ConfigurePostfix write,
+// one in its data directory, or root's aliases.
 func tableFile(name string) bool {
 	if name == "/etc/aliases" {
 		return true
@@ -136,19 +184,39 @@ func tableFile(name string) bool {
 var reference = lazyregexp.New(`^\$([A-Za-z0-9_]+|\{[A-Za-z0-9_]+\}|\([A-Za-z0-9_]+\))$`)
 
 // checkSetting checks a setting of main.cf, or one a service's -o option
-// overrides: a protected setting only at its own value, a shaped one
-// within its shape, and every value without a table root mustn't open,
-// another setting run together with other text, or a table of a file root
-// mustn't read.
+// overrides: a cache or the random state only in Postfix's data
+// directory, a protected setting only at its own value, a shaped one
+// within its shape, no other setting that decides where Postfix's
+// programs, environment, instances or logs are, and every value without a
+// table root mustn't open, another setting run together with other text,
+// or a table of a file root mustn't read.
 func checkSetting(what, name, value string) error {
+	if name == randomState {
+		if value == "" || randomValue.MatchString(value) {
+			return nil
+		}
+		return fmt.Errorf("%s: %s is a file tlsmgr writes as root, so it stays in Postfix's data directory, such as $data_directory/prng_exch, not %q", what, name, value)
+	}
+	if slices.Contains(rootCaches, name) || slices.ContainsFunc(rootCacheSuffix, func(s string) bool { return strings.HasSuffix(name, s) }) {
+		if value == "" || cacheValue.MatchString(value) {
+			return nil
+		}
+		return fmt.Errorf("%s: %s is a cache Postfix opens as root, so it stays in Postfix's data directory, such as btree:$data_directory/verify_cache, not %q", what, name, value)
+	}
 	if want, ok := protectedSettings[name]; ok && (want == "" || value != want) {
 		if want == "" {
 			return fmt.Errorf("%s: %s decides what Postfix runs, loads or writes as root or as the users mail is for, so Racksail leaves it as Postfix has it", what, name)
 		}
 		return fmt.Errorf("%s: %s decides what Postfix runs, loads or writes as root or as the users mail is for, so it stays %q", what, name, want)
 	}
-	if shape, ok := shapedSettings[name]; ok && !shape.MatchString(value) {
-		return fmt.Errorf("%s: %s names settings root reads, so it is a name such as smtpd, not %q", what, name, value)
+	_, protected := protectedSettings[name]
+	shaped, ok := shapedSettings[name]
+	switch {
+	case ok && !shaped.pattern.MatchString(value):
+		return fmt.Errorf("%s: %s names what root reads, so it is a name such as %s, not %q", what, name, shaped.example, value)
+	case !protected && !ok && (slices.ContainsFunc(rootSuffixes, func(s string) bool { return strings.HasSuffix(name, s) }) ||
+		slices.ContainsFunc(rootPrefixes, func(p string) bool { return strings.HasPrefix(name, p) })):
+		return fmt.Errorf("%s: %s decides what Postfix runs, loads or writes as root, so Racksail leaves it as Postfix has it", what, name)
 	}
 	if m := unsafeTables.FindStringSubmatch(value); m != nil {
 		return fmt.Errorf("%s: %s opens a %s: table, whose library reads settings of its own as root, so Racksail doesn't let Postfix open one", what, name, strings.ToLower(m[2]))
@@ -183,12 +251,6 @@ var daemons = map[string]bool{
 	"smtpd": false, "tlsmgr": false, "tlsproxy": false, "trivial-rewrite": false, "verify": false,
 	"local": true, "virtual": true,
 }
-
-var (
-	flagPattern    = lazyregexp.New(`^[yn-]$`)
-	wakeupPattern  = lazyregexp.New(`^(-|[0-9]{1,9}\??)$`)
-	maxprocPattern = lazyregexp.New(`^(-|[0-9]{1,9})$`)
-)
 
 // masterService is a service of master.cf: its name and type, the columns
 // between them and its daemon, and the daemon with its arguments, as

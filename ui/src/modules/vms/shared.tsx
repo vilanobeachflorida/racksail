@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useCallback } from "react";
 import type { MessageDescriptor } from "react-intl";
 import { useIntl } from "react-intl";
-import { isOn, useModuleStates, usePermission } from "@/app/modules";
+import { isOn, useModuleStates } from "@/app/modules";
 import { ScreenMessages, ScreenSkeleton } from "@/app/screens/catalog";
 import { useResourceChanges } from "@/app/screens/resources/actions";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
@@ -11,7 +11,7 @@ import { Badge } from "@/design/components/ui/display";
 import { ErrorState, type Status, StatusDot } from "@/design/components/ui/states";
 import type { ChangeSet } from "@/lib/changes";
 import type { Machine } from "./api";
-import { machineKind, useVmsKinds } from "./api";
+import { useVmsKinds } from "./api";
 import { VmsMessages } from "./i18n";
 import { m } from "./m";
 
@@ -82,12 +82,6 @@ export function powerActions(machine: Machine): string[] {
       return ["start"];
   }
   return machine.spec.state === "running" ? ["stop"] : ["start"];
-}
-
-/** Whether the person may run one of a machine's actions, or another operation on machines. */
-export function useMay(kind = machineKind): (operation: string) => boolean {
-  const allowed = usePermission();
-  return useCallback((operation: string) => allowed(`${kind}.${operation}`), [allowed, kind]);
 }
 
 /**

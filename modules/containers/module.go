@@ -47,10 +47,12 @@ func init() {
 	modules.Register(New())
 }
 
-// The engines' units, which the agent may control. Their settings are no
-// write root: the engines run as root what those name, so only
-// EnsureEngine writes them, once it checked them, and the generic file
-// operations never reach them.
+// The engines' units, which the agent's unit operations may reach. Their
+// settings are no write root: both engines run as root and start what
+// their settings name, such as a runtime in daemon.json or conmon in
+// containers.conf, so only EnsureEngine writes them, once
+// checkEngineSettings has found nothing in them that makes the engine
+// anything but Racksail's.
 func init() {
 	agent.AllowUnit("docker.service")
 	agent.AllowUnit("docker.socket")

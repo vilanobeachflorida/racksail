@@ -20,8 +20,9 @@ const hookOwner = "module:backups"
 
 // Hooks implements modules.HookProvider: accounts' backups stay within
 // what their hosting plans allow, the backup key changes only through the
-// key ceremony, and the snapshots the change pipeline takes before risky
-// changes are listed as restore points.
+// key ceremony, restores put back the settings of what they restore as
+// well as its data, and the snapshots the change pipeline takes before
+// risky changes are listed as restore points.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.use(svc)
 	var regs []hooks.Registration
@@ -44,6 +45,10 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			OnModify: func(ctx context.Context, c *hooks.Context) error { return m.destinationVolumes(ctx, c, op) },
 		})
 	}
+	regs = append(regs, hooks.Registration{
+		Point: hooks.KindPoint(Restore.Name(), "create", changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner, Label: "Backups",
+		Failure: hooks.Block, Deadline: hooks.MaxDeadline, OnModify: m.restoreSettings,
+	})
 	regs = append(regs, hooks.Registration{
 		Point: hooks.KindPattern("", "", string(changeset.StageApplied)), Kind: hooks.Observe, Owner: hookOwner, Label: "Backups",
 		OnObserve: func(ctx context.Context, c *hooks.Context) {
@@ -96,6 +101,63 @@ func (m *Module) destinationVolumes(ctx context.Context, c *hooks.Context, op st
 			return err
 		}
 		if err := capabilities.Contribute(c.ChangeSet, plan.Changes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// restoreSettings adds to a restore asked for from outside the panel's
+// own code, as the API's are, the changes that put the settings of the
+// resources it restores into themselves back as the backup has them, such
+// as a zone's records, which their data alone leaves as they are now. The
+// panel's own restores build those changes themselves, as a whole
+// account's does, or need none, as a restored server's.
+func (m *Module) restoreSettings(ctx context.Context, c *hooks.Context) error {
+	svc := m.services()
+	rd, ok := store.ReaderFrom(ctx)
+	if svc == nil || !ok || c.ChangeSet == nil {
+		return nil
+	}
+	restorers := settingsRestorers(svc)
+	if len(restorers) == 0 {
+		return nil
+	}
+	for _, i := range c.Changes {
+		ch := &c.ChangeSet.Changes[i]
+		var spec RestoreSpec
+		if hooks.FromPanel(ctx, ch) || json.Unmarshal(ch.After, &spec) != nil {
+			continue
+		}
+		var there []*store.Resource
+		for _, rr := range spec.Resources {
+			if rr.Into != "" && rr.Into != rr.ID {
+				continue
+			}
+			if res, err := rd.Get(ctx, rr.ID); err == nil && !res.Deleted() && restorers[res.Kind] != nil {
+				there = append(there, res)
+			}
+		}
+		if len(there) == 0 {
+			continue
+		}
+		point, err := m.pointOf(ctx, svc, rd, spec.Point)
+		if err != nil {
+			return err
+		}
+		// Only an account's backups keep the settings of its resources.
+		if point.Source != SourceBackup || !point.Manifest || point.Scope != ch.Scope {
+			continue
+		}
+		man, _, err := m.manifestOf(ctx, svc, ch.Scope, point)
+		if err != nil {
+			return err
+		}
+		changes, err := settingsBack(ctx, rd, restorers, ch.Scope, man, there, spec.Replace)
+		if err != nil {
+			return err
+		}
+		if err := capabilities.Contribute(c.ChangeSet, changes); err != nil {
 			return err
 		}
 	}
@@ -239,7 +301,7 @@ func askedAnew(now, before []excess) []excess {
 
 // policyAccounts lists the accounts a policy's target takes, in the order
 // its fields name them, with the field that names each.
-func policyAccounts(ctx context.Context, rd store.Reader, t Target) ([]store.ID, map[store.ID]string, error) {
+func policyAccounts(ctx context.Context, rd store.Reader, plans capabilities.AccountPlans, t Target) ([]store.ID, map[store.ID]string, error) {
 	var ids []store.ID
 	fields := map[store.ID]string{}
 	add := func(id store.ID, field string) {
@@ -258,6 +320,10 @@ func policyAccounts(ctx context.Context, rd store.Reader, t Target) ([]store.ID,
 				add(a.ID, "spec.target.allAccounts")
 			}
 		}
+	}
+	err := planAccounts(ctx, rd, plans, t.Plans, func(id store.ID, i int) { add(id, "spec.target.plans["+strconv.Itoa(i)+"]") })
+	if err != nil {
+		return nil, nil, err
 	}
 	for i, id := range t.Accounts {
 		add(id, "spec.target.accounts["+strconv.Itoa(i)+"]")
@@ -305,11 +371,11 @@ func (m *Module) checkPlans(ctx context.Context, c *hooks.Context) error {
 		if err := json.Unmarshal(ch.Before, &before); err != nil {
 			return err
 		}
-		if _, took, err = policyAccounts(ctx, rd, before.Target); err != nil {
+		if _, took, err = policyAccounts(ctx, rd, plans, before.Target); err != nil {
 			return err
 		}
 	}
-	ids, fields, err := policyAccounts(ctx, rd, after.Target)
+	ids, fields, err := policyAccounts(ctx, rd, plans, after.Target)
 	if err != nil {
 		return err
 	}

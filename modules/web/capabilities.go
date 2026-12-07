@@ -196,7 +196,7 @@ type usageReporter struct{}
 // Meters implements capabilities.UsageReporter.
 func (usageReporter) Meters() []capabilities.UsageMeter {
 	return []capabilities.UsageMeter{
-		{Name: "web.sites", Title: "Sites", Description: "Websites and web applications, staging sites included", Unit: capabilities.UsageCount, Kind: Site.Name()},
+		{Name: "web.sites", Title: "Sites", Description: "Sites and web applications, staging sites included", Unit: capabilities.UsageCount, Kind: Site.Name()},
 		{Name: "web.previews", Title: "Preview deployments", Description: "Previews of branches of sites deployed from Git", Unit: capabilities.UsageCount, Kind: Preview.Name()},
 		{Name: "web.disk", Title: "Site files", Description: "The space the account's sites' files take, their releases included", Unit: capabilities.UsageBytes},
 	}
@@ -305,8 +305,9 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 	} else {
 		item.Site.Domain = s.Spec.Name
 	}
+	// Only a database of the site's own account is the site's to name.
 	if s.Spec.Database != "" {
-		if db, err := rd.Get(ctx, s.Spec.Database); err == nil {
+		if db, err := rd.Get(ctx, s.Spec.Database); err == nil && db.Scope == s.Scope {
 			var named struct {
 				Name string `json:"name"`
 			}

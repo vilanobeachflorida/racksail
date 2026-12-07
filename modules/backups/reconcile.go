@@ -251,7 +251,7 @@ func (r *policyReconciler) Apply(ctx context.Context, obj *store.Object[PolicySp
 			st.Next[freq] = nextDue(freq, string(obj.ID)+freq, f.Ran[freq], obj.CreatedAt, s)
 		}
 		if data, err := capabilities.Data.Get(svc.Capabilities); err == nil {
-			if work, err := (resolver{rd: svc.Store, kinds: svc.Kinds, data: data}).resolve(ctx, obj.Spec.Target); err == nil {
+			if work, err := newResolver(svc, data).resolve(ctx, obj.Spec.Target); err == nil {
 				st.Accounts = 0
 				for _, w := range work {
 					if w.Scope.Level == store.ScopeAccount {

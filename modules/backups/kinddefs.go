@@ -2,6 +2,7 @@ package backups
 
 import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -74,10 +75,12 @@ var Policy = store.Define[PolicySpec, PolicyStatus](store.KindInfo{
 	Title: "Backup policy", Plural: "policies",
 	Description: "What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. " +
 		"Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, " +
-		"at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy.",
+		"at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those " +
+		"opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy.",
 	Indexes: []store.Index{
 		{Name: "name", Path: "name", Unique: true, Conflict: ErrPolicyTaken},
 		{Name: "destination", Path: "destinations"},
+		{Name: "plan", Path: "target.plans"},
 		{Name: "account", Path: "target.accounts"},
 		{Name: "resource", Path: "target.resources"},
 	},
@@ -99,6 +102,7 @@ var Policy = store.Define[PolicySpec, PolicyStatus](store.KindInfo{
 			"name":             {CreateOnly: true, Placeholder: "nightly"},
 			"frequency":        {Widget: "select"},
 			"destinations":     {Widget: "resource", Kind: "backups.destination"},
+			"target.plans":     {Widget: "resource", Kind: capabilities.PlanKind},
 			"target.accounts":  {Widget: "resource", Kind: "core.account"},
 			"target.resources": {Widget: "resource"},
 			"target.exclude":   {Advanced: true},
@@ -124,6 +128,7 @@ var Schedule = store.Define[ScheduleSpec, ScheduleStatus](store.KindInfo{
 		Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.everyMinutes"}, {Field: "status.last", Format: "date"}, {Field: "status.snapshots"}, {Field: "status.phase", Format: "status"}},
 		Fields: map[string]store.FieldHint{
 			"name":             {CreateOnly: true, Placeholder: "hourly-sites"},
+			"target.plans":     {Widget: "resource", Kind: capabilities.PlanKind},
 			"target.accounts":  {Widget: "resource", Kind: "core.account"},
 			"target.resources": {Widget: "resource"},
 			"target.exclude":   {Advanced: true},
@@ -154,6 +159,7 @@ var Restore = store.Define[RestoreSpec, RestoreStatus](store.KindInfo{
 	Title: "Restore", Plural: "restores",
 	Description: "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, " +
 		"in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. " +
+		"A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. " +
 		"An account's people restore from their own account's restore points.",
 	Risks:  store.Risks{Create: store.RiskHigh, Update: store.RiskLow, Delete: store.RiskLow},
 	Backup: store.Backup{Exclude: true, Reason: "A restore records what was put back; what it restored is backed up with the resources that hold it."},
@@ -210,6 +216,7 @@ var Replication = store.Define[ReplicationSpec, ReplicationStatus](store.KindInf
 		Fields: map[string]store.FieldHint{
 			"name":             {CreateOnly: true},
 			"to":               {Widget: "resource", Kind: "cluster.server", CreateOnly: true},
+			"target.plans":     {Widget: "resource", Kind: capabilities.PlanKind},
 			"target.accounts":  {Widget: "resource", Kind: "core.account"},
 			"target.resources": {Widget: "resource"},
 		},

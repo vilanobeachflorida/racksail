@@ -31,6 +31,7 @@ import { useApi } from "@/lib/api/context";
 import { AccountSelect } from "../account-select";
 import { filesKey, kindNames, type ShellSpec, type ShellStatus, useKeys } from "../api";
 import { useChange } from "../change";
+import { NoAccounts } from "../no-accounts";
 import { FilesPage, FilesScreen, ListSkeleton, m, Section, useAccountChoice } from "../parts";
 import { keysFromText, keysToText } from "./sftp-users";
 import { useShellOf } from "./terminal";
@@ -369,11 +370,7 @@ function SSHKeys() {
           onRetry={choice.refetch}
         />
       ) : !choice.account ? (
-        <EmptyState
-          icon={KeyRound}
-          title={intl.formatMessage(m("files.account.none"))}
-          description={intl.formatMessage(m("files.account.noneHelp"))}
-        />
+        <NoAccounts icon={KeyRound} />
       ) : (
         <>
           {kind ? (

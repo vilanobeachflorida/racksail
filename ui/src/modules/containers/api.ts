@@ -7,7 +7,6 @@ import type {
   EngineView,
   ImageView,
   ImportedApp,
-  LogLine,
   Owner,
   UpdateCheck,
 } from "./model";
@@ -19,20 +18,6 @@ export type Workload = "apps" | "stacks";
 /** The plural path of a workload's kind. */
 export function workloadOf(kind: string): Workload {
   return kind === "containers.stack" ? "stacks" : "apps";
-}
-
-export async function getLogs(
-  api: ApiClient,
-  workload: Workload,
-  id: string,
-  query: { service?: string; tail?: number } = {},
-): Promise<LogLine[]> {
-  const params = { params: { path: { id }, query } };
-  const body =
-    workload === "apps"
-      ? await unwrap(api.GET("/api/v1/containers/apps/{id}/logs", params))
-      : await unwrap(api.GET("/api/v1/containers/stacks/{id}/logs", params));
-  return body.lines ?? [];
 }
 
 export async function getStats(

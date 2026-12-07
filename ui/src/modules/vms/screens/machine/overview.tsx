@@ -127,7 +127,7 @@ export function OverviewTab({ machine }: { machine: Machine }) {
       {(st?.phase === "failed" || st?.phase === "degraded") && st.message ? (
         <Alert
           tone={st.phase === "failed" ? "danger" : "warning"}
-          title={intl.formatMessage(m("vms.overview.failedTitle"))}
+          title={intl.formatMessage(m("vms.overview.failedTitle"), { phase: st.phase })}
         >
           {codedText(intl, st)}
         </Alert>

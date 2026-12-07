@@ -210,3 +210,148 @@ func TestBackingAnAccountUpNow(t *testing.T) {
 		t.Errorf("an account whose plan takes no backups: %v", err)
 	}
 }
+
+// refusedAt reports whether a change was refused at a field for a bad
+// value.
+func refusedAt(err error, path string) bool {
+	f := i18n.From(err)
+	return f != nil && slices.ContainsFunc(f.Fields, func(fe i18n.FieldError) bool {
+		return fe.Path == path && fe.Code == i18n.ErrBadValue.Code
+	})
+}
+
+// scopesOf lists the scopes of a backup's work, by ID.
+func scopesOf(work []scopeWork) []store.ID {
+	out := make([]store.ID, 0, len(work))
+	for _, w := range work {
+		out = append(out, w.Scope.ID)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// sortedIDs is ids in order, as scopesOf lists them.
+func sortedIDs(ids ...store.ID) []store.ID {
+	out := slices.Clone(ids)
+	slices.Sort(out)
+	return out
+}
+
+// A policy can take the accounts on hosting plans, so each plan's backups
+// go to destinations of their own: it takes every account on its plans
+// with everything the account has, those opened on them or moved to them
+// later too, and none that leave them.
+func TestPoliciesTakeThePlansAccounts(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	offsite := te.destination(t, "offsite")
+	local := te.destination(t, "local")
+	pro := te.plan(t, "Pro", capabilities.PlanBackups{Frequency: capabilities.BackupDaily, KeepDaily: 14})
+	small := te.plan(t, "Small", capabilities.PlanBackups{Frequency: capabilities.BackupDaily, KeepDaily: 7})
+	shop, _ := te.account(t)
+	te.plans.Put(shop.ID, pro)
+	site := te.site(t, shop, "shop", map[string]string{"index.html": "hello"})
+	blog, _ := te.account(t)
+	te.plans.Put(blog.ID, small)
+	te.account(t) // without hosting, on no plan
+
+	proPolicy := te.policy(t, PolicySpec{Name: "pro", Target: Target{Plans: []store.ID{pro.ID}}, Frequency: FrequencyDaily,
+		Keep: Retention{Daily: 14}, Destinations: []store.ID{offsite.ID}})
+	smallPolicy := te.policy(t, PolicySpec{Name: "small", Target: Target{Plans: []store.ID{small.ID}}, Frequency: FrequencyDaily,
+		Keep: Retention{Daily: 7}, Destinations: []store.ID{local.ID}})
+	data, err := capabilities.Data.Get(te.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	takes := func(pol *store.Object[PolicySpec, PolicyStatus]) []scopeWork {
+		t.Helper()
+		work, _, err := te.m.planRun(ctx, te.Services, pol, FrequencyDaily, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return work
+	}
+
+	work := takes(proPolicy)
+	if got := scopesOf(work); !slices.Equal(got, []store.ID{shop.ID}) {
+		t.Fatalf("the Pro policy takes %v", got)
+	}
+	if len(work[0].Resources) != 1 || work[0].Resources[0].Resource.ID != site {
+		t.Errorf("the Pro account's backup takes %+v", work[0].Resources)
+	}
+	if got := scopesOf(takes(smallPolicy)); !slices.Equal(got, []store.ID{blog.ID}) {
+		t.Errorf("the Small policy takes %v", got)
+	}
+
+	// The Pro plan's account goes offsite, and nowhere else.
+	rec := te.run(t, proPolicy)
+	if rec.Outcome != OutcomeSucceeded || !slices.Equal(rec.Scopes, []store.Scope{shop}) ||
+		len(rec.Destinations) != 1 || rec.Destinations[0].Destination != offsite.ID {
+		t.Errorf("the Pro policy's backup = %+v", rec)
+	}
+
+	// An account opened on the plan later is taken, and one moved off it
+	// is left to the policy of the plan it moved to.
+	later, _ := te.account(t)
+	te.plans.Put(later.ID, pro)
+	if got := scopesOf(takes(proPolicy)); !slices.Equal(got, sortedIDs(shop.ID, later.ID)) {
+		t.Errorf("with an account opened on Pro, the Pro policy takes %v", got)
+	}
+	te.plans.Put(shop.ID, small)
+	if got := scopesOf(takes(proPolicy)); !slices.Equal(got, []store.ID{later.ID}) {
+		t.Errorf("with an account moved off Pro, the Pro policy takes %v", got)
+	}
+	if got := scopesOf(takes(smallPolicy)); !slices.Equal(got, sortedIDs(shop.ID, blog.ID)) {
+		t.Errorf("with an account moved to Small, the Small policy takes %v", got)
+	}
+}
+
+// A policy names plans that are there, and takes the accounts on them no
+// more often, and keeps no more of their backups, than the plans allow.
+func TestPlanTargetsAreChecked(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	small := te.plan(t, "Small", capabilities.PlanBackups{Frequency: capabilities.BackupWeekly, KeepWeekly: 2})
+	free := te.plan(t, "Free", capabilities.PlanBackups{Frequency: capabilities.BackupNone})
+	acct, _ := te.account(t)
+	te.plans.Put(acct.ID, small)
+	submit := func(spec PolicySpec) error {
+		spec.Destinations = []store.ID{dest.ID}
+		_, err := te.Submit(t, changeset.Request{Title: "Add " + spec.Name, Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: Policy.Name(), ID: store.NewID(Policy.Info().Prefix), Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+		}}})
+		return err
+	}
+	weekly := func(name string, target Target) PolicySpec {
+		return PolicySpec{Name: name, Target: target, Frequency: FrequencyWeekly, Keep: Retention{Weekly: 2}}
+	}
+
+	if err := submit(weekly("gone", Target{Plans: []store.ID{store.NewID(planKind.Info().Prefix)}})); !refusedAt(err, "spec.target.plans[0]") {
+		t.Errorf("a plan that isn't there: %v", err)
+	}
+	if err := submit(weekly("account", Target{Plans: []store.ID{small.ID, acct.ID}})); !refusedAt(err, "spec.target.plans[1]") {
+		t.Errorf("an account named as a plan: %v", err)
+	}
+	if err := submit(weekly("every", Target{AllAccounts: true, Plans: []store.ID{small.ID}})); !refusedAt(err, "spec.target.plans") {
+		t.Errorf("plans beside every account: %v", err)
+	}
+
+	f := planRefusals(t, submit(PolicySpec{Name: "daily", Target: Target{Plans: []store.ID{small.ID}}, Frequency: FrequencyDaily, Keep: Retention{Daily: 7}}))
+	if len(f) != 2 || !refusedFor(f, "spec.frequency", "daily_backups", "Small") || !refusedFor(f, "spec.keep.daily", "backup_retention", "Small") {
+		t.Errorf("daily backups of a weekly plan's accounts: %+v", f)
+	}
+	other, _ := te.account(t)
+	te.plans.Put(other.ID, free)
+	f = planRefusals(t, submit(weekly("free", Target{Plans: []store.ID{small.ID, free.ID}})))
+	if len(f) != 1 || !refusedFor(f, "spec.target.plans[1]", "backups", "Free") {
+		t.Errorf("the accounts of a plan that takes no backups: %+v", f)
+	}
+
+	// Within the plans it goes through, as does a plan no account is on
+	// yet.
+	empty := te.plan(t, "Empty", capabilities.PlanBackups{Frequency: capabilities.BackupDaily, KeepDaily: 7})
+	if err := submit(weekly("small", Target{Plans: []store.ID{small.ID, empty.ID}})); err != nil {
+		t.Errorf("a policy within its plans: %v", err)
+	}
+}

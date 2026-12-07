@@ -2,7 +2,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { useIntl } from "react-intl";
 import { createResource, updateResource } from "@/app/screens/resources/api";
-import { resourceTitle } from "@/app/screens/resources/kinds";
+import { type Kind, resourceTitle } from "@/app/screens/resources/kinds";
 import { isForbidden, useResourceList } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent } from "@/design/components/ui/card";
@@ -49,7 +49,14 @@ const defaultKeep: Record<Frequency, Retention> = {
 
 const periods = ["hourly", "daily", "weekly", "monthly", "yearly", "last"] as const;
 
-type Taken = "all" | "some" | "none";
+type Taken = "all" | "plans" | "some" | "none";
+
+const takenMessages = {
+  all: m("backups.policyForm.allAccounts"),
+  plans: m("backups.policyForm.planAccounts"),
+  some: m("backups.policyForm.someAccounts"),
+  none: m("backups.policyForm.noAccounts"),
+};
 
 /** Lines of a text area, trimmed, without the empty ones. */
 const lines = (text: string) =>
@@ -68,6 +75,49 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** Checkboxes for the resources of a kind, ticked as chosen says. */
+function Choices({
+  name,
+  kind,
+  chosen,
+  onChange,
+  failed,
+}: {
+  name: string;
+  kind: Kind | undefined;
+  chosen: Set<string>;
+  onChange: (next: Set<string>) => void;
+  failed: string;
+}) {
+  const items = useResourceList(kind);
+  if (items.isError && !isForbidden(items.error)) {
+    return <ErrorState title={failed} error={items.error} onRetry={() => void items.refetch()} />;
+  }
+  return (
+    <ul className="ms-7 grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
+      {list(items.data?.items)
+        .filter((r) => !r.deletedAt)
+        .map((r) => (
+          <li key={r.id} className="flex items-center gap-2">
+            <Checkbox
+              id={`policy-${name}-${r.id}`}
+              checked={chosen.has(r.id)}
+              onCheckedChange={(on) => {
+                const next = new Set(chosen);
+                if (on === true) next.add(r.id);
+                else next.delete(r.id);
+                onChange(next);
+              }}
+            />
+            <Label htmlFor={`policy-${name}-${r.id}`} className="font-normal">
+              {resourceTitle(kind, r)}
+            </Label>
+          </li>
+        ))}
+    </ul>
+  );
+}
+
 /** Creates a policy, or changes one. */
 function PolicyForm({ policy }: { policy?: Policy }) {
   const intl = useIntl();
@@ -76,7 +126,9 @@ function PolicyForm({ policy }: { policy?: Policy }) {
   const change = useBackupsChange();
   const kind = useKind(kindNames.policy).kind;
   const accountKind = useKind("core.account").kind;
-  const accounts = useResourceList(accountKind);
+  // Plans are the hosting module's, and a policy takes the accounts on
+  // them only while hosting is on.
+  const planKind = useKind("hosting.plan").kind;
   const destinations = useDestinations();
   const spec = policy?.spec;
   const target = spec?.target;
@@ -86,13 +138,20 @@ function PolicyForm({ policy }: { policy?: Policy }) {
   const [taken, setTaken] = useState<Taken>(
     target?.allAccounts
       ? "all"
-      : list(target?.accounts).length > 0
-        ? "some"
-        : spec
-          ? "none"
-          : "all",
+      : list(target?.plans).length > 0
+        ? "plans"
+        : list(target?.accounts).length > 0
+          ? "some"
+          : spec
+            ? "none"
+            : "all",
   );
   const [chosen, setChosen] = useState<Set<string>>(new Set(list(target?.accounts)));
+  const [chosenPlans, setChosenPlans] = useState<Set<string>>(new Set(list(target?.plans)));
+  const takenChoices: readonly Taken[] =
+    planKind || list(target?.plans).length > 0
+      ? ["all", "plans", "some", "none"]
+      : ["all", "some", "none"];
   const [paths, setPaths] = useState(list(target?.paths).join("\n"));
   const [exclude, setExclude] = useState(list(target?.exclude).join("\n"));
   const [frequency, setFrequency] = useState<Frequency>(spec?.frequency ?? "daily");
@@ -111,6 +170,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
       target: {
         ...(server ? { server: true } : {}),
         ...(taken === "all" ? { allAccounts: true } : {}),
+        ...(taken === "plans" ? { plans: [...chosenPlans] } : {}),
         ...(taken === "some" ? { accounts: [...chosen] } : {}),
         ...(lines(paths).length > 0 ? { paths: lines(paths) } : {}),
         ...(lines(exclude).length > 0 ? { exclude: lines(exclude) } : {}),
@@ -197,51 +257,31 @@ function PolicyForm({ policy }: { policy?: Policy }) {
               onValueChange={(v) => setTaken(v as Taken)}
               aria-label={intl.formatMessage(m("backups.policyForm.accounts"))}
             >
-              {(["all", "some", "none"] as const).map((t) => (
+              {takenChoices.map((t) => (
                 <div key={t} className="flex items-center gap-3">
                   <RadioGroupItem id={`policy-accounts-${t}`} value={t} />
                   <Label htmlFor={`policy-accounts-${t}`}>
-                    {intl.formatMessage(
-                      t === "all"
-                        ? m("backups.policyForm.allAccounts")
-                        : t === "some"
-                          ? m("backups.policyForm.someAccounts")
-                          : m("backups.policyForm.noAccounts"),
-                    )}
+                    {intl.formatMessage(takenMessages[t])}
                   </Label>
                 </div>
               ))}
             </RadioGroup>
-            {taken === "some" && accounts.isError && !isForbidden(accounts.error) ? (
-              <ErrorState
-                title={intl.formatMessage(m("backups.policyForm.accountsFailed"))}
-                error={accounts.error}
-                onRetry={() => void accounts.refetch()}
+            {taken === "plans" ? (
+              <Choices
+                name="plan"
+                kind={planKind}
+                chosen={chosenPlans}
+                onChange={setChosenPlans}
+                failed={intl.formatMessage(m("backups.policyForm.plansFailed"))}
               />
             ) : taken === "some" ? (
-              <ul className="ms-7 grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
-                {list(accounts.data?.items)
-                  .filter((a) => !a.deletedAt)
-                  .map((a) => (
-                    <li key={a.id} className="flex items-center gap-2">
-                      <Checkbox
-                        id={`policy-account-${a.id}`}
-                        checked={chosen.has(a.id)}
-                        onCheckedChange={(on) =>
-                          setChosen((prev) => {
-                            const next = new Set(prev);
-                            if (on === true) next.add(a.id);
-                            else next.delete(a.id);
-                            return next;
-                          })
-                        }
-                      />
-                      <Label htmlFor={`policy-account-${a.id}`} className="font-normal">
-                        {resourceTitle(accountKind, a)}
-                      </Label>
-                    </li>
-                  ))}
-              </ul>
+              <Choices
+                name="account"
+                kind={accountKind}
+                chosen={chosen}
+                onChange={setChosen}
+                failed={intl.formatMessage(m("backups.policyForm.accountsFailed"))}
+              />
             ) : null}
             <Field
               label={intl.formatMessage(m("backups.policyForm.paths"))}

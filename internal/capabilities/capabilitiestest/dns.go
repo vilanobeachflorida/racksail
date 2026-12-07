@@ -248,3 +248,42 @@ func (d *DNS) Check(ctx context.Context, records []capabilities.DNSRecord) ([]ca
 	}
 	return out, nil
 }
+
+// DNSNames is a fake of dns.names, using the names a test gives it.
+type DNSNames struct {
+	// Err, when set, is what every call answers.
+	Err error
+
+	mu   sync.Mutex
+	uses []capabilities.DNSNameUse
+}
+
+var _ capabilities.DNSNameUsers = (*DNSNames)(nil)
+
+// NewDNSNames returns a fake using the names given.
+func NewDNSNames(uses ...capabilities.DNSNameUse) *DNSNames {
+	return &DNSNames{uses: uses}
+}
+
+// Use adds names in use.
+func (n *DNSNames) Use(uses ...capabilities.DNSNameUse) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.uses = append(n.uses, uses...)
+}
+
+// NamesUnder implements capabilities.DNSNameUsers.
+func (n *DNSNames) NamesUnder(_ context.Context, _ store.Reader, domain string) ([]capabilities.DNSNameUse, error) {
+	if n.Err != nil {
+		return nil, n.Err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []capabilities.DNSNameUse
+	for _, u := range n.uses {
+		if capabilities.NameUnder(u.Name, domain) {
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}

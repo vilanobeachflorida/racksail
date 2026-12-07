@@ -575,8 +575,8 @@ describe("the automations screens", () => {
       }),
     });
     await user.click(await screen.findByRole("button", { name: "Run now" }));
-    await user.click(await screen.findByRole("switch", { name: "Dry run" }));
-    await user.click(screen.getByRole("button", { name: "Start the dry run" }));
+    await user.click(await screen.findByRole("switch", { name: "Preview only" }));
+    await user.click(screen.getByRole("button", { name: "Preview the run" }));
     await waitFor(() => expect(body).toEqual({ inputs: {}, dryRun: true }));
     expect(new URL(url).searchParams.get("dryRun")).toBe("true");
     // Once the action has finished, the dialog links to the run it started.

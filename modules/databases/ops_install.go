@@ -51,6 +51,29 @@ func trusted(env *agent.Env, key vendorKey, fingerprint string) bool {
 	return env.System.Name == "sim" && simVendor.fingerprint != "" && fingerprint == simVendor.fingerprint
 }
 
+// errUnpinned is a kept vendor key that isn't the pinned one, or no key
+// at all, which InstallVendorKey replaces when it runs again.
+var errUnpinned = errors.New("the kept key isn't the one Racksail pins")
+
+// pinnedKey reads a vendor key InstallVendorKey kept and checks it against
+// the pin again: the file is among the panel's settings, which the panel
+// can write, and only the binary says what the key must be.
+func pinnedKey(ctx context.Context, env *agent.Env, name string) ([]byte, error) {
+	k := vendorKeys[name]
+	key, err := env.System.Files.ReadFile(ctx, keyPath(name), maxKeyBytes)
+	if err != nil {
+		return nil, err
+	}
+	fp, err := fingerprintOf(key)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w: %w", keyPath(name), errUnpinned, err)
+	}
+	if !trusted(env, k, fp) {
+		return nil, fmt.Errorf("%w: %w", errUnpinned, ErrVendorKey.New("key", keyPath(name), "vendor", k.Title, "fingerprint", fp))
+	}
+	return key, nil
+}
+
 // VendorKeyInput names a vendor key.
 type VendorKeyInput struct {
 	Key string `json:"key" enum:"pgdg,mysql" doc:"The vendor key"`
@@ -78,10 +101,8 @@ var InstallVendorKey = agent.Register(agent.Def[VendorKeyInput, agent.Result]{
 	Run: func(ctx context.Context, env *agent.Env, in VendorKeyInput) (agent.Result, error) {
 		k := vendorKeys[in.Key]
 		files := env.System.Files
-		if have, err := files.ReadFile(ctx, keyPath(in.Key), maxKeyBytes); err == nil {
-			if fp, err := fingerprintOf(have); err == nil && trusted(env, k, fp) {
-				return agent.Unchanged(), nil
-			}
+		if _, err := pinnedKey(ctx, env, in.Key); err == nil {
+			return agent.Unchanged(), nil
 		}
 		effect := system.Effect{Type: system.EffectDownload, Action: "download", Target: k.Title + " key", Source: k.URL}
 		if env.Check {
@@ -143,8 +164,9 @@ var EnsurePostgresRepository = agent.Register(agent.Def[RepositoryInput, agent.R
 	Run: func(ctx context.Context, env *agent.Env, _ RepositoryInput) (agent.Result, error) {
 		files := env.System.Files
 		effect := system.Effect{Type: system.EffectPackage, Action: "add-source", Target: "postgresql", Source: pgdg.URI}
-		key, err := files.ReadFile(ctx, keyPath("pgdg"), maxKeyBytes)
-		if errors.Is(err, system.ErrNotFound) && env.Check {
+		key, err := pinnedKey(ctx, env, "pgdg")
+		if env.Check && (errors.Is(err, system.ErrNotFound) || errors.Is(err, errUnpinned)) {
+			// InstallVendorKey, which runs first, fetches the key.
 			return agent.Changed(effect), nil
 		}
 		if err != nil {
@@ -185,6 +207,31 @@ var EnsurePostgresRepository = agent.Register(agent.Def[RepositoryInput, agent.R
 			}
 		}
 		return agent.Changed(effects...), nil
+	},
+})
+
+// RemoveClusterConfig removes what EnsurePostgresRepository tells
+// PostgreSQL's packages.
+var RemoveClusterConfig = agent.Register(agent.Def[RepositoryInput, agent.Result]{
+	Name:        "databases.RemoveClusterConfig",
+	Summary:     "Let PostgreSQL's packages make clusters again",
+	Description: "Removes the file EnsurePostgresRepository wrote to tell PostgreSQL's packages not to make clusters of their own.",
+	Effects: func(RepositoryInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "remove", Target: clusterConfigPath}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, _ RepositoryInput) (agent.Result, error) {
+		files := env.System.Files.Beneath("/etc")
+		if _, err := files.Stat(ctx, clusterConfigPath); errors.Is(err, system.ErrNotFound) {
+			return agent.Unchanged(), nil
+		} else if err != nil {
+			return agent.Result{}, err
+		}
+		if !env.Check {
+			if err := files.Remove(ctx, clusterConfigPath); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		return agent.Changed(system.Effect{Type: system.EffectFile, Action: "remove", Target: clusterConfigPath}), nil
 	},
 })
 
@@ -330,14 +377,11 @@ var InstallRelease = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 			a := system.Archive{URL: f.URL, Size: r.MaxBytes, Format: r.Format, Dest: dir, StripComponents: r.Strip}
 			switch r.Verify {
 			case verifySignature:
-				key, err := files.ReadFile(ctx, keyPath(r.Key), maxKeyBytes)
-				if err != nil {
-					return agent.Result{}, fmt.Errorf("the %s key: %w", vendorKeys[r.Key].Title, err)
-				}
 				// Checked again as it is used: only the vendor's key may
 				// vouch for what root runs.
-				if fp, err := fingerprintOf(key); err != nil || !trusted(env, vendorKeys[r.Key], fp) {
-					return agent.Result{}, fmt.Errorf("%s isn't the %s key Racksail pins: %w", keyPath(r.Key), vendorKeys[r.Key].Title, system.ErrInvalid)
+				key, err := pinnedKey(ctx, env, r.Key)
+				if err != nil {
+					return agent.Result{}, fmt.Errorf("the %s key: %w", vendorKeys[r.Key].Title, err)
 				}
 				a.Signature = &system.ArchiveSignature{Key: r.Key, URL: f.Signature, PublicKey: key}
 			case verifyChecksum:

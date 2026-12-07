@@ -31,5 +31,7 @@
   "error.web.nothing_deployed": "Nothing has been deployed yet. Deploy the site to put it online.",
   "error.web.site_down": "The site isn't running: {unit} is {state}. Its log says why.",
   "error.web.build_waiting": "{site} waits for the first build of {runtime} the builder makes for it. Try again once the build is in place.",
-  "error.web.build_pending": "The builder is making the site's {runtime}; the site starts once its first build is in place."
+  "error.web.build_pending": "The builder is making the site's {runtime}; the site starts once its first build is in place.",
+  "error.web.database_elsewhere": "The database {database} belongs to another account, so a site of this one can't use it.",
+  "error.web.staging_elsewhere": "The site {site} belongs to another account, so a site of this one can't be its staging copy."
 }

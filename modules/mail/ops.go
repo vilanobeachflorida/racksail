@@ -21,22 +21,24 @@ import (
 	"github.com/vilanobeachflorida/racksail/modules/mail/render"
 )
 
-// What the agent may touch for the mail module: Postfix's, Cyrus's,
-// Rspamd's and Roundcube's configuration, the mail service's state and the
-// directory Postfix hands mail to Cyrus through, and the units of the
-// software.
+// What the agent may touch for the mail module: Rspamd's configuration,
+// Roundcube's plugins, the mail service's state and the directory Postfix
+// hands mail to Cyrus through, and the units of the software. Rspamd runs
+// as _rspamd from the start, so its configuration can make nothing run as
+// root, and only webmail's PHP, as webmail's user, loads Roundcube's
+// plugins. Postfix's master runs as root, and Cyrus's does until it has
+// bound its services, so Postfix's configuration is ConfigurePostfix's
+// alone to write and Cyrus's ConfigureCyrus's. Roundcube's package loads
+// config.inc.php as root when it is upgraded, so that is
+// ConfigureWebmail's alone to write.
 func init() {
 	for _, root := range []string{
-		render.PostfixDir, path.Dir(render.RspamdLocal), render.IMAPDConf, render.CyrusConf,
-		mailauth.StateDir, render.SpoolDir, path.Dir(render.RoundcubeConfig), path.Dir(path.Dir(render.RoundcubePlugin)), render.WebmailState,
+		path.Dir(render.RspamdLocal),
+		mailauth.StateDir, render.SpoolDir, path.Dir(path.Dir(render.RoundcubePlugin)), render.WebmailState,
 		render.CyrusSpool + "/domain", render.SieveDir + "/domain", render.ValkeyState,
 	} {
 		agent.AllowWrite(root)
 	}
-	// Postfix's master and the postfix command run as root what main.cf
-	// and master.cf say, so only WriteConfig, which checks them, writes
-	// there.
-	agent.Guard(render.PostfixDir)
 	agent.AllowRead(path.Dir(render.RoundcubeSQL))
 	for _, unit := range []string{"postfix.service", "postfix@-.service", "cyrus-imapd.service", "rspamd.service", "valkey-server.service"} {
 		agent.AllowUnit(unit)
@@ -96,7 +98,7 @@ func (in WriteConfigInput) Validate() error {
 		return errors.New("give between 1 and 100 files")
 	}
 	for _, f := range in.Files {
-		if err := f.validate(); err != nil {
+		if err := f.input().Validate(); err != nil {
 			return err
 		}
 	}
@@ -108,35 +110,8 @@ func (in WriteConfigInput) Validate() error {
 	return nil
 }
 
-// postfixFile returns a file's name inside Postfix's directory, which
-// root's Postfix reads.
-func (f ConfigFile) postfixFile() (string, bool) {
-	return strings.CutPrefix(f.Path, render.PostfixDir+"/")
-}
-
 func (f ConfigFile) input() agent.WriteFileInput {
 	return agent.WriteFileInput{Path: f.Path, Content: f.Content, Mode: f.Mode, Owner: f.Owner}
-}
-
-// validate checks a file: Postfix's only once nothing in it decides what
-// Postfix runs or writes as root, and root's alone.
-func (f ConfigFile) validate() error {
-	name, ok := f.postfixFile()
-	if !ok {
-		return f.input().Validate()
-	}
-	if err := agent.CheckGuardedFile(f.input()); err != nil {
-		return err
-	}
-	return render.CheckPostfixFile(name, f.Content)
-}
-
-// write writes a file the way its directory asks.
-func (f ConfigFile) write(ctx context.Context, env *agent.Env) (agent.Result, error) {
-	if _, ok := f.postfixFile(); ok {
-		return agent.WriteGuarded(ctx, env, f.input())
-	}
-	return invoke[agent.Result](ctx, env, agent.WriteFile, f.input())
 }
 
 // WriteConfig writes files and reloads or restarts the units that read
@@ -156,7 +131,7 @@ var WriteConfig = agent.Register(agent.Def[WriteConfigInput, agent.Result]{
 	Run: func(ctx context.Context, env *agent.Env, in WriteConfigInput) (agent.Result, error) {
 		var res agent.Result
 		for _, f := range in.Files {
-			r, err := f.write(ctx, env)
+			r, err := invoke[agent.Result](ctx, env, agent.WriteFile, f.input())
 			if err != nil {
 				return res, err
 			}

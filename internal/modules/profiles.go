@@ -34,8 +34,8 @@ type ProfileInfo struct {
 // Profiles lists the profiles in the order the wizard shows them.
 func Profiles() []ProfileInfo {
 	return []ProfileInfo{
-		{AllInOne, "All-in-one", "Websites, email, DNS, databases, apps, storage and virtual machines on one server."},
-		{WebHosting, "Web hosting", "Websites, databases, email and DNS for you or your customers."},
+		{AllInOne, "All-in-one", "Sites, email, DNS, databases, apps, storage and virtual machines on one server."},
+		{WebHosting, "Web hosting", "Sites, databases, email and DNS for you or your customers."},
 		{HomeServer, "Home server", "Storage, shares, apps and virtual machines for a home or small office."},
 		{VirtualizationHost, "Virtualization host", "Virtual machines and containers on your own hardware."},
 		{MailServer, "Mail server", "Email with its own DNS."},

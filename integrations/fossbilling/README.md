@@ -10,7 +10,7 @@ It is one PHP file with no dependencies beyond FOSSBilling itself, for FOSSBilli
 2. In Racksail, make an API token that may open and change hosting accounts: under your profile, **API tokens**, with the permissions `core.account.*`, `core.user.*` and `hosting.*`. A reseller's token opens accounts as that reseller's customers, so a reseller can run FOSSBilling of their own.
 3. In FOSSBilling, under **System → Hosting plans and servers**, add a server:
    - **Server manager**: Racksail
-   - **Hostname**: the panel's name, such as `panel.racksail.com`
+   - **Hostname**: the panel's name, such as `panel.example.com`
    - **Port**: the panel's port, `8443` unless you changed it, or `443` when the panel is served on the standard port
    - **API token**: the token from step 2
 

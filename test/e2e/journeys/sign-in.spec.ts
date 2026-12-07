@@ -40,7 +40,7 @@ async function confirmIt(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Confirm it's you" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("textbox", { name: "Password" }).fill(admin.password);
-  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await dialog.getByRole("button", { name: "Check and continue" }).click();
   await expect(dialog).toBeHidden();
 }
 

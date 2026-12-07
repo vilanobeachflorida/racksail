@@ -3256,7 +3256,7 @@
           },
           "site": {
             "$ref": "#/components/schemas/SiteItem",
-            "description": "A website"
+            "description": "A site"
           },
           "siteAnalytics": {
             "$ref": "#/components/schemas/SiteAnalyticsItem",
@@ -6751,7 +6751,7 @@
       },
       "BackupsPolicy": {
         "additionalProperties": false,
-        "description": "Backup policy: What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy.",
+        "description": "Backup policy: What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -7469,7 +7469,7 @@
       },
       "BackupsRestore": {
         "additionalProperties": false,
-        "description": "Restore: Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points.",
+        "description": "Restore: Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -8558,6 +8558,17 @@
                 "/mnt/racksail/tank/media"
               ]
             ],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "plans": {
+            "description": "Hosting plans whose accounts it takes, with everything they have, those opened on or moved to them later too",
             "items": {
               "type": "string"
             },
@@ -10477,7 +10488,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "disabled": {
-            "description": "Stops sending until the channel is enabled again",
+            "description": "Stops sending until the channel is resumed",
             "type": "boolean"
           },
           "events": {
@@ -10960,7 +10971,7 @@
             "type": "integer"
           },
           "automatic": {
-            "description": "Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its websites",
+            "description": "Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its sites",
             "type": "boolean"
           },
           "method": {
@@ -11086,7 +11097,7 @@
       },
       "ClusterMove": {
         "additionalProperties": false,
-        "description": "Account move: Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
+        "description": "Account move: Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -12809,7 +12820,7 @@
             "type": "string"
           },
           "reached": {
-            "description": "Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own",
+            "description": "Since when the standby reaches the sites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own",
             "format": "date-time",
             "type": "string"
           },
@@ -12854,7 +12865,7 @@
             ]
           },
           "unchecked": {
-            "description": "Why the standby couldn't tell whether the websites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own",
+            "description": "Why the standby couldn't tell whether the sites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own",
             "type": "string"
           },
           "unfrozen": {
@@ -18177,7 +18188,7 @@
       },
       "CoreServiceCertificate": {
         "additionalProperties": false,
-        "description": "Service certificate: A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
+        "description": "Service certificate: A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -32636,7 +32647,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "disabled": {
-            "description": "Stops telling the billing system anything until it is enabled again",
+            "description": "Stops telling the billing system anything until it is resumed",
             "type": "boolean"
           },
           "events": {
@@ -73395,7 +73406,7 @@
       },
       "WebSite": {
         "additionalProperties": false,
-        "description": "Site: A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
+        "description": "Site: A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -74522,7 +74533,7 @@
             "type": "string"
           },
           "disabled": {
-            "description": "Stops sending events until the webhook is enabled again",
+            "description": "Stops sending events until the webhook is resumed",
             "type": "boolean"
           },
           "events": {
@@ -81258,7 +81269,7 @@
     },
     "/api/v1/backups/accounts/{account}/restore": {
       "post": {
-        "description": "Restores an account as one of its backups has it, in one change: the resources deleted since are made again from the settings the backup kept, by the modules that keep them, and every resource's data is put back. What is there now is snapshotted first, so the restore can be put back too.",
+        "description": "Restores an account as one of its backups has it, in one change: the resources deleted since are made again from the settings the backup kept, by the modules that keep them, those still there get back the settings their modules put back, such as a zone's records, and every resource's data is put back. What is there now is snapshotted first, so the restore can be put back too.",
         "operationId": "restoreBackupsAccount",
         "parameters": [
           {
@@ -83941,7 +83952,7 @@
     },
     "/api/v1/backups/policies": {
       "get": {
-        "description": "What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Lists the policies you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy. Lists the policies you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listBackupsPolicies",
         "parameters": [
           {
@@ -83993,7 +84004,7 @@
             }
           },
           {
-            "description": "The order: id, createdAt, updatedAt, generation, phase, name, destination, account, resource, with - in front for the reverse",
+            "description": "The order: id, createdAt, updatedAt, generation, phase, name, destination, plan, account, resource, with - in front for the reverse",
             "in": "query",
             "name": "sort",
             "schema": {
@@ -84028,6 +84039,14 @@
             "description": "Only those whose destinations is this value",
             "in": "query",
             "name": "destination",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose target.plans is this value",
+            "in": "query",
+            "name": "plan",
             "schema": {
               "type": "string"
             }
@@ -84107,7 +84126,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createBackupsPolicy",
         "parameters": [
           {
@@ -84283,7 +84302,7 @@
         "x-racksail-risk": "high"
       },
       "get": {
-        "description": "Returns one backup policy: its settings (spec), and what Racksail last saw of it (status). What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy.",
+        "description": "Returns one backup policy: its settings (spec), and what Racksail last saw of it (status). What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy.",
         "operationId": "getBackupsPolicy",
         "parameters": [
           {
@@ -85247,7 +85266,7 @@
     },
     "/api/v1/backups/restores": {
       "get": {
-        "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Lists the restores you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points. Lists the restores you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listBackupsRestores",
         "parameters": [
           {
@@ -85381,7 +85400,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createBackupsRestore",
         "parameters": [
           {
@@ -85557,7 +85576,7 @@
         "x-racksail-risk": "low"
       },
       "get": {
-        "description": "Returns one restore: its settings (spec), and what Racksail last saw of it (status). Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points.",
+        "description": "Returns one restore: its settings (spec), and what Racksail last saw of it (status). Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points.",
         "operationId": "getBackupsRestore",
         "parameters": [
           {
@@ -89251,7 +89270,7 @@
     },
     "/api/v1/cluster/moves": {
       "get": {
-        "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Lists the moves you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Lists the moves you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listClusterMoves",
         "parameters": [
           {
@@ -89385,7 +89404,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createClusterMove",
         "parameters": [
           {
@@ -89561,7 +89580,7 @@
         "x-racksail-risk": "medium"
       },
       "get": {
-        "description": "Returns one account move: its settings (spec), and what Racksail last saw of it (status). Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
+        "description": "Returns one account move: its settings (spec), and what Racksail last saw of it (status). Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
         "operationId": "getClusterMove",
         "parameters": [
           {
@@ -105329,7 +105348,7 @@
     },
     "/api/v1/core/service-certificates": {
       "get": {
-        "description": "A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Lists the service certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Lists the service certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listCoreServiceCertificates",
         "parameters": [
           {
@@ -105487,7 +105506,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createCoreServiceCertificate",
         "parameters": [
           {
@@ -105663,7 +105682,7 @@
         "x-racksail-risk": "low"
       },
       "get": {
-        "description": "Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
+        "description": "Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
         "operationId": "getCoreServiceCertificate",
         "parameters": [
           {
@@ -174427,7 +174446,7 @@
     },
     "/api/v1/web/sites": {
       "get": {
-        "description": "A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Lists the sites you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Lists the sites you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listWebSites",
         "parameters": [
           {
@@ -174609,7 +174628,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createWebSite",
         "parameters": [
           {
@@ -174785,7 +174804,7 @@
         "x-racksail-risk": "high"
       },
       "get": {
-        "description": "Returns one site: its settings (spec), and what Racksail last saw of it (status). A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
+        "description": "Returns one site: its settings (spec), and what Racksail last saw of it (status). A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
         "operationId": "getWebSite",
         "parameters": [
           {

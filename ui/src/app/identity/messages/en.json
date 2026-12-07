@@ -432,7 +432,7 @@
   "identity.stateOn": "On",
   "identity.stepUpAddon": "Second step",
   "identity.stepUpCode": "Authenticator code",
-  "identity.stepUpConfirm": "Confirm",
+  "identity.stepUpConfirm": "Check and continue",
   "identity.stepUpContinueAt": "Continue at {provider}",
   "identity.stepUpDescription": "This is a sensitive change, so the panel checks it's really you. It won't ask again for a few minutes.",
   "identity.stepUpDirectoryPassword": "Your password at {provider}",

@@ -269,15 +269,6 @@ var rules = []rule{
 		Description: "A shared SQL server runs with the engine's small default memory on a server measured to have room for much more: the measured default."}, dbMemoryDefault},
 }
 
-// Rules lists every rule.
-func Rules() []RuleInfo {
-	out := make([]RuleInfo, len(rules))
-	for i, r := range rules {
-		out[i] = r.RuleInfo
-	}
-	return out
-}
-
 func ruleByID(id string) (rule, bool) {
 	i := slices.IndexFunc(rules, func(r rule) bool { return r.ID == id })
 	if i < 0 {

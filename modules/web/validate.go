@@ -380,10 +380,80 @@ func validateSite(ctx context.Context, obj, old *store.Object[SiteSpec, SiteStat
 	if s.Database != "" && !s.Database.Valid() {
 		bad("database", "it isn't a database's ID")
 	}
+	if s.Staging != nil && !s.Staging.Of.Valid() {
+		bad("staging.of", "it isn't a site's ID")
+	}
 	if len(fields) > 0 {
 		return i18n.Invalid(fields...)
 	}
+	if err := checkReferences(ctx, obj, old); err != nil {
+		return err
+	}
 	return checkWWWNames(ctx, obj)
+}
+
+// checkReferences holds what a site names to resources of its own account:
+// its database, whose password its processes get, and the production site
+// of a staging copy, whose files and data it copies and pushes over. Like
+// containers' checkShare, it reads only what every resource has, its kind,
+// scope and whether it is being deleted, never the database's settings,
+// which are the databases module's own. A database a site already names
+// may go away under it, which the site's reconcile reports.
+func checkReferences(ctx context.Context, obj, old *store.Object[SiteSpec, SiteStatus]) error {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	var fields []i18n.FieldError
+	bad := func(path, reason string) {
+		fields = append(fields, i18n.Field(path, i18n.ErrBadValue, "reason", reason))
+	}
+	if db := obj.Spec.Database; db != "" {
+		changed := old == nil || old.Spec.Database != db
+		r, err := rd.Get(ctx, db)
+		switch {
+		case store.ErrNotFound.Is(err):
+			if changed {
+				bad("spec.database", "there is no such database")
+			}
+		case err != nil:
+			return err
+		case r.Kind != databaseKind:
+			bad("spec.database", "it isn't a database")
+		case r.Scope != obj.Scope:
+			fields = append(fields, i18n.Field("spec.database", ErrDatabaseElsewhere, "database", string(db)))
+		case changed && r.Deleted():
+			bad("spec.database", "the database is being deleted")
+		}
+	}
+	// What a staging copy is a copy of can't change, so it is checked once.
+	if link := obj.Spec.Staging; link != nil && old == nil {
+		r, err := rd.Get(ctx, link.Of)
+		switch {
+		case store.ErrNotFound.Is(err):
+			bad("spec.staging.of", "there is no such site")
+		case err != nil:
+			return err
+		case r.Kind != siteKind:
+			bad("spec.staging.of", "it isn't a site")
+		case r.Scope != obj.Scope:
+			fields = append(fields, i18n.Field("spec.staging.of", ErrStagingElsewhere, "site", string(link.Of)))
+		case r.Deleted():
+			bad("spec.staging.of", "the site is being deleted")
+		default:
+			var prod SiteSpec
+			if err := json.Unmarshal(r.Spec, &prod); err != nil {
+				return err
+			}
+			if prod.Staging != nil {
+				bad("spec.staging.of", "it is itself a staging copy")
+			}
+		}
+	}
+	if len(fields) > 0 {
+		return i18n.Invalid(fields...)
+	}
+	return nil
 }
 
 // maxArchive bounds an app's release.

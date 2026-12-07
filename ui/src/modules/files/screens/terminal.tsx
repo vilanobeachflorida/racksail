@@ -16,6 +16,7 @@ import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { AccountSelect } from "../account-select";
 import { filesKey, openRoot, openShell, paths, type TerminalTicket } from "../api";
+import { NoAccounts } from "../no-accounts";
 import { FilesPage, FilesScreen, ListSkeleton, m, useAccountChoice } from "../parts";
 import { ticketTransport } from "../transport";
 
@@ -210,11 +211,7 @@ function TerminalScreen() {
         onRetry={choice.refetch}
       />
     ) : !choice.account ? (
-      <EmptyState
-        icon={SquareTerminal}
-        title={intl.formatMessage(m("files.account.none"))}
-        description={intl.formatMessage(m("files.account.noneHelp"))}
-      />
+      <NoAccounts icon={SquareTerminal} />
     ) : (
       <AccountTerminal
         key={choice.account.id}

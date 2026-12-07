@@ -102,9 +102,16 @@ const (
 	BackupWeekly = "weekly"
 )
 
+// PlanKind is the kind of hosting plans, by which other modules' specs
+// name a plan, as a backup policy that takes the accounts on some plans
+// does.
+const PlanKind = "hosting.plan"
+
 // PlanBackups is a plan's backup policy, which the backups module follows
-// for the accounts on it. Where backups go is the backups module's own
-// setting.
+// for the accounts on it. Where backups go is the backups module's: the
+// policies that take the accounts name their destinations, and a policy
+// can take the accounts on some plans, so each plan's backups go where its
+// policy sends them.
 type PlanBackups struct {
 	// Frequency is none, hourly, daily or weekly.
 	Frequency   string `json:"frequency" enum:"none,hourly,daily,weekly" doc:"How often the account is backed up"`

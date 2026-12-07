@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -38,6 +39,17 @@ type DatabaseProvisioning interface {
 	// Connection says how an owner's processes reach a database: where its
 	// server listens and as whom.
 	Connection(ctx context.Context, rd store.Reader, database store.ID) (DatabaseConnection, error)
+}
+
+// DatabaseCopies is what databases.provisioning also does when it can copy
+// one database's tables and data into another, as a staging site's
+// database is filled from production's and pushed back to it.
+type DatabaseCopies interface {
+	// CopySteps returns the steps that replace what the database to holds
+	// with a copy of what from holds. Both are databases of the same family
+	// on database servers of the same machine; to keeps its users and
+	// settings, and is emptied only once from's dump has been read whole.
+	CopySteps(ctx context.Context, rd store.Reader, from, to store.ID) ([]agent.Step, error)
 }
 
 // DatabaseFamily is what clients speak to a database engine.

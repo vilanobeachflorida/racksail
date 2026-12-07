@@ -193,7 +193,39 @@ var (
 	settingPattern = lazyregexp.New(`^[a-z][a-z0-9_]{0,99}$`)
 	servicePattern = lazyregexp.New(`^[A-Za-z0-9_.:\[\]-]{1,100}/(inet|unix|unix-dgram|fifo|pass)$`)
 	optionPattern  = lazyregexp.New(`^[a-z][a-z0-9_]{0,99}$`)
+	flagPattern    = lazyregexp.New(`^[yn-]$`)
+	wakeupPattern  = lazyregexp.New(`^(-|[0-9]{1,6}\??)$`)
+	maxprocPattern = lazyregexp.New(`^(-|[0-9]{1,6})$`)
 )
+
+// checkService refuses a service that would start anything but one of
+// Postfix's own daemons, with arguments that make it do more than log
+// more, or keep root's privileges where Postfix's own master.cf has it
+// drop them, and options main.cf's settings wouldn't pass: the service
+// as WriteMaster writes it, checked as the agent checks master.cf
+// (masterService.check). Settings go in the options, so the command
+// takes nothing but -v.
+func checkService(name string, s map[string]any) error {
+	args := strings.Fields(scalar(s["command"]))
+	if len(args) == 0 {
+		return fmt.Errorf("service %s: %q isn't one of Postfix's daemons", name, scalar(s["command"]))
+	}
+	var errs []error
+	if slices.ContainsFunc(args[1:], func(a string) bool { return a != "-v" }) {
+		errs = append(errs, fmt.Errorf("service %s: %s takes no arguments but -v; settings go in its options", name, args[0]))
+	}
+	svc, typ, _ := strings.Cut(name, "/")
+	m := masterService{
+		name: svc, typ: typ, private: scalar(s["private"]), unpriv: scalar(s["unpriv"]), chroot: scalar(s["chroot"]),
+		wakeup: scalar(s["wakeup"]), maxproc: scalar(s["maxproc"]), command: args[0],
+	}
+	if opts, ok := s["options"].(map[string]any); ok {
+		for _, k := range sortedKeys(opts) {
+			m.args = append(m.args, "-o", k+"="+scalar(opts[k]))
+		}
+	}
+	return errors.Join(append(errs, m.check())...)
+}
 
 // CheckLine refuses a value that would break out of its line.
 func CheckLine(what, v string) error {
@@ -203,9 +235,9 @@ func CheckLine(what, v string) error {
 	return nil
 }
 
-// CheckMain checks main.cf as a hook left it: setting names Postfix could
-// have, values on one line, and nothing the agent would refuse to write
-// (CheckPostfixFile).
+// CheckMain checks main.cf as a hook left it, and as the agent takes it:
+// setting names Postfix could have, values on one line, and nothing that
+// changes what Postfix runs, loads or writes as root (checkSetting).
 func CheckMain(doc Patched) error {
 	var errs []error
 	for _, k := range sortedKeys(doc) {
@@ -220,6 +252,25 @@ func CheckMain(doc Patched) error {
 		errs = append(errs, checkSetting("main.cf", k, oneLine(scalar(doc[k]))))
 	}
 	return errors.Join(errs...)
+}
+
+// MainSettings is main.cf's document as its settings' values, as WriteMain
+// writes them.
+func MainSettings(doc Patched) map[string]string {
+	out := make(map[string]string, len(doc))
+	for k, v := range doc {
+		out[k] = scalar(v)
+	}
+	return out
+}
+
+// MainOf is the document of main.cf's settings.
+func MainOf(settings map[string]string) Patched {
+	doc := make(Patched, len(settings))
+	for k, v := range settings {
+		doc[k] = v
+	}
+	return doc
 }
 
 // WriteMain writes main.cf, its settings sorted by name.
@@ -390,9 +441,42 @@ var guarded = map[string][]string{
 	LocalCleanup + "/unix": {"header_checks"},
 }
 
-// CheckMaster checks master.cf as a hook left it: what keeps mail safe as
-// the module has it, and every service as the agent would check it once
-// written (CheckPostfixFile).
+// MasterServices is master.cf's document as its services, their fields
+// and options as WriteMaster writes them.
+func MasterServices(doc Patched) map[string]MasterService {
+	services, _ := doc["services"].(map[string]any)
+	out := make(map[string]MasterService, len(services))
+	for name, v := range services {
+		s, _ := v.(map[string]any)
+		svc := MasterService{
+			Private: scalar(s["private"]), Unpriv: scalar(s["unpriv"]), Chroot: scalar(s["chroot"]),
+			Wakeup: scalar(s["wakeup"]), MaxProc: scalar(s["maxproc"]), Command: oneLine(scalar(s["command"])),
+		}
+		if opts, ok := s["options"].(map[string]any); ok && len(opts) > 0 {
+			svc.Options = make(map[string]string, len(opts))
+			for k, o := range opts {
+				svc.Options[k] = scalar(o)
+			}
+		}
+		out[name] = svc
+	}
+	return out
+}
+
+// MasterOf is the document of master.cf's services.
+func MasterOf(services map[string]MasterService) Patched {
+	doc := make(Patched, len(services))
+	for name, s := range services {
+		doc[name] = s.doc()
+	}
+	return Patched{"services": doc}
+}
+
+// CheckMaster checks master.cf as a hook left it, and as the agent takes
+// it: what keeps mail safe as the module has it, and services Postfix
+// could have, none of which starts anything but Postfix's own daemons or
+// keeps root's privileges where they don't, with options as main.cf's
+// settings are checked (checkService).
 func CheckMaster(doc Patched) error {
 	services, ok := doc["services"].(map[string]any)
 	if !ok {
@@ -430,35 +514,17 @@ func CheckMaster(doc Patched) error {
 				errs = append(errs, err)
 			}
 		}
-		// The service as WriteMaster writes it: the command with its
-		// arguments, then each option as -o name=value.
-		command, err := postfixArgs(oneLine(scalar(s["command"])))
-		if err != nil {
-			errs = append(errs, fmt.Errorf("service %s: %w", name, err))
-			continue
-		}
-		var args []string
-		if len(command) > 1 {
-			args = slices.Clone(command[1:])
-		}
 		if opts, ok := s["options"].(map[string]any); ok {
 			for _, k := range sortedKeys(opts) {
 				v := scalar(opts[k])
 				if !optionPattern.MatchString(k) || strings.ContainsAny(v, " \t\r\n") {
 					errs = append(errs, fmt.Errorf("service %s: option %s=%q", name, k, v))
-					continue
 				}
-				args = append(args, "-o", k+"="+v)
 			}
 		}
-		if len(command) == 0 {
-			continue
+		if err := checkService(name, s); err != nil {
+			errs = append(errs, err)
 		}
-		svc, typ, _ := strings.Cut(name, "/")
-		errs = append(errs, masterService{
-			name: svc, typ: typ, private: scalar(s["private"]), unpriv: scalar(s["unpriv"]), chroot: scalar(s["chroot"]),
-			wakeup: scalar(s["wakeup"]), maxproc: scalar(s["maxproc"]), command: command[0], args: args,
-		}.check())
 	}
 	return errors.Join(errs...)
 }

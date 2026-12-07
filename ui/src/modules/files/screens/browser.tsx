@@ -100,6 +100,7 @@ import {
   useRefreshFiles,
   useTrash,
 } from "../api";
+import { NoAccounts } from "../no-accounts";
 import { FilesPage, FilesScreen, ListSkeleton, m, useAccountChoice, useFailure } from "../parts";
 import { Preview } from "./preview";
 
@@ -1280,7 +1281,7 @@ function Ask({
             {intl.formatMessage(m("files.ask.cancel"))}
           </Button>
           <Button type="submit" form={formId} disabled={!valid || busy}>
-            {intl.formatMessage(m("files.ask.confirm"))}
+            {intl.formatMessage(m("files.ask.confirm"), { what: asking.what })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1317,11 +1318,7 @@ function Files() {
           onRetry={choice.refetch}
         />
       ) : !choice.account ? (
-        <EmptyState
-          icon={FolderOpen}
-          title={intl.formatMessage(m("files.account.none"))}
-          description={intl.formatMessage(m("files.account.noneHelp"))}
-        />
+        <NoAccounts icon={FolderOpen} />
       ) : (
         <FileBrowser
           key={choice.account.id}

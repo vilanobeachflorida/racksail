@@ -543,18 +543,7 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 		if err != nil {
 			return nil, err
 		}
-		steps = append(steps,
-			dir(render.PostfixDir, 0o755, system.Owner{}),
-			dir(render.SASLDir, 0o755, system.Owner{}),
-			writeConfig("Configure Postfix", []ConfigFile{
-				file(render.PostfixDir+"/main.cf", render.WriteMain(mainDoc), 0o644, system.Owner{}),
-				file(render.PostfixDir+"/master.cf", render.WriteMaster(masterDoc), 0o644, system.Owner{}),
-				file(render.OwnAddressesTable, render.OwnAddressesRefused(in.OwnAddresses), 0o644, system.Owner{}),
-				file(render.LocalHeaderChecks, render.LocalHeaderChecksFile(), 0o644, system.Owner{}),
-				file(render.SASLDir+"/smtpd.conf", render.SASLConfig(), 0o644, system.Owner{}),
-				file(render.SASLDir+"/"+render.LocalSASLName+".conf", render.LocalSASLConfig(), 0o644, system.Owner{}),
-				file(render.SASLDir+"/"+render.CyrusSASLName+".conf", render.CyrusSASLConfig(), 0o644, system.Owner{}),
-			}, []string{"postfix.service"}, nil))
+		steps = append(steps, ConfigurePostfix.Titled("Configure Postfix", postfixInput(mainDoc, masterDoc, in.OwnAddresses)))
 
 		valkeySteps, password, err := p.valkeySteps()
 		if err != nil {
@@ -617,10 +606,7 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 		steps = append(steps,
 			dir(render.SpoolDir, 0o755, system.Owner{}),
 			dir(render.LMTPDir, 0o750, system.Owner{User: "cyrus", Group: "postfix"}),
-			writeConfig("Configure Cyrus IMAP", []ConfigFile{
-				file(render.IMAPDConf, render.WriteIMAPD(render.WithCyrusSenders(imapd, sieve, jmap)), 0o640, system.Owner{Group: "mail"}),
-				file(render.CyrusConf, render.WriteCyrus(cyrusDoc), 0o644, system.Owner{}),
-			}, []string{"cyrus-imapd.service"}, nil),
+			ConfigureCyrus.Titled("Configure Cyrus IMAP", cyrusInput(imapd, cyrusDoc, sieve, jmap)),
 		)
 	}
 	var units []string

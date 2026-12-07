@@ -140,6 +140,7 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 		capabilities.Monitoring.Provide(monitoringTargets{m: m}),
 		capabilities.Usage.Provide(usageReporter{}),
 		capabilities.Archive.Provide(accountArchive{m: m}),
+		capabilities.DNSNames.Provide(dnsNames{m: m}),
 		capabilities.SiteReleases.Provide(siteReleases{m: m}),
 	}
 }
@@ -195,7 +196,7 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 // Hints implements modules.HintProvider.
 func (m *Module) Hints() []modules.Hint {
 	return []modules.Hint{
-		{Kind: Site.Name(), Description: "A website or app. Its stack decides what runs it; a framework preset fills in builds, processes and jobs. Change domains, rules and settings with an update; deploy, roll back and restart with actions.",
+		{Kind: Site.Name(), Description: "A site or app. Its stack decides what runs it; a framework preset fills in builds, processes and jobs. Change domains, rules and settings with an update; deploy, roll back and restart with actions.",
 			Examples: []string{"Create a WordPress site for example.com", "Add www.example.org to my blog", "Turn on the page cache for example.com", "Put shop.example.com in maintenance mode"}},
 		{Kind: Site.Name(), Action: actionDeploy, Description: "Builds and releases the site from Git, an upload, or another site of the account; undo rolls back.",
 			Examples: []string{"Deploy the main branch of my-app", "Deploy my staging site to production"}},

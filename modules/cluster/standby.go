@@ -73,7 +73,7 @@ type FailoverSpec struct {
 	Address  store.ID `json:"address,omitempty" doc:"For floating-ip, the failover address that moves to the standby"`
 	Provider store.ID `json:"provider,omitempty" doc:"For floating-ip, the failover provider entry that routes the address to the standby"`
 	// Automatic fails over when the primary stops answering.
-	Automatic bool `json:"automatic,omitempty" doc:"Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its websites"`
+	Automatic bool `json:"automatic,omitempty" doc:"Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its sites"`
 	After     int  `json:"afterMinutes,omitempty" minimum:"2" maximum:"1440" doc:"How long the primary may not answer before an automatic failover, in minutes; 5 when left out"`
 }
 
@@ -97,10 +97,10 @@ type StandbyStatus struct {
 	Down *time.Time `json:"down,omitempty" doc:"Since when the primary hasn't answered"`
 	// Reached is when the standby was first found to reach the websites
 	// of the primary, which doesn't answer the panel.
-	Reached *time.Time `json:"reached,omitempty" doc:"Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own"`
+	Reached *time.Time `json:"reached,omitempty" doc:"Since when the standby reaches the sites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own"`
 	// Unchecked is why the standby couldn't tell whether the primary's
 	// websites answer, which holds an automatic failover too.
-	Unchecked string `json:"unchecked,omitempty" doc:"Why the standby couldn't tell whether the websites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own"`
+	Unchecked string `json:"unchecked,omitempty" doc:"Why the standby couldn't tell whether the sites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own"`
 	// Unfrozen is why freezing what the primary ran for the accounts the
 	// standby serves last failed.
 	Unfrozen string `json:"unfrozen,omitempty" doc:"Why freezing what the primary still runs for the accounts the standby serves failed, while the primary answers"`
@@ -380,9 +380,9 @@ func standbyPhase(spec StandbySpec, st StandbyStatus) (store.Phase, string) {
 	case st.Error != "":
 		return store.PhaseDegraded, st.Error
 	case st.State == StateStandingBy && st.Down != nil && st.Reached != nil:
-		return store.PhaseDegraded, "The panel doesn't reach the primary, but the standby reaches its websites, so the pair doesn't fail over on its own."
+		return store.PhaseDegraded, "The panel doesn't reach the primary, but the standby reaches its sites, so the pair doesn't fail over on its own."
 	case st.State == StateStandingBy && st.Down != nil && st.Unchecked != "":
-		return store.PhaseDegraded, "The panel doesn't reach the primary, and the standby couldn't tell whether its websites answer, so the pair doesn't fail over on its own: " + st.Unchecked
+		return store.PhaseDegraded, "The panel doesn't reach the primary, and the standby couldn't tell whether its sites answer, so the pair doesn't fail over on its own: " + st.Unchecked
 	case st.State == StateFailedOver:
 		return store.PhaseDegraded, "The standby serves the primary's accounts."
 	case st.LastCopy == nil && !spec.Paused:

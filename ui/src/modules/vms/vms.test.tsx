@@ -416,6 +416,36 @@ describe("a machine's screen", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 
+  it("says which way it went wrong: its settings not applied, or an error Incus reports", async () => {
+    const failed = machine(
+      web1.id,
+      { name: "web1" },
+      { phase: "failed", message: "The disk is full." },
+    );
+    const first = show(`/vms/machines/${web1.id}`, {
+      [`GET /api/v1/vms/machines/${web1.id}`]: () => json(failed),
+    });
+    expect(await screen.findByText("Its settings couldn't be applied")).toBeInTheDocument();
+    expect(screen.getByText("The disk is full.")).toBeInTheDocument();
+    first.unmount();
+
+    const broken = machine(
+      web1.id,
+      { name: "web1" },
+      {
+        phase: "degraded",
+        state: "error",
+        message: "Incus reports the machine in an error state.",
+      },
+    );
+    show(`/vms/machines/${web1.id}`, {
+      [`GET /api/v1/vms/machines/${web1.id}`]: () => json(broken),
+    });
+    expect(await screen.findByText("The machine isn't running as it should")).toBeInTheDocument();
+    expect(screen.getByText("Incus reports the machine in an error state.")).toBeInTheDocument();
+    expect(screen.queryByText("Its settings couldn't be applied")).not.toBeInTheDocument();
+  });
+
   it("lists its snapshots, newest first, and restores one after its name is typed", async () => {
     const user = userEvent.setup();
     const { sent } = show(`/vms/machines/${web1.id}?tab=snapshots`, {

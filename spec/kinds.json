@@ -3158,7 +3158,7 @@
       "module": "backups",
       "title": "Backup policy",
       "plural": "policies",
-      "description": "What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy.",
+      "description": "What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. A policy can take the accounts on hosting plans, those opened on them later too, so each plan's backups go to destinations of their own, and accounts on a plan can follow its backup policy.",
       "prefix": "bkpol",
       "scope": "server",
       "path": "/api/v1/backups/policies",
@@ -3187,6 +3187,10 @@
         {
           "name": "destination",
           "path": "destinations"
+        },
+        {
+          "name": "plan",
+          "path": "target.plans"
         },
         {
           "name": "account",
@@ -3269,6 +3273,10 @@
           },
           "target.exclude": {
             "advanced": true
+          },
+          "target.plans": {
+            "widget": "resource",
+            "kind": "hosting.plan"
           },
           "target.resources": {
             "widget": "resource"
@@ -3368,6 +3376,17 @@
                     "/mnt/racksail/tank/media"
                   ]
                 ],
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plans": {
+                "description": "Hosting plans whose accounts it takes, with everything they have, those opened on or moved to them later too",
                 "items": {
                   "type": "string"
                 },
@@ -3732,6 +3751,10 @@
             "widget": "resource",
             "kind": "core.account"
           },
+          "target.plans": {
+            "widget": "resource",
+            "kind": "hosting.plan"
+          },
           "target.resources": {
             "widget": "resource"
           },
@@ -3787,6 +3810,17 @@
                     "/mnt/racksail/tank/media"
                   ]
                 ],
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plans": {
+                "description": "Hosting plans whose accounts it takes, with everything they have, those opened on or moved to them later too",
                 "items": {
                   "type": "string"
                 },
@@ -4057,7 +4091,7 @@
       "module": "backups",
       "title": "Restore",
       "plural": "restores",
-      "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points.",
+      "description": "Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. A resource restored into itself from an account's backup also gets back the settings its module puts back, such as a zone's records. An account's people restore from their own account's restore points.",
       "prefix": "bkrst",
       "scope": "account",
       "levels": [
@@ -4437,6 +4471,10 @@
           "target.exclude": {
             "advanced": true
           },
+          "target.plans": {
+            "widget": "resource",
+            "kind": "hosting.plan"
+          },
           "target.resources": {
             "widget": "resource"
           }
@@ -4535,6 +4573,17 @@
                     "/mnt/racksail/tank/media"
                   ]
                 ],
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plans": {
+                "description": "Hosting plans whose accounts it takes, with everything they have, those opened on or moved to them later too",
                 "items": {
                   "type": "string"
                 },
@@ -5860,7 +5909,7 @@
       "module": "cluster",
       "title": "Account move",
       "plural": "moves",
-      "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its websites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
+      "description": "Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The new server's edge serves its sites and published apps from then on, while the old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server. An account with an app behind the panel's sign-in moves only to the panel's own server, whose edge can ask the panel about each request.",
       "prefix": "move",
       "scope": "server",
       "path": "/api/v1/cluster/moves",
@@ -7124,7 +7173,7 @@
                 "type": "integer"
               },
               "automatic": {
-                "description": "Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its websites",
+                "description": "Fail over on its own once the primary hasn't answered for afterMinutes, unless the standby still reaches its sites",
                 "type": "boolean"
               },
               "method": {
@@ -7420,7 +7469,7 @@
             "type": "string"
           },
           "reached": {
-            "description": "Since when the standby reaches the websites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own",
+            "description": "Since when the standby reaches the sites of the primary, which doesn't answer the panel, so the pair doesn't fail over on its own",
             "format": "date-time",
             "type": "string"
           },
@@ -7465,7 +7514,7 @@
             ]
           },
           "unchecked": {
-            "description": "Why the standby couldn't tell whether the websites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own",
+            "description": "Why the standby couldn't tell whether the sites of the primary, which doesn't answer the panel, still answer, so the pair doesn't fail over on its own",
             "type": "string"
           },
           "unfrozen": {
@@ -13224,7 +13273,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "disabled": {
-            "description": "Stops sending until the channel is enabled again",
+            "description": "Stops sending until the channel is resumed",
             "type": "boolean"
           },
           "events": {
@@ -15365,7 +15414,7 @@
       "module": "core",
       "title": "Service certificate",
       "plural": "service-certificates",
-      "description": "A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
+      "description": "A certificate the edge obtains and renews for a service that isn't a site, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
       "prefix": "svccert",
       "scope": "account",
       "levels": [
@@ -18102,7 +18151,7 @@
             "type": "string"
           },
           "disabled": {
-            "description": "Stops sending events until the webhook is enabled again",
+            "description": "Stops sending events until the webhook is resumed",
             "type": "boolean"
           },
           "events": {
@@ -26028,7 +26077,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "disabled": {
-            "description": "Stops telling the billing system anything until it is enabled again",
+            "description": "Stops telling the billing system anything until it is resumed",
             "type": "boolean"
           },
           "events": {
@@ -33075,7 +33124,7 @@
               },
               "site": {
                 "$ref": "#/$defs/SiteItem",
-                "description": "A website"
+                "description": "A site"
               },
               "siteAnalytics": {
                 "$ref": "#/$defs/SiteAnalyticsItem",
@@ -49530,7 +49579,7 @@
       "module": "web",
       "title": "Site",
       "plural": "sites",
-      "description": "A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
+      "description": "A site or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.",
       "prefix": "site",
       "scope": "account",
       "path": "/api/v1/web/sites",

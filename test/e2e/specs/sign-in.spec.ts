@@ -74,7 +74,7 @@ async function confirmIfAsked(page: Page) {
     return;
   }
   await dialog.getByRole("textbox", { name: "Password" }).fill(admin.password);
-  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await dialog.getByRole("button", { name: "Check and continue" }).click();
   await expect(dialog).toBeHidden();
 }
 
@@ -184,10 +184,10 @@ test("asks the person to confirm it's them before a sensitive change", async ({ 
   const confirm = page.getByRole("dialog", { name: "Confirm it's you" });
   await expect(confirm).toBeVisible();
   await confirm.getByRole("textbox", { name: "Password" }).fill("a wrong password here");
-  await confirm.getByRole("button", { name: "Confirm" }).click();
+  await confirm.getByRole("button", { name: "Check and continue" }).click();
   await expect(confirm.getByText("Your current password isn't right.")).toBeVisible();
   await confirm.getByRole("textbox", { name: "Password" }).fill(admin.password);
-  await confirm.getByRole("button", { name: "Confirm" }).click();
+  await confirm.getByRole("button", { name: "Check and continue" }).click();
   await expect(page.getByRole("dialog", { name: "Your token e2e" })).toBeVisible();
 });
 

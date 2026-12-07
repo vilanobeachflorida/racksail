@@ -314,9 +314,6 @@ type cachedFile struct {
 // NewStore reads the data directory dir.
 func NewStore(dir string) *Store { return &Store{dir: dir, cache: map[string]cachedFile{}} }
 
-// Dir is the data directory.
-func (s *Store) Dir() string { return s.dir }
-
 // read decodes a file into a value of T, from the cache while the file
 // keeps its size and modification time. ok is false when the file isn't
 // there.

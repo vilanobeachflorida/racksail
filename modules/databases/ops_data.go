@@ -815,6 +815,12 @@ type CopyInput struct {
 	FromDatabase string    `json:"fromDatabase" doc:"The source database"`
 	To           ServerRef `json:"to" doc:"The copy's server"`
 	ToDatabase   string    `json:"toDatabase" doc:"The copy"`
+	// Replace empties the copy first, as pushing a staging site's database
+	// to production does; Charset and Collation are what the copy is made
+	// again with then, on MySQL-family servers.
+	Replace   bool   `json:"replace,omitempty" doc:"Whether the copy is emptied first, once the source's dump has been read whole"`
+	Charset   string `json:"charset,omitempty" doc:"The copy's default character set when it is emptied, on MySQL-family servers"`
+	Collation string `json:"collation,omitempty" doc:"The copy's default collation when it is emptied, on MySQL-family servers"`
 }
 
 // Validate implements agent.Input.
@@ -831,7 +837,13 @@ func (in CopyInput) Validate() error {
 	if in.From.Name == in.To.Name && in.FromDatabase == in.ToDatabase {
 		return fmt.Errorf("a database can't be copied onto itself")
 	}
-	return nil
+	return (DatabaseInput{Server: in.To, Database: in.ToDatabase, Charset: in.Charset, Collation: in.Collation}).Validate()
+}
+
+// copyEffect is what a copy changes: a copy that replaces what the target
+// holds empties it first, which previews say as they do for a load.
+func copyEffect(in CopyInput) system.Effect {
+	return system.Effect{Type: system.EffectStorage, Action: "copy", Target: "database " + in.ToDatabase, Detail: "from " + in.FromDatabase, Destructive: in.Replace}
 }
 
 // CopyDatabase copies a database's tables and data into another, which may
@@ -841,10 +853,10 @@ var CopyDatabase = agent.Register(agent.Def[CopyInput, agent.Result]{
 	Summary:     "Copy a database into another",
 	Description: "Dumps a database and loads the dump into another one, which may be on another server of the same family, as a clone for staging is made.",
 	Effects: func(in CopyInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectStorage, Action: "copy", Target: "database " + in.ToDatabase, Detail: "from " + in.FromDatabase}}
+		return []system.Effect{copyEffect(in)}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in CopyInput) (agent.Result, error) {
-		effect := system.Effect{Type: system.EffectStorage, Action: "copy", Target: "database " + in.ToDatabase, Detail: "from " + in.FromDatabase}
+		effect := copyEffect(in)
 		// What the copy's engine lacks stops it in its preview, rather than
 		// partway through loading.
 		c, err := copyCompatibility(ctx, env, in)
@@ -870,7 +882,11 @@ var CopyDatabase = agent.Register(agent.Def[CopyInput, agent.Result]{
 			return agent.Result{}, err
 		}
 		defer env.System.Files.Remove(context.WithoutCancel(ctx), staged)
-		return agent.Changed(effect), loadFile(ctx, env, in.To, in.ToDatabase, staged)
+		var empty func() error
+		if in.Replace {
+			empty = func() error { return emptyDatabase(ctx, env, in.To, in.ToDatabase, in.Charset, in.Collation) }
+		}
+		return agent.Changed(effect), loadFile(ctx, env, in.To, in.ToDatabase, staged, empty)
 	},
 })
 
