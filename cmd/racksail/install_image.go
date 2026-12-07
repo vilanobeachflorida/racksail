@@ -553,12 +553,12 @@ func terminalInstall(cmd *cobra.Command, b *system.Backend, source string, simul
 // installer: on port 443 of every address on the image, and on a free port
 // of the loopback address on the simulated image.
 func browserMode(env *consoleEnv, simulated bool) tui.Browser {
-	return func(ctx context.Context) (tui.BrowserMode, error) {
+	return func(ctx context.Context, console i18n.Words) (tui.BrowserMode, error) {
 		listen := ":443"
 		if simulated {
 			listen = "127.0.0.1:0"
 		}
-		srv, urls, err := browser.Launch(ctx, env, updates.Build().Version, listen, installer.TerminalWords())
+		srv, urls, err := browser.Launch(ctx, env, updates.Build().Version, listen, console)
 		if err != nil {
 			return tui.BrowserMode{}, err
 		}

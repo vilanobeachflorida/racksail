@@ -62,7 +62,7 @@ The installer runs on the screen and on the serial console at the same time, so 
 
 ## Answer five questions
 
-1. **Welcome**: **Install Racksail**, or one of the other ways in: **Restore a server from its backup**, **Rescue an installed server** (offered when the installer finds one) and **Install from a browser**. The keyboard layout, restarting and shutting down are here too.
+1. **Welcome**: **Install Racksail**, or one of the other ways in: **Restore a server from its backup**, **Rescue an installed server** (offered when the installer finds one) and **Install from a browser**. The keyboard layout, restarting and shutting down are here too, and the language, once the installer speaks more than one: the installed server speaks it too.
 2. **Network**: the port to use, then DHCP or a static IPv4 address with its gateway and DNS servers, a VLAN, and IPv6, automatic, static or off. DHCP is the default, and the screen shows the addresses it gave each port.
 3. **Disks**: one disk, two disks as a mirror, or a custom layout with the Btrfs profile you choose (`single`, `raid1`, `raid1c3` or `raid10`). The installer shows what each disk holds now, and when it finds an earlier Racksail install it can reinstall the system and keep that install's data. Racksail uses Btrfs, with separate subvolumes for the system, logs, its state, your data and databases.
 4. **Account**: the admin's login and password, with a strength meter, and their SSH keys, typed in or imported from a GitHub login. The password can stay empty when the admin signs in with keys alone. Also the server's name.

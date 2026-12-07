@@ -36,8 +36,9 @@ type Env interface {
 }
 
 // Browser starts the browser mode and says how to reach it, or is nil
-// where the installer doesn't offer it.
-type Browser func(ctx context.Context) (BrowserMode, error)
+// where the installer doesn't offer it. The mode tells the console what
+// happens in the console's words.
+type Browser func(ctx context.Context, console i18n.Words) (BrowserMode, error)
 
 // BrowserMode is a running browser mode as the console shows it.
 type BrowserMode struct {
@@ -113,7 +114,7 @@ type Model struct {
 // first screen shows.
 func New(ctx context.Context, env Env, opts Options) *Model {
 	m := &Model{ctx: ctx, env: env, opts: opts, st: styles{pal: opts.Palette.Effective(), depth: opts.Depth}, w: wordsOr(opts.Words)}
-	m.answers = installer.Answers{Format: 1, Mode: installer.ModeInstall, Keyboard: "us", Locale: "en-US"}
+	m.answers = installer.Answers{Format: 1, Mode: installer.ModeInstall, Keyboard: "us", Locale: installer.ServerLocale(m.w)}
 	m.answers.Network.Mode = "dhcp"
 	m.answers.Account.Username = "admin"
 	m.cur = &surveyScreen{}
@@ -130,6 +131,21 @@ func wordsOr(w i18n.Words) i18n.Words {
 
 // say is a message of the screens in the model's language.
 func (m *Model) say(key string, params ...any) string { return m.w.Say(key, params...) }
+
+// languages are those the screens can speak, when there is more than one
+// to choose from.
+func (m *Model) languages() []i18n.Locale {
+	if l := m.w.Catalog.Locales(); len(l) > 1 {
+		return l
+	}
+	return nil
+}
+
+// speak has the screens speak l, and the installed server too.
+func (m *Model) speak(l i18n.Locale) {
+	m.w.Locale = l
+	m.answers.Locale = installer.ServerLocale(m.w)
+}
 
 // Outcome is how the installer ended.
 func (m *Model) Outcome() Outcome { return m.outcome }

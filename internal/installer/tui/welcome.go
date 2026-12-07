@@ -5,12 +5,13 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
-// welcomeScreen is the first screen: the mark, the keyboard layout and
-// what to do.
+// welcomeScreen is the first screen: the mark, the language, the keyboard
+// layout and what to do.
 type welcomeScreen struct {
 	menu menu
 }
@@ -26,6 +27,9 @@ func newWelcome(m *Model) *welcomeScreen {
 	}
 	if m.opts.Browser != nil {
 		w.menu.items = append(w.menu.items, menuItem{key: "browser", label: m.say("installer.welcome.browser"), note: m.say("installer.welcome.browser.note")})
+	}
+	if m.languages() != nil {
+		w.menu.items = append(w.menu.items, menuItem{key: "language", label: m.say("installer.welcome.language"), note: installer.LanguageName(m.w)})
 	}
 	w.menu.items = append(w.menu.items,
 		menuItem{key: "keyboard", label: m.say("installer.welcome.keyboard"), note: m.answers.Keyboard},
@@ -64,6 +68,8 @@ func (w *welcomeScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	case "browser":
 		m.status = ""
 		return nil, m.go2(newBrowserScreen(m))
+	case "language":
+		return nil, m.go2(newLanguageScreen(m))
 	case "keyboard":
 		return nil, m.go2(newKeyboardScreen(m))
 	case "reboot", "poweroff":
@@ -183,13 +189,52 @@ func (k *keyboardScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (k *keyboardScreen) view(m *Model) string {
-	// The list scrolls so the chosen layout stays within a console's 25
-	// lines.
+	return m.say("installer.keyboard.lead") + "\n\n" + k.menu.scrolled().view(m.st)
+}
+
+// scrolled is as much of a long list as a console's 25 lines hold, with
+// the chosen item in it.
+func (mn *menu) scrolled() *menu {
 	const rows = 16
 	start := 0
-	if k.menu.cursor >= rows {
-		start = k.menu.cursor - rows + 1
+	if mn.cursor >= rows {
+		start = mn.cursor - rows + 1
 	}
-	window := menu{items: k.menu.items[start:min(start+rows, len(k.menu.items))], cursor: k.menu.cursor - start}
-	return m.say("installer.keyboard.lead") + "\n\n" + window.view(m.st)
+	return &menu{items: mn.items[start:min(start+rows, len(mn.items))], cursor: mn.cursor - start}
+}
+
+// languageScreen picks the language the installer speaks, and the
+// installed server with it, from those it has a translation into, each
+// listed in its own words.
+type languageScreen struct {
+	menu menu
+}
+
+func newLanguageScreen(m *Model) *languageScreen {
+	l := &languageScreen{}
+	for i, loc := range m.languages() {
+		l.menu.items = append(l.menu.items, menuItem{key: string(loc), label: installer.LanguageName(i18n.Words{Catalog: m.w.Catalog, Locale: loc}), note: string(loc)})
+		if loc == m.w.Locale {
+			l.menu.cursor = i
+		}
+	}
+	return l
+}
+
+func (*languageScreen) title(m *Model) string { return m.say("installer.language.title") }
+func (*languageScreen) help(m *Model) string  { return m.say("installer.language.help") }
+
+func (l *languageScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
+	if k, ok := msg.(tea.KeyMsg); ok && k.String() == "esc" {
+		return nil, m.goBack()
+	}
+	if loc := l.menu.update(msg); loc != "" {
+		m.speak(i18n.Locale(loc))
+		m.home()
+	}
+	return nil, nil
+}
+
+func (l *languageScreen) view(m *Model) string {
+	return m.say("installer.language.lead") + "\n\n" + l.menu.scrolled().view(m.st)
 }

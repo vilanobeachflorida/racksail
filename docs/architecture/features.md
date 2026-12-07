@@ -396,7 +396,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - ISO built with live-build for amd64 and arm64; BIOS and UEFI; Secure Boot through Debian's signed chain; under 2 GiB
 - Separate firmware ISO with Debian's non-free firmware, clearly labelled
 - Branding: GRUB menu, Plymouth splash, installer theme, console status screen, SSH login message
-- Terminal installer (Bubble Tea): Welcome (keyboard; Install, Rescue, Restore), Network (DHCP, static, IPv6, VLAN), Disks (single, mirror, custom; existing data detection; reinstall keeping data), Account (password with strength meter, SSH keys, GitHub key import, hostname), Review, Progress, Done
+- Terminal installer (Bubble Tea): Welcome (language, keyboard; Install, Rescue, Restore), Network (DHCP, static, IPv6, VLAN), Disks (single, mirror, custom; existing data detection; reinstall keeping data), Account (password with strength meter, SSH keys, GitHub key import, hostname), Review, Progress, Done
 - Browser install mode with a one-time code; unattended answers file (USB, URL or boot parameter)
 - Install engine: mmdebstrap from Debian mirrors with fallback, Btrfs subvolume layout, bootloader, users, network, Racksail binary and units
 - Rescue mode (shell, mount, reset admin password, repair network) and restore-from-backup mode

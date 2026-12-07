@@ -213,3 +213,56 @@ func TestTheConsoleWaitsAreTheCatalogsEnglish(t *testing.T) {
 		t.Errorf("ConsoleWaits has %d lines, the test %d", len(ConsoleWaits), len(said))
 	}
 }
+
+// TestEachLanguageNamesItselfAndTheServersLocale checks how a translation
+// names its language among the installer's others, and the locale the
+// server it installs gets.
+func TestEachLanguageNamesItselfAndTheServersLocale(t *testing.T) {
+	if name, locale := LanguageName(English()), ServerLocale(English()); name != "English" || locale != DefaultLocale {
+		t.Errorf("English = %q, %q", name, locale)
+	}
+	c := i18n.NewCatalog()
+	c.Add(i18n.English, english(t))
+	c.Add("de", map[string]string{"installer.language.name": "Deutsch", "installer.language.locale": "de-DE"})
+	c.Add("pt-BR", map[string]string{"installer.language.name": "Português (Brasil)", "installer.language.locale": "pt-BR"})
+	c.Add("fr", map[string]string{"installer.welcome.title": "Bienvenue"})
+	c.Add("es", map[string]string{"installer.language.name": "Español", "installer.language.locale": "Español"})
+	c.Add("it", map[string]string{"installer.language.name": "Italiano", "installer.language.locale": "de-DE"})
+	for _, tc := range []struct{ locale, name, server string }{
+		{"de", "Deutsch", "de-DE"},
+		{"pt-BR", "Português (Brasil)", "pt-BR"},
+		// A translation that names neither is listed by its tag, rather
+		// than as a second English, and installs an English server.
+		{"fr", "fr", DefaultLocale},
+		// A locale that isn't one, or is another language's, is a
+		// mistake the server isn't left with.
+		{"es", "Español", DefaultLocale},
+		{"it", "Italiano", DefaultLocale},
+	} {
+		w := i18n.Words{Catalog: c, Locale: i18n.Locale(tc.locale)}
+		if name, server := LanguageName(w), ServerLocale(w); name != tc.name || server != tc.server {
+			t.Errorf("%s = %q, %q; want %q, %q", tc.locale, name, server, tc.name, tc.server)
+		}
+	}
+
+	// Each translation the installer has gives a locale of its own
+	// language, when it gives one.
+	files, err := filepath.Glob("messages/*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]string
+		if err := json.Unmarshal(data, &m); err != nil {
+			t.Fatal(err)
+		}
+		tag := i18n.Locale(strings.TrimSuffix(filepath.Base(file), ".json"))
+		if l, ok := m["installer.language.locale"]; ok && ServerLocale(WordsIn(tag)) != l {
+			t.Errorf("%s gives the server %q, which isn't a locale of its language such as %s-XX", file, l, tag.Base())
+		}
+	}
+}

@@ -35,6 +35,8 @@ type env struct {
 	powered  []string
 	fails    int
 	exported int
+	// locales are those of the servers installs were asked for.
+	locales []string
 }
 
 func (e *env) Power(_ context.Context, action string) error {
@@ -48,6 +50,7 @@ func (e *env) Install(ctx context.Context, a *installer.Answers, progress func(i
 	e.mu.Lock()
 	fail := e.fails > 0
 	e.fails--
+	e.locales = append(e.locales, a.Locale)
 	e.mu.Unlock()
 	if fail {
 		progress(0, 8, "Partition the disks")
@@ -516,6 +519,8 @@ func translated(t *testing.T) *i18n.Catalog {
 	c, err := i18n.LoadCatalog(fstest.MapFS{
 		"messages/en.json": {Data: english},
 		"messages/de.json": {Data: []byte(`{
+			"installer.language.name": "Deutsch",
+			"installer.language.locale": "de-DE",
 			"installer.header": "Racksail-Installationsprogramm",
 			"installer.page.sign_in.title": "Anmelden",
 			"installer.page.sign_in.lead": "Gib den Code ein, den die Konsole des Servers zeigt. Er gilt einmal, in einem Browser.",
@@ -656,6 +661,41 @@ func TestEachBrowserAndTheConsoleHaveTheirOwnLanguage(t *testing.T) {
 	run = waitForState(t, german, "failed")
 	if run.Exported != "Das Protokoll liegt auf /dev/sdc1 als "+installer.LogFile+"." {
 		t.Errorf("German status after the export = %+v", run)
+	}
+}
+
+// The server a browser installs speaks the language the browser was shown
+// the installer in.
+func TestTheServerSpeaksTheBrowsersLanguage(t *testing.T) {
+	e := newEnv(t)
+	e.fails = 1
+	s := newServer(t, e)
+	s.catalog = translated(t)
+	german := &client{t: t, h: s.Handler(), addr: "192.0.2.50", language: "de-AT,de;q=0.9,en;q=0.5"}
+	if w := german.signIn(s.Code()); german.cookie == nil {
+		t.Fatalf("sign-in = %d", w.Code)
+	}
+	var m machineView
+	german.json("GET", "/api/machine", nil, &m)
+	if code := german.json("POST", "/api/install", installRequest(m.Disks[0].Path), nil); code != http.StatusAccepted {
+		t.Fatalf("install = %d", code)
+	}
+	waitForState(t, german, "failed")
+	e.mu.Lock()
+	locales := slices.Clone(e.locales)
+	e.mu.Unlock()
+	if len(locales) != 1 || locales[0] != "de-DE" {
+		t.Errorf("the German browser installed servers in %v", locales)
+	}
+	// English, and a language whose translation names no locale, install
+	// an English server.
+	for _, language := range []string{"en-GB", "ar"} {
+		r := httptest.NewRequest("POST", "/api/install", nil)
+		r.Header.Set("Accept-Language", language)
+		a, err := s.answersFor(s.words(r), installRequest(m.Disks[0].Path))
+		if err != nil || a.Locale != installer.DefaultLocale {
+			t.Errorf("a browser in %s installs in %v (%v)", language, a, err)
+		}
 	}
 }
 

@@ -475,7 +475,7 @@ func systemFiles(a *Answers, memoryBytes int64) ([]agent.TargetFile, error) {
 	}
 	locale := a.Locale
 	if locale == "" {
-		locale = "en-US"
+		locale = DefaultLocale
 	}
 	lang := strings.ReplaceAll(locale, "-", "_") + ".UTF-8"
 	files = append(files,

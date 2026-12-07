@@ -19,8 +19,9 @@ type browserScreen struct {
 }
 
 func newBrowserScreen(m *Model) *browserScreen {
+	console := m.w
 	return &browserScreen{start: func() tea.Msg {
-		mode, err := m.opts.Browser(m.ctx)
+		mode, err := m.opts.Browser(m.ctx, console)
 		return browserStartedMsg{mode, err}
 	}}
 }

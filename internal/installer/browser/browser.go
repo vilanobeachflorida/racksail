@@ -581,10 +581,11 @@ type account struct {
 }
 
 // answers turns the request into answers, checked as strictly as an
-// answers file, saying what is wrong in the language of say.
+// answers file, saying what is wrong in the language of say. The installed
+// server speaks that language too, the one the browser was shown.
 func (s *Server) answersFor(say i18n.Words, req request) (*installer.Answers, error) {
 	a := &installer.Answers{
-		Format: 1, Mode: installer.ModeInstall, Locale: "en-US", Keyboard: req.Keyboard, Hostname: strings.ToLower(strings.TrimSpace(req.Hostname)),
+		Format: 1, Mode: installer.ModeInstall, Locale: installer.ServerLocale(say), Keyboard: req.Keyboard, Hostname: strings.ToLower(strings.TrimSpace(req.Hostname)),
 		Network: req.Network, Disks: req.Disks, Restore: req.Restore,
 		Account: installer.Account{Username: req.Account.Username, GitHubKeys: req.Account.GitHubKeys},
 	}

@@ -131,6 +131,9 @@ func (s *reviewScreen) view(m *Model) string {
 		{m.say("installer.review.admin.label"), describeAccount(m.w, a.Account)},
 		{m.say("installer.review.keyboard"), a.Keyboard},
 	}
+	if m.languages() != nil {
+		rows = append(rows, [2]string{m.say("installer.review.language"), m.say("installer.review.language.value", "language", installer.LanguageName(m.w), "locale", a.Locale)})
+	}
 	// The labels line up, however long the language makes them.
 	width := 14
 	for _, r := range rows {

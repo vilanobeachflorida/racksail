@@ -3,7 +3,7 @@ title: "Install from a browser"
 description: "Drive the installer from another computer with a one-time code."
 ---
 
-When the server's screen is hard to reach, or you'd rather type on your own computer, the installer can be driven from a browser. It asks the same questions as on the screen, and installs the same way.
+When the server's screen is hard to reach, or you'd rather type on your own computer, the installer can be driven from a browser. It asks the same questions as on the screen, and installs the same way. It speaks the language your browser asks for where it has a translation into it, and the server it installs speaks that language too.
 
 ## Start it
 

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 	"unicode/utf8"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/charmbracelet/x/exp/teatest"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -384,7 +387,7 @@ func TestScreensFitTheConsole(t *testing.T) {
 	m.machine = machine
 	m.width, m.height = 80, 25
 	m.answers.Disks = installer.Disks{Layout: "single", Devices: []string{"/dev/vda"}}
-	for _, s := range []screen{newWelcome(m), newKeyboardScreen(m), newNetworkScreen(m, false), newDisksScreen(m), newAccountScreen(m), newReviewScreen(m), newRestoreScreen(m), &doneScreen{}} {
+	for _, s := range []screen{newWelcome(m), newLanguageScreen(m), newKeyboardScreen(m), newNetworkScreen(m, false), newDisksScreen(m), newAccountScreen(m), newReviewScreen(m), newRestoreScreen(m), &doneScreen{}} {
 		m.cur = s
 		view := m.View()
 		lines := strings.Split(view, "\n")
@@ -540,4 +543,106 @@ func visibleWidth(s string) int {
 		}
 	}
 	return n
+}
+
+// With a translation, the welcome screen offers the installer's languages,
+// each in its own words, and the one chosen is what the screens say and
+// the installed server speaks.
+func TestTheChosenLanguageIsTheInstallersAndTheServers(t *testing.T) {
+	english, err := os.ReadFile("../messages/en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := i18n.LoadCatalog(fstest.MapFS{
+		"messages/en.json": {Data: english},
+		"messages/de.json": {Data: []byte(`{
+			"installer.language.name": "Deutsch",
+			"installer.language.locale": "de-DE",
+			"installer.welcome.title": "Willkommen",
+			"installer.welcome.install": "Racksail installieren",
+			"installer.welcome.language": "Sprache",
+			"installer.review.language": "Sprache"
+		}`)},
+	}, "messages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := newImage(t)
+	machine, err := img.session.Survey(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var console i18n.Locale
+	browse := func(_ context.Context, w i18n.Words) (BrowserMode, error) {
+		console = w.Locale
+		return BrowserMode{}, errors.New("no network")
+	}
+	m := New(context.Background(), img.session, Options{Version: "1.2.3", Palette: theme.Default().Console, Depth: theme.NoColor,
+		Words: i18n.Words{Catalog: c, Locale: i18n.English}, Browser: browse})
+	m.machine, m.width, m.height = machine, 80, 25
+	m.home()
+	if m.answers.Locale != "en-US" {
+		t.Errorf("the server's locale before a choice = %q", m.answers.Locale)
+	}
+	items := m.cur.(*welcomeScreen).menu.items
+	i := slices.IndexFunc(items, func(it menuItem) bool { return it.key == "language" })
+	if i < 0 || items[i].label != "Language" || items[i].note != "English" || items[i+1].key != "keyboard" {
+		t.Fatalf("the welcome menu = %+v", items)
+	}
+	m.cur.(*welcomeScreen).menu.cursor = i
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	view := m.View()
+	if _, ok := m.cur.(*languageScreen); !ok || !strings.Contains(view, "Deutsch") || !strings.Contains(view, "› English") {
+		t.Fatalf("the language screen:\n%s", view)
+	}
+	// Esc leaves the language as it was.
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if _, ok := m.cur.(*welcomeScreen); !ok || m.w.Locale != i18n.English {
+		t.Fatalf("after Esc, %T in %s", m.cur, m.w.Locale)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	view = m.View()
+	if _, ok := m.cur.(*welcomeScreen); !ok || !strings.Contains(view, "Willkommen") || !strings.Contains(view, "Racksail installieren") ||
+		!strings.Contains(view, "Sprache") || !strings.Contains(view, "Deutsch") {
+		t.Fatalf("the welcome screen in German:\n%s", view)
+	}
+	// What the translation leaves out is still English.
+	if !strings.Contains(view, "Keyboard layout") {
+		t.Errorf("the untranslated keyboard layout:\n%s", view)
+	}
+	if m.answers.Locale != "de-DE" {
+		t.Errorf("the server's locale = %q", m.answers.Locale)
+	}
+	// The browser mode tells the console what happens in German too.
+	items = m.cur.(*welcomeScreen).menu.items
+	m.cur.(*welcomeScreen).menu.cursor = slices.IndexFunc(items, func(it menuItem) bool { return it.key == "browser" })
+	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter}); cmd == nil {
+		t.Fatal("the browser mode doesn't start")
+	} else if cmd(); console != "de" {
+		t.Errorf("the browser mode's console speaks %q", console)
+	}
+	m.answers.Disks = installer.Disks{Layout: "single", Devices: []string{"/dev/vda"}}
+	m.cur = newReviewScreen(m)
+	if view := m.View(); !strings.Contains(view, "Sprache") || !strings.Contains(view, "Deutsch (de-DE)") {
+		t.Errorf("the review:\n%s", view)
+	}
+
+	// Without a translation there is no language to choose.
+	only, err := i18n.LoadCatalog(fstest.MapFS{"messages/en.json": {Data: english}}, "messages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = New(context.Background(), img.session, Options{Version: "1.2.3", Palette: theme.Default().Console, Depth: theme.NoColor, Words: i18n.Words{Catalog: only, Locale: i18n.English}})
+	m.machine, m.width, m.height = machine, 80, 25
+	m.home()
+	if slices.ContainsFunc(m.cur.(*welcomeScreen).menu.items, func(it menuItem) bool { return it.key == "language" }) {
+		t.Errorf("an English-only installer offers a language: %+v", m.cur.(*welcomeScreen).menu.items)
+	}
+	m.answers.Disks = installer.Disks{Layout: "single", Devices: []string{"/dev/vda"}}
+	m.cur = newReviewScreen(m)
+	if view := m.View(); strings.Contains(view, "Language") {
+		t.Errorf("an English-only review names the language:\n%s", view)
+	}
 }
