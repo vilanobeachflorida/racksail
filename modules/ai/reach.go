@@ -16,11 +16,13 @@ const (
 	// reachAsks: setting the field routes mail to an address the call
 	// names, has the server send data to, fetch from or connect to an
 	// address or host it names, runs a command it names, lets in a key, a
-	// person or an address it names, rewords what the panel emails
-	// customers, changes the rules or settings other changes follow, or
-	// accepts terms for the person. Such a call waits for the person's
-	// approval whatever the conversation's mode, as a prompt injection
-	// could have chosen the address, the command or the key.
+	// person or an address it names or changes who may reach the server or
+	// what it serves, rewords what the panel emails customers, changes the
+	// rules or settings other changes follow, or accepts terms for the
+	// person; or the call answers with a key, a token or a link that lets
+	// whoever reads it in. Such a call waits for the person's approval
+	// whatever the conversation's mode, as a prompt injection could have
+	// chosen the address, the command or the key.
 	reachAsks reach = iota + 1
 	// reachDenied: the field says where the panel sends notifications,
 	// customer emails or billing events, so no tool takes it.
@@ -35,18 +37,28 @@ type reachRule struct {
 	// forwardTo ends body.spec.forwardTo; without any, the rule is about
 	// every change of the kind.
 	fields []string
-	reach  reach
+	// keepsOut says fewer values of the fields let more in, as with an
+	// allow list that lets everyone in once it is empty, a deny list, or a
+	// choice between the panel's people and everyone that means everyone
+	// when left out: a planned change that drops one of their values asks
+	// as one that adds one does.
+	keepsOut bool
+	reach    reach
 }
 
 // reachRules are the changes that reach addresses their input names, run
-// commands it names, let in keys, people or addresses it names, or that
-// make what their input doesn't show. Tests read every field of the whole
-// API document and fail on a field that names an address, holds a command
-// or lets someone sign in, which none of these, the secrets every call
-// carries apart (secretsField) or their own lists of fields checked to
-// reach, run or let in nothing account for; another fails on an operation
-// that applies, undoes, imports, restores or rolls back without being left
-// out, asking, or checked to bring back nothing that reaches an address.
+// commands it names, let in keys, people or addresses it names, change who
+// may reach the server or what it serves, or that make what their input
+// doesn't show, and the actions that answer with a way in. Tests read
+// every field of the whole API document and fail on a field that names an
+// address, holds a command, lets someone sign in or says who or where from
+// may reach something, which none of these, the secrets every call carries
+// apart (secretsField) or their own lists of fields checked to reach, run
+// or let in nothing account for; another fails on an operation that
+// applies, undoes, imports, restores or rolls back without being left out,
+// asking, or checked to bring back nothing that reaches an address, and
+// another on one that answers with a key, a token or a link without asking
+// or being checked to let nobody in with it.
 var reachRules = []reachRule{
 	// Where the panel sends people's notifications and customers' emails.
 	{on: "core.user", fields: []string{"email"}, reach: reachDenied},
@@ -115,10 +127,10 @@ var reachRules = []reachRule{
 	// refers to: the service's token, and the zones' records.
 	{on: "dns.connection", fields: []string{"settings", "secret"}, reach: reachAsks},
 	{on: "home.dynamic_dns", fields: []string{"settings", "secret"}, reach: reachAsks},
-	// The resolvers the mesh's devices ask every name they look up.
+	// The resolvers the mesh's devices ask every name they look up. Port
+	// forwards, which send what arrives on to an address behind the server,
+	// are the firewall's and openings', every change of which asks below.
 	{on: "home.mesh", fields: []string{"nameservers"}, reach: reachAsks},
-	{on: "network.opening", fields: []string{"forward"}, reach: reachAsks},
-	{on: "network.firewall", fields: []string{"forwards"}, reach: reachAsks},
 	{on: "network.settings", fields: []string{"mailProbe"}, reach: reachAsks},
 
 	// Commands the server runs for a change, which can do whatever the
@@ -137,30 +149,68 @@ var reachRules = []reachRule{
 
 	// Who may sign in, by what isn't a secret: the public keys that sign
 	// in to an account's files, its shell, a machine or the VPN, the people
-	// a shell access lets in with their own keys, the names a site's
-	// protected path lets in, which sign in again with the passwords kept
-	// for them when they were taken off, and the addresses a database user
-	// may connect from, which the firewall then lets in. A key, a name or an
-	// address a prompt injection chose lets in whoever holds it. Passwords
-	// and other secret values ask whatever their kind (secretsField,
-	// planReaches), as does how an account's archive keeps them: in plain
-	// text, every password and key of the account is in the file whoever
-	// downloads it reads.
+	// a shell access lets in with their own keys, and the addresses a
+	// database user may connect from, which the firewall then lets in. A
+	// key, a name or an address a prompt injection chose lets in whoever
+	// holds it. Passwords and other secret values ask whatever their kind
+	// (secretsField, planReaches), as does how an account's archive keeps
+	// them: in plain text, every password and key of the account is in the
+	// file whoever downloads it reads.
 	{on: "files.sftp_user", fields: []string{"sshKeys"}, reach: reachAsks},
 	{on: "files.shell", fields: []string{"keys", "people"}, reach: reachAsks},
 	{on: "vms.machine", fields: []string{"cloudInit.sshKeys"}, reach: reachAsks},
 	{on: "vms.template", fields: []string{"cloudInit.sshKeys"}, reach: reachAsks},
 	{on: "home.vpn_peer", fields: []string{"publicKey"}, reach: reachAsks},
-	{on: "web.site", fields: []string{"rules.protected.users"}, reach: reachAsks},
 	{on: "databases.user", fields: []string{"remoteHosts"}, reach: reachAsks},
 	{on: "backups.archive", fields: []string{"secrets"}, reach: reachAsks},
 	// Actions that set a password from what the call gives, and those that
-	// make a VPN peer's keys and answer with them, shown once, which would
-	// hand a way into the network to whoever reads the answer.
+	// answer with a way in, shown once, which would hand it to whoever reads
+	// the answer: a VPN peer's keys, a mesh user's pre-auth key and the
+	// command that joins a device with it, a server's join token and the
+	// command that joins it to the cluster, the token that signs in to a
+	// mailbox's webmail and the link that signs in to a database's Adminer.
 	{on: "setWebSitePassword", fields: []string{"password"}, reach: reachAsks},
 	{on: "rotateDatabasesUserPassword", fields: []string{"password"}, reach: reachAsks},
 	{on: "addHomeVpnPeer", reach: reachAsks},
 	{on: "rekeyHomeVpnPeer", reach: reachAsks},
+	{on: "createHomeMeshUserKey", reach: reachAsks},
+	{on: "addClusterServer", reach: reachAsks},
+	{on: "newClusterServerToken", reach: reachAsks},
+	{on: "openMailWebmail", reach: reachAsks},
+	{on: "openDatabasesDatabaseInAdminer", reach: reachAsks},
+
+	// Who may reach the server and what it serves, and from where: the
+	// firewall, whose allow and deny lists, blocked countries, rules, SSH
+	// access, forwards and bans decide it for the whole server, lifting a
+	// ban included; what resources asked it to open; the ports apps, stacks
+	// and machines open and the web interfaces apps and stacks publish; the
+	// networks peers may reach the VPN from, and what they reach through
+	// it; who may watch a UPS; the paths an app behind the panel's sign-in
+	// serves without it; who may reach a share, and over what; who may
+	// reach a publication; a site's protected paths, whose names sign in
+	// again with the passwords kept for them when they were taken off, the
+	// addresses it lets in or keeps out, those that still see it during
+	// maintenance and the origins whose pages may call it with its
+	// visitors' cookies; and the senders whose mail skips the spam filter.
+	// An address or a person a prompt injection chose gets in, and one
+	// that opens a port or a path to everyone lets in whoever finds it.
+	{on: "network.firewall", reach: reachAsks},
+	{on: "network.opening", reach: reachAsks},
+	{on: "containers.app", fields: []string{"ports", "web.publish"}, reach: reachAsks},
+	{on: "containers.app", fields: []string{"web.access"}, keepsOut: true, reach: reachAsks},
+	{on: "containers.stack", fields: []string{"openings", "web.publish"}, reach: reachAsks},
+	{on: "containers.stack", fields: []string{"web.access"}, keepsOut: true, reach: reachAsks},
+	{on: "vms.machine", fields: []string{"networks.forwards"}, reach: reachAsks},
+	{on: "home.vpn", fields: []string{"from", "reach"}, keepsOut: true, reach: reachAsks},
+	{on: "home.ups", fields: []string{"share"}, keepsOut: true, reach: reachAsks},
+	{on: "home.sso_app", fields: []string{"publicPaths"}, reach: reachAsks},
+	{on: "shares.share", fields: []string{"guest", "access", "nfs.clients", "protocols"}, reach: reachAsks},
+	{on: "core.publication", fields: []string{"access", "permission"}, keepsOut: true, reach: reachAsks},
+	{on: "web.site", fields: []string{"rules.protected", "rules.access"}, keepsOut: true, reach: reachAsks},
+	{on: "web.site", fields: []string{"rules.maintenance.allowFrom", "rules.cors"}, reach: reachAsks},
+	{on: "mail.server", fields: []string{"spam.allowList"}, reach: reachAsks},
+	{on: "mail.domain", fields: []string{"spam.allowList"}, reach: reachAsks},
+	{on: "mail.mailbox", fields: []string{"spam.allowList"}, reach: reachAsks},
 	// One of a site's encrypted environment variables, which tells its code
 	// where to send mail, errors or data as the others do.
 	{on: "setWebSiteSecret", fields: []string{"value"}, reach: reachAsks},
@@ -275,6 +325,41 @@ func setsSecret(args map[string]json.RawMessage) bool {
 	return len(args["body"]) > 0 && json.Unmarshal(args["body"], &body) == nil && len(body.Secrets) > 0
 }
 
+// carriesSecrets reports whether a change previewed for a call carries
+// secret values, which previews don't keep, so its preview can't be
+// applied and the person makes the change from its form in the panel
+// instead: the call set or cleared one, or a change it asked for sets one,
+// as an action that makes a token or a recipe that passes a password on
+// does. body is what the call answered: a change set, or an answer that
+// holds one.
+func carriesSecrets(args map[string]json.RawMessage, body []byte) bool {
+	if setsSecret(args) {
+		return true
+	}
+	var answer struct {
+		Changes   []changeset.ResourceChange `json:"changes"`
+		ChangeSet *struct {
+			Changes []changeset.ResourceChange `json:"changes"`
+		} `json:"changeSet"`
+	}
+	if json.Unmarshal(body, &answer) != nil {
+		return false
+	}
+	changes := answer.Changes
+	if answer.ChangeSet != nil {
+		changes = append(changes, answer.ChangeSet.Changes...)
+	}
+	for _, c := range changes {
+		if c.Source.Type != "" && c.Source != changeset.RequestSource {
+			continue
+		}
+		if slices.ContainsFunc(c.Diff, func(d changeset.FieldDiff) bool { return d.Sensitive }) {
+			return true
+		}
+	}
+	return false
+}
+
 // classify says what an operation's input fields reach: whether a field
 // is one no tool may take, whether every call asks, and the fields that
 // make a call ask.
@@ -348,7 +433,10 @@ func (t Tool) asks(args map[string]json.RawMessage) bool {
 // rule asks or denies. An array or object is a value of its field whole
 // (fieldValues), so any change of what it holds gives the field a new
 // value, removing one of several addresses too, while emptying the field
-// or removing the resource reaches nothing.
+// or removing the resource reaches nothing, but for the fields where fewer
+// values let more in (keepsOut), which a change that takes a value from
+// reaches as one that gives them one does: emptying a deny list, or the
+// networks SSH is open to, lets everyone in.
 //
 // A secret's value never shows in the change set, only that its field
 // changed, so a password a recipe's input or an action's took from the
@@ -389,7 +477,7 @@ func planReaches(cs *changeset.ChangeSet, kinds *store.KindRegistry) (kind, fiel
 				before, after = fieldValues(c.Before), fieldValues(c.After)
 			}
 			for _, f := range r.fields {
-				if gains(before, after, f) {
+				if gains(before, after, f) || r.keepsOut && gains(after, before, f) {
 					return c.Kind, f, true
 				}
 			}

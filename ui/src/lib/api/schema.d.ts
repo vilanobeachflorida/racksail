@@ -395,7 +395,7 @@ export interface paths {
         put?: never;
         /**
          * Talk to the MCP server
-         * @description The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, run a command or let in a key, a person or an address they name, set a secret, or bring back what the call doesn't show, are only previewed. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.
+         * @description The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, run a command, let in a key, a person or an address they name, change who may reach the server or what it serves, set a secret, or bring back what the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link that signs in, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.
          */
         post: operations["callAiMcp"];
         delete?: never;
@@ -19743,9 +19743,9 @@ export interface components {
             type: "delta" | "message" | "state";
         };
         AiTool: {
-            /** @description Whether every call needs your approval, in auto mode too: what it changes routes mail, reaches addresses its arguments name or makes new ways in, or isn't all in its arguments, as with a restore or an add-on's kind */
+            /** @description Whether every call needs your approval, in auto mode too: what it changes routes mail, reaches addresses its arguments name, makes new ways in or decides who may reach the server, or isn't all in its arguments, as with a restore or an add-on's kind, or what it answers with lets someone in */
             approval?: boolean;
-            /** @description The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, run a command it names, let in a key or an address it names, or set a secret */
+            /** @description The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, run a command it names, let in a key or an address it names, change who may reach the server or what it serves, or set a secret */
             asksFor?: string[] | null;
             /** @description What it does, in full */
             description?: string;

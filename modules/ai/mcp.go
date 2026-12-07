@@ -77,10 +77,12 @@ func (m *Module) registerMCP(a huma.API, svc *modules.Services, base string) {
 		Summary: "Talk to the MCP server",
 		Description: "The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with " +
 			"the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change " +
-			"something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, run a command " +
-			"or let in a key, a person or an address they name, set a secret, or bring back what the call doesn't show, are only previewed. Tools " +
-			"that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change " +
-			"sets are never offered.",
+			"something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, run a command, " +
+			"let in a key, a person or an address they name, change who may reach the server or what it serves, set a secret, or bring back what " +
+			"the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link " +
+			"that signs in, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the " +
+			"change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call " +
+			"names, or submit, apply or undo change sets are never offered.",
 		RequestBody: &huma.RequestBody{Required: true, Description: "A JSON-RPC message, or a batch of them", Content: map[string]*huma.MediaType{
 			"application/json": {Schema: &huma.Schema{Type: huma.TypeObject, Description: "A JSON-RPC 2.0 request, notification or response, or an array of them"}},
 		}},
@@ -269,9 +271,15 @@ func mcpSchema(t Tool) json.RawMessage {
 }
 
 // mcpAsks says why the MCP server only previews a change whose own
-// arguments ask.
-const mcpAsks = "This change routes mail to or reaches an address it names, runs a command or lets in a key, a person or an address it names, " +
-	"sets a secret, or brings back what the call doesn't show"
+// arguments ask, or doesn't run it when it can't be previewed.
+const mcpAsks = "This change routes mail to or reaches an address it names, runs a command, lets in a key, a person or an address it names, " +
+	"changes who may reach the server or what it serves, sets a secret, brings back what the call doesn't show, or answers with a key, " +
+	"a token or a link that lets someone in"
+
+// mcpSecretsKept tells an app why a preview that carries secret values
+// can't be applied, and what the person does instead.
+const mcpSecretsKept = "It carries secret values, which previews don't keep, so its change set can't be applied: " +
+	"make the change yourself from its form in the panel, which the change set's page links to."
 
 // mcpCall runs a tool for an MCP client.
 func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth.Actor, p party, name string, args map[string]json.RawMessage) (map[string]any, error) {
@@ -322,9 +330,12 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		delete(args, "dryRun")
 	}
 	// A change that routes mail, reaches an address it names, runs a
-	// command or lets someone in, sets a secret or brings back what the
-	// call doesn't show is only ever previewed here: the person applies its
-	// change set in the panel, as no tool applies one.
+	// command, lets someone in or changes who may reach the server, sets a
+	// secret or brings back what the call doesn't show is only ever
+	// previewed here: the person applies its change set in the panel, as no
+	// tool applies one, or makes the change from its form there when the
+	// preview carries secret values. One that can't be previewed, such as
+	// an action that answers with a key or a sign-in link, doesn't run.
 	asks := tool.asks(args)
 	if asks && !tool.DryRun {
 		return text(mcpAsks+", so it needs your approval in the panel; it didn't run.", true), nil
@@ -353,8 +364,17 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		return text("The tool failed: "+wrapData("error", err.Error()), true), nil
 	}
 	out := wrapData("tool "+tool.Name+" answered "+itoa(status), truncate(string(red.JSON(body)), maxBody))
-	if asks && !dryRun && status < 400 {
-		out += "\n" + why + ", so it was only previewed: apply its change set in the panel once you have checked it."
+	if status >= 400 || !(asks || dryRun) || !tool.DryRun {
+		return text(out, status >= 400), nil
 	}
-	return text(out, status >= 400), nil
+	secrets := carriesSecrets(args, body)
+	switch {
+	case asks && !dryRun && secrets:
+		out += "\n" + why + ", so it was only previewed. " + mcpSecretsKept
+	case asks && !dryRun:
+		out += "\n" + why + ", so it was only previewed: apply its change set in the panel once you have checked it."
+	case secrets:
+		out += "\n" + mcpSecretsKept
+	}
+	return text(out, false), nil
 }

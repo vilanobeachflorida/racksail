@@ -116,6 +116,65 @@ func TestRedactor(t *testing.T) {
 	}
 }
 
+// A secret an answer holds in a field named like one goes wherever else
+// the answer holds it too, such as the command that uses it, and so do
+// the keys of a WireGuard configuration, a link's one-time ticket and a
+// key given to a command as a flag, while what only looks like them stays.
+func TestRedactorFindsSecretsOutsideTheirFields(t *testing.T) {
+	const meshKey = "6f2b8e0c4d1a9f7e3b5c2a8d0e4f6a1b9c3d7e2f5a8b0c4d"
+	const joinToken = "9d4c1b7e2f8a3d6c0b5e9f1a4d7c2b8e6f0a3d9c5b1e7f2a4d8c6b0e3f9a1d5c"
+	for name, c := range map[string]struct{ answer, gone, kept string }{
+		"a mesh user's pre-auth key, and the command that joins a device with it": {
+			`{"key":{"id":7,"key":"` + meshKey + `","prefix":"6f2b8e0c"},"command":"tailscale up --login-server https://hs.example.com --auth-key ` + meshKey + `"}`,
+			meshKey, "tailscale up --login-server https://hs.example.com --auth-key [secret-",
+		},
+		"a server's join token, and the command that joins it": {
+			`{"server":"srv_1","token":"` + joinToken + `","command":"sudo racksail agent join panel.example.com:7443 ` + joinToken + ` --fingerprint ab:cd:ef"}`,
+			joinToken, "sudo racksail agent join panel.example.com:7443 [secret-",
+		},
+		"a VPN peer's configuration and its QR code": {
+			`{"config":"[Interface]\nPrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=\nAddress = 10.8.0.2/32\n\n[Peer]\n` +
+				`PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\nPresharedKey = FpCyhws9cxwWoV4xELtfJvjJN+zQVRPISllRWgeopVE=\n","qr":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA"}`,
+			"yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=|FpCyhws9cxwWoV4xELtfJvjJN+zQVRPISllRWgeopVE=|iVBORw0KGgo", "PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=",
+		},
+		"a link that opens a database in Adminer once": {
+			`{"url":"https://db.example.com/?racksail-ticket=Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MA&lang=en","username":"app"}`,
+			"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MA", "https://db.example.com/?racksail-ticket=[secret-",
+		},
+		"a password given to a command as a flag": {
+			`{"lines":["mysql --password=hunter2hunter2 -u app","restic --password-file /etc/key snapshots","the --password flag is required"]}`,
+			"hunter2hunter2", "the --password flag is required",
+		},
+	} {
+		out := string(newRedactor().JSON([]byte(c.answer)))
+		for _, secret := range strings.Split(c.gone, "|") {
+			if strings.Contains(out, secret) {
+				t.Errorf("%s: %s survived: %s", name, secret, out)
+			}
+		}
+		if !strings.Contains(out, c.kept) {
+			t.Errorf("%s: %q went too: %s", name, c.kept, out)
+		}
+	}
+	r := newRedactor()
+	out := string(r.JSON([]byte(`{"key":{"key":"` + meshKey + `"},"command":"tailscale up --auth-key ` + meshKey + `"}`)))
+	field := regexp.MustCompile(`"key":"(\[secret-\d+\])"`).FindStringSubmatch(out)
+	flag := regexp.MustCompile(`--auth-key (\[secret-\d+\])`).FindStringSubmatch(out)
+	if field == nil || flag == nil || field[1] != flag[1] {
+		t.Errorf("the key and the command that uses it got different placeholders: %s", out)
+	}
+	// What a document's fields name a secret is replaced in that document
+	// alone: a name some field called key holds stays in other answers and
+	// in what is said later.
+	_ = r.JSON([]byte(`{"items":[{"key":"monthly-report-2026","size":3}]}`))
+	if out := string(r.JSON([]byte(`{"name":"monthly-report-2026"}`))); out != `{"name":"monthly-report-2026"}` {
+		t.Errorf("a key's value went from another answer: %s", out)
+	}
+	if out := r.Text("Sent monthly-report-2026 to the archive."); out != "Sent monthly-report-2026 to the archive." {
+		t.Errorf("a key's value went from later text: %s", out)
+	}
+}
+
 // The assistant searches the documentation the panel's help searches, in
 // the one index they share, which internal/help tests.
 func TestDocsAreThePanelHelps(t *testing.T) {

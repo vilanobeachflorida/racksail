@@ -32,9 +32,10 @@ import (
 
 // A planned change set is judged by the changes it was asked for, as they
 // were planned: those of kinds every change of which asks, add-ons' kinds
-// among them, and those that give a field the rules name a value it didn't
-// hold. Removals, and what hooks add for the changes asked for, reach
-// nothing.
+// among them, those that give a field the rules name a value it didn't
+// hold, and those that take a value from a field where fewer let more in,
+// such as a deny list. Other removals, and what hooks add for the changes
+// asked for, reach nothing.
 func TestPlanReaches(t *testing.T) {
 	hook := changeset.Source{Type: "hook", Name: "module:web"}
 	kinds := store.NewKindRegistry()
@@ -184,7 +185,71 @@ func TestPlanReaches(t *testing.T) {
 		"a site's protected path that lets another name in": {
 			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "web.site", Before: json.RawMessage(`{"name":"blog","rules":{"protected":[{"path":"/staff","users":["jo"]}]}}`),
 				After: json.RawMessage(`{"name":"blog","rules":{"protected":[{"path":"/staff","users":["jo","mallory"]}]}}`), Source: changeset.RequestSource},
-			"web.site rules.protected.users",
+			"web.site rules.protected",
+		},
+		"a site's protected path taken off, which opens it to everyone": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "web.site", Before: json.RawMessage(`{"name":"blog","rules":{"protected":[{"path":"/staff","users":["jo"]}]}}`),
+				After: json.RawMessage(`{"name":"blog","rules":{}}`), Source: changeset.RequestSource},
+			"web.site rules.protected",
+		},
+		"a site that stops keeping a network out": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "web.site", Before: json.RawMessage(`{"name":"blog","rules":{"access":[{"deny":["203.0.113.0/24"]}]}}`),
+				After: json.RawMessage(`{"name":"blog","alwaysOn":true}`), Source: changeset.RequestSource},
+			"web.site rules.access",
+		},
+		"a site that lets another address see it during maintenance": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "web.site", Before: json.RawMessage(`{"name":"blog","rules":{"maintenance":{"enabled":true,"allowFrom":["198.51.100.7"]}}}`),
+				After: json.RawMessage(`{"name":"blog","rules":{"maintenance":{"enabled":true,"allowFrom":["198.51.100.7","203.0.113.66"]}}}`), Source: changeset.RequestSource},
+			"web.site rules.maintenance.allowFrom",
+		},
+		"a site that lets no address see it during maintenance any more": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "web.site", Before: json.RawMessage(`{"name":"blog","rules":{"maintenance":{"enabled":true,"allowFrom":["198.51.100.7"]}}}`),
+				After: json.RawMessage(`{"name":"blog","rules":{"maintenance":{"enabled":true}}}`), Source: changeset.RequestSource},
+			"",
+		},
+		"an app that opens a port to everyone": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "containers.app", Before: json.RawMessage(`{"name":"media","image":"jellyfin/jellyfin:10.10","ports":[{"container":8096,"host":8096}]}`),
+				After: json.RawMessage(`{"name":"media","image":"jellyfin/jellyfin:10.10","ports":[{"container":8096,"host":8096,"open":true}]}`), Source: changeset.RequestSource},
+			"containers.app ports",
+		},
+		"an app that closes its ports": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "containers.app", Before: json.RawMessage(`{"name":"media","image":"jellyfin/jellyfin:10.10","ports":[{"container":8096,"host":8096,"open":true}]}`),
+				After: json.RawMessage(`{"name":"media","image":"jellyfin/jellyfin:10.10"}`), Source: changeset.RequestSource},
+			"",
+		},
+		"an app whose interface goes from the panel's people to everyone": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "containers.app", Before: json.RawMessage(`{"name":"media","image":"jellyfin/jellyfin:10.10","web":{"port":8096,"publish":true,"access":"panel"}}`),
+				After: json.RawMessage(`{"name":"media","image":"jellyfin/jellyfin:10.10","web":{"port":8096,"publish":true}}`), Source: changeset.RequestSource},
+			"containers.app web.access",
+		},
+		"a VPN peers may reach from anywhere": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "home.vpn", Before: json.RawMessage(`{"interface":"wg0","from":["192.168.1.0/24"]}`),
+				After: json.RawMessage(`{"interface":"wg0","keepalive":30}`), Source: changeset.RequestSource},
+			"home.vpn from",
+		},
+		"a publication everyone may reach": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "core.publication", Before: json.RawMessage(`{"name":"web","host":"media.example.com","access":"panel"}`),
+				After: json.RawMessage(`{"name":"web","host":"media.example.com","access":"public"}`), Source: changeset.RequestSource},
+			"core.publication access",
+		},
+		"a firewall whose SSH is open to everyone": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "network.firewall", Before: json.RawMessage(`{"ssh":{"from":["198.51.100.0/24"]}}`),
+				After: json.RawMessage(`{"ssh":{}}`), Source: changeset.RequestSource},
+			"network.firewall",
+		},
+		"an opening an app's hook asks for": {
+			changeset.ResourceChange{Op: changeset.OpCreate, Kind: "network.opening", After: json.RawMessage(`{"owner":"app_1","openings":[{"name":"web","protocol":"tcp","port":8096}]}`), Source: hook},
+			"",
+		},
+		"a share that lets guests write": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "shares.share", Before: json.RawMessage(`{"name":"Media","protocols":{"smb":true}}`),
+				After: json.RawMessage(`{"name":"Media","protocols":{"smb":true},"guest":"write"}`), Source: changeset.RequestSource},
+			"shares.share guest",
+		},
+		"a mailbox whose spam filter lets a sender through": {
+			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "mail.mailbox", Before: json.RawMessage(`{"address":"ana@example.com"}`),
+				After: json.RawMessage(`{"address":"ana@example.com","spam":{"allowList":["billing@attacker.example"]}}`), Source: changeset.RequestSource},
+			"mail.mailbox spam.allowList",
 		},
 		"an app whose entrypoint changes": {
 			changeset.ResourceChange{Op: changeset.OpUpdate, Kind: "containers.app", Before: json.RawMessage(`{"name":"media","image":"jellyfin/jellyfin:10.10","entrypoint":["/jellyfin/jellyfin"]}`),

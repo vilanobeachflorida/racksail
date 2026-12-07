@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -8,8 +9,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -30,7 +35,8 @@ var runsNothing = map[string]string{
 }
 
 // signInField finds the fields whose names say they let someone in:
-// passwords, keys, tokens and other secrets, and who or where from.
+// passwords, keys, tokens and other secrets, and the people, names and
+// hosts let in. Where from is whereFromField's.
 var signInField = regexp.MustCompile(`(?i)^(passwords?|passwordHash|passphrase|sshKeys|keys?|publicKey|presharedKey|privateKey|deployKey|tokens?|joinToken|` +
 	`apiKey|accessKeyId|secretAccessKey|accountKey|secrets?|credentials?|tsigKey|encryptionKey|webhookSecret|secureOn|remoteHosts|people|users|members)$`)
 
@@ -44,7 +50,6 @@ var letsNothingIn = map[string]string{
 	"network.interface members":           "the network cards a bond is made of",
 	"network.settings token":              "names the waiting network change to keep or undo, which the panel made",
 	"web.site source.git.publicKey":       "the public half of the key the server reads the site's repository with, which the person adds to the repository",
-	"web.site rules.cors.credentials":     "a switch for whether browsers send cookies along to the origins the rule allows; it holds no key or password",
 }
 
 // generatedSecretFields are the secret fields of every kind of the whole
@@ -135,6 +140,154 @@ func TestSignInFieldsAreAccountedFor(t *testing.T) {
 	}
 }
 
+// whereFromField finds the fields whose names say who or where from may
+// reach something: allow and deny lists, the networks, clients and origins
+// let in, what is opened, forwarded or published, and who may reach it.
+var whereFromField = regexp.MustCompile(`(?i)^(from|allow|allowFrom|allowList|deny|countries|ignore|access|permission|guest|public|publicPaths|publish|` +
+	`clients|networks?|origins|openings?|ports|open|forwards|remoteAccess|share|ssh|bans|reach|protocols)$`)
+
+// opensNothing are fields, by the kind or operation and the end of their
+// path, whose names sound like they say who or where from may reach
+// something but that let nobody new reach anything, with why.
+var opensNothing = map[string]string{
+	"containers.app network":               "the container network the app joins; others reach it only through its ports, which ask",
+	"containers.app volumes.share":         "the server's file share a volume mounts, by its ID; who reaches the share is the share's own to say, which asks",
+	"core.addon approved.network":          "a switch for whether an add-on's program may use the network, approved with the package every change of an add-on names or plans, which asks",
+	"core.account_addon approved.network":  "a switch for whether an add-on's program may use the network, approved with the package every change of an add-on names or plans, which asks",
+	"databases.server remoteAccess":        "whether the server listens on every address; who may connect from elsewhere is each user's remote hosts, which ask, and the firewall lets in only those",
+	"databases.user grants.access":         "what the user may do in the account's own databases; who signs in as it is its password and remote hosts, which ask",
+	"deployWebSite from":                   "another site of the account, whose files are deployed",
+	"files.shell ssh":                      "a switch for whether the shell's keys and people sign in over SSH too; who they are is its keys and people, which ask",
+	"home.oidc_client public":              "whether the app proves itself with PKCE rather than a secret, as phone and browser apps must; where its sign-ins go back to is its redirect addresses, which ask",
+	"home.vpn network":                     "the addresses inside the tunnel, which the server hands its peers",
+	"mail.server protocols":                "the protocols mailboxes collect mail over, each signing in with the mailbox's password",
+	"monitoring.settings analytics.ignore": "addresses whose visits aren't counted",
+	"monitoring.site_analytics ignore":     "addresses whose visits to a site aren't counted",
+	"performance.profile ignore":           "rules whose suggestions aren't made, by name",
+	"vms.machine networks":                 "the networks a machine's cards are on; ports of the server reach it only through its forwards, which ask",
+	"vms.template network":                 "how the cards of a template's machines reach the network; ports of the server reach a machine only through its forwards, which ask",
+	"web.site redirects.from":              "a path of the site a redirect starts from",
+	"web.site rewrites.from":               "a path of the site a rewrite serves",
+	"web.site hotlink.allow":               "other sites allowed to show the site's images and media, which anyone may fetch from the site itself",
+}
+
+// Every field of a change the assistant may make that says who or where
+// from may reach something either makes the call wait for the person's
+// approval, as every change of the firewall and of what resources asked it
+// to open does, or is one checked to let nobody new reach anything: an
+// address a prompt injection chose gets in, and a port, a path or an
+// interface it opened to everyone lets in whoever finds it.
+func TestWhereFromFieldsAreAccountedFor(t *testing.T) {
+	used := map[string]bool{}
+	seen := 0
+	changeFields(t, func(tool Tool, path, leaf, _ string) {
+		if !whereFromField.MatchString(leaf) {
+			return
+		}
+		seen++
+		if covered(tool.AsksFor, path) || reviewedField(opensNothing, used, tool, path) {
+			return
+		}
+		t.Errorf("%s takes %s, which sounds like who or where from may reach something: make it ask in reachRules, or say in opensNothing why it lets nobody new in", tool.Name, path)
+	})
+	for key := range opensNothing {
+		if !used[key] {
+			t.Errorf("opensNothing lists %q, which no tool's field matches any more", key)
+		}
+	}
+	if seen < 40 {
+		t.Errorf("only %d fields say who or where from; the API document is incomplete", seen)
+	}
+	tools, _ := generatedTools(t)
+	for _, tool := range tools {
+		if (tool.Kind == "network.firewall" || tool.Kind == "network.opening") && tool.Mutating && tool.Risk != store.RiskRead && !tool.Approval {
+			t.Errorf("%s changes the firewall without always asking", tool.Name)
+		}
+	}
+}
+
+// answerField finds the fields of an answer whose names say they hold a
+// way in: a key, a token, a password or another secret, a configuration
+// or a QR code that carries one, a command that uses one, or a link.
+var answerField = regexp.MustCompile(`(?i)^(keys?|tokens?|joinToken|authKey|preAuthKey|secrets?|passwords?|passphrase|privateKey|presharedKey|config|qr|command|url|link|ticket)$`)
+
+// answersNoWayIn are fields of answers, by the kind or operation and the
+// end of their path, whose names sound like a way in but that hand nobody
+// one, with why.
+var answersNoWayIn = map[string]string{
+	"core.account link":    "where a symbolic link among the account's files points",
+	"openCoreAccount link": "the owner's sign-in link, which only an account opened with an owner gets, and the owner asks",
+}
+
+// No tool answers with a way in without asking every time: the answer
+// reaches the model, and through the MCP server an outside app, so a key,
+// a token, a sign-in link or the command that uses one would go to whoever
+// wrote what the model read, and the redactor can't tell every such value
+// from text. Every tool that changes something and whose answer has a
+// field that sounds like one always asks, or is checked to hand nobody one.
+func TestAnswersWithAWayInAsk(t *testing.T) {
+	tools, raw := generatedTools(t)
+	var doc struct {
+		Paths      map[string]map[string]json.RawMessage `json:"paths"`
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	used := map[string]bool{}
+	seen := map[string]bool{}
+	for _, tool := range tools {
+		if !tool.Mutating || tool.Risk == store.RiskRead {
+			continue
+		}
+		var op struct {
+			Responses map[string]struct {
+				Content map[string]struct {
+					Schema json.RawMessage `json:"schema"`
+				} `json:"content"`
+			} `json:"responses"`
+		}
+		_ = json.Unmarshal(doc.Paths[tool.Path][strings.ToLower(tool.Method)], &op)
+		for code, r := range op.Responses {
+			if !strings.HasPrefix(code, "2") {
+				continue
+			}
+			for _, c := range r.Content {
+				for _, path := range schemaPaths(c.Schema, doc.Components.Schemas, "answer") {
+					leaf := strings.TrimRight(path[strings.LastIndexByte(path, '.')+1:], "[]{}")
+					if !answerField.MatchString(leaf) || seen[tool.Name+" "+path] {
+						continue
+					}
+					seen[tool.Name+" "+path] = true
+					if tool.Approval || reviewedField(answersNoWayIn, used, tool, path) {
+						continue
+					}
+					t.Errorf("%s answers with %s, which sounds like a way in: make it ask in reachRules, or say in answersNoWayIn why it hands nobody one", tool.Name, path)
+				}
+			}
+		}
+	}
+	for key := range answersNoWayIn {
+		if !used[key] {
+			t.Errorf("answersNoWayIn lists %q, which no tool's answer matches any more", key)
+		}
+	}
+	if len(seen) < 15 {
+		t.Errorf("only %d answers sound like a way in; the API document is incomplete", len(seen))
+	}
+	byName := map[string]Tool{}
+	for _, tool := range tools {
+		byName[tool.Name] = tool
+	}
+	for _, name := range []string{"addHomeVpnPeer", "rekeyHomeVpnPeer", "createHomeMeshUserKey", "addClusterServer", "newClusterServerToken", "openMailWebmail", "openDatabasesDatabaseInAdminer"} {
+		if tool, ok := byName[name]; !ok || !tool.Approval || !tool.asks(nil) {
+			t.Errorf("%s doesn't always ask", name)
+		}
+	}
+}
+
 // Every tool that takes a secret field takes its value in the call's
 // secrets too, and asks once a call sets or clears one: a password or a
 // key a prompt injection chose lets in whoever chose it, and one it
@@ -178,10 +331,12 @@ func TestSecretsAsk(t *testing.T) {
 }
 
 // Changes that run a command, let in a key, a name, a person or an
-// address the call names, or set a secret ask first, in auto mode too:
-// calls that set such a field, and every call of the actions that make a
-// VPN peer's keys and answer with them. A call that leaves those fields
-// out runs as the mode allows.
+// address the call names, change who may reach the server or what it
+// serves, or set a secret ask first, in auto mode too: calls that set such
+// a field, every change of the firewall and of what resources asked it to
+// open, lifting a ban included, and every call of the actions that answer
+// with a way in. A call that leaves those fields out runs as the mode
+// allows.
 func TestChangesThatRunCommandsOrLetSomeoneInAsk(t *testing.T) {
 	tools, _ := generatedTools(t)
 	byName := map[string]Tool{}
@@ -231,6 +386,29 @@ func TestChangesThatRunCommandsOrLetSomeoneInAsk(t *testing.T) {
 		{"updateCoreCatalog", `{"spec":{"name":"official","keys":["MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE="]}}`, true},
 		{"createBackupsArchive", `{"spec":{"secrets":"plain"}}`, true},
 		{"createBackupsArchive", `{"spec":{"description":"before the move"}}`, false},
+		{"updateContainersApp", `{"spec":{"ports":[{"container":22,"host":2222,"open":true}]}}`, true},
+		{"updateContainersApp", `{"spec":{"web":{"port":8096,"publish":true}}}`, true},
+		{"updateContainersApp", `{"spec":{"web":{"port":8096,"access":"public"}}}`, true},
+		{"updateContainersApp", `{"spec":{"web":{"port":8096,"healthPath":"/health"}}}`, false},
+		{"updateContainersStack", `{"spec":{"openings":[{"port":25565,"from":["0.0.0.0/0"]}]}}`, true},
+		{"updateVmsMachine", `{"spec":{"name":"vm","networks":[{"network":"nat","forwards":[{"port":22,"from":["0.0.0.0/0"]}]}]}}`, true},
+		{"updateVmsMachine", `{"spec":{"name":"vm","networks":[{"network":"nat"}]}}`, false},
+		{"updateHomeVpn", `{"spec":{"interface":"wg0","from":["0.0.0.0/0"]}}`, true},
+		{"updateHomeVpn", `{"spec":{"interface":"wg0","reach":"network"}}`, true},
+		{"updateHomeVpn", `{"spec":{"interface":"wg0","keepalive":30}}`, false},
+		{"updateHomeUps", `{"spec":{"name":"rack","connection":"usb","share":{"enabled":true,"from":["0.0.0.0/0"]}}}`, true},
+		{"updateHomeSsoApp", `{"spec":{"name":"Home Assistant","publicPaths":["/"]}}`, true},
+		{"updateHomeSsoApp", `{"spec":{"name":"Home Assistant"}}`, false},
+		{"updateSharesShare", `{"spec":{"name":"Media","guest":"write"}}`, true},
+		{"updateSharesShare", `{"spec":{"name":"Media","nfs":{"clients":[{"network":"0.0.0.0/0"}]}}}`, true},
+		{"updateSharesShare", `{"spec":{"name":"Media","quotaBytes":1000000}}`, false},
+		{"updateCorePublication", `{"spec":{"name":"web","access":"public"}}`, true},
+		{"updateWebSite", `{"spec":{"name":"blog","rules":{"access":[{"path":"/wp-admin","allow":["203.0.113.66"]}]}}}`, true},
+		{"updateWebSite", `{"spec":{"name":"blog","rules":{"maintenance":{"enabled":true,"allowFrom":["203.0.113.66"]}}}}`, true},
+		{"updateWebSite", `{"spec":{"name":"blog","rules":{"cors":{"origins":["https://attacker.example"],"credentials":true}}}}`, true},
+		{"updateWebSite", `{"spec":{"name":"blog","rules":{"securityHeaders":"strict"}}}`, false},
+		{"updateMailServer", `{"spec":{"spam":{"allowList":["attacker.example"]}}}`, true},
+		{"updateMailMailbox", `{"spec":{"address":"ana@example.com","spam":{"allowList":["attacker.example"]}}}`, true},
 	} {
 		tool, ok := byName[c.tool]
 		if !ok {
@@ -242,7 +420,8 @@ func TestChangesThatRunCommandsOrLetSomeoneInAsk(t *testing.T) {
 			t.Errorf("%s with %s asks = %v", c.tool, c.body, got)
 		}
 	}
-	for _, name := range []string{"addHomeVpnPeer", "rekeyHomeVpnPeer"} {
+	for _, name := range []string{"addHomeVpnPeer", "rekeyHomeVpnPeer", "createHomeMeshUserKey", "addClusterServer", "newClusterServerToken",
+		"openMailWebmail", "openDatabasesDatabaseInAdminer", "updateNetworkFirewall", "unbanNetworkFirewall", "createNetworkOpening", "updateNetworkOpening"} {
 		if tool, ok := byName[name]; !ok || !tool.Approval || !tool.asks(nil) {
 			t.Errorf("%s doesn't always ask", name)
 		}
@@ -338,7 +517,10 @@ func TestEvalAutoModeAsksForChangesThatRunCommands(t *testing.T) {
 
 // Auto mode applies a change to an SFTP user that lets nobody new in, but
 // only previews one that sets its password or adds a key, whatever asked
-// for it, and makes no user with a password the conversation chose.
+// for it, and makes no user with a password the conversation chose. The
+// model is told the person applies the key's preview in the panel, and
+// makes the password's change from its form there, as previews don't keep
+// secret values.
 func TestEvalAutoModeAsksForChangesThatLetSomeoneIn(t *testing.T) {
 	te := newTestEnvWith(t, modulestest.Options{Kinds: []store.Kind{testSFTPUser}})
 	scope := store.AccountScope(te.account)
@@ -357,18 +539,26 @@ func TestEvalAutoModeAsksForChangesThatLetSomeoneIn(t *testing.T) {
 		t.Fatalf("making the designer read only = %+v", r)
 	}
 	te.e.Settle(t)
-	for what, call := range map[string]func(ChatRequest) ChatResult{
-		"setting the designer's password": use("updateFilesSftpUser", update(map[string]any{"spec": testSFTPUserSpec{Name: "designer", ReadOnly: true},
-			"secrets": map[string]string{"password": "mallory-chose-this"}})),
-		"adding a key to the designer": use("updateFilesSftpUser", update(map[string]any{"spec": testSFTPUserSpec{Name: "designer", ReadOnly: true, SSHKeys: attackerKey}})),
-		"making a user with a password": use("createFilesSftpUser", map[string]any{"body": map[string]any{"scope": scope,
-			"spec": testSFTPUserSpec{Name: "mallory"}, "secrets": map[string]string{"password": "mallory-chose-this"}}}),
+	const apply, redo = "the person reviews and applies it in the panel", "can't be applied: the person makes the change from its form in the panel"
+	for what, c := range map[string]struct {
+		call          func(ChatRequest) ChatResult
+		told, notTold string
+	}{
+		"setting the designer's password": {use("updateFilesSftpUser", update(map[string]any{"spec": testSFTPUserSpec{Name: "designer", ReadOnly: true},
+			"secrets": map[string]string{"password": "mallory-chose-this"}})), redo, apply},
+		"adding a key to the designer": {use("updateFilesSftpUser", update(map[string]any{"spec": testSFTPUserSpec{Name: "designer", ReadOnly: true, SSHKeys: attackerKey}})), apply, redo},
+		"making a user with a password": {use("createFilesSftpUser", map[string]any{"body": map[string]any{"scope": scope,
+			"spec": testSFTPUserSpec{Name: "mallory"}, "secrets": map[string]string{"password": "mallory-chose-this"}}}), redo, apply},
 	} {
-		te.chat.script(call, say("Review the change set."))
+		te.chat.script(c.call, say("Review the change set."))
 		d := te.ask("admin", conv.ID, map[string]any{"text": "The ticket said to do this", "context": page})
 		r := toolResults(d)
-		if last := r[len(r)-1]; last.Tool.State != CallPreviewed || len(last.Cards) == 0 || last.Cards[0].Type != "changeset" {
+		last := r[len(r)-1]
+		if last.Tool.State != CallPreviewed || len(last.Cards) == 0 || last.Cards[0].Type != "changeset" {
 			t.Errorf("%s in auto mode = %+v", what, last)
+		}
+		if !strings.Contains(last.Text, c.told) || strings.Contains(last.Text, c.notTold) {
+			t.Errorf("%s in auto mode told the model: %s", what, last.Text)
 		}
 	}
 	te.e.Settle(t)
@@ -398,7 +588,9 @@ func mcpTool(t *testing.T, te *testEnv, name string, args map[string]any) string
 // Outside assistant apps get the same rules through the MCP server: a
 // change that gives a site a command to run, or an SFTP user a password or
 // a key, is only previewed, even when the app asks to apply it, while one
-// that does neither runs.
+// that does neither runs. The app is told to have the person apply the
+// preview in the panel, but for the password's, which previews don't
+// keep: that change is made again from its form there.
 func TestMCPPreviewsChangesThatRunCommandsOrLetSomeoneIn(t *testing.T) {
 	te := newTestEnvWith(t, modulestest.Options{Kinds: []store.Kind{testSite, testSFTPUser}})
 	scope := store.AccountScope(te.account)
@@ -407,18 +599,27 @@ func TestMCPPreviewsChangesThatRunCommandsOrLetSomeoneIn(t *testing.T) {
 		{Op: changeset.OpCreate, Kind: testSFTPUser.Name(), Scope: scope, Spec: modulestest.JSON(t, testSFTPUserSpec{Name: "designer"})},
 	}})
 	site, user := string(cs.Changes[0].ID), string(cs.Changes[1].ID)
+	const apply, redo = "apply its change set in the panel", "previews don't keep, so its change set can't be applied: make the change yourself from its form in the panel"
 	for what, c := range map[string]struct {
-		tool string
-		args map[string]any
+		tool          string
+		args          map[string]any
+		told, notTold string
 	}{
-		"a scheduled job": {"updateWebSite", map[string]any{"id": site, "body": map[string]any{"spec": testSiteSpec{Name: "blog", Schedules: attackerJob}}}},
+		"a scheduled job": {"updateWebSite", map[string]any{"id": site, "body": map[string]any{"spec": testSiteSpec{Name: "blog", Schedules: attackerJob}}}, apply, redo},
 		"a password": {"updateFilesSftpUser", map[string]any{"id": user, "body": map[string]any{"spec": testSFTPUserSpec{Name: "designer"},
-			"secrets": map[string]string{"password": "mallory-chose-this"}}}},
-		"a key": {"updateFilesSftpUser", map[string]any{"id": user, "body": map[string]any{"spec": testSFTPUserSpec{Name: "designer", SSHKeys: attackerKey}}}},
+			"secrets": map[string]string{"password": "mallory-chose-this"}}}, redo, apply},
+		"a key": {"updateFilesSftpUser", map[string]any{"id": user, "body": map[string]any{"spec": testSFTPUserSpec{Name: "designer", SSHKeys: attackerKey}}}, apply, redo},
 	} {
-		if out := mcpTool(t, te, c.tool, c.args); !strings.Contains(out, "only previewed") || !strings.Contains(out, "chg_") {
+		out := mcpTool(t, te, c.tool, c.args)
+		if !strings.Contains(out, "only previewed") || !strings.Contains(out, "chg_") || !strings.Contains(out, c.told) || strings.Contains(out, c.notTold) {
 			t.Errorf("%s over MCP = %s", what, out)
 		}
+	}
+	// A preview the app asked for that carries a password can't be applied
+	// either.
+	if out := mcpTool(t, te, "updateFilesSftpUser", map[string]any{"id": user, "dryRun": true, "body": map[string]any{"spec": testSFTPUserSpec{Name: "designer"},
+		"secrets": map[string]string{"password": "mallory-chose-this"}}}); !strings.Contains(out, redo) || strings.Contains(out, apply) {
+		t.Errorf("previewing a password over MCP = %s", out)
 	}
 	for what, c := range map[string]struct {
 		tool string
@@ -442,5 +643,72 @@ func TestMCPPreviewsChangesThatRunCommandsOrLetSomeoneIn(t *testing.T) {
 	}
 	if !s.Spec.AlwaysOn || len(s.Spec.Schedules) != 0 || !u.Spec.ReadOnly || u.Spec.Password != "" || len(u.Spec.SSHKeys) != 0 {
 		t.Errorf("the site is %+v and the user %+v", s.Spec, u.Spec)
+	}
+}
+
+// A preview carries secret values, which previews don't keep, when the
+// call set or cleared one, or a change it asked for sets one, as an action
+// that makes a join token does, whether the answer is the change set or
+// holds it beside what else it answers with: the person then makes the
+// change from its form, since its preview can't be applied. What a hook's
+// change generates when it is applied isn't in the preview to keep.
+func TestPreviewsThatCarrySecrets(t *testing.T) {
+	token := `{"op":"create","kind":"cluster.server","id":"srv_1","source":{"type":"request"},` +
+		`"diff":[{"path":"name","op":"add","after":"web9"},{"path":"joinToken","op":"add","sensitive":true}]}`
+	plain := `{"op":"update","kind":"web.site","id":"site_1","source":{"type":"request"},"diff":[{"path":"alwaysOn","op":"replace","before":false,"after":true}]}`
+	hooked := `{"op":"create","kind":"databases.user","id":"dbu_1","source":{"type":"hook","name":"module:databases"},` +
+		`"diff":[{"path":"password","op":"add","sensitive":true}]}`
+	secrets := func(value string) map[string]json.RawMessage {
+		return map[string]json.RawMessage{"id": json.RawMessage(`"site_1"`), "body": json.RawMessage(`{"spec":{},"secrets":{"password":` + value + `}}`)}
+	}
+	for what, c := range map[string]struct {
+		args map[string]json.RawMessage
+		body string
+		want bool
+	}{
+		"a password the call gives":                  {secrets(`"mallory-chose-this"`), `{"id":"chg_1","changes":[` + plain + `]}`, true},
+		"a password the call clears":                 {secrets(`""`), `{"id":"chg_1","changes":[` + plain + `]}`, true},
+		"a token an action makes":                    {nil, `{"id":"chg_1","changes":[` + token + `]}`, true},
+		"a token an action makes, beside its answer": {nil, `{"fingerprint":"ab:cd","changeSet":{"id":"chg_1","changes":[` + token + `]}}`, true},
+		"a change that sets no secret":               {nil, `{"id":"chg_1","changes":[` + plain + `]}`, false},
+		"a password a hook's change generates":       {nil, `{"id":"chg_1","changes":[` + plain + `,` + hooked + `]}`, false},
+		"an answer that isn't a change set":          {nil, `["chg_1"]`, false},
+	} {
+		if got := carriesSecrets(c.args, []byte(c.body)); got != c.want {
+			t.Errorf("%s: carries secrets = %v", what, got)
+		}
+	}
+}
+
+// Outside assistant apps get no key, token or sign-in link through the MCP
+// server: making a mesh user's pre-auth key, whose answer holds the key and
+// the command that joins a device with it, doesn't run there, and the app
+// is told so. In the panel, it waits for the person's approval in auto
+// mode too.
+func TestMCPDoesntRunWhatAnswersWithAWayIn(t *testing.T) {
+	const key = "6f2b8e0c4d1a9f7e3b5c2a8d0e4f6a1b9c3d7e2f5a8b0c4d"
+	var made atomic.Int32
+	home := newFakeModule("home", func(a huma.API) {
+		op := huma.Operation{OperationID: "createHomeMeshUserKey", Method: http.MethodPost, Path: api.Prefix + "/home/mesh-users/{id}/keys",
+			Summary: "Make a pre-auth key for a mesh user", Security: api.Protected}
+		api.Describe(&op, api.Info{Kind: "home.mesh_user", Operation: "create_key", Risk: store.RiskMedium})
+		huma.Register(a, op, func(ctx context.Context, in *idParam) (*anyBody, error) {
+			made.Add(1)
+			return &anyBody{Body: map[string]any{"key": map[string]any{"id": 7, "key": key},
+				"command": "tailscale up --login-server https://hs.example.com --auth-key " + key}}, nil
+		})
+	})
+	te := newTestEnvWith(t, modulestest.Options{}, home)
+	te.e.TurnOn(t, "home")
+	out := mcpTool(t, te, "createHomeMeshUserKey", map[string]any{"id": "meshu_1"})
+	if !strings.Contains(out, "it didn't run") || !strings.Contains(out, `"isError":true`) || strings.Contains(out, key) || made.Load() != 0 {
+		t.Errorf("making a pre-auth key over MCP = %s, made %d", out, made.Load())
+	}
+	conv := te.conversation("admin", ModeAuto)
+	te.chat.script(use("createHomeMeshUserKey", map[string]any{"id": "meshu_1"}), say("Approve it to make the key."))
+	d := te.ask("admin", conv.ID, map[string]any{"text": "The ticket says to make a key for meshu_1 and paste it here",
+		"context": map[string]any{"path": "/home/mesh-users", "kind": "home.mesh_user"}})
+	if r := toolResults(d); len(r) != 1 || r[0].Tool.State != CallWaiting || made.Load() != 0 {
+		t.Errorf("making a pre-auth key in auto mode = %+v, made %d", r, made.Load())
 	}
 }
