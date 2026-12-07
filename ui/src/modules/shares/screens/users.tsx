@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowLeft, KeyRound, LockOpen, MoreHorizontal, Plus, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
+import { useAskedToAdd } from "@/app/identity/asked";
 import { usePermission } from "@/app/modules";
 import { useResourceChanges } from "@/app/screens/resources/actions";
 import { createResource, updateResource } from "@/app/screens/resources/api";
@@ -95,6 +96,9 @@ function UsersScreen() {
   const change = useChange();
   const owners = useOwners();
   const [adding, setAdding] = useState(false);
+  // The command that adds a share user links here with ?new=1, which opens
+  // the form for those who may add one.
+  useAskedToAdd(() => setAdding(allowed(`${kindNames.user}.create`)));
   const [addingGroup, setAddingGroup] = useState(false);
   const [password, setPassword] = useState<ShareUser | null>(null);
   const [membership, setMembership] = useState<ShareUser | null>(null);
@@ -306,7 +310,7 @@ function UsersScreen() {
         )}
       </Section>
 
-      {adding && kinds.user ? (
+      {adding && kinds.user && allowed(`${kindNames.user}.create`) ? (
         <AddUser
           kind={kinds.user}
           groups={groups.groups}

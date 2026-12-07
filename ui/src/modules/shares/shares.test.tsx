@@ -8,7 +8,7 @@ import {
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MessageDescriptor } from "react-intl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import type { ResourceContext } from "@/modules/types";
@@ -233,14 +233,14 @@ function show(
   can?: (permission: string) => boolean,
 ) {
   const p = panel(routes);
-  renderShell({
+  const { router } = renderShell({
     modules: [shares],
     messages: { ...shellMessages, ...messages },
     path,
     api: p.api,
     ...(can ? { can } : {}),
   });
-  return p;
+  return { ...p, router };
 }
 
 const acme = {
@@ -402,6 +402,36 @@ describe("a share's screen", () => {
     expect(screen.getByText("Files deleted over SMB stay 30 days.")).toBeInTheDocument();
     expect(screen.getByText("It holds 3 files, 5 MiB.")).toBeInTheDocument();
     expect(screen.getByText(volumePath)).toBeInTheDocument();
+  });
+
+  it("gives the group NFS clients' users need when they keep their own IDs", async () => {
+    const clients = [
+      { network: "192.168.1.0/24", squash: "all" },
+      { network: "192.168.1.40", squash: "root" },
+      { network: "10.0.0.5", squash: "none" },
+    ];
+    show(`/shares/shares/${media.id}`, {
+      [`GET /api/v1/shares/shares/${media.id}`]: () =>
+        json({
+          ...media,
+          spec: { ...media.spec, nfs: { clients } },
+          status: { ...media.status, nfsGroupId: 1001 },
+        }),
+    });
+    expect(
+      await screen.findByText(
+        "Users on 192.168.1.40 and 10.0.0.5 keep their own IDs over NFS, so only those in a group with ID 1001 there, the ID of the shares' group on the server, open the share.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing of groups while every NFS client's users act as the guest", async () => {
+    show(`/shares/shares/${media.id}`, {
+      [`GET /api/v1/shares/shares/${media.id}`]: () =>
+        json({ ...media, status: { ...media.status, nfsGroupId: 1001 } }),
+    });
+    expect(await screen.findByText(`mount -t nfs4 nas:${volumePath} /mnt/Media`)).toBeVisible();
+    expect(screen.queryByText(/keep their own IDs/)).not.toBeInTheDocument();
   });
 
   it("takes a snapshot through the preview", async () => {
@@ -580,6 +610,20 @@ describe("adding a share", () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
+  it("says which group an NFS client's users need once they keep who they are", async () => {
+    show("/shares/shares/new");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "Media");
+    await userEvent.click(screen.getByRole("checkbox", { name: "NFS" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add a client" }));
+    const note = /open the share only as members of a group with the ID of the shares' group/;
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Who client 1's users act as" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Only root acts as the guest" }),
+    );
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
   it("stops Time Machine from backing up where guests come in", async () => {
     show("/shares/shares/new");
     await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "Backups");
@@ -698,6 +742,42 @@ describe("the share users", () => {
       spec: { name: "carol", groups: [family.id] },
       secrets: { password: "short but long" },
     });
+  });
+
+  it("opens the form that adds one from the command that adds one", async () => {
+    const add = sharesRest.commands?.find((c) => c.id === "new-user");
+    const navigate = vi.fn();
+    void add?.run({ navigate });
+    expect(navigate).toHaveBeenCalledWith("/shares/users?new=1");
+    const { sent, router } = show("/shares/users?new=1", {
+      "POST /api/v1/shares/users": () =>
+        json(changeSet({ id: "chg_user", title: "Add the share user carol" })),
+    });
+    let dialog = await screen.findByRole("dialog", { name: "Add a share user" });
+    // The address loses the request, so going back or reloading doesn't open
+    // the form again.
+    await waitFor(() => expect(router.state.location.searchStr).toBe(""));
+    expect(router.state.location.pathname).toBe("/shares/users");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("alice")).toBeInTheDocument();
+    // The screen's own button opens the same form, whose change is previewed
+    // once it closes.
+    await userEvent.click(screen.getByRole("button", { name: "Add a share user" }));
+    dialog = await screen.findByRole("dialog", { name: "Add a share user" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "carol");
+    await userEvent.type(within(dialog).getByLabelText("Password"), "a long password");
+    await userEvent.type(within(dialog).getByLabelText("Repeat the password"), "a long password");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview the change" }));
+    await request(sent, "POST", "/api/v1/shares/users");
+    expect(await screen.findByRole("dialog", { name: /Add the share user carol/ })).toBeVisible();
+  });
+
+  it("keeps the form that adds one closed for those who may not add one", async () => {
+    show("/shares/users?new=1", {}, (p) => p !== "shares.user.create");
+    expect(await screen.findByText("alice")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a share user" })).not.toBeInTheDocument();
   });
 
   it("refuses a password longer than the WebDAV server reads", async () => {
@@ -871,10 +951,13 @@ describe("the shares settings", () => {
     status: { phase: "ready" },
   };
 
-  /** Shows the settings; what is sent to change them lands in the result's body. */
-  function showSettings(): { body?: unknown } {
+  /**
+   * Shows the settings to someone with the permissions can gives, or all of
+   * them; what is sent to change them lands in the result's body.
+   */
+  function showSettings(can?: (permission: string) => boolean): { body?: unknown } {
     const sent: { body?: unknown } = {};
-    show("/settings/shares/general", {
+    const routes: Record<string, Route> = {
       "GET /api/v1/kinds": () => json({ kinds: [shareKind, userKind, groupKind, moduleKind] }),
       "GET /api/v1/modules/shares": () =>
         json({
@@ -891,9 +974,32 @@ describe("the shares settings", () => {
           changeSet({ id: "chg_settings", title: "Change the shares module's settings" }),
         );
       },
-    });
+    };
+    show("/settings/shares/general", routes, can);
     return sent;
   }
+
+  it("show someone who may only see them every setting turned off, and why", async () => {
+    showSettings((permission) => permission !== "core.module.update");
+    const macs = await screen.findByRole("switch", { name: "Announce to Macs" });
+    expect(
+      screen.getByText("Only someone who may change modules can change these."),
+    ).toBeInTheDocument();
+    expect(macs).toBeChecked();
+    expect(macs).toBeDisabled();
+    expect(screen.getByRole("spinbutton", { name: "Lockout minutes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview the change" })).toBeDisabled();
+  });
+
+  it("let someone who may change modules change them, without the note", async () => {
+    showSettings();
+    const macs = await screen.findByRole("switch", { name: "Announce to Macs" });
+    expect(macs).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Preview the change" })).toBeEnabled();
+    expect(
+      screen.queryByText("Only someone who may change modules can change these."),
+    ).not.toBeInTheDocument();
+  });
 
   it("announce the server to Macs and Windows until someone turns that off", async () => {
     const sent = showSettings();

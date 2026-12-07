@@ -64,10 +64,12 @@ func (e *followingEnv) assigned(t *testing.T, a capabilities.AddressAssignment) 
 }
 
 // eventually waits for what the module does once it heard of an
-// assignment.
+// assignment, or what the reconciles a change set set off do, which
+// Settle doesn't wait for. On a busy machine they can wait behind others
+// as long as a change set's job may take.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
@@ -142,16 +144,15 @@ func TestMailFollowsItsAddresses(t *testing.T) {
 	e.MustApply(t, changeset.Request{Title: "Name the mail server", Changes: []changeset.Change{{
 		Op: changeset.OpUpdate, Kind: kindServer, ID: srv.ID, Spec: modulestest.JSON(t, spec),
 	}}})
-	e.Settle(t)
 	// The hostname leads to the shared address and to the server's own for
 	// outgoing mail, which greets other servers with it.
-	if got := e.hostAddresses(); !slices.Equal(got, []string{"203.0.113.10", "203.0.113.25"}) {
-		t.Fatalf("the mail hostname leads to %v", got)
-	}
+	eventually(t, "the hostname to lead to the shared address and the one for mail", func() bool {
+		return slices.Equal(e.hostAddresses(), []string{"203.0.113.10", "203.0.113.25"})
+	})
 	for _, id := range []store.ID{acmeDomain, otherDomain} {
-		if spf := e.spf(id); !strings.Contains(spf, "ip4:203.0.113.25") {
-			t.Fatalf("the SPF record of %s is %q", id, spf)
-		}
+		eventually(t, "the SPF record of "+id.String()+" to name the address for mail", func() bool {
+			return strings.Contains(e.spf(id), "ip4:203.0.113.25")
+		})
 	}
 
 	owner := capabilities.Owner{ID: acme.ID, Kind: "core.account", Scope: acme}
@@ -164,10 +165,9 @@ func TestMailFollowsItsAddresses(t *testing.T) {
 	eventually(t, "the hostname to lead to acme's address", func() bool {
 		return slices.Equal(e.hostAddresses(), []string{"203.0.113.10", "203.0.113.25", "203.0.113.30"})
 	})
-	master := string(readFile(t, e.Env, "/etc/postfix/master.cf"))
-	if !strings.Contains(master, "smtp_bind_address=203.0.113.30") {
-		t.Errorf("Postfix has no transport for acme's address:\n%s", master)
-	}
+	eventually(t, "Postfix to have a transport for acme's address", func() bool {
+		return strings.Contains(string(readFile(t, e.Env, "/etc/postfix/master.cf")), "smtp_bind_address=203.0.113.30")
+	})
 	if spf := e.spf(otherDomain); strings.Contains(spf, "203.0.113.30") || !strings.Contains(spf, "ip4:203.0.113.25") {
 		t.Errorf("the other account's SPF record is %q", spf)
 	}

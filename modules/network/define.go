@@ -200,7 +200,7 @@ var Firewall = store.Define[FirewallSpec, FirewallStatus](store.KindInfo{
 	Description: "The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of " +
 		"modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the " +
 		"regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans " +
-		"addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress.",
+		"addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV.",
 	Actions: []store.Action{
 		{
 			Name: ActionBan, Title: "Ban an address", Summary: "Ban an address for a while",

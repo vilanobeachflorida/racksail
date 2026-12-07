@@ -15204,6 +15204,10 @@
       "NetworkConfigInput": {
         "additionalProperties": false,
         "properties": {
+          "again": {
+            "description": "Put the files on probation even when the last change waiting for confirmation was of the same fingerprint and went back, which is otherwise refused until files of another fingerprint were applied for good",
+            "type": "boolean"
+          },
           "confirmWithin": {
             "description": "Seconds to wait for confirmation before rolling back; zero keeps the change without asking",
             "format": "int64",
@@ -15512,6 +15516,37 @@
         ],
         "type": "object"
       },
+      "NetworkOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "description": "The fingerprint ApplyNetworkConfig was given for the files the change put on probation",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "Whether the change was confirmed or rolled back",
+            "enum": [
+              "confirmed",
+              "rolled_back"
+            ],
+            "type": "string"
+          },
+          "time": {
+            "description": "When it ended",
+            "format": "date-time",
+            "type": "string"
+          },
+          "undone": {
+            "description": "Whether someone rolled it back before its time ran out",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "outcome",
+          "time"
+        ],
+        "type": "object"
+      },
       "NetworkRefreshCountryDataResult": {
         "additionalProperties": false,
         "properties": {
@@ -15650,6 +15685,10 @@
       "NetworkStatus": {
         "additionalProperties": false,
         "properties": {
+          "last": {
+            "$ref": "#/components/schemas/NetworkOutcome",
+            "description": "How the last change waiting for confirmation ended"
+          },
           "pending": {
             "$ref": "#/components/schemas/NetworkChange"
           }
@@ -19400,6 +19439,11 @@
               "array",
               "null"
             ]
+          },
+          "groupId": {
+            "description": "The ID of the group the share's files belong to",
+            "format": "int64",
+            "type": "integer"
           },
           "waiting": {
             "description": "Whether the export waits for the share's directory to be made",
@@ -23724,7 +23768,7 @@
   "info": {
     "description": "The typed operations the panel can ask the agent to run. Every operation validates its input and is idempotent; with check=true it reports what it would change without changing anything. Every call is recorded in the agent's audit trail. Streams move data too large for JSON, such as Btrfs send streams.",
     "title": "Racksail agent protocol",
-    "version": "2.1.0"
+    "version": "2.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -24346,7 +24390,7 @@
     },
     "/v1/ops/ApplyNetworkConfig": {
       "post": {
-        "description": "Replaces the systemd-networkd files Racksail manages and reloads networkd. With confirmWithin, the previous files come back automatically unless ConfirmNetworkConfig is called in time, so a change that cuts the server off undoes itself.",
+        "description": "Replaces the systemd-networkd files Racksail manages and reloads networkd. With confirmWithin, the previous files come back automatically unless ConfirmNetworkConfig is called in time, so a change that cuts the server off undoes itself. Files of the fingerprint whose change went back last aren't put on probation again unless again asks for it, or files of another fingerprint were applied for good since.",
         "operationId": "ApplyNetworkConfig",
         "parameters": [
           {
@@ -31224,6 +31268,7 @@
     },
     "/v1/ops/GetNetworkChange": {
       "post": {
+        "description": "Reports the network change waiting for confirmation, if any, and how the last one ended, with the fingerprint its files were applied with, so a caller that missed hearing it went back doesn't put the same files on probation again.",
         "operationId": "GetNetworkChange",
         "parameters": [
           {
@@ -69253,7 +69298,7 @@
     },
     "/v1/ops/shares.ApplyExport": {
       "post": {
-        "description": "Writes the share's file under /etc/exports.d, rendered from its clients: each an address or network, read-only or not, whose users act as nobody in the shares' group unless asked otherwise, and has the NFS server read every export again. Unless the share is a filesystem of its own, the NFS server checks that each file a client asks for is below the share. A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same.",
+        "description": "Writes the share's file under /etc/exports.d, rendered from its clients: each an address or network, read-only or not, whose users act as nobody in the shares' group unless asked otherwise, and has the NFS server read every export again. Unless the share is a filesystem of its own, the NFS server checks that each file a client asks for is below the share. A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same. It answers with the shares' group's ID, which the users of a client who keep their own IDs need to open the share.",
         "operationId": "shares.ApplyExport",
         "parameters": [
           {

@@ -13845,7 +13845,7 @@ export interface paths {
         };
         /**
          * List the banned addresses
-         * @description Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, by address, IPv4 first; pass a page's next as cursor for the one after it.
+         * @description Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail, WordPress, SMB or WebDAV sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, by address, IPv4 first; pass a page's next as cursor for the one after it.
          */
         get: operations["listNetworkBans"];
         put?: never;
@@ -14089,13 +14089,13 @@ export interface paths {
         };
         /**
          * List firewall
-         * @description The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. Lists the firewall you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV. Lists the firewall you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listNetworkFirewall"];
         put?: never;
         /**
          * Create a firewall
-         * @description The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createNetworkFirewall"];
         delete?: never;
@@ -14113,7 +14113,7 @@ export interface paths {
         };
         /**
          * Get a firewall
-         * @description Returns one firewall: its settings (spec), and what Racksail last saw of it (status). The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress.
+         * @description Returns one firewall: its settings (spec), and what Racksail last saw of it (status). The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV.
          */
         get: operations["getNetworkFirewall"];
         /**
@@ -42130,7 +42130,7 @@ export interface components {
              * @description What banned it
              * @enum {string}
              */
-            jail: "ssh" | "sftp" | "panel" | "mail" | "wordpress" | "manual";
+            jail: "ssh" | "sftp" | "panel" | "mail" | "wordpress" | "smb" | "webdav" | "manual";
             /** @description Why it was banned, when the panel knows */
             reason?: string;
             /**
@@ -42524,7 +42524,7 @@ export interface components {
             /** @description The failover provider account the address belongs to */
             provider: string;
         };
-        /** @description Firewall: The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. */
+        /** @description Firewall: The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV. */
         NetworkFirewall: {
             /**
              * Format: date-time
@@ -42985,7 +42985,7 @@ export interface components {
              * @description What the watcher watches
              * @enum {string}
              */
-            name: "ssh" | "sftp" | "panel" | "mail" | "wordpress";
+            name: "ssh" | "sftp" | "panel" | "mail" | "wordpress" | "smb" | "webdav";
         };
         NetworkMailCheck: {
             /**
@@ -45984,6 +45984,11 @@ export interface components {
             path?: string;
             /** @description The permission on what it belongs to that people need when the panel signs them in */
             permission?: string;
+            /**
+             * @description The sign-ins the upstream asks for, whose failures the edge logs so the addresses that keep failing are banned
+             * @enum {string}
+             */
+            signIns?: "webdav";
             /** @description Whether the path prefix is removed before requests go upstream */
             stripPath?: boolean;
             /** @description Whether the host is a temporary name under the server's own */
@@ -48332,6 +48337,12 @@ export interface components {
              * @example nas:/mnt/racksail/tank/shares/share_01k7/data
              */
             nfs?: string;
+            /**
+             * Format: int64
+             * @description The ID of the group the share's files belong to, which the users of an NFS client who keep their own IDs need among their groups to open the share; set while the share is exported over NFS
+             * @example 996
+             */
+            nfsGroupId?: number;
             /**
              * Format: int64
              * @description The generation the reconciler last acted on

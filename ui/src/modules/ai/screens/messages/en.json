@@ -241,6 +241,7 @@
   "ai.settings.failed": "The assistant's settings couldn't load",
   "ai.settings.preview": "Preview the change",
   "ai.settings.change": "Change the assistant's settings",
+  "ai.settings.readOnly": "Only someone who may change modules can change these.",
   "ai.settings.fields.permissionMode": "Permission mode of new conversations",
   "ai.settings.fields.retentionDays": "Days conversations are kept",
   "ai.settings.fields.defaultModel": "Default model",

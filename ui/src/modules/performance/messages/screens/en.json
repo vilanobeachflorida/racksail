@@ -158,6 +158,7 @@
   "performance.settings.loadFailed": "The settings couldn't load",
   "performance.settings.save": "Preview the change",
   "performance.settings.change": "Change the performance settings",
+  "performance.settings.readOnly": "Only someone who may change modules can change these.",
   "performance.settings.fields.collectMinutes": "Measure every, in minutes",
   "performance.settings.fields.retentionDays": "Keep measurements for, in days",
   "performance.settings.fields.slowRequestMs": "Requests count as slow after, in milliseconds",

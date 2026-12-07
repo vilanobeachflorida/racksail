@@ -6,8 +6,9 @@ import { useChangeFlow } from "@/app/screens/changes/flow";
 import { updateResource } from "@/app/screens/resources/api";
 import { useResource } from "@/app/screens/resources/queries";
 import { moduleSettingsWords } from "@/app/screens/resources/words";
+import { SettingsContent } from "@/app/settings/read-only";
 import { SchemaForm } from "@/design/components/schema-form";
-import { Card, CardContent } from "@/design/components/ui/card";
+import { Card } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { unwrap } from "@/lib/api/client";
@@ -56,7 +57,10 @@ export default function GeneralSettings() {
   const spec = (current.spec ?? {}) as { settings?: Record<string, unknown> };
   return (
     <Card>
-      <CardContent>
+      <SettingsContent
+        readOnly={!allowed("core.module.update")}
+        note={t(m("hosting.settings.readOnly"))}
+      >
         <SchemaForm
           schema={schema}
           initialValue={spec.settings ?? {}}
@@ -89,7 +93,7 @@ export default function GeneralSettings() {
           title={t(m("hosting.settings.change"))}
           flow={flow}
         />
-      </CardContent>
+      </SettingsContent>
     </Card>
   );
 }

@@ -281,6 +281,7 @@
   "hosting.resources.memory": "Memory",
   "hosting.resources.processes": "Processes",
   "hosting.settings.change": "Change the hosting settings",
+  "hosting.settings.readOnly": "Only someone who may change modules can change these.",
   "hosting.settings.fields.brandName": "Brand that signs customers' emails",
   "hosting.settings.fields.noWelcome": "Leave out the welcome email",
   "hosting.settings.fields.retentionDays": "Keep a terminated account's data for, in days",

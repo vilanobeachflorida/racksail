@@ -4,12 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, json, renderShell } from "@/test/render";
+import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { redundancy, usableBytes } from "./data";
 import storage from "./index";
 import catalogEntry from "./messages/en.json";
 import catalogRest from "./messages/rest/en.json";
+import OwnerVolumesTab from "./owner-tab";
 import storageRest from "./rest";
 import screenCatalog from "./screens/messages/en.json";
 
@@ -697,6 +698,30 @@ describe("the storage screens", () => {
     expect(await screen.findByText(/there is nothing to enroll/)).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(calls).toEqual([true]);
+  });
+});
+
+describe("the storage tab of a share, an app or a machine", () => {
+  it("says, when no volume was made for it, what shows there once one is", async () => {
+    const other = resource(
+      "vol_1",
+      "storage.volume",
+      { name: "photos", pool: "pool_1" },
+      { path: "/mnt/racksail/media/photos" },
+    );
+    other.labels = { "racksail.com/owner": "share_2" };
+    const share = resource("share_1", "shares.share", { name: "family" }, {});
+    renderWithProviders(<OwnerVolumesTab kind="shares.share" resource={share} />, {
+      messages,
+      api: api({ "GET /api/v1/storage/volumes": () => json({ items: [other] }) }),
+    });
+    expect(await screen.findByText("No volumes of its own")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The volumes made for it on the pools show here, with the space they use and their snapshots.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("photos")).not.toBeInTheDocument();
   });
 });
 
