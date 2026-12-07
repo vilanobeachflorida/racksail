@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -131,6 +132,8 @@ func newPanel(t *testing.T) *panel {
 }
 
 func (p *panel) on(route string, handle func(w http.ResponseWriter, r *sent)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.routes[route] = handle
 }
 
@@ -439,13 +442,13 @@ func TestFollowingALongJob(t *testing.T) {
 	reconnectWait = time.Millisecond
 	p := newPanel(t)
 	p.json("POST /api/v1/core/webhooks", http.StatusAccepted, fmt.Sprintf(changeSetJSON, "applying", false, "job_1"))
-	drops := 3 * reconnects
-	streams := 0
+	drops := int32(3 * reconnects)
+	// The panel's handlers run on its own goroutines, apart from the test's.
+	var streams atomic.Int32
 	p.on("GET /api/v1/jobs/job_1/stream", func(w http.ResponseWriter, r *sent) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		streams++
-		if streams <= drops {
-			fmt.Fprintf(w, "id: %d\nevent: log\ndata: {\"seq\":%d,\"time\":\"2026-10-15T10:00:00Z\",\"level\":\"INFO\",\"message\":\"Step %d\"}\n\n", streams, streams, streams)
+		if n := streams.Add(1); n <= drops {
+			fmt.Fprintf(w, "id: %d\nevent: log\ndata: {\"seq\":%d,\"time\":\"2026-10-15T10:00:00Z\",\"level\":\"INFO\",\"message\":\"Step %d\"}\n\n", n, n, n)
 			return
 		}
 		io.WriteString(w, "event: job\ndata: {\"id\":\"job_1\",\"title\":\"Create webhook\",\"state\":\"succeeded\"}\n\n")
@@ -461,17 +464,17 @@ func TestFollowingALongJob(t *testing.T) {
 	// The connection ends before any answer, every time. Go's transport
 	// may try a request again on its own, so the panel sees at least as
 	// many tries as the command makes.
-	streams = 0
+	streams.Store(0)
 	p.on("GET /api/v1/jobs/job_1/stream", func(w http.ResponseWriter, r *sent) {
-		streams++
+		streams.Add(1)
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err == nil {
 			conn.Close()
 		}
 	})
 	_, err = run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*")
-	if err == nil || !strings.Contains(err.Error(), "lost track of job job_1") || streams <= reconnects {
-		t.Errorf("a panel out of reach = %v after %d tries", err, streams)
+	if tries := streams.Load(); err == nil || !strings.Contains(err.Error(), "lost track of job job_1") || tries <= reconnects {
+		t.Errorf("a panel out of reach = %v after %d tries", err, tries)
 	}
 }
 
