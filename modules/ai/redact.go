@@ -68,8 +68,10 @@ var (
 )
 
 // spreadFields are names of JSON fields that hold nothing but secrets,
-// whose values are looked for wherever text goes on as well.
-var spreadFields = lazyregexp.New(`(?i)(password|passwd|passphrase|secret|token|private_?key|api_?key|auth_?key|preshared_?key|secret_?access_?key)$`)
+// such as a password, a client's secret, an access token or a secret,
+// signing or API key, whose values are looked for wherever text goes on
+// as well.
+var spreadFields = lazyregexp.New(`(?i)(password|passwd|passphrase|secret|token|(private|api|auth|pre[_-]?shared|shared|secret|secret[_-]?access|signing|encryption|master|hmac)[_-]?key|secret[_-]?value)$`)
 
 // secretFields are names of the other fields whose values may be secrets,
 // which are replaced where they are alone: a key is as often a page's
@@ -287,14 +289,15 @@ func (r *redactor) JSON(raw []byte) []byte {
 }
 
 // value replaces the values of fields named like secrets and the secrets
-// in other strings by their shape.
+// in other strings, the names of fields among them, by their shape.
 func (r *redactor) value(field string, v any) any {
 	switch t := v.(type) {
 	case map[string]any:
+		out := make(map[string]any, len(t))
 		for k, val := range t {
-			t[k] = r.value(k, val)
+			out[r.shapes(k)] = r.value(k, val)
 		}
-		return t
+		return out
 	case []any:
 		for i, val := range t {
 			t[i] = r.value(field, val)
@@ -314,13 +317,17 @@ func (r *redactor) value(field string, v any) any {
 	return v
 }
 
-// eachString applies f to every string of a JSON document.
+// eachString applies f to every string of a JSON document, the names of
+// its fields among them, which may be secrets too, such as the tokens a
+// list of them is keyed by.
 func eachString(v any, f func(string) string) any {
 	switch t := v.(type) {
 	case map[string]any:
+		out := make(map[string]any, len(t))
 		for k, val := range t {
-			t[k] = eachString(val, f)
+			out[f(k)] = eachString(val, f)
 		}
+		return out
 	case []any:
 		for i, val := range t {
 			t[i] = eachString(val, f)

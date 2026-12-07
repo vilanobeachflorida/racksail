@@ -3,6 +3,8 @@ package ai
 import (
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 )
 
 // The answers of the tools that hand out credentials keep them from the
@@ -149,6 +151,41 @@ func TestRedactorKeepsWhatKeysName(t *testing.T) {
 	}
 	if out := r.Text("The site signs in with " + password + " and fails"); strings.Contains(out, password) {
 		t.Errorf("the password reached the model later: %s", out)
+	}
+	// So do the values of fields named for keys that are secrets.
+	for field, secret := range map[string]string{
+		"secretKey":       "django-insecure-2026-a1b2c3d4e5f6",
+		"SECRET_KEY":      "s3-secret-key-2026-f6e5d4c3b2a1",
+		"signing_key":     "whsec-2026-0a1b2c3d4e5f6a7b8c9d",
+		"x-api-key":       "edge-api-key-2026-9f8e7d6c5b4a",
+		"presharedKey":    "wg-psk-2026-1a2b3c4d5e6f7a8b9c0d",
+		"secretAccessKey": "aws-secret-2026-0f1e2d3c4b5a6978",
+	} {
+		if out := string(r.JSON([]byte(`{"` + field + `":"` + secret + `"}`))); strings.Contains(out, secret) {
+			t.Errorf("%s reached the model: %s", field, out)
+		}
+		if out := r.Text("It fails with " + secret); strings.Contains(out, secret) {
+			t.Errorf("%s reached the model later: %s", field, out)
+		}
+	}
+}
+
+// A secret found once goes from the names of fields too, such as the join
+// tokens a list of pending servers is keyed by.
+func TestRedactorReplacesSecretsFieldsAreNamedBy(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef"
+	r := newRedactor()
+	if out := r.Text("racksail join --token=" + token); strings.Contains(out, token) {
+		t.Fatalf("the join token reached the model: %s", out)
+	}
+	out := string(r.JSON([]byte(`{"pending":{"` + token + `":{"server":"web2","since":"2026-12-06"}}}`)))
+	if strings.Contains(out, token) || !strings.Contains(out, `"server":"web2"`) {
+		t.Errorf("JSON = %s", out)
+	}
+	// One known by its shape goes from there the first time.
+	apiToken := auth.NewSecret(auth.TokenPrefix)
+	if out := string(r.JSON([]byte(`{"tokens":{"` + apiToken + `":"deploys"}}`))); strings.Contains(out, apiToken) || !strings.Contains(out, `"deploys"`) {
+		t.Errorf("JSON = %s", out)
 	}
 }
 
