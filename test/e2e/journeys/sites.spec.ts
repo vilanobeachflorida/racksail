@@ -55,9 +55,10 @@ test("creates a site from Git with its DNS and certificate, deploys, rolls back,
     await page.getByRole("textbox", { name: "Repository" }).fill(repository);
     await page.getByRole("textbox", { name: "Branch" }).fill("main");
     await page.getByRole("button", { name: "Preview the change" }).click();
-    // The zone is this server's, so the site's records come with it.
+    // The zone is this server's, so the site's records come with it, which
+    // the preview names by their kind's title.
     const preview = page.getByRole("dialog", { name: "Preview the change" });
-    await expect(preview).toContainText("dns.record");
+    await expect(preview).toContainText("DNS record");
     await applyPreview(page);
     await expect(page.getByRole("heading", { level: 1, name: "demo" })).toBeVisible({ timeout: 60_000 });
 
