@@ -1,8 +1,9 @@
 package i18n
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // SystemLocaleFile is where Debian keeps the server's own locale, which the
@@ -55,7 +56,7 @@ func languagesOf(getenv func(string) string) []string {
 	return append(out, tag)
 }
 
-var languageTag = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
+var languageTag = lazyregexp.New(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
 
 // posixLocale turns a POSIX locale name, such as de_DE.UTF-8 or
 // sr_RS@latin, into its language tag, de-DE or sr-RS; false for C, POSIX

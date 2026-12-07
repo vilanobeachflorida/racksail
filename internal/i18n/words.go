@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Words are a catalog's messages in one locale, for code that writes
@@ -29,7 +30,7 @@ func (w Words) Say(key string, params ...any) string {
 
 // localeFile names a catalog after its locale's tag, such as de.json or
 // pt-BR.json.
-var localeFile = regexp.MustCompile(`^([a-z]{2,3}(-[A-Za-z0-9]{2,8})*)\.json$`)
+var localeFile = lazyregexp.New(`^([a-z]{2,3}(-[A-Za-z0-9]{2,8})*)\.json$`)
 
 // LoadCatalog reads the message catalogs in dir: en.json, which every
 // message is written in first, and a translation for each other locale,

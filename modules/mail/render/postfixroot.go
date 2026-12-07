@@ -3,8 +3,9 @@ package render
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Postfix's master process and the postfix command run as root, and what
@@ -68,14 +69,14 @@ func checkSetting(what, name, value string) error {
 
 // commandPattern is a program of Postfix's own, which master runs from
 // its daemon directory.
-var commandPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+var commandPattern = lazyregexp.New(`^[a-z][a-z0-9_-]{0,63}$`)
 
 // postfixFiles are the files of Postfix's directory Racksail writes:
 // main.cf, master.cf, its own lookup tables and Cyrus SASL's settings.
 // Postfix loads libraries dynamicmaps.cf names and the postfix command
 // sets permissions as postfix-files says, both as root, so those and every
 // other file there stay the package's.
-var postfixFiles = regexp.MustCompile(`^(main\.cf|master\.cf|racksail-[a-z0-9-]{1,64}\.[a-z]{1,16}|sasl/[a-z0-9_-]{1,64}\.conf)$`)
+var postfixFiles = lazyregexp.New(`^(main\.cf|master\.cf|racksail-[a-z0-9-]{1,64}\.[a-z]{1,16}|sasl/[a-z0-9_-]{1,64}\.conf)$`)
 
 // CheckPostfixFile checks a file the agent writes into Postfix's directory,
 // named relative to it: only the files Racksail writes there, and main.cf

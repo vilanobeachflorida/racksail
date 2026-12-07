@@ -3,7 +3,6 @@ package edge
 import (
 	"net"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -11,6 +10,8 @@ import (
 
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // BotClass is what kind of client sent a request, judged by its user
@@ -64,7 +65,7 @@ const maxBotUserAgents = 50
 // botUserAgentPattern is a name added to a class: what robots.txt's
 // User-agent lines and user agents' product tokens hold, three to 64
 // characters without a space at either end.
-var botUserAgentPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+/-]{1,62}[A-Za-z0-9._+/-]$`)
+var botUserAgentPattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9 ._+/-]{1,62}[A-Za-z0-9._+/-]$`)
 
 // ValidBotUserAgent reports whether a name may be added to a class.
 func ValidBotUserAgent(name string) bool { return botUserAgentPattern.MatchString(name) }
