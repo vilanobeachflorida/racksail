@@ -439,6 +439,47 @@ func TestRejectCancelPauseSkip(t *testing.T) {
 	}
 }
 
+// The events of an approval name the run, the step and who may decide,
+// and leave out what the step asks, which anyone who reads events would
+// read; the run keeps it for those who may decide.
+func TestApprovalEventsLeaveOutTheMessage(t *testing.T) {
+	e := newEnv(t)
+	asked := "Ship release 4f9c to the customers of ACME?"
+	wf := e.create(t, store.ServerScope(), WorkflowSpec{
+		Name:  "release",
+		Steps: []Step{{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{Message: asked, Approvers: []store.ID{e.Admin.Person()}, TimeoutMinutes: 5}}},
+	})
+	run := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if run.State != RunWaiting || run.Waiting == nil || run.Waiting.Message != asked {
+		t.Fatalf("the run = %s %+v", run.State, run.Waiting)
+	}
+	e.clock.Add(6 * time.Minute)
+	if run = e.settle(t, run.ID); run.State != RunFailed {
+		t.Fatalf("the unanswered run = %s %s", run.State, run.Error)
+	}
+	evts, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{"automations.approval.*"}, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, ev := range evts {
+		seen[ev.Type] = true
+		if strings.Contains(string(ev.Data), "4f9c") || strings.Contains(ev.Message, "4f9c") {
+			t.Errorf("the %s event carries what the step asks: %s %s", ev.Type, ev.Message, ev.Data)
+		}
+		var data ApprovalEvent
+		if err := json.Unmarshal(ev.Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		if data.Run != run.ID || data.Step != "ask" || data.Workflow != "release" || !slices.Equal(data.Approvers, []store.ID{e.Admin.Person()}) {
+			t.Errorf("the %s event's data = %+v", ev.Type, data)
+		}
+	}
+	if !seen[EventApprovalRequested] || !seen[EventApprovalExpired] {
+		t.Errorf("events = %v", seen)
+	}
+}
+
 // Retries try a failing step again after a delay, and a step that may
 // fail lets the run go on.
 func TestRetries(t *testing.T) {
@@ -602,12 +643,77 @@ func TestImportAndDelete(t *testing.T) {
 	if made, err := Workflow.Get(ctx, e.Store, req.Changes[0].ID); err != nil || made.Spec.Identity.Owner != e.Admin.ID {
 		t.Errorf("the person responsible for an imported workflow = %+v, %v", made, err)
 	}
+}
 
-	simple := e.create(t, server, WorkflowSpec{Name: "short", Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
-	e.settle(t, e.runNow(t, simple.ID, RunInput{}).ID)
-	e.MustApply(t, changeset.Request{Title: "Delete", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Workflow.Name(), ID: simple.ID}}})
-	if runs, _, _ := e.m.records().Runs(ctx, runQuery{Workflows: []store.ID{simple.ID}}); len(runs) != 0 {
-		t.Errorf("a deleted workflow's runs = %d", len(runs))
+// Deleting a workflow ends its runs that haven't ended and keeps its run
+// history, which lists of runs leave out while it is gone; undoing the
+// deletion brings it back with its runs, and its schedules count afresh.
+func TestDeleteKeepsHistory(t *testing.T) {
+	e := newEnv(t)
+	wf := e.create(t, store.ServerScope(), WorkflowSpec{
+		Name:     "Napper",
+		Triggers: []Trigger{{ID: "hourly", Type: TriggerSchedule, Schedule: "0 * * * *"}},
+		Steps:    []Step{{ID: "nap", Type: StepWait, Wait: &WaitStep{Duration: "10m"}}},
+	})
+	done := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	e.clock.Add(11 * time.Minute)
+	if done = e.settle(t, done.ID); done.State != RunSucceeded {
+		t.Fatalf("the first run = %s %s", done.State, done.Error)
+	}
+	napping := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if napping.State != RunWaiting {
+		t.Fatalf("the second run = %s", napping.State)
+	}
+	mark := markSchedule + string(wf.ID) + "/hourly"
+	e.m.tick(ctx)
+	if got, err := e.m.records().Mark(ctx, mark); err != nil || got == "" {
+		t.Fatalf("the schedule's mark = %q, %v", got, err)
+	}
+	listed := func() int {
+		t.Helper()
+		ids, err := readableWorkflows(auth.WithActor(ctx, e.Admin), e.Services, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := e.m.records().Count(ctx, runQuery{Workflows: ids})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := listed(); n != 2 {
+		t.Fatalf("runs listed = %d", n)
+	}
+
+	cs := e.MustApply(t, changeset.Request{Title: "Delete", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Workflow.Name(), ID: wf.ID}}})
+	got, err := e.m.records().Run(ctx, napping.ID)
+	if err != nil || got.State != RunCanceled || got.Error != "the workflow was deleted" || got.Steps[0].State != StepCanceled {
+		t.Fatalf("the deleted workflow's open run = %+v, %v", got, err)
+	}
+	if kept, err := e.m.records().Count(ctx, runQuery{Workflows: []store.ID{wf.ID}}); err != nil || kept != 2 {
+		t.Errorf("the deleted workflow's runs kept = %d, %v", kept, err)
+	}
+	if got, err := e.m.records().Mark(ctx, mark); err != nil || got != "" {
+		t.Errorf("the deleted workflow's schedule mark = %q, %v", got, err)
+	}
+	if n := listed(); n != 0 {
+		t.Errorf("runs listed while the workflow is gone = %d", n)
+	}
+
+	// Three hours later the deletion is undone: the workflow is back with
+	// its runs, and its schedule starts counting again rather than making
+	// up for the hours it was gone.
+	e.clock.Add(3 * time.Hour)
+	if _, err := e.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: e.Admin, ChangeSet: cs.ID}); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if back, err := Workflow.Get(ctx, e.Store, wf.ID); err != nil || back.Deleted() {
+		t.Fatalf("the workflow after undoing its deletion = %+v, %v", back, err)
+	}
+	e.m.tick(ctx)
+	if n := listed(); n != 2 {
+		t.Errorf("runs listed once the workflow is back = %d, want its 2 runs and none for the hours it was gone", n)
 	}
 }
 
@@ -807,6 +913,104 @@ func TestRecipients(t *testing.T) {
 	want += "; " + string(owner.ID) + ": The run of Tell failed"
 	if got := strings.Join(e.sent(t), "; "); got != want {
 		t.Errorf("notifications = %s, want %s", got, want)
+	}
+}
+
+// A change is checked for what it adds to the workflow saved before:
+// someone who may change workflows but couldn't give the workflow's
+// identity pauses, resumes and renames it, but can't change its steps or
+// widen its identity, and nobody whose access changed since it named them
+// holds a change up, while anyone a change adds, or asks to approve, is
+// checked.
+func TestChangesCheckWhatTheyAdd(t *testing.T) {
+	e := newEnv(t)
+	acct, other := e.Account(t), e.Account(t)
+	member := auth.DirectoryUser{ID: store.NewID("user"), Username: "member", Email: "member@example.com",
+		Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: acct}}}
+	lead := auth.DirectoryUser{ID: store.NewID("user"), Username: "lead", Email: "lead@example.com",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: acct}}}
+	stranger := auth.DirectoryUser{ID: store.NewID("user"), Username: "stranger", Email: "stranger@example.com",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: other}}}
+	for _, u := range []auth.DirectoryUser{member, lead, stranger} {
+		e.people.add(u)
+	}
+	wf := e.create(t, acct, WorkflowSpec{
+		Name: "Deploy",
+		Steps: []Step{
+			{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{Approvers: []store.ID{lead.ID}}},
+			{ID: "tell", Type: StepNotify, Notify: &NotifyStep{To: []Recipient{{Person: member.ID}}, Title: "Deployed"}},
+		},
+		Identity:  Identity{Permissions: []string{"web.site.deploy"}},
+		OnFailure: []Recipient{{Email: member.Email}},
+	})
+	editor := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "editor", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: acct, Permissions: []auth.Permission{"automations.workflow.*", "*.read"}}}}
+	save := func(by *auth.Actor, spec WorkflowSpec) error {
+		t.Helper()
+		_, err := e.Submit(t, changeset.Request{Actor: by, Title: "Change " + spec.Name, Changes: []changeset.Change{{
+			Op: changeset.OpUpdate, Kind: Workflow.Name(), ID: wf.ID, Spec: modulestest.JSON(t, spec)}}})
+		e.Settle(t)
+		return err
+	}
+	stored := func() WorkflowSpec {
+		t.Helper()
+		got, err := Workflow.Get(ctx, e.Store, wf.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Spec
+	}
+
+	// The member leaves the account, and the editor pauses, renames and
+	// resumes the workflow all the same.
+	member.Grants = nil
+	e.people.add(member)
+	paused := stored()
+	paused.Disabled, paused.Name, paused.Description = true, "Deploy, paused", "Paused while the site moves"
+	if err := save(editor, paused); err != nil {
+		t.Fatalf("pausing and renaming a workflow one couldn't give the identity of = %v", err)
+	}
+	resumed := stored()
+	resumed.Disabled, resumed.OnFailure = false, nil
+	if err := save(editor, resumed); err != nil {
+		t.Fatalf("resuming it = %v", err)
+	}
+	if got := stored(); got.Disabled || got.Name != "Deploy, paused" || len(got.OnFailure) > 0 {
+		t.Errorf("after resuming, the workflow = %+v", got)
+	}
+
+	// Changing what its runs do, or widening its identity, is for someone
+	// who could give the identity.
+	changed := stored()
+	changed.Steps[1].Notify.Title = "Deployed at last"
+	if err := save(editor, changed); !auth.ErrGrantNotAllowed.Is(err) {
+		t.Errorf("changing a step of a workflow one couldn't give the identity of = %v", err)
+	}
+	wider := stored()
+	wider.Identity.Permissions = []string{"web.site.deploy", "web.site.update"}
+	if err := save(editor, wider); !auth.ErrGrantNotAllowed.Is(err) {
+		t.Errorf("widening the identity = %v", err)
+	}
+	if err := save(e.Admin, changed); err != nil {
+		t.Errorf("the admin changing a step = %v", err)
+	}
+
+	// Whom a change adds is checked: a stranger told of failures, and the
+	// member, told before, asked to approve now.
+	failures := stored()
+	failures.OnFailure = []Recipient{{Email: stranger.Email}}
+	if err := save(editor, failures); !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "onFailure[0]" {
+		t.Errorf("telling a stranger of failures = %v (%s)", err, fieldPaths(err))
+	}
+	asked := stored()
+	asked.Steps[0].Approval.Approvers = []store.ID{lead.ID, member.ID}
+	if err := save(e.Admin, asked); !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "steps[0].approval.approvers[1]" {
+		t.Errorf("asking someone told before to approve = %v (%s)", err, fieldPaths(err))
+	}
+	told := stored()
+	told.Steps[1].Notify.To = append(told.Steps[1].Notify.To, Recipient{Person: stranger.ID})
+	if err := save(e.Admin, told); !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "steps[1].notify.to[1]" {
+		t.Errorf("telling a stranger = %v (%s)", err, fieldPaths(err))
 	}
 }
 
@@ -1011,6 +1215,8 @@ func TestPausedSchedules(t *testing.T) {
 	spec := WorkflowSpec{Name: "Hourly", Triggers: []Trigger{{ID: "hourly", Type: TriggerSchedule, Schedule: "0 * * * *"}},
 		Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}}
 	wf := e.create(t, store.ServerScope(), spec)
+	// Pausing keeps everything else as saved, the person responsible too.
+	spec = wf.Spec
 	runs := func() int {
 		list, _, err := e.m.records().Runs(ctx, runQuery{Workflows: []store.ID{wf.ID}})
 		if err != nil {
@@ -1138,6 +1344,30 @@ func TestOwner(t *testing.T) {
 	}
 	if err := save(editor, changeset.OpUpdate, theirs, named("Helper's", editor.ID)); err != nil {
 		t.Errorf("taking a workflow on = %v", err)
+	}
+
+	// Nobody leaves a workflow without someone responsible, not even
+	// someone who may manage everyone; one saved without anyone named can
+	// be changed without naming anyone.
+	if err := save(editor, changeset.OpUpdate, theirs, simple("Helper's")); !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "identity.owner" {
+		t.Errorf("leaving a workflow without anyone responsible = %v", err)
+	}
+	if wf, _ := Workflow.Get(ctx, e.Store, theirs); wf.Spec.Identity.Owner != editor.ID {
+		t.Errorf("after a refused change, the person responsible = %q", wf.Spec.Identity.Owner)
+	}
+	if err := save(as(owner), changeset.OpUpdate, mine, simple("Mine")); !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "identity.owner" {
+		t.Errorf("the account's owner leaving their workflow without anyone responsible = %v", err)
+	}
+	nobody := store.NewID("auwf")
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: nobody, Kind: Workflow.Name(), Scope: acct}, Spec: modulestest.JSON(t, simple("Nobody's"))})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	unnamed := simple("Nobody's")
+	unnamed.Description = "still nobody's"
+	if err := save(editor, changeset.OpUpdate, nobody, unnamed); err != nil {
+		t.Errorf("changing a workflow nobody is responsible for = %v", err)
 	}
 
 	// The audit log names the person responsible beside the workflow.

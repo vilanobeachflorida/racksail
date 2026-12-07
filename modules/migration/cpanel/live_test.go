@@ -12,10 +12,12 @@ import (
 	"log"
 	"maps"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -259,7 +261,7 @@ func TestLiveTransfer(t *testing.T) {
 
 // A copy has pkgacct pack what the items chosen of the account need: the
 // home for mail and sites, the databases for their dumps, and neither
-// for a certificate, which is among the settings.
+// for a certificate, whose chain is written from the settings.
 func TestLivePacksWhatIsChosen(t *testing.T) {
 	defer func(every time.Duration) { pollEvery = every }(pollEvery)
 	pollEvery = time.Millisecond
@@ -278,7 +280,7 @@ func TestLivePacksWhatIsChosen(t *testing.T) {
 	}{
 		{[]string{"mailbox:jo@example.com"}, false, true},
 		{[]string{"database:acme_wp"}, true, false},
-		{[]string{"certificate:example.com"}, true, true},
+		{[]string{"certificate:example.com", "database:acme_wp"}, true, false},
 		{[]string{"site:example.com", "database:acme_shop"}, false, false},
 	} {
 		var chosen []capabilities.ArchiveItem
@@ -320,34 +322,298 @@ func TestLiveNoRoom(t *testing.T) {
 	}
 }
 
-// On a WHM that can't say how a pkgacct session stands, its log says when
-// it is done; pkgacct prints nothing while it packs a large home, so one
-// that writes nothing either for longer than it may is taken to have
-// stopped, and its account is left out with the last line it printed,
-// while one that writes is waited on until its archive is made.
+// pkgacct prints nothing while it packs a large home, so one that writes
+// nothing either for longer than it may is taken to have stopped, and its
+// account is left out with the last line it printed, while one that
+// writes is waited on until its archive is made: on a WHM that says the
+// session runs, as one stuck on a hung mount does, as on one that can't
+// say how a session stands, whose log alone says when it is done.
 func TestLivePkgacctStalls(t *testing.T) {
 	defer func(every, stall time.Duration) { pollEvery, stallAfter = every, stall }(pollEvery, stallAfter)
 	pollEvery, stallAfter = time.Millisecond, time.Nanosecond
 	ctx := context.Background()
 
-	l := newLiveServer(t, nil)
-	l.sim.Polls, l.sim.NoState = 6, true
-	_, err := l.open(t, 1<<30).Scan(ctx)
-	if err == nil || !strings.Contains(err.Error(), `acme doesn't come over: pkgacct didn't make the account's archive: pkgacct stopped after "Copying homedir..."`) {
-		t.Fatalf("a scan of an account whose pkgacct stopped: %v", err)
+	for _, noState := range []bool{false, true} {
+		l := newLiveServer(t, nil)
+		l.sim.Polls, l.sim.NoState = 6, noState
+		_, err := l.open(t, 1<<30).Scan(ctx)
+		if err == nil || !strings.Contains(err.Error(), `acme doesn't come over: pkgacct didn't make the account's archive: pkgacct stopped after "Copying homedir..."`) {
+			t.Fatalf("without the session's state %v, a scan of an account whose pkgacct stopped: %v", noState, err)
+		}
+		if l.sim.Made() != 0 {
+			t.Fatalf("without the session's state %v, pkgacct made %d archives", noState, l.sim.Made())
+		}
+
+		l = newLiveServer(t, nil)
+		l.sim.Polls, l.sim.Writes, l.sim.NoState = 6, true, noState
+		inv, err := l.open(t, 1<<30).Scan(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(inv.Accounts) != 1 || l.sim.Made() != 1 {
+			t.Fatalf("without the session's state %v, a scan of an account whose pkgacct writes: %d accounts, %d archives made",
+				noState, len(inv.Accounts), l.sim.Made())
+		}
 	}
-	if l.sim.Made() != 0 {
-		t.Fatalf("pkgacct made %d archives", l.sim.Made())
+}
+
+// pkgacct is given a while to pack an account's settings, after which the
+// account is left out with why, and the others come over all the same.
+func TestLiveSettingsTakeLong(t *testing.T) {
+	defer func(every, settings time.Duration) { pollEvery, settingsFor = every, settings }(pollEvery, settingsFor)
+	// acme's pkgacct is done in a few milliseconds, which a busy machine
+	// running every package's tests at once can stretch well past 50.
+	pollEvery, settingsFor = time.Millisecond, time.Second
+	l := newLiveServer(t, nil)
+	l.sim.AddAccount("bravo", "bravo.example")
+	l.sim.Hangs = []string{"bravo"}
+	inv, err := l.open(t, 1<<30).Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Accounts) != 1 || inv.Accounts[0].Account.Slug != "acme" {
+		t.Fatalf("accounts: %+v", inv.Accounts)
+	}
+	if !warned(inv, "bravo doesn't come over: pkgacct didn't make the account's archive: pkgacct wasn't done after 1s; scan again once that is seen to") {
+		t.Errorf("no warning of bravo among %+v", inv.Warnings)
+	}
+}
+
+// A scan keeps to its job's time: the accounts it is done with when the
+// time nearly runs out come over, and those it isn't, here two whose
+// pkgacct never finishes, are left out and named, rather than the scan
+// failing; it ends early enough for the plan to be worked out.
+func TestLiveScanKeepsToItsTime(t *testing.T) {
+	defer func(every, reserve time.Duration) { pollEvery, scanReserve = every, reserve }(pollEvery, scanReserve)
+	pollEvery, scanReserve = time.Millisecond, time.Second
+	l := newLiveServer(t, nil)
+	for _, user := range []string{"bravo", "charlie", "delta", "echo"} {
+		l.sim.AddAccount(user, user+".example")
+	}
+	l.sim.Hangs = []string{"bravo", "charlie"}
+	imp := l.open(t, 1<<30)
+	deadline := time.Now().Add(4 * time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left := time.Until(deadline); left < 500*time.Millisecond {
+		t.Errorf("the scan left %s of its time for the plan", left)
+	}
+	var slugs []string
+	for _, acct := range inv.Accounts {
+		slugs = append(slugs, acct.Account.Slug)
+	}
+	if !slices.Equal(slugs, []string{"acme", "delta", "echo"}) {
+		t.Errorf("accounts: %v", slugs)
+	}
+	if !warned(inv, "2 of the 6 accounts don't come over, as the scan's time ran out before it was done with them: bravo, charlie; scan again for them") {
+		t.Errorf("no warning of bravo and charlie among %+v", inv.Warnings)
+	}
+}
+
+// On a server with more accounts than one scan reads in its time, each
+// scan starts with the accounts read longest ago, before them those no
+// scan has read, as those the last scan's time ran out before, so they
+// come over in turn rather than being left out every time.
+func TestLiveScanTakesTurns(t *testing.T) {
+	defer func(every, reserve time.Duration) { pollEvery, scanReserve = every, reserve }(pollEvery, scanReserve)
+	pollEvery, scanReserve = time.Millisecond, time.Second
+	ctx := context.Background()
+	l := newLiveServer(t, nil)
+	for _, user := range []string{"bravo", "charlie", "delta", "echo"} {
+		l.sim.AddAccount(user, user+".example")
+	}
+	// delta and echo, the last in WHM's order, are left out of the first
+	// scan, which has had no scan before it to go by.
+	l.sim.Hangs = []string{"delta", "echo"}
+	scan := func(d time.Duration) (*hooks.ImportInventory, error) {
+		ctx, cancel := context.WithTimeout(ctx, d)
+		defer cancel()
+		return l.open(t, 1<<30).Scan(ctx)
+	}
+	inv, err := scan(4 * time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !warned(inv, "2 of the 6 accounts don't come over, as the scan's time ran out before it was done with them: delta, echo; scan again for them, as the next scan starts with them") {
+		t.Fatalf("no warning of delta and echo among %+v", inv.Warnings)
+	}
+	imp := l.open(t, 1<<30)
+	imp.live = newLive(imp.env)
+	users := []string{"acme", "bravo", "broken", "charlie", "delta", "echo"}
+	order := imp.scanOrder(ctx, users)
+	if !slices.Equal(order[:3], []string{"broken", "delta", "echo"}) || !slices.Equal(slices.Sorted(slices.Values(order[3:])), []string{"acme", "bravo", "charlie"}) {
+		t.Fatalf("the next scan's order: %v", order)
+	}
+	// The settings kept longest go first among those the first scan read.
+	files := l.env.Machine.Backend().Files
+	newest, at := "", time.Time{}
+	for _, user := range order[3:] {
+		info, err := files.Stat(ctx, imp.settingsPath(user))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.ModTime.Before(at) {
+			t.Errorf("%s, whose settings are older than those before it, comes after them: %v", user, order)
+		}
+		newest, at = user, info.ModTime
 	}
 
-	l = newLiveServer(t, nil)
-	l.sim.Polls, l.sim.Writes, l.sim.NoState = 6, true, true
+	// A second scan, through which every pkgacct but broken's hangs,
+	// starts with broken, delta and echo, and when broken's fails, the
+	// account read longest ago; the account read last is the one it never
+	// gets to.
+	l.sim.Hang("acme", "bravo", "charlie", "delta", "echo")
+	before := len(l.sim.Started())
+	if _, err := scan(2 * time.Second); err == nil {
+		t.Fatal("a scan that read no account didn't fail")
+	}
+	var started []string
+	for _, q := range l.sim.Started()[before:] {
+		started = append(started, q.Get("user"))
+	}
+	slices.Sort(started)
+	want := slices.DeleteFunc(slices.Clone(users), func(u string) bool { return u == newest })
+	if !slices.Equal(started, want) {
+		t.Errorf("the second scan had pkgacct pack %v, not all but %s", started, newest)
+	}
+}
+
+// An account the scan's time runs out on while it is read, its settings
+// copied, keeps no settings, as one no scan read, so the next scan starts
+// with it rather than taking it as read just now.
+func TestLiveScanCutWhileReading(t *testing.T) {
+	defer func(every, reserve time.Duration) { pollEvery, scanReserve = every, reserve }(pollEvery, scanReserve)
+	pollEvery, scanReserve = time.Millisecond, time.Second
+	ctx := context.Background()
+	l := newLiveServer(t, nil)
+	l.sim.AddAccount("bravo", "bravo.example")
+	l.sim.Stall("list_mysql_databases_and_users", "bravo")
+	// The scan ends a second before this, which leaves acme, read while
+	// bravo stalls, room on a busy machine.
+	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	inv, err := l.open(t, 1<<30).Scan(sctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !warned(inv, "1 of the 3 accounts don't come over, as the scan's time ran out before it was done with them: bravo; scan again for them") {
+		t.Fatalf("no warning of bravo among %+v", inv.Warnings)
+	}
+	imp := l.open(t, 1<<30)
+	files := l.env.Machine.Backend().Files
+	if _, err := files.Stat(ctx, imp.settingsPath("bravo")); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("bravo's settings, copied before the scan's time ran out on it, are kept: %v", err)
+	}
+	if _, err := files.Stat(ctx, imp.settingsPath("acme")); err != nil {
+		t.Errorf("acme's settings, which the scan read: %v", err)
+	}
+	imp.live = newLive(imp.env)
+	if order := imp.scanOrder(ctx, []string{"acme", "bravo", "broken"}); !slices.Equal(order, []string{"bravo", "broken", "acme"}) {
+		t.Errorf("the next scan's order: %v", order)
+	}
+}
+
+// A WHM that won't list an account's databases, as one whose token lacks
+// the ACL for it, has the scan bring the account over without them and say
+// so, while a copy, which can't tell which of the databases chosen are the
+// account's, stops.
+func TestLiveDatabasesNotListed(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	ctx := context.Background()
+	l := newLiveServer(t, nil)
+	l.sim.Refuse("list_mysql_databases_and_users")
 	inv, err := l.open(t, 1<<30).Scan(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(inv.Accounts) != 1 || l.sim.Made() != 1 {
-		t.Fatalf("a scan of an account whose pkgacct writes: %d accounts, %d archives made", len(inv.Accounts), l.sim.Made())
+	if err := inv.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Accounts) != 1 || inv.Accounts[0].Account.Slug != "acme" {
+		t.Fatalf("accounts: %+v", inv.Accounts)
+	}
+	if !warned(inv, "acme's databases don't come over, as WHM doesn't list them: WHM refused list_mysql_databases_and_users: Access denied") {
+		t.Errorf("no warning of acme's databases among %+v", inv.Warnings)
+	}
+	items := inv.Accounts[0].Items
+	for _, it := range items {
+		if it.Type == capabilities.ItemDatabase || it.Type == capabilities.ItemDatabaseUser {
+			t.Errorf("%s came over", it.Key)
+		}
+	}
+	site := find(items, "site:example.com")
+	if site == nil || find(items, "mailbox:jo@example.com") == nil {
+		t.Fatalf("acme's items: %+v", items)
+	}
+	if _, err := l.open(t, 1<<30).Transfers(ctx, []capabilities.ArchiveItem{*site}); err == nil || !strings.Contains(err.Error(), "WHM doesn't list acme's databases") {
+		t.Errorf("a copy of an account whose databases WHM doesn't list: %v", err)
+	}
+}
+
+// listaccts is asked for the accounts' names alone, which keeps its
+// answer small on a server of many accounts, and the answer of a WHM that
+// lists every field of every account all the same is read whole.
+func TestLiveListsAccounts(t *testing.T) {
+	const many = 20000
+	for _, honoursWant := range []bool{true, false} {
+		var mu sync.Mutex
+		var wants []string
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			mu.Lock()
+			wants = append(wants, q.Get("want"))
+			mu.Unlock()
+			var b strings.Builder
+			b.WriteString(`{"metadata":{"result":1,"version":1,"reason":"OK"},"data":{"acct":[`)
+			for i := range many {
+				if i > 0 {
+					b.WriteByte(',')
+				}
+				user := fmt.Sprintf("user%05d", i)
+				if honoursWant && q.Get("want") == "user" {
+					fmt.Fprintf(&b, `{"user":%q}`, user)
+					continue
+				}
+				// Every field WHM lists of an account, as it does without want.
+				fmt.Fprintf(&b, `{"user":%q,"domain":"%s.example","email":"owner@%s.example","plan":"Business","owner":"root",`+
+					`"ip":"192.0.2.10","ipv6":[],"partition":"home","shell":"/bin/bash","theme":"jupiter","startdate":"24 Jan 15 10:00",`+
+					`"unix_startdate":1706090400,"suspended":0,"suspendreason":"not suspended","suspendtime":null,"is_locked":0,`+
+					`"disklimit":"10240M","diskused":"1024M","inodeslimit":"unlimited","inodesused":12345,"maxaddons":"5","maxftp":"unlimited",`+
+					`"maxlst":"unlimited","maxparked":"unlimited","maxpop":"50","maxsql":"10","maxsub":"unlimited","max_defer_fail_percentage":"unlimited",`+
+					`"max_email_per_hour":"unlimited","min_defer_fail_to_trigger_protection":5,"outgoing_mail_hold":0,"outgoing_mail_suspended":0,`+
+					`"backup":1,"legacy_backup":0,"has_backup":1,"temporary":0,"uid":%d,"mailbox_format":"maildir","child_nodes":[]}`,
+					user, user, user, 1000+i)
+			}
+			b.WriteString(`]}}`)
+			_, _ = io.WriteString(w, b.String())
+		}))
+		srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+		srv.StartTLS()
+		sum := sha256.Sum256(srv.Certificate().Raw)
+		dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, srv.Listener.Addr().String())
+		}
+		api, err := source.NewAPIClient(whmSettings(source.APISettings{URL: "https://192.0.2.40:2087/", CertSHA256: hex.EncodeToString(sum[:])}), "whm-token", dial)
+		if err != nil {
+			t.Fatal(err)
+		}
+		users, err := (&live{api: api}).accounts(context.Background())
+		srv.Close()
+		if err != nil {
+			t.Fatalf("listing the accounts of a WHM that honours want %v: %v", honoursWant, err)
+		}
+		if len(users) != many || users[0] != "user00000" || users[many-1] != fmt.Sprintf("user%05d", many-1) {
+			t.Errorf("listing the accounts of a WHM that honours want %v: %d accounts", honoursWant, len(users))
+		}
+		if !slices.Equal(wants, []string{"user"}) {
+			t.Errorf("listaccts was asked for %q", wants)
+		}
 	}
 }
 
@@ -567,6 +833,159 @@ func TestLiveHomeReadCutShort(t *testing.T) {
 	}
 }
 
+// What find and du can't read of a live home the plan says, a warning for
+// each read, but not what isn't there, as bravo's .autorespond/ isn't, and
+// the rest of the home is read all the same.
+func TestLiveHomeUnreadable(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	l := newLiveServer(t, nil)
+	l.sim.AddAccount("bravo", "bravo.example")
+	l.src.Sim.Failing = []string{"/home/acme/public_html/shop"}
+	inv, err := l.open(t, 1<<30).Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		"acme's home couldn't all be listed, so the plan may be missing some of its mailboxes, their settings or what its .htaccess files say: " +
+			"find: '/home/acme/public_html/shop': Input/output error (and 1 more)",
+		"acme's sites and mail couldn't all be sized, so the plan may give them less room than they take: " +
+			"du: cannot read directory '/home/acme/public_html/shop': Input/output error (and 1 more)",
+	} {
+		if !warned(inv, w) {
+			t.Errorf("no warning of %q among %+v", w, inv.Warnings)
+		}
+	}
+	for _, w := range inv.Warnings {
+		if strings.Contains(w.Message, "couldn't all be") && !strings.HasPrefix(w.Message, "acme's ") {
+			t.Errorf("a warning of what isn't there: %s", w.Message)
+		}
+	}
+	var acme, bravo []capabilities.ArchiveItem
+	for _, acct := range inv.Accounts {
+		switch acct.Account.Slug {
+		case "acme":
+			acme = acct.Items
+		case "bravo":
+			bravo = acct.Items
+		}
+	}
+	for _, key := range []string{"mailbox:jo@example.com", "autoresponder:sales@example.com"} {
+		if find(acme, key) == nil {
+			t.Errorf("no %s", key)
+		}
+	}
+	if site := find(acme, "site:example.com"); site == nil || site.Data[0].SizeBytes == 0 {
+		t.Errorf("example.com's files: %+v", site)
+	}
+	if find(bravo, "mailbox:info@bravo.example") == nil {
+		t.Errorf("bravo's items: %+v", bravo)
+	}
+}
+
+func TestUnread(t *testing.T) {
+	for _, c := range []struct {
+		res  remote.RunOutput
+		want []string
+	}{
+		{remote.RunOutput{}, nil},
+		{remote.RunOutput{Stderr: "find: '/home/acme/.autorespond': No such file or directory", ExitCode: 1}, nil},
+		{remote.RunOutput{Stderr: "find: '/home/acme/.autorespond': No such file or directory\nfind: '/home/acme/mail/example.com': Permission denied", ExitCode: 1},
+			[]string{"find: '/home/acme/mail/example.com': Permission denied"}},
+		// Run keeps the start of what is printed as errors, which may cut
+		// the last line.
+		// What isn't there alone can't fill what is kept (homeBatches), so
+		// what was cut of more of it may have said what couldn't be read.
+		{remote.RunOutput{Stderr: strings.Repeat("du: cannot access '/home/acme/mail/gone': No such file or directory\n", 70)[:remote.MaxStderr], ExitCode: 1},
+			[]string{"it printed more of what it couldn't read than is kept, and what is kept says only what isn't there"}},
+		{remote.RunOutput{Stderr: ("du: cannot read directory '/home/acme/mail/x/cur': Permission denied\n" +
+			strings.Repeat("du: cannot access '/home/acme/mail/gone': No such file or directory\n", 70))[:remote.MaxStderr], ExitCode: 1},
+			[]string{"du: cannot read directory '/home/acme/mail/x/cur': Permission denied"}},
+		{remote.RunOutput{ExitCode: 137}, []string{"it exited with 137"}},
+	} {
+		if got := unread(c.res); !slices.Equal(got, c.want) {
+			t.Errorf("unread(%+v) = %q, want %q", c.res, got, c.want)
+		}
+	}
+}
+
+// Each find or du is given as many paths as what it prints of those that
+// aren't there fits in what is kept of what it prints as errors, up to
+// homeBatch, and a path too long for that alone, the paths in their
+// order.
+func TestHomeBatches(t *testing.T) {
+	var paths []string
+	for i := range 250 {
+		paths = append(paths, fmt.Sprintf("/home/acme/mail/example.com/box%03d", i))
+	}
+	paths = append(paths, "/home/acme/"+strings.Repeat("x", remote.MaxStderr), "/home/acme/a")
+	size := func(b []string) int {
+		n := 0
+		for _, p := range b {
+			n += len(p) + missingLine
+		}
+		return n
+	}
+	batches := homeBatches(paths)
+	var got []string
+	for i, b := range batches {
+		if len(b) == 0 || len(b) > homeBatch || len(b) > 1 && size(b) > remote.MaxStderr {
+			t.Errorf("a batch of %d paths, %d bytes of what isn't there", len(b), size(b))
+		}
+		if i+1 < len(batches) && len(b) < homeBatch && size(b)+len(batches[i+1][0])+missingLine <= remote.MaxStderr {
+			t.Errorf("batch %d of %d paths had room for the next path", i, len(b))
+		}
+		got = append(got, b...)
+	}
+	if !slices.Equal(got, paths) {
+		t.Errorf("the batches have %d paths, not the %d given in their order", len(got), len(paths))
+	}
+	if n := len(batches); n < 8 {
+		t.Errorf("%d paths in %d batches", len(paths), n)
+	}
+}
+
+// What a live home's find and du couldn't read the plan says even after
+// what they print of many paths that aren't there, as of sites whose
+// document roots are gone.
+func TestLiveHomeUnreadableAfterGone(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	main := "---\naddon_domains:\n  example.net: net.example.com\nmain_domain: example.com\nparked_domains:\n  - example.org\nsub_domains:\n" +
+		"  - net.example.com\n  - shop.example.com\n"
+	changes := map[string]string{"homedir/zz/index.html": "<p>zz</p>\n"}
+	for i := range 80 {
+		d := fmt.Sprintf("gone%02d.example.com", i)
+		main += "  - " + d + "\n"
+		changes["userdata/"+d] = fmt.Sprintf("documentroot: /home/acme/gone%02d\nhomedir: /home/acme\nservername: %s\nuser: acme\n", i, d)
+	}
+	main += "  - zz.example.com\n"
+	changes["userdata/zz.example.com"] = "documentroot: /home/acme/zz\nhomedir: /home/acme\nservername: zz.example.com\nuser: acme\n"
+	changes["userdata/main"] = main
+	l := newLiveServer(t, changes)
+	l.src.Sim.Failing = []string{"/home/acme/zz"}
+	inv, err := l.open(t, 1<<30).Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if find(inv.Accounts[0].Items, "site:zz.example.com") == nil {
+		t.Fatalf("no site:zz.example.com among %d items", len(inv.Accounts[0].Items))
+	}
+	for _, w := range []string{
+		"acme's home couldn't all be listed, so the plan may be missing some of its mailboxes, their settings or what its .htaccess files say: " +
+			"find: '/home/acme/zz': Input/output error",
+		"acme's sites and mail couldn't all be sized, so the plan may give them less room than they take: " +
+			"du: cannot read directory '/home/acme/zz': Input/output error",
+	} {
+		if !warned(inv, w) {
+			t.Errorf("no warning of %q among %+v", w, inv.Warnings)
+		}
+	}
+	if warned(inv, "than is kept") {
+		t.Errorf("what couldn't be read was cut: %+v", inv.Warnings)
+	}
+}
+
 // MariaDB before 10.4 and MySQL before 5.7 keep a database user's hash in
 // Password rather than authentication_string, so on such a server that is
 // where the scan and the secrets read it.
@@ -656,5 +1075,46 @@ func TestLiveScanAccounts(t *testing.T) {
 		if h := secrets["mailbox:info@"+user+".example passwordHash"]; !strings.Contains(h, "$6$"+user+"$") {
 			t.Errorf("info@%s.example's hash: %q", user, h)
 		}
+	}
+}
+
+// Live, a certificate's chain is written from the settings the scan
+// copied, with the CA bundle beside it, as it is from an archive, so a
+// copy of a certificate alone has pkgacct pack nothing.
+func TestLiveCertificateChain(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	defer func(old func() time.Time) { now = old }(now)
+	now = func() time.Time { return time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC) }
+	ctx := context.Background()
+	l := newLiveServer(t, nil)
+	inv, err := l.open(t, 1<<30).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := find(inv.Accounts[0].Items, "certificate:example.com")
+	if cert == nil {
+		t.Fatal("no certificate:example.com")
+	}
+	imp := l.open(t, 1<<30)
+	ts := transfersOf(t, imp, []capabilities.ArchiveItem{*cert})
+	tr, ok := ts["certificate:example.com pem"]
+	if len(ts) != 1 || !ok || tr.Archive != "" || !imp.Copies(tr) {
+		t.Fatalf("the transfers of a certificate alone: %+v", ts)
+	}
+	started := len(l.sim.Started())
+	dest := remote.StagingDir(l.id) + "/acme/certificate/example.com.pem"
+	write := func(ctx context.Context, data []byte) error {
+		return remote.WriteFile(ctx, l.env.Agent, l.id, dest, data)
+	}
+	if _, err := imp.Copy(ctx, tr, source.CopyTarget{Dest: dest, MaxBytes: 1 << 30, Write: write}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := l.env.Machine.Backend().Files.ReadFile(ctx, dest, 1<<20)
+	if err != nil || strings.Count(string(got), "-----BEGIN CERTIFICATE-----") != 2 || strings.Contains(string(got), "PRIVATE") {
+		t.Errorf("example.com's chain: %q %v", got, err)
+	}
+	if n := len(l.sim.Started()); n != started {
+		t.Errorf("writing a certificate's chain had pkgacct pack %d archives", n-started)
 	}
 }

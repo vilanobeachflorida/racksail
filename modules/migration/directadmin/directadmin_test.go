@@ -296,16 +296,30 @@ func checkRest(t *testing.T, inv *hooks.ImportInventory, items []capabilities.Ar
 		}
 	}
 	// Jobs get the site whose files they name, by its directory, the
-	// domain's or the home's public_html that leads to it.
+	// domain's or the home's public_html that leads to it, from the root,
+	// ~ or $HOME, or else the site whose address they fetch.
 	jobs := map[string]string{"cron_job:acme-1": "site:example.com", "cron_job:acme-2": "site:shop.example.com", "cron_job:acme-3": "",
-		"cron_job:acme-4": "site:example.com", "cron_job:acme-5": "site:blog.example.com"}
+		"cron_job:acme-4": "site:example.com", "cron_job:acme-5": "site:blog.example.com", "cron_job:acme-6": "site:shop.example.com",
+		"cron_job:acme-7": "site:blog.example.com", "cron_job:acme-8": "site:example.com", "cron_job:acme-9": "site:example.com"}
 	for key, site := range jobs {
 		if j := find(items, key); j == nil || j.CronJob.Site != site {
 			t.Errorf("%s = %+v", key, j)
 		}
 	}
-	if !warned(inv, "cron_job:acme-3", "/home/acme/") || !warned(inv, "", "sets MAILTO") {
+	if !warned(inv, "", "sets MAILTO") {
 		t.Errorf("no warnings of the crontab: %+v", inv.Warnings)
+	}
+	// A job without a site doesn't come over, which the plan says rather
+	// than that it is to be checked once imported, and those that name the
+	// home's paths, however they name them, are to be checked.
+	if !warned(inv, "cron_job:acme-3", "names neither the files nor an address of a site that comes over, so it doesn't come over") ||
+		warned(inv, "cron_job:acme-3", "once it is imported") {
+		t.Errorf("no warning that acme-3 doesn't come over: %+v", inv.Warnings)
+	}
+	for key, want := range map[string]bool{"cron_job:acme-1": true, "cron_job:acme-7": true, "cron_job:acme-8": true, "cron_job:acme-6": false, "cron_job:acme-9": false} {
+		if got := warned(inv, key, "names paths under /home/acme/, which are laid out differently here"); got != want {
+			t.Errorf("%s warned of the home's paths: %v", key, got)
+		}
 	}
 	// FTP users are kept to the folders the files they were kept to are
 	// in here: the site's, by the name the site gets, the blog's through

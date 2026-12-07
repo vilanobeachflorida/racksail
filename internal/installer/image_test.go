@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -162,50 +163,109 @@ func TestKernelConsoles(t *testing.T) {
 	}
 }
 
+func TestKernelBasicGraphics(t *testing.T) {
+	cases := map[string]bool{
+		"BOOT_IMAGE=/live/vmlinuz boot=live nomodeset console=ttyS0,115200n8 console=tty0": true,
+		"nomodeset": true,
+		"BOOT_IMAGE=/live/vmlinuz boot=live quiet splash console=ttyS0,115200n8 console=tty0": false,
+		"i915.nomodeset=1 nomodeset=0": false,
+		"":                             false,
+	}
+	for cmdline, want := range cases {
+		if got := KernelBasicGraphics(cmdline); got != want {
+			t.Errorf("KernelBasicGraphics(%q) = %v, want %v", cmdline, got, want)
+		}
+	}
+}
+
 // A server installed from the image keeps the consoles the image was
-// started with, GRUB's menu on the serial port among them, so its boot and
-// a login prompt show on its serial console too.
+// started with, GRUB's menu on the serial port among them once GRUB finds
+// the port, so its boot and a login prompt show on its serial console too,
+// and the basic graphics the image was started with.
 func TestInstallKeepsTheConsoles(t *testing.T) {
 	m := installerMachine(t)
 	inv := inventory(t, m)
 	a := &Answers{Format: 1, Mode: ModeInstall, Disks: Disks{Layout: "single", Devices: []string{"/dev/vda"}, ConfirmWipe: true}, Account: Account{Username: "admin", SSHKeys: []string{testKey}}}
-	written := func(opts Options) string {
+	written := func(opts Options) map[string]agent.TargetFile {
 		steps, err := InstallSteps(a, inv, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
+		out := map[string]agent.TargetFile{}
 		for _, s := range steps {
 			for _, op := range s.Ops {
 				if in, ok := op.Input.(agent.TargetFilesInput); ok {
+					if err := in.Validate(); err != nil {
+						t.Fatal(err)
+					}
 					for _, f := range in.Files {
-						if f.Path == grubConsolesPath {
-							return string(f.Content)
+						if f.Path == grubConsolesPath || f.Path == grubSerialPath {
+							out[f.Path] = f
 						}
 					}
 				}
 			}
 		}
-		return ""
+		return out
 	}
-	if got := written(Options{Arch: "amd64", Source: ImageSource}); got != "" {
-		t.Errorf("without consoles the installer wrote %s:\n%s", grubConsolesPath, got)
+	if got := written(Options{Arch: "amd64", Source: ImageSource}); len(got) != 0 {
+		t.Errorf("without consoles the installer wrote %v", slices.Collect(maps.Keys(got)))
 	}
 	got := written(Options{Arch: "amd64", Source: ImageSource, Consoles: []string{"ttyS0,115200n8", "tty0"}})
-	for _, want := range []string{
-		`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX console=ttyS0,115200n8 console=tty0"` + "\n",
-		`GRUB_TERMINAL="console serial"` + "\n",
-		`GRUB_SERIAL_COMMAND="serial --unit=0 --speed=115200"` + "\n",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("%s lacks %q:\n%s", grubConsolesPath, want, got)
-		}
+	consoles, serial := string(got[grubConsolesPath].Content), got[grubSerialPath]
+	if want := `GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX console=ttyS0,115200n8 console=tty0"` + "\n"; !strings.Contains(consoles, want) {
+		t.Errorf("%s lacks %q:\n%s", grubConsolesPath, want, consoles)
+	}
+	// grub-mkconfig would set the port up unguarded, which a machine
+	// without it shows errors for on every boot.
+	if strings.Contains(consoles, "GRUB_TERMINAL") || strings.Contains(consoles, "GRUB_SERIAL_COMMAND") || strings.Contains(consoles, "nomodeset") {
+		t.Errorf("%s sets GRUB's terminals or basic graphics:\n%s", grubConsolesPath, consoles)
+	}
+	if serial.Mode != 0o755 || !strings.HasPrefix(string(serial.Content), "#!/bin/sh\n") ||
+		!strings.Contains(string(serial.Content), "cat <<'EOF'\nif serial --unit=0 --speed=115200; then\n"+
+			"\tterminal_input --append serial\n\tterminal_output --append serial\nfi\nEOF\n") {
+		t.Errorf("%s, mode %o:\n%s", grubSerialPath, serial.Mode, serial.Content)
 	}
 	got = written(Options{Arch: "arm64", Source: ImageSource, Consoles: []string{"tty0", "ttyAMA0,115200n8"}})
-	if !strings.Contains(got, "console=tty0 console=ttyAMA0,115200n8\"") || strings.Contains(got, "GRUB_TERMINAL") {
-		t.Errorf("on arm64 GRUB keeps the firmware's console:\n%s", got)
+	if _, ok := got[grubSerialPath]; ok || !strings.Contains(string(got[grubConsolesPath].Content), "console=tty0 console=ttyAMA0,115200n8\"") {
+		t.Errorf("on arm64 GRUB keeps the firmware's console:\n%s", got[grubConsolesPath].Content)
 	}
-	if got := string(grubConsoles([]string{"ttyS1,9600e7"})); !strings.Contains(got, "--unit=1 --speed=9600\"") {
+	if got := string(grubSerial(Options{Consoles: []string{"tty0", "ttyS1,9600e7"}})); !strings.Contains(got, "if serial --unit=1 --speed=9600; then\n") {
 		t.Errorf("a second serial port at 9600:\n%s", got)
+	}
+	// GRUB shows the error of a serial command that fails on every boot,
+	// guarded or not, so a port the machine lacks gets no GRUB menu, while
+	// the kernel keeps the console.
+	got = written(Options{Arch: "amd64", Source: ImageSource, Consoles: []string{"ttyS0,115200n8", "tty0"}, AbsentPorts: []string{"ttyS0"}})
+	if _, ok := got[grubSerialPath]; ok || !strings.Contains(string(got[grubConsolesPath].Content), "console=ttyS0,115200n8 console=tty0\"") {
+		t.Errorf("a machine without ttyS0: %v\n%s", slices.Collect(maps.Keys(got)), got[grubConsolesPath].Content)
+	}
+	if got := string(grubSerial(Options{Consoles: []string{"ttyS0,115200n8", "ttyS1,9600"}, AbsentPorts: []string{"ttyS0"}})); !strings.Contains(got, "if serial --unit=1 --speed=9600; then\n") {
+		t.Errorf("the port the machine has after one it lacks:\n%s", got)
+	}
+	got = written(Options{Arch: "amd64", Source: ImageSource, Consoles: []string{"ttyS0,115200n8", "tty0"}, BasicGraphics: true})
+	if want := `console=ttyS0,115200n8 console=tty0 nomodeset"`; !strings.Contains(string(got[grubConsolesPath].Content), want) {
+		t.Errorf("%s lacks %q:\n%s", grubConsolesPath, want, got[grubConsolesPath].Content)
+	}
+	got = written(Options{Arch: "amd64", Source: ImageSource, BasicGraphics: true})
+	if _, ok := got[grubSerialPath]; ok || !strings.Contains(string(got[grubConsolesPath].Content), `GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX nomodeset"`) {
+		t.Errorf("basic graphics without consoles: %v", got)
+	}
+}
+
+// A serial port is absent when the kernel has no such port or found no
+// UART at it, and only then.
+func TestAbsentSerialPorts(t *testing.T) {
+	ctx := context.Background()
+	b := installerMachine(t).Backend()
+	for port, typ := range map[string]string{"ttyS0": "4\n", "ttyS1": "0\n"} {
+		if err := simWrite(ctx, b.Files, "/sys/class/tty/"+port+"/type", []byte(typ), 0o444); err != nil {
+			t.Fatal(err)
+		}
+	}
+	consoles := []string{"tty0", "ttyS0,115200n8", "ttyS1,9600", "ttyS2", "ttyS1", "ttyAMA0,115200n8", "hvc0"}
+	if got := AbsentSerialPorts(ctx, b.Files, consoles); !slices.Equal(got, []string{"ttyS1", "ttyS2"}) {
+		t.Errorf("AbsentSerialPorts(%q) = %q", consoles, got)
 	}
 }
 

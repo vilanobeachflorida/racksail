@@ -28,6 +28,8 @@ import {
   newTrigger,
   objectOf,
   problemPlace,
+  recipient,
+  recipientType,
   retype,
   uniqueId,
 } from "./model";
@@ -238,6 +240,13 @@ describe("the step editor's model", () => {
     });
     expect(problemPlace("spec.triggers[0]")).toEqual({ part: "trigger", number: 1, field: "" });
     expect(problemPlace("spec.name")).toEqual({ field: "name" });
+  });
+
+  it("keeps the type of a recipient just added, before anyone is chosen", () => {
+    expect(recipientType(recipient("person", ""))).toBe("person");
+    expect(recipientType(recipient("channel", ""))).toBe("channel");
+    expect(recipientType(recipient("email", ""))).toBe("email");
+    expect(recipientType({ person: "user_ops" })).toBe("person");
   });
 
   it("moves steps, reads maps and objects, and sends only what each step uses", () => {
@@ -648,6 +657,28 @@ describe("the automations screens", () => {
     expect(screen.getByText("Deployed web_1 to staging")).toBeInTheDocument();
   });
 
+  it("say why a queued run hasn't started", async () => {
+    const queued: Run = {
+      ...run,
+      state: "queued",
+      step: 0,
+      started: undefined,
+      steps: [
+        { id: "stage", type: "action", state: "pending" },
+        { id: "ok", type: "approval", state: "pending" },
+      ],
+      waiting: { reason: "turn" },
+    };
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/auwf_1/runs/aurun_1",
+      api: api({ "GET /api/v1/automations/runs/aurun_1": () => json(queued) }),
+    });
+    expect(await screen.findByText("Waiting for its turn")).toBeInTheDocument();
+    expect(screen.queryByText("This run waits for a decision")).not.toBeInTheDocument();
+  });
+
   it("build a new workflow step by step and preview it before it's added", async () => {
     let body: { spec?: unknown; scope?: unknown } = {};
     const user = userEvent.setup();
@@ -786,6 +817,108 @@ describe("the automations screens", () => {
     await user.click(screen.getByRole("button", { name: "Wait" }));
     await user.click(screen.getByRole("button", { name: "Preview and add" }));
     await waitFor(() => expect(body.spec?.identity).toEqual({ owner: "user_ops" }));
+  });
+
+  it("choose who may decide and whom to tell by name", async () => {
+    let body: {
+      spec?: {
+        steps?: { approval?: { approvers?: string[] }; notify?: { to?: unknown[] } }[];
+      };
+    } = {};
+    const user = userEvent.setup();
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/new",
+      session: signedIn,
+      api: api({
+        "GET /api/v1/kinds": () =>
+          json({
+            kinds: [
+              workflowKind,
+              otherKind("core.user", "/api/v1/users", "user"),
+              otherKind("core.notification_channel", "/api/v1/notification-channels", "nch"),
+            ],
+          }),
+        "GET /api/v1/users": () =>
+          json({
+            items: [
+              { id: "user_me", kind: "core.user", spec: { name: "me" } },
+              { id: "user_ops", kind: "core.user", spec: { name: "ops" } },
+              { id: "user_lead", kind: "core.user", spec: { name: "lead" } },
+            ],
+          }),
+        "GET /api/v1/notification-channels": () =>
+          json({
+            items: [
+              { id: "nch_oncall", kind: "core.notification_channel", spec: { name: "On call" } },
+            ],
+          }),
+        "POST /api/v1/automations/workflows": async (request) => {
+          body = await request.json();
+          return json(changeSet({ id: "chg_new", title: "Add the automation" }));
+        },
+      }),
+    });
+    await user.type(await screen.findByRole("textbox", { name: /^Name/ }), "Release");
+
+    await user.click(screen.getByRole("button", { name: "Approval" }));
+    await user.click(await screen.findByRole("combobox", { name: "Add someone who may decide" }));
+    await user.click(await screen.findByRole("option", { name: "lead" }));
+    // Someone chosen already isn't offered again.
+    await user.click(screen.getByRole("combobox", { name: "Add someone who may decide" }));
+    expect(screen.queryByRole("option", { name: "lead" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("option", { name: "ops" }));
+    expect(screen.getByRole("combobox", { name: "Approver 2" })).toHaveTextContent("ops");
+    await user.click(screen.getByRole("button", { name: "Remove approver 1" }));
+    expect(screen.getByRole("combobox", { name: "Approver 1" })).toHaveTextContent("ops");
+
+    await user.click(screen.getByRole("button", { name: "Notify" }));
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "Released");
+    const [addToStep] = screen.getAllByRole("button", { name: "Add someone" });
+    await user.click(addToStep as HTMLElement);
+    await user.click(screen.getByRole("combobox", { name: "Send by" }));
+    await user.click(await screen.findByRole("option", { name: "Person" }));
+    await user.click(screen.getByRole("combobox", { name: "Who" }));
+    await user.click(await screen.findByRole("option", { name: "ops" }));
+    await user.click(addToStep as HTMLElement);
+    await user.click(screen.getAllByRole("combobox", { name: "Send by" })[1] as HTMLElement);
+    await user.click(await screen.findByRole("option", { name: "Channel" }));
+    await user.click(screen.getAllByRole("combobox", { name: "Who" })[1] as HTMLElement);
+    await user.click(await screen.findByRole("option", { name: "On call" }));
+
+    await user.click(screen.getByRole("button", { name: "Preview and add" }));
+    await waitFor(() => expect(body.spec?.steps?.[1]?.notify?.to).toBeDefined());
+    expect(body.spec?.steps?.[0]?.approval?.approvers).toEqual(["user_ops"]);
+    expect(body.spec?.steps?.[1]?.notify?.to).toEqual([
+      { person: "user_ops" },
+      { channel: "nch_oncall" },
+    ]);
+  });
+
+  it("take approvers' IDs typed when the people can't be listed", async () => {
+    let body: { spec?: { steps?: { approval?: { approvers?: string[] } }[] } } = {};
+    const user = userEvent.setup();
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/new",
+      session: signedIn,
+      api: api({
+        "POST /api/v1/automations/workflows": async (request) => {
+          body = await request.json();
+          return json(changeSet({ id: "chg_new", title: "Add the automation" }));
+        },
+      }),
+    });
+    await user.type(await screen.findByRole("textbox", { name: /^Name/ }), "Release");
+    await user.click(screen.getByRole("button", { name: "Approval" }));
+    await user.type(screen.getByRole("textbox", { name: /^Who may decide/ }), "user_a, user_b");
+    expect(screen.getByRole("textbox", { name: /^Who may decide/ })).toHaveValue("user_a, user_b");
+    await user.click(screen.getByRole("button", { name: "Preview and add" }));
+    await waitFor(() =>
+      expect(body.spec?.steps?.[0]?.approval?.approvers).toEqual(["user_a", "user_b"]),
+    );
   });
 
   it("say who is responsible for a workflow's runs", async () => {

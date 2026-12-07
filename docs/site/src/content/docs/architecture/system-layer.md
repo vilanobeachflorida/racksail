@@ -9,7 +9,7 @@ The agent's operations reach the machine through the system layer: one interface
 
 The Linux implementation drives Debian 13. It talks to systemd over D-Bus, reads the kernel's view of disks, network interfaces, CPUs, Secure Boot and the TPM, and reads SMART data from `smartctl`. A disk counts as the system's when the root filesystem or the boot partition is on it, even through RAID, LVM or encryption, and a disk with any of those built on it counts as in use. External programs are run with a fixed path and a list of arguments, never through a shell.
 
-Where accounts can change files, the agent works through views of a directory that open every path one directory at a time, refusing any symbolic link on the way, even one swapped in while the agent works. The directories trees open for archives work the same way.
+Where accounts can change files, the agent works through views of a directory that open every path one directory at a time, refusing any symbolic link on the way, even one swapped in while the agent works. The directories trees open for archives work the same way. What the agent reads for an account's user goes through such a view reading as that user, which decides on each directory and file as it opened it whether the user could have read it, so nothing the account renames into place after a check is read for it.
 
 ## The simulated server
 

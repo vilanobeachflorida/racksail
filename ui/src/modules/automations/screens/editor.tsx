@@ -35,6 +35,7 @@ import {
   type StepType,
   type Trigger,
   type TriggerType,
+  useChannels,
   usePeople,
   usePersonName,
   useWorkflow,
@@ -251,6 +252,201 @@ function KindList({ id, kinds }: { id: string; kinds: readonly Kind[] }) {
 /** The recipients the workflow's scope allows, which the form sets. */
 const AllowedRecipients = createContext<readonly RecipientType[]>(recipientTypes("server"));
 
+/**
+ * A choice among the users the person may see, by name, with whoever is
+ * chosen already kept as a choice; with no users to choose from, as when
+ * the person may not list them, their ID is typed instead.
+ */
+function PersonSelect({
+  value,
+  label,
+  placeholder,
+  taken = [],
+  onChange,
+}: {
+  value: string;
+  label: string;
+  placeholder: string;
+  /** People chosen elsewhere in the same list, who aren't offered again. */
+  taken?: readonly string[];
+  onChange: (person: string) => void;
+}) {
+  const { kind, people, pending, error } = usePeople();
+  const known = people.some((u) => u.id === value);
+  const name = usePersonName(value && !known ? value : undefined);
+  if (!kind || error || (!pending && people.length === 0)) {
+    return (
+      <Input
+        className="min-w-48 flex-1 font-mono"
+        value={value}
+        aria-label={label}
+        placeholder={placeholder}
+        spellCheck={false}
+        onChange={(e) => onChange(e.target.value.trim())}
+      />
+    );
+  }
+  const choices = new Map<string, string>();
+  for (const u of people) {
+    if (u.id === value || !taken.includes(u.id)) {
+      choices.set(u.id, resourceTitle(kind, u) || u.id);
+    }
+  }
+  if (value && !choices.has(value)) {
+    choices.set(value, name ?? value);
+  }
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger className="min-w-48 flex-1" aria-label={label}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {[...choices]
+          .sort((a, b) => a[1].localeCompare(b[1]))
+          .map(([id, title]) => (
+            <SelectItem key={id} value={id}>
+              {title}
+            </SelectItem>
+          ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/**
+ * A choice among the server's notification channels, by name; with none
+ * to choose from, the channel's ID is typed instead.
+ */
+function ChannelSelect({
+  value,
+  label,
+  onChange,
+}: {
+  value: string;
+  label: string;
+  onChange: (channel: string) => void;
+}) {
+  const intl = useIntl();
+  const { kind, channels, pending, error } = useChannels(true);
+  const placeholder = intl.formatMessage(m("automations.recipient.pickChannel"));
+  if (!kind || error || (!pending && channels.length === 0)) {
+    return (
+      <Input
+        className="min-w-48 flex-1 font-mono"
+        value={value}
+        aria-label={label}
+        placeholder={intl.formatMessage(m("automations.recipient.placeholder"), {
+          type: "channel",
+        })}
+        spellCheck={false}
+        onChange={(e) => onChange(e.target.value.trim())}
+      />
+    );
+  }
+  const choices = new Map(channels.map((c) => [c.id, resourceTitle(kind, c) || c.id]));
+  if (value && !choices.has(value)) {
+    choices.set(value, value);
+  }
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger className="min-w-48 flex-1" aria-label={label}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {[...choices]
+          .sort((a, b) => a[1].localeCompare(b[1]))
+          .map(([id, title]) => (
+            <SelectItem key={id} value={id}>
+              {title}
+            </SelectItem>
+          ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/**
+ * Who may decide an approval, chosen one by one, anyone allowed to approve
+ * deciding when nobody is; with no users to choose from, their IDs are
+ * typed instead, kept as typed until they are words.
+ */
+function ApproversField({
+  label,
+  description,
+  typedDescription,
+  value,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  /** What the field says when IDs are typed. */
+  typedDescription: string;
+  value: string[];
+  onChange: (value: string[]) => void;
+}) {
+  const intl = useIntl();
+  const { kind, people, pending, error } = usePeople();
+  const [text, setText] = useState(() => value.join(" "));
+  if (!kind || error || (!pending && people.length === 0)) {
+    return (
+      <Field label={label} description={typedDescription}>
+        <Input
+          className="font-mono"
+          value={text}
+          spellCheck={false}
+          onChange={(e) => {
+            setText(e.target.value);
+            onChange(wordsOf(e.target.value));
+          }}
+        />
+      </Field>
+    );
+  }
+  const add = intl.formatMessage(m("automations.approval.addApprover"));
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="font-medium text-sm">{label}</legend>
+      <p className="text-muted-foreground text-sm">{description}</p>
+      {value.map((person, i) => (
+        // Approvers have no ID of their own; their place in the list is what the form edits.
+        // biome-ignore lint/suspicious/noArrayIndexKey: rows are edited in place
+        <div key={i} className="flex flex-wrap items-center gap-2">
+          <PersonSelect
+            value={person}
+            label={intl.formatMessage(m("automations.approval.approver"), { number: i + 1 })}
+            placeholder={add}
+            taken={value}
+            onChange={(next) => onChange(value.map((x, j) => (j === i ? next : x)))}
+          />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={intl.formatMessage(m("automations.approval.removeApprover"), {
+              number: i + 1,
+            })}
+            onClick={() => onChange(value.filter((_, j) => j !== i))}
+          >
+            <Trash2 aria-hidden="true" />
+          </Button>
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <PersonSelect
+          value=""
+          label={add}
+          placeholder={add}
+          taken={value}
+          onChange={(person) => {
+            if (person !== "" && !value.includes(person)) {
+              onChange([...value, person]);
+            }
+          }}
+        />
+      </div>
+    </fieldset>
+  );
+}
+
 /** Who a notification goes to: people, email addresses or channels. */
 function RecipientsField({
   label,
@@ -265,6 +461,9 @@ function RecipientsField({
 }) {
   const intl = useIntl();
   const allowed = useContext(AllowedRecipients);
+  const setValue = (i: number, text: string) =>
+    onChange(value.map((x, j) => (j === i ? recipient(recipientType(x), text) : x)));
+  const who = intl.formatMessage(m("automations.recipient.value"));
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="font-medium text-sm">{label}</legend>
@@ -300,19 +499,31 @@ function RecipientsField({
               )}
             </SelectContent>
           </Select>
-          <Input
-            className="min-w-48 flex-1"
-            value={recipientValue(r)}
-            aria-label={intl.formatMessage(m("automations.recipient.value"))}
-            placeholder={intl.formatMessage(m("automations.recipient.placeholder"), {
-              type: recipientType(r),
-            })}
-            onChange={(e) =>
-              onChange(
-                value.map((x, j) => (j === i ? recipient(recipientType(x), e.target.value) : x)),
-              )
-            }
-          />
+          {recipientType(r) === "person" ? (
+            <PersonSelect
+              value={recipientValue(r)}
+              label={who}
+              placeholder={intl.formatMessage(m("automations.recipient.pickPerson"))}
+              onChange={(person) => setValue(i, person)}
+            />
+          ) : recipientType(r) === "channel" ? (
+            <ChannelSelect
+              value={recipientValue(r)}
+              label={who}
+              onChange={(channel) => setValue(i, channel)}
+            />
+          ) : (
+            <Input
+              className="min-w-48 flex-1"
+              type="email"
+              value={recipientValue(r)}
+              aria-label={who}
+              placeholder={intl.formatMessage(m("automations.recipient.placeholder"), {
+                type: "email",
+              })}
+              onChange={(e) => setValue(i, e.target.value)}
+            />
+          )}
           <Button
             variant="ghost"
             size="icon-sm"
@@ -650,16 +861,15 @@ function StepFields({
               />
             </Field>
           </div>
-          <Field
-            label={t("automations.approval.approvers")}
-            description={t("automations.approval.approversHelp")}
-          >
-            <Input
-              className="font-mono"
-              value={(a.approvers ?? []).join(" ")}
-              onChange={(e) => set({ approvers: wordsOf(e.target.value) })}
+          <div className="sm:col-span-2">
+            <ApproversField
+              label={t("automations.approval.approvers")}
+              description={t("automations.approval.approversHelp")}
+              typedDescription={t("automations.approval.approversTyped")}
+              value={a.approvers ?? []}
+              onChange={(approvers) => set({ approvers })}
             />
-          </Field>
+          </div>
           <NumberField
             label={t("automations.approval.timeout")}
             value={a.timeoutMinutes}

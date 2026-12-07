@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"io/fs"
@@ -194,6 +196,12 @@ func TestScanUploaded(t *testing.T) {
 					t.Errorf("no %s among %v", key, keys)
 				}
 			}
+			// wordpress was made with database prefixing off, and comes over
+			// as mysql.sql has it all the same.
+			if u := find(items, "database_user:wordpress"); u == nil || len(u.DatabaseUser.Grants) != 1 ||
+				u.DatabaseUser.Grants[0].Database != "database:acme_wp" || !slices.Equal(u.DatabaseUser.Grants[0].Privileges, []string{"SELECT"}) {
+				t.Errorf("wordpress: %+v", u)
+			}
 			if site := find(items, "site:example.com"); site != nil {
 				if site.Site.RuntimeVersion != "8.1" || !slices.Contains(site.Site.Aliases, "www.example.com") || site.Site.Certificate != "certificate:example.com" {
 					t.Errorf("example.com: %+v", site.Site)
@@ -205,7 +213,10 @@ func TestScanUploaded(t *testing.T) {
 			if d := find(items, "mail_domain:example.com"); d != nil && d.MailDomain.CatchAll != "jo@example.com" {
 				t.Errorf("catch-all: %+v", d.MailDomain)
 			}
-			for _, w := range []string{"PostgreSQL", "handler.php", "without their keys", "shop.example.com", "gone@example.com", "HINFO", "@reboot", "/srv/shared"} {
+			// old.example.org's certificate has no key, and the CA bundle
+			// beside example.com's is no certificate of the account's.
+			for _, w := range []string{"PostgreSQL", "handler.php", "acme has a certificate in sslcerts/ without its key in sslkeys/", "shop.example.com",
+				"gone@example.com", "HINFO", "@reboot", "/srv/shared"} {
 				if !warned(inv, w) {
 					t.Errorf("no warning of %s among %+v", w, inv.Warnings)
 				}
@@ -253,6 +264,9 @@ func TestScanUploaded(t *testing.T) {
 			}
 			if h := got["database_user:acme_wp passwordHash"]; h != "*02C9A294B198A7CA52D0A0069FC975EB6A1AB7B7" {
 				t.Errorf("acme_wp's hash: %q", h)
+			}
+			if h := got["database_user:wordpress passwordHash"]; h != "*9B500343BC52E2911172EB52AE5CF4847604C6E5" {
+				t.Errorf("wordpress's hash: %q", h)
 			}
 			if k := got["certificate:example.com key"]; !strings.Contains(k, "PRIVATE KEY") {
 				t.Errorf("the certificate's key: %q", k)
@@ -326,6 +340,65 @@ func TestCopyOnItsOwn(t *testing.T) {
 				t.Errorf("jo's hash, read alone: %q", h)
 			}
 		})
+	}
+}
+
+// A certificate's chain is its certificate with those of the CA bundle
+// cPanel keeps beside it, which the importer writes itself where the
+// certificate's pem data goes, in PEM and without a key.
+func TestCertificateChain(t *testing.T) {
+	defer func(old func() time.Time) { now = old }(now)
+	now = func() time.Time { return time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC) }
+	ctx := context.Background()
+	for _, form := range []struct {
+		top     string
+		homeTar bool
+	}{{"cpmove-acme", true}, {"backup-11.17.2026_01-00-00_acme", false}} {
+		u := uploaded(t, form.top, form.homeTar, nil)
+		imp := u.open()
+		inv, err := imp.Scan(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert := find(inv.Accounts[0].Items, "certificate:example.com")
+		if cert == nil {
+			t.Fatal("no certificate:example.com")
+		}
+		tr := transfersOf(t, imp, []capabilities.ArchiveItem{*cert})["certificate:example.com pem"]
+		if !imp.Copies(tr) {
+			t.Fatalf("%s: the importer doesn't write the chain itself: %+v", form.top, tr)
+		}
+		dest := remote.StagingDir(u.id) + "/acme/certificate/example.com.pem"
+		target := source.CopyTarget{Dest: dest, MaxBytes: 1 << 20, Write: func(ctx context.Context, data []byte) error {
+			return remote.WriteFile(ctx, u.env.Agent, u.id, dest, data)
+		}}
+		stats, err := u.open().Copy(ctx, tr, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := u.env.Machine.Backend().Files.ReadFile(ctx, dest, 1<<20)
+		if err != nil || stats.Files != 1 || stats.Bytes != int64(len(got)) {
+			t.Fatalf("%s: the chain written: %+v, %d bytes, %v", form.top, stats, len(got), err)
+		}
+		var names []string
+		for rest := got; ; {
+			var b *pem.Block
+			if b, rest = pem.Decode(rest); b == nil {
+				break
+			}
+			c, err := x509.ParseCertificate(b.Bytes)
+			if b.Type != "CERTIFICATE" || err != nil {
+				t.Fatalf("%s: the chain holds a %s", form.top, b.Type)
+			}
+			names = append(names, c.Subject.CommonName)
+		}
+		if !slices.Equal(names, []string{"example.com", "Example Intermediate CA"}) {
+			t.Errorf("%s: the chain: %v", form.top, names)
+		}
+		target.MaxBytes = 100
+		if _, err := imp.Copy(ctx, tr, target); err == nil || !strings.Contains(err.Error(), "room") {
+			t.Errorf("%s: a chain with no room for it: %v", form.top, err)
+		}
 	}
 }
 

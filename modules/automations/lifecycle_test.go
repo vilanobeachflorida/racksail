@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -73,6 +74,55 @@ func TestLifecycle(t *testing.T) {
 func TestLifecycleKeepingData(t *testing.T) {
 	m := New()
 	modulestest.Lifecycle(t, m, lifecycleUse(m, true), lifecycleDeps()...)
+}
+
+// Removing the module without keeping its data drops the run history of
+// every workflow, those deleted before included; removing it keeping its
+// data keeps the history.
+func TestRemovingDropsHistory(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		e := newEnv(t)
+		simple := func(name string) store.ID {
+			wf := e.create(t, store.ServerScope(), WorkflowSpec{Name: name, Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
+			e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+			return wf.ID
+		}
+		gone := simple("Gone")
+		e.MustApply(t, changeset.Request{Title: "Delete", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Workflow.Name(), ID: gone}}})
+		simple("Stays")
+		count := func() int {
+			t.Helper()
+			n, err := e.m.records().Count(ctx, runQuery{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		if n := count(); n != 2 {
+			t.Fatalf("runs before removing the module = %d", n)
+		}
+		removal := e.Remove(t, ID, keep)
+		if !keep {
+			// The history goes as the removal is applied, in the background.
+			deadline := time.Now().Add(10 * time.Second)
+			for count() != 0 {
+				if time.Now().After(deadline) {
+					t.Fatalf("removing the module left %d runs", count())
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			continue
+		}
+		// What the hook does once the removal is applied, here and now.
+		for _, h := range e.m.Hooks(e.Services) {
+			for i := range removal.Changes {
+				h.OnObserve(ctx, &hooks.Context{Point: h.Point, ChangeSet: removal, Changes: []int{i}})
+			}
+		}
+		if n := count(); n != 2 {
+			t.Errorf("removing the module keeping its data left %d runs, want 2", n)
+		}
+	}
 }
 
 func mustJSON(v any) []byte {

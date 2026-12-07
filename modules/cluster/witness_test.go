@@ -209,7 +209,7 @@ func TestFailedAutomaticFailoverWaitsToTryAgain(t *testing.T) {
 	// which may start before the watch returns, and the reconcile that reads
 	// web2's release again.
 	next := fmt.Sprintf("v%d.0.0", parseVersion(updates.Build().Version).major+1)
-	e, m, web2, _ := clusterOfTwoOn(t, next, nil, nil)
+	e, m, web2, _ := clusterOfTwoOn(t, next, modulestest.Options{}, nil, nil)
 	s, err := Server.Get(ctx, e.Store, web2)
 	if err != nil {
 		t.Fatal(err)

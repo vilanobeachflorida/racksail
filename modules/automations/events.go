@@ -32,12 +32,14 @@ type RunEvent struct {
 	Duration string   `json:"duration,omitempty" doc:"How long it took"`
 }
 
-// ApprovalEvent says a run waits for a decision, or waited too long.
+// ApprovalEvent says a run waits for a decision, or waited too long. It
+// leaves out what the step asks, which may carry the run's inputs and
+// variables: anyone who reads events would read it, while the run itself
+// shows it only to those who may read the workflow's runs.
 type ApprovalEvent struct {
 	Run       store.ID   `json:"run" doc:"The run"`
 	Workflow  string     `json:"workflow" doc:"The workflow's name"`
 	Step      string     `json:"step" doc:"The approval step"`
-	Message   string     `json:"message,omitempty" doc:"What is asked"`
 	Approvers []store.ID `json:"approvers,omitempty" doc:"Who may decide; anyone with the approve permission when empty"`
 }
 

@@ -41,5 +41,6 @@
   "error.cluster.standby_old_copy": "Deleting {resource} now would leave its other copy on {server}, which keeps it until the standby pair {name} fails back. Fail back first, or remove the pair if its primary is gone for good.",
   "error.cluster.standby_replica": "The replica of the database server {server} on the standby of the pair {name} doesn't follow it, so each copy dumps its databases instead: {reason}",
   "error.cluster.standby_replica_lag": "The replica of the database server {server} on the standby of the pair {name} is {seconds, plural, one {# second} other {# seconds}} behind it.",
-  "error.cluster.standby_replica_broke": "The replica of the database server {server} on the primary of the pair {name} stopped following it before it could take over, so the pair didn't fail back. Fail back again, which seeds the replica anew."
+  "error.cluster.standby_replica_broke": "The replica of the database server {server} on the primary of the pair {name} stopped following it before it could take over, so the pair didn't fail back. Fail back again, which seeds the replica anew.",
+  "error.cluster.standby_diverged": "The replicas of the database servers {servers} on the standby of the pair {name} took over in a failover that stopped and no longer follow the servers, which take writes on the primary again, so the pair didn't fail over. Fail over with Copy first, which copies what the servers took since and seeds the replicas anew; without it, the pair fails over from the replicas only once the primary doesn't answer."
 }

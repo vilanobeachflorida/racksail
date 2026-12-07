@@ -285,6 +285,35 @@ func TestTheCodeSignsInOneBrowserOnce(t *testing.T) {
 	}
 }
 
+// A code reads the same typed in any case, with or without its dash and
+// spaces, and is otherwise read as typed: what isn't of the code's
+// alphabet is never turned into what is, or into anything else.
+func TestNormalizeCode(t *testing.T) {
+	for typed, want := range map[string]string{
+		"abcd-efgh":    "ABCDEFGH",
+		" AbCd EfGh ":  "ABCDEFGH",
+		"2345-6789":    "23456789",
+		"01oi-0101":    "01OI0101",
+		"wxyz-2-3-4-5": "WXYZ2345",
+	} {
+		if got := normalizeCode(typed); got != want {
+			t.Errorf("normalizeCode(%q) = %q, want %q", typed, got, want)
+		}
+	}
+	for range 50 {
+		code, err := newCode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(code) != 8 || strings.Trim(code, codeAlphabet) != "" || strings.ContainsAny(code, "01IO") {
+			t.Fatalf("code %q isn't eight characters of %s", code, codeAlphabet)
+		}
+		if got := normalizeCode(strings.ToLower(code[:4]) + "-" + code[4:]); got != code {
+			t.Errorf("%q typed as people do reads %q", code, got)
+		}
+	}
+}
+
 func TestWrongCodesAreLimited(t *testing.T) {
 	s := newServer(t, newEnv(t))
 	h := s.Handler()

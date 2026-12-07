@@ -20697,7 +20697,7 @@ export interface components {
             /** @description What the people asked are asked */
             message?: string;
             /**
-             * @description turn: for a run before it to end; wait: for a time or a condition; approval: for a decision; retry: to try a step again; change: for a change set's job
+             * @description turn: queued, for runs before it to end, as a limit on runs at once holds it; wait: for a time or a condition; approval: for a decision; retry: to try a step again; change: for a change set's job
              * @enum {string}
              */
             reason: "turn" | "wait" | "approval" | "retry" | "change";

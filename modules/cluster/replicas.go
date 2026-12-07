@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,10 +24,13 @@ import (
 // replica first, so one that fails leaves the copy's dumps. A failover
 // promotes each replica before its server runs on the standby, where the
 // server runs on from it, and loads no dump of a server whose replica held
-// all it wrote. A failback has the servers that failed over keep replicas
-// on the primary, seeded there from the standby, and promotes those before
-// the servers run on the primary again; the next copy seeds the standby's
-// anew.
+// all it wrote. One that stops before it runs anything there has the
+// servers take writes again, which the replicas that took over lack, so
+// until a copy seeds those anew, a failover tried again copies first or
+// waits for a primary that doesn't answer. A failback has the servers that
+// failed over keep replicas on the primary, seeded there from the standby,
+// and promotes those before the servers run on the primary again; the next
+// copy seeds the standby's anew.
 
 const (
 	// replicaWait is how long the database servers of a pair may take to
@@ -263,6 +267,41 @@ func markPromoted(replicas []capabilities.DatabaseReplica, servers []store.ID, a
 		if slices.Contains(servers, r.Server) {
 			out[i].State, out[i].LagSeconds, out[i].Error, out[i].CheckedAt = capabilities.ReplicaPromoted, 0, "", at
 		}
+	}
+	return out
+}
+
+// divergedReplicas names the database servers of a pair that stands by
+// whose replicas took over from them while they still run on the primary,
+// as after a failover that stopped before it ran anything on the standby,
+// while the primary answers: the servers take writes again, which the
+// replicas lack until a copy seeds them anew. A primary that doesn't
+// answer takes none, and a replica that can't be read now is the
+// failover's to find out about.
+func (m *Module) divergedReplicas(ctx context.Context, pair *store.Object[StandbySpec, StandbyStatus]) []string {
+	reps, ok := m.databaseReplicas()
+	if !ok || len(pair.Status.Replicas) == 0 {
+		return nil
+	}
+	up := pair.Spec.Primary == ""
+	if !up {
+		up, _ = m.online(pair.Spec.Primary)
+	}
+	if !up {
+		return nil
+	}
+	svc := m.services()
+	var out []string
+	for _, r := range pair.Status.Replicas {
+		srv, err := svc.Store.Get(ctx, r.Server)
+		if err != nil || srv.Deleted() || srv.Server != pair.Spec.Primary {
+			continue
+		}
+		now, err := reps.ReplicaState(ctx, svc.Store, r.Server)
+		if err != nil || now.State != capabilities.ReplicaPromoted {
+			continue
+		}
+		out = append(out, cmp.Or(now.Name, r.Name, string(r.Server)))
 	}
 	return out
 }
