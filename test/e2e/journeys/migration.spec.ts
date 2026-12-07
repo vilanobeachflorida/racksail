@@ -7,9 +7,10 @@ import { expect, type Panel, test } from "./panel";
 // a CentOS Web Panel server, whose account comes over with its sites, mail
 // and databases, is previewed, switched to and finished; and an Unraid
 // server, whose shares, share users, app and Windows 11 VM come over to a
-// parity pool, while its plugin, the devices its VMs are given and the VMs
-// bridged to its network stay behind. The root passwords are racksail dev's
-// demo values, which the migration module's docs list.
+// parity pool, with its Debian VM behind NAT, while its plugin, the devices
+// its VMs are given and the Home Assistant VM that needs one of them stay
+// behind. The root passwords are racksail dev's demo values, which the
+// migration module's docs list.
 const cwp = { address: "192.0.2.10", password: "demo-cwp-password" };
 const unraid = { address: "192.0.2.40", password: "demo-unraid-password" };
 
@@ -105,7 +106,7 @@ test("migrates a CentOS Web Panel server's account, previews it, switches and fi
   });
 });
 
-test("migrates an Unraid server's shares, share users, app and VM over SSH", async ({ page }) => {
+test("migrates an Unraid server's shares, share users, app and VMs over SSH", async ({ page }) => {
   test.setTimeout(8 * 60_000);
   await turnOn(page.request, "migration", "storage", "shares", "containers", "vms");
   // Shares come over to the default pool, which the storage journey builds
@@ -135,7 +136,7 @@ test("migrates an Unraid server's shares, share users, app and VM over SSH", asy
     await expect(plan.getByText("The server's own: 10 of 10")).toBeVisible();
   });
 
-  await test.step("what stays with the old server, warned of", async () => {
+  await test.step("what stays with the old server and what comes over otherwise, warned of", async () => {
     const plan = page.getByRole("tabpanel", { name: "Plan" });
     for (const warning of [
       // A plugin changes Unraid itself.
@@ -148,42 +149,47 @@ test("migrates an Unraid server's shares, share users, app and VM over SSH", asy
       /^The password of the VM Windows 11's graphical console stays behind/,
       // So does Home Assistant's USB stick.
       /^The VM HomeAssistant is given the old server's USB 10c4:ea60, which doesn't come with it/,
+      // Debian and Home Assistant are bridged to the old server's network,
+      // which this server has no bridge onto until Racksail configures the
+      // interface it reaches its network through, so they come over behind
+      // NAT.
+      /^Debian comes over behind NAT, since this server can't bridge onto its network/,
+      /^HomeAssistant comes over behind NAT, since this server can't bridge onto its network/,
     ]) {
       await expect(plan.getByText(warning)).toBeVisible();
     }
   });
 
-  await test.step("each share user, and the VMs bridged to the old network left behind", async () => {
-    // Debian and Home Assistant are bridged to the old server's network,
-    // which this server has no bridge onto until its network is set up, so
-    // they stay behind. Windows 11 is behind libvirt's own network, as it
-    // is behind the VMs module's here.
+  await test.step("each share user, and Home Assistant left behind with its USB stick", async () => {
+    // Home Assistant needs the USB stick the old server keeps, so it stays
+    // there. Windows 11 is behind libvirt's own network, as it is behind
+    // the VMs module's here.
     const plan = page.getByRole("tabpanel", { name: "Plan" });
     await plan.getByText("The server's own: 10 of 10").click();
-    for (const item of ["Sam Example share users", "Jo Example share users", "Windows 11 virtual machines"]) {
+    for (const item of ["Sam Example share users", "Jo Example share users", "Windows 11 virtual machines", "Debian virtual machines"]) {
       await expect(plan.getByRole("checkbox", { name: item })).toBeChecked();
     }
-    await plan.getByRole("checkbox", { name: "Debian virtual machines" }).uncheck();
     await plan.getByRole("checkbox", { name: "HomeAssistant virtual machines" }).uncheck();
-    await expect(plan.getByText("The server's own: 8 of 10")).toBeVisible();
+    await expect(plan.getByText("The server's own: 9 of 10")).toBeVisible();
     await plan.getByRole("button", { name: "Save the choices" }).click();
     await applyPreview(page, "Change what comes over");
     await expect(plan.getByRole("button", { name: "Save the choices" })).toBeDisabled();
-    await expect(plan.getByRole("checkbox", { name: "Debian virtual machines" })).not.toBeChecked();
     await expect(plan.getByRole("checkbox", { name: "HomeAssistant virtual machines" })).not.toBeChecked();
   });
 
-  await test.step("the copy, Windows 11's disk with it, and the import", async () => {
+  await test.step("the copy, the VMs' disks with it, and the import, which says what came over otherwise", async () => {
     await next(page, "Copy the data", "Copied");
     await page.getByRole("tab", { name: "Copies" }).click();
     const copies = page.getByRole("tabpanel", { name: "Copies" });
     await expect(copies.getByRole("row").filter({ hasText: /^Windows 11 virtual machines/ })).toHaveCount(1);
-    await expect(copies.getByRole("row").filter({ hasText: /^(Debian|HomeAssistant) virtual machines/ })).toHaveCount(0);
+    await expect(copies.getByRole("row").filter({ hasText: /^Debian virtual machines/ })).toHaveCount(1);
+    await expect(copies.getByRole("row").filter({ hasText: /^HomeAssistant virtual machines/ })).toHaveCount(0);
     await next(page, "Import what comes over", "Imported");
-    await expect(copies.getByText("The server's own: 8 items")).toBeVisible();
+    await expect(copies.getByText("The server's own: 9 items")).toBeVisible();
+    await expect(copies.getByText(/^Changed: Debian, debian's cards eth0 are behind NAT/)).toBeVisible();
   });
 
-  await test.step("the shares, the share users, the app and the VM here", async () => {
+  await test.step("the shares, the share users, the app and the VMs here", async () => {
     await page.goto("/shares");
     for (const share of ["appdata", "domains", "isos", "photos"]) {
       await expect(page.getByRole("main").getByRole("link", { name: new RegExp(`^${share} .* Ready$`) })).toBeVisible({ timeout: 60_000 });
@@ -212,5 +218,10 @@ test("migrates an Unraid server's shares, share users, app and VM over SSH", asy
     await expect(page.getByRole("heading", { level: 1, name: "windows-11" })).toBeVisible();
     await expect(machineStatus(page, "State")).toHaveText("Stopped", { timeout: 60_000 });
     await expect(machineStatus(page, "Firmware")).toHaveText("UEFI and a TPM 2.0");
+    // Debian comes over behind NAT, stopped until someone starts it.
+    await page.goto("/vms");
+    await page.getByRole("main").getByRole("link", { name: "debian", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "debian" })).toBeVisible({ timeout: 60_000 });
+    await expect(machineStatus(page, "State")).toHaveText("Stopped", { timeout: 60_000 });
   });
 });

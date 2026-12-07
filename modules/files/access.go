@@ -22,7 +22,10 @@ import (
 // user, and they do only what the file's permission bits would let that
 // user do. They reach the files through a view of the account's directory
 // that follows no symbolic link below it, so no name an account makes can
-// lead them anywhere else.
+// lead them anywhere else, and they read what they hand the account
+// through that view reading as its user, which decides on what it opened:
+// the checks by name tell why something is refused, but an account can
+// rename what was checked before the agent, as root, opens it.
 
 // File errors the operations answer with, by the path within the account.
 var (
@@ -63,6 +66,9 @@ type accountFS struct {
 	uid, gid int
 	root     string
 	files    system.Files
+	// reads is files reading as the account's user, which whatever an
+	// operation hands the account's user is read through.
+	reads system.Files
 }
 
 // accountOn finds an account's user on the machine: an account's user,
@@ -79,7 +85,18 @@ func accountOn(ctx context.Context, env *agent.Env, slug string) (accountFS, err
 	if u.UID < system.AccountUIDMin || u.UID > system.AccountUIDMax || u.Home != root {
 		return accountFS{}, fmt.Errorf("%s isn't an account's user: %w", slug, system.ErrInvalid)
 	}
-	return accountFS{slug: slug, uid: u.UID, gid: u.GID, root: root, files: env.System.Files.Beneath(root)}, nil
+	files := env.System.Files.Beneath(root)
+	reads, err := system.ReadingAs(files, u.UID, u.GID)
+	if err != nil {
+		return accountFS{}, err
+	}
+	return accountFS{slug: slug, uid: u.UID, gid: u.GID, root: root, files: files, reads: reads}, nil
+}
+
+// readingAs returns files, the account's or a snapshot's, reading as the
+// account's user.
+func (a accountFS) readingAs(files system.Files) (system.Files, error) {
+	return system.ReadingAs(files, a.uid, a.gid)
 }
 
 // owner is who owns what the account writes.
@@ -95,25 +112,16 @@ func (a accountFS) abs(rel string) string {
 
 // Access the permission bits grant.
 const (
-	accessRead    fs.FileMode = 4
-	accessWrite   fs.FileMode = 2
-	accessExecute fs.FileMode = 1
+	accessRead    = system.AccessRead
+	accessWrite   = system.AccessWrite
+	accessExecute = system.AccessExecute
 )
 
 // may reports whether the account's user may do what want asks to a file
-// info describes, as the kernel decides for a user who isn't root.
+// info describes, as the kernel decides for a user who isn't root, and as
+// the view reading as the user decides.
 func (a accountFS) may(info system.FileInfo, want fs.FileMode) bool {
-	perm := info.Mode.Perm()
-	var bits fs.FileMode
-	switch {
-	case info.UID == a.uid:
-		bits = (perm >> 6) & 7
-	case info.GID == a.gid:
-		bits = (perm >> 3) & 7
-	default:
-		bits = perm & 7
-	}
-	return bits&want == want
+	return info.Allows(a.uid, a.gid, want)
 }
 
 // stat describes a path within the account, refusing links and paths
@@ -245,6 +253,16 @@ func fileErr(rel string, err error) error {
 		return ErrLinkOut.Wrap(err, "path", shown(rel))
 	}
 	return err
+}
+
+// readErr is fileErr for what was read through a view reading as the
+// account's user, which refuses what the user may not read with
+// ErrDenied: what an account swapped in after the checks by name.
+func readErr(rel string, err error) error {
+	if errors.Is(err, system.ErrDenied) {
+		return ErrFileDenied.Wrap(err, "action", "read", "path", shown(rel))
+	}
+	return fileErr(rel, err)
 }
 
 // shown is how a path within the account is named in messages.

@@ -103,35 +103,6 @@ func (m *Module) tick(ctx context.Context) {
 	}
 }
 
-// drain runs passes until no run can go on, so tests see a run through
-// without waiting for ticks.
-func (m *Module) drain(ctx context.Context) {
-	for range 50 {
-		svc := m.services()
-		if svc == nil {
-			return
-		}
-		due, err := m.records().Due(ctx, m.clock())
-		if err != nil || len(due) == 0 {
-			return
-		}
-		before := fingerprint(due)
-		m.tick(ctx)
-		after, err := m.records().Due(ctx, m.clock())
-		if err != nil || fingerprint(after) == before {
-			return
-		}
-	}
-}
-
-func fingerprint(runs []*Run) string {
-	var b strings.Builder
-	for _, r := range runs {
-		fmt.Fprintf(&b, "%s:%s:%d:%d;", r.ID, r.State, r.Step, len(r.Steps[min(r.Step, len(r.Steps)-1)].Logs))
-	}
-	return b.String()
-}
-
 func (m *Module) warn(svc *modules.Services, what string, err error) {
 	if svc != nil && svc.Log != nil {
 		svc.Log.Warn(what, "module", ID, "error", err)
@@ -308,11 +279,17 @@ func (m *Module) advanceDue(ctx context.Context, svc *modules.Services) {
 			return
 		}
 		if run.State == RunQueued {
-			if running >= limit {
-				continue
+			held := running >= limit
+			if !held {
+				active, err := m.records().Active(ctx, run.Workflow)
+				if err != nil {
+					m.warn(svc, "counting a workflow's runs", err)
+					continue
+				}
+				held = active >= concurrencyOf(run.Spec).Limit
 			}
-			active, err := m.records().Active(ctx, run.Workflow)
-			if err != nil || active >= concurrencyOf(run.Spec).Limit {
+			if held {
+				m.holdTurn(ctx, svc, run)
 				continue
 			}
 			running++
@@ -320,6 +297,19 @@ func (m *Module) advanceDue(ctx context.Context, svc *modules.Services) {
 		if err := m.guarded(ctx, svc, run); err != nil {
 			m.warn(svc, "moving a run on", err)
 		}
+	}
+}
+
+// holdTurn notes that a queued run waits for runs before it to end, as
+// the workflow's or the panel's limit on runs at once holds it, so its
+// page says why it hasn't started. Starting it clears the note.
+func (m *Module) holdTurn(ctx context.Context, svc *modules.Services, run *Run) {
+	if run.Waiting != nil && run.Waiting.Reason == "turn" {
+		return
+	}
+	run.Waiting = &Waiting{Reason: "turn"}
+	if err := m.records().PutRun(ctx, run); err != nil {
+		m.warn(svc, "noting that a run waits for its turn", err)
 	}
 }
 
@@ -410,7 +400,7 @@ func (m *Module) advance(ctx context.Context, svc *modules.Services, run *Run) e
 	}
 	now := m.clock()
 	if run.State == RunQueued {
-		run.State, run.Started = RunRunning, now
+		run.State, run.Started, run.Waiting, run.Wake = RunRunning, now, nil, time.Time{}
 		publish(ctx, svc, m.runEvent(run, EventRunStarted, events.SeverityInfo), m.runEventData(run))
 		m.audit(ctx, svc, wf, run, "run", events.OutcomeSuccess, "Started a "+dryText(run)+"run of "+wf.Spec.Name+", "+triggerText(run.Trigger))
 	}
@@ -968,7 +958,7 @@ func (m *Module) approvalStep(ctx context.Context, svc *modules.Services, wf *st
 	now := m.clock()
 	if waiting != nil && waiting.Reason == "approval" {
 		if !waiting.Until.IsZero() && !now.Before(waiting.Until) {
-			data := ApprovalEvent{Run: run.ID, Workflow: run.WorkflowName, Step: st.ID, Message: waiting.Message, Approvers: waiting.Approvers}
+			data := ApprovalEvent{Run: run.ID, Workflow: run.WorkflowName, Step: st.ID, Approvers: waiting.Approvers}
 			publish(ctx, svc, events.Event{Type: EventApprovalExpired, Severity: events.SeverityWarning, Subject: wf.ID, Kind: Workflow.Name(), Scope: wf.Scope,
 				Message: "Nobody decided on run " + string(run.ID) + " of " + run.WorkflowName + " in time"}, data)
 			return outcome{fail: "nobody approved the run in time", jump: -1, result: map[string]any{"approved": false}}
@@ -1004,7 +994,7 @@ func (m *Module) approvalStep(ctx context.Context, svc *modules.Services, wf *st
 	} else {
 		m.logStep(run, "info", "Waiting for approval: "+text)
 	}
-	data := ApprovalEvent{Run: run.ID, Workflow: run.WorkflowName, Step: st.ID, Message: text, Approvers: a.Approvers}
+	data := ApprovalEvent{Run: run.ID, Workflow: run.WorkflowName, Step: st.ID, Approvers: a.Approvers}
 	publish(ctx, svc, events.Event{Type: EventApprovalRequested, Severity: events.SeverityNotice, Subject: wf.ID, Kind: Workflow.Name(), Scope: wf.Scope,
 		Message: "Run " + string(run.ID) + " of " + run.WorkflowName + " waits for approval"}, data)
 	if svc.Notify != nil {

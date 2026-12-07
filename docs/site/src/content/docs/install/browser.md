@@ -18,7 +18,7 @@ The page speaks your browser's language, wherever the installer has a translatio
 
 ## The one-time code
 
-The code is the only way in, and it signs in one browser. Once a browser has used it, the code is gone, and that browser stays signed in for up to twelve hours. Another browser that tries it is told someone else signed in; for a new code, stop the browser mode on the server's screen and start it again.
+Type the code in any case, with or without its dash. It has no `0`, `1`, `I` or `O`, so none of its characters can be taken for another. The code is the only way in, and it signs in one browser. Once a browser has used it, the code is gone, and that browser stays signed in for up to twelve hours. Another browser that tries it is told someone else signed in; for a new code, stop the browser mode on the server's screen and start it again.
 
 Wrong codes are limited: five from one address, and twenty in all, after which the installer refuses every code until the browser mode is started again from the server's screen. The code is only ever shown on the server's own consoles, so someone who can reach the address but not the screen can't sign in.
 

@@ -178,6 +178,7 @@ type bridgeAllocation struct{ m *Module }
 var (
 	_ capabilities.BridgeAllocation = (*bridgeAllocation)(nil)
 	_ capabilities.BridgeLeaver     = (*bridgeAllocation)(nil)
+	_ capabilities.LANUplinks       = (*bridgeAllocation)(nil)
 )
 
 // networkBridge describes a bridge as network.bridges answers it, with the
@@ -224,10 +225,9 @@ func (a *bridgeAllocation) Ensure(ctx context.Context, rd store.Reader, req capa
 		return capabilities.BridgePlan{}, err
 	}
 	uplink := req.Uplink
-	if req.Mode == capabilities.BridgeLAN && uplink == "" {
-		uplink = defaultUplink(cfg)
-		if uplink == "" {
-			return capabilities.BridgePlan{}, ErrNoUplink.New()
+	if req.Mode == capabilities.BridgeLAN {
+		if uplink, err = lanUplink(cfg, uplink); err != nil {
+			return capabilities.BridgePlan{}, err
 		}
 	}
 	for _, b := range cfg.bridges {
@@ -262,9 +262,6 @@ func (a *bridgeAllocation) Ensure(ctx context.Context, rd store.Reader, req capa
 			Bridge:  networkBridge(&next),
 		}, nil
 	}
-	if req.Mode == capabilities.BridgeLAN && cfg.iface(uplink) == nil {
-		return capabilities.BridgePlan{}, ErrInterfaceUnknown.New("interface", uplink)
-	}
 	taken, err := takenBridges(ctx, rd)
 	if err != nil {
 		return capabilities.BridgePlan{}, err
@@ -294,6 +291,41 @@ func (a *bridgeAllocation) Ensure(ctx context.Context, rd store.Reader, req capa
 		Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Bridge.Name(), ID: id, Scope: store.ServerScope(), Spec: raw}},
 		Bridge:  networkBridge(obj),
 	}, nil
+}
+
+// LANUplink implements capabilities.LANUplinks: the interface Ensure would
+// bridge for a lan bridge asked for with uplink.
+func (a *bridgeAllocation) LANUplink(ctx context.Context, rd store.Reader, uplink string) (string, bool, error) {
+	cfg, err := loadConfig(ctx, rd)
+	if err != nil {
+		return "", false, err
+	}
+	name, err := lanUplink(cfg, uplink)
+	if ErrNoUplink.Is(err) || ErrInterfaceUnknown.Is(err) {
+		return "", false, nil
+	}
+	return name, err == nil, err
+}
+
+// lanUplink is the interface a lan bridge asked for with uplink bridges:
+// the default route's when it names none, and one a bridge on the local
+// network has already or Racksail configures, which the bridge can take
+// over.
+func lanUplink(cfg *netConfig, uplink string) (string, error) {
+	if uplink == "" {
+		if uplink = defaultUplink(cfg); uplink == "" {
+			return "", ErrNoUplink.New()
+		}
+	}
+	for _, b := range cfg.bridges {
+		if b.Spec.Mode == capabilities.BridgeLAN && b.Spec.Uplink == uplink {
+			return uplink, nil
+		}
+	}
+	if cfg.iface(uplink) == nil {
+		return "", ErrInterfaceUnknown.New("interface", uplink)
+	}
+	return uplink, nil
 }
 
 // Release implements capabilities.BridgeAllocation: the owner leaves its

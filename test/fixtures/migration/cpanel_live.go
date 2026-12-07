@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +38,10 @@ type CPanelServer struct {
 	// get_pkgacct_session_state do, so pkgacct's log alone says how a
 	// session stands.
 	NoState bool
+	// Hangs are the accounts whose pkgacct never finishes, as one stuck on
+	// a hung mount: WHM says their sessions run, and their logs stay as
+	// they are. Set it before WHM is asked anything, and with Hang after.
+	Hangs []string
 
 	token string
 	mu    sync.Mutex
@@ -49,6 +54,8 @@ type CPanelServer struct {
 	polls   map[string]int
 	started []url.Values
 	auth    []string
+	refused []string
+	stalled []string
 }
 
 // CPanelRootPassword is root's SSH password on the CPanelServer.
@@ -161,6 +168,38 @@ func (s *CPanelServer) Answer(query, rows string) {
 	s.files["mysql/"+query+".tsv"] = &fstest.MapFile{Data: []byte(rows)}
 }
 
+// Hang has the pkgacct of the accounts named never finish from then on,
+// in place of those Hangs named, as between two scans.
+func (s *CPanelServer) Hang(users ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Hangs = users
+}
+
+// Refuse has WHM refuse the functions named from then on, as it refuses
+// those a token's ACLs don't allow.
+func (s *CPanelServer) Refuse(fns ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refused = append(s.refused, fns...)
+}
+
+// Stall has WHM leave each request for the function named about the
+// account named unanswered from then on, until the caller gives up on it,
+// as one stuck on a hung MySQL.
+func (s *CPanelServer) Stall(fn, user string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stalled = append(s.stalled, fn+" "+user)
+}
+
+// stalls says whether WHM leaves a request unanswered (Stall).
+func (s *CPanelServer) stalls(r *http.Request) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.stalled, path.Base(r.URL.Path)+" "+r.URL.Query().Get("user"))
+}
+
 // Open implements fs.FS, with the archives pkgacct wrote so far.
 func (s *CPanelServer) Open(name string) (fs.File, error) {
 	s.mu.Lock()
@@ -225,6 +264,9 @@ func (s *CPanelServer) session(id string) (string, url.Values, bool) {
 // is done.
 func (s *CPanelServer) poll(id string) bool {
 	user, q, _ := s.session(id)
+	if slices.Contains(s.Hangs, user) {
+		return false
+	}
 	s.polls[id]++
 	work := "files/home/cpmove-" + user + "/homedir.tar"
 	if s.Writes && s.polls[id] < s.Polls {
@@ -252,6 +294,10 @@ func (s *CPanelServer) poll(id string) bool {
 
 // ServeHTTP answers WHM API 1.
 func (s *CPanelServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.stalls(r) {
+		<-r.Context().Done()
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.auth = append(s.auth, r.Header.Get("Authorization"))
@@ -268,6 +314,10 @@ func (s *CPanelServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("api.version") != "1" || path.Dir(r.URL.Path) != "/json-api" {
 		http.NotFound(w, r)
+		return
+	}
+	if slices.Contains(s.refused, path.Base(r.URL.Path)) {
+		refuse("Access denied")
 		return
 	}
 	id := q.Get("session_id")

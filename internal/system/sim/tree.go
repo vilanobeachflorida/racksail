@@ -34,6 +34,10 @@ func (f simFiles) OpenRandom(ctx context.Context, p string) (system.RandomReader
 // like the tree on a server, no link is followed: a name that passes
 // through one is refused.
 func (f simFiles) OpenTree(ctx context.Context, dir string) (system.Tree, error) {
+	return f.openTree(ctx, dir)
+}
+
+func (f simFiles) openTree(ctx context.Context, dir string) (*simTree, error) {
 	dir, err := cleanAbs(dir)
 	if err != nil {
 		return nil, err
@@ -98,6 +102,8 @@ var _ system.TreeTimes = (*simTree)(nil)
 type simTree struct {
 	m   *Machine
 	dir string
+	// as is the user the tree reads for, nil for root.
+	as *reader
 }
 
 func (t *simTree) full(name string) (string, error) {
@@ -118,15 +124,16 @@ func (t *simTree) rel(full string) string {
 	return full[len(t.dir)+1:]
 }
 
-// through refuses a name inside the tree that passes through a link. The
-// caller holds m.mu.
+// through refuses a name inside the tree that passes through a link and,
+// for a tree reading for a user, one in a directory the user may not
+// search. The caller holds m.mu.
 func (t *simTree) through(full string) error {
 	for dir := path.Dir(full); dir != t.dir && isUnder(dir, t.dir) && dir != "/"; dir = path.Dir(dir) {
 		if n, ok := t.m.files[dir]; ok && n.mode&fs.ModeSymlink != 0 {
 			return invalid("%s is a symbolic link, which isn't followed here", dir)
 		}
 	}
-	return nil
+	return t.as.reaches(t.m, t.dir, full)
 }
 
 // resolve finds the node a name refers to, refusing links on the way and
@@ -183,6 +190,9 @@ func (t *simTree) ReadDir(name string) ([]system.FileInfo, error) {
 	if !n.mode.IsDir() {
 		return nil, invalid("%s is not a directory", full)
 	}
+	if err := t.as.allows(m, dir, system.AccessRead|system.AccessExecute); err != nil {
+		return nil, err
+	}
 	var out []system.FileInfo
 	for p, cn := range m.files {
 		if p != dir && path.Dir(p) == dir {
@@ -209,6 +219,9 @@ func (t *simTree) regular(name string) ([]byte, error) {
 	}
 	if !n.mode.IsRegular() {
 		return nil, invalid("%s isn't a regular file", full)
+	}
+	if err := t.as.allows(m, full, system.AccessRead); err != nil {
+		return nil, err
 	}
 	return bytes.Clone(n.data), nil
 }

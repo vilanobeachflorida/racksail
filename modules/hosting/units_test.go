@@ -482,6 +482,7 @@ func TestRefusalsWordThemselves(t *testing.T) {
 		{account.AccountLimits{}, "Brightweb may sell up to 200% of a CPU, and this asks for no limit."},
 		{account.AccountLimits{CPU: 300}, "Brightweb may sell up to 200% of a CPU, and this asks for 300% of a CPU."},
 		{account.AccountLimits{CPU: 100, MemoryMax: 4 * gib}, "Brightweb may sell up to 2 GiB of memory, and this asks for 4 GiB."},
+		{account.AccountLimits{CPU: 100, MemoryMax: 2*gib + gib/2}, "Brightweb may sell up to 2 GiB of memory, and this asks for 2.5 GiB."},
 		{account.AccountLimits{CPU: 100, MemoryMax: gib, Tasks: 500}, "Brightweb may sell up to 100 processes, and this asks for 500 processes."},
 	} {
 		err := checkLimitsAllocation(r, tt.limits)
@@ -492,13 +493,104 @@ func TestRefusalsWordThemselves(t *testing.T) {
 	if err := checkLimitsAllocation(r, account.AccountLimits{CPU: 100, MemoryMax: gib, Tasks: 50}); err != nil {
 		t.Errorf("limits within the allocation: %v", err)
 	}
+	// A size is a number and its unit's symbol, which every language
+	// writes as its own, rather than English text.
+	if e := i18n.From(checkLimitsAllocation(r, account.AccountLimits{CPU: 100, MemoryMax: 2*gib + gib/2})); e.Params["limit"] != 2.0 ||
+		e.Params["limitSymbol"] != "GiB" || e.Params["asked"] != 2.5 || e.Params["askedSymbol"] != "GiB" {
+		t.Errorf("params of memory past the allocation = %v", e.Params)
+	}
+	if e := i18n.From(checkLimitsAllocation(r, account.AccountLimits{CPU: 100})); e.Params["asked"] != "none" {
+		t.Errorf("params of memory without a limit = %v", e.Params)
+	}
 	full := ErrAllocation.New("reseller", "Brightweb", "what", "accounts", "limit", 1, "total", 2)
 	if full.Message != "Brightweb may have up to 1 account across its customers, and this would make it 2." {
 		t.Errorf("allocation full = %q", full.Message)
 	}
-	meter := ErrAllocation.New("reseller", "Brightweb", "what", "meter", "meter", MeterSites, "title", "sites", "limit", "50", "total", "51")
-	if meter.Message != "Brightweb may have up to 50 of sites across its customers, and this would make it 51." {
-		t.Errorf("allocation of a meter full = %q", meter.Message)
+	// A meter is named by the message, and its amounts are numbers it
+	// writes in the meter's unit; a meter the panel doesn't know is named
+	// as its module calls it.
+	for _, tt := range []struct {
+		meter        string
+		limit, total int64
+		want         string
+	}{
+		{MeterSites, 50, 51, "Brightweb may have up to 50 of sites across its customers, and this would make it 51."},
+		{MeterAssistant, 1_000_000, 1_250_000, "Brightweb may have up to 1,000,000 of assistant budget across its customers, and this would make it 1,250,000."},
+		{MeterDisk, 100 * gib, 150 * gib, "Brightweb may have up to 100 GiB of disk space across its customers, and this would make it 150 GiB."},
+		{MeterBandwidth, 3 * gib / 2, 2048 * gib, "Brightweb may have up to 1.5 GiB of bandwidth across its customers, and this would make it 2 TiB."},
+		{MeterMailSent, 500, 1200, "Brightweb may have up to 500/h of sending rate across its customers, and this would make it 1,200/h."},
+		{"shop.orders", 10, 12, "Brightweb may have up to 10 of shop.orders across its customers, and this would make it 12."},
+	} {
+		if got := ErrAllocation.New(allocationParams("Brightweb", tt.meter, tt.limit, tt.total)...).Message; got != tt.want {
+			t.Errorf("%s: %q", tt.meter, got)
+		}
+	}
+	if e := ErrAllocation.New(allocationParams("Brightweb", MeterMailStorage, 3*gib/2, 2*gib)...); e.Params["meter"] != "mail_storage" ||
+		e.Params["unit"] != "bytes" || e.Params["limit"] != 1.5 || e.Params["limitSymbol"] != "GiB" || e.Params["total"] != 2.0 {
+		t.Errorf("params of a meter past the allocation = %v", e.Params)
+	}
+	// A plan's limit past the allocation, or none where it caps one.
+	ctx := context.Background()
+	st := store.NewMemory(store.Kinds())
+	seller := Reseller.New(store.ServerScope(), ResellerSpec{Name: "Brightweb",
+		Allocation: Allocation{Limits: map[string]int64{MeterDisk: 10 * gib, MeterMailSent: 100, MeterSites: 10}}})
+	seller.ID = store.NewID(Reseller.Info().Prefix)
+	seller.Scope = store.ResellerScope(seller.ID)
+	res, err := Reseller.Encode(seller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Write(ctx, store.WriteMeta{}, func(tx store.Tx) error { return tx.Create(ctx, res) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		meter   string
+		limit   int64
+		limited bool
+		want    string
+	}{
+		{MeterDisk, 20 * gib, true, "Brightweb may sell up to 10 GiB of disk space, and this asks for 20 GiB."},
+		{MeterMailSent, 0, false, "Brightweb may sell up to 100/h of sending rate, and this asks for no limit."},
+		{MeterSites, 12, true, "Brightweb may sell up to 10 of sites, and this asks for 12."},
+	} {
+		spec := PlanSpec{Limits: map[string]int64{MeterDisk: 10 * gib, MeterMailSent: 100, MeterSites: 10}}
+		if tt.limited {
+			spec.Limits[tt.meter] = tt.limit
+		} else {
+			delete(spec.Limits, tt.meter)
+		}
+		err := checkPlanAllocation(ctx, st, seller.ID, spec)
+		if got := fieldMessage(err, "spec.limits."+tt.meter, ErrOutsideAllocation); got != tt.want {
+			t.Errorf("%s: %v", tt.meter, err)
+		}
+	}
+	for _, tt := range []struct{ state, action, want string }{
+		{"active", ActionUnsuspendAccount, "The account is active, so it can't be unsuspended."},
+		{"active", ActionReinstateAccount, "The account is active, so it can't be reinstated."},
+		{"suspended", ActionSuspendAccount, "The account is suspended, so it can't be suspended."},
+		{"terminated", ActionTerminateAccount, "The account is terminated, so it can't be terminated."},
+		{"throttled", ActionThrottleAccount, "The account is slowed down, so it can't be slowed down."},
+		{"full_speed", ActionUnthrottle, "The account is at full speed, so it can't be sped up again."},
+	} {
+		if got := ErrWrongState.New("state", tt.state, "action", tt.action).Message; got != tt.want {
+			t.Errorf("%s, %s: %q", tt.state, tt.action, got)
+		}
+	}
+	if got := ErrAccountReadOnly.New("account", "Acme", "state", "terminated").Message; got != "The account Acme is terminated, so only its reseller or the server's admins can change it." {
+		t.Errorf("a terminated account = %q", got)
+	}
+	if got := ErrLimitReached.New("limit", 5, "what", "Mailboxes", "meter", meterKey(MeterMailboxes), "count", 5).Message; got != "The account's plan allows 5 of mailboxes, and it has 5. Choose a bigger plan or remove one first." {
+		t.Errorf("a limit reached = %q", got)
+	}
+	if got := ErrLimitReached.New("limit", 1, "what", "Mailing lists", "meter", meterKey("lists.lists"), "count", 1).Message; got != "The account's plan allows 1 of Mailing lists, and it has 1. Choose a bigger plan or remove one first." {
+		t.Errorf("a limit of a meter the panel doesn't know = %q", got)
+	}
+	// Each meter the panel knows is named in the catalog's words.
+	for _, m := range knownMeters {
+		got := i18n.FormatIn(i18n.English, meterSelect("title"), map[string]any{"meter": meterKey(m.Name), "title": m.Title})
+		if want := words("en", "hosting.meter."+m.Name, nil); got != want {
+			t.Errorf("%s is named %q, and the catalog calls it %q", m.Name, got, want)
+		}
 	}
 	for reason, want := range map[string]string{
 		"missing":       "there is no such plan",

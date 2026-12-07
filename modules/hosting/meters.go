@@ -3,6 +3,7 @@ package hosting
 import (
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 )
@@ -121,6 +122,20 @@ func (s meterSet) kindMeters(kind string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// meterKey is a meter's name as messages choose their words for it by,
+// with underscores for its dots, which a choice can't have: web_sites.
+func meterKey(meter string) string { return strings.ReplaceAll(meter, ".", "_") }
+
+// meterSelect names a meter inside a message by its meter parameter,
+// which meterKey writes: in the catalog's words for the meters the panel
+// knows, as hosting.meter.<meter> has them, and otherwise as the
+// parameter fallback, which holds what the meter's module calls it.
+func meterSelect(fallback string) string {
+	return "{meter, select, hosting_disk {disk space} hosting_bandwidth {bandwidth} hosting_domains {domains} web_sites {sites} " +
+		"databases_databases {databases} mail_mailboxes {mailboxes} mail_storage {mail storage} mail_sent {sending rate} " +
+		"ai_tokens {assistant budget} other {{" + fallback + "}}}"
 }
 
 // known reports whether a meter is one the panel knows of.

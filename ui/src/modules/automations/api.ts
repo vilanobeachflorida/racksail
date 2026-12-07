@@ -446,6 +446,28 @@ export function usePeople() {
   );
 }
 
+/** The server's notification channels, which its own workflows may send to. */
+export function useChannels(enabled: boolean) {
+  const api = useApi();
+  const kinds = useKinds();
+  const kind = kinds.data?.find((k) => k.name === "core.notification_channel");
+  const list = useQuery({
+    queryKey: ["resources", "core.notification_channel", "automations-channels"],
+    queryFn: async () => (kind ? (await listResources(api, kind, { limit: 1000 })).items : []),
+    enabled: enabled && kinds.isSuccess,
+    retry: false,
+  });
+  return useMemo(
+    () => ({
+      kind,
+      channels: (list.data ?? []).filter((c) => !c.deletedAt),
+      pending: enabled && (kinds.isPending || (kind !== undefined && list.isPending)),
+      error: failure(list.error),
+    }),
+    [enabled, kind, list.data, kinds.isPending, list.isPending, list.error],
+  );
+}
+
 /** Someone's name, from their user when the person may read it, or else their ID. */
 export function usePersonName(id: string | undefined): string | undefined {
   const kinds = useKinds();

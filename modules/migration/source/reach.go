@@ -641,6 +641,10 @@ type CopyTarget struct {
 	// archive, such as one the copy staged; remote.Archive.Extract takes
 	// data out of it, decompressing a file kept compressed when asked.
 	Open func(ctx context.Context, path string) (*remote.Archive, error)
+	// Write writes Dest, a file, whole, with what the source worked out
+	// rather than copied, such as a certificate's chain joined from the
+	// files it is kept in; up to remote.MaxWriteBytes.
+	Write func(ctx context.Context, data []byte) error
 }
 
 // CopyStats is what a copy brought.

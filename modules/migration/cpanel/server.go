@@ -213,8 +213,9 @@ func (im *Importer) liveUsers(ctx context.Context) []MySQLUser {
 // those may do: WHM says which databases are the account's and which
 // users each has, and the server's MySQL the rest, in place of what the
 // account's settings may say of them. A database WHM lists that MySQL
-// doesn't have, as one being removed, doesn't come over.
-func (im *Importer) liveDatabases(ctx context.Context, a *account) error {
+// doesn't have, as one being removed, doesn't come over. scan says the
+// account is read for a scan rather than for a copy.
+func (im *Importer) liveDatabases(ctx context.Context, a *account, scan bool) error {
 	a.databases, a.dbUsers, a.grants, a.grantWarnings, a.postgres = nil, nil, nil, nil, nil
 	var listed struct {
 		Databases map[string][]string `json:"mysql_databases"`
@@ -225,7 +226,7 @@ func (im *Importer) liveDatabases(ctx context.Context, a *account) error {
 		}
 		// The plan says the scan found none; a copy can't tell which of
 		// the databases chosen are the account's, so it stops.
-		if !im.scanned {
+		if !scan {
 			return fmt.Errorf("WHM doesn't list %s's databases: %w", a.user, err)
 		}
 		a.w.add("", "%s's databases don't come over, as WHM doesn't list them: %v", a.user, err)

@@ -36,10 +36,12 @@ import (
 // importer stands in for a module's part of the portable account archive:
 // it takes items of its types, makes nothing of its own, and puts a mark
 // beside each piece of data it is given, so the test sees the load run.
+// With a note, it notes each item it takes with that code.
 type importer struct {
 	types []capabilities.ItemType
 	mu    sync.Mutex
 	got   []capabilities.ArchiveImport
+	note  string
 }
 
 func (f *importer) Kinds() []string                { return nil }
@@ -54,12 +56,16 @@ func (f *importer) Import(_ context.Context, _ store.Reader, req capabilities.Ar
 	}
 	f.mu.Lock()
 	f.got = append(f.got, req)
+	note := f.note
 	f.mu.Unlock()
 	plan := capabilities.ArchivePlan{IDs: map[string]store.ID{}}
 	mine := map[string]bool{}
 	for _, it := range req.Items {
 		plan.IDs[it.Key] = store.NewID("item")
 		mine[it.Key] = true
+		if note != "" {
+			plan.Notes = append(plan.Notes, capabilities.ItemNote{Key: it.Key, Code: note, Message: it.Key + " came over otherwise"})
+		}
 	}
 	for _, d := range req.Data {
 		if mine[d.Item] {
@@ -277,6 +283,11 @@ func TestMigrationFromCWP(t *testing.T) {
 		t.Error("the migration keeps the keys of certificates nothing here imports")
 	}
 
+	// What an importer made otherwise than the source has it stays on the
+	// import's record, for the Copies tab to say.
+	f.web.mu.Lock()
+	f.web.note = "came_otherwise"
+	f.web.mu.Unlock()
 	cs := f.importAll(t, id)
 	mig = f.get(t, id)
 	if mig.Status.Stage != StageImported || len(mig.Status.Imports) != 1 || mig.Status.Imports[0].State != "loaded" {
@@ -285,6 +296,9 @@ func TestMigrationFromCWP(t *testing.T) {
 	rec := mig.Status.Imports[0]
 	if len(rec.Accounts) != 2 || rec.Resources["site:example.com"] == "" {
 		t.Fatalf("the import made %+v", rec)
+	}
+	if !slices.ContainsFunc(rec.Notes, func(n capabilities.ItemNote) bool { return n.Key == "site:example.com" && n.Code == "came_otherwise" }) {
+		t.Errorf("the record's notes = %+v", rec.Notes)
 	}
 	acct, err := account.Kind.Get(ctx, f.Store, rec.Accounts["acme"])
 	if err != nil || acct.Spec.Slug != "acme" {

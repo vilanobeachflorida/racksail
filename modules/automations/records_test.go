@@ -135,6 +135,20 @@ func TestRecords(t *testing.T) {
 			if got, want := strings.Join(ids, " "), "aurun_a7 aurun_a6 aurun_a5 aurun_a4 aurun_b2"; got != want {
 				t.Errorf("after pruning, the runs = %s, want %s", got, want)
 			}
+
+			// Clearing drops every run and mark.
+			if err := rec.SetMark(ctx, markSchedule+"auwf_a/hourly", "2026-11-09T12:00:00Z"); err != nil {
+				t.Fatal(err)
+			}
+			if err := rec.Clear(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if n := count(runQuery{}); n != 0 {
+				t.Errorf("after clearing, %d runs are left", n)
+			}
+			if v, err := rec.Mark(ctx, markSchedule+"auwf_a/hourly"); err != nil || v != "" {
+				t.Errorf("after clearing, the mark = %q, %v", v, err)
+			}
 		})
 	}
 }

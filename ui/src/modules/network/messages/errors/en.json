@@ -22,7 +22,7 @@
   "error.network.no_free_address": "No address is free to dedicate. Add one, or free one that is dedicated to something else.",
   "error.network.no_provider": "There is no failover provider called {provider}. It may have come from an add-on that was removed.",
   "error.network.no_subnet": "Every private network Racksail gives bridges is taken.",
-  "error.network.no_uplink": "The server has no default route, so there is no interface to bridge. Name the interface to bridge.",
+  "error.network.no_uplink": "None of the interfaces Racksail configures has the server's default route, so there is no interface to bridge onto the local network. Configure the interface the server reaches its network through in the network settings, or name one Racksail configures.",
   "error.network.not_at_provider": "{provider} doesn't have {address}.",
   "error.network.not_failover": "{address} has no failover provider to move it.",
   "error.network.not_free": "{address} isn't free to dedicate.",

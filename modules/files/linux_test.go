@@ -23,6 +23,13 @@ import (
 // permission bits give everyone else.
 func linuxAgent(t *testing.T) (*agent.Local, string) {
 	t.Helper()
+	b, root := linuxMachine(t)
+	return agent.NewLocal(b, nil), root
+}
+
+// linuxMachine is the Linux adapters linuxAgent runs on, and their root.
+func linuxMachine(t *testing.T) (*system.Backend, string) {
+	t.Helper()
 	root := t.TempDir()
 	uid, gid := os.Getuid(), os.Getgid()
 	acme, other := system.AccountUIDMin+1, system.AccountUIDMin+2
@@ -30,7 +37,7 @@ func linuxAgent(t *testing.T) (*agent.Local, string) {
 		"acme:x:%d:%d::/srv/racksail/accounts/acme:/usr/sbin/nologin\nother:x:%d:%d::/srv/racksail/accounts/other:/usr/sbin/nologin\n",
 		uid, gid, acme, acme, other, other), 0o644)
 	linuxFile(t, root, "/etc/group", fmt.Sprintf("root:x:%d:\nacme:x:%d:\nother:x:%d:\n", gid, acme, other), 0o644)
-	return agent.NewLocal(linux.NewWith(linux.Options{Root: root}), nil), root
+	return linux.NewWith(linux.Options{Root: root}), root
 }
 
 // linuxFile writes a file of the machine root, making the folders on the

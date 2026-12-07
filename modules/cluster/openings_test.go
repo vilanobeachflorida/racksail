@@ -14,12 +14,15 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
+	"github.com/vilanobeachflorida/racksail/modules/web"
 )
 
 // secondaryStandIn stands in for the DNS module's secondaries.
@@ -340,6 +343,108 @@ func TestOpeningsOpenWhereTheyRun(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// edgePorts are what a joined server opens to everyone while its edge
+// serves something there: HTTP, HTTPS and HTTP/3.
+const edgePorts = "cluster_open_tcp_v4: 0.0.0.0/0 . 443, 0.0.0.0/0 . 80; cluster_open_tcp_v6: ::/0 . 443, ::/0 . 80; " +
+	"cluster_open_udp_v4: 0.0.0.0/0 . 443; cluster_open_udp_v6: ::/0 . 443"
+
+// A joined server opens HTTP, HTTPS and HTTP/3 to everyone while its edge
+// serves something there, and the panel's own server's sets get nothing
+// for it: an app's web interface, as the panel's publishing keeps it,
+// whose openings belong to a publication that goes to the server its
+// owner runs on, when it is made and when the owner moves; and a website,
+// whose module's manifest opens the ports wherever sites run.
+func TestEdgePortsOpenWhereTheEdgeServes(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwoOn(t, updates.Build().Version, modulestest.Options{
+		Kinds: []store.Kind{publishing.PublicationKind, publishing.CertificateKind},
+		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
+			pub := publishing.New(publishing.Options{Store: svc.Store, Capabilities: svc.Capabilities, Router: svc.Edge, Hostname: "panel.example.net"})
+			svc.Publishing = pub
+			return pub.Reconcilers()
+		},
+	}, nil, nil, web.New())
+	e.TurnOn(t, "web")
+	remote := agent.NewLocal(machine.Backend(), nil)
+	withRulesets(t, e.Agent, remote)
+	cluster := &servers{m: m}
+	scope := e.Account(t)
+	if err := cluster.Moved(ctx, scope.ID, web2); err != nil {
+		t.Fatal(err)
+	}
+	opens := func(want string) {
+		t.Helper()
+		list, err := listServers(ctx, e.Store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.openPorts(ctx, list)
+		if got := openElements(t, remote); got != want {
+			t.Errorf("web2 opens %q, want %q", got, want)
+		}
+		if got := openElements(t, e.Agent); got != "" {
+			t.Errorf("the panel's server opens %q for web2", got)
+		}
+	}
+
+	app := store.NewID(pageKind.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "An app", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: pageKind.Name(), ID: app, Scope: scope, Spec: modulestest.JSON(t, pageSpec{Name: "media"}),
+	}}})
+	edges, err := capabilities.Edge.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := edges.Publish(ctx, e.Store, capabilities.PublishRequest{
+		Owner: capabilities.Owner{ID: app, Kind: pageKind.Name(), Scope: scope},
+		Publications: []capabilities.EdgePublication{{
+			Name: "web", Access: capabilities.EdgePublic, Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:8096"},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Publish the app", Changes: plan.Changes})
+	pubs, err := capabilities.OwnedBy(ctx, e.Store, publishing.PublicationKind.Name(), app)
+	if err != nil || len(pubs) != 1 {
+		t.Fatalf("the app has %d publications, %v", len(pubs), err)
+	}
+	if pubs[0].Server != web2 {
+		t.Fatalf("the app's publication runs on %q, not on web2 with the app", pubs[0].Server)
+	}
+	if got := simOwners(machine); !slices.Contains(got, pubs[0].ID) {
+		t.Errorf("web2's edge serves %v, not the app's publication", got)
+	}
+	opens(edgePorts)
+
+	// On the panel's own server, whose network module opens the ports
+	// there, the app takes its publication along, and web2 closes them.
+	if err := cluster.Moved(ctx, app, ""); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := e.Store.Get(ctx, pubs[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Server != "" {
+		t.Errorf("the publication runs on %q once the app moved to the panel's server", moved.Server)
+	}
+	opens("")
+
+	// A website on web2 opens them by its module's manifest.
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{
+			Meta: store.Meta{ID: store.NewID(web.Site.Info().Prefix), Kind: web.Site.Name(), Scope: scope, Server: web2},
+			Spec: modulestest.JSON(t, web.SiteSpec{
+				Name: "blog", Domains: []web.SiteDomain{{Name: "blog.example.com"}}, Stack: web.StackStatic, Source: web.SiteSource{Type: web.SourceUpload},
+			}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	opens(edgePorts)
 }
 
 // Once something that opens the firewall moves, its openings are

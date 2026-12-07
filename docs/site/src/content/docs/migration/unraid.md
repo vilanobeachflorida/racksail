@@ -108,6 +108,10 @@ With the disks moved in and kept, each share's folder becomes the share's volume
 - **Privileges.** A container that runs privileged, has capabilities that give it much of the server, uses the server's own network or controls Docker through its socket comes over the same way, and the plan names each one, with that risk accepted for it. The socket is this server's container engine's, through which it reaches every container.
 - **Removed containers.** The flash drive also keeps the templates of containers removed from the old server, among the previous apps of Community Applications. Read over SSH, the templates of containers Docker no longer has stay behind. Read from the flash drive, so do those `racksail/containers.txt` doesn't name; without that file they come over too, so leave out those the old server no longer ran.
 
+### Virtual machines
+
+- **Cards on the LAN.** A VM's card on `br0`, or another of the old server's bridges, goes on this server's local network through a bridge of the interface this server reaches it through, which Racksail can only make once it configures that interface. Until then the plan says which VMs come over behind NAT instead, with each card keeping its name and MAC address, and the **Copies** tab says which cards did. To keep them on the LAN, take the interface over with **Configure** in **Settings → Network** before you import; otherwise do it afterwards and switch the cards back to **LAN** on each VM's page.
+
 ## What stays behind
 
 The plan lists each of these, with what to do instead:

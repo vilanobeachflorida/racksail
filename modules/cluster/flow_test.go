@@ -127,13 +127,16 @@ func withStandIns(mods []modules.Module) []modules.Module {
 // network and DNS modules.
 func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision, more ...modules.Module) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
 	t.Helper()
-	return clusterOfTwoOn(t, updates.Build().Version, network, dns, more...)
+	return clusterOfTwoOn(t, updates.Build().Version, modulestest.Options{}, network, dns, more...)
 }
 
 // clusterOfTwoOn is clusterOfTwoWith with web2's agent on the given
 // release, which may be one the panel's doesn't work with: every reading
-// of web2 then says so, as it would of such a server.
-func clusterOfTwoOn(t *testing.T, release string, network, dns []capabilities.Provision, more ...modules.Module) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
+// of web2 then says so, as it would of such a server. The panel has more
+// of its own: the core kinds opts names, and the reconcilers it builds,
+// which may fill in what the panel provides itself, such as its publishing
+// through the edge.
+func clusterOfTwoOn(t *testing.T, release string, opts modulestest.Options, network, dns []capabilities.Provision, more ...modules.Module) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -147,13 +150,17 @@ func clusterOfTwoOn(t *testing.T, release string, network, dns []capabilities.Pr
 		}
 	}
 	mods = append(mods, newPagesModule(), m)
-	e := modulestest.New(t, modulestest.Options{
-		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
-			// The panel's own server's edge.
-			svc.Edge = edge.NewTable()
-			return []reconcile.Reconciler{reconcile.Typed(account.Kind, readyAccount{})}
-		},
-	}, withStandIns(append(mods, more...))...)
+	core := opts.Reconcilers
+	opts.Reconcilers = func(svc *modules.Services) []reconcile.Reconciler {
+		// The panel's own server's edge.
+		svc.Edge = edge.NewTable()
+		out := []reconcile.Reconciler{reconcile.Typed(account.Kind, readyAccount{})}
+		if core != nil {
+			out = append(out, core(svc)...)
+		}
+		return out
+	}
+	e := modulestest.New(t, opts, withStandIns(append(mods, more...))...)
 	e.TurnOn(t, "network")
 	if len(dns) > 0 {
 		e.TurnOn(t, "dns")
