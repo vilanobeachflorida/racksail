@@ -753,10 +753,23 @@ type ArchivePlan struct {
 	Steps []agent.Step
 	// Skipped are the items it didn't import, with why.
 	Skipped []SkippedItem
+	// Notes say what of the items it imported comes over otherwise than
+	// the archive has it, with why.
+	Notes []ItemNote
 }
 
 // SkippedItem is an item an import left out.
 type SkippedItem struct {
 	Key    string `json:"key" doc:"The item's key"`
 	Reason string `json:"reason" doc:"Why it was left out"`
+}
+
+// ItemNote is something an import made otherwise than the archive has it,
+// such as a VM's network card it couldn't bridge.
+type ItemNote struct {
+	Key string `json:"key" doc:"The item's key"`
+	// Code says what it is, which the screens translate with Params.
+	Code    string            `json:"code" doc:"What it is, as a code the screens translate"`
+	Params  map[string]string `json:"params,omitempty" doc:"What the note names"`
+	Message string            `json:"message" doc:"What came over otherwise and what to do about it, in English"`
 }

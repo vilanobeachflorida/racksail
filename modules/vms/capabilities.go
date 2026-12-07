@@ -238,7 +238,7 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 // stopped virtual machine, as it was exported when the archive has its
 // settings or as the source described it otherwise, and its disk images
 // are written into it once it is made. Devices of the source server don't
-// come with it.
+// come with it, and a network card it can't have as it was goes behind NAT.
 func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport) (capabilities.ArchivePlan, error) {
 	if err := req.Validate(); err != nil {
 		return capabilities.ArchivePlan{}, err
@@ -260,7 +260,9 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 			continue
 		}
 		if it.VM.Container {
-			a.container(req, it, taken, &plan)
+			if err := a.container(ctx, rd, req, it, taken, &plan); err != nil {
+				return plan, err
+			}
 			continue
 		}
 		s, formats := a.specOf(req, it)
@@ -289,6 +291,9 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "the archive doesn't hold its disk " + missing})
 			continue
 		}
+		if err := a.behindNAT(ctx, rd, req.Scope, it.Key, &s, &plan); err != nil {
+			return plan, err
+		}
 		spec, err := json.Marshal(s)
 		if err != nil {
 			return plan, err
@@ -300,12 +305,58 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 	return plan, nil
 }
 
+// behindNAT puts behind NAT the network cards of a machine an import makes
+// that it can't have as they were, and notes it: every card but a NAT one
+// of an account's machine, which reaches the network through NAT alone,
+// and a card of the server's on the local network while there is no
+// interface to bridge, which would otherwise keep the machine from coming
+// over at all. Each card keeps its name and MAC address.
+func (a accountArchive) behindNAT(ctx context.Context, rd store.Reader, scope store.Scope, key string, s *MachineSpec, plan *capabilities.ArchivePlan) error {
+	var uplinks capabilities.LANUplinks
+	if bridges, err := capabilities.Bridges.Get(capsOf(a.m.services())); err == nil {
+		uplinks, _ = bridges.(capabilities.LANUplinks)
+	}
+	account := scope.Level != store.ScopeServer
+	var moved []string
+	for i, n := range s.Networks {
+		switch {
+		case n.Mode == "nat":
+			continue
+		case account:
+		case n.Mode != "lan" || uplinks == nil:
+			continue
+		default:
+			_, ok, err := uplinks.LANUplink(ctx, rd, n.Uplink)
+			if err != nil {
+				return err
+			}
+			if ok {
+				continue
+			}
+		}
+		s.Networks[i] = NIC{Name: n.Name, Mode: "nat", MAC: n.MAC}
+		moved = append(moved, n.Name)
+	}
+	if len(moved) == 0 {
+		return nil
+	}
+	cards := strings.Join(moved, ", ")
+	note := capabilities.ItemNote{Key: key, Code: "vm_lan_nat", Params: map[string]string{"machine": s.Name, "cards": cards},
+		Message: fmt.Sprintf("%s's cards %s are behind NAT, since this server had no interface to bridge onto its network; configure the interface it reaches its network through in the network settings, then put them back on the local network", s.Name, cards)}
+	if account {
+		note.Code = "vm_account_nat"
+		note.Message = fmt.Sprintf("%s's cards %s are behind NAT, since an account's machine reaches the network through NAT alone", s.Name, cards)
+	}
+	plan.Notes = append(plan.Notes, note)
+	return nil
+}
+
 // container imports a system container item: a stopped container made from
 // its backup, which the import keeps in the imports directory and makes
 // the container from, with the settings its resource had. Only Racksail's
 // archives say what those are, its disks among them, so a container item
 // from elsewhere is skipped.
-func (a accountArchive) container(req capabilities.ArchiveImport, it capabilities.ArchiveItem, taken map[string]bool, plan *capabilities.ArchivePlan) {
+func (a accountArchive) container(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport, it capabilities.ArchiveItem, taken map[string]bool, plan *capabilities.ArchivePlan) error {
 	skip := func(reason string) {
 		plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: reason})
 	}
@@ -313,12 +364,12 @@ func (a accountArchive) container(req capabilities.ArchiveImport, it capabilitie
 	r, ok := req.Resources[it.Resource]
 	if !ok || r.Kind != Machine.Name() || json.Unmarshal(r.Spec, &s) != nil || s.Type != TypeContainer {
 		skip("only an archive Racksail made says what a system container's settings and disks are")
-		return
+		return nil
 	}
 	d, ok := req.DataOf(it.Key, capabilities.VMContainerBackup)
 	if !ok || d.Unpacked {
 		skip("the archive doesn't hold its backup as a file")
-		return
+		return nil
 	}
 	name := freeName(s.Name, req.Scope, s.Disks, taken)
 	taken[name] = true
@@ -329,10 +380,13 @@ func (a accountArchive) container(req capabilities.ArchiveImport, it capabilitie
 	if req.Scope.Level != store.ScopeServer {
 		s.Hugepages = false
 	}
+	if err := a.behindNAT(ctx, rd, req.Scope, it.Key, &s, plan); err != nil {
+		return err
+	}
 	spec, err := json.Marshal(s)
 	if err != nil {
 		skip(err.Error())
-		return
+		return nil
 	}
 	plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpCreate, Kind: Machine.Name(), ID: id, Scope: req.Scope, Spec: spec})
 	plan.Steps = append(plan.Steps,
@@ -343,6 +397,7 @@ func (a accountArchive) container(req capabilities.ArchiveImport, it capabilitie
 		}),
 	)
 	plan.IDs[it.Key] = id
+	return nil
 }
 
 // specOf is the machine an item becomes: its settings as they were

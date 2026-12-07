@@ -203,7 +203,8 @@ func TestSuspension(t *testing.T) {
 	_, err := e.Submit(t, changeset.Request{Actor: owner, Title: "Add a site", Changes: []changeset.Change{{
 		Op: changeset.OpCreate, Kind: siteKind.Name(), Scope: store.AccountScope(acct), Spec: modulestest.JSON(t, siteSpec{Domain: "other.example"}),
 	}}})
-	if !ErrAccountReadOnly.Is(err) {
+	if r := refusal(err, ErrAccountReadOnly); r == nil || r.Params["state"] != "suspended" ||
+		r.Message != "The account Account acme is suspended, so only its reseller or the server's admins can change it." {
 		t.Errorf("a change by the owner of a suspended account: %v", err)
 	}
 	// Nor change its own hosting.
@@ -232,7 +233,9 @@ func TestSuspension(t *testing.T) {
 	}
 	// Unsuspending an active account is refused.
 	_, err = e.Submit(t, changeset.Request{Title: "Unsuspend", Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Customer.Name(), ID: cust, Action: ActionUnsuspendAccount}}})
-	if !ErrWrongState.Is(err) {
+	// The refusal says the state and the action in its own words.
+	if r := refusal(err, ErrWrongState); r == nil || r.Params["state"] != "active" || r.Params["action"] != ActionUnsuspendAccount ||
+		r.Message != "The account is active, so it can't be unsuspended." {
 		t.Errorf("unsuspending an active account: %v", err)
 	}
 }
@@ -293,8 +296,12 @@ func TestCountLimits(t *testing.T) {
 	if !ErrLimitReached.Is(err) {
 		t.Fatalf("a third site on a plan of two: %v", err)
 	}
-	if reason := i18n.From(err).Params["reason"]; !strings.Contains(fmt.Sprint(reason), "allows 2 of Sites, and it has 2") {
+	if reason := i18n.From(err).Params["reason"]; !strings.Contains(fmt.Sprint(reason), "allows 2 of sites, and it has 2") {
 		t.Errorf("refused with %v", reason)
+	}
+	// The meter is named by the message, which chooses its words by it.
+	if r := refusal(err, ErrLimitReached); r == nil || r.Params["meter"] != "web_sites" || r.Params["limit"] != int64(2) || r.Params["count"] != int64(2) {
+		t.Errorf("refused with %+v", r)
 	}
 }
 
@@ -552,13 +559,13 @@ func TestResellerAllocation(t *testing.T) {
 	}
 	tooBig := starter
 	tooBig.Resources.Memory = 4 * gib
-	if err := newPlan(tooBig); !hasField(err, "spec.resources.memory", ErrOutsideAllocation) {
+	if err := newPlan(tooBig); fieldMessage(err, "spec.resources.memory", ErrOutsideAllocation) != "Brightweb may sell up to 2 GiB of memory, and this asks for 4 GiB." {
 		t.Errorf("a plan with more memory than the allocation: %v", err)
 	}
 	unlimited := starter
 	unlimited.Limits = map[string]int64{MeterSites: 2}
-	if err := newPlan(unlimited); err == nil {
-		t.Error("a plan without a disk limit, which the allocation caps")
+	if err := newPlan(unlimited); fieldMessage(err, "spec.limits."+MeterDisk, ErrOutsideAllocation) != "Brightweb may sell up to 8 GiB of disk space, and this asks for no limit." {
+		t.Errorf("a plan without a disk limit, which the allocation caps: %v", err)
 	}
 	small := starter
 	small.Limits = map[string]int64{MeterDisk: 5 * gib}
@@ -585,7 +592,8 @@ func TestResellerAllocation(t *testing.T) {
 	_, err := e.Submit(t, changeset.Request{Actor: them, Title: "Put second on a plan", Changes: []changeset.Change{{
 		Op: changeset.OpCreate, Kind: Customer.Name(), Scope: store.AccountScope(second), Spec: modulestest.JSON(t, CustomerSpec{Plan: plan}),
 	}}})
-	if !ErrAllocation.Is(err) {
+	if r := refusal(err, ErrAllocation); r == nil ||
+		r.Message != "Brightweb may have up to 8 GiB of disk space across its customers, and this would make it 10 GiB." {
 		t.Errorf("two plans of 5 GiB within 8 GiB: %v", err)
 	}
 	_, err = e.Submit(t, changeset.Request{Title: "Open a third account", Changes: []changeset.Change{{
@@ -850,7 +858,8 @@ func TestPlanChangeWithinAllocation(t *testing.T) {
 		return err
 	}
 	// Each plan fits on its own, but two accounts on it don't.
-	if err := edit(6 * gib); !hasField(err, "spec.limits."+MeterDisk, ErrAllocation) {
+	if err := edit(6 * gib); fieldMessage(err, "spec.limits."+MeterDisk, ErrAllocation) !=
+		"Brightweb may have up to 10 GiB of disk space across its customers, and this would make it 12 GiB." {
 		t.Errorf("raising a plan past what the allocation holds for its accounts: %v", err)
 	}
 	if err := edit(4 * gib); err != nil {

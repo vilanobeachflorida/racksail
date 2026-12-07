@@ -21,6 +21,9 @@ import (
 type Archive struct {
 	// Err, when set, is what every call answers.
 	Err error
+	// Note, when set, is the code of a note an import makes of each item it
+	// takes, as one that makes it otherwise than the archive has it.
+	Note string
 
 	kinds []string
 	types []capabilities.ItemType
@@ -168,6 +171,9 @@ func (a *Archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 			continue
 		}
 		plan.IDs[it.Key] = store.NewID(strings.ReplaceAll(string(it.Type), "_", ""))
+		if a.Note != "" {
+			plan.Notes = append(plan.Notes, capabilities.ItemNote{Key: it.Key, Code: a.Note, Message: it.Key + " comes over otherwise"})
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return capabilities.ArchivePlan{}, err

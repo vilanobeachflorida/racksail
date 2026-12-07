@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -102,7 +103,7 @@ func (m *Module) checkCountLimits(ctx context.Context, c *hooks.Context) error {
 			return err
 		}
 		if count := int64(len(existing)); count >= limit {
-			return ErrLimitReached.New("limit", limit, "what", meters.title(meter), "count", count)
+			return ErrLimitReached.New("limit", limit, "what", meters.title(meter), "meter", meterKey(meter), "count", count)
 		}
 	}
 	return nil
@@ -207,7 +208,7 @@ func (m *Module) checkResellerRemovable(ctx context.Context, c *hooks.Context) e
 	if err != nil || len(left) == 0 {
 		return err
 	}
-	return ErrResellerNotEmpty.New("reseller", name, "what", holdingsText(svc.Kinds, left))
+	return ErrResellerNotEmpty.New("reseller", name, "count", len(left), "kinds", holdingsList(svc.Kinds, left))
 }
 
 // resellerHoldings lists what belongs to a reseller besides itself and its
@@ -236,9 +237,12 @@ func resellerHoldings(ctx context.Context, rd store.Reader, kinds *store.KindReg
 	return append(out, people...), nil
 }
 
-// holdingsText says what a list of resources is, by kind, such as
-// "2 plans, 1 customer email and 1 theme".
-func holdingsText(kinds *store.KindRegistry, list []*store.Resource) string {
+// holdingsList names the kinds of a list of resources by their titles,
+// with how many there are of each, in the order the list has them, such
+// as "Theme: 1, Customer email: 1, Plan: 2": the titles are how the panel
+// names its kinds, and the rest needs no words, so messages put the list
+// beside a count they word themselves.
+func holdingsList(kinds *store.KindRegistry, list []*store.Resource) string {
 	var order []string
 	counts := map[string]int{}
 	for _, r := range list {
@@ -251,18 +255,11 @@ func holdingsText(kinds *store.KindRegistry, list []*store.Resource) string {
 	for _, kind := range order {
 		title := kind
 		if k, ok := kinds.Get(kind); ok {
-			title = strings.ToLower(k.Info().Title)
+			title = k.Info().Title
 		}
-		if n := counts[kind]; n == 1 {
-			parts = append(parts, "1 "+title)
-		} else {
-			parts = append(parts, fmt.Sprintf("%d %ss", n, title))
-		}
+		parts = append(parts, title+": "+strconv.Itoa(counts[kind]))
 	}
-	if len(parts) <= 1 {
-		return strings.Join(parts, "")
-	}
-	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
+	return strings.Join(parts, ", ")
 }
 
 // resellerRemoval deletes a reseller with everything that belongs to it, in
@@ -511,8 +508,9 @@ func (m *Module) accountAddressChanges(ctx context.Context, rd store.Reader, acc
 // gives others, but moving it to a plan with the same resources, a plan
 // that starts or stops giving an address, and deleting its customer while
 // it stays change nothing of the account itself. So unless the change set,
-// or what hosting adds with these changes, changes the account already, an
-// update that keeps the account as it is comes first.
+// or what hosting adds with these changes, changes the account already, or
+// the person's grants reach the changes themselves, as the server's
+// admins' do, an update that keeps the account as it is comes first.
 func forAccount(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, added []changeset.Change, acct store.ID, changes []changeset.Change) ([]changeset.Change, error) {
 	if len(changes) == 0 {
 		return nil, nil
@@ -527,6 +525,12 @@ func forAccount(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, a
 			return changes, nil
 		}
 	}
+	switch reach, err := grantsReach(ctx, rd, changes); {
+	case err != nil:
+		return nil, err
+	case reach:
+		return changes, nil
+	}
 	r, err := rd.Get(ctx, acct)
 	if err != nil {
 		if store.ErrNotFound.Is(err) {
@@ -539,6 +543,41 @@ func forAccount(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, a
 	}
 	touch := changeset.Change{Op: changeset.OpUpdate, Kind: r.Kind, ID: r.ID, Scope: r.Scope, Spec: r.Spec}
 	return append([]changeset.Change{touch}, changes...), nil
+}
+
+// grantsReach reports whether the person the change pipeline plans for may
+// make every one of changes with their own grants, as the pipeline asks
+// for each change: on the resource where it is, or for a new one where it
+// will be. Without a person or an authorizer to ask, it says they may not.
+func grantsReach(ctx context.Context, rd store.Reader, changes []changeset.Change) (bool, error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return false, nil
+	}
+	az, ok := auth.AuthorizerFrom(ctx)
+	if !ok {
+		return false, nil
+	}
+	for _, c := range changes {
+		target := auth.Target{Scope: c.Scope}
+		if c.Op != changeset.OpCreate {
+			r, err := rd.Get(ctx, c.ID)
+			switch {
+			case store.ErrNotFound.Is(err):
+				return false, nil
+			case err != nil:
+				return false, err
+			}
+			target = auth.Target{Scope: r.Scope, Object: r.ID}
+		}
+		if target.Scope.Level == "" {
+			target.Scope = store.ServerScope()
+		}
+		if az.Authorize(ctx, actor, auth.KindPermission(c.Kind, string(c.Op)), target) != nil {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // resellerPlanned keeps a reseller's vanity name servers' address records
@@ -994,7 +1033,9 @@ func checkLimitsAllocation(r *store.Object[ResellerSpec, ResellerStatus], l acco
 	case capped.CPU > 0 && (l.CPU == 0 || l.CPU > capped.CPU):
 		return over("cpu", capped.CPU, askedOrNone(l.CPU > 0, l.CPU))
 	case capped.Memory > 0 && (l.MemoryMax == 0 || max(l.MemoryMax, l.MemoryHigh) > capped.Memory):
-		return over("memory", formatBytes(capped.Memory), askedOrNone(l.MemoryMax > 0, formatBytes(max(l.MemoryMax, l.MemoryHigh))))
+		return ErrOutsideAllocation.New(slices.Concat([]any{"reseller", r.Spec.Name, "what", "memory"},
+			amountParams("limit", capabilities.UsageBytes, capped.Memory),
+			askedParams(capabilities.UsageBytes, max(l.MemoryMax, l.MemoryHigh), l.MemoryMax > 0))...)
 	case capped.Processes > 0 && (l.Tasks == 0 || l.Tasks > capped.Processes):
 		return over("processes", capped.Processes, askedOrNone(l.Tasks > 0, l.Tasks))
 	}

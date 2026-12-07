@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -54,7 +53,7 @@ func (m *Module) accountItems(ctx context.Context, q inbox.Query) ([]inbox.Item,
 				ID: "hosting.over_limit/" + string(sub.ID) + "/" + l.Meter, Category: inbox.CategoryAlert, Severity: events.SeverityWarning,
 				// meter names the limit for the panel's words, which select
 				// on it without the dots, and what as its module calls it.
-				Code: "over_limit", Params: map[string]string{"account": name, "what": l.Title, "meter": strings.ReplaceAll(l.Meter, ".", "_")},
+				Code: "over_limit", Params: map[string]string{"account": name, "what": l.Title, "meter": meterKey(l.Meter)},
 				Title: fmt.Sprintf("%s is over its %s limit", name, l.Title), Message: "Raise the limit, move the account to a bigger plan, or ask the customer to free some up.",
 				Time: since, Subject: sub.ID, Kind: Customer.Name(), Scope: sub.Scope, Version: since.Format(time.RFC3339),
 				Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the account's hosting", Target: string(sub.ID)}},

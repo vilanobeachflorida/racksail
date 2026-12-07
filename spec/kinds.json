@@ -33790,6 +33790,36 @@
             ],
             "type": "object"
           },
+          "ItemNote": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "description": "What it is, as a code the screens translate",
+                "type": "string"
+              },
+              "key": {
+                "description": "The item's key",
+                "type": "string"
+              },
+              "message": {
+                "description": "What came over otherwise and what to do about it, in English",
+                "type": "string"
+              },
+              "params": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "What the note names",
+                "type": "object"
+              }
+            },
+            "required": [
+              "key",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
           "MailAliasItem": {
             "additionalProperties": false,
             "properties": {
@@ -34168,6 +34198,16 @@
                 "description": "The steps that put the imported data in place, by module",
                 "items": {
                   "$ref": "#/$defs/MigrationModuleLoad"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "notes": {
+                "description": "What the importers made otherwise than the source has it, with why",
+                "items": {
+                  "$ref": "#/$defs/ItemNote"
                 },
                 "type": [
                   "array",

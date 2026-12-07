@@ -242,14 +242,31 @@ var (
 		"{plan} isn't a plan this account can be on: {reason, select, missing {there is no such plan} deleting {it is being deleted} "+
 			"reseller_plan {it is a reseller's plan, and the account is the server's own customer} not_sold {the account's reseller doesn't sell it} "+
 			"retired {it is retired} other {{reason}}}.")
-	ErrWrongState = i18n.Define("hosting.wrong_state", http.StatusConflict, "The account is {state}, so it can't be {action}.")
-	// ErrAllocation's what is accounts or meter.
+	// ErrWrongState's state is the account's, active, suspended or
+	// terminated, or throttled or full_speed for how fast it runs, and its
+	// action is the lifecycle action asked for.
+	ErrWrongState = i18n.Define("hosting.wrong_state", http.StatusConflict,
+		"The account is {state, select, active {active} suspended {suspended} terminated {terminated} throttled {slowed down} full_speed {at full speed} other {{state}}}, "+
+			"so it can't be {action, select, suspend {suspended} unsuspend {unsuspended} terminate {terminated} reinstate {reinstated} "+
+			"throttle {slowed down} unthrottle {sped up again} other {{action}}}.")
+	// ErrAllocation's what is accounts or meter. A meter is named by its
+	// meter and title, as meterSelect says, and its limit and total are
+	// numbers in its unit, which says how they are written: count,
+	// per_hour or bytes, a size with its binary unit beside it, as
+	// limitSymbol and totalSymbol.
 	ErrAllocation = i18n.Define("hosting.allocation_full", http.StatusUnprocessableEntity,
-		"{reseller} may have up to {what, select, accounts {{limit, plural, one {# account} other {# accounts}}} other {{limit} of {title}}} "+
-			"across its customers, and this would make it {total}.")
-	ErrLimitReached    = i18n.Define("hosting.limit_reached", http.StatusUnprocessableEntity, "The account's plan allows {limit} of {what}, and it has {count}. Choose a bigger plan or remove one first.")
-	ErrAccountReadOnly = i18n.Define("hosting.account_suspended", http.StatusConflict, "The account {account} is {state}, so only its reseller or the server's admins can change it.")
-	ErrNoRecipients    = i18n.Define("hosting.no_recipients", http.StatusUnprocessableEntity, "The account has no contact email and none of its people has an email address, so there is nobody to write to.")
+		"{reseller} may have up to {what, select, accounts {{limit, plural, one {# account} other {# accounts}}} "+
+			"other {{unit, select, bytes {{limit, number} {limitSymbol}} per_hour {{limit, number}/h} other {{limit, number}}} of "+meterSelect("title")+"}} "+
+			"across its customers, and this would make it {what, select, accounts {{total, number}} "+
+			"other {{unit, select, bytes {{total, number} {totalSymbol}} per_hour {{total, number}/h} other {{total, number}}}}}.")
+	// ErrLimitReached names the meter by its meter and what, as
+	// meterSelect says.
+	ErrLimitReached = i18n.Define("hosting.limit_reached", http.StatusUnprocessableEntity,
+		"The account's plan allows {limit} of "+meterSelect("what")+", and it has {count}. Choose a bigger plan or remove one first.")
+	// ErrAccountReadOnly's state is suspended or terminated.
+	ErrAccountReadOnly = i18n.Define("hosting.account_suspended", http.StatusConflict,
+		"The account {account} is {state, select, suspended {suspended} terminated {terminated} other {{state}}}, so only its reseller or the server's admins can change it.")
+	ErrNoRecipients = i18n.Define("hosting.no_recipients", http.StatusUnprocessableEntity, "The account has no contact email and none of its people has an email address, so there is nobody to write to.")
 )
 
 // Customer is hosting.customer.
@@ -506,11 +523,19 @@ func checkResellerAllocation(ctx context.Context, rd store.Reader, reseller, sel
 	}
 	for _, meter := range slices.Sorted(maps.Keys(a.Limits)) {
 		if totals[meter] > a.Limits[meter] {
-			return ErrAllocation.New("reseller", r.Spec.Name, "what", "meter", "meter", meter, "title", meterText(meter),
-				"limit", amountText(meter, a.Limits[meter]), "total", amountText(meter, totals[meter]))
+			return ErrAllocation.New(allocationParams(r.Spec.Name, meter, a.Limits[meter], totals[meter])...)
 		}
 	}
 	return nil
+}
+
+// allocationParams are ErrAllocation's parameters for a meter of a
+// reseller's allocation that its customers would add up to more than:
+// limit is the allocation's, and total what they would add up to.
+func allocationParams(reseller, meter string, limit, total int64) []any {
+	unit := newMeterSet().unit(meter)
+	return slices.Concat([]any{"reseller", reseller, "what", "meter", "meter", meterKey(meter), "title", meterText(meter), "unit", unitWord(unit)},
+		amountParams("limit", unit, limit), amountParams("total", unit, total))
 }
 
 // allocationChange is a change that moves what a reseller's customers add
@@ -634,14 +659,6 @@ func listAll(ctx context.Context, rd store.Reader, q store.Query) ([]*store.Reso
 		}
 		q.Cursor = page.Next
 	}
-}
-
-// actionWord is an action as messages say it, after "can't be".
-func actionWord(action string) string {
-	return map[string]string{
-		ActionSuspendAccount: "suspended", ActionUnsuspendAccount: "unsuspended", ActionTerminateAccount: "terminated",
-		ActionReinstateAccount: "reinstated", ActionThrottleAccount: "slowed down", ActionUnthrottle: "sped up again",
-	}[action]
 }
 
 // validEmail reports whether an address can be written to.

@@ -301,6 +301,9 @@ func TestArchiveExportAndImport(t *testing.T) {
 	if err := te.Machine.Backend().Files.WriteFile(ctx, upload, data, 0o644, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
+	// What a module makes otherwise than the archive has it comes back
+	// with the import, for the screen to say.
+	te.archive.Note = "came_otherwise"
 	plan, err := te.m.planImport(ctx, te.Services, other, ImportRequest{Path: upload})
 	if err != nil {
 		t.Fatal(err)
@@ -317,6 +320,11 @@ func TestArchiveExportAndImport(t *testing.T) {
 	}
 	if reqs := te.archive.Imports(); len(reqs) == 0 {
 		t.Error("the web module wasn't asked to import the archive's site")
+	}
+	if len(plan.Notes) == 0 || !slices.ContainsFunc(plan.Notes, func(n capabilities.ItemNote) bool {
+		return n.Code == "came_otherwise" && strings.HasPrefix(n.Key, "site:")
+	}) {
+		t.Errorf("the import's notes = %+v", plan.Notes)
 	}
 }
 
