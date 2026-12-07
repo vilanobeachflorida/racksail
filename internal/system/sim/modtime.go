@@ -19,6 +19,8 @@ func (m *Machine) SetModTime(p string, t time.Time) error {
 		return notFound(p)
 	}
 	n.modTime = t.UTC()
+	// Setting a file's time changes it, as utimensat does.
+	n.touched = m.now()
 	m.changed()
 	return nil
 }

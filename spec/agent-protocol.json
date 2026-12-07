@@ -8361,6 +8361,10 @@
       "FileInfo": {
         "additionalProperties": false,
         "properties": {
+          "changeTime": {
+            "format": "date-time",
+            "type": "string"
+          },
           "gid": {
             "format": "int64",
             "type": "integer"

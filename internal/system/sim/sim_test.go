@@ -111,6 +111,55 @@ func TestFiles(t *testing.T) {
 	}
 }
 
+// A file's ctime moves whenever it changes, its contents or not, and
+// renaming it or setting its time back moves it too, as on Linux.
+func TestFileChangeTime(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	m := New(Options{Hostname: "test", Clock: func() time.Time { return now }})
+	f := m.Backend().Files
+	if err := f.Mkdir(ctx, "/srv/racksail/docs", 0o750, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	p := "/srv/racksail/docs/taxes.pdf"
+	if err := f.WriteFile(ctx, p, []byte("x"), 0o640, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(p string, mod, change time.Time) {
+		t.Helper()
+		info, err := f.Stat(ctx, p)
+		if err != nil || !info.ModTime.Equal(mod) || !info.ChangeTime.Equal(change) {
+			t.Fatalf("%s = %+v, %v; want modified %s and changed %s", p, info, err, mod, change)
+		}
+	}
+	written := now
+	check(p, written, written)
+
+	now = now.Add(time.Hour)
+	if err := m.SetModTime(p, written.Add(-365*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	check(p, written.Add(-365*24*time.Hour), now)
+
+	now = now.Add(time.Hour)
+	if err := f.Rename(ctx, p, "/srv/racksail/docs/old.pdf"); err != nil {
+		t.Fatal(err)
+	}
+	check("/srv/racksail/docs/old.pdf", written.Add(-365*24*time.Hour), now)
+
+	now = now.Add(time.Hour)
+	if err := f.Chmod(ctx, "/srv/racksail/docs/old.pdf", 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("/srv/racksail/docs/old.pdf", written.Add(-365*24*time.Hour), now)
+
+	now = now.Add(time.Hour)
+	if err := f.WriteFile(ctx, "/srv/racksail/docs/old.pdf", []byte("y"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	check("/srv/racksail/docs/old.pdf", now, now)
+}
+
 func TestUsers(t *testing.T) {
 	ctx := context.Background()
 	_, b := newMachine(t)

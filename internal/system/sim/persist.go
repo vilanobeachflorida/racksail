@@ -334,6 +334,7 @@ type fileJSON struct {
 	Data    []byte      `json:"data,omitempty"`
 	Target  string      `json:"target,omitempty"`
 	ModTime time.Time   `json:"modTime"`
+	Touched time.Time   `json:"touched,omitzero"`
 	NoCOW   bool        `json:"noCow,omitempty"`
 }
 
@@ -370,7 +371,7 @@ func (m *Machine) snapshot() snapshot {
 		Engines: m.engines, Registry: m.registry, Rootless: m.rootless, Pins: m.pins,
 	}
 	for p, n := range m.files {
-		s.Files[p] = fileJSON{Mode: n.mode, UID: n.uid, GID: n.gid, Data: n.data, Target: n.target, ModTime: n.modTime, NoCOW: n.noCOW}
+		s.Files[p] = fileJSON{Mode: n.mode, UID: n.uid, GID: n.gid, Data: n.data, Target: n.target, ModTime: n.modTime, Touched: n.touched, NoCOW: n.noCOW}
 	}
 	for name, rt := range m.units {
 		s.Units[name] = unitJSON{Active: rt.active, Sub: rt.sub, PID: rt.pid, Since: rt.since, Restarts: rt.restarts, Applied: rt.applied, Frozen: rt.frozen}
@@ -417,7 +418,7 @@ func load(data []byte, opts Options) (*Machine, error) {
 		m.seedHostDevices(m.facts.Arch, !m.facts.KVM)
 	}
 	for p, f := range s.Files {
-		m.files[p] = &node{mode: f.Mode, uid: f.UID, gid: f.GID, data: f.Data, target: f.Target, modTime: f.ModTime, noCOW: f.NoCOW}
+		m.files[p] = &node{mode: f.Mode, uid: f.UID, gid: f.GID, data: f.Data, target: f.Target, modTime: f.ModTime, touched: f.Touched, noCOW: f.NoCOW}
 	}
 	for name, u := range s.Units {
 		m.units[name] = &unitRuntime{active: u.Active, sub: u.Sub, pid: u.PID, since: u.Since, restarts: u.Restarts, applied: u.Applied, frozen: u.Frozen}

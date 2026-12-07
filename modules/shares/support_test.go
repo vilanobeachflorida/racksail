@@ -5,13 +5,16 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // The housekeeping takes a share's scheduled snapshots and prunes them,
@@ -76,6 +79,75 @@ func TestHousekeeping(t *testing.T) {
 	}
 	if s = te.share(t, docs); reached != 1 || !s.Status.QuotaWarned || s.Status.UsedBytes != 95 {
 		t.Errorf("quota warnings: %d, status %+v", reached, s.Status)
+	}
+}
+
+// A file deleted over SMB stays in the bin as many days as the bin keeps
+// files, counted from when it was deleted, however long ago it last
+// changed; Samba keeps its modification time when it moves it there.
+func TestHousekeepingKeepsWhatWasDeletedLately(t *testing.T) {
+	var mu sync.Mutex
+	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		mu.Lock()
+		defer mu.Unlock()
+		now = now.Add(d)
+	}
+	te := newEnvWith(t, modulestest.Options{Machine: sim.New(sim.Options{Hostname: "nas", Clock: clock})}, nil)
+	ctx := context.Background()
+	docs := store.NewID("share")
+	te.apply(t, "Share Docs", create(t, Share.Name(), docs, store.ServerScope(), ShareSpec{Name: "Docs", RecycleBin: RecycleBin{Enabled: true, KeepDays: 30}}, nil))
+	te.makeVolumes(t, docs)
+	dir := te.share(t, docs).Status.Path
+	files := te.Machine.Backend().Files
+	bin := path.Join(dir, recycleDir, "ann")
+	for _, d := range []string{path.Join(dir, recycleDir), bin} {
+		if err := files.Mkdir(ctx, d, 0o770, shareFiles); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.WriteFile(ctx, dir+"/taxes.pdf", []byte("2025"), 0o660, shareFiles); err != nil {
+		t.Fatal(err)
+	}
+	if err := te.Machine.SetModTime(dir+"/taxes.pdf", clock().Add(-365*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// Deleted at 12:01; the housekeeping looks at 18:00.
+	advance(time.Minute)
+	if err := files.Rename(ctx, dir+"/taxes.pdf", bin+"/taxes.pdf"); err != nil {
+		t.Fatal(err)
+	}
+	advance(6*time.Hour - time.Minute)
+	if err := te.m.housekeepOnce(ctx, clock()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := files.Stat(ctx, bin+"/taxes.pdf"); err != nil {
+		t.Fatalf("a file deleted hours ago is gone from the bin: %v", err)
+	}
+	if s := te.share(t, docs); s.Status.RecycleFiles != 1 || s.Status.RecycleCleanedAt.IsZero() {
+		t.Fatalf("after the first clean: %+v", s.Status)
+	}
+	if slices.Contains(te.events(t, docs), EventRecycleCleaned) {
+		t.Error("the bin says it removed files it kept")
+	}
+	// Thirty days after it was deleted, it goes.
+	advance(30 * 24 * time.Hour)
+	if err := te.m.housekeepOnce(ctx, clock()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := files.Stat(ctx, bin+"/taxes.pdf"); err == nil {
+		t.Error("the bin kept a file past its 30 days")
+	}
+	if s := te.share(t, docs); s.Status.RecycleFiles != 0 {
+		t.Errorf("after 30 days the bin holds %d files", s.Status.RecycleFiles)
+	}
+	if !slices.Contains(te.events(t, docs), EventRecycleCleaned) {
+		t.Errorf("events = %v", te.events(t, docs))
 	}
 }
 
