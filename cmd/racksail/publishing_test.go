@@ -25,7 +25,18 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
+
+// publishedApp is the web interface of an app on racksail dev's simulated
+// server, which says who the edge said signed in.
+const publishedApp = "publishing-test-app.service"
+
+func init() {
+	sim.RegisterService(publishedApp, "tcp", "127.0.0.1:8095", func(_ *sim.Machine, w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "user="+r.Header.Get("Remote-User")+" groups="+r.Header.Get("Remote-Groups")+" cookie="+r.Header.Get("Cookie"))
+	})
+}
 
 // The core provides publishing through the edge whichever modules are on:
 // in racksail dev, an app's web interface published with the panel's
@@ -70,10 +81,14 @@ func TestTheCorePublishesThroughTheEdge(t *testing.T) {
 	defer panel.Close()
 	defer apiServer.Close()
 	d.core.publishing.UsePanel(edge.Upstream{Network: "tcp", Address: strings.TrimPrefix(panel.URL, "http://")}, panel.URL)
-	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, "user="+r.Header.Get("Remote-User")+" groups="+r.Header.Get("Remote-Groups")+" cookie="+r.Header.Get("Cookie"))
-	}))
-	defer app.Close()
+	// The app runs on the simulated server, where the edge reaches it.
+	units := d.machine.Backend().Units
+	if err := units.WriteUnit(ctx, publishedApp, []byte("[Unit]\nDescription=The app\n[Service]\nExecStart=/usr/bin/true\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := units.Start(ctx, publishedApp); err != nil {
+		t.Fatal(err)
+	}
 
 	// What the panel's code asks for goes through the pipeline as an app's
 	// module's hook would contribute it.
@@ -94,7 +109,7 @@ func TestTheCorePublishesThroughTheEdge(t *testing.T) {
 	owner := capabilities.Owner{ID: store.NewID("app"), Kind: "containers.app", Scope: store.ServerScope()}
 	plan, err := edges.Publish(ctx, d.core.services.Store, capabilities.PublishRequest{Owner: owner, Publications: []capabilities.EdgePublication{{
 		Name: "web", Host: "media.localhost", Access: capabilities.EdgePanel,
-		Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: strings.TrimPrefix(app.URL, "http://")},
+		Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:8095"},
 	}}})
 	if err != nil {
 		t.Fatal(err)

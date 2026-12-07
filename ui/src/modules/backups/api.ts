@@ -1,12 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef } from "react";
 import { useSession } from "@/app/identity/session";
 import type { ChangeOptions } from "@/app/screens/resources/api";
 import { type Kind, type Resource, useKinds } from "@/app/screens/resources/kinds";
-import { isMissing, useResource, useResourceList } from "@/app/screens/resources/queries";
+import {
+  isMissing,
+  type Notice,
+  resourceStream,
+  useResource,
+  useResourceList,
+} from "@/app/screens/resources/queries";
 import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
+import { useLiveEvents } from "@/lib/live";
 
 /*
  * What the module's screens read from the panel besides the generic
@@ -221,8 +228,49 @@ export function usePointFiles(point: string | undefined, dir: string | undefined
   });
 }
 
+/** How long a burst of notices settles before the backups that ran load again. */
+const settleMs = 250;
+
+/**
+ * Loads the backups that ran again when the panel says a policy changed:
+ * its status does as one of its backups starts and as it ends.
+ */
+function useRunUpdates(policy: string | undefined) {
+  const client = useQueryClient();
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) {
+        clearTimeout(timer.current);
+      }
+    },
+    [],
+  );
+  const reload = () => {
+    if (timer.current) {
+      return;
+    }
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      void client.invalidateQueries({ queryKey: ["backups", "runs"] });
+    }, settleMs);
+  };
+  useLiveEvents<Notice>(
+    resourceStream,
+    ["notice"],
+    (event) => {
+      if (event.data.kind === kindNames.policy && (!policy || event.data.id === policy)) {
+        reload();
+      }
+    },
+    reload,
+  );
+}
+
+/** The backups that ran, of one policy or of every one, newest first and kept current. */
 export function useRuns(policy?: string, limit = 20) {
   const api = useApi();
+  useRunUpdates(policy);
   return useQuery({
     queryKey: ["backups", "runs", policy ?? "", limit],
     queryFn: () =>

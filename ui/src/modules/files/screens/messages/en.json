@@ -274,6 +274,7 @@
   "files.settings.loadFailed": "The settings couldn't be loaded",
   "files.settings.save": "Preview the change",
   "files.settings.change": "Change the files and terminal settings",
+  "files.settings.readOnly": "Only someone who may change modules can change these.",
   "files.card.files": "Browse files",
   "files.card.terminal": "Open a terminal",
   "files.card.sftp": "SFTP users",

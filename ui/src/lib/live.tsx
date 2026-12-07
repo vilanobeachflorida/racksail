@@ -52,7 +52,8 @@ interface Stream {
   types: Set<string>;
   /**
    * Whether opening the stream now is a reconnect: it was open before, or
-   * waited for a connection, so events may have been missed.
+   * waited for a connection, or another connection to it closed when its
+   * last subscriber left, so events may have been missed.
    */
   reconnect: boolean;
   attempt: number;
@@ -80,6 +81,9 @@ export const resyncEvent = "resync";
 
 const resourceStream = "/api/v1/resources/stream";
 const eventStream = "/api/v1/events/stream";
+
+/** How many streams the client remembers having had a connection to. */
+const rememberedStreams = 256;
 
 /**
  * How many streams the client keeps open at once, given the protocol the
@@ -163,6 +167,9 @@ function route(url: string): { connection: string; wants: (data: unknown) => boo
  * the server refuses one, the client tries again with growing pauses. What
  * happened while it was away may be lost, so every reconnect, and every
  * resync event from the server, tells subscribers to read their data again.
+ * A stream opened again after its last subscriber left is a reconnect too:
+ * what its new subscribers kept, such as a screen's data from before it
+ * was shown again, may be older than the new connection.
  *
  * Where the browser can spare fewer connections than there are streams,
  * the streams asked for last get them, as what someone just opened, such
@@ -178,6 +185,8 @@ export class LiveClient {
   private readonly pollInterval: number;
   private asked = 0;
   private poll: ReturnType<typeof setInterval> | null = null;
+  /** The streams that had a connection open, the latest last. */
+  private connected = new Set<string>();
 
   constructor(options: LiveClientOptions = {}) {
     this.open = options.open ?? ((url) => new EventSource(url, { withCredentials: true }));
@@ -199,7 +208,7 @@ export class LiveClient {
         source: null,
         subscribers: new Set(),
         types: new Set([resyncEvent]),
-        reconnect: false,
+        reconnect: this.connected.has(connection),
         attempt: 0,
         status: "connecting",
         retry: null,
@@ -243,7 +252,18 @@ export class LiveClient {
       this.disconnect(stream);
     }
     this.streams.clear();
+    this.connected.clear();
     this.polling(false);
+  }
+
+  /** Remembers that a stream had a connection open, as the latest. */
+  private remember(url: string) {
+    this.connected.delete(url);
+    this.connected.add(url);
+    const oldest = this.connected.values().next().value;
+    if (this.connected.size > rememberedStreams && oldest !== undefined) {
+      this.connected.delete(oldest);
+    }
   }
 
   /** Whether a stream has a connection, or is between attempts at one. */
@@ -323,6 +343,7 @@ export class LiveClient {
         return;
       }
       stream.attempt = 0;
+      this.remember(stream.url);
       this.setStatus(stream, "open");
       if (stream.reconnect) {
         this.reset(stream);

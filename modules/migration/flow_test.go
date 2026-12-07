@@ -360,12 +360,18 @@ func TestMigrationFromCWP(t *testing.T) {
 		len(mig.Status.Cutover.LowerByHand) != 0 || !slices.Equal(mig.Status.Cutover.SourceZones, []string{"bluebird.example.org", "example.com", "example.net"}) {
 		t.Fatalf("cutover = %+v", mig.Status.Cutover)
 	}
-	var before, after int
+	before := 0
+	observed := make(chan struct{}, 1)
 	hookReg := hooks.Registration{Point: hooks.MigrationCutoverBefore, Kind: hooks.Validate, Owner: "module:test",
 		OnValidate: func(context.Context, *hooks.Context) error { before++; return nil }}
 	f.Hooks.Registry.Register(hookReg)
 	f.Hooks.Registry.Register(hooks.Registration{Point: hooks.MigrationCutoverAfter, Kind: hooks.Observe, Owner: "module:test",
-		OnObserve: func(context.Context, *hooks.Context) { after++ }})
+		OnObserve: func(context.Context, *hooks.Context) {
+			select {
+			case observed <- struct{}{}:
+			default:
+			}
+		}})
 	f.act(t, id, ActionCutover, CutoverInput{FinalSync: true})
 	mig = f.get(t, id)
 	own, _ := remote.OwnAddresses(ctx, f.Agent)
@@ -383,8 +389,14 @@ func TestMigrationFromCWP(t *testing.T) {
 	if !strings.Contains(string(switched), "HINFO") {
 		t.Error("the switch lost a record the archive doesn't carry")
 	}
-	if before != 1 || after == 0 {
-		t.Errorf("cutover hooks ran %d and %d times", before, after)
+	if before != 1 {
+		t.Errorf("the hook before the switch ran %d times", before)
+	}
+	// Observers run in the background once the switch is done.
+	select {
+	case <-observed:
+	case <-time.After(10 * time.Second):
+		t.Error("the hook after the switch never ran")
 	}
 	if c := mig.Status.Cutover; len(c.Manual)+len(c.Missing)+len(c.Remove) != 0 {
 		t.Errorf("the old server's zones point here, yet the switch lists records to set: %+v", c)

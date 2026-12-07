@@ -30,20 +30,6 @@ func pending(t *testing.T, e *modulestest.Env) *agent.NetworkChange {
 	return st.Pending
 }
 
-// quiet waits until the reconcile queue has nothing queued or running.
-// Settle waits for jobs only, while what a change set or an outcome queues
-// is reconciled in the background. A test that stands in for the agent,
-// keeping a change or going back and then recording the outcome, waits for
-// quiet first: a reconcile between the two would apply the change again,
-// with a countdown of its own, as only the outcome says not to.
-func quiet(t *testing.T, e *modulestest.Env) {
-	t.Helper()
-	waitFor(t, "the reconcile queue to be quiet", func() bool {
-		s := e.Runner.Stats()
-		return s.Queued == 0 && s.Running == 0
-	})
-}
-
 // keep keeps the change waiting, as the panel's confirm operation does.
 func keep(t *testing.T, e *modulestest.Env, m *Module) {
 	t.Helper()
@@ -57,6 +43,44 @@ func keep(t *testing.T, e *modulestest.Env, m *Module) {
 	}
 	m.recordOutcome(context.Background(), changeEnded{How: endKept, Fingerprint: p.Fingerprint, At: time.Now()})
 	e.Settle(t)
+}
+
+// goBack has the change waiting go back, as the agent does once nobody
+// keeps it in time or someone undoes it, and records how it ended, as the
+// panel does when the agent reports it. By then the reconciles that
+// applied the change have long finished: one still running as it goes
+// back would apply it again, on a countdown of its own, before the panel
+// hears that it went back.
+func goBack(t *testing.T, e *modulestest.Env, m *Module, p *agent.NetworkChange, how changeEnd) {
+	t.Helper()
+	quiet(t, e)
+	ctx := context.Background()
+	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m.recordOutcome(ctx, changeEnded{How: how, Fingerprint: p.Fingerprint, At: time.Now()})
+}
+
+// quiet waits until the reconcile queue has had nothing to do for a
+// moment. Settle waits for jobs only, while what a change set or an
+// outcome queues is reconciled in the background. A test that stands in
+// for the agent, keeping a change or going back and then recording the
+// outcome, waits for quiet first: a reconcile between the two would apply
+// the change again, with a countdown of its own, as only the outcome says
+// not to. A reconcile the queue has taken may still wait for its turn
+// while none runs, so a single look could miss it.
+func quiet(t *testing.T, e *modulestest.Env) {
+	t.Helper()
+	e.Settle(t)
+	ran, since := int64(-1), time.Now()
+	waitFor(t, "the reconciles to finish", func() bool {
+		st := e.Runner.Stats()
+		if st.Queued > 0 || st.Running > 0 || st.Reconciles != ran {
+			ran, since = st.Reconciles, time.Now()
+			return false
+		}
+		return time.Since(since) >= 200*time.Millisecond
+	})
 }
 
 func addressOf(t *testing.T, e *modulestest.Env, ip string) *store.Object[AddressSpec, AddressStatus] {
@@ -93,8 +117,8 @@ func firewallOf(t *testing.T, e *modulestest.Env) *store.Object[FirewallSpec, Fi
 }
 
 // takeOver has Racksail configure enp1s0 with the addresses and routes it
-// has, plus another address.
-func takeOver(t *testing.T, e *modulestest.Env) {
+// has, plus another address, by the change set it returns.
+func takeOver(t *testing.T, e *modulestest.Env) *changeset.ChangeSet {
 	t.Helper()
 	shared4, shared6 := addressOf(t, e, "203.0.113.10"), addressOf(t, e, "2001:db8::10")
 	update := func(a *store.Object[AddressSpec, AddressStatus]) changeset.Change {
@@ -102,7 +126,7 @@ func takeOver(t *testing.T, e *modulestest.Env) {
 		s.External = false
 		return changeset.Change{Op: changeset.OpUpdate, Kind: Address.Name(), ID: a.ID, Spec: spec(t, s)}
 	}
-	e.MustApply(t, changeset.Request{Title: "Configure enp1s0", Changes: []changeset.Change{
+	return e.MustApply(t, changeset.Request{Title: "Configure enp1s0", Changes: []changeset.Change{
 		{Op: changeset.OpCreate, Kind: Interface.Name(), Scope: store.ServerScope(), Spec: spec(t, InterfaceSpec{Name: "enp1s0", Type: TypeEthernet})},
 		update(shared4), update(shared6),
 		{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: spec(t, AddressSpec{Address: "203.0.113.20", Prefix: 24, Interface: "enp1s0", Role: capabilities.AddressDedicated})},
@@ -237,11 +261,7 @@ func TestAChangeMadeWhileAnotherWaitsGetsACountdownOfItsOwn(t *testing.T) {
 	// first change stays. Nothing applies it again on its own. The route
 	// was applied by the first of the reconciles keeping the first change
 	// queued, so the others are waited for before it goes back.
-	quiet(t, e)
-	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: second.Token}, agent.CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	m.recordOutcome(ctx, changeEnded{How: endTimedOut, Fingerprint: second.Fingerprint, At: time.Now()})
+	goBack(t, e, m, second, endTimedOut)
 	e.Settle(t)
 	if routed() || pending(t, e) != nil {
 		t.Fatalf("after the rollback: routed %v, pending %+v", routed(), pending(t, e))
@@ -368,10 +388,7 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 		t.Fatal("nothing waits")
 	}
 	// Someone undoes it from the countdown.
-	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	m.recordOutcome(ctx, changeEnded{How: endUndone, Fingerprint: p.Fingerprint, At: time.Now()})
+	goBack(t, e, m, p, endUndone)
 	e.Settle(t)
 	if cfg, _ := e.Machine.Backend().Network.Config(ctx); len(cfg) != 0 {
 		t.Fatalf("the files are still there: %v", cfg)
@@ -426,10 +443,7 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	if p == nil {
 		t.Fatal("nothing waits")
 	}
-	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	m.recordOutcome(ctx, changeEnded{How: endTimedOut, Fingerprint: p.Fingerprint, At: time.Now()})
+	goBack(t, e, m, p, endTimedOut)
 	e.Settle(t)
 	waitFor(t, "the address to say it was rolled back", func() bool {
 		a := addressOf(t, e, "203.0.113.20")

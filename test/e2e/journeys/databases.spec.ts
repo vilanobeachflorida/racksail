@@ -47,7 +47,8 @@ test("creates a database server, a database and its user, and opens the database
     await choose(page, field(page, "combobox", "Account"), "Acme");
     await page.getByRole("button", { name: "Add to Databases" }).click();
     await choose(page, field(page, "combobox", "Access"), "all");
-    await field(page, "textbox", "Database").fill(database);
+    // The database is chosen by its name, from the databases there are.
+    await choose(page, field(page, "combobox", "Database"), "acme_shop");
     // A password of the run's own, which the change carries as a secret.
     await field(page, "textbox", "Password").fill(randomBytes(18).toString("base64url"));
     await field(page, "textbox", "User name").fill("acme_shop");
@@ -90,12 +91,25 @@ test("creates a database server, a database and its user, and opens the database
     await (await popup).close();
     expect(ticket).toMatch(/\?racksail-ticket=[\w-]+$/);
     // Someone signed in to the panel gets through the sign-in to Adminer
-    // with the ticket. racksail dev runs no PHP, so what answers there is
-    // the edge saying Adminer doesn't; on a server it is Adminer.
+    // with the ticket, which signs in to the database as its user and
+    // sends the browser on to the database's page.
     const hops = await follow(panel, ticket);
-    expect(hops.map((h) => new URL(h.url).pathname)).toEqual(["/", "/api/v1/edge/sign-in", "/.racksail/sign-in", "/"]);
+    expect(hops.map((h) => new URL(h.url).pathname)).toEqual(["/", "/api/v1/edge/sign-in", "/.racksail/sign-in", "/", "/"]);
+    expect(hops[3]?.url).toBe(ticket);
+    expect(hops[3]?.status).toBe(302);
+    const landed = new URL(hops[4]?.url ?? "");
+    expect(landed.searchParams.get("server")).toBe("localhost:/run/racksail-db/main/mysqld.sock");
+    expect(landed.searchParams.get("username")).toBe("acme_shop");
+    expect(landed.searchParams.has("racksail-ticket")).toBe(false);
     const last = hops.at(-1);
-    expect(last?.url).toBe(ticket);
-    expect(last?.status).not.toBe(302);
+    expect(last?.status).toBe(200);
+    expect(last?.body).toContain(`<title>Database: ${landed.searchParams.get("db")} - Adminer</title>`);
+    expect(last?.body).toContain("Logged as: acme_shop");
+    expect(last?.body).toContain("No tables.");
+    // A ticket signs in once: the same link again gets through the panel's
+    // sign-in to Adminer, which refuses it.
+    const again = await follow(panel, ticket);
+    expect(again.at(-1)?.status).toBe(403);
+    expect(again.at(-1)?.body).toContain("This link was used already or has expired.");
   });
 });

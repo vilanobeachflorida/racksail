@@ -1,11 +1,10 @@
 #!/bin/sh
-# Builds Node.js 24.22.0 for linux/arm64; recipe b01bbdf6c7dc3d6d31ce427a78d3f3d24ac8793dfa8a461be603f9025ccce872.
+# Builds Node.js 24.22.0 for linux/arm64; recipe 89ca5bb5e9b93441765728a104960650f6714e8c823c06aa2e684a4a0f4321b8.
 # Written by Racksail's builder; it unpacks the project's own build without network.
 set -eu
 PREFIX=/build/prefix
 SRC=/build/src
 WORK=/build/tmp
-JOBS="${RACKSAIL_JOBS:-2}"
 export LC_ALL=C.UTF-8 HOME="$WORK" TMPDIR="$WORK"
 
 step() { printf '==> %s\n' "$*"; }

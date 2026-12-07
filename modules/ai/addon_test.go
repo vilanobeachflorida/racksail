@@ -102,7 +102,7 @@ func TestAddonProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range provs {
-		if p.Spec.Name == "acme" && (p.Status.Phase != store.PhaseReady || p.Status.Endpoint != "" || !strings.Contains(p.Status.Message, "add-on")) {
+		if p.Spec.Name == "acme" && (p.Status.Phase != store.PhaseReady || p.Status.Endpoint != "" || p.Status.Message != "Offers 1 model through the add-on's provider acme.") {
 			t.Errorf("the add-on's provider = %+v", p.Status)
 		}
 	}

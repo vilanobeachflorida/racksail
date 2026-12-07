@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -25,7 +26,7 @@ var (
 	// Certificates is edge.certificates: certificates the edge obtains and
 	// renews for services that aren't websites, such as mail's IMAP and
 	// SMTP or DNS over TLS, installed where the service reads them. Mail
-	// uses it.
+	// and DNS use it.
 	Certificates = Define[ServiceCertificates](Info{
 		Name: "edge.certificates", Title: "Certificates for services", Core: true,
 		Description: "Obtains and renews certificates for services that aren't sites, such as mail and DNS over TLS, and installs them where the service reads them.",
@@ -124,7 +125,18 @@ type EdgePublication struct {
 	// HealthPath has the edge check the upstream there and say when it
 	// doesn't answer.
 	HealthPath string `json:"healthPath,omitempty" doc:"A path the edge checks the upstream on"`
+	// SignIns has the edge log the upstream's sign-ins that fail, so the
+	// network module bans the addresses that keep failing, for upstreams
+	// that only see the edge's.
+	SignIns EdgeSignIns `json:"signIns,omitempty" enum:"webdav" doc:"The sign-ins the upstream asks for, whose failures the edge logs so the addresses that keep failing are banned: webdav for HTTP sign-ins, which a 401 answer refuses"`
 }
+
+// EdgeSignIns names the sign-ins a publication's upstream asks for.
+type EdgeSignIns string
+
+// EdgeWebDAVSignIns are HTTP sign-ins, as WebDAV clients give: the edge
+// counts a 401 answer to a request with credentials as one that failed.
+const EdgeWebDAVSignIns EdgeSignIns = edge.AppWebDAV
 
 // PublishRequest asks for an owner's publications.
 type PublishRequest struct {

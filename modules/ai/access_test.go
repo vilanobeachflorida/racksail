@@ -209,3 +209,35 @@ func TestLocalOnlyWithoutALocalModel(t *testing.T) {
 		t.Errorf("local-only without a local model = %v", err)
 	}
 }
+
+// The server's people talk outside any account, and their status counts
+// the tokens they used themselves: not an account's, nor anyone else's.
+func TestTheServersPeopleSeeTheirOwnTokens(t *testing.T) {
+	te := newTestEnv(t)
+	te.plans.Put(te.account, capabilities.AccountPlan{ID: "plan_pro", Name: "Pro", Features: []string{capabilities.FeatureAssistant}})
+	status := func(who string) Status {
+		t.Helper()
+		c, body := te.do(who, http.MethodGet, "/api/v1/ai/status", nil)
+		var st Status
+		if err := json.Unmarshal(body, &st); c != http.StatusOK || err != nil {
+			t.Fatalf("the status of %s = %d %s", who, c, body)
+		}
+		return st
+	}
+	if st := status("admin"); st.UsedTokens != 0 || st.Budget != nil {
+		t.Errorf("the admin's status before asking anything = %d tokens of %v", st.UsedTokens, st.Budget)
+	}
+	owner := te.conversation("owner", ModeAsk)
+	te.chat.script(say("Hello, Olu."))
+	te.ask("owner", owner.ID, map[string]any{"text": "Hello"})
+	admin := te.conversation("admin", ModeAsk)
+	te.chat.script(say("Hello, Ada."), say("Hello again."))
+	te.ask("admin", admin.ID, map[string]any{"text": "Hello"})
+	te.ask("admin", admin.ID, map[string]any{"text": "Hello again"})
+	if st := status("admin"); st.UsedTokens != 240 || st.Budget != nil {
+		t.Errorf("the admin's status after two answers = %d tokens of %v", st.UsedTokens, st.Budget)
+	}
+	if st := status("owner"); st.UsedTokens != 120 {
+		t.Errorf("the account's status = %d tokens", st.UsedTokens)
+	}
+}

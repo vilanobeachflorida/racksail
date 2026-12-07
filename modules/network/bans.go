@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,19 +25,20 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// The brute-force watchers read what SSH, the mail servers and the edge log
-// to the journal, and the panel's own record of failed sign-ins, count the
-// failures of each address, and ban an address that fails too often within
-// a while by putting it in one of the firewall's ban sets, from which it
-// drops out on its own when the ban ends. An IPv6 address counts, and is
-// banned, with the network it is in, a /64 unless the bans' settings say,
-// since one customer is given a whole network to pick addresses from.
+// The brute-force watchers read what SSH, the mail servers, Samba and the
+// edge log to the journal, and the panel's own record of failed sign-ins,
+// count the failures of each address, and ban an address that fails too
+// often within a while by putting it in one of the firewall's ban sets,
+// from which it drops out on its own when the ban ends. An IPv6 address
+// counts, and is banned, with the network it is in, a /64 unless the bans'
+// settings say, since one customer is given a whole network to pick
+// addresses from.
 
 // watchedUnits are the units whose journal the watchers read.
 var watchedUnits = []string{
 	"ssh.service", "sshd.service",
 	"postfix@-.service", "postfix.service", "cyrus-imapd.service", "dovecot.service",
-	"racksail-edge.service",
+	"smbd.service", "racksail-edge.service",
 }
 
 // pollInterval is how often the watchers read what is new.
@@ -99,6 +101,195 @@ func ParseMail(message string) (netip.Addr, bool) {
 	return netip.Addr{}, false
 }
 
+// SambaOutcome is what one of the records Samba's audit log writes says
+// of a sign-in.
+type SambaOutcome int
+
+const (
+	// SambaRefused is a sign-in refused for a wrong password or user.
+	SambaRefused SambaOutcome = iota + 1
+	// SambaUnknownUser is a sign-in with a user name Samba doesn't know,
+	// which it refuses, or lets in as the guest account where guests are
+	// let in. Samba logs it as refused either way, so it only counts once
+	// no guest's session follows on the same connection.
+	SambaUnknownUser
+	// SambaGuest is a session Samba set up for the guest account, which
+	// Samba logs where guests are let in.
+	SambaGuest
+)
+
+// SambaRecord is what the watchers read from one of Samba's audit records.
+type SambaRecord struct {
+	Outcome SambaOutcome
+	// Conn is the address and port the client connected from, which a
+	// guest's session shares with the sign-in Samba let in as the guest.
+	Conn netip.AddrPort
+}
+
+// sambaRefusals are the statuses of SMB sign-ins that guessed a password
+// or a user wrong. Samba refuses a locked-out user before it checks the
+// password, so those sign-ins guess nothing and don't count: a device
+// that keeps trying an old password isn't banned on top of the lockout.
+// A user turned off is refused only once the password was right.
+var sambaRefusals = map[string]SambaOutcome{
+	"NT_STATUS_WRONG_PASSWORD": SambaRefused, "NT_STATUS_LOGON_FAILURE": SambaRefused,
+	"NT_STATUS_NO_SUCH_USER": SambaUnknownUser,
+}
+
+// sambaGuestAccount is the account Samba lets guests in as, as the shares
+// module sets it.
+const sambaGuestAccount = "nobody"
+
+// sambaPrefixes are the words Samba once put in front of its records.
+var sambaPrefixes = []string{"JSON Authentication: ", "JSON Authorization: "}
+
+// ParseSamba reads a sign-in from the JSON Samba's audit log writes for
+// one, with or without the words it once put in front. JSON keeps the user
+// and computer names a client sends to their own strings, where its
+// human-readable line would let them pass for another address, and only a
+// message that starts with the JSON is read, so nothing a client gets into
+// Samba's other messages passes for a record. Samba splits a line longer
+// than 4095 bytes over several messages, as a client's long computer name
+// makes it, so a record is read only as far as the message goes: Samba
+// writes the outcome and the address before any name a client chose.
+func ParseSamba(message string) (SambaRecord, bool) {
+	text := strings.TrimLeft(message, " \t")
+	for _, prefix := range sambaPrefixes {
+		if rest, ok := strings.CutPrefix(text, prefix); ok {
+			text = rest
+			break
+		}
+	}
+	if !strings.HasPrefix(text, "{") {
+		return SambaRecord{}, false
+	}
+	typ, fields := sambaFields(text)
+	conn, ok := sambaAddress(fields["remoteAddress"])
+	if !ok {
+		return SambaRecord{}, false
+	}
+	switch {
+	case typ == "Authentication" && sambaRefusals[fields["status"]] != 0:
+		return SambaRecord{Outcome: sambaRefusals[fields["status"]], Conn: conn}, true
+	case typ == "Authorization" && fields["account"] == sambaGuestAccount:
+		return SambaRecord{Outcome: SambaGuest, Conn: conn}, true
+	}
+	return SambaRecord{}, false
+}
+
+// sambaFields reads the type of one of Samba's records and the strings its
+// own object says of the sign-in, as far as the text goes.
+func sambaFields(text string) (string, map[string]string) {
+	dec := json.NewDecoder(strings.NewReader(text))
+	typ, objects := "", map[string]map[string]string{}
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return "", nil
+	}
+	for {
+		key, err := dec.Token()
+		k, ok := key.(string)
+		if err != nil || !ok {
+			return typ, objects[typ]
+		}
+		switch k {
+		case "type":
+			v, err := dec.Token()
+			s, ok := v.(string)
+			if err != nil || !ok {
+				return typ, objects[typ]
+			}
+			typ = s
+		case "Authentication", "Authorization":
+			objects[k] = map[string]string{}
+			if !sambaObject(dec, objects[k]) {
+				return typ, objects[typ]
+			}
+		default:
+			if !skipJSON(dec) {
+				return typ, objects[typ]
+			}
+		}
+	}
+}
+
+// sambaObject reads the strings a record's object says of the sign-in into
+// fields, reporting whether the object ended rather than the text.
+func sambaObject(dec *json.Decoder, fields map[string]string) bool {
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return false
+	}
+	for {
+		key, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		if key == json.Delim('}') {
+			return true
+		}
+		k, _ := key.(string)
+		switch k {
+		case "status", "remoteAddress", "account":
+			v, err := dec.Token()
+			s, ok := v.(string)
+			if err != nil || !ok {
+				return false
+			}
+			if _, seen := fields[k]; !seen {
+				fields[k] = s
+			}
+		default:
+			if !skipJSON(dec) {
+				return false
+			}
+		}
+	}
+}
+
+// skipJSON reads past one value, reporting whether it ended.
+func skipJSON(dec *json.Decoder) bool {
+	depth := 0
+	for {
+		t, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		switch t {
+		case json.Delim('{'), json.Delim('['):
+			depth++
+		case json.Delim('}'), json.Delim(']'):
+			depth--
+		}
+		if depth <= 0 {
+			return true
+		}
+	}
+}
+
+// sambaAddress reads an address as Samba writes one, such as
+// ipv4:203.0.113.7:51234 or ipv6:2001:db8::7:51234: the family, the
+// address and the port.
+func sambaAddress(s string) (netip.AddrPort, bool) {
+	rest, ok := strings.CutPrefix(s, "ipv4:")
+	if !ok {
+		if rest, ok = strings.CutPrefix(s, "ipv6:"); !ok {
+			return netip.AddrPort{}, false
+		}
+	}
+	i := strings.LastIndexByte(rest, ':')
+	if i < 0 {
+		return netip.AddrPort{}, false
+	}
+	port, err := strconv.ParseUint(rest[i+1:], 10, 16)
+	if err != nil {
+		return netip.AddrPort{}, false
+	}
+	a, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(rest[:i], "["), "]"))
+	if err != nil || a.Zone() != "" {
+		return netip.AddrPort{}, false
+	}
+	return netip.AddrPortFrom(a.Unmap(), uint16(port)), true
+}
+
 // banRecord is a ban the panel knows the reason of.
 type banRecord struct {
 	Address  string
@@ -136,6 +327,12 @@ type banManager struct {
 	// maxTracked bounds the addresses whose failures are counted at once,
 	// so addresses that each fail once can't fill the panel's memory.
 	maxTracked int
+	// unknownUsers are when SMB sign-ins with user names Samba doesn't know
+	// were refused, by the connection they came on, until a guest's session
+	// on it shows Samba let the client in as a guest, or guestGrace passes
+	// and they count. Only run's goroutine touches them.
+	unknownUsers map[netip.AddrPort][]time.Time
+	guestGrace   time.Duration
 }
 
 // tally is the recent failures of one address in one jail.
@@ -159,6 +356,10 @@ const (
 	maxTracked    = 20000
 	// offenseWindow is how long a ban counts towards a longer next one.
 	offenseWindow = 24 * time.Hour
+	// guestGrace is how long an SMB sign-in with a user name Samba doesn't
+	// know waits for the guest's session Samba logs at once if it let the
+	// client in as a guest.
+	guestGrace = 10 * time.Second
 )
 
 func newBanManager(m *Module) *banManager {
@@ -166,6 +367,7 @@ func newBanManager(m *Module) *banManager {
 		m: m, failures: map[string]*tally{}, offenses: map[string][]time.Time{}, active: map[string]banRecord{},
 		audit: map[store.ID]int{}, now: time.Now, pollEvery: pollInterval, auditEvery: auditPollInterval,
 		pruneEvery: pruneInterval, maxTracked: maxTracked,
+		unknownUsers: map[netip.AddrPort][]time.Time{}, guestGrace: guestGrace,
 	}
 }
 
@@ -262,6 +464,9 @@ func (b *banManager) journalEnd(ctx context.Context) string {
 // failures among them, returning where it got to.
 func (b *banManager) readJournal(ctx context.Context, cursor string) string {
 	svc := b.m.services()
+	// What was read is complete up to the last entry, or up to now once
+	// the journal has nothing more.
+	var upTo time.Time
 	for range 10 {
 		q := system.JournalQuery{Units: watchedUnits, After: cursor, Limit: journalPage}
 		if cursor == "" {
@@ -276,15 +481,59 @@ func (b *banManager) readJournal(ctx context.Context, cursor string) string {
 		}
 		for _, e := range page.Entries {
 			b.entry(ctx, e)
+			upTo = e.Time
 		}
 		if page.Cursor != "" {
 			cursor = page.Cursor
 		}
 		if len(page.Entries) < journalPage {
+			upTo = b.now()
 			break
 		}
 	}
+	b.countUnknownUsers(ctx, upTo.Add(-b.guestGrace))
 	return cursor
+}
+
+// unknownUser holds an SMB sign-in with a user name Samba doesn't know
+// until it is clear whether Samba let the client in as a guest. Once too
+// many connections have one waiting, a new one counts at once, so a flood
+// of them can't fill the panel's memory.
+func (b *banManager) unknownUser(ctx context.Context, conn netip.AddrPort, at time.Time) {
+	if _, waiting := b.unknownUsers[conn]; !waiting && len(b.unknownUsers) >= b.maxTracked {
+		b.fail(ctx, JailSMB, conn.Addr(), at)
+		return
+	}
+	b.unknownUsers[conn] = append(b.unknownUsers[conn], at)
+}
+
+// guest takes the earliest sign-in waiting on a connection for the one
+// Samba let in as the guest whose session it logged.
+func (b *banManager) guest(conn netip.AddrPort) {
+	switch waiting := b.unknownUsers[conn]; len(waiting) {
+	case 0:
+	case 1:
+		delete(b.unknownUsers, conn)
+	default:
+		b.unknownUsers[conn] = waiting[1:]
+	}
+}
+
+// countUnknownUsers counts the sign-ins with user names Samba doesn't know
+// that were refused before cutoff with no guest's session after them.
+func (b *banManager) countUnknownUsers(ctx context.Context, cutoff time.Time) {
+	for conn, waiting := range b.unknownUsers {
+		n := 0
+		for n < len(waiting) && !waiting[n].After(cutoff) {
+			b.fail(ctx, JailSMB, conn.Addr(), waiting[n])
+			n++
+		}
+		if n == len(waiting) {
+			delete(b.unknownUsers, conn)
+		} else if n > 0 {
+			b.unknownUsers[conn] = waiting[n:]
+		}
+	}
 }
 
 // entry counts a failure an entry describes.
@@ -299,8 +548,23 @@ func (b *banManager) entry(ctx context.Context, e system.JournalEntry) {
 			b.fail(ctx, jail, addr, e.Time)
 		}
 	case "racksail-edge.service":
-		if f, ok := edge.ParseSignInFailure(e.Message); ok && f.App == edge.AppWordPress {
+		f, ok := edge.ParseSignInFailure(e.Message)
+		switch {
+		case ok && f.App == edge.AppWordPress:
 			b.failMany(ctx, JailWordPress, f.Client, e.Time, f.Failures)
+		case ok && f.App == edge.AppWebDAV:
+			b.failMany(ctx, JailWebDAV, f.Client, e.Time, f.Failures)
+		}
+	case "smbd.service":
+		rec, ok := ParseSamba(e.Message)
+		switch {
+		case !ok:
+		case rec.Outcome == SambaRefused:
+			b.fail(ctx, JailSMB, rec.Conn.Addr(), e.Time)
+		case rec.Outcome == SambaUnknownUser:
+			b.unknownUser(ctx, rec.Conn, e.Time)
+		case rec.Outcome == SambaGuest:
+			b.guest(rec.Conn)
 		}
 	default:
 		if addr, ok := ParseMail(e.Message); ok {
@@ -465,6 +729,10 @@ func jailTitle(jail string) string {
 		return "mail"
 	case JailWordPress:
 		return "WordPress"
+	case JailSMB:
+		return "SMB"
+	case JailWebDAV:
+		return "WebDAV"
 	}
 	return jail
 }
@@ -554,7 +822,7 @@ func (b *banManager) forget(ctx context.Context, p netip.Prefix) {
 // Ban is one address the firewall bans now.
 type Ban struct {
 	Address string `json:"address" doc:"The banned address or network" example:"203.0.113.66"`
-	Jail    string `json:"jail" enum:"ssh,sftp,panel,mail,wordpress,manual" doc:"What banned it"`
+	Jail    string `json:"jail" enum:"ssh,sftp,panel,mail,wordpress,smb,webdav,manual" doc:"What banned it"`
 	// Remaining is how long the ban lasts still.
 	Remaining time.Duration `json:"remaining" doc:"How much longer the ban lasts, in nanoseconds"`
 	Until     time.Time     `json:"until" doc:"When the ban ends"`

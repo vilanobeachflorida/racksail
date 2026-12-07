@@ -35,7 +35,7 @@ make dev DEV_ADDR=127.0.0.1:7170 DEV_EDGE_HTTP=127.0.0.1:0 DEV_EDGE_HTTPS=127.0.
 make check
 ```
 
-It runs gofmt, go vet and staticcheck for macOS and Linux, builds for darwin, linux/amd64 and linux/arm64, and runs the Go tests, the UI's type check, lint, tests and build, the add-on SDKs' tests, the official add-ons' vet, staticcheck and tests, the FOSSBilling server manager's tests and the end-to-end suites' own tools. The Go tests include the documentation's: every page written and in the sidebar, every link leading to a page, every image there with alternative text, the examples building and answering as the pages say, and the [settings file](../../install/settings/) and the [translation setup](../../community/translations/) matching the code. A pull request needs it to pass on Linux, on amd64 and arm64, and on macOS. CI also runs:
+It runs gofmt, go vet and staticcheck for macOS and Linux, builds for darwin, linux/amd64 and linux/arm64, and runs the Go tests, the UI's type check, lint, tests and build, the add-on SDKs' tests, the official add-ons' vet, staticcheck and tests, the FOSSBilling server manager's tests and the end-to-end suites' own tools. The UI's build holds the first screen to its bundle budget, 250 KB of code and styles compressed, and each module to budgets of its own, both compressed: what its rest loads with its words under 20 KB, and what each of its screens, cards, tabs and settings pages adds as it loads under 200 KB ([conventions](https://github.com/vilanobeachflorida/racksail/blob/main/docs/architecture/conventions.md)). The Go tests include the documentation's: every page written and in the sidebar, every link leading to a page, every image there with alternative text, the examples building and answering as the pages say, and the [settings file](../../install/settings/) and the [translation setup](../../community/translations/) matching the code. A pull request needs it to pass on Linux, on amd64 and arm64, and on macOS. CI also runs:
 
 | Target | What it checks |
 |---|---|
@@ -48,9 +48,11 @@ It runs gofmt, go vet and staticcheck for macOS and Linux, builds for darwin, li
 | `make catalog-check` | Every item of the official catalog |
 | `make e2e-local` | The end-to-end suites against `racksail dev`; CI also compares every screen with its visual baseline |
 | `make e2e-journeys` | What people do with the panel from start to finish, from the first-boot wizard to a migration, each journey against a `racksail dev` of its own |
-| `make budgets` | `racksail dev` filled with realistic data, with every module off, with web hosting on and with everything on: each start answering within 5 seconds, every list and get within 100 ms at the 95th percentile, and idle memory, measured on Linux, under 100, 250 and 500 MB |
 | `make e2e-pseudo` | Every screen in the pseudo-locales en-XA and ar-XB: text that skipped the message catalogs, layouts that can't take longer text, and right-to-left layouts that don't mirror |
+| `make budgets` | `racksail dev` against its budgets, filled with realistic data with every module off but the network, with web hosting on, and with every module on: each start within 5 seconds, every list and get of the API within 100 ms at the 95th percentile, and on Linux, idle memory under 100, 250 and 500 MiB. The report and the panel's logs go to `build/budgets/` |
 | `make ci-lint` | The workflows, with actionlint, and the shell scripts, with shellcheck |
+
+The budgets harness is in `test/budgets`; [test/README.md](https://github.com/vilanobeachflorida/racksail/blob/main/test/README.md#budgets) says what each scenario holds and how each budget is measured.
 
 Every release also runs `make ai-eval`, the assistant's scripted scenarios for each size of model, and goes out only when they pass. `make ai-eval-live` asks a real model the same kind of questions; `make help` says what it needs.
 
@@ -74,12 +76,12 @@ bin/racksail dev --fresh --data .dev-docs
 and in another terminal:
 
 ```sh
-npm --prefix docs/site ci
+npm --prefix test/e2e ci             # the end-to-end suites' Playwright, which the script uses
 npm --prefix test/e2e run browsers   # Chromium for Playwright, once
 npm --prefix docs/site run screenshots
 ```
 
-The script makes an account with a site, a DNS zone and mail through the API, then writes each screen to `docs/site/src/assets/screenshots/`, at 1440 by 900 in US English. For a panel on another address, set `RACKSAIL_DOCS_PANEL`, such as `http://127.0.0.1:7170`. A page shows a screenshot as a Markdown image with a path relative to the page, and the build makes the copies the site serves. The site's tests check that every image a page or the README shows is there and has alternative text that says what it shows, and that every screenshot is shown somewhere.
+The script makes an account with a site, a DNS zone and mail through the API, then writes each screen to `docs/site/src/assets/screenshots/`, at 1440 by 900 in US English. Names after `--` take only those screenshots, such as `npm --prefix docs/site run screenshots -- command-bar`. For a panel on another address, set `RACKSAIL_DOCS_PANEL`, such as `http://127.0.0.1:7170`. A page shows a screenshot as a Markdown image with a path relative to the page, and the build makes the copies the site serves. The site's tests check that every image a page or the README shows is there and has alternative text that says what it shows, and that every screenshot is shown somewhere and is one the script takes.
 
 ## End-to-end tests
 

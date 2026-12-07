@@ -107,6 +107,11 @@ func TestBackupKey(t *testing.T) {
 	if _, ok := normalizeKey(key[:len(key)-5]); ok {
 		t.Error("a key missing its last group was taken")
 	}
+	// The kind's description, which the API reference carries, says the
+	// same: the whole key is typed back.
+	if d := Key.Info().Description; !strings.Contains(d, "types the whole key back") {
+		t.Errorf("the backup key's kind describes the ceremony as %q", d)
+	}
 	if fp := keyFingerprint(key); len(fp) != 9 || fp[4] != '-' || fp != keyFingerprint(key) {
 		t.Errorf("fingerprint = %q", fp)
 	}

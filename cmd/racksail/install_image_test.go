@@ -52,7 +52,7 @@ func TestInstallOnTheSimulatedImage(t *testing.T) {
 		cmd := newInstallCommand()
 		cmd.SetIn(strings.NewReader(in))
 		cmd.SetOut(io.Discard)
-		if got := waitForEnter(cmd, io.Discard, "Press Enter to try again."); got != want {
+		if got := waitForEnter(cmd, io.Discard, installer.RetryPrompt); got != want {
 			t.Errorf("waitForEnter(%q) = %v", in, got)
 		}
 	}
@@ -72,6 +72,28 @@ func TestInstallOnTheSimulatedImage(t *testing.T) {
 	}
 	if out, err := run(t, "install", "--sim", "--answers", restore); err != nil || !strings.Contains(out, "[8/8] Unmount the new system") || !strings.Contains(out, "restores") {
 		t.Errorf("restore = %s, %v", out, err)
+	}
+}
+
+// Without answers the image says so on a line of its own before the
+// terminal installer takes the console, so that the log of a serial console
+// says why nothing installs.
+func TestTheTerminalInstallerSaysWhyItAsks(t *testing.T) {
+	m, err := installer.SimulatedImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The installer stops as soon as it starts.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cmd := newInstallCommand()
+	cmd.SetContext(ctx)
+	cmd.SetIn(strings.NewReader(""))
+	var out strings.Builder
+	cmd.SetOut(&out)
+	err = terminalInstall(cmd, m.Backend(), installer.ImageSource, true)
+	if first, _, _ := strings.Cut(out.String(), "\n"); first != installer.NoAnswersNotice {
+		t.Errorf("the console began with %q (%v)", first, err)
 	}
 }
 

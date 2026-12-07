@@ -50,6 +50,10 @@ func runScenario(ctx context.Context, cfg Config, binary string, s Scenario) (Sc
 	if err != nil {
 		return result, err
 	}
+	// The panel has stopped, so everything it logged is in the file.
+	if err := explain(prepared.failed, logPath); err != nil {
+		return result, err
+	}
 	result.Data = prepared.description
 	jobs := jobsCheck(prepared.failed)
 	if jobs.Detail != "" {

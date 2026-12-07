@@ -313,6 +313,7 @@
   "automations.settings.loadFailed": "The settings couldn't load",
   "automations.settings.save": "Preview the change",
   "automations.settings.change": "Change the automations settings",
+  "automations.settings.readOnly": "Only someone who may change modules can change these.",
   "automations.settings.fields.maxRunning": "Runs at once, across every workflow",
   "automations.settings.fields.keepDays": "Keep the history of runs for, in days",
   "automations.settings.fields.keepRuns": "Runs kept for each workflow, at most",

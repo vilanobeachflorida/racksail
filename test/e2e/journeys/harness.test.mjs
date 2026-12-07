@@ -145,7 +145,7 @@ test("a script's step is how many answers came since the person last wrote", () 
   assert.deepEqual(offered({ model: "m", messages: [] }), []);
 });
 
-test("an answer streams as the OpenAI API streams one", () => {
+test("an answer streams as the chat completions API streams one", () => {
   const text = events(chunks("scripted-model", { text: "The zone is ready." }).join(""));
   assert.equal(text.at(-1), "[DONE]");
   const said = text

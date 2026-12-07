@@ -143,7 +143,7 @@ var Key = store.Define[KeySpec, KeyStatus](store.KindInfo{
 	Name: "backups.key", Prefix: "bkkey", Scope: store.ScopeServer, Singleton: true, Confirm: true,
 	Title: "Backup key", Plural: "keys",
 	Description: "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. " +
-		"It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, " +
+		"It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, " +
 		"and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
 	Risks: store.Risks{Create: store.RiskHigh, Update: store.RiskHigh, Delete: store.RiskCritical},
 	UI: store.UIHints{

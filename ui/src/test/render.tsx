@@ -204,6 +204,7 @@ export function renderShell({
   theme = {},
   live = fakeLive().live,
   session = null,
+  queryClient,
 }: {
   modules: ModuleEntry[];
   /** Where the rests of entries that have one load from, for tests that hold them back. */
@@ -219,8 +220,10 @@ export function renderShell({
   live?: LiveClient;
   /** Who is signed in, for screens that differ by who is looking. */
   session?: PanelSession | null;
+  /** The query client, for tests that keep data as the app does; one that keeps nothing by default. */
+  queryClient?: QueryClient;
 }) {
-  const client = testQueryClient();
+  const client = queryClient ?? testQueryClient();
   const router = createAppRouter(modules, client, createMemoryHistory({ initialEntries: [path] }));
   const assistant = modules.find((m) => m.assistant)?.assistant ?? null;
   // The app sets the page's language once its messages load.

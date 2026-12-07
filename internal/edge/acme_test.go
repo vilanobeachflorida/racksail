@@ -142,11 +142,11 @@ func TestACMECertificates(t *testing.T) {
 		t.Skip("issues certificates from a test CA")
 	}
 	ctx := context.Background()
-	httpAddr, err := resolveAddr("127.0.0.1:0")
+	httpAddr, err := resolveAddr("127.0.0.1:0", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	httpsAddr, err := resolveAddr("127.0.0.1:0")
+	httpsAddr, err := resolveAddr("127.0.0.1:0", true)
 	if err != nil {
 		t.Fatal(err)
 	}

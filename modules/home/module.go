@@ -56,6 +56,8 @@ type Module struct {
 	secretMu sync.Mutex
 	// namesMu has dynamic DNS names checked one at a time.
 	namesMu sync.Mutex
+	// madeMu guards the list of the secrets the module made for clients.
+	madeMu sync.Mutex
 }
 
 // New returns the module.

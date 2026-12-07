@@ -30,13 +30,18 @@ test("installs a container app and publishes it through the edge", async ({ page
   await expect(web).toContainText("Everyone, for interfaces with a sign-in of their own");
 
   // The edge serves the name with a certificate for it and hands visitors
-  // to the app's port on the server. racksail dev's containers are
-  // simulated, with no process behind the port, so the edge says the app
-  // isn't answering, where a server's would answer.
+  // to the app's port on the server, where whoami answers with the
+  // request that reached it: the visitor's, as the edge passes it on.
   await expect
     .poll(async () => (await visit(panel, "whoami.example.com").catch(() => undefined))?.status, { timeout: 60_000 })
-    .toBe(502);
-  const answer = await visit(panel, "whoami.example.com");
+    .toBe(200);
+  const answer = await visit(panel, "whoami.example.com", "/hello?from=journey");
   expect(answer.names).toContain("whoami.example.com");
-  expect(answer.body).toMatch(/The site isn(&#39;|')t answering/);
+  expect(answer.status).toBe(200);
+  expect(answer.body).toMatch(/^Hostname: \S+\n/);
+  expect(answer.body).toContain("IP: 127.0.0.1\n");
+  expect(answer.body).toContain("GET /hello?from=journey HTTP/1.1\r\n");
+  expect(answer.body).toContain("Host: whoami.example.com\r\n");
+  expect(answer.body).toContain("X-Forwarded-Proto: https\r\n");
+  expect(answer.body).toContain("X-Forwarded-Host: whoami.example.com\r\n");
 });

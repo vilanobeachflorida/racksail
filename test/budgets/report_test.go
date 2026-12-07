@@ -52,7 +52,8 @@ func TestScenariosHoldDecisionR5sTargets(t *testing.T) {
 	}
 }
 
-func sampleReport() *Report {
+func sampleReport(t *testing.T) *Report {
+	t.Helper()
 	latency := LatencyResult{
 		Operations: []Timing{
 			{ID: "listJobs", Path: "/api/v1/jobs", P95: 120 * time.Millisecond, Max: 130 * time.Millisecond},
@@ -76,7 +77,7 @@ func sampleReport() *Report {
 			Name: "core", Title: "every module off", Data: "3 admins and 25 accounts",
 			Checks: []Check{
 				startCheck("start-up, fresh", 900*time.Millisecond, []string{"network.firewall"}),
-				jobsCheck([]failedJob{{ID: "job_1", Type: "backups.archive", Title: "Make an archive of the account", Error: "The server ran into an unexpected error."}}),
+				jobsCheck([]failedJob{archiveJob(archiveError(t, "data/web/cust001.example.com.tar.zst", "data/mail/box0@cust001.example.com.tar"))}),
 				startCheck("start-up, with its data", 6*time.Second, nil),
 				latencyCheck(latency),
 				coverageCheck(latency),
@@ -89,7 +90,7 @@ func sampleReport() *Report {
 }
 
 func TestReportSaysWhatWasMissedAndWhatWasntTimed(t *testing.T) {
-	r := sampleReport()
+	r := sampleReport(t)
 	missed := r.Missed()
 	if len(missed) != 3 || !strings.Contains(missed[0], "core, start-up, with its data: 6.00 s of a 5.00 s budget") ||
 		!strings.Contains(missed[1], "core, list and get, 95th percentile: 120.0 ms") || !strings.Contains(missed[2], "core, list and get, coverage: 1 missed") {
@@ -127,7 +128,7 @@ func TestReportSaysWhatWasMissedAndWhatWasntTimed(t *testing.T) {
 
 func TestReportWritesTextAndJSON(t *testing.T) {
 	dir := t.TempDir()
-	r := sampleReport()
+	r := sampleReport(t)
 	if err := r.Write(dir); err != nil {
 		t.Fatal(err)
 	}

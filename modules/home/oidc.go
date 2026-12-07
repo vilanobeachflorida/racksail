@@ -317,6 +317,22 @@ func (p *oidcProvider) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This sign-in was started in another browser. Start it again from the app in this one.", http.StatusForbidden)
 		return
 	}
+	// The app may have gone, or its addresses changed, since the sign-in
+	// started; an address it no longer has isn't trusted with a code or an
+	// error, so neither goes back before the app's addresses are checked.
+	client, err := p.storage.clientResource(ctx, req.clientID)
+	if errors.Is(err, errNotFound) {
+		http.Error(w, "The app this sign-in started from isn't set up to sign in here any more.", http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		http.Error(w, "This sign-in can't go on right now. Try again in a moment.", http.StatusServiceUnavailable)
+		return
+	}
+	if err := op.ValidateAuthReqRedirectURI(&oidcClient{spec: client.Spec}, req.redirectURI, req.responseType); err != nil {
+		http.Error(w, "The app no longer takes people back to where this sign-in started. Start it again from the app.", http.StatusBadRequest)
+		return
+	}
 	silent := slices.Contains(req.prompt, oidc.PromptNone)
 	actor, signedIn := auth.ActorFrom(ctx)
 	if !signedIn || actor.Pending != "" || actor.Type != auth.ActorUser {
@@ -342,17 +358,6 @@ func (p *oidcProvider) login(w http.ResponseWriter, r *http.Request) {
 	// nobody else.
 	if req.hint != "" && req.hint != string(actor.ID) {
 		op.AuthRequestError(w, r, req, oidc.ErrLoginRequired().WithDescription("someone else is signed in"), p.provider)
-		return
-	}
-	client, err := p.storage.clientResource(ctx, req.clientID)
-	if err != nil {
-		op.AuthRequestError(w, r, req, oidc.ErrServerError().WithDescription("the app isn't set up any more"), p.provider)
-		return
-	}
-	// The app's addresses may have changed since the sign-in started, and
-	// one it no longer has isn't trusted with a code or an error.
-	if err := op.ValidateAuthReqRedirectURI(&oidcClient{spec: client.Spec}, req.redirectURI, req.responseType); err != nil {
-		http.Error(w, "The app no longer takes people back to where this sign-in started. Start it again from the app.", http.StatusBadRequest)
 		return
 	}
 	if err := p.allowed(ctx, actor, client); err != nil {

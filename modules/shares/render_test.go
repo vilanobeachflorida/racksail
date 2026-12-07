@@ -72,10 +72,11 @@ func TestRenderSamba(t *testing.T) {
 		}},
 		// What system.samba.global and system.samba.share hooks patched in:
 		// a stricter protocol floor and encryption replace Racksail's own
-		// settings where they are, and the rest follow.
+		// settings where they are, another log level still logs the
+		// sign-ins Samba refuses, and the rest follow.
 		{"patched.conf", sambaConfig{
 			Global: sambaGlobal{Workgroup: "OFFICE", Extra: map[string]string{
-				"server min protocol": "SMB3_11", "smb encrypt": "required", "hosts allow": "10.0.0.0/8",
+				"server min protocol": "SMB3_11", "smb encrypt": "required", "hosts allow": "10.0.0.0/8", "log level": "3",
 			}},
 			Shares: []sambaShare{{Name: "Docs", Path: tankShares + "share_docs/data", Write: []string{unixUser("ann")},
 				Extra: map[string]string{"veto files": "/.DS_Store/Thumbs.db/", "max connections": "20"}}},
@@ -232,6 +233,12 @@ func TestRenderWebDAV(t *testing.T) {
 	golden(t, "webdav/httpd.conf", conf)
 	if err := checkWebDAVConfig(conf); err != nil {
 		t.Errorf("the agent refuses the module's own render: %v", err)
+	}
+	// The edge counts every 401 to a request with credentials as a wrong
+	// password, so a share user a share refuses, such as a reader writing,
+	// must be answered 403 in every share.
+	if n := strings.Count(string(conf), "\n    AuthzSendForbiddenOnFailure On\n"); n != len(shares) {
+		t.Errorf("%d of %d shares answer the share users they refuse with 403", n, len(shares))
 	}
 	units, err := webdavUnitFiles()
 	if err != nil {

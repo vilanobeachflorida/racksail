@@ -357,6 +357,32 @@ describe("the network screens", () => {
     expect(sent.some((r) => r.path === "/api/v1/network/changes/pending")).toBe(false);
   });
 
+  it("say which file shares' sign-ins banned an address", async () => {
+    const smb = { ...ban, address: "192.168.1.50", jail: "smb", reason: "20 failed SMB sign-ins" };
+    const webdav = {
+      ...ban,
+      address: "203.0.113.68",
+      jail: "webdav",
+      reason: "20 failed WebDAV sign-ins",
+    };
+    const watching = resource(firewall.id, "network.firewall", firewall.spec, {
+      jails: [
+        { name: "smb", maxRetry: 20, findTime: 600, banTime: 1800 },
+        { name: "webdav", maxRetry: 20, findTime: 600, banTime: 3600 },
+      ],
+    });
+    render("/network/bans", {
+      "GET /api/v1/network/bans": () => json({ bans: [smb, webdav], total: 2 }),
+      "GET /api/v1/network/firewall": () => json({ items: [watching] }),
+    });
+    const table = await screen.findByRole("table", { name: "Banned now" });
+    expect(within(table).getByText("SMB sign-ins")).toBeInTheDocument();
+    expect(within(table).getByText("WebDAV sign-ins")).toBeInTheDocument();
+    const watchers = screen.getByRole("table", { name: "Watchers" });
+    expect(within(watchers).getByText("SMB sign-ins")).toBeInTheDocument();
+    expect(within(watchers).getByText("WebDAV sign-ins")).toBeInTheDocument();
+  });
+
   it("pages through the bans", async () => {
     const user = userEvent.setup();
     const second = { ...ban, address: "203.0.113.67" };

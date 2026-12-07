@@ -61,11 +61,14 @@ test("adds a mail domain and a mailbox, and checks and fixes the domain's delive
     await expect(check(page, "DMARC")).toContainText("Could be better");
     await check(page, "DMARC").getByRole("button", { name: "Quarantine what fails DMARC" }).click();
     await applyPreview(page, "Quarantine mail that fails example.com's DMARC");
-    await page.getByRole("button", { name: "Check again" }).click();
+    // The check passes once the policy is the domain's, which the screen
+    // reads again when the change applies. The record follows once the
+    // domain's reconcile publishes it, so check again until it shows.
     await expect(check(page, "DMARC")).toContainText("Passes", { timeout: 60_000 });
-    await expect(page.getByRole("row", { name: /^_dmarc\.example\.com TXT v=DMARC1; p=quarantine;/ })).toContainText(
-      "Passes",
-      { timeout: 60_000 },
-    );
+    const quarantined = page.getByRole("row", { name: /^_dmarc\.example\.com TXT v=DMARC1; p=quarantine;/ });
+    await expect(async () => {
+      await page.getByRole("button", { name: "Check again" }).click({ timeout: 10_000 });
+      await expect(quarantined).toContainText("Passes", { timeout: 5_000 });
+    }).toPass({ timeout: 60_000 });
   });
 });

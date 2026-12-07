@@ -36,6 +36,9 @@ type Module struct {
 	// busy holds the slots of work running now, which the module's
 	// concurrency limits, and the destinations and policies it runs at.
 	busy map[string]bool
+	// following stops following the change sets applied, which start the
+	// jobs of imports applied from their previews.
+	following func()
 	// loop stops the scheduler, and lastTick is when it last looked at
 	// what is due.
 	stop     context.CancelFunc
@@ -146,8 +149,9 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 }
 
 // Start implements modules.Starter: it handles the module's jobs on the
-// panel's queue and starts the scheduler, which starts backups,
-// snapshots, checks, restore tests and copies when they are due.
+// panel's queue, follows the change sets applied for the imports they
+// make, and starts the scheduler, which starts backups, snapshots,
+// checks, restore tests and copies when they are due.
 func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.use(svc)
 	if err := m.handleJobs(svc); err != nil {
@@ -155,6 +159,9 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.following == nil && svc.Events != nil {
+		m.following = m.followImports(svc.Events)
+	}
 	if m.stop != nil || svc.Agent == nil {
 		return nil
 	}
@@ -173,9 +180,12 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 // due. Their data stays.
 func (m *Module) Stop(ctx context.Context) error {
 	m.mu.Lock()
-	cancel, done, svc := m.stop, m.done, m.svc
-	m.stop, m.done = nil, nil
+	cancel, done, svc, following := m.stop, m.done, m.svc, m.following
+	m.stop, m.done, m.following = nil, nil, nil
 	m.mu.Unlock()
+	if following != nil {
+		following()
+	}
 	if cancel != nil {
 		cancel()
 		select {

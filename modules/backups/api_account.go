@@ -17,7 +17,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
-	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -274,8 +273,9 @@ type importInput struct {
 // resources, and what was left out.
 type ImportResult struct {
 	ChangeSet *changeset.ChangeSet `json:"changeSet" doc:"The change that makes the archive's resources"`
-	// Job puts the data in place once the change applied.
-	Job     store.ID                   `json:"job,omitempty" doc:"The job that puts the archive's data in place once the change applied"`
+	// Job puts the data in place once the change applied. A preview has
+	// none: its job starts once it is applied.
+	Job     store.ID                   `json:"job,omitempty" doc:"The job that puts the archive's data in place once the change applied; a preview's starts once it is applied"`
 	Skipped []capabilities.SkippedItem `json:"skipped,omitempty" doc:"What of the archive wasn't imported, with why"`
 }
 
@@ -335,7 +335,8 @@ func (m *Module) registerArchives(a huma.API, svc *modules.Services) {
 		Summary: "Import an account archive",
 		Description: "Imports an account archive, from Racksail or a migration, that is on the server, such as one uploaded into the account's files: " +
 			"its manifest and every file are checked, each module makes again the things it keeps, as one change, and a job then puts their data in " +
-			"place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept.",
+			"place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept. A preview applied " +
+			"later by its ID starts the job then, and a retry with the same Idempotency-Key answers with the same change, job and skipped items.",
 		Responses: api.ChangeResponses(a, typeOfImportResult, "What the import would make, without making it", "The import, applied; its job puts the data in place"),
 	}
 	api.Describe(&op, api.Info{Kind: Archive.Name(), Operation: "import", Permission: string(auth.KindPermission(Archive.Name(), "create")), Risk: store.RiskMedium,
@@ -358,31 +359,44 @@ func (m *Module) registerArchives(a huma.API, svc *modules.Services) {
 			if err != nil {
 				return nil, err
 			}
-			out := &ImportOutput{Status: earlier.Status}
-			out.Body.ChangeSet = earlier.Body
-			return out, nil
+			return m.replayImport(ctx, svc, earlier.Body, earlier.Status)
 		}
 		plan, err := m.planImport(ctx, svc, scope, in.Body)
 		if err != nil {
 			return nil, err
 		}
+		// The import is kept before its change set is submitted, so its job
+		// starts however that change set comes to be applied.
+		actor, _ := api.Actor(ctx)
+		imp := newImportRecord(plan, scope, in.Body.Path, actor, m.clock())
+		rec := m.records()
+		if err := rec.PutImport(ctx, imp); err != nil {
+			return nil, err
+		}
 		submitted, err := api.Submit(ctx, svc.Pipeline, in.ChangeParams, plan.Request)
 		if err != nil {
+			if dropErr := rec.DropImport(context.WithoutCancel(ctx), imp.ID); dropErr != nil && svc.Log != nil {
+				svc.Log.Warn("backups: forgetting an import that wasn't made", "import", imp.ID, "error", dropErr)
+			}
 			return nil, err
 		}
 		out := &ImportOutput{Status: submitted.Status}
 		out.Body.ChangeSet, out.Body.Skipped = submitted.Body, plan.Skipped
 		if in.DryRun {
+			// Its job starts once the preview is applied, by its ID.
+			if _, err := rec.UpdateImport(ctx, imp.ID, func(_ context.Context, kept *importRecord) error {
+				kept.ChangeSet = submitted.Body.ID
+				return nil
+			}); err != nil {
+				return nil, err
+			}
 			return out, nil
 		}
-		actor, _ := api.Actor(ctx)
-		job, err := svc.Jobs.Enqueue(ctx, jobImport, importArgsOf(plan, in.Body.Path, submitted.Body.ID), jobs.Options{
-			Title: "Unpack the imported archive and put its data in place", Actor: actor, Scope: scope,
-		})
+		started, err := m.startImport(ctx, svc, imp.ID, submitted.Body.ID, actor)
 		if err != nil {
 			return nil, err
 		}
-		out.Body.Job = job.ID
+		out.Body.Job = started.Job
 		return out, nil
 	})
 }

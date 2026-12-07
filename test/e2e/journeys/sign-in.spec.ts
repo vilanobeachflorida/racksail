@@ -31,18 +31,17 @@ async function signedIn(page: Page) {
   expect(session.user.username).toBe(admin.username);
 }
 
-/** Answers "confirm it's you" with the password, when the panel asks. */
-async function confirmIfAsked(page: Page) {
+/**
+ * Answers "confirm it's you" with the password. Setting up a way to sign in
+ * asks for it, and a session that has just signed in hasn't confirmed it's
+ * them yet.
+ */
+async function confirmIt(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Confirm it's you" });
-  const asked = await dialog
-    .waitFor({ timeout: 3_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (asked) {
-    await dialog.getByRole("textbox", { name: "Password" }).fill(admin.password);
-    await dialog.getByRole("button", { name: "Check and continue" }).click();
-    await expect(dialog).toBeHidden();
-  }
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Password" }).fill(admin.password);
+  await dialog.getByRole("button", { name: "Check and continue" }).click();
+  await expect(dialog).toBeHidden();
 }
 
 /** A passkey the browser holds itself, as a phone or a security key would. */
@@ -95,7 +94,7 @@ test("signs in with a password, an authenticator app, a recovery code and a pass
   await test.step("an authenticator app", async () => {
     await page.goto("/settings/security");
     await page.getByRole("button", { name: "Set up", exact: true }).first().click();
-    await confirmIfAsked(page);
+    await confirmIt(page);
     const setup = page.getByRole("dialog");
     const secret = (await setup.getByLabel("Secret", { exact: true }).inputValue()).replace(/\s/g, "");
     expect(secret).toMatch(/^[A-Z2-7]{16,}$/);
@@ -141,7 +140,7 @@ test("signs in with a password, an authenticator app, a recovery code and a pass
     const add = page.getByRole("dialog", { name: "Add a passkey" });
     await add.getByLabel("Name", { exact: true }).fill("Virtual key");
     await add.getByRole("button", { name: "Add a passkey" }).click();
-    await confirmIfAsked(page);
+    await confirmIt(page);
     await expect(page.getByText("Virtual key")).toBeVisible();
 
     await signOut(page);

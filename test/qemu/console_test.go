@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/installer"
 )
 
 // screenCells lays out lines on a console of cols columns, as /dev/vcsu or
@@ -53,6 +55,45 @@ func TestParseScreen(t *testing.T) {
 	} {
 		if got, err := parseScreen(c.header, c.cells, 4); err == nil {
 			t.Errorf("%s: parseScreen = %q", name, got)
+		}
+	}
+}
+
+// The harness stops at every line after which the installer image waits for
+// someone at the console, as the installer says it.
+func TestWatchSerialStopsAtEveryWait(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "install-serial.log")
+	write := func(log string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(log), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Without answers the terminal installer draws its screens, which
+	// would hold the run until the install's time is up: the line before
+	// them stops it. GRUB's menu entry of the same name doesn't.
+	boot := "\x1b[1;1H\x1b[7m*Install Racksail\x1b[0m\r\n[  3.1] Booting\r\n"
+	write(boot)
+	if line, ok := findMarker(file, installStopped); ok {
+		t.Errorf("the boot menu is a stop: %q", line)
+	}
+	write(boot + installer.NoAnswersNotice + "\r\n\x1b[?1049h\x1b[2J\x1b[1;1H Install Racksail \x1b[2;1H Restore a server from its backup\r\n")
+	if line, ok := findMarker(file, installStopped); !ok || line != installer.NoAnswersNotice {
+		t.Errorf("no answers: %q, %v", line, ok)
+	}
+
+	// Answers that leave the restart to someone stop it too.
+	progress := boot + "Using the answers from /dev/sda.\r\n[8/8] Finish the install\r\n"
+	write(progress + "Racksail is installed. Remove the installer's USB stick or disc.\r\n" + installer.RestartPrompt + "\r\n")
+	if line, ok := findMarker(file, installStopped); !ok || line != installer.RestartPrompt {
+		t.Errorf("no restart: %q, %v", line, ok)
+	}
+
+	// And so does every other line the installer waits after.
+	for _, wait := range installer.ConsoleWaits {
+		write(progress + wait + "\r\n")
+		if line, ok := findMarker(file, installStopped); !ok || line != wait {
+			t.Errorf("waiting after %q: %q, %v", wait, line, ok)
 		}
 	}
 }

@@ -606,6 +606,84 @@ func TestOIDCSignInStaysWithItsBrowser(t *testing.T) {
 	}
 }
 
+// A sign-in whose app moved its address, or went, while it was under way
+// sends nothing back to the address it started from: not the errors that
+// prompt=none and a hint naming someone else answer with, which go back
+// to the app while it is still there, and not a code.
+func TestOIDCErrorsGoBackOnlyToTheAppsAddresses(t *testing.T) {
+	oe := newOIDCEnv(t)
+	ann := auth.DirectoryUser{ID: store.NewID("user"), Username: "ann"}
+	bob := auth.DirectoryUser{ID: store.NewID("user"), Username: "bob"}
+	redirect, challenge := oe.wikiApp(t, ann, bob)
+	oe.signIn(ann.ID, session{signedIn: time.Now(), method: "passkey"})
+	oe.signIn(bob.ID, session{signedIn: time.Now(), method: "passkey"})
+	annBrowser, bobBrowser, away := oe.browser(t), oe.browser(t), oe.browser(t)
+	code := codeOf(oe.send(t, annBrowser, http.MethodGet, oe.authorize(t, annBrowser, "wiki", redirect, challenge), string(ann.ID), nil, sameSite))
+	if code == "" {
+		t.Fatal("Ann's sign-in got no code")
+	}
+	_, annToken := oe.claimsOf(t, code, redirect)
+
+	// Each sign-in, started while the wiki is as it was, and what it ends
+	// with there.
+	type signIn struct {
+		name    string
+		browser *http.Client
+		user    string
+		more    url.Values
+		answer  string
+	}
+	signIns := []signIn{
+		{"signed out with prompt=none", away, "", url.Values{"prompt": {"none"}}, "login_required"},
+		{"Bob, where the app expects Ann", bobBrowser, string(bob.ID), url.Values{"id_token_hint": {annToken}}, "login_required"},
+		{"Ann", annBrowser, string(ann.ID), nil, ""},
+	}
+	start := func() []string {
+		var out []string
+		for _, s := range signIns {
+			out = append(out, oe.authorizeWith(t, s.browser, "wiki", redirect, challenge, s.more))
+		}
+		return out
+	}
+	for i, login := range start() {
+		s := signIns[i]
+		resp := oe.send(t, s.browser, http.MethodGet, login, s.user, nil, sameSite)
+		if s.answer == "" {
+			if codeOf(resp) == "" {
+				t.Errorf("%s: no code: %d %s", s.name, resp.StatusCode, resp.Header.Get("Location"))
+			}
+		} else if got := errorOf(t, resp, redirect); got != s.answer {
+			t.Errorf("%s answered %q, not %q", s.name, got, s.answer)
+		}
+	}
+
+	ended := func(when string, logins []string) {
+		t.Helper()
+		for i, login := range logins {
+			s := signIns[i]
+			resp := oe.send(t, s.browser, http.MethodGet, login, s.user, nil, sameSite)
+			if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("Location") != "" {
+				t.Errorf("%s, %s: %d %s", s.name, when, resp.StatusCode, resp.Header.Get("Location"))
+			}
+		}
+	}
+	apps, _, err := OIDCClient.List(context.Background(), oe.Store, store.Query{Index: map[string]string{"clientId": "wiki"}})
+	if err != nil || len(apps) != 1 {
+		t.Fatalf("the wiki: %v", err)
+	}
+	moving := start()
+	moved := apps[0].Spec
+	moved.RedirectURIs = []string{"https://wiki.example.com/oidc/callback"}
+	oe.apply(t, "Move the wiki's callback", changeset.Change{Op: changeset.OpUpdate, Kind: OIDCClient.Name(), ID: apps[0].ID, Spec: mustJSON(moved)})
+	ended("once the wiki moved", moving)
+
+	moved.RedirectURIs = []string{redirect}
+	oe.apply(t, "Move the wiki's callback back", changeset.Change{Op: changeset.OpUpdate, Kind: OIDCClient.Name(), ID: apps[0].ID, Spec: mustJSON(moved)})
+	going := start()
+	oe.apply(t, "Stop the wiki signing in with Racksail", remove(OIDCClient.Name(), apps[0].ID))
+	ended("once the wiki went", going)
+}
+
 // An app may ask that nothing be shown, which answers it at once, or that
 // the person have proved who they are lately, which sends someone who
 // signed in longer ago to confirm it's them first; the ID token says when
