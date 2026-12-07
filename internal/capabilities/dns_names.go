@@ -25,7 +25,8 @@ type DNSNameUsers interface {
 	NamesUnder(ctx context.Context, rd store.Reader, domain string) ([]DNSNameUse, error)
 }
 
-// DNSNameUse is a name a resource serves.
+// DNSNameUse is a name a resource serves. A name of the server's own, such
+// as its hostname, has the server's scope and no resource.
 type DNSNameUse struct {
 	Name     string
 	Resource store.ID

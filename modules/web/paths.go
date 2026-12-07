@@ -115,13 +115,22 @@ func temporaryHost(label, fqdn, address string) string {
 		sum := sha256.Sum256([]byte(label))
 		label = "site-" + hex.EncodeToString(sum[:])[:8]
 	}
-	switch {
-	case strings.Contains(fqdn, ".") && !strings.HasSuffix(fqdn, ".localdomain") && !strings.HasSuffix(fqdn, ".local"):
-		return label + "." + strings.ToLower(strings.TrimSuffix(fqdn, "."))
-	case address != "":
+	if parent, ok := serverDomain(fqdn); ok {
+		return label + "." + parent
+	}
+	if address != "" {
 		return label + "." + strings.NewReplacer(".", "-", ":", "-").Replace(address) + ".sslip.io"
 	}
 	return label + ".localhost"
+}
+
+// serverDomain is the server's fully qualified name, which temporary
+// addresses are made under, when it has one the world can know it by.
+func serverDomain(fqdn string) (string, bool) {
+	if !strings.Contains(fqdn, ".") || strings.HasSuffix(fqdn, ".localdomain") || strings.HasSuffix(fqdn, ".local") {
+		return "", false
+	}
+	return strings.ToLower(strings.TrimSuffix(fqdn, ".")), true
 }
 
 // releaseDir is a release's directory.

@@ -80,9 +80,11 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 // namesInUse keeps a new zone off the names someone else's sites and mail
 // domains use here, as checkPlacement keeps it off their zones: the zone
 // would decide where those names point, take their visitors and mail, and
-// keep their owners from changing their own sites. Only who may make zones
-// for both owners may make it, as when the domain changes hands. Modules
-// that are off keep their names, which come back with them.
+// keep their owners from changing their own sites. The server's own name,
+// which sites' temporary addresses are under, is the server's admins'.
+// Only who may make zones for both owners may make it, as when the domain
+// changes hands. Modules that are off keep their names, which come back
+// with them.
 func (m *Module) namesInUse(ctx context.Context, c *hooks.Context) error {
 	reg := m.capabilities()
 	rd, ok := store.ReaderFrom(ctx)
@@ -100,9 +102,14 @@ func (m *Module) namesInUse(ctx context.Context, c *hooks.Context) error {
 			return err
 		}
 		for _, u := range uses {
-			if u.Scope != c.Change.Scope && !actorMay(ctx, create, u.Scope) {
-				return i18n.Invalid(i18n.Field("spec.name", ErrNameInUse, "zone", spec.Name, "name", u.Name))
+			if u.Scope == c.Change.Scope || actorMay(ctx, create, u.Scope) {
+				continue
 			}
+			code := ErrNameInUse
+			if u.Resource == "" {
+				code = ErrServerName
+			}
+			return i18n.Invalid(i18n.Field("spec.name", code, "zone", spec.Name, "name", u.Name))
 		}
 	}
 	return nil

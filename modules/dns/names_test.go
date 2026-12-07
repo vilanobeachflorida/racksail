@@ -44,4 +44,16 @@ func TestZonesStayOffNamesOthersUse(t *testing.T) {
 	e.MustApply(t, changeset.Request{Title: "Give Bob a zone", Changes: []changeset.Change{
 		zoneChange(t, bob, ZoneSpec{Name: "alice-mail.example"}),
 	}})
+
+	// The server's own name, which sites' temporary addresses are under, is
+	// the server's admins' to put in a zone, whoever has a site.
+	names.Use(capabilities.DNSNameUse{Name: "web1.example.net", Scope: store.ServerScope()})
+	for _, name := range []string{"web1.example.net", "example.net"} {
+		_, err := e.Submit(t, changeset.Request{Title: "Create " + name, Actor: owner(bob), DryRun: true,
+			Changes: []changeset.Change{zoneChange(t, bob, ZoneSpec{Name: name})}})
+		refused(t, err, name+" from an account", "this server's own name, web1.example.net")
+	}
+	e.MustApply(t, changeset.Request{Title: "Give Bob the server's domain", Changes: []changeset.Change{
+		zoneChange(t, bob, ZoneSpec{Name: "example.net"}),
+	}})
 }

@@ -326,3 +326,50 @@ func TestSitesSayWhichNamesTheyServe(t *testing.T) {
 		}
 	}
 }
+
+// Sites' and previews' temporary addresses are in use too, and so is the
+// server's own name, which they are under and which is the server's, so no
+// other account's zone takes them.
+func TestTemporaryAddressesAreInUse(t *testing.T) {
+	e := newTestEnv(t)
+	url := "https://git.example.com/acme/app.git"
+	heads := SimulateRepository(url, map[string]SimCommit{
+		"main":      {Author: "Ann", Message: "Launch", Files: map[string]string{"index.html": "<h1>App</h1>"}},
+		"feature/x": {Author: "Bo", Message: "Try X", Files: map[string]string{"index.html": "<h1>X</h1>"}},
+	})
+	s := e.create(t, SiteSpec{Name: "app", Stack: StackStatic, Source: SiteSource{Type: SourceGit, Git: GitSource{URL: url, AutoDeploy: true}},
+		Previews: PreviewSettings{Enabled: true}}, map[string]string{"source.git.webhookSecret": "s3cret"})
+	if res := e.push(t, s.ID, "s3cret", map[string]any{"ref": "refs/heads/feature/x", "after": heads["feature/x"]}); res.Result != "previewed" {
+		t.Fatalf("the push to feature/x did %q: %s", res.Result, res.Reason)
+	}
+	s, p := e.site(t, s.ID), e.previewOf(t, s.ID, "feature/x")
+	fqdn, _ := e.mod.serverName()
+	server, ok := serverDomain(fqdn)
+	site, preview := urlHost(s.Status.URL), urlHost(p.Status.URL)
+	if !ok || !strings.HasSuffix(site, "."+server) || !strings.HasSuffix(preview, "."+server) {
+		t.Fatalf("the server is %q, the site is at %q and its preview at %q", fqdn, s.Status.URL, p.Status.URL)
+	}
+
+	names := dnsNames{m: e.mod}
+	uses, err := names.NamesUnder(context.Background(), e.Store, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]capabilities.DNSNameUse{
+		server:  {Name: server, Scope: store.ServerScope()},
+		site:    {Name: site, Resource: s.ID, Kind: Site.Name(), Scope: e.scope},
+		preview: {Name: preview, Resource: p.ID, Kind: Preview.Name(), Scope: e.scope},
+	}
+	if len(uses) != len(want) {
+		t.Errorf("under %s sites use %+v", server, uses)
+	}
+	for _, u := range uses {
+		if u != want[u.Name] {
+			t.Errorf("under %s: %+v, want %+v", server, u, want[u.Name])
+		}
+	}
+	// A zone of the site's address would hold that address alone.
+	if uses, err := names.NamesUnder(context.Background(), e.Store, site); err != nil || len(uses) != 1 || uses[0] != want[site] {
+		t.Errorf("under %s sites use %+v (%v)", site, uses, err)
+	}
+}
