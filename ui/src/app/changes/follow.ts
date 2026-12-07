@@ -168,6 +168,22 @@ export function track(host: TrackerHost, cs: ChangeSet, options: TrackOptions = 
         announce(host, cs, job.progress);
       }
     },
+    // A stream that connects again sends where the job is; one that waits
+    // for a connection doesn't, so the change set says whether it ended.
+    onReset: (reason) => {
+      if (reason !== "waiting") {
+        return;
+      }
+      getChangeSet(host.api, cs.id).then(
+        (now) => {
+          if (now.state !== "planned" && now.state !== "applying") {
+            void finish(host, cs);
+          }
+        },
+        // The next try, or the stream once it connects, says.
+        () => {},
+      );
+    },
   });
 }
 

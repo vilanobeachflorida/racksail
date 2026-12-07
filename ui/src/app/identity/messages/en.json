@@ -307,6 +307,7 @@
   "identity.profileDetailsDescription": "How the panel names you, where it reaches you, and its language.",
   "identity.profileFailed": "Your account couldn't load",
   "identity.profileHome": "You belong to",
+  "identity.profilePreview": "Change your details",
   "identity.profileRoles": "Roles",
   "identity.profileSaved": "Your details are saved.",
   "identity.profileTitle": "Profile",

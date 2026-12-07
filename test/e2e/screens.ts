@@ -42,9 +42,14 @@ const panelScreens = [
  * links to and the ID of the user the suites act as, when the panel has a
  * session: the first screen, every one the navigation offers, the panel's
  * own screens, the page of that user, and the page for addresses that
- * don't exist, each once.
+ * don't exist, each once. The navigation always ends with Settings, so
+ * links without it weren't read from the navigation at all, and the suites
+ * would check only the panel's own screens.
  */
 export function screenList(linked: string[], user?: string): Screen[] {
+  if (!linked.includes("/settings")) {
+    throw new Error(`the navigation wasn't read: it linked to ${JSON.stringify(linked)}, without /settings`);
+  }
   const named = (path: string): Screen => ({ path, name: path });
   const all = [
     named("/"),
@@ -58,15 +63,27 @@ export function screenList(linked: string[], user?: string): Screen[] {
 
 /**
  * The screens the browser suites check on the panel under test, whose
- * navigation includes each module's screens that are on.
+ * navigation includes each module's screens that are on. On a phone the
+ * navigation is in the sheet the top bar's menu opens, as the rail is
+ * hidden there, so the sheet is opened to read it and closed again.
  */
 export async function screens(page: Page): Promise<Screen[]> {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
-  const linked = await page
-    .getByRole("navigation")
+  const menu = page.locator("#menu-button");
+  const phone = await menu.isVisible();
+  if (phone) {
+    await menu.click();
+  }
+  const navigation = phone ? page.getByRole("dialog").getByRole("navigation") : page.getByRole("navigation");
+  await navigation.locator("a[href='/settings']").first().waitFor();
+  const linked = await navigation
     .locator("a[href^='/']")
     .evaluateAll((links) => links.map((a) => new URL((a as HTMLAnchorElement).href).pathname));
+  if (phone) {
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+  }
   const session = await page.request.get("/api/v1/session");
   const user = session.ok() ? ((await session.json()) as { user: { id: string } }).user.id : undefined;
   return screenList(linked, user);

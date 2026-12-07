@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import Jobs from "@/app/jobs-panel";
 import type { Job, LogLine } from "@/lib/changes";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, fakeLive, json, renderWithProviders } from "@/test/render";
+import { LiveClient } from "@/lib/live";
+import { FakeEventSource, fakeApi, fakeLive, json, renderWithProviders } from "@/test/render";
 import { JobLog, JobsDrawer } from "./jobs-drawer";
 
 const job = (id: string, state: Job["state"], extra: Partial<Job> = {}): Job => ({
@@ -184,6 +185,48 @@ describe("the jobs drawer", () => {
       }),
     );
     expect(await screen.findByText("Apply job_10")).toBeInTheDocument();
+  });
+
+  it("reads a running job's log while its stream waits for a connection", async () => {
+    const sources: FakeEventSource[] = [];
+    const live = new LiveClient({
+      open: (url) => {
+        const source = new FakeEventSource(url);
+        sources.push(source);
+        return source as unknown as EventSource;
+      },
+      maxConnections: 1,
+      pollInterval: 20,
+    });
+    const unpacking = line("Unpacking");
+    let lines = [unpacking];
+    const api = fakeApi({
+      "GET /api/v1/jobs": () => json({ jobs: [job("job_9", "running")] }),
+      "GET /api/v1/jobs/job_9/logs": () => json({ lines }),
+    });
+    renderWithProviders(<Jobs open onOpenChange={() => {}} />, { api, live });
+    expect(await screen.findByText("Apply job_9")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(sources.some((s) => s.url === "/api/v1/jobs/job_9/stream")).toBe(true),
+    );
+    // A stream asked for since takes the one connection there is.
+    const off = live.subscribe("/api/v1/inbox/stream", ["changed"], { onEvent: () => {} });
+    expect(await screen.findByText("Unpacking")).toBeInTheDocument();
+    const settingUp = line("Setting up");
+    lines = [unpacking, settingUp];
+    expect(await screen.findByText("Setting up")).toBeInTheDocument();
+    // Once it connects, the stream sends the log from its start, which
+    // shows once, and goes on from there.
+    off();
+    const stream = sources.filter((s) => s.url === "/api/v1/jobs/job_9/stream").at(-1);
+    act(() => stream?.open());
+    expect(screen.getByText("Setting up")).toBeInTheDocument();
+    const done = line("Done");
+    for (const l of [unpacking, settingUp, done]) {
+      act(() => stream?.emit("log", l, String(l.seq)));
+    }
+    expect(await screen.findByText("Done")).toBeInTheDocument();
+    expect(screen.getAllByText("Unpacking")).toHaveLength(1);
   });
 
   it("says why a cancel or retry failed, and what to do", async () => {

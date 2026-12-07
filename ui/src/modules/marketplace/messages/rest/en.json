@@ -10,7 +10,7 @@
   "marketplace.card.empty": "Nothing installed yet.",
   "marketplace.card.browse": "Browse the marketplace",
   "marketplace.card.installed": "Installed items",
-  "marketplace.card.failed": "What is installed couldn't be loaded.",
+  "marketplace.card.failed": "What's installed couldn't load",
 
   "marketplace.tabs.apps": "Installed apps",
   "marketplace.tabs.items": "Items",

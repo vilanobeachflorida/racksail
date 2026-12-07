@@ -1,5 +1,5 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MessageDescriptor } from "react-intl";
 import { describe, expect, it } from "vitest";
@@ -1137,5 +1137,25 @@ describe("the home card", () => {
     failing = false;
     await userEvent.click(within(card).getByRole("button", { name: "Try again" }));
     expect(await within(card).findByText("1 of 1 server answer")).toBeInTheDocument();
+  });
+
+  it("names the list that didn't load, or says some didn't", async () => {
+    const down = () =>
+      json({ type: "about:blank", status: 500, code: "core.internal", detail: "Down." }, 500);
+    const cases: [Record<string, Route>, string][] = [
+      [{ "GET /api/v1/cluster/moves": down }, "The moves between servers couldn't load"],
+      [{ "GET /api/v1/cluster/standby-pairs": down }, "The standby pairs couldn't load"],
+      [
+        { "GET /api/v1/cluster/moves": down, "GET /api/v1/cluster/standby-pairs": down },
+        "Some of the cluster's state couldn't load",
+      ],
+    ];
+    for (const [routes, title] of cases) {
+      show("/", routes);
+      const card = await screen.findByRole("region", { name: "Cluster" });
+      expect(await within(card).findByText(title)).toBeInTheDocument();
+      expect(within(card).queryByText("The cluster's servers couldn't load")).toBeNull();
+      cleanup();
+    }
   });
 });

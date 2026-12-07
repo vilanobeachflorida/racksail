@@ -70,7 +70,7 @@
   "backups.browser.top": "Everything it holds",
   "backups.browser.truncated": "This folder holds more than can be listed. Restore the folder whole, or a folder inside it.",
   "backups.browser.where": "Where you are in the restore point",
-  "backups.card.failed": "How backups go couldn't load.",
+  "backups.card.failed": "How backups go couldn't load",
   "backups.card.last": "Last backed up {when}.",
   "backups.card.never": "Nothing has been backed up yet.",
   "backups.card.next": "Next backup {when}.",

@@ -6,8 +6,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import type { PanelSession } from "@/lib/api/session";
 import { shellMessages } from "@/lib/i18n";
+import { LiveClient } from "@/lib/live";
 import { axeTimeout, axeViolations } from "@/test/axe";
-import { fakeApi, fakeLive, json, renderShell, renderWithProviders } from "@/test/render";
+import {
+  FakeEventSource,
+  fakeApi,
+  fakeLive,
+  json,
+  renderShell,
+  renderWithProviders,
+} from "@/test/render";
 import { accountKind, changeSet } from "@/test/resources";
 import ConsoleTab from "./console-tab";
 import { ContainersScreen } from "./i18n";
@@ -902,6 +910,48 @@ describe("the logs tab", () => {
     expect(screen.getByText("1 new line while paused")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Resume" }));
     expect(within(log).getByText("Transcoder found")).toBeInTheDocument();
+  });
+
+  it("keeps what it showed while the stream waits for a connection, and says so", async () => {
+    const sources: FakeEventSource[] = [];
+    const live = new LiveClient({
+      open: (url) => {
+        const source = new FakeEventSource(url);
+        sources.push(source);
+        return source as unknown as EventSource;
+      },
+      maxConnections: 1,
+      pollInterval: 20,
+    });
+    renderTab(<LogsTab kind="containers.app" resource={app()} />, panel().api, { live, sources });
+    const logs = () => sources.filter((s) => s.url.includes("/logs/stream")).at(-1);
+    await waitFor(() => expect(logs()).toBeDefined());
+    act(() => {
+      logs()?.open();
+      logs()?.emit("lines", {
+        lines: [{ time: "2026-10-19T10:00:00Z", stream: "stdout", text: "Startup complete" }],
+      });
+    });
+    expect(screen.getByText("Live")).toBeInTheDocument();
+    // A stream asked for since takes the one connection there is.
+    const off = live.subscribe("/api/v1/other/stream", ["changed"], { onEvent: () => {} });
+    expect(await screen.findByText("Waiting for a connection")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(screen.getByText("Startup complete")).toBeInTheDocument();
+    // Connected again, the stream starts over with the last lines.
+    off();
+    act(() => {
+      logs()?.open();
+      logs()?.emit("lines", {
+        lines: [
+          { time: "2026-10-19T10:00:00Z", stream: "stdout", text: "Startup complete" },
+          { time: "2026-10-19T10:00:05Z", stream: "stdout", text: "Library scanned" },
+        ],
+      });
+    });
+    expect(screen.getByText("Live")).toBeInTheDocument();
+    expect(screen.getAllByText("Startup complete")).toHaveLength(1);
+    expect(screen.getByText("Library scanned")).toBeInTheDocument();
   });
 
   it("follows one service of a stack", async () => {

@@ -92,7 +92,7 @@
   "security.tab.open": "Open the findings",
   "security.card.open": "{count, plural, =0 {Nothing found that needs a look} one {# finding needs a look} other {# findings need a look}}",
   "security.card.link": "Open security scanning",
-  "security.card.failed": "What scans found couldn't be read.",
+  "security.card.failed": "What scans found couldn't load",
   "security.scans.description": "What each scan reads and looks for, when it runs, and how it last went.",
   "security.scans.add": "Add a scan",
   "security.scans.empty": "No scans yet",

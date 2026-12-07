@@ -1,9 +1,11 @@
 import { screen, waitFor } from "@testing-library/react";
+import { createIntl } from "react-intl";
 import { expect, it } from "vitest";
 import { humanize } from "@/lib/forms/model";
 import { availableLocales } from "@/lib/i18n";
 import { connectionLimit, LiveClient } from "@/lib/live";
 import type { Messages } from "@/lib/messages";
+import { pseudoMessage } from "@/lib/pseudo";
 import { loadModules, type ModuleId } from "@/modules/registry";
 import { hasRest } from "@/modules/types";
 import { axeTimeout, axeViolations, testTimeout } from "./axe";
@@ -188,6 +190,23 @@ const sizes = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "petabyte
 // The languages' names for themselves, which a choice of language shows,
 // are the browser's Intl's words too.
 const languages = availableLocales().map((l) => l.name);
+
+// How a home card says what didn't load, as en-XA shows it: "The apps
+// couldn't load", naming what failed, with no full stop, as every card's
+// failure reads alike beside the others.
+const failedEnding = createIntl({
+  locale: "en",
+  messages: { ending: pseudoMessage("couldn't load", "en-XA") },
+})
+  .formatMessage({ id: "ending" })
+  .slice(1);
+
+/** The titles of the failures on the screen that don't read as a home card's do. */
+function failuresTitledOtherwise(): string[] {
+  return shown("[data-slot=error-state]")
+    .map((e) => e.firstElementChild?.textContent?.trim() ?? "")
+    .filter((title) => !title.endsWith(failedEnding));
+}
 
 /**
  * Links in the screen marked as the page you're on that lead elsewhere:
@@ -406,6 +425,8 @@ export function itChecksHomeCards(ids: readonly ModuleId[]): void {
       }
       const unretried = errorsWithoutRetry();
       expect(unretried, `failures without Try again: ${unretried.join("; ")}`).toEqual([]);
+      const titled = failuresTitledOtherwise();
+      expect(titled, `failures not titled "The … couldn't load": ${titled.join("; ")}`).toEqual([]);
       expect(
         untranslatedText(document.body, [...sizes, ...languages]),
         "text outside the catalogs",
@@ -416,18 +437,56 @@ export function itChecksHomeCards(ids: readonly ModuleId[]): void {
 }
 
 /**
- * Declares a test that the home screen, with every module's card on it,
- * keeps no more streams open than the live client may over HTTP/1.1, as
- * it counts jsdom, so the browser has connections left for its requests,
- * and follows notices of resources and the timeline over one each.
+ * The streams the home screen follows with every module on: the shell's
+ * and the cards', notices of resources and the timeline over one each,
+ * however many cards pick them by kind or type.
+ */
+const homeScreenStreams = [
+  "/api/v1/addons/entries/stream",
+  "/api/v1/events/stream",
+  "/api/v1/inbox/stream",
+  "/api/v1/monitoring/stream",
+  "/api/v1/resources/stream",
+];
+
+/**
+ * Declares a test of the streams the home screen follows with every
+ * module's card on it. Over HTTP/1.1 the live client keeps only four open,
+ * so the browser has connections left for its requests, and has the
+ * subscribers of the others read their data again every so often, which
+ * costs requests of its own: a stream the home screen adds is one more
+ * that may wait, so it's added to homeScreenStreams on purpose. The screen
+ * still loads with the client keeping to that limit, some of its streams
+ * waiting.
  */
 export function itLeavesTheHomeScreenConnections(): void {
-  it("/ leaves the browser connections for its requests", {
+  it("/ follows only the streams it shares, and loads with some of them waiting", {
     timeout: screenTimeout(),
   }, async () => {
+    const asked = new Set<string>();
+    const everyStream = new LiveClient({
+      open: (url) => {
+        asked.add(url);
+        return new FakeEventSource(url) as unknown as EventSource;
+      },
+      maxConnections: Number.POSITIVE_INFINITY,
+    });
+    const first = renderApp(emptyPanel(), "/", { session: null, live: everyStream });
+    const left = waitsFrom();
+    await settled(left);
+    // Some streams open once what they follow has loaded, such as the inbox.
+    await waitFor(() => {
+      expect(
+        [...asked].sort(),
+        "the streams the home screen follows; one it adds belongs in homeScreenStreams",
+      ).toEqual(homeScreenStreams);
+    }, left());
+    first.unmount();
+
     const sources: FakeEventSource[] = [];
     let most = 0;
-    const live = new LiveClient({
+    // jsdom serves the page without TLS, so the client keeps to HTTP/1.1's limit.
+    const limited = new LiveClient({
       open: (url) => {
         const source = new FakeEventSource(url);
         sources.push(source);
@@ -435,13 +494,9 @@ export function itLeavesTheHomeScreenConnections(): void {
         return source as unknown as EventSource;
       },
     });
-    const { unmount } = renderApp(emptyPanel(), "/", { session: null, live });
-    await settled();
+    const { unmount } = renderApp(emptyPanel(), "/", { session: null, live: limited });
+    await settled(left);
     expect(most, "streams open at once").toBeLessThanOrEqual(connectionLimit("http/1.1"));
-    const picked = sources
-      .map((s) => s.url)
-      .filter((url) => /\/(?:resources|events)\/stream\?/.test(url));
-    expect(picked, "streams picked by kind or type, each on a connection of its own").toEqual([]);
     unmount();
   });
 }

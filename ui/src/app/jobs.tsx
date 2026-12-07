@@ -6,6 +6,11 @@ import { useLiveQuery } from "@/lib/live";
 
 export const jobsKey = ["jobs"] as const;
 
+/** The query of a job's log, as read rather than streamed. */
+export function jobLogsKey(id: string) {
+  return [...jobsKey, id, "logs"] as const;
+}
+
 /**
  * The jobs the panel runs. The list loads again when the timeline reports
  * something about a job or a change set, which is when jobs start and end,
