@@ -27,11 +27,13 @@ type Certificates interface {
 	List(ctx context.Context) ([]CertInfo, error)
 }
 
-// CertInfo describes an installed certificate.
+// CertInfo describes an installed certificate. IssuerName is the common
+// name of its issuer, which tells the edge's local CA's certificates apart.
 type CertInfo struct {
 	Name              string    `json:"name"`
 	Subject           string    `json:"subject"`
 	Issuer            string    `json:"issuer"`
+	IssuerName        string    `json:"issuerName,omitempty"`
 	DNSNames          []string  `json:"dnsNames,omitempty"`
 	IPAddresses       []string  `json:"ipAddresses,omitempty"`
 	NotBefore         time.Time `json:"notBefore"`
@@ -150,6 +152,7 @@ func ParseCertInfo(name string, chainPEM []byte) (CertInfo, error) {
 		Name:              name,
 		Subject:           cert.Subject.String(),
 		Issuer:            cert.Issuer.String(),
+		IssuerName:        cert.Issuer.CommonName,
 		DNSNames:          cert.DNSNames,
 		NotBefore:         cert.NotBefore.UTC(),
 		NotAfter:          cert.NotAfter.UTC(),

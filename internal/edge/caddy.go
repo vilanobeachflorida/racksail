@@ -100,7 +100,7 @@ func (e *Edge) caddyConfig() ([]byte, error) {
 			}}},
 			// The local CA signs development certificates and those of
 			// private names; it never touches the system's trust store.
-			"pki": obj{"certificate_authorities": obj{"local": obj{"name": "Racksail Local CA", "install_trust": false}}},
+			"pki": obj{"certificate_authorities": obj{"local": obj{"name": LocalCAName, "install_trust": false}}},
 			"tls": obj{
 				"certificates": obj{"automate": automate},
 				"automation": obj{

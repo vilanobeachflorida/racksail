@@ -340,6 +340,47 @@ func selfSigned(t *testing.T, name string, notAfter time.Time) ([]byte, []byte) 
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 }
 
+// signedBy makes a certificate for name that lasts 12 hours, as the local
+// CA's do, signed by a CA whose common name is issuer, with the CA's
+// certificate after it in the chain.
+func signedBy(t *testing.T, name, issuer string, notAfter time.Time) ([]byte, []byte) {
+	t.Helper()
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: issuer}, IsCA: true, BasicConstraintsValid: true,
+		KeyUsage: x509.KeyUsageCertSign, NotBefore: notAfter.Add(-7 * 24 * time.Hour), NotAfter: notAfter.Add(7 * 24 * time.Hour),
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(3), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name},
+		NotBefore: notAfter.Add(-12 * time.Hour), NotAfter: notAfter,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})...)
+	return chain, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+}
+
 func TestCertificates(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now()
@@ -355,6 +396,21 @@ func TestCertificates(t *testing.T) {
 	}
 	chain, key = selfSigned(t, "db.example.com", now.Add(60*24*time.Hour))
 	if _, err := agent.InstallCertificate.Call(ctx, client, agent.CertificateInput{Name: "db", Chain: chain, Key: key}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// The local CA's certificates last 12 hours and renew themselves, as
+	// the edge's own do, so one only needs attention once it expired.
+	chain, key = signedBy(t, "mail.internal", edge.LocalCAName+" - ECC Intermediate", now.Add(11*time.Hour))
+	if _, err := agent.InstallCertificate.Call(ctx, client, agent.CertificateInput{Name: "submission", Chain: chain, Key: key}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	chain, key = signedBy(t, "imap.internal", edge.LocalCAName+" - ECC Intermediate", now.Add(-time.Hour))
+	if _, err := agent.InstallCertificate.Call(ctx, client, agent.CertificateInput{Name: "imap", Chain: chain, Key: key}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// Another CA's whose name only starts like the local CA's is no exception.
+	chain, key = signedBy(t, "relay.example.com", edge.LocalCAName+"s Inc", now.Add(11*time.Hour))
+	if _, err := agent.InstallCertificate.Call(ctx, client, agent.CertificateInput{Name: "relay", Chain: chain, Key: key}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	src := Certificates{
@@ -378,7 +434,8 @@ func TestCertificates(t *testing.T) {
 	for _, it := range items {
 		byID[it.ID] = it
 	}
-	want := []string{"certificate:example.com", "certificate:soon.example.com", "certificate:old.example.com", "certificate:panel.example.com", "certificate:installed:mail"}
+	want := []string{"certificate:example.com", "certificate:soon.example.com", "certificate:old.example.com", "certificate:panel.example.com",
+		"certificate:installed:imap", "certificate:installed:mail", "certificate:installed:relay"}
 	if got := ids(items); !slices.Equal(got, want) {
 		t.Fatalf("items = %v, want %v", got, want)
 	}
@@ -399,6 +456,9 @@ func TestCertificates(t *testing.T) {
 	}
 	if mail := byID["certificate:installed:mail"]; mail.Code != "certificate_expiring" || mail.Params["name"] != "mail" {
 		t.Errorf("installed = %+v", mail)
+	}
+	if imap := byID["certificate:installed:imap"]; imap.Code != "certificate_expired" || imap.Severity != events.SeverityError {
+		t.Errorf("an expired certificate of the local CA = %+v", imap)
 	}
 }
 

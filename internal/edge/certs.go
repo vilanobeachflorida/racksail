@@ -300,6 +300,18 @@ func (iss *caddyACMEIssuer) PreCheck(ctx context.Context, names []string, intera
 	return iss.ACMEIssuer.PreCheck(ctx, names, interactive)
 }
 
+// LocalCAName is what the edge's local CA is called. Caddy names the CA's
+// own certificates after it: "<name> - ECC Intermediate" for the one that
+// signs what the CA issues, and "<name> - <year> ECC Root" for its root.
+const LocalCAName = "Racksail Local CA"
+
+// IssuedByLocalCA reports whether a certificate whose issuer has the
+// common name cn came from the edge's local CA, whose certificates last
+// hours and renew themselves well before they expire.
+func IssuedByLocalCA(cn string) bool {
+	return cn == LocalCAName || strings.HasPrefix(cn, LocalCAName+" - ")
+}
+
 // caddyLocalIssuer is Caddy's internal issuer, the edge's local CA, for
 // development and for names no public CA certifies.
 type caddyLocalIssuer struct {

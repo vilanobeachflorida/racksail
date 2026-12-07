@@ -447,7 +447,10 @@ func (c Certificates) Items(ctx context.Context, q Query) ([]Item, error) {
 		}
 		for _, cert := range installed.Certificates {
 			left := cert.NotAfter.Sub(q.Now)
-			if left > soon {
+			// As for the edge's own, the local CA's certificates renew
+			// themselves well before they expire, so only one that expired
+			// anyway needs attention.
+			if left > soon || (left > 0 && edge.IssuedByLocalCA(cert.IssuerName)) {
 				continue
 			}
 			it := certificateItem("certificate:installed:"+cert.Name, cert.Name, cert.NotAfter, q.Now)
@@ -471,7 +474,9 @@ func (c Certificates) edgeItem(ctx context.Context, cert edge.Certificate, now t
 		}
 	case cert.Status == edge.CertExpired || (cert.Status == edge.CertValid && cert.NotAfter.Sub(now) <= soon):
 		// Certificates from the local CA renew themselves well before they
-		// expire, and only names nobody outside reaches use them.
+		// expire, and only names nobody outside reaches use them, such as a
+		// mail server's private name, whose installed copy is left out in
+		// the same way.
 		if cert.Source == "local" && cert.Status != edge.CertExpired {
 			return Item{}, false
 		}

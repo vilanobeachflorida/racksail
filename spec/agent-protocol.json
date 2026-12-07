@@ -3160,6 +3160,9 @@
           "issuer": {
             "type": "string"
           },
+          "issuerName": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },

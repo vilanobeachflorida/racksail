@@ -793,10 +793,12 @@ func TestUploadedCertificatesAndTheLocalCA(t *testing.T) {
 		defer conn.Close()
 		return conn.ConnectionState().PeerCertificates[0]
 	}
-	if leaf := handshake("custom.test"); leaf.Subject.CommonName != "Uploaded custom" {
-		t.Errorf("the uploaded certificate isn't served: %s", leaf.Subject)
+	if leaf := handshake("custom.test"); leaf.Subject.CommonName != "Uploaded custom" || IssuedByLocalCA(leaf.Issuer.CommonName) {
+		t.Errorf("the uploaded certificate isn't served as it is: %s from %s", leaf.Subject, leaf.Issuer)
 	}
-	if leaf := handshake("auto.test"); leaf.Issuer.CommonName == "" || !strings.Contains(leaf.Issuer.CommonName, "Racksail Local CA") || leaf.DNSNames[0] != "auto.test" {
+	// What the local CA issues is told apart by its issuer, as the inbox
+	// tells the installed copies of its certificates apart.
+	if leaf := handshake("auto.test"); !IssuedByLocalCA(leaf.Issuer.CommonName) || leaf.DNSNames[0] != "auto.test" {
 		t.Errorf("auto.test = issuer %q, names %v", leaf.Issuer.CommonName, leaf.DNSNames)
 	}
 	if _, err := tls.Dial("tcp", httpsAddr, &tls.Config{ServerName: "unknown.test", InsecureSkipVerify: true}); err == nil {
