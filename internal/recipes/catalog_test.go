@@ -433,6 +433,41 @@ func TestOfficialCatalog(t *testing.T) {
 	if len(list) != 1 || list[0].Spec.URL != OfficialURL || !cats.official(list[0].Spec) {
 		t.Fatalf("catalogs = %+v", list)
 	}
+	// Messages name a catalog as "the Racksail catalog", so its title
+	// doesn't say catalog again, and one added under the title that did
+	// gets the new one, unless someone renamed it.
+	title := func() string {
+		t.Helper()
+		got, err := CatalogKind.Get(context.Background(), p.store, list[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Spec.Title
+	}
+	retitle := func(to string) {
+		t.Helper()
+		spec := list[0].Spec
+		spec.Title = to
+		raw, _ := json.Marshal(spec)
+		p.submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: CatalogKind.Name(), ID: list[0].ID, Spec: raw}}})
+	}
+	if got := title(); got != "Racksail" {
+		t.Errorf("the official catalog is called %q", got)
+	}
+	retitle("Racksail catalog")
+	if err := cats.Boot(context.Background(), submit); err != nil {
+		t.Fatal(err)
+	}
+	if got := title(); got != "Racksail" {
+		t.Errorf("added under its former title, the official catalog is called %q", got)
+	}
+	retitle("Ours")
+	if err := cats.Boot(context.Background(), submit); err != nil {
+		t.Fatal(err)
+	}
+	if got := title(); got != "Ours" {
+		t.Errorf("renamed, the official catalog is called %q", got)
+	}
 	// No key, no official catalog, and asking for it says why.
 	bare := store.NewKindRegistry()
 	if err := bare.Register(CatalogKind); err != nil {

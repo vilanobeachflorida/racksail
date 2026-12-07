@@ -696,13 +696,23 @@ func (c *Catalogs) lookup(ctx context.Context, catalog string) (store.ID, error)
 // officialName is the name the official catalog is added under.
 const officialName = "official"
 
+// officialTitle is what the panel calls the official catalog, which its
+// messages name as "the Racksail catalog". Panels that added it before
+// called it formerTitle, which reads "the Racksail catalog catalog".
+const (
+	officialTitle = "Racksail"
+	formerTitle   = "Racksail catalog"
+)
+
 // ErrNoOfficialKey answers for the official catalog in a build that has no
 // key to trust it with, which therefore never added it.
 var ErrNoOfficialKey = i18n.Define("recipes.no_official_key", http.StatusConflict,
 	"This build of Racksail has no key for the official catalog, so it doesn't offer the catalog's items. Release builds have one; until then, add a catalog of your own.")
 
 // Boot adds the official catalog the first time the panel starts, when the
-// panel has keys for it; a build without them says so in the log.
+// panel has keys for it; a build without them says so in the log. One
+// added under its former title gets its title now, unless someone renamed
+// it since.
 func (c *Catalogs) Boot(ctx context.Context, submit func(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error)) error {
 	if len(c.opts.Official) == 0 {
 		c.opts.Logger.Warn("this build has no key for the official catalog, so the panel doesn't add it; catalogs added by URL still work")
@@ -713,15 +723,29 @@ func (c *Catalogs) Boot(ctx context.Context, submit func(ctx context.Context, re
 		return err
 	}
 	for _, cat := range list {
-		if cat.Spec.Name == officialName {
+		if cat.Spec.Name != officialName {
+			continue
+		}
+		if cat.Spec.Title != formerTitle {
 			return nil
 		}
+		renamed := cat.Spec
+		renamed.Title = officialTitle
+		spec, err := json.Marshal(renamed)
+		if err != nil {
+			return err
+		}
+		_, err = submit(ctx, changeset.Request{
+			Actor: auth.System("catalogs"), Title: "Rename the official catalog",
+			Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: CatalogKind.Name(), ID: cat.ID, Spec: spec}},
+		})
+		return err
 	}
 	var keys []string
 	for _, k := range c.opts.Official {
 		keys = append(keys, base64.StdEncoding.EncodeToString(k))
 	}
-	spec, err := json.Marshal(CatalogSpec{Name: officialName, Title: "Racksail catalog", URL: OfficialURL, Keys: keys})
+	spec, err := json.Marshal(CatalogSpec{Name: officialName, Title: officialTitle, URL: OfficialURL, Keys: keys})
 	if err != nil {
 		return err
 	}
