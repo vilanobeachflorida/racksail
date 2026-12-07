@@ -19,6 +19,8 @@ func TestRedactorKeepsCredentialsOfAnswers(t *testing.T) {
 		public    = "q4hyBktuF/QwHGYhtX+fjElrkAPQUcAlMnEOK1w7Ww8="
 		qr        = "iVBORw0KGgoAAAANSUhEUgAAAWgAAAFoEAAAAAAPHuJKAAAT30lEQVR4nOyawW5rOQxDycH7"
 		ticket    = "V9o2RgtdYMXu5LxSn2bn58gM4ETIO68eCXmF7vWsdWU"
+		invite    = "rsi_k3Jw9xQ2bV7mN4pL8sT1yU6cR0aE5dF3gH9jK2lZ4qX"
+		apiToken  = "rsk_Zx8Cv7Bn6Mq5Wr4Et3Yu2Io1Pa0Sd9Fg8Hj7Kl6Lm5N"
 	)
 	for name, c := range map[string]struct {
 		answer  string
@@ -50,6 +52,13 @@ func TestRedactorKeepsCredentialsOfAnswers(t *testing.T) {
 			secrets: []string{ticket},
 			kept:    []string{"https://adminer-m288nnjg.server.example.com/?racksail-ticket=[secret-", "aj53y46rf_app"},
 		},
+		"an account's owner's sign-in link": {
+			answer: `{"changeSet":{"id":"chg_01m8t855pjf6es79nvnhy0jnyb","state":"applied"},"owner":{"username":"acme","email":"jo@example.com"},` +
+				`"link":{"code":"` + invite + `","path":"/activate#` + invite + `","url":"https://panel.example.com/activate#` + invite + `",` +
+				`"purpose":"activate","expiresAt":"2026-12-13T10:00:00Z"}}`,
+			secrets: []string{invite, strings.TrimPrefix(invite, "rsi_")},
+			kept:    []string{`"path":"/activate#[secret-`, `"url":"https://panel.example.com/activate#[secret-`, `"purpose":"activate"`, "jo@example.com"},
+		},
 	} {
 		out := string(newRedactor().JSON([]byte(c.answer)))
 		for _, s := range c.secrets {
@@ -62,6 +71,19 @@ func TestRedactorKeepsCredentialsOfAnswers(t *testing.T) {
 				t.Errorf("%s: %q is gone: %s", name, k, out)
 			}
 		}
+	}
+
+	// A secret a string gives away goes from the whole answer, whichever
+	// of its fields is read first.
+	for range 20 {
+		answer := `{"authKey":"` + meshKey + `","command":"tailscale up --auth-key ` + meshKey + `"}`
+		if out := string(newRedactor().JSON([]byte(answer))); strings.Contains(out, meshKey) {
+			t.Fatalf("the key reached the model: %s", out)
+		}
+	}
+	// Racksail's own tokens go wherever someone pastes them.
+	if out := newRedactor().Text("My token is " + apiToken + ", what can it do?"); strings.Contains(out, apiToken) || !strings.Contains(out, "My token is [secret-1], what can it do?") {
+		t.Errorf("a pasted token became %q", out)
 	}
 
 	// A secret found once stays out of what comes later in the

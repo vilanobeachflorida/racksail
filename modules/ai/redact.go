@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
@@ -29,6 +30,10 @@ var wholeSecrets = []*lazyregexp.Regexp{
 	lazyregexp.New(`\bAIza[0-9A-Za-z_-]{35}\b`),
 	lazyregexp.New(`\bglpat-[A-Za-z0-9_-]{20,}`),
 	lazyregexp.New(`\brs_[A-Za-z0-9]{24,}`),
+	// Racksail's own: API tokens, sessions, devices, and the codes of
+	// sign-in links, such as an account's owner's, wherever they are in
+	// the link.
+	lazyregexp.New(`\b(?:` + auth.TokenPrefix + `|` + auth.SessionPrefix + `|` + auth.DevicePrefix + `|` + auth.InvitePrefix + `)[A-Za-z0-9_-]{32,}`),
 	// JSON web tokens.
 	lazyregexp.New(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),
 	// Files given inline, such as a QR code of a VPN's configuration with
@@ -138,6 +143,8 @@ func (r *redactor) known(s string) string {
 
 // JSON redacts a JSON document: the values of fields named like secrets,
 // those values wherever else they turn up, and secrets in every string.
+// A secret one string gave away, such as a key a command was given, goes
+// from the strings read before it too.
 func (r *redactor) JSON(raw []byte) []byte {
 	var v any
 	if err := json.Unmarshal(raw, &v); err != nil {
@@ -148,7 +155,7 @@ func (r *redactor) JSON(raw []byte) []byte {
 	if err != nil {
 		return []byte(r.Text(string(raw)))
 	}
-	return out
+	return []byte(r.known(string(out)))
 }
 
 // collect gives the values of fields named like secrets their
