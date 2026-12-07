@@ -350,7 +350,7 @@
   "monitoring.settings.exportWorks": "Metrics reach the OpenTelemetry collector",
   "monitoring.settings.exportLast": "Last sent {when}, {points, plural, one {# value} other {# values}}.",
   "monitoring.card.allWell": "Everything is working",
-  "monitoring.card.failed": "Monitoring couldn't be loaded.",
+  "monitoring.card.failed": "How the server is doing couldn't load",
   "monitoring.card.servicesDown": "{count, plural, one {# service is down} other {# services are down}}",
   "monitoring.card.checksDown": "{count, plural, one {# check is down} other {# checks are down}}",
   "monitoring.card.alertsFiring": "{count, plural, one {# alert fires} other {# alerts fire}}",

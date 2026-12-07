@@ -18,21 +18,21 @@ func TestConsoleStatusGolden(t *testing.T) {
 		PanelURLs: panelURLs("[::]:8443", []string{"203.0.113.10", "2001:db8::10"}),
 		Services:  []ServiceStatus{{Name: "Agent", Unit: AgentUnit, State: "active"}, {Name: "Panel", Unit: PanelUnit, State: "failed"}, {Name: "Edge", Unit: EdgeUnit, State: "active"}},
 	}
-	golden(t, "console-status", []byte(s.Render()))
+	golden(t, "console-status", []byte(s.Render(Words{})))
 	// SSH logins show the small mark beside it, without color where the
 	// login message has none.
-	golden(t, "motd", []byte(s.Motd(theme.Default().Console, theme.NoColor)))
-	colored := s.Motd(theme.Default().Console, theme.TrueColor)
-	if plain := regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(colored, ""); !strings.Contains(colored, "\x1b[38;2;") || plain != s.Motd(theme.Default().Console, theme.NoColor) {
+	golden(t, "motd", []byte(s.Motd(Words{}, theme.Default().Console, theme.NoColor)))
+	colored := s.Motd(Words{}, theme.Default().Console, theme.TrueColor)
+	if plain := regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(colored, ""); !strings.Contains(colored, "\x1b[38;2;") || plain != s.Motd(Words{}, theme.Default().Console, theme.NoColor) {
 		t.Errorf("in color, the login message is laid out apart from it:\n%s", colored)
 	}
 
 	s.Services[1].State = "active"
-	if att := s.Attention(); len(att) != 0 {
+	if att := s.Attention(Words{}); len(att) != 0 {
 		t.Errorf("attention = %q", att)
 	}
 	s.PanelURLs = nil
-	if att := s.Attention(); len(att) != 1 || !strings.Contains(att[0], "no network address") {
+	if att := s.Attention(Words{}); len(att) != 1 || !strings.Contains(att[0], "no network address") {
 		t.Errorf("attention = %q", att)
 	}
 }

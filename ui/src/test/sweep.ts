@@ -16,7 +16,7 @@ import { loadModules } from "@/modules/registry";
 import { hasRest } from "@/modules/types";
 import { untranslatedText } from "./pseudo";
 import { renderApp, testQueryClient } from "./render";
-import { formattedValues, kinds, latinData, specApi } from "./spec-api";
+import { formattedValues, kinds, latinData, specApi, unitNames } from "./spec-api";
 
 /*
  * Every screen of the panel, as the sweeps of app/every-*.test.tsx show
@@ -177,7 +177,8 @@ function problems(locale: PseudoLocale): string[] {
     .queryAllByRole("heading", { level: 1, hidden: true })
     .filter((h) => h.textContent === notFound)
     .map(() => "not found");
-  return [...failed, ...lost, ...untranslatedText(document.body, formatted(locale), locale)];
+  const units = unitNames(locale === "ar-XB" ? "ar" : "en");
+  return [...failed, ...lost, ...untranslatedText(document.body, formatted(locale), locale, units)];
 }
 
 /** Collects what's wrong on a screen, each problem once, with where it first showed. */

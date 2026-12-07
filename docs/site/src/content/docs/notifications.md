@@ -26,7 +26,7 @@ Modules and add-ons can add more types, through the `provide.notifier` hook poin
 
 Each channel chooses what it sends:
 
-- **Events**, as patterns of event types: `*.failed` for every failure, `backups.*` for everything about backups, `*` for everything.
+- **Events**, as patterns of event types: `*.failed` for every failure, `backups.*` for everything about backups, `*` for everything. Left empty, the channel gets the panel's alerts, the same as people who haven't chosen: failures, security events, monitoring's early warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, containers that crash, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules for itself. A channel added in the setup wizard starts that way, and new kinds of alerts reach it as Racksail adds them.
 - **At least**: only events at least this urgent, from info, notice and warning to error and critical.
 - **Owner**: only events about one reseller's or account's resources, for a channel that belongs to a customer.
 - **Quiet hours**, below.
@@ -54,7 +54,7 @@ allow_networks = ["10.20.0.0/16"]
 Under **Your notifications**, everyone with a sign-in chooses:
 
 - whether to get notifications by email at all;
-- the events they want, as patterns. Until they choose, it's failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules for itself;
+- the events they want, as patterns. Until they choose, it's the panel's alerts, as for a channel that names no events;
 - how urgent an event has to be, warning and worse unless they choose otherwise;
 - events never to send, whatever the patterns say;
 - quiet hours of their own.

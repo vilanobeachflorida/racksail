@@ -47,7 +47,7 @@
   "mail.apps.title": "App passwords",
   "mail.card.counts": "{domains, plural, =0 {No mail domains yet} one {# mail domain with {mailboxes, plural, =0 {no mailboxes} one {# mailbox} other {# mailboxes}}} other {# mail domains with {mailboxes, plural, =0 {no mailboxes} one {# mailbox} other {# mailboxes}}}}",
   "mail.card.held": "{count, plural, =0 {Nothing is held in quarantine} one {# message is held in quarantine} other {# messages are held in quarantine}}",
-  "mail.card.loadFailed": "Mail couldn't be loaded",
+  "mail.card.loadFailed": "The mail domains couldn't load",
   "mail.card.waiting": "{count, plural, =0 {Nothing waits in the queue} one {# message waits in the queue} other {# messages wait in the queue}}",
   "mail.check.address": "Mail leaves from {address}.",
   "mail.check.again": "Check again",

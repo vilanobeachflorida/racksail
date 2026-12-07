@@ -99,7 +99,7 @@ func guard(t *testing.T) (*addon.Addon, *[]string) {
 			http.Error(w, "nobody asked", http.StatusBadRequest)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]string{"site": r.PathValue("id"), "asker": who.Name})
+		json.NewEncoder(w).Encode(map[string]string{"site": r.PathValue("id"), "asker": who.Name, "permissions": strings.Join(who.Permissions, ",")})
 	}))
 	a.Screens(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f := addon.FrameOf(r)
@@ -339,6 +339,12 @@ func TestRoutesAndScreens(t *testing.T) {
 	var out map[string]string
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out["site"] != "site_01" || out["asker"] != addontest.Actor.Name {
 		t.Errorf("route answered %v, %v", out, err)
+	}
+	// A token narrowed to some permissions comes with them, to be held to.
+	token := &addon.Actor{Type: "token", ID: "tok_test", Name: "guard scans", User: "user_test", Source: "api", Permissions: []string{"dns.*", "core.addon.use"}}
+	out = nil
+	if err := json.NewDecoder(p.Request("GET", "/sites/site_01", nil, token).Body).Decode(&out); err != nil || out["asker"] != "guard scans" || out["permissions"] != "dns.*,core.addon.use" {
+		t.Errorf("route answered a narrowed token %v, %v", out, err)
 	}
 	resp = p.Screen("/rules", nil)
 	body, _ := io.ReadAll(resp.Body)

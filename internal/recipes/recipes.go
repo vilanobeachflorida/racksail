@@ -87,8 +87,8 @@ type Recipe struct {
 
 // Maintainer looks after a recipe.
 type Maintainer struct {
-	Name   string `yaml:"name" json:"name"`
-	GitHub string `yaml:"github,omitempty" json:"github,omitempty"`
+	Name   string `yaml:"name" json:"name" doc:"The maintainer's name"`
+	GitHub string `yaml:"github,omitempty" json:"github,omitempty" doc:"The maintainer's GitHub login, such as octocat"`
 }
 
 // Requirements must hold before a recipe can be installed.

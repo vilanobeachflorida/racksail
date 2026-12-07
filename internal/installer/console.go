@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/boombuler/barcode/qr"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
@@ -122,34 +122,57 @@ func panelURLs(listen string, addrs []string) []string {
 	return out
 }
 
-// Attention lists what needs looking at, in sentences.
-func (s ConsoleStatus) Attention() []string {
+// serviceWords are the catalog's names of the console's services, and
+// what it says when one of them is down.
+var serviceWords = map[string][2]string{
+	"Agent": {"installer.status.agent", "installer.status.agent_down"},
+	"Panel": {"installer.status.panel", "installer.status.panel_down"},
+	"Edge":  {"installer.status.edge", "installer.status.edge_down"},
+}
+
+// Title is the service's name in the words' language.
+func (s ServiceStatus) Title(w Words) string {
+	if keys, ok := serviceWords[s.Name]; ok {
+		return w.T(keys[0])
+	}
+	return s.Name
+}
+
+// Attention lists what needs looking at, in sentences in the words'
+// language.
+func (s ConsoleStatus) Attention(w Words) []string {
 	var out []string
 	if len(s.PanelURLs) == 0 {
-		out = append(out, "The server has no network address, so the panel can't be reached. Check the cable or the network's DHCP server.")
+		out = append(out, w.T("installer.status.no_address"))
 	}
 	for _, svc := range s.Services {
-		if !svc.Running() {
-			out = append(out, fmt.Sprintf("The %s isn't running (%s). journalctl -u %s says why.", strings.ToLower(svc.Name), svc.State, svc.Unit))
+		if svc.Running() {
+			continue
 		}
+		key := "installer.status.down"
+		if keys, ok := serviceWords[svc.Name]; ok {
+			key = keys[1]
+		}
+		out = append(out, w.T(key, "service", svc.Name, "state", svc.State, "unit", svc.Unit))
 	}
 	return out
 }
 
-// Render writes the status as text: the server, the panel's addresses and
-// the services, then what needs attention.
-func (s ConsoleStatus) Render() string {
-	return strings.Join(s.summary(), "\n") + "\n" + s.attention()
+// Render writes the status as text in the words' language: the server,
+// the panel's addresses and the services, then what needs attention.
+func (s ConsoleStatus) Render(w Words) string {
+	return strings.Join(s.summary(w), "\n") + "\n" + s.attention(w)
 }
 
-// Motd writes the status the way the SSH login message shows it: the small
-// mark, in the palette's colors at depth, beside the server, the panel's
-// addresses and the services, and what needs attention below them, where
-// its long lines have the width to themselves.
-func (s ConsoleStatus) Motd(pal theme.Console, depth theme.ColorDepth) string {
+// Motd writes the status in the words' language the way the SSH login
+// message shows it: the small mark, in the palette's colors at depth,
+// beside the server, the panel's addresses and the services, and what
+// needs attention below them, where its long lines have the width to
+// themselves.
+func (s ConsoleStatus) Motd(w Words, pal theme.Console, depth theme.ColorDepth) string {
 	mark := strings.Split(strings.TrimRight(pal.Mark(theme.MarkSmall, depth), "\n"), "\n")
 	width := theme.MarkWidth(theme.MarkSmall)
-	text := s.summary()
+	text := s.summary(w)
 	var b strings.Builder
 	for i := 0; i < len(mark) || i < len(text); i++ {
 		left := strings.Repeat(" ", width)
@@ -164,51 +187,57 @@ func (s ConsoleStatus) Motd(pal theme.Console, depth theme.ColorDepth) string {
 		}
 		b.WriteString(strings.TrimRight(left+"   "+right, " ") + "\n")
 	}
-	b.WriteString(s.attention())
+	b.WriteString(s.attention(w))
 	return b.String()
 }
 
 // sgrCodes are the escape codes that color the mark.
-var sgrCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
+var sgrCodes = lazyregexp.New("\x1b\\[[0-9;]*m")
 
 // summary is the server, the panel's addresses and the services, a line
-// each.
-func (s ConsoleStatus) summary() []string {
-	name := s.Hostname
-	if name == "" {
-		name = "This server"
+// each, in the words' language.
+func (s ConsoleStatus) summary(w Words) []string {
+	runs := w.T("installer.status.runs", "name", s.Hostname, "version", s.Version)
+	if s.Hostname == "" {
+		runs = w.T("installer.status.runs_unnamed", "version", s.Version)
 	}
-	lines := []string{fmt.Sprintf("%s runs Racksail %s.", name, s.Version), ""}
+	lines := []string{runs, ""}
 	if len(s.PanelURLs) > 0 {
-		lines = append(lines, "The panel:")
+		lines = append(lines, w.T("installer.status.panel_urls"))
 		for _, u := range s.PanelURLs {
 			lines = append(lines, "  "+u)
 		}
 		lines = append(lines, "")
 	}
-	lines = append(lines, "Services:")
+	lines = append(lines, w.T("installer.status.services"))
+	// The names line up however long a language's are.
+	width := 6
 	for _, svc := range s.Services {
-		state := "running"
+		width = max(width, utf8.RuneCountInString(svc.Title(w)))
+	}
+	for _, svc := range s.Services {
+		state := w.T("installer.status.running")
 		if svc.State == "listening" {
-			state = "ready, starts on the first connection"
+			state = w.T("installer.status.listening")
 		}
 		if !svc.Running() {
-			state = "not running (" + svc.State + ")"
+			state = w.T("installer.status.stopped", "state", svc.State)
 		}
-		lines = append(lines, fmt.Sprintf("  %-6s %s", svc.Name, state))
+		name := svc.Title(w)
+		lines = append(lines, "  "+name+strings.Repeat(" ", width-utf8.RuneCountInString(name))+" "+state)
 	}
 	return lines
 }
 
 // attention is what needs looking at under its heading, with a blank line
 // before it, or nothing when all is well.
-func (s ConsoleStatus) attention() string {
-	att := s.Attention()
+func (s ConsoleStatus) attention(w Words) string {
+	att := s.Attention(w)
 	if len(att) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\nNeeds attention:\n")
+	b.WriteString("\n" + w.T("installer.status.attention") + "\n")
 	for _, a := range att {
 		fmt.Fprintf(&b, "  - %s\n", a)
 	}

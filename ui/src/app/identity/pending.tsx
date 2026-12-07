@@ -5,6 +5,7 @@ import { type IntlConfig, useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Toaster } from "@/design/components/ui/toaster";
 import { useApi } from "@/lib/api/context";
 import type { PanelSession } from "@/lib/api/session";
 import { changeMyPassword, listMyMfa, type MFAOption, signOut } from "./api";
@@ -12,6 +13,7 @@ import { PasswordInput } from "./components";
 import { AuthFrame } from "./frame";
 import { StandaloneMessages } from "./i18n";
 import { t } from "./messages";
+import { StepUpProvider } from "./step-up";
 import { AddonSetup, AddPasskey, TotpSetup } from "./two-factor";
 import { failureMessage } from "./util";
 import { passkeysSupported } from "./webauthn";
@@ -181,7 +183,8 @@ export interface PendingScreensProps {
 
 /**
  * What the person must do before the panel opens: set up a second step
- * their role needs, or choose a new password.
+ * their role needs, or choose a new password. Setting one up asks them to
+ * confirm it's them first, the ways they sign in, as in the panel.
  */
 export default function PendingScreens({
   locale,
@@ -191,7 +194,10 @@ export default function PendingScreens({
 }: PendingScreensProps) {
   return (
     <StandaloneMessages locale={locale} onError={onIntlError}>
-      <Pending session={session} onDone={onDone} />
+      <StepUpProvider>
+        <Pending session={session} onDone={onDone} />
+      </StepUpProvider>
+      <Toaster />
     </StandaloneMessages>
   );
 }

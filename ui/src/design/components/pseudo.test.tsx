@@ -185,14 +185,14 @@ describe("components in a pseudo-locale", () => {
     const x = (text: string) => pseudoMessage(text, "en-XA");
     await userEvent.click(screen.getByRole("button", { name: x("Show the data as a table") }));
     await userEvent.click(screen.getByRole("button", { name: new RegExp(`^\\${x("Filters")}`) }));
-    // Unit names come from Intl, as the size field shows them.
+    // Unit names come from Intl, as the size field offers them to choose from.
     const units = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"].map(
       (unit) =>
         new Intl.NumberFormat("en-XA", { style: "unit", unit, unitDisplay: "short" })
           .formatToParts(1)
           .find((p) => p.type === "unit")?.value ?? unit,
     );
-    expect(untranslatedText(document.body, units)).toEqual([]);
+    expect(untranslatedText(document.body, [], "en-XA", units)).toEqual([]);
   });
 
   it("include the code editor's own panels", async () => {

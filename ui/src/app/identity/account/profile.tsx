@@ -22,6 +22,7 @@ import { ListSkeleton, PageHeader, PasswordInput, Section, ViewingNote } from ".
 import { GrantSummary } from "../grants";
 import { IdentityMessages } from "../i18n";
 import { t } from "../messages";
+import { PreviewDialog } from "../preview";
 import { useSession, useViewing } from "../session";
 import { useStepUp } from "../step-up";
 import { failureMessage, ownerLabel } from "../util";
@@ -37,13 +38,11 @@ function Details({ me }: { me: Me }) {
   // Someone viewing the panel as the person may change their name and
   // language, but not their address, which outside sign-in may match by.
   const viewing = useViewing();
-  const { guard } = useStepUp();
   const [, setLocaleChoice] = useLocaleChoice();
   const [name, setName] = useState(me.name);
   const [email, setEmail] = useState(me.email ?? "");
   const [locale, setLocale] = useState(me.locale || browser);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [previewing, setPreviewing] = useState(false);
   useEffect(() => {
     setName(me.name);
     setEmail(me.email ?? "");
@@ -51,41 +50,34 @@ function Details({ me }: { me: Me }) {
   }, [me]);
   const changed =
     name !== me.name || email !== (me.email ?? "") || locale !== (me.locale || browser);
-  const save = async (event: FormEvent) => {
+  // The profile changes through a change set of the person's own user,
+  // previewed first like any other. Applying a new email address asks the
+  // person to confirm it's them, since outside sign-in may match people by
+  // it; the preview never does.
+  const profile = {
+    name: name.trim(),
+    email: email.trim(),
+    locale: locale === browser ? "" : locale,
+  };
+  const preview = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const chosen = locale === browser ? "" : locale;
-      // The profile changes through a change set of the person's own user,
-      // which is in place once it's answered. A new email address asks the
-      // person to confirm it's them first, since outside sign-in may match
-      // people by it.
-      await guard(() =>
-        updateMe(api, {
-          name: name.trim(),
-          email: email.trim(),
-          locale: chosen,
-        }),
-      );
-      await client.invalidateQueries({ queryKey: ["me"] });
-      // The profile's language is every browser's that has no other choice,
-      // this one's included from now on.
-      await refresh();
-      setLocaleChoice(null);
-      toast.success(intl.formatMessage(t.profileSaved));
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
+    setPreviewing(true);
+  };
+  const applied = async () => {
+    setPreviewing(false);
+    await client.invalidateQueries({ queryKey: ["me"] });
+    // The profile's language is every browser's that has no other choice,
+    // this one's included from now on.
+    await refresh();
+    setLocaleChoice(null);
+    toast.success(intl.formatMessage(t.profileSaved));
   };
   return (
     <Section
       title={intl.formatMessage(t.profileDetails)}
       description={intl.formatMessage(t.profileDetailsDescription)}
     >
-      <form onSubmit={save} className="flex flex-col gap-4">
+      <form onSubmit={preview} className="flex flex-col gap-4">
         <Field
           label={intl.formatMessage(t.fieldUsername)}
           description={intl.formatMessage(t.profileUsernameHelp)}
@@ -133,18 +125,25 @@ function Details({ me }: { me: Me }) {
             </SelectContent>
           </Select>
         </Field>
-        {error ? <Alert tone="danger">{failureMessage(intl, error)}</Alert> : null}
         {/* The page has a form per part: only one being changed shows its
             button as the primary action. */}
         <Button
           type="submit"
+          aria-haspopup="dialog"
           variant={changed ? "default" : "outline"}
-          busy={busy}
           className="self-start"
         >
-          {intl.formatMessage(t.save)}
+          {intl.formatMessage(t.previewButton)}
         </Button>
       </form>
+      <PreviewDialog
+        open={previewing}
+        title={intl.formatMessage(t.profilePreview)}
+        preview={() => updateMe(api, profile, true)}
+        apply={() => updateMe(api, profile)}
+        onApplied={applied}
+        onClose={() => setPreviewing(false)}
+      />
     </Section>
   );
 }
@@ -153,7 +152,20 @@ function Password({ me }: { me: Me }) {
   const intl = useIntl();
   const api = useApi();
   const client = useQueryClient();
+  const { session } = useSession();
   const { guard } = useStepUp();
+  // The sign-in screen asks a directory only for people without a password
+  // here, so one added here takes the place of theirs at the directory.
+  const directories = (session?.stepUpMethods ?? [])
+    .filter((m) => m.startsWith("directory:"))
+    .map((m) => session?.stepUpTitles?.[m] || m.slice("directory:".length));
+  const description = me.passwordSet
+    ? intl.formatMessage(t.passwordDescription)
+    : directories.length > 0
+      ? intl.formatMessage(t.passwordAddDirectoryDescription, {
+          directory: intl.formatList(directories, { type: "disjunction" }),
+        })
+      : intl.formatMessage(t.passwordAddDescription);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -190,9 +202,7 @@ function Password({ me }: { me: Me }) {
   return (
     <Section
       title={intl.formatMessage(me.passwordSet ? t.passwordTitle : t.passwordAddTitle)}
-      description={intl.formatMessage(
-        me.passwordSet ? t.passwordDescription : t.passwordAddDescription,
-      )}
+      description={description}
     >
       <form onSubmit={save} className="flex flex-col gap-4">
         <input

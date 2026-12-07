@@ -59,7 +59,7 @@ type NotificationPreferences struct {
 	Email bool `json:"email" doc:"Send notifications to my email address"`
 	// Events are the event types wanted, as patterns; DefaultEvents when
 	// empty.
-	Events []string `json:"events,omitempty" maxItems:"64" doc:"Event types to send, as patterns such as *.failed; failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty"`
+	Events []string `json:"events,omitempty" maxItems:"64" doc:"Event types to send, as patterns such as *.failed; when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules"`
 	// MinSeverity leaves out events less urgent than it; warning when
 	// empty.
 	MinSeverity events.Severity `json:"minSeverity,omitempty" enum:"info,notice,warning,error,critical" doc:"Only send events at least this urgent; warning when empty"`
@@ -75,10 +75,21 @@ type MyPreferences struct {
 	UpdatedAt *time.Time `json:"updatedAt,omitempty" readOnly:"true" doc:"When they were last changed"`
 }
 
-// DefaultEvents are what people hear about until they choose: failures,
-// security events, alerts that fire, safe mode, hooks switched off,
-// Racksail's updates and reboots the server schedules for itself.
-var DefaultEvents = []string{"*.failed", "security.*", "monitoring.alert.fired", "core.safe_mode.*", "core.hook.disabled", "core.update.*", "core.reboot.scheduled"}
+// DefaultEvents are the panel's alerts, which people and channels hear
+// about until they choose: failures, whether a type ends in .failed or
+// names what failed, security events, monitoring's early warnings, such as
+// a disk filling up, alerts that fire, checks and services that go down,
+// such as a certificate about to expire, sites that can't be reached,
+// disks and pools in trouble, containers that crash, cluster servers that
+// go offline, safe mode, hooks switched off, Racksail's updates and reboots
+// the server schedules for itself.
+var DefaultEvents = []string{
+	"*.failed", "*_failed", "security.*",
+	"monitoring.warning.raised", "monitoring.alert.fired", "monitoring.check.down", "monitoring.service.down",
+	"web.site.unreachable", "storage.disk.health_warned", "storage.pool.degraded", "storage.pool.faulted",
+	"*.crashed", "cluster.server.offline",
+	"core.safe_mode.*", "core.hook.disabled", "core.update.*", "core.reboot.scheduled",
+}
 
 // DirectoryFunc lets a function find people, such as one that reads the
 // panel's users.
@@ -194,7 +205,11 @@ func wantsChannel(c *store.Object[ChannelSpec, ChannelStatus], e events.Event) b
 	case c.Spec.Owner != nil && e.Scope != *c.Spec.Owner:
 		return false
 	}
-	return events.MatchTypes(c.Spec.Events, e.Type) && !slices.Contains(quietTypes, e.Type)
+	patterns := c.Spec.Events
+	if len(patterns) == 0 {
+		patterns = DefaultEvents
+	}
+	return events.MatchTypes(patterns, e.Type) && !slices.Contains(quietTypes, e.Type)
 }
 
 // quietTypes are events about notifications themselves, which would echo.

@@ -237,11 +237,41 @@ type KindInfo struct {
 	// change resources of the kind, whatever the change's risk, as for
 	// users and how everyone signs in.
 	Confirm bool
+	// ConfirmCreate names a string field of the spec, such as name, whose
+	// value whoever creates a resource of the kind types again when
+	// creating it removes data, as making a pool formats its disks. The
+	// change pipeline refuses such a create without it, from the panel's
+	// pages, the API and the racksail command alike.
+	ConfirmCreate string
 }
 
 // OwnedAt reports whether resources of the kind may be owned at level.
 func (k *KindInfo) OwnedAt(level ScopeLevel) bool {
 	return level == k.Scope || slices.Contains(k.Levels, level)
+}
+
+// TitleOf is what a resource of the kind is called in messages: the value
+// of the kind's title field in its spec, the first one when the field is a
+// list, or else its ID.
+func (k *KindInfo) TitleOf(id ID, spec json.RawMessage) string {
+	if k.UI.TitleField == "" {
+		return string(id)
+	}
+	var v any
+	if json.Unmarshal(spec, &v) != nil {
+		return string(id)
+	}
+	for _, key := range strings.Split(k.UI.TitleField, ".") {
+		fields, _ := v.(map[string]any)
+		v = fields[key]
+	}
+	if list, ok := v.([]any); ok && len(list) > 0 {
+		v = list[0]
+	}
+	if name, ok := v.(string); ok && name != "" {
+		return name
+	}
+	return string(id)
 }
 
 // levelsText says where resources of the kind are owned, for messages.
@@ -584,15 +614,25 @@ func (k *KindOf[S, T]) Default(ctx context.Context, r *Resource) error {
 	if k.defaults == nil {
 		return nil
 	}
+	schema, err := k.spec()
+	if err != nil {
+		return err
+	}
+	// Decoding drops the fields S doesn't have, so a misspelled one would
+	// be gone before Validate saw it; it is refused here instead, as it is
+	// for kinds without defaults. Fields the defaults fill in may still be
+	// missing, so only unknown ones count yet.
+	fields := validateDocument(schema, r.Spec, "spec")
+	if unknown := slices.DeleteFunc(slices.Clone(fields), func(f i18n.FieldError) bool {
+		return f.Code != i18n.ErrUnknownName.Code
+	}); len(unknown) > 0 {
+		return i18n.Invalid(unknown...)
+	}
 	obj, err := k.Decode(r)
 	if err != nil {
 		// A spec whose fields have the wrong types can't be defaulted, so
 		// it is refused here, naming the fields, as Validate would.
-		spec, err := k.spec()
-		if err != nil {
-			return err
-		}
-		if fields := validateDocument(spec, r.Spec, "spec"); len(fields) > 0 {
+		if len(fields) > 0 {
 			return i18n.Invalid(fields...)
 		}
 		return i18n.Invalid(i18n.Field("spec", i18n.ErrBadValue, "reason", "the spec doesn't match the kind's schema"))
@@ -724,6 +764,9 @@ func checkKind(info *KindInfo, spec, status reflect.Type) error {
 			bad("unknown risk %q", r)
 		}
 	}
+	if info.ConfirmCreate != "" && !stringField(spec, info.ConfirmCreate) {
+		bad("ConfirmCreate %q must name a string field of the spec", info.ConfirmCreate)
+	}
 	seen := map[string]bool{}
 	emitted := map[string]string{}
 	for _, a := range info.Actions {
@@ -804,6 +847,21 @@ func checkKind(info *KindInfo, spec, status reflect.Type) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// stringField reports whether t is a struct with a string field JSON names
+// name.
+func stringField(t reflect.Type, name string) bool {
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if tag, _, _ := strings.Cut(f.Tag.Get("json"), ","); tag == name {
+			return f.Type.Kind() == reflect.String
+		}
+	}
+	return false
 }
 
 func embedsStatus(t reflect.Type) bool {

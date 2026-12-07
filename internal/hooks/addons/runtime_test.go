@@ -439,6 +439,7 @@ func newEnv(t *testing.T) *env {
 			t.Fatal(err)
 		}
 	}
+	queue.Start()
 	go runner.Run(ctx, time.Hour)
 	// Its first pass queues what the store holds as it starts, which
 	// shouldn't take what a test creates next too.

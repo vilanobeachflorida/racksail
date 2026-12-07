@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/validation"
 
 	"github.com/vilanobeachflorida/racksail/internal/api/httpapi"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -217,13 +218,21 @@ func (s *Server) registerKind(k store.Kind) {
 			op.Responses = map[string]*huma.Response{"200": jsonResponse("The "+title, d.resource)}
 		})
 
-	// Create.
+	// Create. A kind whose creation can remove data takes a typed
+	// confirmation, and what it removes can't be undone.
 	add(&huma.Operation{OperationID: info.OperationID("create"), Method: http.MethodPost, Path: base, Security: Protected},
-		Info{Kind: info.Name, Operation: "create", Permission: string(auth.KindPermission(info.Name, "create")), Risk: info.Risks.Create, DryRun: true, Reversible: true, StepUp: info.Confirm},
+		Info{
+			Kind: info.Name, Operation: "create", Permission: string(auth.KindPermission(info.Name, "create")), Risk: info.Risks.Create, DryRun: true,
+			Destructive: info.ConfirmCreate != "", Reversible: info.ConfirmCreate == "", StepUp: info.Confirm, Confirm: confirmPath(info),
+		},
 		s.createKind(k), func(op *huma.Operation) {
 			op.Summary = "Create " + withArticle(title)
 			op.Description = info.Description + " Creating one is a change like any other: with dryRun=true the answer is the change set, " +
 				"what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest."
+			if info.ConfirmCreate != "" {
+				op.Description += " Creating one can remove data that is there now, so a create that does, its preview included, takes the new " + title +
+					"'s " + info.ConfirmCreate + " again in confirm, typed by whoever asks for it, and is refused with changeset.confirm_create otherwise."
+			}
 			op.Parameters = changeParams()
 			op.RequestBody = &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: d.create}}}
 			op.Responses = changeResponses("The change set, applied to the settings; its job carries out the change on the server")
@@ -453,6 +462,17 @@ type createBody struct {
 	Labels  map[string]string `json:"labels"`
 	Spec    json.RawMessage   `json:"spec"`
 	Secrets map[string]string `json:"secrets"`
+	Confirm string            `json:"confirm"`
+}
+
+// confirmPath is where the value a kind's create asks to be typed is in its
+// body, such as spec.name, for clients that ask for it, as the racksail
+// command does.
+func confirmPath(info *store.KindInfo) string {
+	if info.ConfirmCreate == "" {
+		return ""
+	}
+	return "spec." + info.ConfirmCreate
 }
 
 func (s *Server) createKind(k store.Kind) handler {
@@ -468,6 +488,11 @@ func (s *Server) createKind(k store.Kind) handler {
 		}
 		if len(body.Spec) == 0 {
 			return 0, nil, i18n.Invalid(i18n.Field("body.spec", i18n.ErrRequired))
+		}
+		if body.Confirm != "" && info.ConfirmCreate == "" {
+			// Only kinds whose creation can remove data take it, as their
+			// schemas say.
+			return 0, nil, i18n.Invalid(i18n.SchemaField("body.confirm", validation.MsgUnexpectedProperty))
 		}
 		scope := store.ServerScope()
 		switch {
@@ -487,7 +512,7 @@ func (s *Server) createKind(k store.Kind) handler {
 		}
 		return s.submit(hc.Context(), params, changeset.Request{Changes: []changeset.Change{{
 			Op: changeset.OpCreate, Kind: info.Name, ID: body.ID, Scope: scope, Server: body.Server,
-			Labels: body.Labels, Spec: body.Spec, Secrets: body.Secrets,
+			Labels: body.Labels, Spec: body.Spec, Secrets: body.Secrets, Confirm: body.Confirm,
 		}}}, false)
 	}
 }
@@ -651,6 +676,9 @@ type KindDescription struct {
 	Events    []string           `json:"events" doc:"The event types the kind emits"`
 	UI        store.UIHints      `json:"ui" doc:"How the panel's generic screens show the kind"`
 	Backup    BackupInfo         `json:"backup" doc:"Whether backups cover the kind"`
+	// ConfirmCreate is the field of the settings whose value creating one
+	// asks to be typed again, in confirm, when that removes data.
+	ConfirmCreate string `json:"confirmCreate,omitempty" doc:"The field of the settings, such as name, whose value creating one that removes data, as a pool that formats its disks, takes again in confirm"`
 	// Schemas are filled in when one kind is asked for.
 	Spec    json.RawMessage            `json:"spec,omitempty" doc:"The JSON Schema of the settings"`
 	Status  json.RawMessage            `json:"status,omitempty" doc:"The JSON Schema of the status"`
@@ -708,7 +736,7 @@ func describeKind(k store.Kind) KindDescription {
 	info := k.Info()
 	d := KindDescription{
 		Name: info.Name, Module: info.Module(), Title: info.Title, Plural: info.Plural, Description: info.Description,
-		Prefix: info.Prefix, Scope: info.Scope, Levels: info.Levels, Path: pathOf(k), Singleton: info.Singleton, Confirm: info.Confirm, UI: info.UI,
+		Prefix: info.Prefix, Scope: info.Scope, Levels: info.Levels, Path: pathOf(k), Singleton: info.Singleton, Confirm: info.Confirm, ConfirmCreate: info.ConfirmCreate, UI: info.UI,
 		Risks:   KindRisks{Create: info.Risks.Create, Update: info.Risks.Update, Delete: info.Risks.Delete},
 		Backup:  BackupInfo{Covered: !info.Backup.Exclude, Reason: info.Backup.Reason, ArchiveReason: info.Backup.ArchiveReason},
 		Actions: []ActionInfo{}, Indexes: []IndexInfo{}, Events: []string{},

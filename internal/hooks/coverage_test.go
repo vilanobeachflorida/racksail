@@ -105,6 +105,8 @@ var outsidePipeline = map[string]string{
 	"signOut":                   "ends the caller's own session",
 	"setUpFirstAdmin":           "adds the first admin through the change pipeline as the panel itself, which runs the user's hooks, after keeping the password",
 	"stepUp":                    "confirms it's the caller for the minutes the sign-in policy says, which their session remembers",
+	"beginStepUpMfa":            "starts a second step an add-on provides to confirm it's the caller, which stepUp finishes",
+	"startStepUpRedirect":       "starts confirming it's the caller at their outside provider, whose return confirms their session as stepUp does",
 	"stopImpersonating":         "ends viewing the panel as someone else, back to the caller's own session",
 	"saveSessionPreferences":    "keeps the caller's preferences for the web UI, which aren't part of their user's settings",
 	"changeMyPassword":          "changes the caller's password, a credential",

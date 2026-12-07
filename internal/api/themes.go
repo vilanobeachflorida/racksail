@@ -5,16 +5,20 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"path"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
@@ -53,6 +57,24 @@ type themeUploadInput struct {
 
 type themeUploadOutput struct {
 	Body *themes.ThemeUpload
+}
+
+// ThemeCatalogItemRequest is a theme to lay out as an item of a catalog's
+// themes, with what the item says besides the theme.
+type ThemeCatalogItemRequest struct {
+	Theme        json.RawMessage      `json:"theme" doc:"The theme, as the JSON of its theme.yaml"`
+	Files        map[string]string    `json:"files,omitempty" doc:"Files the theme refers to, by their paths, each named by the hash the panel keeps it by, as uploading a theme package answers. Any other file the theme refers to is taken from the themes in effect for you, your reseller's and then the server's: their images and fonts, and their templates when you may read that theme."`
+	Summary      string               `json:"summary" maxLength:"160" doc:"The one line the catalog lists the theme with"`
+	Description  string               `json:"description,omitempty" doc:"What the catalog says about the theme besides its summary"`
+	Categories   []string             `json:"categories,omitempty" maxItems:"5" doc:"Up to 5 categories the catalog files the theme under, in lowercase letters, digits and hyphens, such as dark or high-contrast"`
+	Maintainers  []recipes.Maintainer `json:"maintainers" minItems:"1" doc:"Who looks after the item; at least one of them has a GitHub account, so problems reach someone"`
+	LicenseClass recipes.LicenseClass `json:"licenseClass" enum:"open-source,free-to-use,proprietary" doc:"What the theme's license allows, as every item of a catalog says: open-source for a license the Open Source Initiative approved, free-to-use or proprietary"`
+	Homepage     string               `json:"homepage,omitempty" doc:"The theme's web page, an http or https address"`
+	Source       string               `json:"source,omitempty" doc:"Where the theme's sources are, an http or https address"`
+}
+
+type themeCatalogItemInput struct {
+	Body ThemeCatalogItemRequest
 }
 
 // customCSSPath is where the server admin's custom CSS is served.
@@ -100,9 +122,186 @@ func (s *Server) registerThemes() {
 		})
 	})
 
+	op = huma.Operation{
+		OperationID: "makeThemeCatalogItem", Method: http.MethodPost, Path: Prefix + "/themes/catalog-items", Tags: []string{"Themes"}, Security: Protected,
+		Summary: "Make a theme's catalog item",
+		Description: "Lays out a theme as an item of a catalog's themes, ready to publish in a catalog: a zip archive of themes/<id>/ with the theme.yaml, " +
+			"the files it refers to, the item's recipe.yaml and an icon drawn in the theme's colors. Unpacked at the root of a catalog's directory, " +
+			"such as a copy of Racksail's own catalog, the item is in place for the catalog tool to check, index and sign. The theme is checked as " +
+			"the panel checks every theme and the item as the catalog tool checks every item, and the answer names every problem at once. " +
+			"Nothing changes on the panel.",
+		Responses: map[string]*huma.Response{"200": {Description: "The item, as a zip archive", Content: map[string]*huma.MediaType{
+			"application/zip": {Schema: &huma.Schema{Type: "string", Format: "binary"}},
+		}}},
+	}
+	Describe(&op, Info{Risk: store.RiskRead})
+	huma.Register(s.api, op, func(ctx context.Context, in *themeCatalogItemInput) (*huma.StreamResponse, error) {
+		pkg, t, err := s.themeItemPackage(ctx, in.Body)
+		if err != nil {
+			return nil, err
+		}
+		files, _, err := recipes.ThemeItemFiles(pkg, recipes.ThemeItem{
+			Summary: in.Body.Summary, Description: in.Body.Description, Homepage: in.Body.Homepage, Source: in.Body.Source,
+			Categories: in.Body.Categories, Maintainers: in.Body.Maintainers, LicenseClass: in.Body.LicenseClass,
+		})
+		var probs recipes.ItemProblems
+		if errors.As(err, &probs) {
+			fields := make([]i18n.FieldError, len(probs))
+			for i, p := range probs {
+				fields[i] = i18n.Field("body."+p.Field, i18n.ErrBadValue, "reason", p.Reason)
+			}
+			return nil, i18n.Invalid(fields...)
+		}
+		if err != nil {
+			return nil, err
+		}
+		archive, err := recipes.ThemeItemArchive(t.ID, files, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		// The theme's schema holds its ID and version to characters a file
+		// name keeps as they are.
+		name := t.ID + "-" + t.Version + ".zip"
+		return &huma.StreamResponse{Body: func(hc huma.Context) {
+			hc.SetHeader("Content-Type", "application/zip")
+			hc.SetHeader("Content-Disposition", `attachment; filename="`+name+`"`)
+			hc.SetHeader("Content-Length", strconv.Itoa(len(archive)))
+			hc.BodyWriter().Write(archive)
+		}}, nil
+	})
+
 	s.mux.HandleFunc("GET "+themeFilesPath, s.serveThemeFile)
 	s.mux.HandleFunc("GET "+customCSSPath, s.serveCustomCSS)
 	s.rawRoutes = append(s.rawRoutes, [2]string{"GET " + themeFilesPath, "the files of themes"}, [2]string{"GET " + customCSSPath, "the custom CSS"})
+}
+
+// themeItemPackage gathers the package of a theme to lay out as a catalog
+// item: its theme.yaml and the files it refers to, each one named by its
+// hash or else found in the themes in effect for the person. A file found
+// nowhere is left out, for the package's checks to say what refers to it.
+func (s *Server) themeItemPackage(ctx context.Context, in ThemeCatalogItemRequest) (map[string][]byte, *theme.Theme, error) {
+	svc, err := s.themes()
+	if err != nil {
+		return nil, nil, err
+	}
+	t, err := theme.Parse(in.Theme)
+	if err != nil {
+		return nil, nil, i18n.Invalid(i18n.Field("body.theme", i18n.ErrBadValue, "reason", err.Error()))
+	}
+	doc, err := t.YAML()
+	if err != nil {
+		return nil, nil, err
+	}
+	// What a catalog's item can't hold isn't read at all, so a theme that
+	// names many large files costs nothing.
+	paths := t.FilePaths()
+	if len(paths) > recipes.MaxThemeItemFiles {
+		return nil, nil, i18n.Invalid(i18n.Field("body.theme", i18n.ErrBadValue, "reason",
+			fmt.Sprintf("the theme refers to %d files, and a catalog's theme refers to at most %d", len(paths), recipes.MaxThemeItemFiles)))
+	}
+	for p := range in.Files {
+		if !slices.Contains(paths, p) {
+			return nil, nil, i18n.Invalid(i18n.Field("body.files", i18n.ErrBadValue, "reason", p+" isn't a file the theme refers to"))
+		}
+	}
+	pkg := map[string][]byte{theme.ThemeFile: doc}
+	total := len(doc)
+	keep := func(p string, data []byte) error {
+		total += len(data)
+		if total > recipes.MaxItemBytes {
+			return i18n.Invalid(i18n.Field("body.theme", i18n.ErrBadValue, "reason",
+				fmt.Sprintf("the theme's files hold more than %d bytes, the most a catalog's item holds", recipes.MaxItemBytes)))
+		}
+		pkg[p] = data
+		return nil
+	}
+	var inEffect []themeInEffect
+	looked := false
+	for _, p := range paths {
+		if hash, ok := in.Files[p]; ok {
+			data, _, err := svc.File(ctx, themes.ThemeSpec{Files: map[string]string{p: hash}}, p)
+			if store.ErrNotFound.Is(err) {
+				return nil, nil, themes.ErrFileMissing.New("path", p)
+			}
+			if err == nil {
+				err = keep(p, data)
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
+		if !looked {
+			if inEffect, err = s.themesInEffect(ctx); err != nil {
+				return nil, nil, err
+			}
+			looked = true
+		}
+		for _, e := range inEffect {
+			if _, ok := e.obj.Spec.Files[p]; !ok || (!e.readable && !slices.Contains(themeFileTypes, path.Ext(p))) {
+				continue
+			}
+			data, _, err := svc.File(ctx, e.obj.Spec, p)
+			if err == nil {
+				err = keep(p, data)
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			break
+		}
+	}
+	return pkg, t, nil
+}
+
+// themeInEffect is a theme the person sees, and whether they may read its
+// resource, which names its templates too.
+type themeInEffect struct {
+	obj      *store.Object[themes.ThemeSpec, themes.ThemeStatus]
+	readable bool
+}
+
+// themesInEffect are the themes the signed-in person sees over Racksail's,
+// the top one first: their reseller's and the server's. Their images and
+// fonts are what the panel shows the person; their templates, for what the
+// panel renders itself, are the person's to take only if they may read the
+// theme.
+func (s *Server) themesInEffect(ctx context.Context) ([]themeInEffect, error) {
+	actor, err := Actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	home := store.ServerScope()
+	if id := s.opts.Identity; id != nil {
+		u, err := id.User(ctx, actor.Person())
+		switch {
+		case err == nil:
+			home = u.Home
+		case !store.ErrNotFound.Is(err):
+			return nil, err
+		}
+	}
+	scopes := []store.Scope{store.ServerScope()}
+	reseller, err := s.resellerOf(ctx, home)
+	if err != nil {
+		return nil, err
+	}
+	if reseller != "" {
+		scopes = append([]store.Scope{store.ResellerScope(reseller)}, scopes...)
+	}
+	var out []themeInEffect
+	for _, scope := range scopes {
+		obj, err := themes.Of(ctx, s.store(), scope)
+		if err != nil {
+			return nil, err
+		}
+		if obj == nil {
+			continue
+		}
+		readable := allowed(ctx, s.authorizer(), ReadPermission(themes.Kind.Name()), auth.Target{Scope: obj.Scope, Object: obj.ID}) == nil
+		out = append(out, themeInEffect{obj: obj, readable: readable})
+	}
+	return out, nil
 }
 
 // hasThemes reports whether the panel keeps themes, as it does unless it

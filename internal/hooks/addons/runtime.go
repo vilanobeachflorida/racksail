@@ -509,10 +509,27 @@ func (r *Runtime) attach(in *installed) (int, []string) {
 func actorHeaders(req *http.Request) http.Header {
 	who := "{}"
 	if a, ok := auth.ActorFrom(req.Context()); ok {
-		raw, _ := json.Marshal(redactActor(a))
+		raw, _ := json.Marshal(askingActor(a))
 		who = string(raw)
 	}
 	return http.Header{"Racksail-Actor": {who}}
+}
+
+// asker is who asks for an add-on's route or screen, as Racksail-Actor
+// tells the add-on: what hooks are told, who is viewing the panel as the
+// person, and the permissions an API token was narrowed to, since the
+// add-on decides what they may do with what it serves and has to hold a
+// token to its narrowing as the panel would.
+type asker struct {
+	*auth.Actor
+	Permissions []string `json:"permissions,omitempty"`
+}
+
+// askingActor is the asker for an actor.
+func askingActor(a *auth.Actor) asker {
+	who := redactActor(a)
+	who.Impersonator, who.ImpersonatorName = a.Impersonator, a.ImpersonatorName
+	return asker{Actor: who, Permissions: slices.Clone(a.Limit)}
 }
 
 // handlers fills in a registration's handler, which calls the add-on. An

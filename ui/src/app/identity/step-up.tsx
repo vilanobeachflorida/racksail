@@ -38,15 +38,42 @@ export function needsStepUp(error: unknown): boolean {
   return error instanceof ApiError && error.code === "auth.step_up_required";
 }
 
+/**
+ * What the browser came back with from confirming it's the person at an
+ * outside provider, after the # of the address it came back to: that it
+ * worked, or the code of what went wrong and the provider's ID.
+ */
+export interface StepUpReturn {
+  steppedUp: boolean;
+  error?: string;
+  provider?: string;
+}
+
+/** Reads what the browser came back with from confirming it's the person at an outside provider. */
+export function readStepUpReturn(hash: string): StepUpReturn {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  const out: StepUpReturn = { steppedUp: params.get("stepped-up") === "1" };
+  const error = params.get("step-up-error");
+  const provider = params.get("provider");
+  if (error) {
+    out.error = error;
+    if (provider) {
+      out.provider = provider;
+    }
+  }
+  return out;
+}
+
 // Errors a guard already asked about, so nothing asks again when the person
 // chose not to confirm.
 const asked = new WeakSet<object>();
 
 /**
- * Lets any part of the panel ask the person to confirm it's them, with
- * their password, an authenticator code or a passkey, before a sensitive
- * action goes ahead. A change that fails for want of it outside a guard
- * asks too, and the person tries again once they've confirmed.
+ * Lets any part of the panel ask the person to confirm it's them, the ways
+ * they sign in, before a sensitive action goes ahead. A change that fails
+ * for want of it outside a guard asks too, and the person tries again once
+ * they've confirmed. Confirming at an outside provider leaves the page and
+ * comes back to it, which says here how it went.
  */
 export function StepUpProvider({ children }: { children: ReactNode }) {
   const intl = useIntl();
@@ -55,6 +82,10 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
   const waiting = useRef<{ promise: Promise<boolean>; resolve: (ok: boolean) => void } | null>(
     null,
   );
+  const [returned, setReturned] = useState<StepUpReturn | undefined>(() => {
+    const back = readStepUpReturn(window.location.hash);
+    return back.steppedUp || back.error ? back : undefined;
+  });
 
   const confirm = useCallback(() => {
     if (waiting.current) {
@@ -113,13 +144,40 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
     [client, confirm, intl],
   );
 
+  // Back from confirming it at an outside provider, the address says how
+  // it went, once. What the person was doing didn't wait for the trip, so
+  // they try it again; what went wrong shows where they can try again.
+  const handled = useRef(false);
+  useEffect(() => {
+    if (!returned || handled.current) {
+      return;
+    }
+    handled.current = true;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      window.location.pathname + window.location.search,
+    );
+    if (returned.steppedUp) {
+      setReturned(undefined);
+      toast(intl.formatMessage(messages.stepUpTryAgain));
+      return;
+    }
+    void confirm().then((ok) => {
+      setReturned(undefined);
+      if (ok) {
+        toast(intl.formatMessage(messages.stepUpTryAgain));
+      }
+    });
+  }, [returned, confirm, intl]);
+
   const value = useMemo(() => ({ guard, confirm }), [guard, confirm]);
   return (
     <StepUpContext value={value}>
       {children}
       {open ? (
         <Suspense fallback={null}>
-          <StepUpDialog onDone={done} />
+          <StepUpDialog returned={returned} onDone={done} />
         </Suspense>
       ) : null}
     </StepUpContext>

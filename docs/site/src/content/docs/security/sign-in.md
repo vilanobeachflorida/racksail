@@ -60,13 +60,30 @@ Requests that change something must come from the panel's own pages: the panel r
 
 ## Confirming it's you
 
-Sensitive changes ask the person to confirm it's them, with their password, an authenticator code or a passkey, unless they did in the last 10 minutes. They are:
+Sensitive changes ask the person to confirm it's them, unless they did in the last 10 minutes. They are:
 
-- changes to how someone signs in: second steps, passkeys, API tokens, SSH keys, outside sign-ins and where security alerts go;
+- changes to how someone signs in: a first password for someone who has none, second steps, passkeys, API tokens, SSH keys, outside sign-ins and where security alerts go;
 - a new email address for anyone, your own included, since outside sign-in may match people by it the first time they sign in; a new name or language doesn't ask, and neither does undoing one, unless the undo also puts back later changes of the user;
 - adding, changing and deleting users, opening an account with an owner, and helping users back in;
 - viewing the panel as someone else;
 - changes the change pipeline rates critical, such as deleting an account.
+
+The person confirms it the ways they sign in:
+
+| Way | How |
+| --- | --- |
+| Password | Their password on the panel |
+| Authenticator app | A code from the app |
+| Passkey | One of their passkeys, as when signing in |
+| Second step from an add-on | The add-on's check, such as a code it sends or an approval on their phone |
+| Outside directory | Their password at a directory they sign in with, such as LDAP; the directory checks it |
+| Outside provider's page | Signing in again on the page of a provider they sign in with, such as OpenID Connect, which asks for a new sign-in, so a session they still have there doesn't count; the browser then comes back where it was, and the person tries what they were doing once more |
+
+Nobody is asked for a password they don't have: someone who signs in only through outside providers confirms it with them. That includes setting up a second step their role needs before the panel opens. A wrong answer counts towards a [lockout](#lockouts-and-rate-limits) as a failed sign-in does, and so does signing in on a provider's page as someone else. During a lockout, only a passkey or a provider's page confirms it.
+
+A provider's page confirms it only with a sign-in made after the browser left for it: a session the person still has at the provider, as in a browser left open, isn't them confirming it now. The OpenID Connect add-on asks the provider for a new sign-in, and the panel checks when the provider says it happened. A provider that says nothing of when, after being asked, or says it was before, doesn't confirm it, and that doesn't count towards a lockout. A provider from an add-on that can't ask for a new sign-in confirms it with whatever session the person has there, unless it says that session is from before.
+
+A first password for someone who has none is a way in that no outside provider checks, so it takes confirming it's them too: a session left open, or a copy of its cookie, can't add one. Someone left with nothing to confirm it with, as when the add-on of the provider they sign in with isn't running, adds one only in the 10 minutes after signing in.
 
 A preview never asks: only an operation that answers `dryRun=true` with a preview counts as one, and asking any other operation for a dry run changes nothing about what it needs.
 
@@ -74,7 +91,7 @@ API tokens never ask either, since they can only do what they were given. A toke
 
 ## Lockouts and rate limits
 
-Ten failed sign-ins in a row lock a user out for 15 minutes, and the person gets an alert. Until it ends, signing in with a password answers `auth.locked`, with the minutes left in its message and the seconds in its `Retry-After` header. Wrong passwords count the same whether the panel checks them or an outside directory does, and a lockout stops the directory's password too. Failed sign-ins at the same moment each count, so guessing in parallel doesn't get more tries. Passkeys still sign a locked-out user in, so someone guessing at a password can't keep its owner out. Each address may also try to sign in, use a sign-in link or confirm it's someone only so often: 20 tries at once, then one every six seconds. Past that, the panel answers `core.rate_limited` with the seconds to wait, in the answer and in its `Retry-After` header, as the API's own rate limit does. Signing in as someone who has no password, or with a name nobody has, takes as long as a wrong password does, so how long the answer takes doesn't say which names exist. An admin can end a lockout early by helping the user back in.
+Ten failed sign-ins in a row lock a user out for 15 minutes, and the person gets an alert. Until it ends, signing in with a password answers `auth.locked`, with the minutes left in its message and the seconds in its `Retry-After` header. Wrong passwords count the same whether the panel checks them or an outside directory does, and a lockout stops the directory's password too. Failed sign-ins at the same moment each count, so guessing in parallel doesn't get more tries. Passkeys still sign a locked-out user in, so someone guessing at a password can't keep its owner out. Each address may also try to sign in, use a sign-in link or confirm it's someone only so often, and starting a second step from an add-on, which may send a code or a push each time, counts as a try: 20 tries at once, then one every six seconds. Past that, the panel answers `core.rate_limited` with the seconds to wait, in the answer and in its `Retry-After` header, as the API's own rate limit does. Signing in as someone who has no password, or with a name nobody has, takes as long as a wrong password does, so how long the answer takes doesn't say which names exist. An admin can end a lockout early by helping the user back in.
 
 ## Alerts
 

@@ -1,8 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { type ReactNode, useCallback } from "react";
+import { lazy, type ReactNode, Suspense, useCallback } from "react";
 import { useIntl } from "react-intl";
 import { isOn, useModuleStates } from "@/app/modules";
-import { ModuleOff } from "@/app/screens/resources/layout";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { toast } from "@/design/components/ui/toaster";
 import { errorMessage } from "@/lib/errors";
@@ -11,6 +10,8 @@ import { FilesMessages } from "./i18n";
 import { m } from "./m";
 
 export { m };
+
+const FilesOff = lazy(() => import("./module-off"));
 
 /** A screen of the module: its heading, what it is for, its one action and what it shows. */
 export function FilesPage({
@@ -126,7 +127,11 @@ export function FilesScreen({ children }: { children: ReactNode }) {
 function WhenOn({ children }: { children: ReactNode }) {
   const states = useModuleStates();
   if (!isOn(states, "files")) {
-    return <ModuleOff module="files" />;
+    return (
+      <Suspense fallback={<ListSkeleton rows={3} />}>
+        <FilesOff />
+      </Suspense>
+    );
   }
   return children;
 }

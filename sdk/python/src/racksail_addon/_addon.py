@@ -6,6 +6,7 @@ import argparse
 import base64
 import binascii
 import copy
+import datetime
 import http
 import http.server
 import ipaddress
@@ -159,17 +160,34 @@ class Call:
         self.change_set.setdefault("effects", []).append(effect)
 
 
-def sign_in(subject, username="", name="", email="", groups=()):
+def sign_in(subject, username="", name="", email="", groups=(), signed_in_at=None):
     """Return a sign-in provider's answer for someone it knows: subject never
     changes for the person at the provider, unlike a username or an email
-    address."""
+    address. signed_in_at is when they last signed in at the provider, for
+    providers that know, as a datetime or as seconds since the epoch, which
+    is how an OpenID Connect ID token's auth_time says it; the panel checks
+    it when someone confirms it's them there."""
     identity = {"subject": subject}
     for key, value in (("username", username), ("name", name), ("email", email)):
         if value:
             identity[key] = value
     if groups:
         identity["groups"] = list(groups)
+    if signed_in_at is not None:
+        identity["signedInAt"] = _rfc3339(signed_in_at)
     return {"identity": identity}
+
+
+def _rfc3339(when):
+    # A time as the panel reads it. A datetime without a time zone is UTC,
+    # as seconds since the epoch are.
+    if isinstance(when, (int, float)) and not isinstance(when, bool):
+        when = datetime.datetime.fromtimestamp(when, datetime.timezone.utc)
+    if not isinstance(when, datetime.datetime):
+        raise TypeError(f"a time is a datetime or seconds since the epoch, not {type(when).__name__}")
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return when.astimezone(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def refuse(reason):
@@ -314,8 +332,12 @@ class Addon:
         the panel's own sign-in screen, or with begin(callback), returning
         where to send the browser and the state to keep, and
         complete(state, callback, query), for providers that sign people in
-        on their own page. Checks answer sign_in(...) or refuse(reason);
-        errors are for a provider that couldn't answer."""
+        on their own page. One that can have people sign in again, rather
+        than let a session they still have there answer for them, has
+        begin_fresh(callback) too, which the panel calls when someone
+        confirms it's them there; complete then says when they signed in,
+        with sign_in's signed_in_at. Checks answer sign_in(...) or
+        refuse(reason); errors are for a provider that couldn't answer."""
 
         def opened(settings, method):
             p = open_provider(settings)
@@ -329,6 +351,8 @@ class Addon:
             if callable(getattr(p, "check_password", None)):
                 return {"method": "password"}
             if callable(getattr(p, "begin", None)) and callable(getattr(p, "complete", None)):
+                if callable(getattr(p, "begin_fresh", None)):
+                    return {"method": "redirect", "fresh": True}
                 return {"method": "redirect"}
             raise Invalid("the provider signs in neither with a password nor on its own page")
 
@@ -337,8 +361,17 @@ class Addon:
             return opened(settings, "check_password").check_password(call.get("username", ""), call.get("password", ""))
 
         def begin(settings, call):
-            call = _strict(call, ("callback",), "the begin call")
-            redirect, state = opened(settings, "begin").begin(call.get("callback", ""))
+            call = _strict(call, ("callback", "fresh"), "the begin call")
+            fresh = call.get("fresh", False)
+            if not isinstance(fresh, bool):
+                raise Invalid("the begin call can't be read: fresh isn't true or false")
+            p = opened(settings, "begin")
+            start = p.begin
+            if fresh:
+                start = getattr(p, "begin_fresh", None)
+                if not callable(start):
+                    raise Invalid("the provider can't ask people to sign in again")
+            redirect, state = start(call.get("callback", ""))
             return {"redirect": redirect, "state": base64.b64encode(bytes(state or b"")).decode()}
 
         def complete(settings, call):
@@ -875,7 +908,9 @@ def _match_route(pattern, path):
 
 
 class Request:
-    """A request for a route or a screen, with who asks."""
+    """A request for a route or a screen, with who asks: actor is the
+    dictionary the panel sends, and its permissions, when an API token was
+    narrowed to some, are what the add-on holds the token to."""
 
     def __init__(self, handler, url, path):
         self.method = handler.command

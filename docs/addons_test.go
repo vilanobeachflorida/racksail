@@ -302,3 +302,52 @@ func TestSDKsPageListsCapabilityMethods(t *testing.T) {
 		}
 	}
 }
+
+// TestAddonPagesSayWhatBackupsLeave keeps what the add-on pages tell an
+// author about backups true to the panel, which keeps only the settings of
+// add-ons and of their kinds' resources: every page an author builds from
+// that names the directory an add-on's service keeps says what a restore
+// leaves of it, since nothing else would tell them.
+func TestAddonPagesSayWhatBackupsLeave(t *testing.T) {
+	kind, err := addons.NewKind("addon_01", "Guard", hooks.AddonKind{
+		Name: "guard.rule", Prefix: "grule", Scope: "server", Title: "Guard rule", Plural: "rules",
+		Description: "A pattern the site guard watches for.", Schema: map[string]any{"type": "object"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	infos := []*store.KindInfo{kind.Info()}
+	for _, k := range addons.Kinds() {
+		infos = append(infos, k.Info())
+	}
+	for _, info := range infos {
+		if !info.Backup.SettingsOnly {
+			t.Errorf("backups keep more of %s than its settings, which the add-on pages say are all they keep", info.Name)
+		}
+	}
+	templates, err := addons.RenderTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := ""
+	for line := range strings.SplitSeq(string(templates[addons.ServiceTemplate]), "\n") {
+		if v, ok := strings.CutPrefix(line, "StateDirectory="); ok {
+			dir = "`/var/lib/" + strings.ReplaceAll(v, "%i", "<id>") + "`"
+		}
+	}
+	if dir == "" {
+		t.Fatal("an add-on's service keeps no directory of its own, which the add-on pages name")
+	}
+	for _, slug := range []string{"addons/develop", "addons/hooks", "addons/permissions"} {
+		said := false
+		for line := range strings.SplitSeq(read(t, page(slug)), "\n") {
+			lower := strings.ToLower(line)
+			if strings.Contains(line, dir) && strings.Contains(lower, "backups keep") && strings.Contains(lower, "restore") {
+				said = true
+			}
+		}
+		if !said {
+			t.Errorf("%s doesn't say, where it names %s, that backups don't keep it and what a restore needs instead", page(slug), dir)
+		}
+	}
+}

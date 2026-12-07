@@ -67,6 +67,14 @@ type Event struct {
 	Seq int64 `json:"-"`
 }
 
+// SummedUp reports whether e says that one change of a change set went
+// through, which the change set's own event, published once it is done,
+// sums up. The event of a change that failed isn't summed up, as it says
+// why.
+func (e Event) SummedUp() bool {
+	return e.ChangeSet != "" && e.Subject != "" && e.Type != e.Kind+".failed"
+}
+
 var typePattern = lazyregexp.New(`^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*){2,}$`)
 
 // ValidType reports whether name looks like <module>.<name>.<verb>.
@@ -120,6 +128,8 @@ type Filter struct {
 	Scopes      []store.Scope
 	Subject     store.ID
 	MinSeverity Severity
+	// Summary leaves out the events that are summed up (Event.SummedUp).
+	Summary bool
 }
 
 // matchType reports whether an event type matches a glob pattern. A
@@ -145,6 +155,8 @@ func (f Filter) Match(e Event) bool {
 	case len(f.Scopes) > 0 && !slices.Contains(f.Scopes, e.Scope):
 		return false
 	case f.Subject != "" && e.Subject != f.Subject:
+		return false
+	case f.Summary && e.SummedUp():
 		return false
 	}
 	return f.MinSeverity == "" || e.Severity.AtLeast(f.MinSeverity)
@@ -242,6 +254,9 @@ type Query struct {
 	Types []string
 	// MinSeverity keeps events at least this urgent.
 	MinSeverity Severity
+	// Summary leaves out the events that are summed up (Event.SummedUp),
+	// for a line per change; it doesn't apply to audit records.
+	Summary bool
 	// Actor keeps audit records of what this user, token, automation or
 	// add-on did, or did for this user.
 	Actor store.ID
@@ -309,6 +324,8 @@ func (q Query) matchEvent(e Event) bool {
 	case q.Job != "" && e.Job != q.Job:
 		return false
 	case q.MinSeverity != "" && !e.Severity.AtLeast(q.MinSeverity):
+		return false
+	case q.Summary && e.SummedUp():
 		return false
 	}
 	return MatchTypes(q.Types, e.Type)

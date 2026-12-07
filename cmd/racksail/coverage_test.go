@@ -50,9 +50,9 @@ import (
 // kind's names, description, groups and actions, what its actions' forms
 // ask and their results say and, for every kind the generic screens show,
 // the labels, help, examples and values of its spec's and status's
-// fields, and those of its spec's for a hidden kind whose own screens
-// edit it with the generic form; a channel type's name, description and
-// the words of its settings' form.
+// fields, and those of its spec's for a hidden kind unless its own
+// screens show its spec in words of their own (ownWords); a channel
+// type's name, description and the words of its settings' form.
 func TestEverythingRegisteredIsCovered(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -292,17 +292,20 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 		for _, k := range kinds {
 			info := k.Info()
 			known[info.Name] = info
-			// A hidden kind's own screens show what they choose of its
-			// fields, in words of their own, unless they edit its spec
-			// with the generic form, as the sign-in providers' editor and
-			// the monitoring settings do: a form says something under
-			// every field, so once the catalogs say it under one of the
-			// kind's fields, they say all the form does.
-			edited := !info.UI.Hidden
-			for file := range catalogs {
-				for id := range catalogs[file] {
-					if strings.HasPrefix(id, kindMessageID(info.Name, "help.")) {
-						edited = true
+			// A hidden kind's own screens edit its spec with the generic
+			// form, as the sign-in providers' editor and the monitoring
+			// settings do, so the catalogs need every word of its fields,
+			// unless it is one of ownWords, whose screens show what they
+			// choose of it in words of their own. A form shows help under
+			// its fields, so such a kind with help in the catalogs is
+			// edited with it after all.
+			edited := !info.UI.Hidden || !ownWords[info.Name]
+			if info.UI.Hidden && ownWords[info.Name] {
+				for file := range catalogs {
+					for id := range catalogs[file] {
+						if strings.HasPrefix(id, kindMessageID(info.Name, "help.")) {
+							t.Errorf("%s has %q, help only the generic form shows: if the screens of %s edit it with that form, it's no longer one of ownWords", file, id, info.Name)
+						}
 					}
 				}
 			}
@@ -337,6 +340,11 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 		}
 		if checked < 4000 {
 			t.Fatalf("only %d words of kinds were checked", checked)
+		}
+		for _, name := range slices.Sorted(maps.Keys(ownWords)) {
+			if info, ok := known[name]; !ok || !info.UI.Hidden {
+				t.Errorf("ownWords lists %s, and the panel has no hidden kind of that name", name)
+			}
 		}
 
 		// The channel types built into the panel, whose settings the
@@ -423,6 +431,29 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 // commonStatus are the fields of every kind's status, which the screens
 // show in words of their own.
 var commonStatus = []string{"phase", "message", "code", "params", "observedGeneration", "conditions"}
+
+// ownWords are the hidden kinds whose own screens show what they choose
+// of their spec in words of their own, never with the generic form. Every
+// other hidden kind needs the words of its spec's fields, as a kind the
+// generic screens show does, so a new one is held to them until its
+// screens say otherwise here.
+var ownWords = map[string]bool{
+	"backups.key":                   true,
+	"builder.cache":                 true,
+	"core.module":                   true,
+	"core.notification_preferences": true,
+	"core.publication":              true,
+	"core.service_certificate":      true,
+	"core.signin_policy":            true,
+	"core.smtp_relay":               true,
+	"core.theme":                    true,
+	"core.update_settings":          true,
+	"core.user":                     true,
+	"databases.adminer":             true,
+	"dns.record":                    true,
+	"migration.migration":           true,
+	"storage.settings":              true,
+}
 
 // kindWords are the parts of a kind's words the screens may show, each
 // <module>.kinds.<name>.<part> in the UI's catalogs, and whether it must be

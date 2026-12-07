@@ -32,6 +32,8 @@ var keyless = map[string]string{
 	"signOut":                ceremony,
 	"stepUp":                 ceremony,
 	"beginStepUpPasskey":     ceremony,
+	"beginStepUpMfa":         ceremony,
+	"startStepUpRedirect":    ceremony,
 	"impersonateUser":        ceremony,
 	"stopImpersonating":      ceremony,
 
@@ -61,6 +63,7 @@ var keyless = map[string]string{
 	"openFilesRootTerminal":   secretOnce,
 
 	"testRule":                       noChange,
+	"makeThemeCatalogItem":           noChange,
 	"parseContainersCompose":         noChange,
 	"importContainersUnraidTemplate": noChange,
 	"previewHostingEmail":            noChange,

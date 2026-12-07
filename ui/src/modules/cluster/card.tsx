@@ -64,6 +64,13 @@ function ClusterCard() {
   const failedOver = (pairs.data ?? []).filter(
     (p) => !p.deletedAt && p.status?.state === "failed-over",
   ).length;
+  // The failure names the list that didn't load, or says some didn't.
+  const unread = [
+    { what: "servers", query: servers },
+    { what: "moves", query: moves },
+    { what: "standbys", query: pairs },
+  ].filter((r) => r.query.isError);
+  const what = unread.length === 1 && unread[0] ? unread[0].what : "some";
   return (
     <Card aria-labelledby="cluster-card" className="h-full">
       <CardHeader>
@@ -77,10 +84,10 @@ function ClusterCard() {
       <CardContent className="flex flex-col gap-2 text-sm">
         {servers.isPending || moves.isPending || pairs.isPending ? (
           <Skeleton className="h-12 w-full" />
-        ) : servers.isError || moves.isError || pairs.isError ? (
+        ) : unread.length > 0 ? (
           <ErrorState
-            title={t(m("cluster.home.failed"))}
-            error={servers.error ?? moves.error ?? pairs.error}
+            title={t(m("cluster.home.failed"), { what })}
+            error={unread[0]?.query.error}
             onRetry={reload}
           />
         ) : joined.length === 0 ? (

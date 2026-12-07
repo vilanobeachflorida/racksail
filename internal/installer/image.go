@@ -52,10 +52,13 @@ const (
 	// AnswersAgainPrompt follows answers the image found that didn't pass
 	// the checks, or an install from them that failed before it began.
 	AnswersAgainPrompt = "Fix the answers or what they need, then press Enter to look for them again."
-	// RetryPrompt follows a step of the install that failed.
+	// RetryPrompt follows a step of the install that failed. The install
+	// says it in its answers' language, as installer.unattended.press_enter,
+	// and this is its English, which the harness's answers keep.
 	RetryPrompt = "Press Enter to try again."
 	// RestartPrompt follows an install whose answers leave restarting the
-	// server to someone at the console.
+	// server to someone at the console, in their language as
+	// installer.unattended.press_enter_restart.
 	RestartPrompt = "Press Enter to restart the server."
 )
 

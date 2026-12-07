@@ -234,6 +234,48 @@ func TestTimelineFilters(t *testing.T) {
 	})
 }
 
+// A summary has a line per change: it leaves out the events of the
+// changes of a change set that went through, which the change set's own
+// event sums up, and keeps those of changes that failed, which say why,
+// and everything else.
+func TestTimelineSummary(t *testing.T) {
+	forEachLog(t, Options{}, func(t *testing.T, m *Log) {
+		ctx := context.Background()
+		cs, site := store.NewID("chg"), store.NewID("site")
+		all := []Event{
+			{Type: "web.site.created", Kind: "web.site", Subject: site, ChangeSet: cs},
+			{Type: "web.site.deployed", Kind: "web.site", Subject: site, ChangeSet: cs},
+			{Type: "web.site.failed", Kind: "web.site", Subject: site, ChangeSet: cs, Severity: SeverityError},
+			{Type: "core.changeset.failed", ChangeSet: cs, Severity: SeverityError},
+			{Type: "web.site.unreachable", Kind: "web.site", Subject: site, Severity: SeverityWarning},
+			{Type: "core.panel.started", Severity: SeverityNotice},
+		}
+		for _, e := range all {
+			if err := m.Publish(ctx, e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := []string{"core.panel.started", "web.site.unreachable", "core.changeset.failed", "web.site.failed"}
+		list, _, err := m.QueryEvents(ctx, Query{Summary: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, e := range list {
+			got = append(got, e.Type)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("the summary has %v, want %v", got, want)
+		}
+		// Live streams pick the same ones.
+		for _, e := range all {
+			if (Filter{Summary: true}).Match(e) != slices.Contains(want, e.Type) || !(Filter{}).Match(e) {
+				t.Errorf("a stream's summary is wrong about %s", e.Type)
+			}
+		}
+	})
+}
+
 func TestAudit(t *testing.T) {
 	forEachLog(t, Options{}, func(t *testing.T, m *Log) {
 		ctx := context.Background()

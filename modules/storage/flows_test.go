@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -593,6 +594,50 @@ func TestZFSOptIn(t *testing.T) {
 	resync(t, e, pool.ID)
 	if p := getPool(t, e, pool.ID); !p.Status.Scrub.Running {
 		t.Fatalf("the scrub didn't start: %+v", p.Status.Scrub)
+	}
+}
+
+// statusUnread answers as the agent does, except that reading where ZFS
+// stands fails.
+type statusUnread struct{ agent.Client }
+
+func (c statusUnread) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	if op == agent.ZFSStatus.Name() {
+		return nil, errors.New("the agent didn't answer")
+	}
+	return c.Client.Call(ctx, op, input, opts)
+}
+
+// TestZFSKeyPendingWithoutStatus checks that enrolling the module's key
+// says it waits for the next start even when reading where ZFS stands
+// afterwards fails, and that a read that fails when nothing was enrolled
+// is reported rather than taken for nothing to enroll.
+func TestZFSKeyPendingWithoutStatus(t *testing.T) {
+	e, m := newModule(t)
+	ctx := context.Background()
+	if err := e.Machine.Backend().Packages.Install(ctx, system.PackageRequest{Name: "zfs-dkms"}, system.PackageRequest{Name: "zfsutils-linux"}); err != nil {
+		t.Fatal(err)
+	}
+	svc := m.services()
+	unread := *svc
+	unread.Agent = statusUnread{svc.Agent}
+	m.svc.Store(&unread)
+	out, err := m.enrollKey(ctx, "one-time password", true)
+	if err != nil || !out.Body.Pending {
+		t.Fatalf("the preview = %+v, %v; want the key to wait for the next start", out, err)
+	}
+	out, err = m.enrollKey(ctx, "one-time password", false)
+	if err != nil || !out.Body.Pending {
+		t.Fatalf("enrolling = %+v, %v; want the key to wait for the next start", out, err)
+	}
+	// The key waits already, so nothing is enrolled, and only a read can say so.
+	if out, err := m.enrollKey(ctx, "one-time password", false); err == nil {
+		t.Fatalf("enrolling again without a read = %+v; want the read's failure", out)
+	}
+	m.svc.Store(svc)
+	out, err = m.enrollKey(ctx, "one-time password", false)
+	if err != nil || !out.Body.Pending {
+		t.Fatalf("enrolling again = %+v, %v; want the key to wait still", out, err)
 	}
 }
 

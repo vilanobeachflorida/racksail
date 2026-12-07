@@ -1129,6 +1129,72 @@ describe("kinds add-ons add", () => {
     const preview = sent.find((s) => s.method === "POST" && s.path === rules);
     expect(preview?.search).toBe("?dryRun=true");
     expect(preview?.body).toMatchObject({ spec: { pattern: "xmlrpc" } });
+    expect(preview?.body).not.toHaveProperty("confirm");
+  });
+
+  /** A kind whose new resources can remove data, as a pool formats its disks, and the preview of making one. */
+  function removing(destructive: boolean) {
+    const kind = { ...ruleKind, confirmCreate: "pattern" };
+    const created = changeSet({
+      id: "chg_rule",
+      title: "Create guard rule",
+      risk: "low",
+      effects: [{ type: "storage", action: "format", target: "/dev/sdb", destructive }],
+      changes: [
+        {
+          op: "create",
+          kind: "guard.rule",
+          id: rule.id,
+          scope: { level: "server" },
+          source: { type: "request" },
+          after: { pattern: "xmlrpc" },
+        },
+      ] as never,
+    });
+    return withRules({
+      "GET /api/v1/kinds": () => json({ kinds: [webhookKind, kind] }),
+      "GET /api/v1/kinds/guard.rule": () => json(kind),
+      [`POST ${rules}`]: () => json(created),
+      "POST /api/v1/changesets/chg_rule/apply": () => json(appliedOf(created)),
+    });
+  }
+
+  it("send the field their kind names again, typed before a new one that removes data is made", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = removing(true);
+    render("/guard/rules/new", api);
+    await user.type(await screen.findByRole("textbox", { name: /Pattern/ }), "xmlrpc");
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create the guard rule" });
+    expect(sent.find((s) => s.method === "POST" && s.path === rules)?.body).toEqual({
+      spec: { pattern: "xmlrpc" },
+      confirm: "xmlrpc",
+    });
+    await user.click(await within(dialog).findByRole("button", { name: "Apply" }));
+    // The confirmation asks the change's title, and its button repeats it.
+    const confirm = await screen.findByRole("alertdialog", { name: "Create guard rule?" });
+    const create = within(confirm).getByRole("button", { name: "Create guard rule" });
+    expect(create).toBeDisabled();
+    await user.type(within(confirm).getByRole("textbox"), "xmlrpc");
+    expect(create).toBeEnabled();
+    await user.click(create);
+    await waitFor(() =>
+      expect(sent.some((s) => s.path === "/api/v1/changesets/chg_rule/apply")).toBe(true),
+    );
+  });
+
+  it("ask nothing more of a new one that removes nothing", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = removing(false);
+    render("/guard/rules/new", api);
+    await user.type(await screen.findByRole("textbox", { name: /Pattern/ }), "xmlrpc");
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create the guard rule" });
+    await user.click(await within(dialog).findByRole("button", { name: "Apply" }));
+    await waitFor(() =>
+      expect(sent.some((s) => s.path === "/api/v1/changesets/chg_rule/apply")).toBe(true),
+    );
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 });
 

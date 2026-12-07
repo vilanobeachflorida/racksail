@@ -1,10 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { type IntlShape, type PrimitiveType, useIntl } from "react-intl";
-import { useAccountNames } from "@/app/identity/grants";
-import { useSession } from "@/app/identity/session";
 import type { ChangeFlow } from "@/app/screens/changes/flow";
-import type { Resource } from "@/app/screens/resources/kinds";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
 import { Input, Textarea } from "@/design/components/ui/input";
@@ -20,27 +17,6 @@ import {
   type Warning,
   type WebState,
 } from "./model";
-
-/**
- * Who a resource belongs to, in words: the server, or its account by name,
- * from the accounts the person can see or their own, and by its ID only
- * when neither names it.
- */
-export function OwnerText({ resource }: { resource: Resource }) {
-  const intl = useIntl();
-  const names = useAccountNames();
-  const { session } = useSession();
-  const id = resource.scope.id ?? "";
-  const own = session?.accounts?.find((a) => a.id === id);
-  const name = names.get(id) ?? (own ? `${own.name} (${own.slug})` : id);
-  return (
-    <span className="text-muted-foreground text-sm">
-      {resource.scope.level === "server"
-        ? intl.formatMessage(m.ownerServer)
-        : intl.formatMessage(m.ownerAccount, { name })}
-    </span>
-  );
-}
 
 /** A container's state, and its health when its health check says something. */
 export function StateBadge({ container }: { container: ContainerState | undefined }) {

@@ -137,7 +137,7 @@ var allowedWhilePending = map[string]bool{
 	"getSession": true, "saveSessionPreferences": true, "signOut": true, "getMe": true, "changeMyPassword": true,
 	"beginTotp": true, "confirmTotp": true, "listMyPasskeys": true, "beginPasskeyRegistration": true,
 	"finishPasskeyRegistration": true, "listMyMfa": true, "beginMfa": true, "finishMfa": true, "stepUp": true,
-	"beginStepUpPasskey": true, "stopImpersonating": true,
+	"beginStepUpPasskey": true, "beginStepUpMfa": true, "startStepUpRedirect": true, "stopImpersonating": true,
 }
 
 // gate keeps people to what they must do first, and asks them to confirm
@@ -150,12 +150,9 @@ func (s *Server) gate(ctx huma.Context, next func(huma.Context)) {
 		next(ctx)
 		return
 	}
-	if actor.Pending != "" && !allowedWhilePending[op.OperationID] {
-		err := auth.ErrTwoFactorRequired.New()
-		if actor.Pending == identity.PendingPassword {
-			err = auth.ErrPasswordChange.New()
-		}
-		huma.WriteErr(s.api, ctx, err.Status, err.Message, err)
+	if err := PendingError(actor); err != nil && !allowedWhilePending[op.OperationID] {
+		p := httpapi.FromError(err)
+		huma.WriteErr(s.api, ctx, p.Status, p.Detail, err)
 		return
 	}
 	if err := s.stepUp(actor, op, previewOnly(ctx, op)); err != nil {
@@ -164,6 +161,20 @@ func (s *Server) gate(ctx huma.Context, next func(huma.Context)) {
 		return
 	}
 	next(ctx)
+}
+
+// PendingError refuses someone who must do something before anything else
+// in the panel, choosing a new password or setting up a second step, and is
+// nil for everyone else. Whatever serves requests outside the documented
+// operations, such as add-ons' routes and screens, holds people to it too.
+func PendingError(actor *auth.Actor) error {
+	switch {
+	case actor == nil || actor.Pending == "":
+		return nil
+	case actor.Pending == identity.PendingPassword:
+		return auth.ErrPasswordChange.New()
+	}
+	return auth.ErrTwoFactorRequired.New()
 }
 
 // previewOnly reports whether a request only previews its change: the

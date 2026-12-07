@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"net/url"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -53,6 +54,16 @@ type RedirectProvider interface {
 	Complete(ctx context.Context, state []byte, callback string, query url.Values) (*ExternalIdentity, error)
 }
 
+// FreshRedirectProvider is a RedirectProvider that can have the person sign
+// in again on its page, rather than let a session they still have there
+// answer for them, as the panel asks when someone confirms it's them there.
+// The identity Complete returns then says when they signed in.
+type FreshRedirectProvider interface {
+	RedirectProvider
+	// BeginFresh is Begin, asking the provider for a new sign-in.
+	BeginFresh(ctx context.Context, callback string) (redirect string, state []byte, err error)
+}
+
 // ExternalIdentity is who an outside service says someone is.
 type ExternalIdentity struct {
 	// Subject identifies the person at the provider and never changes,
@@ -62,6 +73,9 @@ type ExternalIdentity struct {
 	Name     string   `json:"name,omitempty"`
 	Email    string   `json:"email,omitempty"`
 	Groups   []string `json:"groups,omitempty"`
+	// SignedInAt is when the person last signed in at the provider, as an
+	// OpenID Connect ID token's auth_time says, for providers that know.
+	SignedInAt time.Time `json:"signedInAt,omitzero"`
 }
 
 // MFAUser is who a second-factor method checks.

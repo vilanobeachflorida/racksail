@@ -24,6 +24,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 // testActors signs a request in as the actor its Authorization header
@@ -138,6 +139,11 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		t.Fatal(err)
 	}
 	someone := map[string]string{"id": string(user)}
+	builtin := theme.Default()
+	racksailTheme, err := builtin.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
 	provider := map[string]string{"provider": string(store.NewID(identity.ProviderKind.Info().Prefix))}
 
 	ids := map[string]string{"id": string(store.NewID("res"))}
@@ -206,6 +212,8 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"saveSessionPreferences":    {open: true, body: map[string]any{"mode": "dark"}},
 		"stepUp":                    {open: true, body: map[string]any{"password": "not their password"}},
 		"beginStepUpPasskey":        {open: true},
+		"beginStepUpMfa":            {open: true, path: map[string]string{"id": string(store.NewID(identity.ProviderKind.Info().Prefix))}},
+		"startStepUpRedirect":       {open: true, path: provider},
 		"stopImpersonating":         {open: true, refusals: []string{"auth.not_impersonating"}},
 		"getMe":                     {open: true},
 		"updateMe":                  {open: true, body: map[string]any{"name": "Nobody"}},
@@ -265,8 +273,13 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 			"operation": "create", "kind": "core.webhook", "scope": server,
 		}},
 
-		// A theme's package is uploaded by whoever may change the theme.
+		// A theme's package is uploaded by whoever may change the theme;
+		// anyone signed in may lay out a theme as a catalog item.
 		"uploadThemePackage": {body: map[string]any{}},
+		"makeThemeCatalogItem": {open: true, body: map[string]any{
+			"theme": json.RawMessage(racksailTheme), "summary": "Racksail's own colors", "licenseClass": "open-source",
+			"maintainers": []map[string]string{{"name": "Racksail", "github": "racksail"}},
+		}},
 
 		// The module manager.
 		"listModules":        {},

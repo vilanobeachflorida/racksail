@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	addon "github.com/vilanobeachflorida/racksail/sdk/go"
 	"github.com/vilanobeachflorida/racksail/sdk/go/addontest"
@@ -119,6 +120,70 @@ func TestProvideSignInOnTheProvidersPage(t *testing.T) {
 	done = addon.SignIn{}
 	if err := p.Provide("auth-provider", "complete", map[string]string{}, in, &done); err != nil || !done.Refused {
 		t.Errorf("a sign-in that came back changed answered %+v, %v", done, err)
+	}
+}
+
+// freshIdP can have people sign in again on its page, and says when they
+// did.
+type freshIdP struct{ idp }
+
+func (freshIdP) BeginFresh(ctx context.Context, callback string) (string, []byte, error) {
+	return "https://idp.test/authorize?prompt=login&redirect_uri=" + url.QueryEscape(callback), []byte("fresh"), nil
+}
+
+func (freshIdP) Complete(ctx context.Context, state []byte, callback string, query url.Values) (addon.SignIn, error) {
+	return addon.SignIn{Identity: &addon.Identity{Subject: "sub-1", SignedInAt: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)}}, nil
+}
+
+// A provider that can ask people to sign in again says so, so the panel
+// asks it to when someone confirms it's them; one that can't refuses.
+func TestProvideSignInAgain(t *testing.T) {
+	a := bare("fresh-idp")
+	a.ProvideSignIn(func(context.Context, json.RawMessage) (any, error) { return freshIdP{}, nil })
+	p := addontest.New(t, a)
+	var described struct {
+		Method string `json:"method"`
+		Fresh  bool   `json:"fresh"`
+	}
+	if err := p.Provide("auth-provider", "describe", map[string]string{}, nil, &described); err != nil || described.Method != "redirect" || !described.Fresh {
+		t.Fatalf("describe = %+v, %v", described, err)
+	}
+	var began struct {
+		Redirect string `json:"redirect"`
+		State    string `json:"state"`
+	}
+	if err := p.Provide("auth-provider", "begin", map[string]string{}, map[string]any{"callback": "https://panel.test/cb", "fresh": true}, &began); err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := base64.StdEncoding.DecodeString(began.State); string(state) != "fresh" || !strings.Contains(began.Redirect, "prompt=login") {
+		t.Errorf("a fresh begin = %+v", began)
+	}
+	if err := p.Provide("auth-provider", "begin", map[string]string{}, map[string]any{"callback": "https://panel.test/cb"}, &began); err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := base64.StdEncoding.DecodeString(began.State); string(state) != "\x00st" || strings.Contains(began.Redirect, "prompt") {
+		t.Errorf("an ordinary begin = %+v", began)
+	}
+	var done json.RawMessage
+	in := map[string]any{"state": began.State, "callback": "https://panel.test/cb", "query": map[string][]string{"code": {"c1"}}}
+	if err := p.Provide("auth-provider", "complete", map[string]string{}, in, &done); err != nil || !strings.Contains(string(done), `"signedInAt":"2026-12-06T10:00:00Z"`) {
+		t.Errorf("complete = %s, %v", done, err)
+	}
+
+	b := bare("idp")
+	b.ProvideSignIn(func(context.Context, json.RawMessage) (any, error) { return idp{}, nil })
+	q := addontest.New(t, b)
+	described.Fresh = false
+	if err := q.Provide("auth-provider", "describe", map[string]string{}, nil, &described); err != nil || described.Fresh {
+		t.Errorf("describe of a provider that can't = %+v, %v", described, err)
+	}
+	var f *addontest.Failure
+	if err := q.Provide("auth-provider", "begin", map[string]string{}, map[string]any{"callback": "https://panel.test/cb", "fresh": true}, nil); !errors.As(err, &f) || f.Problem.Code != "addon.invalid" {
+		t.Errorf("a fresh begin of a provider that can't answered %v", err)
+	}
+	done = nil
+	if err := q.Provide("auth-provider", "complete", map[string]string{}, in, &done); err != nil || strings.Contains(string(done), "signedInAt") {
+		t.Errorf("an identity that doesn't say when = %s, %v", done, err)
 	}
 }
 

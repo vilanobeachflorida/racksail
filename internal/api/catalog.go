@@ -27,6 +27,10 @@ const (
 	// ExtOutput is the schema of what an action returns, which arrives in
 	// the change set's output rather than as the response body.
 	ExtOutput = "x-racksail-output"
+	// ExtConfirm is where the value a destructive operation asks to be
+	// typed is in its body, such as spec.name, which goes in the body's
+	// confirm.
+	ExtConfirm = "x-racksail-confirm"
 )
 
 // Info describes what an operation does, for the catalog: the kind and the
@@ -56,6 +60,10 @@ type Info struct {
 	// an API token: signing in, and changing how one signs in. The
 	// racksail command leaves these out.
 	Session bool
+	// Confirm is where the value the operation asks to be typed again is
+	// in its body, such as spec.name for a new pool, which the body's
+	// confirm carries; empty when it asks for none, or its input says.
+	Confirm string
 }
 
 // Describe records what an operation does in its extensions, before it is
@@ -88,6 +96,7 @@ func Describe(op *huma.Operation, info Info) {
 	set(ExtStream, true, info.Stream)
 	set(ExtStepUp, true, info.StepUp)
 	set(ExtSession, true, info.Session)
+	set(ExtConfirm, info.Confirm, info.Confirm != "")
 }
 
 // Operation is one entry of the operations catalog.
@@ -110,6 +119,7 @@ type Operation struct {
 	Stream      bool       `json:"stream,omitempty" doc:"Whether it answers with Server-Sent Events"`
 	StepUp      bool       `json:"stepUp,omitempty" doc:"Whether it needs you to have confirmed it's you recently, when you use it in the panel, whatever its risk. Critical operations always do, and those that do only for some changes, such as a new email address, say so in their descriptions"`
 	Session     bool       `json:"session,omitempty" doc:"Whether only a person in the panel may use it, not an API token"`
+	Confirm     string     `json:"confirm,omitempty" doc:"Where the value it asks to be typed again is in its body, such as spec.name, which the body's confirm carries"`
 	Public      bool       `json:"public,omitempty" doc:"Whether it works without signing in"`
 	// Request and Response name the schemas of the body and of the answer
 	// in the document's components, and Output the schema of what an action
@@ -140,6 +150,7 @@ func Catalog(doc *huma.OpenAPI) []Operation {
 				Kind: text(ExtKind), Operation: text(ExtOperation), Permission: text(ExtPermission), Risk: store.Risk(text(ExtRisk)),
 				Mutating: method != http.MethodGet, DryRun: flag(ExtDryRun), Long: flag(ExtLong), Destructive: flag(ExtDestructive),
 				Reversible: flag(ExtReversible), Stream: flag(ExtStream), StepUp: flag(ExtStepUp), Session: flag(ExtSession), Public: len(op.Security) == 0,
+				Confirm: text(ExtConfirm),
 			}
 			if !o.Risk.Valid() {
 				o.Risk = store.RiskRead

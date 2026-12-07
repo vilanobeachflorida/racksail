@@ -124,6 +124,8 @@ func TestDefineRejectsBadDefinitions(t *testing.T) {
 		{"unknown level", func(i *KindInfo) { i.Levels = []ScopeLevel{"galaxy"} }, "scope level"},
 		{"level twice", func(i *KindInfo) { i.Levels = []ScopeLevel{ScopeAccount, ScopeAccount} }, "twice"},
 		{"level of the scope", func(i *KindInfo) { i.Levels = []ScopeLevel{ScopeServer} }, "twice"},
+		{"confirm create naming no field", func(i *KindInfo) { i.ConfirmCreate = "name" }, "ConfirmCreate"},
+		{"confirm create naming a list", func(i *KindInfo) { i.ConfirmCreate = "domains" }, "string field"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -137,6 +139,11 @@ func TestDefineRejectsBadDefinitions(t *testing.T) {
 	}
 	if err := Define[testSiteSpec, Status](good).Err(); err != nil {
 		t.Errorf("plain Status should be accepted: %v", err)
+	}
+	typed := good
+	typed.ConfirmCreate = "runtime"
+	if err := Define[testSiteSpec, Status](typed).Err(); err != nil {
+		t.Errorf("ConfirmCreate naming a string field: %v", err)
 	}
 	archived := good
 	archived.Levels = []ScopeLevel{ScopeAccount}
@@ -370,6 +377,57 @@ func TestKindValidateAndDefaults(t *testing.T) {
 		if !errors.As(err, &e) || !errors.Is(err, i18n.ErrInvalid) || len(e.Fields) == 0 || !strings.HasPrefix(e.Fields[0].Path, "spec.domains") {
 			t.Errorf("defaulting %s: %v", spec, err)
 		}
+	}
+}
+
+// Filling in defaults decodes the spec, which drops what the kind has no
+// field for, so a misspelled field is refused first, as Validate refuses it
+// for kinds without defaults, rather than vanish unseen. A field that is
+// missing is left for Validate, since defaults may fill it in.
+// Messages call a resource by its kind's title field, the first of a list,
+// and by its ID when the field has no text.
+func TestTitleOf(t *testing.T) {
+	info := &KindInfo{UI: UIHints{TitleField: "site.domains"}}
+	const id = ID("site_01")
+	for spec, want := range map[string]string{
+		`{"site":{"domains":["example.com","www.example.com"]}}`: "example.com",
+		`{"site":{"domains":"example.org"}}`:                     "example.org",
+		`{"site":{"domains":[]}}`:                                "site_01",
+		`{"site":{"domains":[""]}}`:                              "site_01",
+		`{"site":{"domains":[3]}}`:                               "site_01",
+		`{"site":{}}`:                                            "site_01",
+		`{"site":"example.net"}`:                                 "site_01",
+		`not json`:                                               "site_01",
+	} {
+		if got := info.TitleOf(id, json.RawMessage(spec)); got != want {
+			t.Errorf("%s: %q, want %q", spec, got, want)
+		}
+	}
+	if got := (&KindInfo{}).TitleOf(id, json.RawMessage(`{"name":"x"}`)); got != "site_01" {
+		t.Errorf("a kind without a title field: %q", got)
+	}
+}
+
+func TestDefaultsKeepNoMisspelledField(t *testing.T) {
+	k := testSiteKind()
+	ctx := context.Background()
+	acct := AccountScope(NewID("acct"))
+	misspelled := `{"domains":["a.example"],"runtme":"php"}`
+	r := &Resource{Meta: Meta{ID: NewID("tsite"), Kind: "test.site", Scope: acct}, Spec: json.RawMessage(misspelled)}
+	err := k.Default(ctx, r)
+	var e *i18n.Error
+	if !errors.As(err, &e) || len(e.Fields) != 1 || e.Fields[0].Path != "spec.runtme" || e.Fields[0].Code != i18n.ErrUnknownName.Code {
+		t.Errorf("a misspelled field = %v", err)
+	}
+	if string(r.Spec) != misspelled {
+		t.Errorf("the refused spec became %s", r.Spec)
+	}
+	r = &Resource{Meta: Meta{ID: NewID("tsite"), Kind: "test.site", Scope: acct}, Spec: json.RawMessage(`{}`)}
+	if err := k.Default(ctx, r); err != nil {
+		t.Fatalf("a spec missing its domains: %v", err)
+	}
+	if obj, err := k.Decode(r); err != nil || obj.Spec.Runtime != "static" {
+		t.Errorf("defaulted to %s, %v", r.Spec, err)
 	}
 }
 

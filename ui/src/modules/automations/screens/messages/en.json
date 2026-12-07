@@ -310,7 +310,7 @@
   "automations.recipient.remove": "Remove",
   "automations.recipient.pickPerson": "Choose someone",
   "automations.recipient.pickChannel": "Choose a channel",
-  "automations.card.failed": "The automations' runs didn't load",
+  "automations.card.failed": "The automations' runs couldn't load",
   "automations.card.waiting": "{count, plural, one {{name} waits for approval} other {# runs wait for approval, {name} among them}}",
   "automations.card.failedRuns": "{count, plural, one {A run failed in the last day} other {# runs failed in the last day}}",
   "automations.card.quiet": "Nothing waits for you. {name} last ran {when}.",

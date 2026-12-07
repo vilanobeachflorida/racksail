@@ -15,7 +15,9 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -38,6 +40,12 @@ func apiDocument() ([]byte, error) {
 		docRaw, docErr = api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Documented: true}).OpenAPI()
 	})
 	return docRaw, docErr
+}
+
+// binaryDocument is the API document of the binary, modules' operations
+// included, as spec/openapi.json has it.
+func binaryDocument() ([]byte, error) {
+	return os.ReadFile(filepath.Join("..", "..", "spec", "openapi.json"))
 }
 
 func kindInfo(name string) (*store.KindInfo, bool) {
@@ -63,9 +71,15 @@ func isolate(t *testing.T) string {
 // run runs the command line and returns what it wrote.
 func run(t *testing.T, stdin string, args ...string) (string, error) {
 	t.Helper()
+	return runWith(t, apiDocument, stdin, args...)
+}
+
+// runWith runs the command line with the commands a document makes.
+func runWith(t *testing.T, document func() ([]byte, error), stdin string, args ...string) (string, error) {
+	t.Helper()
 	root := &cobra.Command{Use: "racksail", SilenceErrors: true, SilenceUsage: true}
 	root.AddGroup(&cobra.Group{ID: "client", Title: "Manage a server:"})
-	if err := AddCommands(root, Config{Document: apiDocument, Kind: kindInfo, Options: &Options{}, Group: "client"}); err != nil {
+	if err := AddCommands(root, Config{Document: document, Kind: kindInfo, Options: &Options{}, Group: "client"}); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
@@ -91,19 +105,26 @@ type sent struct {
 	Path   string
 	Query  url.Values
 	Header http.Header
+	// Body is a JSON body; Raw is the body as it came, of the length the
+	// request said.
 	Body   map[string]any
+	Raw    []byte
+	Length int64
 	ctx    context.Context
 }
 
 func newPanel(t *testing.T) *panel {
 	p := &panel{routes: map[string]func(http.ResponseWriter, *sent){}}
 	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s := &sent{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone(), ctx: r.Context()}
+		s := &sent{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone(), Length: r.ContentLength, ctx: r.Context()}
 		if raw, _ := io.ReadAll(r.Body); len(raw) > 0 {
-			dec := json.NewDecoder(bytes.NewReader(raw))
-			dec.UseNumber()
-			if err := dec.Decode(&s.Body); err != nil {
-				t.Errorf("%s %s sent %s: %v", r.Method, r.URL.Path, raw, err)
+			s.Raw = raw
+			if r.Header.Get("Content-Type") == "application/json" {
+				dec := json.NewDecoder(bytes.NewReader(raw))
+				dec.UseNumber()
+				if err := dec.Decode(&s.Body); err != nil {
+					t.Errorf("%s %s sent %s: %v", r.Method, r.URL.Path, raw, err)
+				}
 			}
 		}
 		p.mu.Lock()
@@ -123,6 +144,8 @@ func newPanel(t *testing.T) *panel {
 }
 
 func (p *panel) on(route string, handle func(w http.ResponseWriter, r *sent)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.routes[route] = handle
 }
 
@@ -163,10 +186,12 @@ func TestCreateFromFlags(t *testing.T) {
 	isolate(t)
 	p := newPanel(t)
 	p.json("POST /api/v1/core/webhooks", http.StatusOK, fmt.Sprintf(changeSetJSON, "planned", true, ""))
+	secret := filepath.Join(t.TempDir(), "secret")
+	os.WriteFile(secret, []byte("s3cr3t\n"), 0o600)
 	out, err := run(t, "", "webhook", "create", "--server", p.URL,
 		"--url", "https://hooks.example.com/x", "--events", "web.site.*,*.failed", "--events", "core.*",
 		"--min-severity", "warning", "--owner", "acct_123", "--labels", "team=ops", "--labels", "env=prod",
-		"--secret", "s3cr3t", "--on-server", "srv_1", "--set", "spec.description=from --set", "--dry-run")
+		"--secret", "@"+secret, "--on-server", "srv_1", "--set", "spec.description=from --set", "--dry-run")
 	if err != nil {
 		t.Fatal(err, out)
 	}
@@ -416,6 +441,190 @@ func TestFollowingTheJob(t *testing.T) {
 	var cs map[string]any
 	if err := json.Unmarshal([]byte(out), &cs); err != nil || cs["job"] != "job_1" {
 		t.Errorf("json = %s, %v", out, err)
+	}
+}
+
+// A long job's stream drops now and then over its life, as when the panel
+// restarts. As long as the command gets through again, it keeps following,
+// however many times that adds up to; a panel it can't get through to a
+// few times in a row is given up on.
+func TestFollowingALongJob(t *testing.T) {
+	isolate(t)
+	defer func(wait time.Duration) { reconnectWait = wait }(reconnectWait)
+	reconnectWait = time.Millisecond
+	p := newPanel(t)
+	p.json("POST /api/v1/core/webhooks", http.StatusAccepted, fmt.Sprintf(changeSetJSON, "applying", false, "job_1"))
+	drops := int32(3 * reconnects)
+	// The panel's handlers run on its own goroutines, apart from the test's.
+	var streams atomic.Int32
+	p.on("GET /api/v1/jobs/job_1/stream", func(w http.ResponseWriter, r *sent) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if n := streams.Add(1); n <= drops {
+			fmt.Fprintf(w, "id: %d\nevent: log\ndata: {\"seq\":%d,\"time\":\"2026-10-15T10:00:00Z\",\"level\":\"INFO\",\"message\":\"Step %d\"}\n\n", n, n, n)
+			return
+		}
+		io.WriteString(w, "event: job\ndata: {\"id\":\"job_1\",\"title\":\"Create webhook\",\"state\":\"succeeded\"}\n\n")
+	})
+	out, err := run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*")
+	if err != nil {
+		t.Fatalf("after %d drops: %v\n%s", drops, err, out)
+	}
+	if !strings.Contains(out, fmt.Sprintf("Step %d", drops)) || !strings.Contains(out, "Done.") {
+		t.Errorf("output =\n%s", out)
+	}
+
+	// The connection ends before any answer, every time. Go's transport
+	// may try a request again on its own, so the panel sees at least as
+	// many tries as the command makes.
+	streams.Store(0)
+	p.on("GET /api/v1/jobs/job_1/stream", func(w http.ResponseWriter, r *sent) {
+		streams.Add(1)
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			conn.Close()
+		}
+	})
+	_, err = run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*")
+	if tries := streams.Load(); err == nil || !strings.Contains(err.Error(), "lost track of job job_1") || tries <= reconnects {
+		t.Errorf("a panel out of reach = %v after %d tries", err, tries)
+	}
+}
+
+// A body that is a file, such as a theme's package, is sent as it is, from
+// the file --file names or from standard input; --check has the panel
+// check it without keeping it, and --dry-run says what would be sent.
+func TestBodiesThatAreFiles(t *testing.T) {
+	isolate(t)
+	p := newPanel(t)
+	p.json("POST /api/v1/themes/packages", http.StatusOK, `{"theme":{"name":"Acme"},"files":{"logo.svg":"sha256:ab"}}`)
+	archive := filepath.Join(t.TempDir(), "acme.zip")
+	content := "PK\x03\x04\x00\xffnot text"
+	os.WriteFile(archive, []byte(content), 0o600)
+	if out, err := run(t, "", "panel-theme", "upload", "--server", p.URL, "--file", archive); err != nil {
+		t.Fatal(err, out)
+	}
+	r := p.last("POST", "/api/v1/themes/packages")
+	if string(r.Raw) != content || r.Header.Get("Content-Type") != "application/zip" || r.Length != int64(len(content)) || r.Query.Has("dryRun") {
+		t.Errorf("sent %q as %s, %d bytes, query %v", r.Raw, r.Header.Get("Content-Type"), r.Length, r.Query)
+	}
+	if out, err := run(t, "from standard input", "panel-theme", "upload", "--server", p.URL, "-f", "-", "--check"); err != nil {
+		t.Fatal(err, out)
+	}
+	if r := p.last("POST", "/api/v1/themes/packages"); string(r.Raw) != "from standard input" || r.Query.Get("dryRun") != "true" {
+		t.Errorf("checked %q with query %v", r.Raw, r.Query)
+	}
+
+	before := len(p.requests)
+	if _, err := run(t, "", "panel-theme", "upload", "--server", p.URL); err == nil || !strings.Contains(err.Error(), "--file") {
+		t.Errorf("without a file = %v", err)
+	}
+	if _, err := run(t, "", "panel-theme", "upload", "--server", p.URL, "--file", t.TempDir()); err == nil || !strings.Contains(err.Error(), "is a folder") {
+		t.Errorf("a folder = %v", err)
+	}
+	out, err := run(t, "", "panel-theme", "upload", "--server", p.URL, "--file", archive, "--dry-run")
+	if err != nil || !strings.Contains(out, "This would send POST "+p.URL+"/api/v1/themes/packages with "+archive+" as its body (application/zip, 14 B), and nothing was sent.") {
+		t.Errorf("dry run = %s, %v", out, err)
+	}
+	if len(p.requests) != before {
+		t.Errorf("sent %d requests without a file or with --dry-run", len(p.requests)-before)
+	}
+	help, _ := run(t, "", "panel-theme", "upload", "--help")
+	for _, s := range []string{"--file", "application/zip", "--check", "--file - reads standard input"} {
+		if !strings.Contains(help, s) {
+			t.Errorf("help lacks %q:\n%s", s, help)
+		}
+	}
+}
+
+// A request keeps the type and sender its own header flags name, which
+// the command's own only stand in for.
+func TestRequestsSayWhatSentThem(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	c := &Client{Server: srv.URL, http: srv.Client()}
+	for _, tc := range []struct {
+		header             http.Header
+		wantType, wantFrom string
+	}{
+		{nil, "application/octet-stream", UserAgent},
+		{http.Header{"Content-Type": {"application/json"}, "User-Agent": {"GitHub-Hookshot/1"}}, "application/json", "GitHub-Hookshot/1"},
+	} {
+		resp, err := c.Do(context.Background(), Request{Method: http.MethodPost, Path: "/x", Header: tc.header, File: strings.NewReader(`{"ref":"main"}`), FileType: "application/octet-stream"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got.Get("Content-Type") != tc.wantType || got.Get("User-Agent") != tc.wantFrom {
+			t.Errorf("with %v: sent as %s from %s", tc.header, got.Get("Content-Type"), got.Get("User-Agent"))
+		}
+	}
+}
+
+// --check asks the panel about a request without doing it, so there is
+// nothing to follow, even when the answer is a job that's running.
+func TestCheckingARequest(t *testing.T) {
+	isolate(t)
+	p := newPanel(t)
+	p.json("POST /api/v1/jobs/job_1/cancel", http.StatusOK, `{"id":"job_1","type":"backup","title":"Back up acme","state":"running"}`)
+	out, err := run(t, "", "job", "cancel", "job_1", "--server", p.URL, "--check")
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if r := p.last("POST", "/api/v1/jobs/job_1/cancel"); r == nil || r.Query.Get("dryRun") != "true" {
+		t.Errorf("check = %+v", r)
+	}
+	if p.last("GET", "/api/v1/jobs/job_1/stream") != nil {
+		t.Error("the command followed the job it only checked")
+	}
+	// Commands that answer dryRun with a preview take --dry-run for it.
+	if help, _ := run(t, "", "webhook", "create", "--help"); strings.Contains(help, "--check") || !strings.Contains(help, "show the change set without applying it") {
+		t.Errorf("webhook create's help:\n%s", help)
+	}
+	// Elsewhere --dry-run only says what would be sent, and its help
+	// promises no change set.
+	if help, _ := run(t, "", "job", "cancel", "--help"); !strings.Contains(help, "show the request it would send, without sending it") || strings.Contains(help, "change set without") {
+		t.Errorf("job cancel's help:\n%s", help)
+	}
+}
+
+// --set-file sets a field to what a file holds, as it is, such as the YAML
+// of a workflow exported before.
+func TestFieldsFromFiles(t *testing.T) {
+	isolate(t)
+	p := newPanel(t)
+	p.json("POST /api/v1/core/webhooks", http.StatusOK, fmt.Sprintf(changeSetJSON, "planned", true, ""))
+	file := filepath.Join(t.TempDir(), "description.md")
+	os.WriteFile(file, []byte("Line one\n@ line two: {\"not\": \"JSON\"}\n"), 0o600)
+	if out, err := run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*",
+		"--set-file", "spec.description="+file, "--dry-run"); err != nil {
+		t.Fatal(err, out)
+	}
+	spec, _ := p.last("POST", "/api/v1/core/webhooks").Body["spec"].(map[string]any)
+	if spec["description"] != "Line one\n@ line two: {\"not\": \"JSON\"}\n" {
+		t.Errorf("description = %q", spec["description"])
+	}
+	if out, err := run(t, "from standard input", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*",
+		"--set-file", "spec.description=-", "--dry-run"); err != nil {
+		t.Fatal(err, out)
+	}
+	if spec, _ := p.last("POST", "/api/v1/core/webhooks").Body["spec"].(map[string]any); spec["description"] != "from standard input" {
+		t.Errorf("from standard input = %q", spec["description"])
+	}
+	binary := filepath.Join(t.TempDir(), "logo.png")
+	os.WriteFile(binary, []byte{0x89, 'P', 'N', 'G', 0xff, 0xfe}, 0o600)
+	for _, set := range []string{"spec.description=" + binary, "spec.description", "=" + file, "spec.description=" + filepath.Join(t.TempDir(), "missing")} {
+		before := len(p.requests)
+		if _, err := run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--set-file", set); err == nil {
+			t.Errorf("--set-file %s was taken", set)
+		}
+		if len(p.requests) != before {
+			t.Errorf("--set-file %s sent a request", set)
+		}
 	}
 }
 
@@ -703,6 +912,76 @@ func TestConfirmingWhatRemovesData(t *testing.T) {
 	}
 }
 
+// Making a pool formats its disks, so the panel takes the pool's name again
+// in confirm: scripts give it in --confirm beside --yes, and when the panel
+// refuses for want of it, the command says where it goes.
+func TestConfirmingAPoolsName(t *testing.T) {
+	isolate(t)
+	p := newPanel(t)
+	p.json("POST /api/v1/storage/pools", http.StatusAccepted, fmt.Sprintf(changeSetJSON, "applying", false, "job_1"))
+	pool := []string{"storage", "pool", "create", "--server", p.URL, "--name", "tank", "--type", "btrfs", "--disks", `[{"serial":"H0001"},{"serial":"H0002"}]`, "--detach"}
+	_, err := runWith(t, binaryDocument, "", pool...)
+	if err == nil || !strings.Contains(err.Error(), "--yes --confirm tank") || !strings.Contains(err.Error(), "--dry-run --confirm tank") {
+		t.Errorf("without --yes = %v", err)
+	}
+	if p.last("POST", "/api/v1/storage/pools") != nil {
+		t.Fatal("the pool was made without confirming")
+	}
+	if out, err := runWith(t, binaryDocument, "", append(pool, "--yes", "--confirm", "tank")...); err != nil {
+		t.Fatal(err, out)
+	}
+	if r := p.last("POST", "/api/v1/storage/pools"); r == nil || r.Body["confirm"] != "tank" {
+		t.Errorf("with --confirm = %+v", r)
+	}
+	p.on("POST /api/v1/storage/pools", func(w http.ResponseWriter, _ *sent) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		io.WriteString(w, `{"status":422,"code":"changeset.confirm_create","detail":"Creating the pool tank removes data that is there now. Type tank to confirm it."}`)
+	})
+	_, err = runWith(t, binaryDocument, "", append(pool, "--dry-run")...)
+	if err == nil || !strings.Contains(err.Error(), "Type tank") || !strings.Contains(err.Error(), "Type it in --confirm") {
+		t.Errorf("a preview without the name = %v", err)
+	}
+	help, _ := runWith(t, binaryDocument, "", "storage", "pool", "create", "--help")
+	if !strings.Contains(help, "type what --name says again") || !strings.Contains(help, "give --confirm themselves") {
+		t.Errorf("help doesn't say it asks for the name:\n%s", help)
+	}
+}
+
+// On a terminal the command asks for the pool's name and sends what was
+// typed in confirm; anything else changes nothing. What an operation that
+// names nothing in its body is about is still its argument.
+func TestTypingAPoolsName(t *testing.T) {
+	raw, err := binaryDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := &opCommand{doc: doc, op: doc.At(http.MethodPost, "/api/v1/storage/pools"), opts: &Options{}}
+	tank := func() *Request { return &Request{Body: map[string]any{"spec": map[string]any{"name": "tank"}}} }
+	var out bytes.Buffer
+	req := tank()
+	if err := create.ask(strings.NewReader("pool_1\n"), &out, nil, req); err == nil || req.Body.(map[string]any)["confirm"] != nil {
+		t.Errorf("typing something else = %v, %+v", err, req.Body)
+	}
+	if !strings.Contains(out.String(), "removes data. Type tank to go ahead") {
+		t.Errorf("asked %q", out.String())
+	}
+	req = tank()
+	if err := create.ask(strings.NewReader("tank\n"), &out, nil, req); err != nil || req.Body.(map[string]any)["confirm"] != "tank" {
+		t.Errorf("typing tank = %v, %+v", err, req.Body)
+	}
+	remove := &opCommand{doc: doc, op: doc.At(http.MethodDelete, "/api/v1/core/users/{id}"), opts: &Options{}}
+	out.Reset()
+	req = &Request{}
+	if err := remove.ask(strings.NewReader("user_1\n"), &out, []string{"user_1"}, req); err != nil || req.Body != nil || !strings.Contains(out.String(), "Type user_1") {
+		t.Errorf("removing a user = %v, %+v, asked %q", err, req.Body, out.String())
+	}
+}
+
 // Passwords never go on the command line, where shells keep them.
 func TestPasswordsStayOffTheCommandLine(t *testing.T) {
 	isolate(t)
@@ -728,6 +1007,44 @@ func TestPasswordsStayOffTheCommandLine(t *testing.T) {
 	}
 	if got := p.last("PUT", "/api/v1/core/users/user_1/password").Body["password"]; got != "from standard input" {
 		t.Errorf("from standard input = %q", got)
+	}
+
+	// The fields a kind's forms take as passwords, such as a webhook's
+	// signing secret, are read the same way, and go in the secrets as they
+	// are, whatever they start with.
+	p.json("POST /api/v1/core/webhooks", http.StatusOK, fmt.Sprintf(changeSetJSON, "planned", true, ""))
+	before := len(p.requests)
+	_, err = run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--secret", "s3cr3t", "--dry-run")
+	if err == nil || !strings.Contains(err.Error(), "--secret takes -") || len(p.requests) != before {
+		t.Errorf("a signing secret on the command line = %v", err)
+	}
+	if out, err := run(t, "@not-a-file\n", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--secret", "-", "--dry-run"); err != nil {
+		t.Fatal(err, out)
+	}
+	if got := jsonOf(p.last("POST", "/api/v1/core/webhooks").Body["secrets"]); got != `{"secret":"@not-a-file"}` {
+		t.Errorf("secrets = %s", got)
+	}
+	if help, _ := run(t, "", "webhook", "create", "--help"); !strings.Contains(help, "- asks for it, or reads it from standard input, and @file reads it from a file") {
+		t.Errorf("help doesn't say how --secret is read:\n%s", help)
+	}
+	// Nor does a value for the secrets by their paths, though an empty
+	// one, which clears a secret, reveals nothing.
+	before = len(p.requests)
+	_, err = run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--secrets", "secret=s3cr3t", "--dry-run")
+	if err == nil || !strings.Contains(err.Error(), "--secrets secret takes secret=@file") || len(p.requests) != before {
+		t.Errorf("a secret on the command line = %v", err)
+	}
+	if out, err := run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--secrets", "secret=@"+file, "--dry-run"); err != nil {
+		t.Fatal(err, out)
+	}
+	if got := jsonOf(p.last("POST", "/api/v1/core/webhooks").Body["secrets"]); got != `{"secret":"from a file"}` {
+		t.Errorf("secrets from a file = %s", got)
+	}
+	if out, err := run(t, "", "webhook", "create", "--server", p.URL, "--url", "https://x.example", "--events", "*", "--secret", "", "--dry-run"); err != nil {
+		t.Fatal(err, out)
+	}
+	if got := jsonOf(p.last("POST", "/api/v1/core/webhooks").Body["secrets"]); got != `{"secret":""}` {
+		t.Errorf("a cleared secret = %s", got)
 	}
 }
 

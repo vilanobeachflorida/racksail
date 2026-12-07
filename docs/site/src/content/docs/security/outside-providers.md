@@ -28,7 +28,18 @@ Under **Settings → Security → Outside sign-ins**, **Link** a provider:
 - for a directory, type your username and password there. The panel checks them with the directory once and keeps neither;
 - for an OpenID Connect provider, sign in on its page, which sends you back to your security settings.
 
-From then on, signing in with that account signs you in as your user. An account at a provider signs in as one user only. Linking or unlinking asks you to confirm it's you, and you get an alert when an account is linked to your user. You can't unlink the only way you have to sign in.
+From then on, signing in with that account signs you in as your user, and it [confirms it's you](../sign-in/#confirming-its-you) before sensitive changes too: with your password at the directory, or by signing in again on the provider's page, which a session you still have there doesn't do for you. An account at a provider signs in as one user only. Linking or unlinking asks you to confirm it's you, and you get an alert when an account is linked to your user. You can't unlink the only way you have to sign in.
+
+Someone who signs in through a directory needs no password here. One added under **Settings → Profile** takes the directory password's place on the panel's sign-in screen, which asks a directory only about people without a password here, and it keeps working after the directory stops letting them in, until their user is turned off. The profile says so before they add one.
+
+## Confirming it's you without a password of your own
+
+Someone a provider signs in, who has no password on the panel, still confirms it's them before [sensitive changes](../sign-in/#confirming-its-you), with the provider:
+
+- with a directory, they type the directory's password, which the panel checks with the directory for the account linked to their user;
+- with an OpenID Connect provider, they sign in again on its page.
+
+A password of their own, added under **Settings → Profile**, is a way in that the provider never checks, past its second step and after the directory has turned the account off. So adding the first one asks them to confirm it's them, or, with nothing to confirm with, as when the add-on of the provider they sign in with isn't running, to have signed in in the last 10 minutes. Once they have one, the sign-in screen checks it rather than the directory's.
 
 ## LDAP settings
 
@@ -79,6 +90,8 @@ Register the panel as a client at the provider, with `https://<the panel's name>
 | `acceptUnverifiedEmail` | Pass on email addresses the provider hasn't verified; off, they're left out, since matching by email trusts them | `false` |
 | `caCertificate`, `timeoutSeconds` | A private authority to trust, and how long each call may take | the system's, 10 |
 
+Confirming it's you asks the provider for a new sign-in, with `login` added to what `prompt` says and `max_age=0`, and the panel checks that the ID token's `auth_time` says it happened after the browser left for the provider's page. At a provider that ignores both, nobody confirms it's them, since its ID tokens then say the sign-in is from before, or don't say when.
+
 The add-on uses the authorization code flow with PKCE, checks the state and nonce of every sign-in, and checks each ID token's signature with the provider's published keys, which it fetches again when the provider rotates them. Tokens signed with the client secret, or not signed at all, are refused, as are tokens for another client, from another issuer or past their expiry. Providers that name themselves in their answers (RFC 9207) must name the right one.
 
 ## Writing a provider
@@ -87,11 +100,11 @@ An add-on can provide any outside sign-in, or a second step such as approving a 
 
 | Capability | Method | Takes | Answers |
 |---|---|---|---|
-| `auth-provider` | `describe` | nothing | `{"method": "password"}` for a username and password typed on the panel's screen, or `{"method": "redirect"}` for the provider's own page |
+| `auth-provider` | `describe` | nothing | `{"method": "password"}` for a username and password typed on the panel's screen, or `{"method": "redirect"}` for the provider's own page, with `"fresh": true` when `begin` takes `fresh` |
 | `auth-provider` | `check-password` | `{"username", "password"}` | `{"identity": {...}}`, or `{"refused": true, "reason"}` |
-| `auth-provider` | `begin` | `{"callback"}`, where the browser comes back to | `{"redirect", "state"}`: where to send the browser |
+| `auth-provider` | `begin` | `{"callback", "fresh"}`, where the browser comes back to, and whether to have the person sign in again | `{"redirect", "state"}`: where to send the browser |
 | `auth-provider` | `complete` | `{"state", "callback", "query"}`, the query the browser came back with | `{"identity": {...}}`, or `{"refused": true, "reason"}` |
 | `mfa` | `challenge` | `{"user"}` | `{"prompt", "input", "state"}`: what to ask, and whether the person types an answer |
 | `mfa` | `verify` | `{"user", "state", "response"}` | `{"result"}`: `passed`, `pending` while the person hasn't answered, or `failed` |
 
-An identity is `{"subject", "username", "name", "email", "groups"}`, where `subject` identifies the person at the provider for good. A refusal is the person's credentials or choice; an error, answered as a problem, is a provider that couldn't answer, which the panel logs without blocking other ways in. The LDAP and OpenID Connect add-ons in `addons/` are complete examples.
+Confirming it's the person before a sensitive change calls the same methods as signing in, with the same callback, and asks a provider whose `describe` says `fresh` for a new sign-in, with `"fresh": true`, so a session the person still has there doesn't answer for them. Other providers are never sent `fresh`, since add-ons refuse what a method doesn't take. An identity is `{"subject", "username", "name", "email", "groups", "signedInAt"}`, where `subject` identifies the person at the provider for good, and `signedInAt`, an RFC 3339 time, is when they last signed in there, as OpenID Connect's `auth_time` says. After a fresh `begin`, the panel refuses an identity that doesn't say, and one that signed in before the browser left for the provider's page. A refusal is the person's credentials or choice; an error, answered as a problem, is a provider that couldn't answer, which the panel logs without blocking other ways in. The LDAP and OpenID Connect add-ons in `addons/` are complete examples.

@@ -131,7 +131,9 @@ func forEachQueue(t *testing.T, opts ManagerOptions, test func(t *testing.T, q *
 	t.Run("memory", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		test(t, NewMemory(ctx, opts))
+		q := NewMemory(ctx, opts)
+		q.Start()
+		test(t, q)
 	})
 	t.Run("sqlite", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -142,6 +144,7 @@ func forEachQueue(t *testing.T, opts ManagerOptions, test func(t *testing.T, q *
 		}
 		// The queue stops before its database closes.
 		t.Cleanup(func() { q.Stop(context.Background()) })
+		q.Start()
 		test(t, q)
 	})
 }
@@ -399,6 +402,7 @@ func TestStop(t *testing.T) {
 	if err := q.Check(ctx); err == nil {
 		t.Error("a queue that hasn't started isn't healthy")
 	}
+	q.Start()
 	job, _ := q.Enqueue(ctx, "test.watched", true, Options{})
 	started(t, q, job.ID)
 	if err := q.Check(ctx); err != nil {
@@ -586,6 +590,7 @@ func TestRetention(t *testing.T) {
 			return q
 		}(),
 	} {
+		q.Start()
 		mu.Lock()
 		clock = time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
 		mu.Unlock()
@@ -641,6 +646,7 @@ func TestRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	q.Start()
 	resumable, _ := q.Enqueue(ctx, "test.resumable", nil, Options{})
 	fragile, _ := q.Enqueue(ctx, "test.fragile", nil, Options{})
 	waiting, _ := q.Enqueue(ctx, "test.count", 2, Options{RunAfter: time.Now().Add(time.Hour)})
@@ -684,5 +690,100 @@ func TestRestart(t *testing.T) {
 	}
 	if got, _ := q2.Get(ctx2, waiting.ID); got.State != StateQueued || got.RunAfter == nil {
 		t.Errorf("a waiting job keeps waiting: %+v", got)
+	}
+}
+
+// moduleTypes are job types a part of the panel handles on its own queue, as
+// modules do when they start, rather than registers at init.
+func moduleTypes(t *testing.T, q *Manager, release <-chan struct{}, ends *atomic.Int32) {
+	t.Helper()
+	for _, typ := range []Type{
+		{Name: "later.resumable", Resume: true, Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+			select {
+			case <-release:
+				return "resumed", nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}},
+		{Name: "later.fragile", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}, Ended: func(ctx context.Context, job *Job) { ends.Add(1) }},
+		{Name: "later.count", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+			return "counted", nil
+		}},
+	} {
+		if err := q.Handle(typ); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A job queued before the queue starts, as the change set the panel submits
+// while its modules start, waits for Start. What the last run left behind is
+// only picked up then, once the types that come later are handled: a job
+// that may run again does, and the type of one that may not hears about it.
+func TestJobsWaitForStart(t *testing.T) {
+	db := openTestDB(t)
+	ctx, stop := context.WithCancel(context.Background())
+	q, err := NewSQL(ctx, db, ManagerOptions{Workers: 2, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var firstEnds atomic.Int32
+	moduleTypes(t, q, make(chan struct{}), &firstEnds)
+	q.Start()
+	resumable, _ := q.Enqueue(ctx, "later.resumable", nil, Options{})
+	fragile, _ := q.Enqueue(ctx, "later.fragile", nil, Options{})
+	started(t, q, resumable.ID)
+	started(t, q, fragile.ID)
+	stop()
+	if err := q.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// A stopped queue runs nothing, so this one is left queued.
+	queued, _ := q.Enqueue(context.Background(), "later.count", nil, Options{})
+
+	ctx2, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q2, err := NewSQL(ctx2, db, ManagerOptions{Workers: 2, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { q2.Stop(context.Background()) })
+	if err := q2.Handle(Type{Name: "early.apply", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+		return "applied", nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	early, err := q2.Enqueue(ctx2, "early.apply", nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[store.ID]State{early.ID: StateQueued, queued.ID: StateQueued, resumable.ID: StateRunning, fragile.ID: StateRunning} {
+		if got, _ := q2.Get(ctx2, id); got.State != want {
+			t.Errorf("before the queue starts, %s is left as it was: %s, want %s", got.Type, got.State, want)
+		}
+	}
+
+	release := make(chan struct{})
+	var ends atomic.Int32
+	moduleTypes(t, q2, release, &ends)
+	q2.Start()
+	close(release)
+	if got := wait(t, q2, resumable.ID); got.State != StateSucceeded || string(got.Result) != `"resumed"` {
+		t.Errorf("a job that may run again does: %+v", got)
+	}
+	if got := wait(t, q2, fragile.ID); got.State != StateFailed || got.Error.Code != ErrInterrupted.Code {
+		t.Errorf("a job that may not run again is reported: %+v", got)
+	}
+	if n := ends.Load(); n != 1 {
+		t.Errorf("its type hears how it ended once, not %d times", n)
+	}
+	for _, id := range []store.ID{queued.ID, early.ID} {
+		if got := wait(t, q2, id); got.State != StateSucceeded {
+			t.Errorf("a queued job runs once its type is handled: %+v", got)
+		}
 	}
 }

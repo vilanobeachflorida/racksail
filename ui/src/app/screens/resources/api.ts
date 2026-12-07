@@ -116,6 +116,8 @@ export interface CreateBody {
   labels?: Record<string, string>;
   secrets?: Record<string, string>;
   id?: string;
+  /** For a kind whose creation can remove data, the value of the field it names, typed to confirm. */
+  confirm?: string;
 }
 
 export async function createResource(

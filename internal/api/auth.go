@@ -205,6 +205,9 @@ type providerCallbackInput struct {
 	// Linking is the cookie a link from the security settings carries, so
 	// its errors go back there.
 	Linking bool `cookie:"racksail_linking" doc:"Set while linking an outside identity from the security settings, which the browser goes back to"`
+	// StepUp is the cookie confirming it's the person carries: where in
+	// the panel they were, which the browser goes back to.
+	StepUp string `cookie:"racksail_step_up" doc:"Set while confirming it's the person at the provider: where in the panel the browser goes back to"`
 }
 
 // securityPage is where the browser goes back to after linking an outside
@@ -234,6 +237,52 @@ func linkingCookie(on, secure bool) http.Cookie {
 }
 
 const linkingCookieName = "racksail_linking"
+
+// stepUpCookie says a trip through a provider's page confirms it's the
+// person, and where in the panel the browser goes back to, which the way
+// back doesn't say. Empty, it clears what an earlier trip left.
+func stepUpCookie(back string, secure bool) http.Cookie {
+	c := http.Cookie{Name: stepUpCookieName, Value: url.QueryEscape(back), Path: providerPath, MaxAge: 600, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode}
+	if back == "" {
+		c.Value, c.MaxAge = "", -1
+	}
+	return c
+}
+
+const stepUpCookieName = "racksail_step_up"
+
+// stepUpReturn reads where a trip to confirm it's the person goes back to
+// from its cookie, and whether the trip was one: a path in the panel, or
+// the panel's home when the cookie says something else.
+func stepUpReturn(cookie string) (string, bool) {
+	if cookie == "" {
+		return "/", false
+	}
+	back, err := url.QueryUnescape(cookie)
+	if err != nil {
+		return "/", true
+	}
+	if p, ok := panelPath(back); ok {
+		return p, true
+	}
+	return "/", true
+}
+
+// panelPath returns back as a path on the panel's own site, with its query
+// and without what follows a #, and whether it is one. Only such a path
+// may say where the browser goes next, or a link could send it to another
+// site; browsers read a backslash as a slash, so none is one.
+func panelPath(back string) (string, bool) {
+	if !strings.HasPrefix(back, "/") || strings.HasPrefix(back, "//") || strings.ContainsRune(back, '\\') {
+		return "", false
+	}
+	u, err := url.Parse(back)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Opaque != "" || strings.HasPrefix(u.Path, "//") {
+		return "", false
+	}
+	u.Fragment, u.RawFragment = "", ""
+	return u.RequestURI(), true
+}
 
 type linkLookupInput struct {
 	Body struct {
@@ -390,7 +439,7 @@ func (s *Server) registerAuth() {
 		if err != nil {
 			return nil, err
 		}
-		ch, err := id.BeginSecondStepMFA(ctx, in.Body.Challenge, in.Body.Method)
+		ch, err := id.BeginSecondStepMFA(ctx, in.Body.Challenge, in.Body.Method, auth.ClientFrom(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -455,7 +504,7 @@ func (s *Server) registerAuth() {
 			return nil, err
 		}
 		out := &redirectOutput{Status: http.StatusSeeOther, Location: to}
-		out.SetCookie = []http.Cookie{providerState(state, c.Secure), linkingCookie(false, c.Secure)}
+		out.SetCookie = []http.Cookie{providerState(state, c.Secure), linkingCookie(false, c.Secure), stepUpCookie("", c.Secure)}
 		return out, nil
 	})
 
@@ -463,7 +512,8 @@ func (s *Server) registerAuth() {
 		OperationID: "finishProviderSignIn", Method: http.MethodGet, Path: providerPath + "/{id}/callback", Tags: tags,
 		Summary: "Come back from an outside provider",
 		Description: "Where an outside provider sends the browser back to. It finishes the sign-in and goes on to the panel, or to the sign-in screen when a second step is needed " +
-			"or something went wrong, with what to show there after the #.",
+			"or something went wrong, with what to show there after the #. Back from linking an identity, it goes to the security settings, and back from confirming it's the person, " +
+			"to where they were in the panel.",
 		Responses: map[string]*huma.Response{"303": {Description: "On to the panel"}},
 	}
 	public(&op, store.RiskLow)
@@ -477,15 +527,24 @@ func (s *Server) registerAuth() {
 		out.SetCookie = []http.Cookie{
 			{Name: providerStateCookie, Value: "", Path: providerPath, MaxAge: -1, HttpOnly: true, Secure: c.Secure, SameSite: http.SameSiteLaxMode},
 			linkingCookie(false, c.Secure),
+			stepUpCookie("", c.Secure),
 		}
 		res, err := id.CompleteProviderSignIn(ctx, in.State, providerCallback(ctx, in.ID), queryOf(ctx), in.Device, c)
+		back, steppingUp := stepUpReturn(in.StepUp)
 		switch {
+		case err != nil && steppingUp:
+			out.Location = back + "#step-up-error=" + url.QueryEscape(string(i18n.From(err).Code)) + "&provider=" + url.QueryEscape(string(in.ID))
 		case err != nil && in.Linking:
 			out.Location = securityPage + "#error=" + url.QueryEscape(string(i18n.From(err).Code)) + "&provider=" + url.QueryEscape(string(in.ID))
 		case err != nil:
 			// The browser lands on the sign-in screen, which says what
 			// went wrong; the code is what the UI translates.
 			out.Location = "/sign-in#error=" + url.QueryEscape(string(i18n.From(err).Code))
+		case res.SteppedUp:
+			out.Location = back + "#stepped-up=1"
+			if res.Reissued != nil {
+				out.SetCookie = append(out.SetCookie, sessionCookie(res.Reissued, c.Secure))
+			}
 		case res.Linked != nil:
 			out.Location = securityPage + "#linked=" + url.QueryEscape(string(res.Linked.ID))
 		case res.Issued == nil:

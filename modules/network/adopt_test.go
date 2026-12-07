@@ -3,6 +3,8 @@ package network
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,8 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -100,6 +104,37 @@ func TestAVLANKeepsWhatItsParentHas(t *testing.T) {
 		t.Errorf("interfaces = %d", len(list))
 	}
 	keep(t, e, m)
+}
+
+// A VLAN on an interface the server doesn't have is refused with the
+// module's own answer however often it's asked for, as previews are.
+// Refusing isn't failing, so the hook that takes parents over stays on and
+// goes on refusing, and a VLAN on a card that is there still takes it over.
+func TestAVLANOnAMissingParentIsRefused(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	vlan := func(parent string) changeset.Change {
+		return changeset.Change{Op: changeset.OpCreate, Kind: Interface.Name(), Scope: store.ServerScope(),
+			Spec: spec(t, InterfaceSpec{Name: "vlan100", Type: TypeVLAN, Parent: parent, VLAN: 100})}
+	}
+	for i := range hooks.BreakerThreshold + 1 {
+		_, err := e.Submit(t, changeset.Request{Title: "Add a VLAN", DryRun: i < hooks.BreakerThreshold, Changes: []changeset.Change{vlan("enp9s0")}})
+		if !ErrUplinkMissing.Is(err) || errors.Is(err, hooks.ErrHookFailed) || i18n.From(err).Status != http.StatusConflict {
+			t.Fatalf("a VLAN on a missing card, the %d. time: %v", i+1, err)
+		}
+	}
+	point := hooks.KindPoint(Interface.Name(), "create", changeset.StagePlan)
+	if off := e.Hooks.Registry.Disabled(); len(off) != 0 || len(e.Hooks.Registry.For(point, hooks.Modify)) == 0 {
+		t.Fatalf("refusals switched hooks off: %+v", off)
+	}
+	cs, err := e.Submit(t, changeset.Request{Title: "Add a VLAN", DryRun: true, Changes: []changeset.Change{vlan("enp1s0")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(cs.Changes, func(c changeset.ResourceChange) bool {
+		return c.Kind == Interface.Name() && c.Op == changeset.OpCreate && strings.Contains(string(c.After), `"enp1s0"`)
+	}) {
+		t.Errorf("the VLAN's card isn't taken over: %+v", cs.Changes)
+	}
 }
 
 // What DHCP and router advertisements give isn't recorded as static, and

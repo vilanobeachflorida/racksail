@@ -3,6 +3,7 @@ package installer
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"unicode"
 	"unicode/utf8"
 
@@ -56,14 +57,24 @@ func HashPassword(password string) (string, error) {
 	return string(h), nil
 }
 
+// passwordProblems are the catalog's words for the panel's password rules,
+// by the names its errors give them.
+var passwordProblems = map[string]string{
+	"short": "installer.password.short", "long": "installer.password.long", "invalid": "installer.password.invalid",
+	"repetitive": "installer.password.repetitive", "username": "installer.password.username", "common": "installer.password.common",
+}
+
 // Strength rates a password for the account screen's meter, from 0 for one
 // the panel would refuse to 3 for a strong one, with what is wrong with a
-// refused one. The rules are the panel's own, so a password the installer
-// takes is one the panel takes too.
-func Strength(password, username string) (score int, problem string) {
+// refused one in the words' language. The rules are the panel's own, so a
+// password the installer takes is one the panel takes too.
+func Strength(w Words, password, username string) (score int, problem string) {
 	if err := auth.CheckPasswordStrength(password, username); err != nil {
 		var reason string
 		if e, ok := errors.AsType[*i18n.Error](err); ok {
+			if key, ok := passwordProblems[fmt.Sprint(e.Params["rule"])]; ok {
+				return 0, w.T(key, "min", auth.MinPasswordLength, "max", auth.MaxPasswordLength)
+			}
 			reason, _ = e.Params["reason"].(string)
 		}
 		if reason == "" {

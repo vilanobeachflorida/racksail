@@ -76,6 +76,17 @@ function isValueOption(option: HTMLOptionElement, values: ReadonlySet<string>): 
 // list of facts; it joins nothing.
 const noValue = /^[–—]$/;
 
+// Where a select shows a choice: an option, open or hidden for autofill,
+// and the chosen one in its trigger.
+const choice = "[role='option'], [role='combobox'], option";
+
+/** Whether text is all of a choice a select shows, and one of choices. */
+function isChoice(node: Node, text: string, choices: readonly string[]): boolean {
+  const shown = text.trim();
+  const item = node.parentElement?.closest(choice);
+  return item?.textContent?.trim() === shown && choices.includes(shown);
+}
+
 // Punctuation that joins two messages, as in "[Jobs], [2 running]". The
 // punctuation of numbers is allowed outside messages, so a separator
 // written into the code shows only as what stands between two of them.
@@ -137,14 +148,17 @@ function outsideMessages(
 
 /**
  * Text and labels under root that aren't from a message in the
- * pseudo-locale, one entry each. formatted lists words the browser's Intl
- * writes in the locale, such as unit names, which aren't the catalogs' to
- * translate.
+ * pseudo-locale, one entry each. formatted lists what the browser's Intl
+ * writes in the locale, such as sizes and dates, which isn't the catalogs'
+ * to translate. choices lists its words that pass only as all of a choice
+ * a select shows, such as the names of units a form offers: anywhere else
+ * such a word was written into the code.
  */
 export function untranslatedText(
   root: Element = document.body,
   formatted: readonly string[] = [],
   locale: PseudoLocale = "en-XA",
+  choices: readonly string[] = [],
 ): string[] {
   const problems: string[] = [];
   const values = shownAsValues(root);
@@ -161,7 +175,10 @@ export function untranslatedText(
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = node.textContent ?? "";
     const where = `<${node.parentElement?.tagName.toLowerCase()}>`;
-    if (noValue.test(text) && node.parentElement?.textContent === text) {
+    if (
+      (noValue.test(text) && node.parentElement?.textContent === text) ||
+      isChoice(node, text, choices)
+    ) {
       reading = { ...reading, gap: null };
       continue;
     }

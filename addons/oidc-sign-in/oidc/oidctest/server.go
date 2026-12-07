@@ -50,6 +50,11 @@ type Server struct {
 	// Mangle changes an ID token's claims or header before it is signed,
 	// for tests of tokens that must be refused.
 	Mangle func(header, claims map[string]any)
+	// SignedInAt is when the person signed in at the provider before, as a
+	// session there remembers, which ID tokens say in auth_time. An
+	// authorization request with prompt=login or max_age=0 has them sign in
+	// again, as does one with no session: then auth_time is when it came.
+	SignedInAt time.Time
 
 	srv *httptest.Server
 
@@ -61,8 +66,9 @@ type Server struct {
 }
 
 type grant struct {
-	query url.Values
-	sub   string
+	query    url.Values
+	sub      string
+	authTime time.Time
 }
 
 type signingKey struct {
@@ -244,7 +250,11 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	} else {
 		code := b64(randomBytes())
 		s.mu.Lock()
-		s.codes[code] = grant{query: q, sub: q.Get("sub")}
+		at := s.SignedInAt
+		if at.IsZero() || q.Get("max_age") == "0" || slices.Contains(strings.Fields(q.Get("prompt")), "login") {
+			at = time.Now()
+		}
+		s.codes[code] = grant{query: q, sub: q.Get("sub"), authTime: at}
 		s.mu.Unlock()
 		answer.Set("code", code)
 	}
@@ -307,7 +317,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	claims := map[string]any{
 		"iss": s.Issuer, "sub": g.sub, "aud": s.ClientID, "exp": now.Add(5 * time.Minute).Unix(), "iat": now.Unix(),
-		"nonce": g.query.Get("nonce"),
+		"nonce": g.query.Get("nonce"), "auth_time": g.authTime.Unix(),
 	}
 	for k, v := range s.Claims {
 		claims[k] = v

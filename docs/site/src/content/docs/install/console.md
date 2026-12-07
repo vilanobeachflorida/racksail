@@ -15,6 +15,8 @@ The first console runs it through a systemd drop-in, `getty@tty1.service.d/racks
 
 It updates every few seconds on its own, so it's the first place to look when the panel doesn't answer. When the server has no network address, it says so instead of showing one.
 
+The status screen, the menu and the login message speak the server's language, the one it was installed in, which `LANG` names in `/etc/default/locale`, wherever there's a translation, and English otherwise.
+
 ## The menu
 
 Press <kbd>Enter</kbd> on the status screen to open the menu. It asks for the Linux login and password of one of the server's admins, a member of its `sudo` group, such as the admin the installer made. Three wrong passwords are free; after that each one doubles the wait before the next try, up to five minutes. The screen doesn't say whether the login or the password was wrong.

@@ -20,7 +20,7 @@ func TestConsoleAndMotd(t *testing.T) {
 	if screen := consoleScreen(s); !strings.Contains(screen, "    4KQ7-M2XD\n") || !strings.Contains(screen, "no network address") {
 		t.Errorf("screen = %s", screen)
 	}
-	if strings.Contains(s.Render(), "4KQ7") {
+	if strings.Contains(s.Render(s.Words), "4KQ7") {
 		t.Error("the setup code is for the server's own screen only, never for SSH logins")
 	}
 	out, err := run(t, "console", "--once", "--sim", "--config", cfg)

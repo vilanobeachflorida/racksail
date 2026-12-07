@@ -22,7 +22,9 @@ const (
 )
 
 // attempts limits how often each address may try to sign in, set up the
-// first admin, use a sign-in link or confirm it's someone.
+// first admin, use a sign-in link or confirm it's someone, and start what
+// those send people to, such as an add-on's second step, which may send a
+// code or a push each time.
 type attempts struct {
 	now func() time.Time
 	mu  sync.Mutex
@@ -92,8 +94,8 @@ func (l *attempts) prune() {
 type challenge struct {
 	user store.ID
 	// purpose says what the challenge is for: signin, passkey-signin,
-	// passkey-register, passkey-step-up, mfa-enroll, provider or
-	// provider-link.
+	// passkey-register, passkey-step-up, mfa-enroll, mfa-step-up,
+	// provider, provider-link or provider-step-up.
 	purpose    string
 	method     string
 	persistent bool
@@ -105,6 +107,13 @@ type challenge struct {
 	// page started with: the browser comes back from another site, so the
 	// cookie, which is SameSite=Strict, doesn't come with it.
 	device string
+	// session is the session confirming it's the person through a
+	// provider's page steps up, which the way back doesn't carry either.
+	session store.ID
+	// started is when the browser left for a provider's page, and fresh
+	// says the provider was asked to have the person sign in again there.
+	started time.Time
+	fresh   bool
 	// failures counts wrong codes, so one challenge can't be used to guess
 	// forever.
 	failures int

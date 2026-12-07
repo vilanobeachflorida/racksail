@@ -24,6 +24,7 @@ Besides the usual OpenAPI fields, each operation says what it is to Racksail in 
 | `x-racksail-risk` | `read`, `low`, `medium`, `high` or `critical` |
 | `x-racksail-dry-run` | It takes `?dryRun=true` and answers with a preview |
 | `x-racksail-destructive`, `x-racksail-reversible` | It removes data; it can be undone |
+| `x-racksail-confirm` | The field of the body, such as `spec.name`, whose value the body's `confirm` takes again, typed by the person, before it removes data |
 | `x-racksail-long` | It runs as a job, and answers before the job is done |
 | `x-racksail-stream` | It answers with Server-Sent Events |
 | `x-racksail-session` | Only a person in the panel may call it, never a token |

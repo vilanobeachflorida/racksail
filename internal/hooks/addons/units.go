@@ -47,15 +47,9 @@ func AddonDir(id, version string) string {
 	return Dir + "/" + id + "/" + version
 }
 
-// Socket is where an add-on serves the panel.
-func Socket(id string) string { return SocketDir + "/" + id + ".sock" }
-
 // Service and SocketUnit name an add-on's units.
 func Service(id string) string    { return "racksail-addon@" + id + ".service" }
 func SocketUnit(id string) string { return "racksail-addon@" + id + ".socket" }
-
-// TokenFile is where an add-on's token is kept for systemd to hand over.
-func TokenFile(id string) string { return TokenDir + "/" + id + ".token" }
 
 var (
 	// Instances are an add-on's id, with part of the account's for

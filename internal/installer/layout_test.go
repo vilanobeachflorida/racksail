@@ -330,10 +330,10 @@ account: {username: admin, sshKeys: ["` + testKey + `"]}
 
 func TestExplain(t *testing.T) {
 	err := &StepError{Title: "Install Debian 13", Err: errors.New("none of the Debian mirrors answered: x")}
-	if !strings.Contains(Explain(err), "mirrors couldn't be reached") {
-		t.Errorf("explain = %q", Explain(err))
+	if !strings.Contains(Explain(Words{}, err), "mirrors couldn't be reached") {
+		t.Errorf("explain = %q", Explain(Words{}, err))
 	}
-	if got := Explain(&StepError{Title: "Unmount the new system", Err: errors.New("busy")}); !strings.HasPrefix(got, "Unmount the new system didn't work") {
+	if got := Explain(Words{}, &StepError{Title: "Unmount the new system", Err: errors.New("busy")}); !strings.HasPrefix(got, "Unmount the new system didn't work") {
 		t.Errorf("explain = %q", got)
 	}
 }

@@ -149,15 +149,15 @@ func (s *Service) SetPreferences(ctx context.Context, actor *auth.Actor, prefs j
 
 // PasswordInput changes the actor's password.
 type PasswordInput struct {
-	Current string `json:"current,omitempty" maxLength:"1024" doc:"Your current password; not needed when you have none, or when a sign-in link let you in to choose one"`
+	Current string `json:"current,omitempty" maxLength:"1024" doc:"Your current password; not needed when a sign-in link let you in to choose one, or when you have none, which takes confirming it's you instead, or, with no way to confirm, signing in again"`
 	New     string `json:"new" maxLength:"1024" doc:"The new password"`
 	// EndOtherSessions signs the person out everywhere else.
 	EndOtherSessions bool `json:"endOtherSessions,omitempty" doc:"Sign out everywhere else too"`
 }
 
-// ChangePassword sets a new password for the actor. Unless they have no
-// password yet, or must choose a new one, the current one has to check
-// out.
+// ChangePassword sets a new password for the actor. Unless they must
+// choose a new one, the current one has to check out, and a first password
+// takes confirming it's them (recentProof).
 func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in PasswordInput) error {
 	if err := requirePerson(actor); err != nil {
 		return err
@@ -169,7 +169,9 @@ func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in Pass
 	if err != nil {
 		return err
 	}
-	if u.PasswordHash != "" && actor.Pending != PendingPassword {
+	switch {
+	case actor.Pending == PendingPassword:
+	case u.PasswordHash != "":
 		ok, _, err := auth.VerifyPassword(ctx, u.PasswordHash, in.Current)
 		if err != nil && !errors.Is(err, auth.ErrHashFormat) {
 			return err
@@ -178,6 +180,15 @@ func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in Pass
 			s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeFailed, "wrong current password", "Change their password")
 			s.failed(ctx, u, auth.Client{IP: actor.IP})
 			return auth.ErrWrongPassword.New()
+		}
+	default:
+		// A first password is a way in that no outside provider checks, and
+		// that outlasts the provider's own, so holding the session isn't
+		// proof enough: a browser left open or a copied cookie mustn't
+		// get one.
+		if err := s.recentProof(ctx, actor); err != nil {
+			s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeDenied, "no recent sign-in or confirmation", "Add a password")
+			return err
 		}
 	}
 	if err := auth.CheckPasswordStrength(in.New, u.Username); err != nil {
@@ -423,138 +434,6 @@ func (s *Service) NewRecoveryCodes(ctx context.Context, actor *auth.Actor) ([]st
 	return codes, nil
 }
 
-// StepUpInput confirms it's the person, for sensitive actions: their
-// password, a code from their authenticator app, or a passkey.
-type StepUpInput struct {
-	Password   string          `json:"password,omitempty" maxLength:"1024" doc:"The person's password"`
-	Code       string          `json:"code,omitempty" maxLength:"64" doc:"A code from the authenticator app"`
-	Ceremony   string          `json:"ceremony,omitempty" doc:"The ceremony the passkey request started"`
-	Credential json.RawMessage `json:"credential,omitempty" doc:"The passkey's answer, as PublicKeyCredential.toJSON() gives it"`
-}
-
-// stepUpUser is who confirms it's them: the person, or the admin viewing
-// the panel as them.
-func (s *Service) stepUpUser(ctx context.Context, actor *auth.Actor) (*User, error) {
-	if actor.Type != auth.ActorUser || actor.SessionID == "" {
-		return nil, auth.ErrStepUpUnavailable.New()
-	}
-	id := actor.ID
-	if actor.Impersonator != "" {
-		id = actor.Impersonator
-	}
-	return s.User(ctx, id)
-}
-
-// BeginStepUpPasskey asks for one of the person's passkeys to confirm it's
-// them.
-func (s *Service) BeginStepUpPasskey(ctx context.Context, actor *auth.Actor, origin string) (string, json.RawMessage, error) {
-	u, err := s.stepUpUser(ctx, actor)
-	if err != nil {
-		return "", nil, err
-	}
-	options, data, err := s.beginAssertion(ctx, u, origin)
-	if err != nil {
-		return "", nil, err
-	}
-	return s.challenges.put(&challenge{user: u.ID, purpose: "passkey-step-up", data: data}), options, nil
-}
-
-// StepUp confirms it's the person, which lets them take sensitive actions
-// for the minutes the policy says. The session gets a new secret, as with
-// every change of what it may do.
-func (s *Service) StepUp(ctx context.Context, actor *auth.Actor, in StepUpInput, client auth.Client, origin string) (*Issued, error) {
-	if err := s.limiter.take(client.IP); err != nil {
-		return nil, err
-	}
-	u, err := s.stepUpUser(ctx, actor)
-	if err != nil {
-		return nil, err
-	}
-	if u.Locked(s.now()) && in.Ceremony == "" {
-		return nil, s.lockedError(u)
-	}
-	var how string
-	switch {
-	case in.Ceremony != "":
-		c, cerr := s.challenges.get(in.Ceremony, "passkey-step-up")
-		if cerr != nil {
-			return nil, cerr
-		}
-		if !s.challenges.consume(in.Ceremony) || c.user != u.ID {
-			return nil, auth.ErrChallengeExpired.New()
-		}
-		how = "passkey"
-		_, err = s.finishPasskey(ctx, u, c.data, in.Credential, origin)
-	case in.Code != "":
-		err, how = s.checkTOTP(ctx, u, in.Code), "totp"
-	case in.Password != "":
-		how = "password"
-		ok, _, verr := auth.VerifyPassword(ctx, u.PasswordHash, in.Password)
-		switch {
-		case verr != nil && !errors.Is(verr, auth.ErrHashFormat):
-			return nil, verr
-		case u.PasswordHash == "" || !ok:
-			err = auth.ErrWrongPassword.New()
-		}
-	default:
-		return nil, i18n.ErrBadRequest.New("reason", "send a password, a code or a passkey's answer")
-	}
-	if err != nil {
-		s.audit(ctx, actor, "auth.step_up", u.ID, u.Home, events.OutcomeFailed, "wrong "+how, "Confirm it's them")
-		s.failed(ctx, u, client)
-		return nil, err
-	}
-	x, err := s.SessionOf(ctx, actor)
-	if err != nil {
-		return nil, err
-	}
-	if x.Parent != "" {
-		// Viewing as someone, the confirmation is the impersonator's.
-		if x, err = s.opts.Store.Session(ctx, x.Parent); err != nil {
-			return nil, err
-		}
-	}
-	// A copy of the cookie from before gains nothing from the confirmation.
-	now := s.now()
-	issued, err := s.newSecret(ctx, x, func(x *Session) { x.SteppedUpAt = now })
-	if err != nil {
-		return nil, err
-	}
-	if err := s.opts.Store.Unlock(ctx, u.ID); err != nil {
-		s.opts.Log.Warn("clearing failed sign-ins", "user", u.ID, "error", err)
-	}
-	s.audit(ctx, actor, "auth.step_up", u.ID, u.Home, events.OutcomeSuccess, "", "Confirm it's them with "+how)
-	if actor.Impersonator != "" {
-		// The impersonated session keeps its own cookie; the parent's new
-		// secret is only needed once the impersonation ends.
-		return nil, nil
-	}
-	actor.SteppedUpAt = now
-	return issued, nil
-}
-
-// SteppedUp reports whether actor confirmed it's them recently enough for a
-// sensitive action.
-func (s *Service) SteppedUp(actor *auth.Actor) bool {
-	return actor != nil && actor.SteppedUpWithin(s.Policy().StepUp(), s.now())
-}
-
-// RequireStepUp refuses a sensitive action from someone in the panel
-// unless they confirmed it's them recently. API tokens are scoped to what
-// they may do instead, and can't confirm anything; what they mustn't do at
-// all refuses them itself (requirePerson).
-func (s *Service) RequireStepUp(actor *auth.Actor) error {
-	switch {
-	case actor == nil:
-		return i18n.ErrUnauthenticated.New()
-	case actor.Type != auth.ActorUser:
-		return nil
-	case !s.SteppedUp(actor):
-		return auth.ErrStepUpRequired.New()
-	}
-	return nil
-}
-
 // requirePerson refuses API tokens, for changes to how a person signs in,
 // which a stolen token mustn't be able to make.
 func requirePerson(actor *auth.Actor) error {
@@ -565,23 +444,4 @@ func requirePerson(actor *auth.Actor) error {
 		return auth.ErrPanelOnly.New()
 	}
 	return nil
-}
-
-// StepUpMethods lists how the person can confirm it's them.
-func (s *Service) StepUpMethods(ctx context.Context, actor *auth.Actor) []string {
-	u, err := s.stepUpUser(ctx, actor)
-	if err != nil {
-		return []string{}
-	}
-	out := []string{}
-	if u.PasswordHash != "" {
-		out = append(out, "password")
-	}
-	if u.TOTP {
-		out = append(out, "totp")
-	}
-	if keys, err := s.opts.Store.Passkeys(ctx, u.ID); err == nil && len(keys) > 0 {
-		out = append(out, "passkey")
-	}
-	return out
 }

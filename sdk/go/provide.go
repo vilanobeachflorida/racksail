@@ -117,6 +117,10 @@ type Identity struct {
 	Name     string   `json:"name,omitempty"`
 	Email    string   `json:"email,omitempty"`
 	Groups   []string `json:"groups,omitempty"`
+	// SignedInAt is when the person last signed in at the provider, as an
+	// OpenID Connect ID token's auth_time says, for providers that know.
+	// The panel checks it when someone confirms it's them there.
+	SignedInAt time.Time `json:"signedInAt,omitzero"`
 }
 
 // SignIn is what a sign-in provider answers: who the person is, or a
@@ -144,10 +148,21 @@ type RedirectSignIn interface {
 	Complete(ctx context.Context, state []byte, callback string, query url.Values) (SignIn, error)
 }
 
+// FreshRedirectSignIn is a RedirectSignIn that can have the person sign in
+// again on its page, rather than let a session they still have there
+// answer for them, which the panel asks for when someone confirms it's them
+// there. Complete then says when they signed in, in Identity.SignedInAt;
+// the panel refuses an identity that doesn't.
+type FreshRedirectSignIn interface {
+	RedirectSignIn
+	BeginFresh(ctx context.Context, callback string) (redirect string, state []byte, err error)
+}
+
 // ProvideSignIn provides the auth-provider capability with a provider that
 // open returns, which must be a PasswordSignIn or a RedirectSignIn; the
-// panel asks which with describe. Errors are for a provider that couldn't
-// answer or settings that can't work; a wrong password is a refusal.
+// panel asks which with describe, and learns whether it is also a
+// FreshRedirectSignIn. Errors are for a provider that couldn't answer or
+// settings that can't work; a wrong password is a refusal.
 func (a *Addon) ProvideSignIn(open func(ctx context.Context, settings json.RawMessage) (any, error)) {
 	a.Provide(CapabilityAuthProvider, "describe", func(ctx context.Context, settings, _ json.RawMessage) (any, error) {
 		p, err := open(ctx, settings)
@@ -156,9 +171,11 @@ func (a *Addon) ProvideSignIn(open func(ctx context.Context, settings json.RawMe
 		}
 		switch p.(type) {
 		case PasswordSignIn:
-			return map[string]string{"method": "password"}, nil
+			return map[string]any{"method": "password"}, nil
+		case FreshRedirectSignIn:
+			return map[string]any{"method": "redirect", "fresh": true}, nil
 		case RedirectSignIn:
-			return map[string]string{"method": "redirect"}, nil
+			return map[string]any{"method": "redirect"}, nil
 		}
 		return nil, Invalid("the provider signs in neither with a password nor on its own page")
 	})
@@ -183,6 +200,7 @@ func (a *Addon) ProvideSignIn(open func(ctx context.Context, settings json.RawMe
 	a.Provide(CapabilityAuthProvider, "begin", func(ctx context.Context, settings, input json.RawMessage) (any, error) {
 		var in struct {
 			Callback string `json:"callback"`
+			Fresh    bool   `json:"fresh"`
 		}
 		if err := decodeStrict(input, &in, "the begin call"); err != nil {
 			return nil, err
@@ -195,7 +213,15 @@ func (a *Addon) ProvideSignIn(open func(ctx context.Context, settings json.RawMe
 		if !ok {
 			return nil, Invalid("the provider doesn't sign in on its own page; it checks passwords")
 		}
-		redirect, state, err := rd.Begin(ctx, in.Callback)
+		begin := rd.Begin
+		if in.Fresh {
+			fr, ok := p.(FreshRedirectSignIn)
+			if !ok {
+				return nil, Invalid("the provider can't ask people to sign in again")
+			}
+			begin = fr.BeginFresh
+		}
+		redirect, state, err := begin(ctx, in.Callback)
 		if err != nil {
 			return nil, err
 		}

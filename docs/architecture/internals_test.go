@@ -165,7 +165,7 @@ func TestZoneExampleRuns(t *testing.T) {
 	// place, the zone Knot serves included: nothing changes, so nothing
 	// counts as drift.
 	machine.ResetCalls()
-	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+	if err := e.Runner.Resync(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range machine.Calls() {
@@ -193,7 +193,7 @@ func TestZoneExampleRuns(t *testing.T) {
 	if err := machine.Backend().Files.WriteFile(ctx, file, []byte("edited by hand\n"), 0o640, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+	if err := e.Runner.Resync(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	if zone, _ := Zone.Get(ctx, e.Store, id); !hasCondition(zone.Status.Status, reconcile.ConditionDrifted) || reloads() != 1 {

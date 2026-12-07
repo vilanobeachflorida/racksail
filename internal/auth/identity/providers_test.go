@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -53,9 +54,14 @@ func (redirector) Complete(ctx context.Context, state []byte, callback string, q
 type push struct {
 	mu       sync.Mutex
 	approved bool
+	// sent counts the pushes sent.
+	sent int
 }
 
 func (p *push) Challenge(ctx context.Context, u auth.MFAUser) (*auth.MFAChallenge, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sent++
 	return &auth.MFAChallenge{Prompt: "Approve the sign-in on your phone", State: []byte("push:" + u.Username)}, nil
 }
 
@@ -119,6 +125,162 @@ func TestPasswordProviders(t *testing.T) {
 	h.admin("dave")
 	if _, err := h.svc.SignIn(ctx, SignInInput{Username: "dave", Password: password}, "", client); err != nil {
 		t.Errorf("a local password = %v", err)
+	}
+}
+
+// Someone a directory signs in has no password of their own. Holding their
+// session isn't enough to add one, which would sign in without the
+// directory and confirm sensitive changes: they confirm it's them first,
+// with the directory's password.
+func TestAFirstPasswordFromADirectoryNeedsItsPassword(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	shop := h.createAccount("shop", "")
+	h.provide(hooks.AuthProvider, "ldap", func(json.RawMessage) (any, error) { return ldap{secret: "x"}, nil })
+	dir := h.connect(ProviderSpec{
+		Capability: "identity", Provider: "ldap", Title: "Company directory",
+		Match: "username", NewUsers: true, NewUserGrants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(shop)}},
+	})
+	res, err := h.svc.SignIn(ctx, SignInInput{Username: "carol", Password: "directory pass x"}, "", client)
+	if err != nil || res.Issued == nil {
+		t.Fatalf("directory sign-in = %+v, %v", res, err)
+	}
+	carol := h.actor(res.Issued.Secret)
+	if methods := h.svc.StepUpMethods(ctx, carol); !slices.Equal(methods, []string{"directory:" + string(dir)}) {
+		t.Errorf("the directory's password confirms it's carol: %v", methods)
+	}
+	// Even right after signing in, as with anyone else's password.
+	if err := h.svc.ChangePassword(ctx, carol, PasswordInput{New: "maple orchard lantern drift"}); !auth.ErrStepUpRequired.Is(err) {
+		t.Fatalf("a first password without confirming = %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, carol, StepUpInput{Provider: dir, Password: "maple orchard lantern drift"}, client, ""); !auth.ErrWrongPassword.Is(err) {
+		t.Errorf("the password that was refused doesn't confirm: %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, carol, StepUpInput{Provider: dir, Password: "directory pass y"}, client, ""); !auth.ErrWrongPassword.Is(err) {
+		t.Errorf("a wrong directory password = %v", err)
+	}
+	if got := h.get(carol.ID); got.FailedSignIns != 2 {
+		t.Errorf("wrong passwords count toward a lockout: %d", got.FailedSignIns)
+	}
+	issued, err := h.svc.StepUp(ctx, carol, StepUpInput{Provider: dir, Password: "directory pass x"}, client, "")
+	if err != nil {
+		t.Fatalf("confirming with the directory's password = %v", err)
+	}
+	carol = h.actor(issued.Secret)
+	if err := h.svc.RequireStepUp(carol); err != nil {
+		t.Errorf("after confirming = %v", err)
+	}
+	if err := h.svc.ChangePassword(ctx, carol, PasswordInput{New: "maple orchard lantern drift"}); err != nil {
+		t.Fatalf("a first password once confirmed = %v", err)
+	}
+	// Her own password confirms from now on, as it signs her in.
+	if _, err := h.svc.StepUp(ctx, carol, StepUpInput{Password: "directory pass x"}, client, ""); !auth.ErrWrongPassword.Is(err) {
+		t.Errorf("the directory's password for here once she has her own = %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, carol, StepUpInput{Password: "maple orchard lantern drift"}, client, ""); err != nil {
+		t.Errorf("her own password = %v", err)
+	}
+}
+
+// Someone who signs in only on a provider's own page confirms it's them by
+// signing in there again, and a first password takes that too: the session
+// alone, as in a browser left open, doesn't add a way in that the provider
+// never checks.
+func TestAFirstPasswordAfterSingleSignOnNeedsASignInThere(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	shop := h.createAccount("shop", "")
+	h.provide(hooks.AuthProvider, "oidc", func(json.RawMessage) (any, error) { return redirector{}, nil })
+	id := h.connect(ProviderSpec{
+		Capability: "identity", Provider: "oidc", Title: "Single sign-on",
+		Match: "email", NewUsers: true, NewUserGrants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(shop)}},
+	})
+	callback := "https://panel.example.test/api/v1/auth/providers/" + string(id) + "/callback"
+	_, state, err := h.svc.BeginProviderSignIn(ctx, id, callback, false, "", client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.svc.CompleteProviderSignIn(ctx, state, callback, url.Values{"code": {"good"}}, "", client)
+	if err != nil || res.Issued == nil {
+		t.Fatalf("signing in = %+v, %v", res, err)
+	}
+	ada := h.actor(res.Issued.Secret)
+	if methods := h.svc.StepUpMethods(ctx, ada); !slices.Equal(methods, []string{"redirect:" + string(id)}) {
+		t.Errorf("methods = %v", methods)
+	}
+	if err := h.svc.ChangePassword(ctx, ada, PasswordInput{New: "copper harbor willow tide"}); !auth.ErrStepUpRequired.Is(err) {
+		t.Fatalf("a first password without confirming = %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, ada, StepUpInput{Password: "copper harbor willow tide"}, client, ""); !auth.ErrNoPassword.Is(err) {
+		t.Errorf("the password that was refused doesn't confirm: %v", err)
+	}
+	_, state, err = h.svc.BeginStepUpRedirect(ctx, ada, id, callback, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ret, err := h.svc.CompleteProviderSignIn(ctx, state, callback, url.Values{"code": {"good"}}, "", client)
+	if err != nil || !ret.SteppedUp || ret.Reissued == nil {
+		t.Fatalf("confirming on the provider's page = %+v, %v", ret, err)
+	}
+	ada = h.actor(ret.Reissued.Secret)
+	if err := h.svc.ChangePassword(ctx, ada, PasswordInput{New: "copper harbor willow tide"}); err != nil {
+		t.Fatalf("a first password once confirmed = %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, ada, StepUpInput{Password: "copper harbor willow tide"}, client, ""); err != nil {
+		t.Errorf("her new password confirms it's her: %v", err)
+	}
+}
+
+// Someone left with no way to confirm it's them, as when the add-on of the
+// provider they sign in with isn't running, adds a first password only in
+// the minutes a confirmation lasts after signing in.
+func TestAFirstPasswordWithNoWayToConfirmNeedsARecentSignIn(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	shop := h.createAccount("shop", "")
+	var down atomic.Bool
+	h.provide(hooks.AuthProvider, "oidc", func(json.RawMessage) (any, error) {
+		if down.Load() {
+			return nil, errors.New("the add-on isn't running")
+		}
+		return redirector{}, nil
+	})
+	id := h.connect(ProviderSpec{
+		Capability: "identity", Provider: "oidc", Title: "Single sign-on",
+		Match: "email", NewUsers: true, NewUserGrants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(shop)}},
+	})
+	callback := "https://panel.example.test/api/v1/auth/providers/" + string(id) + "/callback"
+	signIn := func() *auth.Actor {
+		t.Helper()
+		down.Store(false)
+		defer down.Store(true)
+		_, state, err := h.svc.BeginProviderSignIn(ctx, id, callback, false, "", client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := h.svc.CompleteProviderSignIn(ctx, state, callback, url.Values{"code": {"good"}}, "", client)
+		if err != nil || res.Issued == nil {
+			t.Fatalf("signing in = %+v, %v", res, err)
+		}
+		return h.actor(res.Issued.Secret)
+	}
+	ada := signIn()
+	if methods := h.svc.StepUpMethods(ctx, ada); len(methods) != 0 {
+		t.Errorf("methods = %v", methods)
+	}
+	h.clock.add(11 * time.Minute)
+	if err := h.svc.ChangePassword(ctx, ada, PasswordInput{New: "copper harbor willow tide"}); !auth.ErrSignInAgain.Is(err) {
+		t.Fatalf("a first password long after signing in = %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, ada, StepUpInput{Password: "copper harbor willow tide"}, client, ""); !auth.ErrNoPassword.Is(err) {
+		t.Errorf("the password that was refused doesn't confirm: %v", err)
+	}
+	ada = signIn()
+	if err := h.svc.ChangePassword(ctx, ada, PasswordInput{New: "copper harbor willow tide"}); err != nil {
+		t.Fatalf("a first password right after signing in = %v", err)
+	}
+	if _, err := h.svc.StepUp(ctx, ada, StepUpInput{Password: "copper harbor willow tide"}, client, ""); err != nil {
+		t.Errorf("her new password confirms it's her: %v", err)
 	}
 }
 
@@ -221,7 +383,7 @@ func TestMFAProviders(t *testing.T) {
 	if err != nil || len(options) != 1 || options[0].Enabled {
 		t.Fatalf("options = %+v, %v", options, err)
 	}
-	ceremony, ch, err := h.svc.BeginMFA(ctx, actor, id)
+	ceremony, ch, err := h.svc.BeginMFA(ctx, actor, id, client)
 	if err != nil || ch.Prompt == "" {
 		t.Fatalf("begin = %+v, %v", ch, err)
 	}
@@ -242,7 +404,7 @@ func TestMFAProviders(t *testing.T) {
 	if first.Titles["mfa:"+string(id)] != "Phone approval" {
 		t.Errorf("titles = %v", first.Titles)
 	}
-	if _, err := h.svc.BeginSecondStepMFA(ctx, first.Challenge, id); err != nil {
+	if _, err := h.svc.BeginSecondStepMFA(ctx, first.Challenge, id, client); err != nil {
 		t.Fatal(err)
 	}
 	step := SecondStepInput{Challenge: first.Challenge, Method: "mfa:" + string(id)}
@@ -428,7 +590,7 @@ func TestLinkingThroughARedirect(t *testing.T) {
 		t.Errorf("an identity linked to nobody = %v (%s)", err, to)
 	}
 
-	_, state, err = h.svc.BeginLinkMine(ctx, actor, id, callback)
+	_, state, err = h.svc.BeginLinkMine(ctx, actor, id, callback, client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -537,7 +699,7 @@ func TestProvidersFromAddons(t *testing.T) {
 	mfa := h.connect(ProviderSpec{Capability: "mfa", Provider: "push-approval", Title: "Phone"})
 	h.admin("root")
 	actor, _ := h.signIn("root")
-	ceremony, ch, err := h.svc.BeginMFA(ctx, actor, mfa)
+	ceremony, ch, err := h.svc.BeginMFA(ctx, actor, mfa, client)
 	if err != nil || ch.Prompt != "Approve it on your phone" || ch.Input {
 		t.Fatalf("begin = %+v, %v", ch, err)
 	}

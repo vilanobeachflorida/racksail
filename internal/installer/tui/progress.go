@@ -38,13 +38,13 @@ type exportedMsg struct {
 	err error
 }
 
-func (*progressScreen) title() string { return "Installing" }
-func (p *progressScreen) help() string {
+func (*progressScreen) title(m *Model) string { return m.t("installer.progress.title") }
+func (p *progressScreen) help(m *Model) string {
 	switch {
 	case p.running:
-		return "This takes a few minutes; the screen updates as it goes."
+		return m.t("installer.progress.running_help")
 	case p.err != nil:
-		return "r try again · e export the log · Esc change the answers"
+		return m.t("installer.progress.failed_help")
 	}
 	return ""
 }
@@ -96,9 +96,9 @@ func (p *progressScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	case exportedMsg:
 		p.exporting = false
 		if msg.err != nil {
-			p.exported = "The log couldn't be exported: " + msg.err.Error()
+			p.exported = m.t("installer.progress.export_failed", "error", msg.err.Error())
 		} else {
-			p.exported = "The log is on " + msg.dev + " as " + installer.LogFile + "."
+			p.exported = m.t("installer.progress.exported", "device", msg.dev, "file", installer.LogFile)
 		}
 		return nil, nil
 	case tea.KeyMsg:
@@ -134,7 +134,7 @@ func (p *progressScreen) view(m *Model) string {
 	if name == "" {
 		name = "racksail"
 	}
-	b.WriteString("Installing Racksail on " + strings.Join(m.answers.Disks.Devices, " and ") + " as " + name + ".\n\n")
+	b.WriteString(m.t("installer.progress.installing", "disks", m.words().List(m.answers.Disks.Devices), "name", name) + "\n\n")
 	shown := p.step
 	if !p.running && p.err == nil && p.total > 0 {
 		shown = p.total
@@ -155,10 +155,10 @@ func (p *progressScreen) view(m *Model) string {
 		}
 	}
 	if p.err != nil {
-		b.WriteString("\n" + m.st.danger(wrap(installer.Explain(p.err), 76)) + "\n\n")
+		b.WriteString("\n" + m.st.danger(wrap(installer.Explain(m.words(), p.err), 76)) + "\n\n")
 		b.WriteString(m.st.dim(wrap(p.err.Error(), 76)) + "\n")
 		if p.exporting {
-			b.WriteString("\nExporting the log…\n")
+			b.WriteString("\n" + m.t("installer.progress.exporting") + "\n")
 		}
 		if p.exported != "" {
 			b.WriteString("\n" + wrap(p.exported, 76) + "\n")
@@ -176,8 +176,8 @@ type doneScreen struct {
 	busy bool
 }
 
-func (*doneScreen) title() string { return "Done" }
-func (*doneScreen) help() string  { return "Enter restart · s shut down" }
+func (*doneScreen) title(m *Model) string { return m.t("installer.progress.done_title") }
+func (*doneScreen) help(m *Model) string  { return m.t("installer.progress.done_help") }
 
 func (d *doneScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -207,10 +207,10 @@ func (d *doneScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 
 func (d *doneScreen) view(m *Model) string {
 	var b strings.Builder
-	b.WriteString(m.st.success(m.st.bold("Racksail is installed.")) + "\n\n")
-	b.WriteString(wrap("Remove the installer's USB stick or disc, then restart. Once the server is up, its screen shows the panel's address and a QR code to open it with your phone.", 76) + "\n")
+	b.WriteString(m.st.success(m.st.bold(m.t("installer.progress.installed"))) + "\n\n")
+	b.WriteString(wrap(m.t("installer.progress.remove_media"), 76) + "\n")
 	if m.answers.Mode == installer.ModeRestore {
-		b.WriteString("\n" + wrap("Once the panel starts and its Backups module is on, it restores the old server from its backup; the setup wizard shows how far it got.", 76) + "\n")
+		b.WriteString("\n" + wrap(m.t("installer.progress.restore_next"), 76) + "\n")
 	}
 	if d.err != "" {
 		b.WriteString("\n" + m.st.danger(wrap(d.err, 76)) + "\n")

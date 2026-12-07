@@ -224,16 +224,21 @@ func (s *Service) admit(ctx context.Context, u *User, method string, client auth
 	return nil
 }
 
-// methodTitles names the second steps add-ons provide, from their
-// providers' titles.
+// methodTitles names the methods providers give, from their providers'
+// titles: second steps add-ons provide (mfa:<id>), and outside providers
+// people sign in with (directory:<id> and redirect:<id>).
 func (s *Service) methodTitles(ctx context.Context, methods []string) map[string]string {
 	var out map[string]string
 	for _, m := range methods {
-		id, ok := strings.CutPrefix(m, "mfa:")
+		kind, id, ok := strings.Cut(m, ":")
 		if !ok {
 			continue
 		}
-		p, err := s.provider(ctx, store.ID(id), "mfa")
+		capability := "identity"
+		if kind == "mfa" {
+			capability = "mfa"
+		}
+		p, err := s.provider(ctx, store.ID(id), capability)
 		if err != nil {
 			continue
 		}

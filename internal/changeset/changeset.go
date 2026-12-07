@@ -311,6 +311,10 @@ type Change struct {
 	// goes to the secrets store, and the field gets a reference to it. A
 	// dry run stores nothing. An empty value clears the field.
 	Secrets map[string]string `json:"secrets,omitempty" doc:"Values for the kind's secret fields, by field path; they are stored apart and never shown again"`
+	// Confirm is what whoever asked for a create that removes data typed to
+	// confirm it: the value of the field the kind's ConfirmCreate names,
+	// such as a new pool's name.
+	Confirm string `json:"confirm,omitempty" doc:"For a create that removes data, as making a pool formats its disks: the value of the field its kind asks to be typed, such as the pool's name"`
 }
 
 func (c Change) clone() Change {

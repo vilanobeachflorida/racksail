@@ -4229,7 +4229,7 @@
             }
           },
           {
-            "description": "Who is asking, as JSON: type, id, name, user and source. The panel signed them in and checked they may use the add-on",
+            "description": "Who is asking, as JSON: type, id, name, user and source, with impersonator and impersonatorName while someone views the panel as the person, and permissions, the permission names and patterns an API token was narrowed to. The panel signed them in and checked they may use the add-on; what they may do with it is the add-on's to decide, a token only within its permissions",
             "in": "header",
             "name": "Racksail-Actor",
             "schema": {
@@ -4269,7 +4269,7 @@
             }
           },
           {
-            "description": "Who is asking, as JSON: type, id, name, user and source. The panel signed them in and checked they may use the add-on",
+            "description": "Who is asking, as JSON: type, id, name, user and source, with impersonator and impersonatorName while someone views the panel as the person, and permissions, the permission names and patterns an API token was narrowed to. The panel signed them in and checked they may use the add-on; what they may do with it is the add-on's to decide, a token only within its permissions",
             "in": "header",
             "name": "Racksail-Actor",
             "schema": {
@@ -4309,7 +4309,7 @@
             }
           },
           {
-            "description": "Who is asking, as JSON: type, id, name, user and source. The panel signed them in and checked they may use the add-on",
+            "description": "Who is asking, as JSON: type, id, name, user and source, with impersonator and impersonatorName while someone views the panel as the person, and permissions, the permission names and patterns an API token was narrowed to. The panel signed them in and checked they may use the add-on; what they may do with it is the add-on's to decide, a token only within its permissions",
             "in": "header",
             "name": "Racksail-Actor",
             "schema": {
@@ -4349,7 +4349,7 @@
             }
           },
           {
-            "description": "Who is asking, as JSON: type, id, name, user and source. The panel signed them in and checked they may use the add-on",
+            "description": "Who is asking, as JSON: type, id, name, user and source, with impersonator and impersonatorName while someone views the panel as the person, and permissions, the permission names and patterns an API token was narrowed to. The panel signed them in and checked they may use the add-on; what they may do with it is the add-on's to decide, a token only within its permissions",
             "in": "header",
             "name": "Racksail-Actor",
             "schema": {
@@ -4389,7 +4389,7 @@
             }
           },
           {
-            "description": "Who is asking, as JSON: type, id, name, user and source. The panel signed them in and checked they may use the add-on",
+            "description": "Who is asking, as JSON: type, id, name, user and source, with impersonator and impersonatorName while someone views the panel as the person, and permissions, the permission names and patterns an API token was narrowed to. The panel signed them in and checked they may use the add-on; what they may do with it is the add-on's to decide, a token only within its permissions",
             "in": "header",
             "name": "Racksail-Actor",
             "schema": {
@@ -4431,7 +4431,7 @@
             }
           },
           {
-            "description": "Who is asking, as JSON: type, id, name, user and source. The panel signed them in and checked they may use the add-on",
+            "description": "Who is asking, as JSON: type, id, name, user and source, with impersonator and impersonatorName while someone views the panel as the person, and permissions, the permission names and patterns an API token was narrowed to. The panel signed them in and checked they may use the add-on; what they may do with it is the add-on's to decide, a token only within its permissions",
             "in": "header",
             "name": "Racksail-Actor",
             "schema": {

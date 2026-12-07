@@ -63,6 +63,8 @@ var SignedInOperations = map[string]string{
 	"saveSessionPreferences":    "the caller's own preferences",
 	"stepUp":                    "the caller confirms it's them",
 	"beginStepUpPasskey":        "the caller confirms it's them",
+	"beginStepUpMfa":            "the caller confirms it's them",
+	"startStepUpRedirect":       "the caller confirms it's them",
 	"stopImpersonating":         "the caller's own session",
 	"getMe":                     "the caller's own user",
 	"updateMe":                  "the change pipeline authorizes the change of the caller's own user",
@@ -117,6 +119,7 @@ var SignedInOperations = map[string]string{
 	"sendTestNotification":       "emails the caller's own address",
 	"listWebRuntimeLines":        "the runtime versions sites can choose, the same for everyone",
 	"listWebPresets":             "the framework presets sites can start from, the same for everyone",
+	"makeThemeCatalogItem":       "changes nothing, and takes only files the caller names by hash or sees in the themes in effect for them",
 
 	// The marketplace's own views of catalogs and what is installed from
 	// them, and the add-on installs it asks permissions for.

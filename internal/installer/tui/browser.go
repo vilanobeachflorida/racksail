@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -18,14 +19,15 @@ type browserScreen struct {
 }
 
 func newBrowserScreen(m *Model) *browserScreen {
+	locale := m.answers.Locale
 	return &browserScreen{start: func() tea.Msg {
-		mode, err := m.opts.Browser(m.ctx)
+		mode, err := m.opts.Browser(m.ctx, locale)
 		return browserStartedMsg{mode, err}
 	}}
 }
 
-func (*browserScreen) title() string { return "Install from a browser" }
-func (*browserScreen) help() string  { return "Esc stop the browser mode" }
+func (*browserScreen) title(m *Model) string { return m.t("installer.browser.title") }
+func (*browserScreen) help(m *Model) string  { return m.t("installer.browser.help") }
 
 type browserStartedMsg struct {
 	mode BrowserMode
@@ -55,7 +57,7 @@ func (s *browserScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	switch msg := msg.(type) {
 	case browserStartedMsg:
 		if msg.err != nil {
-			s.err = "The browser mode didn't start: " + msg.err.Error()
+			s.err = m.t("installer.browser.failed", "error", msg.err.Error())
 			return nil, nil
 		}
 		s.mode = &msg.mode
@@ -87,18 +89,22 @@ func (s *browserScreen) view(m *Model) string {
 		b.WriteString(m.st.danger(wrap(s.err, 76)) + "\n")
 		return b.String()
 	case s.mode == nil:
-		return "Starting the browser mode…\n"
+		return m.t("installer.browser.starting") + "\n"
 	}
-	b.WriteString(wrap("On a computer on the same network, open this address and sign in with the code. Your browser warns that the certificate isn't trusted: the installer made it a moment ago. Go ahead if its fingerprint matches the one below.", 76) + "\n\n")
+	b.WriteString(wrap(m.t("installer.browser.intro"), 76) + "\n\n")
 	for _, u := range s.mode.URLs {
 		b.WriteString("  " + m.st.accent(m.st.bold(u)) + "\n")
 	}
 	if len(s.mode.URLs) == 0 {
-		b.WriteString(m.st.warning("  This server has no network address yet. Check the cable or the network's DHCP server.") + "\n")
+		b.WriteString(m.st.warning("  "+m.t("installer.browser.no_address")) + "\n")
 	}
-	b.WriteString("\n  Code         " + m.st.bold(s.mode.Code) + "\n")
-	fp := s.mode.Fingerprint
-	b.WriteString("  Fingerprint  " + wrapFingerprint(fp) + "\n\n")
+	// The values line up beside their labels, however long a language's
+	// are.
+	code, fingerprint := m.t("installer.browser.code"), m.t("installer.browser.fingerprint")
+	width := max(utf8.RuneCountInString(code), utf8.RuneCountInString(fingerprint)) + 2
+	pad := func(label string) string { return label + strings.Repeat(" ", width-utf8.RuneCountInString(label)) }
+	b.WriteString("\n  " + pad(code) + m.st.bold(s.mode.Code) + "\n")
+	b.WriteString("  " + pad(fingerprint) + wrapFingerprint(s.mode.Fingerprint, 2+width) + "\n\n")
 	for _, u := range s.updates {
 		b.WriteString("  " + u + "\n")
 	}
@@ -106,8 +112,8 @@ func (s *browserScreen) view(m *Model) string {
 }
 
 // wrapFingerprint breaks a SHA-256 fingerprint across two lines so it fits
-// beside its label.
-func wrapFingerprint(fp string) string {
+// beside its label, indenting the second line by indent.
+func wrapFingerprint(fp string, indent int) string {
 	if len(fp) <= 60 {
 		return fp
 	}
@@ -115,5 +121,5 @@ func wrapFingerprint(fp string) string {
 	if cut <= 0 {
 		cut = 60
 	}
-	return fp[:cut] + "\n               " + fp[cut:]
+	return fp[:cut] + "\n" + strings.Repeat(" ", indent) + fp[cut:]
 }

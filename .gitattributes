@@ -9,12 +9,23 @@
 spec/openapi.json linguist-generated=true
 spec/agent-protocol.json linguist-generated=true
 spec/addon-protocol.json linguist-generated=true
+spec/kinds.json linguist-generated=true
 ui/src/lib/api/schema.d.ts linguist-generated=true
 ui/src/design/theme.css linguist-generated=true
 ui/src/design/themes.json linguist-generated=true
 catalog/themes/*/theme.yaml linguist-generated=true
 
 # Generated from the artwork in brand/gen by `go run ./brand/gen`.
+brand/logo/** linguist-generated=true
+brand/icons/** linguist-generated=true
+brand/terminal/** linguist-generated=true
+ui/public/favicon.svg linguist-generated=true
+ui/public/favicon.ico linguist-generated=true
+ui/public/favicon-32.png linguist-generated=true
+ui/public/apple-touch-icon.png linguist-generated=true
+ui/public/app-icon-*.png linguist-generated=true
+docs/site/src/assets/mark-*.svg linguist-generated=true
+docs/site/public/favicon.svg linguist-generated=true
 ui/src/design/brand.ts linguist-generated=true
 internal/theme/mark_grid.go linguist-generated=true
 

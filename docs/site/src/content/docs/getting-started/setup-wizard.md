@@ -63,7 +63,7 @@ If the server was installed with **Restore a server from its backup**, the wizar
 
 ## Notifications
 
-Choose where alerts go, such as failed backups, expiring certificates and full disks: email, a webhook, Matrix, ntfy, Telegram, Discord or Slack, with the same form as the notification settings. Then send a test through each channel, so a mistyped address shows now rather than at the first alert.
+Choose where alerts go, such as failed backups, expiring certificates and full disks: email, a webhook, Matrix, ntfy, Telegram, Discord or Slack, with the same form as the notification settings. Leave **Events** empty for the panel's alerts, or type patterns of event types to choose for yourself (see [Notifications](../../notifications/)). Then send a test through each channel, so a mistyped address shows now rather than at the first alert.
 
 ## Get started
 

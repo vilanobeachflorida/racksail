@@ -1,6 +1,6 @@
 import { Link, Outlet, useParams } from "@tanstack/react-router";
 import { BookOpen, Power, PowerOff } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import { NotFound } from "@/app/errors";
 import { isOn, useModuleStates, useModules, usePermission } from "@/app/modules";
@@ -11,9 +11,9 @@ import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
+import { whenIdle } from "@/lib/idle";
 import { isModuleId } from "@/modules/registry";
 import { ScreenSkeleton } from "../catalog";
-import { ChangeDialog } from "../changes/dialog";
 import { type ChangeRequest, useChangeFlow } from "../changes/flow";
 import { resourceMessages as m, panelMessages } from "../messages";
 import {
@@ -34,6 +34,12 @@ interface RouteParams {
   plural?: string;
   id?: string;
 }
+
+// The change dialog that turns a module on loads when the browser is first
+// idle after ModuleOff shows, or as the dialog opens, so the screens that
+// show ModuleOff in place of their own don't load it with them.
+const loadDialog = () => import("../changes/dialog");
+const ChangeDialog = lazy(() => loadDialog().then((dialog) => ({ default: dialog.ChangeDialog })));
 
 /** The kind and resource a generic screen's path names. */
 export function useRouteKind() {
@@ -71,6 +77,14 @@ export function ModuleOff({ module }: { module: string }) {
   const allowed = usePermission();
   const flow = useChangeFlow();
   const [open, setOpen] = useState(false);
+  // Once open, the dialog stays mounted, so it closes as it would have.
+  const [opened, setOpened] = useState(false);
+  const mayTurnOn = allowed("core.module.turn_on");
+  // A load that fails here is tried again as the dialog opens.
+  useEffect(
+    () => (mayTurnOn ? whenIdle(() => void loadDialog().catch(() => {})) : undefined),
+    [mayTurnOn],
+  );
   const ui = modules.find((m) => m.id === module);
   const name = moduleName(intl, modules, module, panelMessages.resourcesPanel);
   const turnOnTitle = intl.formatMessage(m.moduleOffTurnOn, { module: name });
@@ -96,9 +110,10 @@ export function ModuleOff({ module }: { module: string }) {
         description={ui?.description ? intl.formatMessage(ui.description) : undefined}
         action={
           <>
-            {allowed("core.module.turn_on") ? (
+            {mayTurnOn ? (
               <Button
                 onClick={() => {
+                  setOpened(true);
                   setOpen(true);
                   // What kept it from planning shows in the dialog.
                   flow.preview(turnOn).catch(() => {});
@@ -117,7 +132,11 @@ export function ModuleOff({ module }: { module: string }) {
           </>
         }
       />
-      <ChangeDialog open={open} onOpenChange={setOpen} title={turnOnTitle} flow={flow} />
+      {opened ? (
+        <Suspense fallback={null}>
+          <ChangeDialog open={open} onOpenChange={setOpen} title={turnOnTitle} flow={flow} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

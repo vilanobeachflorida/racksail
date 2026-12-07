@@ -216,7 +216,7 @@ func TestPasskeys(t *testing.T) {
 
 	// And to confirm it's them.
 	me := h.actor(done.Issued.Secret)
-	ceremony, options, err = h.svc.BeginStepUpPasskey(ctx, me, origin)
+	ceremony, options, err = h.svc.BeginStepUpPasskey(ctx, me, origin, client)
 	if err != nil {
 		t.Fatal(err)
 	}

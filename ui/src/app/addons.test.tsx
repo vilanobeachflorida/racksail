@@ -8,8 +8,9 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
+import { LiveClient } from "@/lib/live";
 import { axeTimeout, axeViolations } from "@/test/axe";
-import { fakeApi, fakeLive, json, Providers, renderShell } from "@/test/render";
+import { FakeEventSource, fakeApi, fakeLive, json, Providers, renderShell } from "@/test/render";
 import { webhook, webhookKind } from "@/test/resources";
 import { addonIcon, addonIcons } from "./addon-icons";
 import type { AddonEntry } from "./addons";
@@ -208,6 +209,28 @@ describe("what add-ons add to the panel", () => {
       "href",
       "/addons/backups/status",
     );
+  });
+});
+
+describe("what add-ons add, while their stream waits for a connection", () => {
+  it("is read again every so often", async () => {
+    const live = new LiveClient({
+      open: (url) => new FakeEventSource(url) as unknown as EventSource,
+      maxConnections: 1,
+      pollInterval: 20,
+    });
+    let listed = entries;
+    const { api } = panel({ "GET /api/v1/addons/entries": () => json({ entries: listed }) });
+    renderShell({ modules: [], messages: shellMessages, path: "/", api, live });
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(await within(nav).findByRole("link", { name: "Site guard" })).toBeInTheDocument();
+    // A stream asked for since takes the one connection there is.
+    live.subscribe("/api/v1/other/stream", ["changed"], { onEvent: () => {} });
+    listed = entries.filter((e) => e.point === "ui.tab");
+    await waitFor(() =>
+      expect(within(nav).queryByRole("link", { name: "Site guard" })).not.toBeInTheDocument(),
+    );
+    live.close();
   });
 });
 

@@ -17,7 +17,7 @@ import { page } from "./page";
 import { auditQuery } from "./people/audit";
 import { SessionProvider } from "./session";
 import { readArrival } from "./sign-in";
-import { StepUpProvider, useStepUp } from "./step-up";
+import { readStepUpReturn, StepUpProvider, useStepUp } from "./step-up";
 import { initials } from "./user-menu";
 import { parseScope, parseSize, sizeText } from "./util";
 
@@ -222,6 +222,29 @@ describe("signing in", () => {
     expect(screen.getByRole("button", { name: /Authenticator app/ })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
   });
+
+  it("asks someone setting up a second step first to confirm it's them, the way they sign in", async () => {
+    renderApp(
+      fakeApi({
+        ...shell,
+        "GET /api/v1/session": () =>
+          json({
+            ...ada,
+            pending: "two-factor",
+            stepUpMethods: ["redirect:signprov_2"],
+            stepUpTitles: { "redirect:signprov_2": "Acme SSO" },
+          }),
+        "GET /api/v1/me/mfa": () => json({ methods: [] }),
+        "POST /api/v1/me/totp": () => problem(403, "auth.step_up_required"),
+      }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /Authenticator app/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+    expect(
+      within(dialog).getByRole("button", { name: "Continue at Acme SSO" }),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/Password/)).not.toBeInTheDocument();
+  });
 });
 
 function Guarded() {
@@ -285,8 +308,9 @@ describe("confirming it's you", () => {
     expect(password).toBe("my password");
   });
 
-  it("asks before a new email address and saves it once confirmed", async () => {
+  it("previews a new email address, and asks before saving it", async () => {
     let confirmed = false;
+    const previewed: unknown[] = [];
     const saved: unknown[] = [];
     const me = {
       id: "user_1",
@@ -316,13 +340,42 @@ describe("confirming it's you", () => {
       "GET /api/v1/session": () => json(ada),
       "GET /api/v1/me": () => json(me),
       "PUT /api/v1/me": async (r) => {
-        if (!confirmed) {
+        const dryRun = new URL(r.url).searchParams.get("dryRun") === "true";
+        // A preview never asks to confirm it's you; applying a new address does.
+        if (!dryRun && !confirmed) {
           return problem(403, "auth.step_up_required");
         }
-        saved.push(await r.json());
+        (dryRun ? previewed : saved).push(await r.json());
         return json(
-          { id: "chg_1", title: "Change your profile", state: "applying", changes: [] },
-          202,
+          {
+            id: dryRun ? "chg_preview" : "chg_1",
+            title: "Change your profile",
+            state: dryRun ? "planned" : "applying",
+            dryRun,
+            risk: "low",
+            createdAt: "2026-10-15T10:00:00Z",
+            estimate: { downloadBytes: 0, diskBytes: 0, memoryBytes: 0 },
+            changes: [
+              {
+                op: "action",
+                kind: "core.user",
+                id: "user_1",
+                action: "update_profile",
+                scope: { level: "server" },
+                diff: [
+                  {
+                    path: "email",
+                    op: "replace",
+                    before: "ada@example.com",
+                    after: "ada@example.org",
+                  },
+                ],
+                source: { type: "request" },
+              },
+            ],
+            effects: [],
+          },
+          dryRun ? 200 : 202,
         );
       },
       "POST /api/v1/session/step-up": () => {
@@ -334,16 +387,23 @@ describe("confirming it's you", () => {
     const address = await screen.findByLabelText("Email address");
     await userEvent.clear(address);
     await userEvent.type(address, "ada@example.org");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
+    // The preview is the change set of a dry run; nothing is saved yet.
+    const preview = await screen.findByRole("dialog", { name: "Change your details" });
+    expect(await within(preview).findByText("ada@example.org")).toBeInTheDocument();
+    const profile = { name: "Ada Lovelace", email: "ada@example.org", locale: "" };
+    expect(previewed).toEqual([profile]);
+    expect(saved).toEqual([]);
+    await userEvent.click(within(preview).getByRole("button", { name: "Apply" }));
     const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
     await userEvent.type(
       within(dialog).getByLabelText("Password", { selector: "input" }),
       "my password",
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Check and continue" }));
-    await waitFor(() =>
-      expect(saved).toEqual([{ name: "Ada Lovelace", email: "ada@example.org", locale: "" }]),
-    );
+    await waitFor(() => expect(saved).toEqual([profile]));
+    expect(await screen.findByText("Your details are saved.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Change your details" })).not.toBeInTheDocument();
   });
 
   it("gives up when the person doesn't confirm", async () => {
@@ -360,6 +420,182 @@ describe("confirming it's you", () => {
     const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("refused"));
+  });
+
+  // Someone who signs in through an outside provider has no password here.
+  const carol = (methods: string[], titles: Record<string, string>): PanelSession => ({
+    ...ada,
+    stepUpMethods: methods,
+    stepUpTitles: titles,
+  });
+  const guarded = (session: PanelSession, api: ReturnType<typeof fakeApi>) =>
+    renderWithProviders(
+      <SessionProvider value={{ session, refresh: async () => {} }}>
+        <StepUpProvider>
+          <Guarded />
+        </StepUpProvider>
+      </SessionProvider>,
+      { api },
+    );
+
+  it("tells someone who signs in at a directory that a password here takes its place", async () => {
+    const me = {
+      id: "user_1",
+      username: "carol",
+      name: "Carol",
+      home: { level: "server" },
+      grants: [{ role: "readonly", scope: { level: "server" } }],
+      allowFrom: [],
+      passwordSet: false,
+      twoFactor: false,
+      createdAt: "2026-10-01T10:00:00Z",
+      updatedAt: "2026-10-15T10:00:00Z",
+      revision: 1,
+    };
+    const profile = (session: PanelSession) =>
+      renderApp(
+        fakeApi({
+          ...shell,
+          "GET /api/v1/session": () => json(session),
+          "GET /api/v1/me": () => json(me),
+        }),
+        "/settings/profile",
+      );
+    const { unmount } = profile(
+      carol(["directory:signprov_1", "directory:signprov_4"], {
+        "directory:signprov_1": "Company directory",
+        "directory:signprov_4": "Lab directory",
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "You sign in with your password at Company directory or Lab directory, which also confirms it's you. " +
+          "A password added here takes its place on this panel's sign-in screen, " +
+          "and keeps working even once Company directory or Lab directory no longer lets you in.",
+      ),
+    ).toBeInTheDocument();
+    unmount();
+
+    profile(carol(["redirect:signprov_2"], { "redirect:signprov_2": "Acme SSO" }));
+    expect(
+      await screen.findByText(
+        "You sign in without a password of your own now. Add one to sign in with it too; it asks you to confirm it's you first.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("asks for the password of the directory someone signs in with, not one here", async () => {
+    let confirmed = false;
+    let sent: unknown = null;
+    guarded(
+      carol(["directory:signprov_1"], { "directory:signprov_1": "Company directory" }),
+      fakeApi({
+        "POST /api/v1/me/tokens": () =>
+          confirmed ? json({ id: "tok_1" }, 201) : problem(403, "auth.step_up_required"),
+        "POST /api/v1/session/step-up": async (r) => {
+          sent = await r.json();
+          confirmed = true;
+          return json({ steppedUpUntil: "2030-01-01T10:00:00Z" });
+        },
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Make" }));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+    expect(within(dialog).queryByRole("tab")).not.toBeInTheDocument();
+    await userEvent.type(
+      within(dialog).getByLabelText("Your password at Company directory"),
+      "directory secret",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Check and continue" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("made"));
+    expect(sent).toEqual({ password: "directory secret", provider: "signprov_1" });
+  });
+
+  it("sends someone to the provider's page they sign in on, to come back here", async () => {
+    const load = vi.spyOn(page, "load").mockImplementation(() => {});
+    window.history.replaceState(null, "", "/settings/tokens?new=1");
+    let back = "";
+    guarded(
+      carol(["redirect:signprov_2"], { "redirect:signprov_2": "Acme SSO" }),
+      fakeApi({
+        "POST /api/v1/me/tokens": () => problem(403, "auth.step_up_required"),
+        "POST /api/v1/session/step-up/providers/signprov_2/start": (r) => {
+          back = new URL(r.url).searchParams.get("back") ?? "";
+          return json({ location: "https://idp.example/authorize?state=1" });
+        },
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Make" }));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+    expect(within(dialog).queryByLabelText(/Password/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/You sign in at Acme SSO again/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Continue at Acme SSO" }));
+    await waitFor(() => expect(load).toHaveBeenCalledWith("https://idp.example/authorize?state=1"));
+    expect(back).toBe("/settings/tokens?new=1");
+  });
+
+  it("says what went wrong at the provider's page, back from it", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/settings/tokens#step-up-error=auth.someone_else&provider=signprov_2",
+    );
+    guarded(carol(["redirect:signprov_2"], { "redirect:signprov_2": "Acme SSO" }), fakeApi());
+    const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+    expect(
+      within(dialog).getByText("Confirming it's you at Acme SSO didn't work. Try again."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Continue at Acme SSO" })).toBeEnabled();
+    expect(window.location.hash).toBe("");
+    expect(window.location.pathname).toBe("/settings/tokens");
+  });
+
+  it("asks a second step from an add-on, which may ask for an answer", async () => {
+    let confirmed = false;
+    let sent: unknown = null;
+    guarded(
+      carol(["mfa:signprov_3"], { "mfa:signprov_3": "Text message" }),
+      fakeApi({
+        "POST /api/v1/me/tokens": () =>
+          confirmed ? json({ id: "tok_1" }, 201) : problem(403, "auth.step_up_required"),
+        "POST /api/v1/session/step-up/mfa/signprov_3": () =>
+          json({ ceremony: "cer_1", prompt: "Type the code we texted you.", input: true }),
+        "POST /api/v1/session/step-up": async (r) => {
+          sent = await r.json();
+          confirmed = true;
+          return json({ steppedUpUntil: "2030-01-01T10:00:00Z" });
+        },
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Make" }));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+    expect(await within(dialog).findByText("Type the code we texted you.")).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText("Answer"), "424242");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Check and continue" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("made"));
+    expect(sent).toEqual({ ceremony: "cer_1", code: "424242" });
+  });
+
+  it("says when nothing can check it's the person, rather than ask for a password", async () => {
+    guarded(
+      carol([], {}),
+      fakeApi({ "POST /api/v1/me/tokens": () => problem(403, "auth.step_up_required") }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Make" }));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+    expect(within(dialog).getByText(/The panel has no way to check it's you/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/Password/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Check and continue" })).not.toBeInTheDocument();
+  });
+
+  it("reads what the browser came back with from a provider's page", () => {
+    expect(readStepUpReturn("#stepped-up=1")).toEqual({ steppedUp: true });
+    expect(readStepUpReturn("#step-up-error=auth.someone_else&provider=signprov_2")).toEqual({
+      steppedUp: false,
+      error: "auth.someone_else",
+      provider: "signprov_2",
+    });
+    expect(readStepUpReturn("#linked=signprov_2")).toEqual({ steppedUp: false });
   });
 });
 
