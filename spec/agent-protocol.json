@@ -3662,6 +3662,16 @@
               "null"
             ]
           },
+          "devices": {
+            "description": "The server's devices it may use, by their paths on the server",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "exitCode": {
             "description": "How its last run ended",
             "format": "int64",

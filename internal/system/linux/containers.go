@@ -854,6 +854,9 @@ type engineContainer struct {
 		} `json:"RestartPolicy"`
 		Privileged bool     `json:"Privileged"`
 		CapAdd     []string `json:"CapAdd"`
+		Devices    []struct {
+			PathOnHost string `json:"PathOnHost"`
+		} `json:"Devices"`
 	} `json:"HostConfig"`
 	// Mounts lists what it mounts however it was asked for, as binds or as
 	// mounts.
@@ -894,6 +897,9 @@ func (c engineContainer) info() system.ContainerInfo {
 		if m.Type == "bind" {
 			out.Binds = append(out.Binds, m.Source)
 		}
+	}
+	for _, d := range c.HostConfig.Devices {
+		out.Devices = append(out.Devices, d.PathOnHost)
 	}
 	if out.Restart == "" {
 		out.Restart = "no"

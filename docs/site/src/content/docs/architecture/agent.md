@@ -31,7 +31,7 @@ A few rules keep a panel that was taken over from taking the server:
 - Snapshots of the system itself, such as the root filesystem before an upgrade, are kept where no operation reads, sends or copies them; they can only be deleted.
 - Firewall rulesets may only define Racksail's own tables, so they can't touch another program's or read other files, and network files may only use what Racksail renders.
 - Kernel parameters can only be the ones Racksail tunes, never those that weaken the kernel's own defenses.
-- A container of the server's own engines that could take the server over, one that runs privileged, gets an engine's socket or a capability such as `SYS_ADMIN`, is made, and given a command to run, only once root on the server has made `/var/lib/racksail-agent/allow-privileged-containers`, which no operation writes. The panel's warnings about them are the panel's own.
+- A container of the server's own engines that could take the server over, one that runs privileged, gets an engine's socket, a capability such as `SYS_ADMIN` or the server's input devices, such as the console's keyboard, is made, and given a command to run, only once root on the server has made `/var/lib/racksail-agent/allow-privileged-containers`, which no operation writes. The panel's warnings about them are the panel's own.
 
 Every operation can run in check mode, where it reports exactly what it would change, such as the packages and their download sizes, without changing anything. The panel's previews come from check mode. Operations are idempotent: running one again when the machine already matches changes nothing, so retries are always safe.
 

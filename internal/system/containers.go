@@ -767,11 +767,12 @@ type ContainerInfo struct {
 	Labels     map[string]string          `json:"labels,omitempty" doc:"Its labels"`
 	Ports      []PortBinding              `json:"ports,omitempty" doc:"The ports it publishes"`
 	Networks   map[string]NetworkEndpoint `json:"networks,omitempty" doc:"Its addresses, by network"`
-	// Privileged, Binds and CapAdd say what of the server it was given,
-	// which TakesServer reads.
+	// Privileged, Binds, CapAdd and Devices say what of the server it was
+	// given, which TakesServer reads.
 	Privileged bool     `json:"privileged,omitempty" doc:"Whether it runs with every privilege of the server"`
 	Binds      []string `json:"binds,omitempty" doc:"The server's directories and files it mounts"`
 	CapAdd     []string `json:"capAdd,omitempty" doc:"Capabilities it got beyond the default ones"`
+	Devices    []string `json:"devices,omitempty" doc:"The server's devices it may use, by their paths on the server"`
 }
 
 // Running reports whether the container's processes run.

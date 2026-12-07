@@ -1,6 +1,7 @@
 package system
 
 import (
+	"path"
 	"slices"
 	"strings"
 )
@@ -38,11 +39,25 @@ func GivesEngine(source string) bool {
 	})
 }
 
+// inputDevice reports whether a device is one of the server's input
+// devices, or uinput, which makes them. Reading the console's keyboard is
+// reading what admins type there, their passwords included, and a device
+// that types can sign in with them, or press the power key.
+func inputDevice(d string) bool {
+	d = path.Clean(d)
+	return d == "/dev/uinput" || d == "/dev/input" || strings.HasPrefix(d, "/dev/input/") || strings.HasPrefix(d, "/dev/hidraw")
+}
+
 // takesServer says what a container of the server's own engine was given
 // that could take the server over, "" when nothing: every privilege, an
-// engine's socket, through which it could start any container, or a
-// capability that gives as much as running privileged does.
-func takesServer(privileged bool, binds, capAdd []string) string {
+// engine's socket, through which it could start any container, a
+// capability that gives as much as running privileged does, or the
+// server's input devices. The server's own network isn't among them: it
+// gives the server's addresses, ports and loopback, which the panel warns
+// about, but none of its files, devices or processes, and the agent takes
+// calls only on its socket, which no network reaches, and from the panel
+// over mutual TLS.
+func takesServer(privileged bool, binds, capAdd, devices []string) string {
 	if privileged {
 		return "every privilege of the server"
 	}
@@ -54,6 +69,11 @@ func takesServer(privileged bool, binds, capAdd []string) string {
 	for _, c := range capAdd {
 		if RiskyCapability(c) {
 			return "the " + capabilityName(c) + " capability"
+		}
+	}
+	for _, d := range devices {
+		if inputDevice(d) {
+			return "the server's input devices, through " + d
 		}
 	}
 	return ""
@@ -68,11 +88,11 @@ func (s ContainerSpec) TakesServer() string {
 			binds = append(binds, m.Source)
 		}
 	}
-	return takesServer(s.Privileged, binds, s.CapAdd)
+	return takesServer(s.Privileged, binds, s.CapAdd, s.Devices)
 }
 
 // TakesServer says what the container was given that could take the
 // server over on the server's own engine, "" when nothing.
 func (c ContainerInfo) TakesServer() string {
-	return takesServer(c.Privileged, c.Binds, c.CapAdd)
+	return takesServer(c.Privileged, c.Binds, c.CapAdd, c.Devices)
 }
