@@ -1,4 +1,5 @@
 blog_user	2	sym	$AES-128-CBC$Dw4NDAsKCQgHBgUEAwIBAA==$5wvQCY3kKdSLKTmJvhwo1Q==	3	1	mysql
+example_all	0	sym	$AES-128-CBC$Dw4NDAsKCQgHBgUEAwIBAA==$vmao2FUpGh4aUHlnQgTs68hdGHtQlpvFcXKPb1JCpxA=	NULL	NULL	NULL
 legacy_user	2	NULL	NULL	3	1	mysql
 pg_reader	3	sym	$AES-128-CBC$Dw4NDAsKCQgHBgUEAwIBAA==$UJSt6hyYqu+jl5CmXKrh4s+ctW7fOeuCLG1gecfzs64=	1	2	postgresql
 pg_user	3	plain	analytics-pass	1	2	postgresql

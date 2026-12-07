@@ -751,6 +751,102 @@ func TestDumpsReadAFewAtATime(t *testing.T) {
 	}
 }
 
+// What a read holds of the backup's settings is bounded in all, so a small
+// backup of large settings files that compress to little can't have the
+// panel hold more: past it, what matters least is left unread, the plan
+// lists it, and the user comes over with what was read.
+func TestSettingsBudget(t *testing.T) {
+	ctx := context.Background()
+	files := fixture.Files(false)
+	scan := func() (*hooks.ImportInventory, []string) {
+		t.Helper()
+		rec := &recording{memArchive: files}
+		im := &Importer{env: importer(nil, fixture.Name).env, arc: rec}
+		inv, err := im.Scan(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := inv.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if len(inv.Accounts) != 1 || byKey(t, inv)["site:example.com"].Site == nil {
+			t.Fatalf("the inventory = %+v", inv)
+		}
+		// The settings are read first, in one read.
+		return inv, rec.reads[0]
+	}
+	_, settings := scan()
+	// What makes the items, rather than what the sites' servers, the zone
+	// file, the certificates and the automatic reply add to them.
+	var all, items int64
+	for _, n := range settings {
+		all += int64(len(files[n]))
+		if !slices.ContainsFunc([]string{"nginx.conf", "apache2.conf", ".db", ".crt", ".pem", ".msg"}, func(s string) bool { return strings.HasSuffix(n, s) }) {
+			items += int64(len(files[n]))
+		}
+	}
+	defer func(n int64) { maxSettings = n }(maxSettings)
+
+	// The automatic reply is wanted last.
+	maxSettings = all - 1
+	inv, read := scan()
+	const reply = "mail/example.com/hestia/info@example.com.msg"
+	if slices.Contains(read, reply) || len(read) != len(settings)-1 {
+		t.Errorf("read %v", read)
+	}
+	if !warned(inv, "", "these weren't read and what they say doesn't come over: "+reply) ||
+		!warned(inv, "mailbox:info@example.com", "info@example.com replied to mail automatically, but the text of the reply wasn't read") {
+		t.Errorf("no warnings of the reply that wasn't read: %+v", inv.Warnings)
+	}
+	if _, ok := byKey(t, inv)["autoresponder:info@example.com"]; ok {
+		t.Error("the reply came over without its text")
+	}
+
+	// With room for what makes the items alone, the rest is listed.
+	maxSettings = items
+	inv, read = scan()
+	var held int64
+	for _, n := range read {
+		held += int64(len(files[n]))
+	}
+	if held != items {
+		t.Errorf("read %d bytes of %d: %v", held, items, read)
+	}
+	if !warned(inv, "", "come to more than the "+sizeText(items)+" a scan reads of them, so these weren't read and what they say doesn't come over: "+
+		"web/blog.example.net/conf/apache2.conf, web/example.com/conf/nginx.conf, web/example.com/conf/apache2.conf, dns/example.com/conf/example.com.db, "+
+		"web/blog.example.net/hestia/blog.example.net.crt, web/example.com/hestia/example.com.crt, web/example.com/hestia/example.com.pem, "+reply) ||
+		!warned(inv, "site:example.com", "example.com's certificate wasn't read") {
+		t.Errorf("no warnings of what wasn't read: %+v", inv.Warnings)
+	}
+	if _, ok := byKey(t, inv)["database:acme_shop"]; !ok {
+		t.Errorf("the databases didn't come over: %+v", inv)
+	}
+
+	// The copy reads certificates' keys within it too, with the settings.
+	maxSettings = all
+	im := importer(files, fixture.Name)
+	inv, err := im.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := byKey(t, inv)["certificate:example.com"]
+	hasKey := func() bool {
+		t.Helper()
+		list, err := im.Secrets(ctx, []capabilities.ArchiveItem{cert})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(list, func(s capabilities.ArchiveSecret) bool { return s.Name == "key" })
+	}
+	if hasKey() {
+		t.Error("the key was read past what a read holds")
+	}
+	maxSettings = all + int64(len(files["web/example.com/hestia/example.com.key"]))
+	if !hasKey() {
+		t.Error("the key wasn't read")
+	}
+}
+
 // Aliases come over as the site's other names, a wildcard among them; one
 // that is no name, and those past the most a site has, don't, and the
 // plan says so.
@@ -758,8 +854,13 @@ func TestAliases(t *testing.T) {
 	ctx := context.Background()
 	files := fixture.Files(false)
 	aliases := []string{"www.example.com", "*.example.com", "Shop.Example.com", "bad alias", "*.", "example.com", "www.example.com"}
-	for i := range 100 {
+	// More names than a site answers on, and more that aren't domain
+	// names than the plan names.
+	for i := range 700 {
 		aliases = append(aliases, fmt.Sprintf("a%d.example.com", i))
+	}
+	for i := range 15 {
+		aliases = append(aliases, fmt.Sprintf("bad %d", i))
 	}
 	files["web/example.com/hestia/web.conf"] = []byte(strings.Replace(string(files["web/example.com/hestia/web.conf"]), "ALIAS='www.example.com,*.example.com'",
 		"ALIAS='"+strings.Join(aliases, ",")+"'", 1))
@@ -771,10 +872,27 @@ func TestAliases(t *testing.T) {
 	if s == nil || len(s.Aliases) != maxAliases || !slices.Equal(s.Aliases[:4], []string{"www.example.com", "*.example.com", "shop.example.com", "a0.example.com"}) {
 		t.Fatalf("the site = %+v", s)
 	}
-	for _, text := range []string{`alias "bad alias" isn't a domain name`, `alias "*." isn't a domain name`, "more than 100 other names, so a97.example.com and those after it don't come over"} {
+	for _, text := range []string{`alias "bad alias" isn't a domain name`, `alias "*." isn't a domain name`, "more than 100 other names, so a97.example.com and those after it don't come over",
+		"example.com has 7 more aliases that aren't domain names"} {
 		if !warned(inv, "site:example.com", text) {
 			t.Errorf("no warning of %q: %+v", text, inv.Warnings)
 		}
+	}
+	// Each is said once, and the warnings after them are kept.
+	count := func(text string) int {
+		n := 0
+		for _, w := range inv.Warnings {
+			if strings.Contains(w.Message, text) {
+				n++
+			}
+		}
+		return n
+	}
+	if n, bad := count("other names, so"), count("isn't a domain name"); n != 1 || bad != maxNamed {
+		t.Errorf("%d warnings of the names past the site's, %d of those that aren't domain names: %+v", n, bad, inv.Warnings)
+	}
+	if !warned(inv, "*", "DKIM") {
+		t.Errorf("the warnings after the site's were pushed out: %+v", inv.Warnings)
 	}
 }
 

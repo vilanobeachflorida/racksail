@@ -1,10 +1,12 @@
 package directadmin
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -134,6 +136,39 @@ func TestReadBudget(t *testing.T) {
 	}
 }
 
+// What a scan leaves unread past its budget is listed once, however often
+// it is asked for, and finding what was asked for already takes moments
+// for a backup that lists 100,000 files, where searching the lists took
+// seconds of the panel's time.
+func TestLeftUnreadOnce(t *testing.T) {
+	const n = 100_000
+	b := &backup{entries: map[string]remote.ArchiveEntry{}, files: map[string][]byte{}}
+	var files []toRead
+	for i := range n {
+		name := fmt.Sprintf("domains/example.com/public_html/d%06d/.htaccess", i)
+		b.entries[name] = remote.ArchiveEntry{Name: name, Type: remote.EntryFile, Size: 1}
+		files = append(files, toRead{name, maxHtaccess})
+	}
+	b.src = func(context.Context, int64, ...string) (map[string][]byte, error) {
+		t.Error("a file past the budget was read")
+		return map[string][]byte{}, nil
+	}
+	defer func(old int64) { maxRead = old }(maxRead)
+	maxRead = 0
+	start := time.Now()
+	for range 3 {
+		if err := b.read(context.Background(), append(files, files[:100]...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("leaving %d files unread took %s", n, took)
+	}
+	if len(b.unread) != n || b.unread[0] != files[0].name || b.unread[n-1] != files[n-1].name || b.used != 0 {
+		t.Errorf("%d files left unread, the first %s, after reading %d bytes", len(b.unread), b.unread[0], b.used)
+	}
+}
+
 // A domain with more subdomains than its copy can leave out the
 // directories of brings that many as sites of their own, and the others
 // among its files, so that the scan and the copies go on.
@@ -210,6 +245,29 @@ func TestManyPointers(t *testing.T) {
 	if !warned(inv, "mail_domain:example.com", "Mail to example.net, example.org, p01.example") ||
 		!warned(inv, "mail_domain:example.com", fmt.Sprintf("and %d more, pointers of example.com", fixtures.CrowdedPointers+2-maxNamed)) {
 		t.Errorf("no warning of the pointers' mail: %+v", inv.Warnings)
+	}
+}
+
+// A pointer that redirected answers alone when the site has no room left
+// for its www. name too, and the plan says so of the one name.
+func TestRedirectAlone(t *testing.T) {
+	files := fixtureFiles(t)
+	// www.example.com, 48 alias pointers with their www. names and one
+	// more name leave room for one name of the pointer that redirected.
+	var pointers strings.Builder
+	for i := range 48 {
+		fmt.Fprintf(&pointers, "p%02d.example=type=alias\n", i)
+	}
+	pointers.WriteString("www.p00.example=type=alias\nexample.org=type=pointer\n")
+	files["backup/example.com/domain.pointers"] = pointers.String()
+	inv, _ := fromFiles(files).inventory()
+	site := find(inv.Accounts[0].Items, "site:example.com")
+	if site == nil || len(site.Site.Aliases) != maxSiteNames-1 || site.Site.Aliases[len(site.Site.Aliases)-1] != "example.org" {
+		t.Fatalf("example.com = %+v", site)
+	}
+	if !warned(inv, "site:example.com", "example.org redirected to example.com on the old server, and answers with the site here; "+
+		"add the redirect to the site if it should still redirect") {
+		t.Errorf("no warning of the redirect: %+v", inv.Warnings)
 	}
 }
 

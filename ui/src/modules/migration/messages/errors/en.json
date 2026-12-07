@@ -29,6 +29,7 @@
   "error.migration.pool_migrating": "{pool} stays as it came until {migration} finishes, since what it imported is read from it where it is. Finish the migration first.",
   "error.migration.storage_off": "The source's disks are read where they are through the storage module, which is off. Turn it on and copy again.",
   "error.migration.upload_chunk": "Piece {index} of the archive has {size} bytes, and it needs {want}: every piece but the last is 8 MiB.",
+  "error.migration.upload_past_end": "The archive has no piece {index}: it goes up in {pieces, plural, one {# piece} other {# pieces}} of up to 8 MiB, numbered from 0.",
   "error.migration.upload_finished": "The migration is finished, and its staging directory with the upload is gone.",
   "error.migration.upload_incomplete": "The archive isn't all uploaded yet: {bytes} of {size} are there. Carry on uploading it first.",
   "error.migration.upload_mismatch": "The uploaded archive isn't the one described: {reason}. Upload it again.",

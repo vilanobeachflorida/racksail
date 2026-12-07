@@ -47800,10 +47800,18 @@
             "format": "int64",
             "type": "integer"
           },
+          "updatesOff": {
+            "description": "Whether the monitoring settings turn off looking for updates, so they weren't looked for",
+            "type": "boolean"
+          },
           "vulnerabilities": {
             "description": "Known vulnerabilities in the runtimes sites use",
             "format": "int64",
             "type": "integer"
+          },
+          "vulnerabilitiesOff": {
+            "description": "Whether the monitoring settings turn off asking osv.dev about vulnerabilities, so it wasn't asked",
+            "type": "boolean"
           }
         },
         "required": [
@@ -47910,6 +47918,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "updatesOff": {
+            "description": "Whether the monitoring settings turn off looking for updates",
+            "type": "boolean"
+          },
           "vulnerabilities": {
             "description": "Known vulnerabilities in the runtimes sites use",
             "items": {
@@ -47928,6 +47940,10 @@
           "vulnerabilitiesError": {
             "description": "Why osv.dev couldn't be asked last time",
             "type": "string"
+          },
+          "vulnerabilitiesOff": {
+            "description": "Whether the monitoring settings turn off asking osv.dev about vulnerabilities",
+            "type": "boolean"
           }
         },
         "required": [
@@ -148734,7 +148750,7 @@
     },
     "/api/v1/monitoring/security/check": {
       "post": {
-        "description": "Lists the package updates waiting and asks osv.dev about the runtimes sites use right away, rather than on their schedule, and answers with what they found. It runs only while the module is on. With dryRun=true it checks the request and answers with what the last checks found, looking for nothing.",
+        "description": "Lists the package updates waiting and asks osv.dev about the runtimes sites use right away, rather than on their schedule, and answers with what they found. It runs only while the module is on, and leaves out the checks the monitoring settings turn off, as their schedule does: updatesOff and vulnerabilitiesOff say which. With dryRun=true it checks the request and answers with what the last checks found, looking for nothing.",
         "operationId": "checkMonitoringSecurity",
         "parameters": [
           {

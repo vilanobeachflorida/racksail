@@ -117,7 +117,7 @@ When an alert fires, `monitoring.alert.fired` is published, and when it stops, `
 - **Updates waiting**: every package with an update, Debian's security updates first, listed every six hours. Install them from **Settings → Updates**, or let unattended upgrades do it. Security updates waiting show in the attention inbox, and those waiting more than a week are urgent.
 - **Known vulnerabilities** in the runtimes sites use: PHP, Node.js, Python and the others, by the version installed, as osv.dev knows them, with the version that fixes each. Custom builds and runtimes osv.dev doesn't track are listed with why they aren't asked about.
 
-**Check now** looks again right away.
+**Check now** looks again right away, leaving out what **Settings → Monitoring** turns off: it never asks osv.dev when the settings say not to, and with both checks off there is nothing to check.
 
 ## Prometheus and OpenTelemetry
 
@@ -150,7 +150,7 @@ What monitoring keeps is in the server's backups:
 
 An account's checks and alert rules also travel in its [account archive](../backups/#account-archives), so an account moved to another server, or brought back from its archive, is watched as it was. A check comes back watching the same site when the site comes back with it, or is still there, as it is when a restore brings back only what was deleted, and on its own otherwise. An alert rule comes back watching the same check, site or service. A rule whose check or site neither comes back nor is still there is left out, and the import lists it, so it never comes back watching everything instead. How things went stays with the server they ran on: checks start their uptime over, and alerts start unmuted and not firing.
 
-A site's visitor analytics travel in the archive too, with whose visits aren't counted, the site's figures and its access logs. They come back counting the site the import brings back, with its access logs, and its figures are loaded within a minute of the import. A site that is still there, as it is when a restore brings back only what was deleted, keeps the access logs it has, which go further than the archive's, and of its figures, for an hour, or a day's page or country, both have, whichever counted more stays. Analytics are left out, and the import lists them, when the account's plan doesn't include visitor analytics, when their site neither comes back nor is still there, or when the site counts its visitors already.
+A site's visitor analytics travel in the archive too, with whose visits aren't counted, the site's figures and its access logs. They come back counting the site the import brings back, with its access logs, and its figures are loaded within a minute of the import. The archive's access logs are kept beside what the site logs from its first moments back, and searched with them, so a day both have keeps every request of either. A site that is still there, as it is when a restore brings back only what was deleted, keeps the access logs it has, which go further than the archive's, and of its figures, for an hour, or a day's page or country, both have, whichever counted more stays. Analytics are left out, and the import lists them, when the account's plan doesn't include visitor analytics, when their site neither comes back nor is still there, or when the site counts its visitors already.
 
 ## Events
 

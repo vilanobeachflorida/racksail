@@ -152,7 +152,8 @@ func checkSites(t *testing.T, inv *hooks.ImportInventory, items []capabilities.A
 	if d, _ := main.DataNamed("files"); d.SizeBytes != int64(len(fixtures.IndexPHP)+len(fixtures.PrivateFile))+wpConfigAndHtaccess(t) {
 		t.Errorf("example.com's files take %d bytes", d.SizeBytes)
 	}
-	if !warned(inv, "site:example.com", "example.org and www.example.org redirected to example.com on the old server") {
+	if !warned(inv, "site:example.com", "example.org and www.example.org redirected to example.com on the old server, and answer with the site here; "+
+		"add the redirect to the site if they should still redirect") {
 		t.Errorf("no warning of the redirecting pointer: %+v", inv.Warnings)
 	}
 	if !warned(inv, "site:example.com", `sets "upload_max_filesize 64M" for PHP`) {
@@ -406,6 +407,16 @@ func TestTransfersAndSecrets(t *testing.T) {
 	}
 	if tr := byItem["mailbox:acme@example.com mail "]; tr.Archive != homeArchive {
 		t.Errorf("the account's own mailbox is taken out of %q", tr.Archive)
+	}
+	// The copy's room counts the archive of the home, which is kept while
+	// the mailbox is taken out of it, at the size the listing gives.
+	entries, _, err := s.archive.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(entries, func(e remote.ArchiveEntry) bool { return e.Name == "backup/home.tar.zst" })
+	if i < 0 || entries[i].Size == 0 || byItem["  home"].SizeBytes != entries[i].Size {
+		t.Errorf("the archive of the home needs %d bytes, of %+v", byItem["  home"].SizeBytes, entries)
 	}
 	if tr := byItem["site:example.com files "]; !slices.Equal(tr.Exclude, []string{"/logs/", "/stats/", "/public_ftp/", "/private_html", "/public_html/blog/", "/public_html/shop/"}) {
 		t.Errorf("example.com leaves out %v", tr.Exclude)
@@ -818,6 +829,67 @@ func TestSFTPName(t *testing.T) {
 	for login, want := range map[string]string{"acme-backup@example.com": "backup", "acme_logs@example.com": "logs", "Acme-Web@example.com": "web"} {
 		if got := sftpName("acme", login, map[string]bool{}); got != want {
 			t.Errorf("sftpName(%s) = %s, want %s", login, got, want)
+		}
+	}
+}
+
+// An FTP user kept to a directory that held sites' directories, such as
+// domains, is kept to the folder that holds their folders, when that holds
+// no other site's, rather than to an empty one: the files come over, in
+// the sites' folders. One kept to a site's files that held other sites'
+// is told where those went.
+func TestFTPFoldersOfSites(t *testing.T) {
+	files := fixtureFiles(t)
+	files["backup/example.com/ftp.passwd"] += "webmaster=passwd=plain&path=/home/acme/domains&type=custom\n"
+	inv, _ := fromFiles(files).inventory()
+	items := inv.Accounts[0].Items
+	if u := find(items, "sftp_user:webmaster@example.com"); u == nil || u.SFTPUser.Home != "sites" {
+		t.Errorf("the user kept to domains = %+v", u)
+	}
+	if !warned(inv, "sftp_user:webmaster@example.com", "kept to sites, which holds the folders the sites whose directories were within /home/acme/domains, "+
+		"which it was kept to, bring their files to: sites/example/files for example.com, sites/blog/files for blog.example.com, "+
+		"sites/shop/files for shop.example.com and sites/acme/files for acme.example; check the folders once the sites are imported") {
+		t.Errorf("no warning of where the user kept to domains is: %+v", inv.Warnings)
+	}
+	if !warned(inv, "sftp_user:designer@example.com", "kept to sites/example/files/public_html, where example.com's files go when the site is imported "+
+		"under the name example, while the sites whose directories were within /home/acme/domains/example.com/public_html, which it was kept to, "+
+		"bring their files to folders of their own, which it doesn't reach: sites/blog/files for blog.example.com and sites/shop/files for shop.example.com") {
+		t.Errorf("no warning of the subdomains' files the designer doesn't reach: %+v", inv.Warnings)
+	}
+
+	// With one site among them, it is kept to that site's folder.
+	solo := map[string]string{
+		"backup/user.conf":                            "username=solo\ndomain=solo.example\nusertype=user\npackage=bronze\n",
+		"backup/solo.example/domain.conf":             "domain=solo.example\nusername=solo\nactive=yes\n",
+		"backup/solo.example/ftp.passwd":              "web=passwd=plain&path=/home/solo/domains&type=custom\n",
+		"domains/solo.example/public_html/index.html": "<p>Solo</p>\n",
+	}
+	inv, _ = fromFiles(solo).inventory()
+	if len(inv.Accounts) != 1 {
+		t.Fatalf("the inventory = %+v", inv)
+	}
+	if u := find(inv.Accounts[0].Items, "sftp_user:web@solo.example"); u == nil || u.SFTPUser.Home != "sites/solo/files" {
+		t.Errorf("the user kept to domains = %+v", u)
+	}
+	if !warned(inv, "sftp_user:web@solo.example", "kept to sites/solo/files, where solo.example's files go when the site is imported under the name solo, "+
+		"as those are what comes over of /home/solo/domains, which it was kept to") {
+		t.Errorf("no warning of where the user kept to domains is: %+v", inv.Warnings)
+	}
+
+	// Sites among others share no folder that holds theirs alone, which
+	// would let the user reach the others' files too.
+	shop, blog, other := &site{key: "site:shop.example.com"}, &site{key: "site:blog.example.com"}, &site{key: "site:acme.example"}
+	folders := map[string]string{shop.key: "sites/shop/files", blog.key: "sites/blog/files", other.key: "sites/acme/files"}
+	for _, c := range []struct {
+		sites []*site
+		want  string
+	}{
+		{[]*site{shop}, "sites/shop/files"},
+		{[]*site{shop, blog, other}, "sites"},
+		{[]*site{shop, blog}, ""},
+	} {
+		if got, ok := holding(c.sites, folders); got != c.want || ok != (c.want != "") {
+			t.Errorf("the folder holding %d sites = %q, %v", len(c.sites), got, ok)
 		}
 	}
 }

@@ -26,6 +26,20 @@ import (
 // minute's entries are appended as a gzip member of their own, which
 // gzip reads as one stream, so nothing is rewritten and a file being
 // written can be searched.
+//
+// The access logs an account archive brings for a site it makes are
+// unpacked under the site's directory, in importedDir, and read with the
+// site's own: a day is every file of that day under the site's directory.
+// So what the site logged since it was made and what the archive brought
+// of the same day are both kept, neither replacing the other. A site
+// exported with what an archive brought carries it a level deeper.
+
+// importedDir is where in a site's archive the access logs an account
+// archive brought are unpacked.
+const importedDir = "imported"
+
+// dayFile is the suffix of a day's file.
+const dayFile = ".jsonl.gz"
 
 // fileLocks keeps appends to one file from interleaving. A file's lock is
 // kept only while someone holds it or waits for it, so the locks of past
@@ -107,7 +121,7 @@ func (a accessArchive) Append(site store.ID, entries []edge.AccessEntry) error {
 		return err
 	}
 	for _, day := range slices.Sorted(maps.Keys(byDay)) {
-		if err := a.appendDay(filepath.Join(dir, day+".jsonl.gz"), byDay[day]); err != nil {
+		if err := a.appendDay(filepath.Join(dir, day+dayFile), byDay[day]); err != nil {
 			return err
 		}
 	}
@@ -172,15 +186,19 @@ func (a accessArchive) Search(site store.ID, q AccessQuery) ([]edge.AccessEntry,
 	if err != nil {
 		return nil, err
 	}
-	days, err := a.days(dir)
+	files, err := a.dayFiles(dir)
 	if err != nil {
 		return nil, err
 	}
+	days := slices.Sorted(maps.Keys(files))
 	limit := q.Limit
 	if limit <= 0 {
 		limit = 200
 	}
 	grep := strings.ToLower(q.Grep)
+	newestFirst := func(list []edge.AccessEntry) {
+		slices.SortStableFunc(list, func(x, y edge.AccessEntry) int { return y.Time.Compare(x.Time) })
+	}
 	out := []edge.AccessEntry{}
 	for i := len(days) - 1; i >= 0 && len(out) < limit; i-- {
 		day := days[i]
@@ -190,26 +208,28 @@ func (a accessArchive) Search(site store.ID, q AccessQuery) ([]edge.AccessEntry,
 		if !q.To.IsZero() && day > q.To.UTC().Format(time.DateOnly) {
 			continue
 		}
-		// The last of a day's matches are its newest, kept in a ring.
-		ring := make([]edge.AccessEntry, 0, limit-len(out))
-		next := 0
-		err := readArchive(filepath.Join(dir, day+".jsonl.gz"), func(e edge.AccessEntry) {
-			if !q.matches(e, grep) {
-				return
+		// A day's newest matches, by their times rather than where they are
+		// in its files, since what an archive brought of the day sits in a
+		// file of its own.
+		keep := limit - len(out)
+		var matches []edge.AccessEntry
+		for _, name := range files[day] {
+			err := readArchive(name, func(e edge.AccessEntry) {
+				if !q.matches(e, grep) {
+					return
+				}
+				matches = append(matches, e)
+				if len(matches) >= 2*keep+64 {
+					newestFirst(matches)
+					matches = matches[:keep]
+				}
+			})
+			if err != nil {
+				return nil, err
 			}
-			if len(ring) < cap(ring) {
-				ring = append(ring, e)
-				return
-			}
-			ring[next] = e
-			next = (next + 1) % len(ring)
-		})
-		if err != nil {
-			return nil, err
 		}
-		ordered := append(slices.Clone(ring[next:]), ring[:next]...)
-		slices.SortStableFunc(ordered, func(x, y edge.AccessEntry) int { return y.Time.Compare(x.Time) })
-		out = append(out, ordered...)
+		newestFirst(matches)
+		out = append(out, matches[:min(keep, len(matches))]...)
 	}
 	return out, nil
 }
@@ -246,7 +266,8 @@ func readArchive(name string, fn func(edge.AccessEntry)) error {
 	return nil
 }
 
-// ArchiveDay is one day's file of a site's archive.
+// ArchiveDay is one day of a site's archive, whose size counts what an
+// account archive brought of the day too.
 type ArchiveDay struct {
 	Day  string `json:"day" format:"date" doc:"The day, as YYYY-MM-DD in UTC" example:"2026-10-19"`
 	Size int64  `json:"size" doc:"The file's size, compressed, in bytes"`
@@ -258,48 +279,52 @@ func (a accessArchive) Days(site store.ID) ([]ArchiveDay, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return []ArchiveDay{}, nil
-	}
+	files, err := a.dayFiles(dir)
 	if err != nil {
 		return nil, err
 	}
 	out := []ArchiveDay{}
-	for _, e := range entries {
-		day, ok := strings.CutSuffix(e.Name(), ".jsonl.gz")
-		if !ok || e.IsDir() {
-			continue
+	for _, day := range slices.Sorted(maps.Keys(files)) {
+		d := ArchiveDay{Day: day}
+		for _, name := range files[day] {
+			if info, err := os.Stat(name); err == nil {
+				d.Size += info.Size()
+			}
 		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		out = append(out, ArchiveDay{Day: day, Size: info.Size()})
+		out = append(out, d)
 	}
-	slices.SortFunc(out, func(x, y ArchiveDay) int { return strings.Compare(x.Day, y.Day) })
 	return out, nil
 }
 
-func (a accessArchive) days(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, e := range entries {
-		if day, ok := strings.CutSuffix(e.Name(), ".jsonl.gz"); ok && !e.IsDir() {
-			out = append(out, day)
+// dayFiles lists the files of a site's archive by day: the site's own and
+// what account archives brought, under its subdirectories, the site's own
+// first.
+func (a accessArchive) dayFiles(dir string) (map[string][]string, error) {
+	out := map[string][]string{}
+	err := filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
+		switch {
+		case errors.Is(err, fs.ErrNotExist) && name == dir:
+			return fs.SkipAll
+		case err != nil:
+			return err
+		case d.IsDir():
+			return nil
 		}
+		if day, ok := strings.CutSuffix(d.Name(), dayFile); ok && d.Type().IsRegular() {
+			out[day] = append(out[day], name)
+		}
+		return nil
+	})
+	for _, names := range out {
+		slices.SortStableFunc(names, func(x, y string) int {
+			return strings.Count(x, string(filepath.Separator)) - strings.Count(y, string(filepath.Separator))
+		})
 	}
-	slices.Sort(out)
-	return out, nil
+	return out, err
 }
 
-// Prune removes the files of days older than the days kept.
+// Prune removes the files of days older than the days kept, and the
+// directories that leaves empty.
 func (a accessArchive) Prune(now time.Time, keepDays int) error {
 	sites, err := os.ReadDir(a.dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -315,23 +340,45 @@ func (a accessArchive) Prune(now time.Time, keepDays int) error {
 			continue
 		}
 		dir := filepath.Join(a.dir, s.Name())
-		days, err := a.days(dir)
+		files, err := a.dayFiles(dir)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		for _, day := range days {
-			if day < oldest {
-				if err := os.Remove(filepath.Join(dir, day+".jsonl.gz")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		for day, names := range files {
+			if day >= oldest {
+				continue
+			}
+			for _, name := range names {
+				if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 					errs = append(errs, err)
 				}
 			}
 		}
-		if rest, err := os.ReadDir(dir); err == nil && len(rest) == 0 {
-			_ = os.Remove(dir)
-		}
+		removeEmptyDirs(dir)
 	}
 	return errors.Join(errs...)
+}
+
+// removeEmptyDirs removes dir and the directories under it that hold
+// nothing, deepest first.
+func removeEmptyDirs(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	left := len(entries)
+	for _, e := range entries {
+		if e.IsDir() {
+			removeEmptyDirs(filepath.Join(dir, e.Name()))
+			if _, err := os.Lstat(filepath.Join(dir, e.Name())); errors.Is(err, fs.ErrNotExist) {
+				left--
+			}
+		}
+	}
+	if left == 0 {
+		_ = os.Remove(dir)
+	}
 }
 
 // Forget removes a site's archive, as when the site is deleted.

@@ -564,6 +564,56 @@ describe("the monitoring screens", () => {
     ).toBeInTheDocument();
     expect(checked).toBe(true);
   });
+
+  it("say which checks the settings turn off, and offer none when both are", async () => {
+    const user = userEvent.setup();
+    const report = {
+      events: [],
+      updates: [],
+      updatesChecked: "2026-10-26T06:00:00Z",
+      vulnerabilities: [],
+      vulnerabilitiesError: "osv.dev answered 503",
+      runtimes: [],
+      vulnerabilitiesOff: true,
+    };
+    const view = renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/monitoring/security",
+      api: api({
+        "GET /api/v1/monitoring/security": () => json(report),
+        "POST /api/v1/monitoring/security/check": () =>
+          json(
+            { updates: 2, securityUpdates: 0, vulnerabilities: 0, vulnerabilitiesOff: true },
+            202,
+          ),
+      }),
+    });
+    expect(
+      await screen.findByText("osv.dev isn't asked: the monitoring settings turn this check off."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("osv.dev couldn't be asked last time")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Check now" }));
+    expect(
+      await screen.findByText(
+        "2 updates are waiting, none for security. osv.dev wasn't asked: the monitoring settings turn that check off.",
+      ),
+    ).toBeInTheDocument();
+    view.unmount();
+
+    renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/monitoring/security",
+      api: api({
+        "GET /api/v1/monitoring/security": () => json({ ...report, updatesOff: true }),
+      }),
+    });
+    expect(
+      await screen.findByText("Not looked for: the monitoring settings turn this check off."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check now" })).not.toBeInTheDocument();
+  });
 });
 
 describe("the settings", () => {
@@ -684,8 +734,24 @@ describe("the tabs on sites", () => {
     await user.click(await screen.findByRole("tab", { name: "Analytics" }));
     expect(await screen.findByText("Visitors aren't counted for this site")).toBeInTheDocument();
     expect(screen.getByText("1,200")).toBeInTheDocument();
+    expect(screen.getByText("95 in 100 within 310 ms")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Turn on visitor analytics" }));
     await waitFor(() => expect(body).toEqual({ spec: { site: "site_1" }, scope: acct }));
+  });
+
+  it("show how long fast answers take to a tenth of a millisecond", async () => {
+    const user = userEvent.setup();
+    renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/web/sites/site_1",
+      api: api({
+        "GET /api/v1/monitoring/sites/site_1/analytics": () =>
+          json({ ...report, totals: { ...report.totals, avgMs: 0.2, p50Ms: 0.2, p95Ms: 0.4 } }),
+      }),
+    });
+    await user.click(await screen.findByRole("tab", { name: "Analytics" }));
+    expect(await screen.findByText("95 in 100 within 0.4 ms")).toBeInTheDocument();
   });
 
   it("change what the edge does with AI crawlers through a preview", async () => {

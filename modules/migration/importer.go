@@ -254,14 +254,17 @@ func (o *opened) places(ctx context.Context) (map[string]*remote.Mounted, error)
 }
 
 // dialer connects to sources' hosts at an address that isn't this
-// server's, as SSH sessions check theirs; tests replace it.
+// server's, as SSH sessions check theirs. Tests replace only how the
+// address checked is connected to, so the check always runs.
 func (m *Module) dialer(ctx context.Context) (source.Dialer, error) {
-	if m.dial != nil {
-		return m.dial, nil
-	}
 	own, err := remote.OwnAddresses(ctx, m.services().Agent)
 	if err != nil {
 		return nil, err
+	}
+	connect := m.dial
+	if connect == nil {
+		d := &net.Dialer{Timeout: 30 * time.Second}
+		connect = d.DialContext
 	}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
@@ -272,8 +275,7 @@ func (m *Module) dialer(ctx context.Context) (source.Dialer, error) {
 		if err != nil {
 			return nil, err
 		}
-		d := net.Dialer{Timeout: 30 * time.Second}
-		return d.DialContext(ctx, network, net.JoinHostPort(a.String(), port))
+		return connect(ctx, network, net.JoinHostPort(a.String(), port))
 	}, nil
 }
 
