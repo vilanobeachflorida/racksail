@@ -15,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -166,7 +167,7 @@ func defaultLog() config.Log { return config.Default().Log }
 func loadConfig(path string) (config.Config, error) {
 	c, err := config.Load(path)
 	if err != nil {
-		return c, fmt.Errorf("configuration %s: %w", path, err)
+		return c, cli.Wrap(err, "cli.config.invalid", "file", path)
 	}
 	return c, nil
 }
@@ -176,10 +177,10 @@ func addConfigFlag(cmd *cobra.Command, target *string) {
 }
 
 // requireRoot refuses to continue unless running as root, for roles that
-// change the machine.
+// change the machine; what is the message that names the role.
 func requireRoot(what string) error {
 	if os.Geteuid() != 0 {
-		return fmt.Errorf("%s needs to run as root; use sudo, or --sim to try it against a simulated server", what)
+		return cli.Error("cli.root.needed", "what", cli.Say(what))
 	}
 	return nil
 }

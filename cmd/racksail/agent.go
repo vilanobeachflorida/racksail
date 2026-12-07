@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/linux"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -53,7 +54,7 @@ func newAgentCommand() *cobra.Command {
 			if socket != "" && !simulated {
 				// The panel, the agent's unit and the add-ons' sandboxes only
 				// know the standard socket.
-				return fmt.Errorf("--socket goes with --sim; the agent listens on %s, where the panel and the add-ons' sandboxes expect it", system.AgentSocket)
+				return cli.Error("cli.agent.socket_needs_sim", "socket", system.AgentSocket)
 			}
 			var backend *system.Backend
 			var audit agent.Auditor
@@ -69,7 +70,7 @@ func newAgentCommand() *cobra.Command {
 					}
 				}
 			} else {
-				if err := requireRoot("the agent"); err != nil {
+				if err := requireRoot("cli.root.agent"); err != nil {
 					return err
 				}
 				if backend, err = linux.New(cmd.Context()); err != nil {
@@ -103,7 +104,7 @@ func newAgentCommand() *cobra.Command {
 				return err
 			}
 			if listenTLS != "" && !joined {
-				return fmt.Errorf("--listen-tls needs the certificate `racksail agent join` keeps in %s", clusterFile)
+				return cli.Error("cli.agent.listen_tls", "file", clusterFile)
 			}
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				return err
@@ -186,7 +187,7 @@ func newAgentJoinCommand() *cobra.Command {
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clusterFile == system.AgentClusterFile {
-				if err := requireRoot("joining a cluster"); err != nil {
+				if err := requireRoot("cli.root.join"); err != nil {
 					return err
 				}
 			}
@@ -208,7 +209,7 @@ func newAgentJoinCommand() *cobra.Command {
 			if err := writeCluster(clusterFile, clusterState{Hub: hub, Credentials: creds}); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Joined the cluster as %s. Restart the agent to connect: systemctl restart racksail-agent\n", id.Server)
+			fmt.Fprintln(cmd.OutOrStdout(), cli.Say("cli.agent.joined", "server", id.Server))
 			return nil
 		},
 	}
@@ -276,7 +277,7 @@ func simSocket() (string, error) {
 		return "", err
 	}
 	if st, ok := fi.Sys().(*syscall.Stat_t); !fi.IsDir() || (ok && int(st.Uid) != os.Getuid()) {
-		return "", fmt.Errorf("%s isn't a directory of yours; pass --socket", dir)
+		return "", cli.Error("cli.agent.socket_dir", "dir", dir)
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return "", err

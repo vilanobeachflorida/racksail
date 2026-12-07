@@ -463,7 +463,7 @@ func (f *field) json(doc *Document, stdin io.Reader) (any, error) {
 		for _, v := range vals {
 			key, text, ok := strings.Cut(v, "=")
 			if !ok || key == "" {
-				return nil, fmt.Errorf("--%s takes key=value, not %q", f.flag, v)
+				return nil, Error("cli.flags.key_value", "flag", f.flag, "value", strconv.Quote(v))
 			}
 			if f.path[len(f.path)-1] == "secrets" {
 				var err error
@@ -523,7 +523,7 @@ func (f *field) scalar(s *Schema, text string) (any, error) {
 	case "boolean":
 		b, err := strconv.ParseBool(text)
 		if err != nil {
-			return nil, fmt.Errorf("--%s is true or false, not %q", f.flag, text)
+			return nil, Error("cli.flags.bool", "flag", f.flag, "value", strconv.Quote(text))
 		}
 		return b, nil
 	case "integer":
@@ -536,13 +536,13 @@ func (f *field) scalar(s *Schema, text string) (any, error) {
 		}
 		n, err := strconv.ParseInt(text, 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("--%s takes a whole number, not %q", f.flag, text)
+			return nil, Error("cli.flags.integer", "flag", f.flag, "value", strconv.Quote(text))
 		}
 		return n, nil
 	case "number":
 		n, err := strconv.ParseFloat(text, 64)
 		if err != nil {
-			return nil, fmt.Errorf("--%s takes a number, not %q", f.flag, text)
+			return nil, Error("cli.flags.number", "flag", f.flag, "value", strconv.Quote(text))
 		}
 		return n, nil
 	}
@@ -551,7 +551,7 @@ func (f *field) scalar(s *Schema, text string) (any, error) {
 		for _, e := range s.Enum {
 			values = append(values, fmt.Sprint(e))
 		}
-		return nil, fmt.Errorf("--%s is one of %s, not %q", f.flag, strings.Join(values, ", "), text)
+		return nil, Error("cli.flags.enum", "flag", f.flag, "values", strings.Join(values, ", "), "value", strconv.Quote(text))
 	}
 	return text, nil
 }
@@ -563,7 +563,7 @@ var sizePattern = lazyregexp.New(`^(?i)\s*([0-9]+(?:\.[0-9]+)?)\s*([kmgtp]?)(i?b
 func parseSize(text string) (int64, error) {
 	m := sizePattern.FindStringSubmatch(text)
 	if m == nil {
-		return 0, fmt.Errorf("%q isn't a size; use bytes, or a size such as 512M or 2G", text)
+		return 0, Error("cli.flags.size", "value", strconv.Quote(text))
 	}
 	n, err := strconv.ParseFloat(m[1], 64)
 	if err != nil {
@@ -578,7 +578,7 @@ func parseSize(text string) (int64, error) {
 		n *= math.Pow(base, float64(exp+1))
 	}
 	if n > math.MaxInt64 {
-		return 0, fmt.Errorf("%q is too large", text)
+		return 0, Error("cli.flags.too_large", "value", strconv.Quote(text))
 	}
 	return int64(n), nil
 }
@@ -610,7 +610,7 @@ func parseScope(flag, text string) (map[string]any, error) {
 	if strings.HasPrefix(text, "acct_") {
 		return map[string]any{"level": "account", "id": text}, nil
 	}
-	return nil, fmt.Errorf("--%s is server, account:ID, reseller:ID or an account's ID, not %q", flag, text)
+	return nil, Error("cli.flags.scope", "flag", flag, "value", strconv.Quote(text))
 }
 
 // parseGrant reads a grant: ROLE, ROLE@OWNER, or the grant as JSON.
@@ -629,7 +629,7 @@ func parseGrant(doc *Document, flag string, s *Schema, text string) (any, error)
 		for _, e := range roles.Enum {
 			names = append(names, fmt.Sprint(e))
 		}
-		return nil, fmt.Errorf("--%s: the role is one of %s, not %q", flag, strings.Join(names, ", "), role)
+		return nil, Error("cli.flags.role", "flag", flag, "roles", strings.Join(names, ", "), "value", strconv.Quote(role))
 	}
 	scope := map[string]any{"level": "server"}
 	if hasOwner {

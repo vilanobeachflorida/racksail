@@ -78,7 +78,7 @@ func (s source) String() string {
 		name += " " + s.Name
 	}
 	if s.Hook != "" {
-		name += " (through " + s.Hook + ")"
+		name = Say("cli.change_set.through", "source", name, "hook", s.Hook)
 	}
 	return name
 }
@@ -105,9 +105,9 @@ func printChangeSet(w io.Writer, raw []byte) error {
 	}
 	title := cs.Title
 	if title == "" {
-		title = "Change set"
+		title = Say("cli.change_set.title")
 	}
-	fmt.Fprintf(w, "%s (%s risk)\n", title, cs.Risk)
+	fmt.Fprintln(w, Say("cli.change_set.heading", "title", title, "risk", cs.Risk))
 	for _, c := range cs.Changes {
 		op := c.Op
 		if op == "action" {
@@ -115,76 +115,76 @@ func printChangeSet(w io.Writer, raw []byte) error {
 		}
 		target := c.ID
 		if target == "" {
-			target = "(new)"
+			target = Say("cli.change_set.new")
 		}
 		fmt.Fprintf(w, "  %s %s %s", op, c.Kind, target)
 		if c.Source.Type != "" && c.Source.Type != "request" {
-			fmt.Fprintf(w, "  added by %s", c.Source)
+			fmt.Fprint(w, "  "+Say("cli.change_set.added_by", "source", c.Source.String()))
 		}
 		fmt.Fprintln(w)
 		for _, d := range c.Diff {
 			fmt.Fprintf(w, "      %s %s\n", diffMark(d.Op), diffLine(d.Path, d.Op, d.Before, d.After, d.Sensitive))
 		}
 		if c.Op == "action" && len(c.Input) > 0 && string(c.Input) != "null" && string(c.Input) != "{}" {
-			fmt.Fprintf(w, "      with %s\n", compact(c.Input))
+			fmt.Fprintln(w, "      "+Say("cli.change_set.with", "input", compact(c.Input)))
 		}
 	}
 	if len(cs.Effects) > 0 {
-		fmt.Fprintln(w, "On the server:")
+		fmt.Fprintln(w, Say("cli.change_set.on_server"))
 		for _, e := range cs.Effects {
 			line := strings.TrimSpace(e.Action + " " + e.Type + " " + e.Target)
 			if e.Detail != "" {
 				line += " " + e.Detail
 			}
 			if e.DownloadBytes > 0 {
-				line += ", downloading " + humanBytes(e.DownloadBytes)
+				line += ", " + Say("cli.change_set.downloading", "size", humanBytes(e.DownloadBytes))
 			}
 			if e.Destructive {
-				line += " (removes data)"
+				line += " " + Say("cli.change_set.removes_data")
 			}
 			if e.Contributor != "" {
-				line += "  added by " + e.Contributor
+				line += "  " + Say("cli.change_set.added_by", "source", e.Contributor)
 			}
 			fmt.Fprintf(w, "  %s\n", line)
 		}
 	}
 	if len(cs.Contributions) > 0 {
-		fmt.Fprintln(w, "Added by hooks and add-ons:")
+		fmt.Fprintln(w, Say("cli.change_set.contributions"))
 		for _, c := range cs.Contributions {
 			fmt.Fprintf(w, "  %s: %s\n", c.Source, c.Summary)
 		}
 	}
 	if len(cs.Conflicts) > 0 {
-		fmt.Fprintln(w, "Conflicts, which keep it from being applied:")
+		fmt.Fprintln(w, Say("cli.change_set.conflicts"))
 		for _, c := range cs.Conflicts {
 			fmt.Fprintf(w, "  %s %s: %s\n", c.Resource, c.Path, c.Message)
 		}
 	}
 	var costs []string
 	if n := cs.Estimate.DownloadBytes; n > 0 {
-		costs = append(costs, humanBytes(n)+" to download")
+		costs = append(costs, Say("cli.change_set.cost.download", "size", humanBytes(n)))
 	}
 	if n := cs.Estimate.DiskBytes; n > 0 {
-		costs = append(costs, humanBytes(n)+" of disk")
+		costs = append(costs, Say("cli.change_set.cost.disk", "size", humanBytes(n)))
 	}
 	if n := cs.Estimate.MemoryBytes; n > 0 {
-		costs = append(costs, humanBytes(n)+" of memory")
+		costs = append(costs, Say("cli.change_set.cost.memory", "size", humanBytes(n)))
 	}
 	if len(costs) > 0 {
-		fmt.Fprintf(w, "It takes about %s.\n", strings.Join(costs, ", "))
+		fmt.Fprintln(w, Say("cli.change_set.takes", "costs", strings.Join(costs, ", ")))
 	}
 	if cs.Snapshot {
-		fmt.Fprintln(w, "It removes data, so snapshots are taken before it's applied.")
+		fmt.Fprintln(w, Say("cli.change_set.snapshot"))
 	}
 	switch {
 	case cs.DryRun:
-		fmt.Fprintln(w, "This is a preview: nothing was changed.")
+		fmt.Fprintln(w, Say("cli.change_set.preview"))
 	case cs.Error != "":
-		fmt.Fprintf(w, "It failed: %s\n", cs.Error)
+		fmt.Fprintln(w, Say("cli.change_set.failed", "error", cs.Error))
 	case cs.State == "applied":
-		fmt.Fprintf(w, "Applied as %s.\n", cs.ID)
+		fmt.Fprintln(w, Say("cli.change_set.applied", "id", cs.ID))
 	case cs.State == "undone":
-		fmt.Fprintf(w, "Undone (%s).\n", cs.ID)
+		fmt.Fprintln(w, Say("cli.change_set.undone", "id", cs.ID))
 	}
 	return nil
 }
@@ -201,7 +201,7 @@ func diffMark(op string) string {
 
 func diffLine(path, op string, before, after json.RawMessage, sensitive bool) string {
 	if sensitive {
-		return path + ": (secret)"
+		return path + ": " + Say("cli.change_set.secret")
 	}
 	switch op {
 	case "add":
@@ -236,7 +236,7 @@ func printOutputs(w io.Writer, raw []byte, format string) error {
 			continue
 		}
 		if format == "table" {
-			fmt.Fprintf(w, "%s returned:\n", c.Action)
+			fmt.Fprintln(w, Say("cli.change_set.returned", "action", c.Action))
 			v, err := decodeOrdered(c.Output)
 			if err != nil {
 				return err

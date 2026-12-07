@@ -7,7 +7,7 @@ Every word the panel shows comes from a message catalog, so translating it means
 
 ## Where the words live
 
-The catalogs are JSON files, one per part of the panel, each in a directory called `messages` beside the code that uses it. Those of the screens are in [ui/](https://github.com/vilanobeachflorida/racksail/tree/main/ui), each loaded with the screens that need it. Those of what the server writes itself, notifications, customer emails and the pages its sign-in shows in front of web interfaces, are built into the panel:
+The catalogs are JSON files, one per part of the panel, each in a directory called `messages` beside the code that uses it. Those of the screens are in [ui/](https://github.com/vilanobeachflorida/racksail/tree/main/ui), each loaded with the screens that need it. Those of what the server writes itself, notifications, customer emails and the pages its sign-in shows in front of web interfaces, are built into the panel, as are those of the installer and the racksail command:
 
 | Catalog | Holds |
 |---|---|
@@ -30,6 +30,7 @@ The catalogs are JSON files, one per part of the panel, each in a directory call
 | `internal/edge/publishing/messages/en.json` | The pages people see while the panel signs them in to an app's or a VM's web interface, such as a refusal or a sign-in that expired |
 | `modules/hosting/messages/en.json` | What the hosting business module sends customers: its emails and the pages of suspended sites |
 | `internal/installer/messages/en.json` | The installer's screens, in a terminal and in its browser mode, and what it says while it installs; the server's own screen with its menu, and the status SSH logins show |
+| `internal/cli/messages/en.json` | What the racksail command says to whoever runs it: what its commands print, what they ask before they go ahead and the mistakes they point out |
 
 Messages are written in the ICU message format that react-intl reads. A message names its placeholders, and says how a sentence changes with a number or a choice. A plural chooses among the forms your language has, as the Unicode CLDR's plural rules name them: `zero`, `one`, `two`, `few`, `many` and `other`, with `=0` and the like for exact numbers. Polish, for instance, writes `{count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}`. The screens and the notifications choose the same form for the same number:
 
@@ -63,6 +64,8 @@ Customer emails and suspension pages use `modules/hosting/messages/<tag>.json` i
 
 The installer, the server's own screen and the status SSH logins show use `internal/installer/messages/<tag>.json`. In a terminal they speak the language the environment names, as `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` or `LANG` does for other programs, or else the server's own, from `/etc/default/locale`, which an unattended install's `locale` answer sets; the server's screen and SSH logins always use the server's own. The installer's browser mode speaks the language each browser asks for, and tells the console what happens in the console's.
 
+The racksail command uses `internal/cli/messages/<tag>.json`, in the language of the terminal it runs in, which it picks as the installer does in a terminal.
+
 Notifications use their translation, `internal/notify/messages/<tag>.json`, for whoever reads them: the language a channel is set to, under **Settings → Notifications**, and for a person's own emails the language they chose in their profile. Their dates and numbers follow the conventions of English, German, French, Spanish, Italian and Portuguese; in other languages, dates are written as ISO 8601, such as 2026-03-02, which reads the same everywhere.
 
 Write the way the panel writes: plain words, sentence case and whole sentences in one message, so they can be reordered. [Voice](../../brand/voice/) has the guidelines.
@@ -78,7 +81,7 @@ In development they can be chosen like any language. `make e2e-pseudo` opens eve
 
 ## What stays in English
 
-The racksail command speaks English, and so does what an event says happened, which notifications pass on in the words of the language they're in. So is the installer's log, which is read to help with an install that failed. The API's error messages are English too, but people never need to read them in the panel, which has its own words for every code.
+The racksail command's help is English, as the API reference it's built from is, and so is what an event says happened, which notifications pass on in the words of the language they're in. So are the installer's log, which is read to help with an install that failed, and what Racksail's services log. The API's error messages are English too: people never need to read them in the panel, which has its own words for every code, and the racksail command shows them as the panel sent them.
 
 ## Translate in Weblate
 

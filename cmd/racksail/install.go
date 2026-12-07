@@ -139,8 +139,8 @@ func newInstallCommand() *cobra.Command {
 type planned struct{ would, root string }
 
 var (
-	plannedConversion = planned{would: "installer.install.would.convert", root: "converting this server"}
-	plannedDefaults   = planned{would: "installer.install.would.defaults", root: "applying the defaults"}
+	plannedConversion = planned{would: "installer.install.would.convert", root: "cli.root.convert"}
+	plannedDefaults   = planned{would: "installer.install.would.defaults", root: "cli.root.defaults"}
 )
 
 // carryOut runs steps on this running system, or on a simulated server
@@ -207,7 +207,7 @@ func installerImage(cmd *cobra.Command, simulated bool) (*system.Backend, error)
 	if !installer.OnImage(cmd.Context(), b.Files) {
 		return nil, nil
 	}
-	if err := requireRoot("installing"); err != nil {
+	if err := requireRoot("cli.root.install"); err != nil {
 		return nil, err
 	}
 	return b, nil

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/linux"
 	"github.com/vilanobeachflorida/racksail/modules/cluster"
@@ -34,13 +34,13 @@ func newAgentPromoteCommand() *cobra.Command {
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if runtime.GOOS != "linux" {
-				return errors.New("promoting runs on the standby panel's server, which runs Debian")
+				return cli.Error("cli.promote.not_linux")
 			}
-			if err := requireRoot("promoting the standby panel"); err != nil {
+			if err := requireRoot("cli.root.promote"); err != nil {
 				return err
 			}
 			if !yes {
-				return errors.New("promoting replaces this server's panel database with the replica of the lost panel's; run it again with --yes to go ahead")
+				return cli.Error("cli.promote.confirm")
 			}
 			cfg, err := loadConfig(configPath)
 			if err != nil {
@@ -82,10 +82,10 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 		return agent.StatPath.Call(ctx, p.Agent, agent.PathInput{Path: path}, call)
 	}
 	if info, err := stat(cluster.ReplicaDir); err != nil || !info.Exists || !info.Info.IsDir() {
-		return fmt.Errorf("there is no replica of the panel's database in %s; promote the server that keeps the standby panel", cluster.ReplicaDir)
+		return cli.Error("cli.promote.no_replica", "dir", cluster.ReplicaDir)
 	}
 	if info, err := stat(cluster.SecretsDir); err != nil || !info.Exists || !info.Info.IsDir() {
-		return fmt.Errorf("the panel's secrets never reached %s; promote the server that keeps the standby panel", cluster.SecretsDir)
+		return cli.Error("cli.promote.no_secrets", "dir", cluster.SecretsDir)
 	}
 	version, err := cluster.InstalledLitestream(ctx, p.Agent)
 	if err != nil {
@@ -95,20 +95,19 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 	// the restored panel needs, and this server's own, which is kept.
 	key, err := agent.UnsealCredential.Call(ctx, p.Agent, agent.CredentialInput{Name: cluster.KeyCredential}, call)
 	if err != nil {
-		return fmt.Errorf("the key the panel's secrets are encrypted with can't be opened from the credential %s: %w", cluster.KeyCredential, err)
+		return cli.Wrap(err, "cli.promote.key", "credential", cluster.KeyCredential)
 	}
 	var own []byte
 	if v, err := agent.UnsealCredential.Call(ctx, p.Agent, agent.CredentialInput{Name: system.SecretsCredential}, call); err == nil {
 		own = v.Value
 	} else if !agent.ErrNotFound.Is(err) {
-		return fmt.Errorf("this server's own panel key can't be opened to keep it aside: %w; if this server's own panel secrets are lost for good, "+
-			"remove %s and promote again", err, filepath.Join(system.CredstoreDir, system.SecretsCredential))
+		return cli.Wrap(err, "cli.promote.own_key", "file", filepath.Join(system.CredstoreDir, system.SecretsCredential))
 	}
 	state := cluster.PanelStateInput{State: p.State, Stamp: cluster.PromoteStamp(p.Now), Version: version}
 
-	fmt.Fprintln(out, "Stopping this server's panel.")
+	fmt.Fprintln(out, cli.Say("cli.promote.stopping"))
 	if _, err := agent.StopUnit.Call(ctx, p.Agent, agent.UnitInput{Name: system.PanelUnit}, call); err != nil {
-		return fmt.Errorf("stopping this server's panel: %w", err)
+		return cli.Wrap(err, "cli.promote.stopping_failed")
 	}
 	quiet := context.WithoutCancel(ctx)
 	var undo []func()
@@ -116,25 +115,25 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 		for i := len(undo) - 1; i >= 0; i-- {
 			undo[i]()
 		}
-		return fmt.Errorf("%w; this server's own panel database, secrets and key are back in place, start its panel again with systemctl start %s", err, system.PanelUnit)
+		return cli.Wrap(err, "cli.promote.failed", "unit", system.PanelUnit)
 	}
 
 	// Keeping the panel aside changes nothing when it fails.
 	kept, err := cluster.KeepPanelAside.Call(ctx, p.Agent, state, call)
 	if err != nil {
-		return failed(fmt.Errorf("keeping this server's own panel aside: %w", err))
+		return failed(cli.Wrap(err, "cli.promote.keep_aside_failed"))
 	}
 	undo = append(undo, func() { _, _ = cluster.PutPanelBack.Call(quiet, p.Agent, state, call) })
 	for _, f := range kept.Moved {
-		fmt.Fprintf(out, "Kept this server's own %s aside.\n", filepath.Base(f))
+		fmt.Fprintln(out, cli.Say("cli.promote.kept", "file", filepath.Base(f)))
 	}
-	fmt.Fprintln(out, "Restoring the panel's database from the replica.")
+	fmt.Fprintln(out, cli.Say("cli.promote.restoring"))
 	if _, err := cluster.RestorePanelDatabase.Call(ctx, p.Agent, state, call); err != nil {
 		return failed(err)
 	}
-	fmt.Fprintln(out, "Putting the panel's secrets in place.")
+	fmt.Fprintln(out, cli.Say("cli.promote.secrets"))
 	if _, err := cluster.PlacePanelSecrets.Call(ctx, p.Agent, state, call); err != nil {
-		return failed(fmt.Errorf("copying the panel's secrets: %w", err))
+		return failed(cli.Wrap(err, "cli.promote.secrets_failed"))
 	}
 
 	// The panel opens its secrets with the key sealed under the name its
@@ -143,9 +142,9 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 	if own != nil {
 		name := strings.ToLower(system.SecretsCredential + "-before-promote-" + state.Stamp)
 		if _, err := agent.SealCredential.Call(ctx, p.Agent, agent.SealCredentialInput{Name: name, Value: own}, call); err != nil {
-			return failed(fmt.Errorf("keeping this server's own panel key aside: %w", err))
+			return failed(cli.Wrap(err, "cli.promote.own_key_failed"))
 		}
-		fmt.Fprintf(out, "Kept this server's own panel key as the credential %s.\n", name)
+		fmt.Fprintln(out, cli.Say("cli.promote.own_key_kept", "credential", name))
 	}
 	undo = append(undo, func() {
 		_, _ = agent.RemoveCredential.Call(quiet, p.Agent, agent.CredentialInput{Name: system.SecretsCredential}, call)
@@ -154,10 +153,10 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 		}
 	})
 	if _, err := agent.RemoveCredential.Call(ctx, p.Agent, agent.CredentialInput{Name: system.SecretsCredential}, call); err != nil {
-		return failed(fmt.Errorf("making way for the panel's key: %w", err))
+		return failed(cli.Wrap(err, "cli.promote.make_way_failed"))
 	}
 	if _, err := agent.SealCredential.Call(ctx, p.Agent, agent.SealCredentialInput{Name: system.SecretsCredential, Value: key.Value}, call); err != nil {
-		return failed(fmt.Errorf("sealing the panel's key: %w", err))
+		return failed(cli.Wrap(err, "cli.promote.seal_failed"))
 	}
 	// The standby panel the restored database lists names this server;
 	// the panel stops shipping to it once it reads this.
@@ -171,14 +170,13 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 		Path: marker, Content: []byte(p.Now.UTC().Format(time.RFC3339) + "\n"), Mode: 0o600,
 		Owner: system.Owner{User: dir.Info.Owner, Group: dir.Info.Group},
 	}, call); err != nil {
-		return failed(fmt.Errorf("noting the promotion for the panel: %w", err))
+		return failed(cli.Wrap(err, "cli.promote.mark_failed"))
 	}
 
-	fmt.Fprintln(out, "Starting the panel.")
+	fmt.Fprintln(out, cli.Say("cli.promote.starting"))
 	if _, err := agent.StartUnit.Call(ctx, p.Agent, agent.UnitInput{Name: system.PanelUnit}, call); err != nil {
-		return fmt.Errorf("starting the panel: %w", err)
+		return cli.Wrap(err, "cli.promote.start_failed")
 	}
-	fmt.Fprintln(out, "This server is the panel now. Point the panel's name at this server's address, "+
-		"then remove the standby panel it lists, which named this server, and set up a new one on another server.")
+	fmt.Fprintln(out, cli.Say("cli.promote.done"))
 	return nil
 }

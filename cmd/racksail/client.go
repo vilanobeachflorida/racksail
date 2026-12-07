@@ -115,7 +115,7 @@ func readHealth(ctx context.Context, c *cli.Client) (api.HealthReport, error) {
 	}
 	defer resp.Body.Close()
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&health); err != nil || health.Status == "" {
-		return health, fmt.Errorf("%s answered %s without a health report", c.Server, resp.Status)
+		return health, cli.Error("cli.status.no_health", "server", c.Server, "status", resp.Status)
 	}
 	return health, nil
 }

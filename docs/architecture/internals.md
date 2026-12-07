@@ -117,7 +117,7 @@ The binary refuses to start if any registry recorded a problem while packages in
 | `internal/auth` | Actors, grants, roles, the permission matrix and the central authorizer, and the credentials: password hashing, TOTP, secrets, SSH keys, and the interfaces of sign-in providers and second steps |
 | `internal/auth/identity` | Users, sign-in, sessions, API tokens, passkeys, impersonation, the first admin and the sign-in policy, with their own tables |
 | `internal/auth/account` | The `core.account` kind, its reconciler (Linux user, home and slice) and the ownership resellers have of accounts |
-| `internal/cli` | The client commands built from the API document, profiles, and printing answers, change sets and jobs |
+| `internal/cli` | The client commands built from the API document, profiles, and printing answers, change sets and jobs. What the racksail command says, its own commands' output included, are ICU messages in `messages/<locale>.json`, said in the terminal's language (`cli.Say`, through `i18n.TerminalLocale`); its help stays English, as the API reference is |
 | `internal/events` | The event bus, the timeline and the audit log, with followers for live streams, and the catalog of event types |
 | `internal/events/webhook` | Outgoing webhooks: the `core.webhook` kind, signing, the delivery queue with its retries, and the delivery log |
 | `internal/inbox` | The attention inbox: its sources (failed jobs, resources that fail, alerts, updates, certificates, module suggestions), the service that keeps what the slower ones found, and dismissals |

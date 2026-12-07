@@ -66,7 +66,7 @@ func login(cmd *cobra.Command, opts *Options, tokenStdin bool) error {
 		server = existing.Server
 	}
 	if server == "" {
-		return errors.New("give the panel's address with --server, such as racksail login --server https://panel.example.com")
+		return Error("cli.login.no_server")
 	}
 	if server, err = NormalizeServer(server); err != nil {
 		return err
@@ -92,7 +92,7 @@ func login(cmd *cobra.Command, opts *Options, tokenStdin bool) error {
 		return err
 	}
 	if session.Token == nil {
-		return fmt.Errorf("%s didn't take the token as an API token; make one in the panel, under Your account, API tokens", server)
+		return Error("cli.login.not_api_token", "server", server)
 	}
 	profiles.Profiles[name] = &Profile{
 		Server: server, CAFile: caFile, Token: token,
@@ -109,8 +109,8 @@ func login(cmd *cobra.Command, opts *Options, tokenStdin bool) error {
 		}
 		return Write(cmd.OutOrStdout(), raw, opts.Output)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Signed in to %s as %s with the token %q.\nSaved as the profile %s, which is now the current one.\n",
-		server, session.User.Username, session.Token.Name, name)
+	fmt.Fprintln(cmd.OutOrStdout(), Say("cli.login.signed_in", "server", server, "user", session.User.Username, "token", strconv.Quote(session.Token.Name)))
+	fmt.Fprintln(cmd.OutOrStdout(), Say("cli.login.saved", "profile", name))
 	return nil
 }
 
@@ -127,7 +127,7 @@ func readToken(cmd *cobra.Command, server string, fromStdin bool) (string, error
 		}
 		token = line
 	case isFile && term.IsTerminal(int(f.Fd())):
-		fmt.Fprintf(cmd.ErrOrStderr(), "Paste an API token for %s (make one in the panel, under Your account, API tokens): ", server)
+		fmt.Fprint(cmd.ErrOrStderr(), Say("cli.login.paste", "server", server)+" ")
 		raw, err := term.ReadPassword(int(f.Fd()))
 		fmt.Fprintln(cmd.ErrOrStderr())
 		if err != nil {
@@ -135,14 +135,14 @@ func readToken(cmd *cobra.Command, server string, fromStdin bool) (string, error
 		}
 		token = string(raw)
 	default:
-		return "", errors.New("there's no terminal to ask for the token on; pass it on standard input with --token-stdin")
+		return "", Error("cli.login.no_terminal")
 	}
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return "", errors.New("no token was given")
+		return "", Error("cli.login.no_token")
 	}
 	if !strings.HasPrefix(token, auth.TokenPrefix) {
-		return "", fmt.Errorf("that isn't an API token, which starts with %s; make one in the panel, under Your account, API tokens", auth.TokenPrefix)
+		return "", Error("cli.login.bad_token", "prefix", auth.TokenPrefix)
 	}
 	return token, nil
 }
@@ -167,11 +167,11 @@ func newLogoutCommand(opts *Options) *cobra.Command {
 			name, prof, ok := profiles.Get(name)
 			if !ok {
 				if name == "" {
-					return errors.New("there's no current profile; racksail profile list shows the profiles")
+					return Error("cli.profile.no_current")
 				}
-				return fmt.Errorf("there's no profile called %s; racksail profile list shows them", name)
+				return Error("cli.profile.unknown", "name", name)
 			}
-			still := "Its token still works until it expires or someone revokes it in the panel."
+			still := Say("cli.logout.still_works")
 			if revoke {
 				if still, err = revokeToken(cmd, name, prof); err != nil {
 					return err
@@ -184,7 +184,7 @@ func newLogoutCommand(opts *Options) *cobra.Command {
 			if err := profiles.Save(); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Removed the profile %s for %s. %s\n", name, prof.Server, still)
+			fmt.Fprintln(cmd.OutOrStdout(), Say("cli.logout.removed", "name", name, "server", prof.Server, "token", still))
 			return nil
 		},
 	}
@@ -206,19 +206,19 @@ func revokeToken(cmd *cobra.Command, name string, prof *Profile) (string, error)
 	if _, err := c.Get(cmd.Context(), api.Prefix+"/session", &session); err != nil {
 		var p *Problem
 		if errors.As(err, &p) && p.Status == http.StatusUnauthorized {
-			return "Its token no longer worked.", nil
+			return Say("cli.logout.no_longer_worked"), nil
 		}
-		return "", fmt.Errorf("the token couldn't be revoked, so the profile is kept: %w", err)
+		return "", Wrap(err, "cli.logout.not_revoked")
 	}
 	if session.Token == nil {
-		return "", fmt.Errorf("%s didn't take the profile's token as an API token, so the profile is kept", prof.Server)
+		return "", Error("cli.logout.not_api_token", "server", prof.Server)
 	}
 	resp, err := c.Do(cmd.Context(), Request{Method: http.MethodDelete, Path: api.Prefix + "/me/tokens/" + url.PathEscape(string(session.Token.ID))})
 	if err != nil {
-		return "", fmt.Errorf("the token couldn't be revoked, so the profile is kept: %w", err)
+		return "", Wrap(err, "cli.logout.not_revoked")
 	}
 	resp.Body.Close()
-	return "Its token " + strconv.Quote(session.Token.Name) + " was revoked.", nil
+	return Say("cli.logout.revoked", "token", strconv.Quote(session.Token.Name)), nil
 }
 
 func newWhoamiCommand(opts *Options) *cobra.Command {
@@ -263,34 +263,35 @@ func printSession(w io.Writer, c *Client, s *api.Session) {
 	if s.User.Email != "" {
 		who += " <" + s.User.Email + ">"
 	}
-	fmt.Fprintf(tw, "User:\t%s\n", who)
+	row := func(label, value string) { fmt.Fprintf(tw, "%s\t%s\n", Say(label), value) }
+	row("cli.whoami.user", who)
 	panel := c.Server
 	if c.Profile != "" {
-		panel += " (profile " + c.Profile + ")"
+		panel = Say("cli.whoami.panel.profile", "server", c.Server, "profile", c.Profile)
 	}
-	fmt.Fprintf(tw, "Panel:\t%s\n", panel)
+	row("cli.whoami.panel", panel)
 	switch {
 	case s.Token != nil:
-		fmt.Fprintf(tw, "Signed in with:\tthe API token %q\n", s.Token.Name)
+		row("cli.whoami.signed_in_with", Say("cli.whoami.token", "token", strconv.Quote(s.Token.Name)))
 	case s.Dev:
-		fmt.Fprintf(tw, "Signed in with:\tnothing; racksail dev signs everyone in as its developer\n")
+		row("cli.whoami.signed_in_with", Say("cli.whoami.dev"))
 	default:
-		fmt.Fprintf(tw, "Signed in with:\ta session\n")
+		row("cli.whoami.signed_in_with", Say("cli.whoami.session"))
 	}
 	home := string(s.User.Home.Level)
 	if s.User.Home.ID != "" {
 		home += ":" + string(s.User.Home.ID)
 	}
-	fmt.Fprintf(tw, "Belongs to:\t%s\n", home)
+	row("cli.whoami.belongs_to", home)
 	if len(s.Permissions) > 0 {
-		fmt.Fprintf(tw, "Permissions:\t%s\n", strings.Join(s.Permissions, ", "))
+		row("cli.whoami.permissions", strings.Join(s.Permissions, ", "))
 	}
 	if len(s.Accounts) > 0 {
 		var names []string
 		for _, a := range s.Accounts {
 			names = append(names, a.Slug+" ("+string(a.ID)+")")
 		}
-		fmt.Fprintf(tw, "Accounts:\t%s\n", strings.Join(names, ", "))
+		row("cli.whoami.accounts", strings.Join(names, ", "))
 	}
 	if len(s.Modules) > 0 {
 		var mods []string
@@ -298,13 +299,13 @@ func printSession(w io.Writer, c *Client, s *api.Session) {
 			mods = append(mods, id+" ("+string(state)+")")
 		}
 		sort.Strings(mods)
-		fmt.Fprintf(tw, "Modules:\t%s\n", strings.Join(mods, ", "))
+		row("cli.whoami.modules", strings.Join(mods, ", "))
 	}
 	if s.Impersonation != nil {
-		fmt.Fprintf(tw, "Viewed by:\t%s, until %s\n", s.Impersonation.Name, s.Impersonation.EndsAt.Local().Format("15:04"))
+		row("cli.whoami.viewed_by", Say("cli.whoami.viewed_until", "name", s.Impersonation.Name, "time", s.Impersonation.EndsAt.Local().Format("15:04")))
 	}
 	if s.ExpiresAt != nil {
-		fmt.Fprintf(tw, "Ends:\t%s\n", s.ExpiresAt.Local().Format("2006-01-02 15:04"))
+		row("cli.whoami.ends", s.ExpiresAt.Local().Format("2006-01-02 15:04"))
 	}
 	tw.Flush()
 }
@@ -351,11 +352,11 @@ func newProfileCommand() *cobra.Command {
 				return Write(out, raw, output)
 			}
 			if len(profiles.Profiles) == 0 {
-				fmt.Fprintln(out, "No profiles yet: sign in to a panel with racksail login --server ADDRESS.")
+				fmt.Fprintln(out, Say("cli.profile.none"))
 				return nil
 			}
 			tw := tabwriter.NewWriter(out, 0, 8, 2, ' ', 0)
-			fmt.Fprintln(tw, "\tNAME\tSERVER\tUSER\tTOKEN")
+			fmt.Fprintln(tw, "\t"+Say("cli.profile.list.name")+"\t"+Say("cli.profile.list.server")+"\t"+Say("cli.profile.list.user")+"\t"+Say("cli.profile.list.token"))
 			for _, name := range profiles.Names() {
 				p := profiles.Profiles[name]
 				mark := ""
@@ -380,13 +381,13 @@ func newProfileCommand() *cobra.Command {
 			}
 			p, ok := profiles.Profiles[args[0]]
 			if !ok {
-				return fmt.Errorf("there's no profile called %s; racksail profile list shows them", args[0])
+				return Error("cli.profile.unknown", "name", args[0])
 			}
 			profiles.Current = args[0]
 			if err := profiles.Save(); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Commands now call %s, as the profile %s.\n", p.Server, args[0])
+			fmt.Fprintln(cmd.OutOrStdout(), Say("cli.profile.using", "server", p.Server, "name", args[0]))
 			return nil
 		},
 	}
@@ -403,7 +404,7 @@ func newProfileCommand() *cobra.Command {
 				return err
 			}
 			if _, ok := profiles.Profiles[args[0]]; !ok {
-				return fmt.Errorf("there's no profile called %s; racksail profile list shows them", args[0])
+				return Error("cli.profile.unknown", "name", args[0])
 			}
 			delete(profiles.Profiles, args[0])
 			if profiles.Current == args[0] {
@@ -412,7 +413,7 @@ func newProfileCommand() *cobra.Command {
 			if err := profiles.Save(); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Removed the profile %s.\n", args[0])
+			fmt.Fprintln(cmd.OutOrStdout(), Say("cli.profile.removed", "name", args[0]))
 			return nil
 		},
 	}

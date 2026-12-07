@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
@@ -64,7 +66,7 @@ func newThemeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s %s is valid.\n", t.Name, t.Version)
+			fmt.Fprintln(cmd.OutOrStdout(), cli.Say("cli.theme.valid", "name", t.Name, "version", t.Version))
 			return nil
 		},
 	})
@@ -113,7 +115,7 @@ func newThemeCommand() *cobra.Command {
 			case "json":
 				data, err = t.JSON()
 			default:
-				return fmt.Errorf("--format is yaml or json, not %q", format)
+				return cli.Error("cli.theme.format", "value", strconv.Quote(format))
 			}
 			if err != nil {
 				return err
@@ -171,7 +173,7 @@ func newThemeCommand() *cobra.Command {
 			case "small":
 				s = theme.MarkSmall
 			default:
-				return fmt.Errorf("--size is small or large, not %q", size)
+				return cli.Error("cli.theme.size", "value", strconv.Quote(size))
 			}
 			depth := theme.DetectColorDepth(os.Getenv)
 			_, err := fmt.Fprint(cmd.OutOrStdout(), t.Console.Mark(s, depth))
