@@ -87,7 +87,11 @@ racksail web site upload site_01j9… --file site.zip
 zip -r - public | racksail web site upload site_01j9… --file -
 ```
 
-An **update** starts from what the panel has now, with its revision, so flags only change what they name, and someone else's change in between makes it fail instead of being lost. `--replace` sends only what you give.
+An **update** starts from what the panel has now, with its revision, so flags only change what they name, and someone else's change in between makes it fail instead of being lost. `--replace` sends only what you give. Saving a file isn't an update of that kind: `racksail account save-file` saves the file `--path` names whole, holding what `--content` says, or what a file of yours holds with `--set-file content=index.php`.
+
+```sh
+racksail account save-file acct_01j9… --path sites/example.com/index.php --set-file content=index.php
+```
 
 ## Output
 

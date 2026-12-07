@@ -193,6 +193,27 @@ func (b *builder) kind(name string) (*store.KindInfo, bool) {
 	return b.cfg.Kind(name)
 }
 
+// currentOf is the operation that reads what an update replaces, for the
+// update to start from: the GET at its path. An update whose body has a
+// field that GET takes in its query, as saving a file has the file's path,
+// names what it changes in its body, so the GET at its path alone reads
+// something else, the account's folder for a file: it sends what it's
+// given.
+func currentOf(doc *Document, op *Operation) *Operation {
+	get := doc.At(http.MethodGet, op.Path)
+	if get == nil {
+		return nil
+	}
+	if body := doc.Resolve(op.Body); body != nil {
+		for _, p := range get.Params {
+			if p.In == "query" && body.Properties[p.Name] != nil {
+				return nil
+			}
+		}
+	}
+	return get
+}
+
 func child(parent *cobra.Command, name string) *cobra.Command {
 	for _, c := range parent.Commands() {
 		if c.Name() == name || slices.Contains(c.Aliases, name) {
@@ -233,7 +254,7 @@ func (b *builder) command(op *Operation, name string) *cobra.Command {
 	oc.in.setFiles.typ, oc.in.setFiles.repeat = "path=file", true
 	oc.kind, _ = b.kind(op.Kind)
 	if op.Method == http.MethodPut {
-		oc.current = b.doc.At(http.MethodGet, op.Path)
+		oc.current = currentOf(b.doc, op)
 	}
 	params := op.PathParams()
 	use := name

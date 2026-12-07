@@ -251,6 +251,53 @@ func TestUpdateStartsFromTheCurrentSettings(t *testing.T) {
 	}
 }
 
+// Saving a file names the file in its body, where reading one names it in
+// the query, so the GET at the same path alone reads the account's folder:
+// the command sends what it's given without reading anything first, and
+// its help gives the path.
+func TestSavingAFileSendsWhatItsGiven(t *testing.T) {
+	isolate(t)
+	p := newPanel(t)
+	const content = "/api/v1/files/accounts/acct_1/content"
+	p.on("GET "+content, func(w http.ResponseWriter, _ *sent) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		io.WriteString(w, `{"status":422,"code":"files.not_file","detail":"The account's folder isn't a file."}`)
+	})
+	p.json("PUT "+content, http.StatusOK, `{"name":"index.php","path":"www/index.php","type":"file","size":5,"mode":420,
+		"modTime":"2026-12-07T10:00:00Z","readable":true,"writable":true}`)
+	save := []string{"account", "save-file", "acct_1", "--server", p.URL, "--path", "www/index.php", "--content", "hello"}
+	if out, err := runWith(t, binaryDocument, "", save...); err != nil {
+		t.Fatal(err, out)
+	}
+	if got := jsonOf(p.last("PUT", content).Body); got != `{"content":"hello","path":"www/index.php"}` {
+		t.Errorf("body = %s", got)
+	}
+	expect := strings.Repeat("0f", 32)
+	if out, err := runWith(t, binaryDocument, "", append(save, "--create", "--expect", expect, "--check")...); err != nil {
+		t.Fatal(err, out)
+	}
+	r := p.last("PUT", content)
+	if got := jsonOf(r.Body); got != `{"content":"hello","create":true,"expect":"`+expect+`","path":"www/index.php"}` || r.Query.Get("dryRun") != "true" {
+		t.Errorf("checked %s with %v", got, r.Query)
+	}
+	before := len(p.requests)
+	out, err := runWith(t, binaryDocument, "", append(save, "--dry-run")...)
+	if err != nil || !strings.Contains(out, "This would send PUT "+p.URL+content+" with this body") || !strings.Contains(out, `"path": "www/index.php"`) {
+		t.Errorf("dry run = %s, %v", out, err)
+	}
+	if len(p.requests) != before {
+		t.Errorf("--dry-run sent %d requests", len(p.requests)-before)
+	}
+	if p.last("GET", content) != nil {
+		t.Error("the command read the account's folder before saving")
+	}
+	help, _ := runWith(t, binaryDocument, "", "account", "save-file", "--help")
+	if !strings.Contains(help, "racksail account save-file ACCOUNT --content CONTENT --path PATH\n") || strings.Contains(help, "--replace") || strings.Contains(help, "current settings") {
+		t.Errorf("save-file's help:\n%s", help)
+	}
+}
+
 // A body can come from a YAML file, which flags change further.
 func TestBodyFromAFile(t *testing.T) {
 	isolate(t)
