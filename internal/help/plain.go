@@ -3,6 +3,8 @@ package help
 import (
 	"regexp"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // The documentation is written in Markdown, which the panel's help shows
@@ -10,28 +12,28 @@ import (
 // words without their markup. Code keeps its words as they are.
 
 var (
-	imagePattern    = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
-	emptyLink       = regexp.MustCompile(`\[\s*\]\([^)]*\)`)
-	linkPattern     = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
-	refLinkPattern  = regexp.MustCompile(`\[([^\]]+)\]\[[^\]]*\]`)
-	autolinkPattern = regexp.MustCompile(`<((?:https?|mailto):[^>\s]+)>`)
-	codeSpan        = regexp.MustCompile("(`+)(.*?)(`+)")
-	tagPattern      = regexp.MustCompile(`</?[A-Za-z][A-Za-z0-9-]*(\s[^<>]*?)?/?>`)
-	tagText         = regexp.MustCompile(`\b(?:title|description)="([^"]*)"`)
-	strongStars     = regexp.MustCompile(`\*\*(\S(?:.*?\S)?)\*\*`)
-	strongLines     = regexp.MustCompile(`(^|[^\p{L}\p{N}_])__(\S(?:.*?\S)?)__($|[^\p{L}\p{N}_])`)
-	emStar          = regexp.MustCompile(`(^|[^\p{L}\p{N}*])\*([^*\s](?:[^*]*?[^*\s])?)\*($|[^\p{L}\p{N}*])`)
-	emLine          = regexp.MustCompile(`(^|[^\p{L}\p{N}_])_([^_\s](?:[^_]*?[^_\s])?)_($|[^\p{L}\p{N}_])`)
-	struck          = regexp.MustCompile(`~~(\S(?:.*?\S)?)~~`)
-	escaped         = regexp.MustCompile(`\\[` + regexp.QuoteMeta(escapable) + `]`)
-	headingMarks    = regexp.MustCompile(`^#{1,6}\s+(.*?)\s*#*$`)
-	quoteMark       = regexp.MustCompile(`^\s*>\s?`)
-	listMark        = regexp.MustCompile(`^(\s*)(?:[-*+]|\d{1,9}[.)])\s+`)
-	tableRule       = regexp.MustCompile(`^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$`)
-	ruleLine        = regexp.MustCompile(`^\s*([-*_])(\s*([-*_]))+\s*$`)
-	asideLine       = regexp.MustCompile(`^\s*:::\s*([a-z]+)?\s*(?:\[(.*)\])?\s*$`)
-	refDefinition   = regexp.MustCompile(`^\s*\[[^\]]+\]:\s+\S+`)
-	spaces          = regexp.MustCompile(`[ \t]{2,}`)
+	imagePattern    = lazyregexp.New(`!\[[^\]]*\]\([^)]*\)`)
+	emptyLink       = lazyregexp.New(`\[\s*\]\([^)]*\)`)
+	linkPattern     = lazyregexp.New(`\[([^\]]+)\]\([^)]*\)`)
+	refLinkPattern  = lazyregexp.New(`\[([^\]]+)\]\[[^\]]*\]`)
+	autolinkPattern = lazyregexp.New(`<((?:https?|mailto):[^>\s]+)>`)
+	codeSpan        = lazyregexp.New("(`+)(.*?)(`+)")
+	tagPattern      = lazyregexp.New(`</?[A-Za-z][A-Za-z0-9-]*(\s[^<>]*?)?/?>`)
+	tagText         = lazyregexp.New(`\b(?:title|description)="([^"]*)"`)
+	strongStars     = lazyregexp.New(`\*\*(\S(?:.*?\S)?)\*\*`)
+	strongLines     = lazyregexp.New(`(^|[^\p{L}\p{N}_])__(\S(?:.*?\S)?)__($|[^\p{L}\p{N}_])`)
+	emStar          = lazyregexp.New(`(^|[^\p{L}\p{N}*])\*([^*\s](?:[^*]*?[^*\s])?)\*($|[^\p{L}\p{N}*])`)
+	emLine          = lazyregexp.New(`(^|[^\p{L}\p{N}_])_([^_\s](?:[^_]*?[^_\s])?)_($|[^\p{L}\p{N}_])`)
+	struck          = lazyregexp.New(`~~(\S(?:.*?\S)?)~~`)
+	escaped         = lazyregexp.New(`\\[` + regexp.QuoteMeta(escapable) + `]`)
+	headingMarks    = lazyregexp.New(`^#{1,6}\s+(.*?)\s*#*$`)
+	quoteMark       = lazyregexp.New(`^\s*>\s?`)
+	listMark        = lazyregexp.New(`^(\s*)(?:[-*+]|\d{1,9}[.)])\s+`)
+	tableRule       = lazyregexp.New(`^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$`)
+	ruleLine        = lazyregexp.New(`^\s*([-*_])(\s*([-*_]))+\s*$`)
+	asideLine       = lazyregexp.New(`^\s*:::\s*([a-z]+)?\s*(?:\[(.*)\])?\s*$`)
+	refDefinition   = lazyregexp.New(`^\s*\[[^\]]+\]:\s+\S+`)
+	spaces          = lazyregexp.New(`[ \t]{2,}`)
 )
 
 // plain is a section's Markdown as text: headings, lists, quotes, asides
@@ -188,10 +190,10 @@ func prose(s string) string {
 		}
 		return strings.Join(words, " ")
 	})
-	for _, re := range []*regexp.Regexp{strongStars, struck} {
+	for _, re := range []*lazyregexp.Regexp{strongStars, struck} {
 		s = re.ReplaceAllString(s, "$1")
 	}
-	for _, re := range []*regexp.Regexp{strongLines, emStar, emLine} {
+	for _, re := range []*lazyregexp.Regexp{strongLines, emStar, emLine} {
 		// Each pass takes every other neighbour, as matches can't overlap.
 		for range 2 {
 			s = re.ReplaceAllString(s, "$1$2$3")

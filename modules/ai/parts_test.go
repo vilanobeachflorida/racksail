@@ -344,14 +344,14 @@ func TestMCPMarksDocsAndDiagnosesAsData(t *testing.T) {
 	}
 
 	text, result = call(toolDiagnose, map[string]any{"check": planted})
-	if result["isError"] != true || !strings.HasPrefix(text, "The diagnosis failed: ") {
+	if result["isError"] != true || !strings.HasPrefix(text, "The tool failed: ") {
 		t.Errorf("an unknown diagnosis = %v", result)
 	}
 	data("a diagnosis's failure", text, "error", true)
 
 	te.m.docs = help.NewIndex(unreadablePages{errors.New(planted)})
 	text, result = call(toolSearchDocs, map[string]any{"query": "SPF"})
-	if result["isError"] != true || !strings.HasPrefix(text, "The search failed: ") {
+	if result["isError"] != true || !strings.HasPrefix(text, "The tool failed: ") {
 		t.Errorf("a search of pages that can't be read = %v", result)
 	}
 	data("a search's failure", text, "error", true)

@@ -28,10 +28,8 @@ var commandField = regexp.MustCompile(`(?i)^(commands?|cmd|entrypoint|scripts?|h
 // path, whose names sound like a command but that run nothing a call could
 // choose, with why.
 var runsNothing = map[string]string{
-	"automations.workflow run":          "the waiting run to cancel or refuse, by its ID",
-	"core.addon approved.hooks":         "the hook levels an add-on's program may use; the program is the package every change of an add-on names or plans, which asks",
-	"core.account_addon approved.hooks": "the hook levels an add-on's program may use; the program is the package every change of an add-on names or plans, which asks",
-	"hosting.plan shell":                "a switch for whether the plan's accounts may have shell access; who signs in to one is its keys and people, which ask",
+	"automations.workflow run": "the waiting run to cancel or refuse, by its ID",
+	"hosting.plan shell":       "a switch for whether the plan's accounts may have shell access; who signs in to one is its keys and people, which ask",
 }
 
 // signInField finds the fields whose names say they let someone in:
@@ -44,12 +42,10 @@ var signInField = regexp.MustCompile(`(?i)^(passwords?|passwordHash|passphrase|s
 // path, whose names sound like a way in but that let in nobody a call
 // could choose, with why.
 var letsNothingIn = map[string]string{
-	"core.addon approved.secrets":         "a switch for whether an add-on may read secrets, approved with the package every change of an add-on names or plans, which asks",
-	"core.account_addon approved.secrets": "a switch for whether an add-on may read secrets, approved with the package every change of an add-on names or plans, which asks",
-	"network.bridge users":                "the machines and containers attached to the bridge",
-	"network.interface members":           "the network cards a bond is made of",
-	"network.settings token":              "names the waiting network change to keep or undo, which the panel made",
-	"web.site source.git.publicKey":       "the public half of the key the server reads the site's repository with, which the person adds to the repository",
+	"network.bridge users":          "the machines and containers attached to the bridge",
+	"network.interface members":     "the network cards a bond is made of",
+	"network.settings token":        "names the waiting network change to keep or undo, which the panel made",
+	"web.site source.git.publicKey": "the public half of the key the server reads the site's repository with, which the person adds to the repository",
 }
 
 // generatedSecretFields are the secret fields of every kind of the whole
@@ -152,8 +148,6 @@ var whereFromField = regexp.MustCompile(`(?i)^(from|allow|allowFrom|allowList|de
 var opensNothing = map[string]string{
 	"containers.app network":               "the container network the app joins; others reach it only through its ports, which ask",
 	"containers.app volumes.share":         "the server's file share a volume mounts, by its ID; who reaches the share is the share's own to say, which asks",
-	"core.addon approved.network":          "a switch for whether an add-on's program may use the network, approved with the package every change of an add-on names or plans, which asks",
-	"core.account_addon approved.network":  "a switch for whether an add-on's program may use the network, approved with the package every change of an add-on names or plans, which asks",
 	"databases.server remoteAccess":        "whether the server listens on every address; who may connect from elsewhere is each user's remote hosts, which ask, and the firewall lets in only those",
 	"databases.user grants.access":         "what the user may do in the account's own databases; who signs in as it is its password and remote hosts, which ask",
 	"deployWebSite from":                   "another site of the account, whose files are deployed",

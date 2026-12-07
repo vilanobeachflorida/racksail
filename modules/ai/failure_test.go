@@ -129,16 +129,16 @@ func TestShellResultsAreData(t *testing.T) {
 
 // Apps get the same through the MCP server: why a tool failed, a
 // diagnosis's report and what the documentation says are marked as data,
-// and secrets stay out.
+// and secrets stay out. A report comes in the marked text alone, as
+// structured content can't be marked.
 func TestMCPMarksWhatToolsSayAsData(t *testing.T) {
 	te := newTestEnv(t)
 	if text, failed, _ := mcpToolCall(t, te, toolDiagnose, map[string]any{"check": plantedCheck}); !failed || !isFailureData(text) {
 		t.Errorf("an unknown diagnosis over MCP = %v %q", failed, text)
 	}
 	text, failed, structured := mcpToolCall(t, te, toolDiagnose, map[string]any{"check": CheckDisk})
-	var rep Report
 	if failed || !strings.HasPrefix(text, "<untrusted-data source=\"diagnosis disk\">\n") || !strings.HasSuffix(text, "\n</untrusted-data>") ||
-		json.Unmarshal(structured, &rep) != nil || rep.Check != CheckDisk {
+		!strings.Contains(text, `"check":"disk"`) || len(structured) != 0 {
 		t.Errorf("a disk diagnosis over MCP = %v %q %s", failed, text, structured)
 	}
 	if text, failed, _ := mcpToolCall(t, te, toolSearchDocs, map[string]any{"query": "assistant"}); failed || !strings.HasPrefix(text, "<untrusted-data source=\"documentation\">\n") {
