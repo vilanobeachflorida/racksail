@@ -305,8 +305,9 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 	} else {
 		item.Site.Domain = s.Spec.Name
 	}
+	// Only a database of the site's own account is the site's to name.
 	if s.Spec.Database != "" {
-		if db, err := rd.Get(ctx, s.Spec.Database); err == nil {
+		if db, err := rd.Get(ctx, s.Spec.Database); err == nil && db.Scope == s.Scope {
 			var named struct {
 				Name string `json:"name"`
 			}

@@ -197,6 +197,18 @@ func TestSitesUseOnlyTheirAccountsDatabases(t *testing.T) {
 	if !strings.Contains(legacy.Status.Message, "another account") {
 		t.Errorf("the old site says %q", legacy.Status.Message)
 	}
+	// Nor does its account's archive name the database.
+	r, err := e.Store.Get(context.Background(), legacy.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp, err := accountArchive{m: e.mod}.Export(context.Background(), e.Store, r, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if site := exp.Items[0].Site; site == nil || len(site.Databases) > 0 {
+		t.Errorf("the old site's archive names %+v", site)
+	}
 }
 
 func TestStagingCopiesStayInTheirAccount(t *testing.T) {
