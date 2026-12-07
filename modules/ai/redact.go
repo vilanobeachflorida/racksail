@@ -47,8 +47,9 @@ var (
 	// Authorization headers and bearer tokens: the scheme stays.
 	authScheme = lazyregexp.New(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}`)
 	// Secrets commands are given, such as tailscale's --auth-key: the flag
-	// stays.
-	flagSecret = lazyregexp.New(`(?i)(--?[a-z0-9-]*(?:auth-?key|token|password|passwd|secret|api-?key|private-?key|pre-?shared-?key)[a-z0-9-]*)(=|\s+)([^\s"'<>]{8,})`)
+	// stays. A flag starts a word, so hyphenated words in prose aren't
+	// taken for one.
+	flagSecret = lazyregexp.New(`(?i)(^|[\s"'(\[=])(--?[a-z0-9-]*(?:auth-?key|token|password|passwd|secret|api-?key|private-?key|pre-?shared-?key)[a-z0-9-]*)(=|\s+)([^\s"'<>]{8,})`)
 	// Secrets in links, such as a sign-in ticket: the parameter stays.
 	querySecret = lazyregexp.New(`(?i)([?&][a-z0-9_.-]*(?:ticket|token|password|passwd|secret|signature|api_?key|auth)[a-z0-9_.-]*=)([^&#\s"'<>]+)`)
 	// Assignments of secrets in configuration files and environments,
@@ -106,7 +107,7 @@ func (r *redactor) Text(s string) string {
 	})
 	s = flagSecret.ReplaceAllStringFunc(s, func(m string) string {
 		sub := flagSecret.FindStringSubmatch(m)
-		return sub[1] + sub[2] + r.placeholderOf(sub[3])
+		return sub[1] + sub[2] + sub[3] + r.placeholderOf(sub[4])
 	})
 	s = querySecret.ReplaceAllStringFunc(s, func(m string) string {
 		sub := querySecret.FindStringSubmatch(m)

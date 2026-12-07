@@ -96,7 +96,8 @@ func TestRedactorKeepsCredentialsOfAnswers(t *testing.T) {
 	}
 	// What only shares a secret's name stays: a setting's key, and flags
 	// and parameters that hold nothing secret.
-	for _, text := range []string{"Use --token-file to read it from a file.", "https://example.com/docs?page=tokens", "PublicKey = " + public} {
+	for _, text := range []string{"Use --token-file to read it from a file.", "https://example.com/docs?page=tokens", "PublicKey = " + public,
+		"Visitors reach non-password-protected directories directly."} {
 		if out := r.Text(text); out != text {
 			t.Errorf("%q became %q", text, out)
 		}
