@@ -9,7 +9,6 @@ import (
 	"errors"
 	"net/http"
 	"path"
-	"regexp"
 	"slices"
 	"time"
 
@@ -20,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -135,7 +135,7 @@ type startUploadInput struct {
 
 // importNamePattern is what a disk image or backup uploaded for import may
 // be called: a name of its own, in the extension of an image or a backup.
-var importNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,110}\.(img|raw|qcow2|qcow|vmdk|vdi|vhdx|tar\.gz|tar\.xz|tar\.zst|tgz)$`)
+var importNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,110}\.(img|raw|qcow2|qcow|vmdk|vdi|vhdx|tar\.gz|tar\.xz|tar\.zst|tgz)$`)
 
 // KeepOutput is where a file kept from an upload went.
 type KeepOutput struct {

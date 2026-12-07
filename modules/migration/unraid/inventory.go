@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
@@ -192,7 +192,7 @@ func numbered(key string, i int) string {
 	return cutKey(key, maxKey-len(suffix)) + suffix
 }
 
-var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)
+var hostnamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)
 
 func hostnameOrEmpty(s string) string {
 	if hostnamePattern.MatchString(s) {
@@ -393,7 +393,7 @@ func statusWords(s string) string {
 	return "in the state " + s
 }
 
-var poolNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+var poolNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 // cachePools describes the pools: one file system on their disks.
 func (b *builder) cachePools() {
@@ -470,7 +470,7 @@ func (b *builder) add(it capabilities.ArchiveItem) {
 	b.p.inv.Items = append(b.p.inv.Items, it)
 }
 
-var shareUserPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$`)
+var shareUserPattern = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$`)
 
 // shareUsers are the users of the server's shares. Their passwords are
 // kept as Samba's hashes, which nothing here can sign in with, so they
@@ -639,7 +639,7 @@ func (b *builder) placeOf(s Share) string {
 	return userPlace
 }
 
-var shareNamePattern = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9 _.+-]{0,78}[A-Za-z0-9_.+-])?$`)
+var shareNamePattern = lazyregexp.New(`^[A-Za-z0-9_]([A-Za-z0-9 _.+-]{0,78}[A-Za-z0-9_.+-])?$`)
 
 // shareItems are the user shares, with who may reach them and how.
 func (b *builder) shareItems() {
@@ -822,13 +822,13 @@ func (b *builder) resolve(p string) (place, rest, share string, ok bool) {
 }
 
 var (
-	appNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
-	appNameCleaner = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
-	envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,255}$`)
-	dataCleaner    = regexp.MustCompile(`[^a-z0-9_-]+`)
-	webPortPattern = regexp.MustCompile(`\[PORT:(\d{1,5})\]`)
+	appNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	appNameCleaner = lazyregexp.New(`[^A-Za-z0-9_.-]+`)
+	envNamePattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_]{0,255}$`)
+	dataCleaner    = lazyregexp.New(`[^a-z0-9_-]+`)
+	webPortPattern = lazyregexp.New(`\[PORT:(\d{1,5})\]`)
 	// itemNetworkPattern is a network's name as an app item names it.
-	itemNetworkPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	itemNetworkPattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 )
 
 // serverPorts are ports this server's own services may listen on: SSH,

@@ -312,10 +312,13 @@ func renderRelativeLinks(b *strings.Builder) {
 }
 
 // copySource copies a source the build sees read-only into a directory it
-// can build in, as builds write into their source trees.
+// can build in, as builds write into their source trees. The copy keeps
+// the files' times, or make takes the files a release ships generated,
+// such as Ruby's id.h, for older than what they're generated from, and
+// tries to generate them again with tools the root doesn't have.
 func copySource(b *strings.Builder, name, dir string) {
 	fmt.Fprintf(b, "mkdir -p %s\n", dir)
-	fmt.Fprintf(b, "cp -R \"$SRC/%s/.\" %s/\n", name, dir)
+	fmt.Fprintf(b, "cp -R --preserve=timestamps \"$SRC/%s/.\" %s/\n", name, dir)
 }
 
 // phpOptions are the options of PHP's configure script for a build.
@@ -331,9 +334,9 @@ func phpOptions(p BuildPlan) []string {
 		opts = append(opts, "--without-pear")
 	}
 	// PHP-FPM tells systemd when it is ready, which sites' units wait for
-	// whatever the version. Every 5.x release builds take finds systemd's
-	// library through pkg-config, as 7.0 does, since the fix of PHP bug
-	// #67635, and the oldest root, Debian 8's, has libsystemd.
+	// whatever the version. From 5.5 configure finds systemd's library
+	// through pkg-config, since the fix of PHP bug #67635, and the oldest
+	// root, Debian 8's, has libsystemd; renderPHP points 5.4's at it.
 	opts = append(opts, "--with-fpm-systemd")
 	for _, f := range c.Flags {
 		switch f {
@@ -373,6 +376,11 @@ func renderPHP(b *strings.Builder, p BuildPlan) {
 	w("done")
 	w("cd \"$WORK/php\"")
 	w("step %s", shellQuote("Configuring PHP "+c.Version))
+	if compareVersions(versionLine(c.Version), "5.5") < 0 {
+		// PHP 5.4's configure looks for sd_notify in libsystemd-daemon
+		// only, which systemd 209 merged into libsystemd.
+		w("sed -i 's/-lsystemd-daemon/-lsystemd/g' configure")
+	}
 	w("./configure \\")
 	opts := phpOptions(p)
 	for i, o := range opts {
@@ -399,7 +407,7 @@ func renderPHP(b *strings.Builder, p BuildPlan) {
 		dir := "\"$WORK/pecl/" + e.Name + "\""
 		w("step %s", shellQuote("Building "+e.Name+" "+e.Version))
 		w("mkdir -p %s", dir)
-		w("cp -R \"$SRC/%s/.\" %s/", e.Source, dir)
+		w("cp -R --preserve=timestamps \"$SRC/%s/.\" %s/", e.Source, dir)
 		w("cd \"$(find %s -maxdepth 3 -name config.m4 | awk '{ print length($0), $0 }' | sort -n | head -n 1 | cut -d' ' -f2- | xargs dirname)\"", dir)
 		w("\"$PREFIX/bin/phpize\"")
 		args := []string{`--with-php-config="$PREFIX/bin/php-config"`}
@@ -536,7 +544,10 @@ func renderRuby(b *strings.Builder, p BuildPlan) {
 // renderBundleLibraries copies every library the bundle's binaries load,
 // apart from glibc, into the bundle, and points each binary and library at
 // that copy with a run path relative to its own directory, so the bundle's
-// libraries are found on any later Debian, from any directory.
+// libraries are found on any later Debian, from any directory. Only
+// dynamically linked programs and libraries take a run path: patchelf
+// refuses other ELF files, such as the python.o Python installs for
+// programs that embed it.
 func renderBundleLibraries(b *strings.Builder) {
 	w := func(format string, args ...any) { fmt.Fprintf(b, format+"\n", args...) }
 	w("step 'Bundling the libraries'")
@@ -550,7 +561,7 @@ func renderBundleLibraries(b *strings.Builder) {
 	w("}")
 	w("find \"$PREFIX\" -type f ! -path \"$LIBS/*\" > \"$WORK/files\"")
 	w("while read -r f; do")
-	w("\tfile -b \"$f\" | grep -q '^ELF' || continue")
+	w("\tfile -b \"$f\" | grep -qE '^ELF [^,]*(executable|shared object), .*dynamically linked' || continue")
 	w("\tldd \"$f\" 2>/dev/null | awk '$2 == \"=>\" && $3 ~ /^\\// { print $3 }' | while read -r lib; do")
 	w("\t\tname=\"$(basename \"$lib\")\"")
 	w("\t\tis_glibc \"$name\" && continue")

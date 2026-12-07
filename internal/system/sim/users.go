@@ -3,14 +3,14 @@ package sim
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
 	"sort"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-var accountNamePattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+var accountNamePattern = lazyregexp.New(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 type simUsers struct{ m *Machine }
 

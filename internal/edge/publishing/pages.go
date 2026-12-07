@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
@@ -37,7 +37,7 @@ var (
 	messagesErr  error
 )
 
-var localeFile = regexp.MustCompile(`^([a-z]{2,3}(-[A-Za-z0-9]{2,8})*)\.json$`)
+var localeFile = lazyregexp.New(`^([a-z]{2,3}(-[A-Za-z0-9]{2,8})*)\.json$`)
 
 // Messages returns the catalog of the sign-in pages' words, in every
 // language there is a translation for, and what is wrong with the

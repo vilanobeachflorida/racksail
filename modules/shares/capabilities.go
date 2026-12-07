@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -275,7 +275,7 @@ func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 	return capabilities.ArchiveExport{}, fmt.Errorf("the shares module doesn't archive %s", r.Kind)
 }
 
-var importNameCleaner = regexp.MustCompile(`[^a-z0-9._-]+`)
+var importNameCleaner = lazyregexp.New(`[^a-z0-9._-]+`)
 
 // userNameFor makes a share user's name of a name from elsewhere, which
 // may have capitals or be longer than names are here.

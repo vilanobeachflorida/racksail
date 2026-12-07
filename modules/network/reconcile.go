@@ -50,8 +50,18 @@ var holdEffect = system.Effect{
 }
 
 // held reports whether a plan leaves the network as it is.
-func held(plan reconcile.Plan) bool {
-	return slices.ContainsFunc(plan.Effects, func(e system.Effect) bool { return e.Type == system.EffectNetwork && e.Action == holdAction })
+func (p netPlan) held() bool {
+	return slices.ContainsFunc(p.effects, func(e system.Effect) bool { return e.Type == system.EffectNetwork && e.Action == holdAction })
+}
+
+// networkdPlanner plans the networkd part of a resource's reconcile from
+// what rd holds.
+type networkdPlanner func(ctx context.Context, rd store.Reader) (netPlan, error)
+
+// wholeNetworkd plans the whole networkd configuration, as interfaces,
+// routes and bridges apply it.
+func (m *Module) wholeNetworkd(ctx context.Context, rd store.Reader) (netPlan, error) {
+	return m.planNetworkd(ctx, rd, false)
 }
 
 // renderedNetworkd is the networkd configuration the resources describe.
@@ -198,8 +208,16 @@ func accountUsers(ctx context.Context, rd store.Reader) (map[store.ID]accountUse
 	}
 }
 
-// applyNetworkd runs a networkd plan: the steps, then what the server
-// reported, and the event that tells the panel a change waits to be kept.
+// applyNetworkd plans the networkd part of a reconcile from what the store
+// holds when it runs and applies it, one apply at a time, then records what
+// the server reported and sends the event that tells the panel a change
+// waits to be kept. Every resource of the configuration applies all of it,
+// so a plan made before could land after the apply of a change committed
+// later, taking that change back until the next apply, as a plan made for
+// an address before a VM's bridge was added would take the bridge away;
+// planned here, the last apply always has every change committed before it
+// started, and a change committed after starts another.
+//
 // A plan that holds the network as it is says why in the status, which is
 // waiting for someone rather than failing, since nothing went wrong. So
 // does one made while another change waits to be kept: once that one is
@@ -208,15 +226,24 @@ func accountUsers(ctx context.Context, rd store.Reader) (map[store.ID]accountUse
 // bridges that nothing is bridged into don't wait, since they can't cut the
 // server off: they are applied at once, for the VMs and containers that
 // need them. It reports whether the configuration was applied, which
-// neither of those is.
-func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reconcile.Executor, generation int64, status *store.Status) (*agent.NetworkState, bool, error) {
-	results, err := ex.Run(ctx, plan.Steps)
+// neither of those is, and whether it was held.
+func (m *Module) applyNetworkd(ctx context.Context, ex reconcile.Executor, generation int64, status *store.Status, plan networkdPlanner) (state *agent.NetworkState, applied, held bool, err error) {
+	m.netMu.Lock()
+	defer m.netMu.Unlock()
+	var p netPlan
+	var results []agent.StepResult
+	err = errNoServices
+	if svc := m.services(); svc != nil {
+		if p, err = plan(ctx, svc.Store); err == nil {
+			results, err = ex.Run(ctx, p.steps)
+		}
+	}
 	now := time.Now()
 	status.ObservedGeneration = generation
 	waits := err != nil && agent.ErrConflict.Is(err) && strings.Contains(err.Error(), "waiting to be confirmed")
 	if waits {
 		err = nil
-		if steps := standaloneSteps(plan); len(steps) > 0 {
+		if steps := standaloneSteps(p.steps); len(steps) > 0 {
 			_, err = ex.Run(ctx, steps)
 		}
 	}
@@ -224,24 +251,23 @@ func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reco
 		e := i18n.From(err)
 		status.Phase, status.Message, status.Code, status.Params = store.PhaseFailed, e.Message, e.Code, e.Params
 		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
-		return nil, false, e
+		return nil, false, false, e
 	}
 	if waits {
 		e := ErrChangeWaits.New()
 		status.Phase, status.Message, status.Code, status.Params = store.PhasePending, e.Message, e.Code, e.Params
 		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ChangeWaiting", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
-		return nil, false, nil
+		return nil, false, false, nil
 	}
-	if held(plan) {
+	if p.held() {
 		e := ErrRolledBack.New()
 		if st, ok := m.settingsStatus(ctx); ok && st.Undone {
 			e = ErrWentBack.New()
 		}
 		status.Phase, status.Message, status.Code, status.Params = store.PhasePending, e.Message, e.Code, e.Params
 		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "RolledBack", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
-		return nil, false, nil
+		return nil, false, true, nil
 	}
-	var state *agent.NetworkState
 	for _, r := range results {
 		switch r.Step.Op {
 		case agent.ApplyNetworkConfig.Name():
@@ -264,16 +290,16 @@ func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reco
 	m.movedOn(ctx)
 	status.Phase, status.Message, status.Code, status.Params = store.PhaseReady, "", "", nil
 	status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
-	return state, true, nil
+	return state, true, false, nil
 }
 
 // standaloneSteps are the steps of a networkd plan that apply only its
 // bridges nothing is bridged into, and let the server forward for those
 // behind NAT, for when the rest of the plan has to wait; none when the plan
 // has no such bridges.
-func standaloneSteps(plan reconcile.Plan) []agent.Step {
+func standaloneSteps(steps []agent.Step) []agent.Step {
 	var out []agent.Step
-	for _, s := range plan.Steps {
+	for _, s := range steps {
 		switch s.Op {
 		case agent.ApplyNetworkConfig.Name():
 			raw, err := json.Marshal(s.Input)
@@ -358,7 +384,7 @@ func (r interfaceReconciler) Plan(ctx context.Context, obj *store.Object[Interfa
 
 func (r interfaceReconciler) Apply(ctx context.Context, obj *store.Object[InterfaceSpec, InterfaceStatus], plan reconcile.Plan, ex reconcile.Executor) (InterfaceStatus, error) {
 	st := obj.Status
-	state, applied, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
+	state, applied, _, err := r.m.applyNetworkd(ctx, ex, obj.Generation, &st.Status, r.m.wholeNetworkd)
 	if applied {
 		ifc := findInterface(state, obj.Spec.Name)
 		st.Present = ifc != nil
@@ -375,16 +401,24 @@ func (r interfaceReconciler) Apply(ctx context.Context, obj *store.Object[Interf
 // and the firewall, whose outbound addresses and openings name addresses.
 type addressReconciler struct{ m *Module }
 
+// networkd plans the address's networkd part, the whole configuration. An
+// address configured elsewhere puts nothing in the configuration that was
+// rolled back, unless it carries an account's traffic, so it has nothing to
+// wait for: while that configuration is held, its part is empty.
+func (r addressReconciler) networkd(obj *store.Object[AddressSpec, AddressStatus]) networkdPlanner {
+	return func(ctx context.Context, rd store.Reader) (netPlan, error) {
+		p, err := r.m.planNetworkd(ctx, rd, false)
+		if err == nil && obj.Spec.External && !obj.Spec.Outbound && p.held() {
+			p = netPlan{}
+		}
+		return p, err
+	}
+}
+
 func (r addressReconciler) Plan(ctx context.Context, obj *store.Object[AddressSpec, AddressStatus], req reconcile.Request) (reconcile.Plan, error) {
-	p, err := r.m.planNetworkd(ctx, req.Read, false)
+	p, err := r.networkd(obj)(ctx, req.Read)
 	if err != nil {
 		return reconcile.Plan{}, err
-	}
-	// An address configured elsewhere puts nothing in the configuration
-	// that was rolled back, unless it carries an account's traffic, so it
-	// has nothing to wait for.
-	if obj.Spec.External && !obj.Spec.Outbound && slices.Contains(p.effects, holdEffect) {
-		p = netPlan{}
 	}
 	fw, err := r.m.planFirewall(ctx, req.Read)
 	if err != nil {
@@ -395,7 +429,7 @@ func (r addressReconciler) Plan(ctx context.Context, obj *store.Object[AddressSp
 
 func (r addressReconciler) Apply(ctx context.Context, obj *store.Object[AddressSpec, AddressStatus], plan reconcile.Plan, ex reconcile.Executor) (AddressStatus, error) {
 	st := obj.Status
-	state, applied, err := r.m.applyNetworkd(ctx, networkdPart(plan), ex, obj.Generation, &st.Status)
+	state, applied, _, err := r.m.applyNetworkd(ctx, ex, obj.Generation, &st.Status, r.networkd(obj))
 	if err == nil {
 		err = r.m.applyFirewall(ctx, ex, obj.Generation, &st.Status)
 	}
@@ -474,7 +508,7 @@ func (r routeReconciler) Plan(ctx context.Context, obj *store.Object[RouteSpec, 
 
 func (r routeReconciler) Apply(ctx context.Context, obj *store.Object[RouteSpec, RouteStatus], plan reconcile.Plan, ex reconcile.Executor) (RouteStatus, error) {
 	st := obj.Status
-	state, applied, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
+	state, applied, _, err := r.m.applyNetworkd(ctx, ex, obj.Generation, &st.Status, r.m.wholeNetworkd)
 	if err != nil || !applied {
 		return st, err
 	}
@@ -529,11 +563,11 @@ func (r bridgeReconciler) Plan(ctx context.Context, obj *store.Object[BridgeSpec
 
 func (r bridgeReconciler) Apply(ctx context.Context, obj *store.Object[BridgeSpec, BridgeStatus], plan reconcile.Plan, ex reconcile.Executor) (BridgeStatus, error) {
 	st := obj.Status
-	state, applied, err := r.m.applyNetworkd(ctx, networkdPart(plan), ex, obj.Generation, &st.Status)
+	state, applied, held, err := r.m.applyNetworkd(ctx, ex, obj.Generation, &st.Status, r.m.wholeNetworkd)
 	if err == nil {
 		err = r.m.applyFirewall(ctx, ex, obj.Generation, &st.Status)
 	}
-	if err == nil && !applied && held(plan) && obj.Spec.Mode != capabilities.BridgeLAN && obj.Spec.Uplink == "" {
+	if err == nil && held && obj.Spec.Mode != capabilities.BridgeLAN && obj.Spec.Uplink == "" {
 		// Nothing is bridged into it, so it was applied all the same.
 		st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, time.Now())
@@ -547,20 +581,6 @@ func (r bridgeReconciler) Apply(ctx context.Context, obj *store.Object[BridgeSpe
 		r.m.refreshFirewall("a bridge changed")
 	}
 	return st, err
-}
-
-// networkdOps are the operations of a networkd plan, which come before the
-// firewall's in the plans of addresses and bridges.
-var networkdOps = []string{agent.ApplyNetworkConfig.Name(), EnableForwarding.Name(), agent.GetNetworkState.Name()}
-
-// networkdPart is the networkd part of a plan that applies the firewall
-// after it, which applyFirewall renders again when it runs.
-func networkdPart(plan reconcile.Plan) reconcile.Plan {
-	i := 0
-	for i < len(plan.Steps) && slices.Contains(networkdOps, plan.Steps[i].Op) {
-		i++
-	}
-	return reconcile.Plan{Steps: plan.Steps[:i], Effects: plan.Effects}
 }
 
 // runFirewall renders the firewall from what the store holds when it runs
@@ -902,13 +922,15 @@ func (r settingsReconciler) Plan(ctx context.Context, obj *store.Object[Settings
 		return reconcile.Plan{}, nil
 	}
 	s := obj.Spec
-	fqdn := s.Hostname
+	// Without a domain the full name is the host name alone, which is what
+	// SetHostsName sets when it's given no full name.
+	names := SetHostsNameInput{Hostname: s.Hostname}
 	if s.Domain != "" {
-		fqdn = s.Hostname + "." + s.Domain
+		names.FQDN = s.Hostname + "." + s.Domain
 	}
 	return reconcile.Plan{Steps: []agent.Step{
 		agent.SetHostname.Titled("Set the host name", agent.HostnameInput{Name: s.Hostname}),
-		SetHostsName.Titled("Set the server's full name", SetHostsNameInput{Hostname: s.Hostname, FQDN: fqdn}),
+		SetHostsName.Titled("Set the server's full name", names),
 	}}, nil
 }
 

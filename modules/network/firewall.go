@@ -4,13 +4,13 @@ import (
 	"cmp"
 	"net"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -136,7 +136,7 @@ func panelPort(listen string) int {
 	return n
 }
 
-var unsafeComment = regexp.MustCompile(`[^A-Za-z0-9 ._:/()-]+`)
+var unsafeComment = lazyregexp.New(`[^A-Za-z0-9 ._:/()-]+`)
 
 // comment makes text fit a firewall rule's comment.
 func comment(text string) string {

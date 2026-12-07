@@ -43,7 +43,7 @@ func addAPICommands(root *cobra.Command, opts *ClientOptions) error {
 		Document: func() ([]byte, error) {
 			// Modules must not use their services while registering
 			// operations, so empty services are enough here.
-			return api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}}).OpenAPI()
+			return api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Documented: true}).OpenAPI()
 		},
 		Kind: func(name string) (*store.KindInfo, bool) {
 			k, ok := store.Kinds().Get(name)

@@ -162,6 +162,97 @@ func TestAccountLimitsFollowThePlan(t *testing.T) {
 	}
 }
 
+// A reseller can undo moving a customer to a plan with other resources,
+// and a change of a plan's resources, though the undo puts the account's
+// limits back before it puts back the customer or the plan: they follow
+// the plan the undo leaves the customer on. The undo of the undo, and the
+// undo of that, go through too.
+func TestResellersUndoWhatTheirPlansGive(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	reseller, them := newReseller(t, e, ResellerSpec{Name: "Brightweb", Allocation: Allocation{
+		Accounts: 5, Resources: PlanResources{CPU: 400, Memory: 4 * gib, Processes: 256},
+	}})
+	small, big := starter, starter
+	small.Resources = PlanResources{CPU: 100, Memory: gib, Processes: 64}
+	big.Name, big.Code, big.Resources = "Big", "big", PlanResources{CPU: 200, Memory: 2 * gib, Processes: 128}
+	smallPlan := e.plan(t, store.ResellerScope(reseller), small)
+	bigPlan := e.plan(t, store.ResellerScope(reseller), big)
+	acct := e.account(t, "first", reseller)
+	cust := e.customer(t, acct, smallPlan, "jo@example.com")
+	limits := func() account.AccountLimits {
+		t.Helper()
+		obj, err := account.Kind.Get(ctx, e.Store, acct)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return obj.Spec.Limits
+	}
+	as := func(change changeset.Change, want account.AccountLimits) *changeset.ChangeSet {
+		t.Helper()
+		cs, err := e.Submit(t, changeset.Request{Actor: them, Title: "Change " + change.Kind, Changes: []changeset.Change{change}})
+		if err != nil || cs.State != changeset.StateApplied {
+			t.Fatalf("the reseller's change of %s: %+v, %v", change.Kind, cs, err)
+		}
+		if got := limits(); got != want {
+			t.Fatalf("after %q, the account's limits = %+v, want %+v", cs.Title, got, want)
+		}
+		return cs
+	}
+	// undoes has the reseller undo a change set, then the undo, and so on,
+	// checking the account's limits after each.
+	undoes := func(cs *changeset.ChangeSet, want ...account.AccountLimits) {
+		t.Helper()
+		for _, w := range want {
+			undo, err := e.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: them, ChangeSet: cs.ID})
+			if err != nil {
+				t.Fatalf("undoing %q: %v", cs.Title, err)
+			}
+			if _, err := e.Queue.Wait(ctx, undo.Job); err != nil {
+				t.Fatal(err)
+			}
+			if cs, err = e.Pipeline.Get(ctx, undo.ID); err != nil || cs.State != changeset.StateApplied {
+				t.Fatalf("the undo: %+v, %v", cs, err)
+			}
+			if got := limits(); got != w {
+				t.Errorf("after %q, the account's limits = %+v, want %+v", cs.Title, got, w)
+			}
+		}
+	}
+	smallLimits, bigLimits := small.Resources.AccountLimits(), big.Resources.AccountLimits()
+
+	sub, err := Customer.Get(ctx, e.Store, cust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := sub.Spec
+	spec.Plan = bigPlan
+	moved := as(changeset.Change{Op: changeset.OpUpdate, Kind: Customer.Name(), ID: cust, Revision: sub.Revision, Spec: modulestest.JSON(t, spec)}, bigLimits)
+	undoes(moved, smallLimits, bigLimits, smallLimits)
+
+	p, err := Plan.Get(ctx, e.Store, smallPlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	more := p.Spec
+	more.Resources.CPU = 150
+	changed := as(changeset.Change{Op: changeset.OpUpdate, Kind: Plan.Name(), ID: smallPlan, Revision: p.Revision, Spec: modulestest.JSON(t, more)}, more.Resources.AccountLimits())
+	undoes(changed, smallLimits, more.Resources.AccountLimits(), smallLimits)
+
+	// Limits of the reseller's own choosing are still refused.
+	obj, err := account.Kind.Get(ctx, e.Store, acct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := obj.Spec
+	own.Limits = bigLimits
+	if _, err := e.Submit(t, changeset.Request{Actor: them, Title: "Change the limits", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: account.Kind.Name(), ID: acct, Spec: modulestest.JSON(t, own), Revision: obj.Revision,
+	}}}); !ErrLimitsFromPlan.Is(err) {
+		t.Errorf("a reseller's own limits for a customer: %v", err)
+	}
+}
+
 // Other modules learn whether an account is suspended, and why, through
 // hosting.suspensions.
 func TestSuspensionsCapability(t *testing.T) {

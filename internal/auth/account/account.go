@@ -13,12 +13,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -100,7 +100,7 @@ func init() {
 // permCreate is the permission to create accounts.
 const permCreate = auth.Permission("core.account.create")
 
-var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
+var slugPattern = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
 
 // reservedSlugs are the users a Debian server already has, or may get from
 // the packages Racksail installs, and names that read as the panel's own.

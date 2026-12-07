@@ -11,12 +11,13 @@ import (
 	"io/fs"
 	"net/netip"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Containers reaches the container engines of a machine through their HTTP
@@ -116,8 +117,8 @@ type EngineRef struct {
 }
 
 var (
-	accountUserPattern   = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
-	containerNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+	accountUserPattern   = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
+	containerNamePattern = lazyregexp.New(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 )
 
 // Validate checks the runtime, and that a rootless engine is an account's
@@ -963,10 +964,10 @@ const DockerHub = "docker.io"
 
 var (
 	refComponent  = `[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*`
-	refPathRegexp = regexp.MustCompile(`^` + refComponent + `(?:/` + refComponent + `)*$`)
-	refDomain     = regexp.MustCompile(`^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)(?:\.(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?))*(?::[0-9]{1,5})?$`)
-	refTag        = regexp.MustCompile(`^[\w][\w.-]{0,127}$`)
-	refDigest     = regexp.MustCompile(`^[a-z0-9]+(?:[.+_-][a-z0-9]+)*:[a-zA-Z0-9=_-]{32,}$`)
+	refPathRegexp = lazyregexp.New(`^` + refComponent + `(?:/` + refComponent + `)*$`)
+	refDomain     = lazyregexp.New(`^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)(?:\.(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?))*(?::[0-9]{1,5})?$`)
+	refTag        = lazyregexp.New(`^[\w][\w.-]{0,127}$`)
+	refDigest     = lazyregexp.New(`^[a-z0-9]+(?:[.+_-][a-z0-9]+)*:[a-zA-Z0-9=_-]{32,}$`)
 )
 
 // ParseImageRef reads an image reference such as nginx, nginx:1.27,

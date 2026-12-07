@@ -493,7 +493,9 @@ export class FakePanel {
   #complete(ch: ChangeInput, state: string): ResourceChange {
     const out: ResourceChange = { op: "update", id: "", scope: { level: "server" }, source: { type: "request" }, ...clone(ch) };
     if ((out.op === "create" || out.op === "update") && !out.diff) out.diff = diff(out.op === "create" ? undefined : out.before, out.after);
-    if (state && !out.state) out.state = state;
+    // A change's state is how far carrying it out got, which only an applied
+    // change set's changes have: all of them are in place.
+    if (state === "applied" && !out.state) out.state = "done";
     return out;
   }
 

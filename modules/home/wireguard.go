@@ -10,11 +10,11 @@ import (
 	"math/big"
 	"net"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -319,8 +319,8 @@ type WireGuardPeer struct {
 }
 
 var (
-	wireGuardIfacePattern = regexp.MustCompile(`^wg[0-9]{1,3}$`)
-	peerIDPattern         = regexp.MustCompile(`^[a-z][a-z0-9_]{0,40}$`)
+	wireGuardIfacePattern = lazyregexp.New(`^wg[0-9]{1,3}$`)
+	peerIDPattern         = lazyregexp.New(`^[a-z][a-z0-9_]{0,40}$`)
 )
 
 // Check validates every field before anything is rendered or written.

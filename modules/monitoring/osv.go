@@ -156,7 +156,7 @@ func (m *Module) runtimeInventory(ctx context.Context) ([]RuntimeInfo, error) {
 	if len(debs) > 0 && svc.Agent != nil {
 		slices.Sort(debs)
 		debs = slices.Compact(debs)
-		q, err := agent.QueryPackages.Call(ctx, svc.Agent, agent.QueryPackagesInput{Names: debs}, agent.CallOptions{})
+		q, err := agent.QueryPackages.Call(ctx, svc.Agent, agent.QueryPackagesInput{Names: debs, InstalledOnly: true}, agent.CallOptions{})
 		if err != nil {
 			return nil, err
 		}

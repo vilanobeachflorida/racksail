@@ -11,7 +11,7 @@ Installing an item asks for the recipe's inputs, such as a domain and an admin p
 
 Before the preview, the panel checks that the item can be installed here:
 
-- The modules it needs are on; the error says which to turn on. A module that turns itself on for what needs it, as the [builder](../../modules/builder/) does for an item that needs a custom build, is turned on first in the same change set instead, when the modules it needs are on, and the preview shows it.
+- The modules it needs are on; the error says which to turn on. A module that turns itself on for what needs it, as the [builder](../../modules/builder/) does for an item that needs a custom build, is turned on first in the same change set instead, when the modules it needs are on and the person installing may turn modules on, and the preview shows it; anyone else, such as an account's owner, is told which module to have turned on.
 - The server has the memory, the architecture and the hardware features it needs, such as hardware virtualization.
 - Its catalog doesn't mark it broken.
 - Software that isn't open source needs its license accepted first. The panel shows its license class, free to use or proprietary, and its license, and installs nothing that isn't open source unless you accept it.
@@ -60,9 +60,9 @@ Resources both versions have are updated, ones the new version adds are created,
 
 ## Uninstalling
 
-Uninstalling removes what the installation created, in reverse order. What holds data, such as databases and site files, is kept unless you choose otherwise, or the recipe says its data isn't worth keeping; an app whose volumes are all caches holds none and is removed. What is still in use is kept too, such as a runtime item's runtime that sites run on: its module looks after it from then on as if it had installed it, and removes it when nothing uses it any more. A kept resource stays where it is, with its data and the `racksail.com/kept-from` label, and with what it uses, such as the network a kept app joins, and can be used again or removed later. Removing one takes a snapshot of its data first, as every change that deletes data does.
+Uninstalling removes what the installation created, in reverse order. What holds data, such as databases and site files, is kept unless you choose otherwise, or the recipe says its data isn't worth keeping; an app whose volumes are all caches holds none and is removed. What is still in use is kept too, such as a runtime item's runtime that sites run on: its module looks after it from then on as if it had installed it, and removes it when nothing uses it any more. A kept resource stays where it is, with its data and the `racksail.com/kept-from` label, and with what it uses, such as the network a kept app joins, and can be used again or removed later. A kept app or site goes on running and serving as it did, no longer upgraded from its catalog, and is looked after on its module's page, such as Containers or Sites, until it is removed there. While it is there, its name is taken: installing the item again needs another name, and an item that gives what it makes fixed names can't be installed again until that is removed. Removing one takes a snapshot of its data first, as every change that deletes data does.
 
-What a kept resource's entry in the recipe depends on stays with it too when it holds no data of its own, such as the database user a kept site connects as, so the site goes on reaching its database.
+What a kept resource's entry in the recipe depends on stays with it too when it holds no data worth keeping of its own, whatever it is, such as the database user a kept site connects as, so the site goes on reaching its database, or the broker a kept app hands its work to by its host name, whose queue holds nothing worth keeping.
 
 Like every change set, an install, an upgrade and an uninstall can be undone. Only someone who may change the installation's account can upgrade or uninstall it; to anyone else, it doesn't exist.
 

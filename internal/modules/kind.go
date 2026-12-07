@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -136,7 +136,7 @@ func init() {
 	store.RegisterKind(Kind)
 }
 
-var moduleIDPattern = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+var moduleIDPattern = lazyregexp.New(`^[a-z][a-z0-9]*$`)
 
 func validateModule(ctx context.Context, obj, old *store.Object[ModuleSpec, ModuleStatus]) error {
 	if !moduleIDPattern.MatchString(obj.Spec.Module) {

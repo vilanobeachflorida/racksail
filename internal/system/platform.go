@@ -4,10 +4,11 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // The systemd units of Racksail itself.
@@ -15,8 +16,11 @@ const (
 	AgentUnit       = "racksail-agent.service"
 	PanelUnit       = "racksail-panel.service"
 	PanelSocketUnit = "racksail-panel.socket"
-	EdgeUnit        = "racksail-edge.service"
-	EdgeSocketUnit  = "racksail-edge.socket"
+	// AddonsSocketUnit holds the socket add-ons call the panel on, which it
+	// passes to the panel with its edge-facing one.
+	AddonsSocketUnit = "racksail-addons.socket"
+	EdgeUnit         = "racksail-edge.service"
+	EdgeSocketUnit   = "racksail-edge.socket"
 	// SecretsCredential is the encrypted credential holding the key the
 	// panel encrypts secrets with.
 	SecretsCredential = "racksail-secrets-key"
@@ -161,11 +165,30 @@ func PlatformUnits(binary string) (map[string][]byte, error) {
 	panelSocket.Section("Install").Add("WantedBy", "sockets.target")
 	files[PanelSocketUnit] = panelSocket
 
+	// systemd also creates the socket add-ons call the panel on, since the
+	// panel can't create files in /run/racksail, and passes it to the panel
+	// with the edge's, under its unit's name, which tells the two apart.
+	// Add-ons run as users systemd makes up for them, so any process may
+	// connect, and only a running add-on's token gets an answer; account
+	// sandboxes can't reach it. Like the edge's socket, it starts the panel
+	// when a request arrives.
+	var addonsSocket UnitFile
+	addonsSocket.Section("Unit").Add("Description", "Racksail panel socket for add-ons").Add("Documentation", documentation)
+	addonsSocket.Section("Socket").
+		Add("ListenStream", AddonsSocket).
+		Add("SocketMode", "0666").
+		Add("Service", PanelUnit)
+	addonsSocket.Section("Install").Add("WantedBy", "sockets.target")
+	files[AddonsSocketUnit] = addonsSocket
+
+	// The panel requires both sockets: stopping or restarting either one
+	// stops or restarts the panel with it, so the panel never keeps serving
+	// a socket systemd has replaced.
 	var panel UnitFile
 	panel.Section("Unit").Add("Description", "Racksail panel").
 		Add("Documentation", documentation).
-		Add("Requires", PanelSocketUnit).
-		Add("After", "network-online.target "+AgentUnit+" "+PanelSocketUnit).Add("Wants", "network-online.target "+AgentUnit)
+		Add("Requires", PanelSocketUnit+" "+AddonsSocketUnit).
+		Add("After", "network-online.target "+AgentUnit+" "+PanelSocketUnit+" "+AddonsSocketUnit).Add("Wants", "network-online.target "+AgentUnit)
 	panel.Section("Service").
 		Add("Type", "exec").
 		Add("ExecStart", binary+" panel").
@@ -236,10 +259,10 @@ func PlatformUnits(binary string) (map[string][]byte, error) {
 }
 
 // PlatformUnitNames returns the names of Racksail's own units in install
-// order: slices before the services in them, the edge's socket before the
-// edge.
+// order: slices before the services in them, and sockets before the
+// services they pass to.
 func PlatformUnitNames() []string {
-	return []string{PlatformSlice, AccountsSlice, AgentUnit, PanelSocketUnit, PanelUnit, EdgeSocketUnit, EdgeUnit}
+	return []string{PlatformSlice, AccountsSlice, AgentUnit, PanelSocketUnit, AddonsSocketUnit, PanelUnit, EdgeSocketUnit, EdgeUnit}
 }
 
 // WakeSpec describes an application that sleeps when idle. systemd holds
@@ -267,7 +290,7 @@ type WakeSpec struct {
 	App ServiceSpec
 }
 
-var wakeNamePattern = regexp.MustCompile(`^racksail-[a-z0-9][a-z0-9-]{0,120}$`)
+var wakeNamePattern = lazyregexp.New(`^racksail-[a-z0-9][a-z0-9-]{0,120}$`)
 
 // Units returns the socket, the proxy service and the application service,
 // keyed by unit name.

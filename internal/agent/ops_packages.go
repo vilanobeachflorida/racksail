@@ -5,15 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 var (
-	packageNamePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]+$`)
-	packageVersionPattern = regexp.MustCompile(`^[A-Za-z0-9.+~:-]+$`)
+	packageNamePattern    = lazyregexp.New(`^[a-z0-9][a-z0-9.+-]+$`)
+	packageVersionPattern = lazyregexp.New(`^[A-Za-z0-9.+~:-]+$`)
 )
 
 func checkPackageNames(names []string) error {
@@ -95,7 +95,13 @@ var InstallPackages = Register(Def[InstallPackagesInput, Result]{
 		if len(missing) == 0 {
 			return Unchanged(), nil
 		}
-		candidates, err := pk.Candidates(ctx, missingNames...)
+		// A check changes nothing, the package lists included.
+		fresh := env.Check
+		var candidates []system.Package
+		err = withFreshLists(ctx, pk, &fresh, func() (err error) {
+			candidates, err = pk.Candidates(ctx, missingNames...)
+			return err
+		})
 		if err != nil {
 			return Result{}, err
 		}
@@ -103,9 +109,28 @@ var InstallPackages = Register(Def[InstallPackagesInput, Result]{
 		if env.Check {
 			return Changed(effects...), nil
 		}
-		return Changed(effects...), pk.Install(ctx, missing...)
+		return Changed(effects...), withFreshLists(ctx, pk, &fresh, func() error { return pk.Install(ctx, missing...) })
 	},
 })
+
+// withFreshLists runs fn, which asks apt about packages or installs them,
+// and when apt can't find a package, downloads the package lists and runs
+// fn once more. apt knows no package at all on a server whose lists were
+// never downloaded, as Debian's cloud images come, and lists that are out
+// of date name versions the mirrors don't have any more. Other failures are
+// returned as they are. fresh says whether the lists were downloaded
+// already, and is set when they are.
+func withFreshLists(ctx context.Context, pk system.Packages, fresh *bool, fn func() error) error {
+	err := fn()
+	if !errors.Is(err, system.ErrNotFound) || *fresh || ctx.Err() != nil {
+		return err
+	}
+	*fresh = true
+	if uerr := pk.UpdateIndex(ctx); uerr != nil {
+		return fmt.Errorf("%w; downloading the package lists didn't work either: %w", err, uerr)
+	}
+	return fn()
+}
 
 // RemovePackagesInput lists packages to remove.
 type RemovePackagesInput struct {
@@ -148,7 +173,7 @@ var RemovePackages = Register(Def[RemovePackagesInput, Result]{
 	},
 })
 
-var sourceNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
+var sourceNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9.-]{0,62}$`)
 
 // SourceInput names a vendor repository registered with RegisterAptSource.
 type SourceInput struct {
@@ -257,6 +282,12 @@ var UpdatePackageIndex = Register(Def[Empty, Result]{
 // QueryPackagesInput lists packages to look up.
 type QueryPackagesInput struct {
 	Names []string `json:"names" doc:"Package names"`
+	// InstalledOnly asks only which of the packages are installed, which
+	// dpkg reads from its database, and not what installing the others
+	// would bring in, which apt has to resolve: the panel checks what each
+	// module has installed whenever it starts, and resolving takes seconds
+	// and much of apt's cache each time.
+	InstalledOnly bool `json:"installedOnly,omitempty" doc:"Only say which packages are installed, without resolving what installing the others would bring in"`
 }
 
 // Validate implements Input.
@@ -292,7 +323,7 @@ var QueryPackages = Register(Def[QueryPackagesInput, PackageQuery]{
 				rest = append(rest, n)
 			}
 		}
-		if len(rest) > 0 {
+		if len(rest) > 0 && !in.InstalledOnly {
 			candidates, err := env.System.Packages.Candidates(ctx, rest...)
 			if err != nil && !errors.Is(err, system.ErrNotFound) {
 				return q, err

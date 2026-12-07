@@ -2,12 +2,12 @@ package files
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -41,7 +41,7 @@ type loginSettings struct {
 	Tunables sshTunables
 }
 
-var settingsWord = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+var settingsWord = lazyregexp.New(`^[A-Za-z0-9_.-]{1,64}$`)
 
 func (s loginSettings) check() error {
 	switch {

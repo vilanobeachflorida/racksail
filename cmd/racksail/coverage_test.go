@@ -106,7 +106,7 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 		defer srv.Close()
 		// The document racksail openapi prints, which spec/openapi.json,
 		// the command line and the assistant's tools are made from.
-		doc := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}})
+		doc := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Documented: true})
 		defer doc.Close()
 		served := srv.Catalog()
 		documented := map[string]api.Operation{}

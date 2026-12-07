@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,12 +13,13 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // replicaPasswordPattern is what the password replicas sign in with may
 // hold: it goes into SQL and PostgreSQL's connection string as it is.
-var replicaPasswordPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+var replicaPasswordPattern = lazyregexp.New(`^[A-Za-z0-9_-]{16,128}$`)
 
 func checkReplicaPassword(pw string) error {
 	if !replicaPasswordPattern.MatchString(pw) {

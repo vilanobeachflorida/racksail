@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -180,7 +180,7 @@ func (d *disks) List(ctx context.Context) ([]system.Disk, error) {
 	return parseLsblk(out, d.diskIDs())
 }
 
-var diskNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]{1,31}$`)
+var diskNamePattern = lazyregexp.New(`^[a-z][a-z0-9]{1,31}$`)
 
 func diskDevice(name string) (string, error) {
 	name = strings.TrimPrefix(name, "/dev/")
@@ -401,7 +401,7 @@ func (d *disks) Wipe(ctx context.Context, device string) error {
 
 var (
 	partitionTypeCodes = map[string]string{"bios": "EF02", "efi": "EF00", "linux": "8300", "raid": "FD00", "swap": "8200"}
-	labelPattern       = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,32}$`)
+	labelPattern       = lazyregexp.New(`^[A-Za-z0-9_.-]{0,32}$`)
 )
 
 func (d *disks) Partition(ctx context.Context, disk string, parts []system.PartitionSpec) error {

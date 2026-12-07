@@ -302,6 +302,7 @@
   "app.modules.dependents": "{modules} need it.",
   "app.modules.cantRun": "It can't run on this server",
   "app.modules.failed": "It didn't start",
+  "app.modules.unfinished": "Its last change hasn't finished",
   "app.modules.turnOn": "Turn on",
   "app.modules.turnOff": "Turn off",
   "app.modules.remove": "Remove",

@@ -20,14 +20,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"sort"
 	"sync"
+	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
@@ -128,7 +129,7 @@ type SecretReader interface {
 	Secrets(ctx context.Context, items []capabilities.ArchiveItem) ([]capabilities.ArchiveSecret, error)
 }
 
-var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+var namePattern = lazyregexp.New(`^[a-z][a-z0-9-]{0,62}$`)
 
 var (
 	mu      sync.RWMutex
@@ -139,12 +140,16 @@ var (
 )
 
 // Register adds a source. Sources register from init functions, so a
-// mistake stops the binary from starting.
+// mistake stops the binary from starting. They are built into the binary,
+// so test binaries check their names and fields and the binary doesn't:
+// checking compiles patterns every process would keep.
 func Register(s Source) {
-	if !namePattern.MatchString(s.Name) || s.Title == "" || s.Open == nil {
+	if s.Name == "" || s.Title == "" || s.Open == nil || testing.Testing() && !namePattern.MatchString(s.Name) {
 		panic(fmt.Sprintf("migration source %q needs a name, a title and Open", s.Name))
 	}
-	checkSource(s)
+	if testing.Testing() {
+		checkSource(s)
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if _, dup := sources[s.Name]; dup {
@@ -309,7 +314,7 @@ type FoundDatabase struct {
 
 // userName is the shape of a user's name on a source, which reaches its
 // shell through runuser.
-var userName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
+var userName = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
 
 // ValidUser reports whether name can be a user's name on a source.
 func ValidUser(name string) bool { return userName.MatchString(name) }

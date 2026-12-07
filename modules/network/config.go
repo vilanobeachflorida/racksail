@@ -10,12 +10,12 @@ import (
 	"maps"
 	"net/netip"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -252,7 +252,7 @@ type accountUser struct {
 
 // accountSlugPattern is how accounts are named, which outbound sets are
 // named after.
-var accountSlugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
+var accountSlugPattern = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
 
 // outboundSet names the set an account's slice adds its control group to,
 // so the firewall marks what runs in it.

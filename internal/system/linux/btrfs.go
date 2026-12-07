@@ -6,17 +6,17 @@ import (
 	"io"
 	"os"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 type btrfs struct{ h *host }
 
-var subvolLine = regexp.MustCompile(`^ID (\d+) gen \d+ top level \d+ parent_uuid (\S+)\s+(?:received_uuid (\S+)\s+)?uuid (\S+) path (.+)$`)
+var subvolLine = lazyregexp.New(`^ID (\d+) gen \d+ top level \d+ parent_uuid (\S+)\s+(?:received_uuid (\S+)\s+)?uuid (\S+) path (.+)$`)
 
 func (b *btrfs) mountinfo() ([]mountEntry, error) {
 	data, err := os.ReadFile(b.h.path("/proc/self/mountinfo"))
@@ -431,7 +431,7 @@ func wrap(what string, err error) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-var devicePattern = regexp.MustCompile(`^/dev/[A-Za-z0-9][A-Za-z0-9/_.:-]*$`)
+var devicePattern = lazyregexp.New(`^/dev/[A-Za-z0-9][A-Za-z0-9/_.:-]*$`)
 
 func checkDevice(dev string) error {
 	if !devicePattern.MatchString(dev) || strings.Contains(dev, "..") {

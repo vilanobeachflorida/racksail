@@ -407,7 +407,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 
 ## 33. First boot and console
 
-- Setup wizard: profile, hostname and nameservers with live checks, IP and NAT detection, port 25 and reverse DNS checks, assistant setup (model download pre-selected by RAM), backup destination and key ceremony, notification channel, then create a site, install an app or start a migration
+- Setup wizard: profile, hostname and nameservers with live checks, IP and NAT detection, port 25 and reverse DNS checks, assistant setup (model download pre-selected by RAM), backup key ceremony and destination, notification channel, then create a site, install an app or start a migration
 - Console status screen: panel address, QR code, service status, menu (network, reset password, shell, safe mode, reboot, shut down)
 - SSH login message with status
 

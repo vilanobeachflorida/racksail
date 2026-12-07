@@ -20,15 +20,23 @@ import (
 
 func noOwner(string) error { return nil }
 
+// The panel answers what the console asks, drops what the console
+// stopped waiting for, and its stats say how serving goes, for the panel's
+// health check and metrics.
 func TestRequestsReachThePanelAndComeBack(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	dir := t.TempDir()
-	reqs := Requests{Dir: dir, Owner: noOwner, Poll: 5 * time.Millisecond}
+	stats := &RequestStats{}
+	if st := stats.State(); st.Started || stats.Check(ctx) == nil {
+		t.Errorf("before serving: %+v", st)
+	}
+	reqs := Requests{Dir: dir, Owner: noOwner, Poll: 5 * time.Millisecond, Stats: stats}
 	var mu sync.Mutex
 	var seen []ConsoleRequest
+	served := make(chan error, 1)
 	go func() {
-		_ = reqs.Serve(ctx, func(_ context.Context, r ConsoleRequest) ConsoleResponse {
+		served <- reqs.Serve(ctx, func(_ context.Context, r ConsoleRequest) ConsoleResponse {
 			mu.Lock()
 			defer mu.Unlock()
 			seen = append(seen, r)
@@ -52,7 +60,8 @@ func TestRequestsReachThePanelAndComeBack(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "stale.request")); errors.Is(err, os.ErrNotExist) {
+		// The request goes before the stats count it.
+		if _, err := os.Stat(filepath.Join(dir, "stale.request")); errors.Is(err, os.ErrNotExist) && stats.State().Dropped > 0 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -68,13 +77,60 @@ func TestRequestsReachThePanelAndComeBack(t *testing.T) {
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Errorf("left behind: %v", entries)
 	}
-	// Nobody answers once the panel stops.
+	if st := stats.State(); !st.Started || !st.Serving || st.Answered != 2 || st.Dropped != 1 || st.Stopped != 0 || stats.Check(ctx) != nil {
+		t.Errorf("while serving: %+v", st)
+	}
+	// Nobody answers once the panel stops, which isn't an error.
 	cancel()
+	if err := <-served; err != nil {
+		t.Errorf("serving ended with %v", err)
+	}
+	if st := stats.State(); st.Serving || st.Stopped != 0 || st.Err != nil {
+		t.Errorf("after serving: %+v", st)
+	}
 	quick, stop := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer stop()
 	if _, err := reqs.Ask(quick, ConsoleRequest{Action: RequestAudit, By: "sam"}); err == nil || !strings.Contains(err.Error(), "didn't answer") {
 		t.Errorf("no panel = %v", err)
 	}
+}
+
+// Serving that can't go on, as when its directory can't be made, says
+// why until it serves again.
+func TestServingRequestsSaysWhyItStopped(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	blocked := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stats := &RequestStats{}
+	reqs := Requests{Dir: filepath.Join(blocked, RequestsDir), Owner: noOwner, Poll: 5 * time.Millisecond, Stats: stats}
+	if err := reqs.Serve(ctx, nil); err == nil {
+		t.Fatal("serving under a file worked")
+	}
+	st := stats.State()
+	if !st.Started || st.Serving || st.Stopped != 1 || st.Err == nil {
+		t.Errorf("after serving stopped: %+v", st)
+	}
+	if err := stats.Check(ctx); err == nil || !strings.Contains(err.Error(), "stopped answering") {
+		t.Errorf("check = %v", err)
+	}
+	reqs.Dir = t.TempDir()
+	served := make(chan error, 1)
+	go func() { served <- reqs.Serve(ctx, nil) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for !stats.State().Serving {
+		if time.Now().After(deadline) {
+			t.Fatal("serving didn't start again")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if st := stats.State(); st.Err != nil || st.Stopped != 1 || stats.Check(ctx) != nil {
+		t.Errorf("serving again: %+v", st)
+	}
+	cancel()
+	<-served
 }
 
 func testConsole(t *testing.T) (*Console, *sim.Machine, *time.Time) {

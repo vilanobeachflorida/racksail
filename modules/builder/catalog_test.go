@@ -118,6 +118,7 @@ func TestAvailability(t *testing.T) {
 		{"mysql", "7.0.33", false, "not_in_line"},
 		{"ffi", "7.3.33", false, "not_in_line"},
 		{"maxminddb", "7.2.34", true, ""},
+		{"sodium", "5.6.40", false, "needs_library"},
 		{"sodium", "7.0.33", false, "needs_library"},
 		{"sodium", "7.1.33", true, ""},
 		{"amqp", "5.6.40", false, "needs_library"},

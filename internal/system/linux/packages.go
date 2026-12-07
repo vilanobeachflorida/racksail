@@ -8,21 +8,27 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 var (
-	packageNamePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]+$`)
-	packageVersionPattern = regexp.MustCompile(`^[A-Za-z0-9.+~:-]+$`)
-	instLine              = regexp.MustCompile(`^Inst (\S+) (?:\[(\S+)\] )?\((\S+) (.*?)\s*\[(\S+)\]\)`)
+	packageNamePattern    = lazyregexp.New(`^[a-z0-9][a-z0-9.+-]+$`)
+	packageVersionPattern = lazyregexp.New(`^[A-Za-z0-9.+~:-]+$`)
+	instLine              = lazyregexp.New(`^Inst (\S+) (?:\[(\S+)\] )?\((\S+) (.*?)\s*\[(\S+)\]\)`)
 )
 
 const aptTimeout = 30 * time.Minute
+
+// lockWait has apt wait up to five minutes for another apt or dpkg to
+// finish rather than fail at once. The apt that installs Racksail's package
+// is one: the package starts the panel before apt is done, and the panel
+// installs what its modules need right away.
+const lockWait = "DPkg::Lock::Timeout=300"
 
 type packages struct{ h *host }
 
@@ -38,6 +44,21 @@ func checkPackages(names []string) error {
 func (p *packages) apt(ctx context.Context, args ...string) ([]byte, error) {
 	out, err := p.h.run.Run(ctx, system.Command{Path: progAptGet, Args: args, Timeout: aptTimeout})
 	return out.Stdout, err
+}
+
+// listsLack matches what apt says when its package lists have no such
+// package or version, or name a file the mirror no longer has.
+var listsLack = lazyregexp.New(`Unable to locate package|has no installation candidate|Version '[^']*' for '[^']*' was not found|\b404\s+Not Found`)
+
+// notInLists marks an apt failure as not found when apt says its package
+// lists lack what was asked for, as lists that were never downloaded, or
+// are out of date, make it say. Downloading the lists may then help.
+func notInLists(err error) error {
+	var exit *system.ExitError
+	if errors.As(err, &exit) && listsLack.MatchString(exit.Stderr) {
+		return fmt.Errorf("%w: %w", err, system.ErrNotFound)
+	}
+	return err
 }
 
 func (p *packages) Installed(ctx context.Context, names ...string) ([]system.Package, error) {
@@ -76,7 +97,7 @@ func (p *packages) Candidates(ctx context.Context, names ...string) ([]system.Pa
 	}
 	sim, err := p.apt(ctx, append([]string{"install", "--simulate", "-q", "--no-install-recommends", "--"}, names...)...)
 	if err != nil {
-		return nil, fmt.Errorf("resolving %s: %w", strings.Join(names, " "), err)
+		return nil, fmt.Errorf("resolving %s: %w", strings.Join(names, " "), notInLists(err))
 	}
 	pkgs := parseInst(sim)
 	if len(pkgs) == 0 {
@@ -142,14 +163,14 @@ func parseAptShow(out []byte) map[string]system.Package {
 }
 
 func (p *packages) UpdateIndex(ctx context.Context) error {
-	if _, err := p.apt(ctx, "update", "-q"); err != nil {
+	if _, err := p.apt(ctx, "update", "-q", "-o", lockWait); err != nil {
 		return fmt.Errorf("updating the package index: %w", err)
 	}
 	return nil
 }
 
 func (p *packages) Install(ctx context.Context, pkgs ...system.PackageRequest) error {
-	args := []string{"install", "-y", "-q", "--no-install-recommends",
+	args := []string{"install", "-y", "-q", "--no-install-recommends", "-o", lockWait,
 		"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "--"}
 	for _, r := range pkgs {
 		if !packageNamePattern.MatchString(r.Name) {
@@ -165,7 +186,7 @@ func (p *packages) Install(ctx context.Context, pkgs ...system.PackageRequest) e
 		args = append(args, r.Name+"="+r.Version)
 	}
 	if _, err := p.apt(ctx, args...); err != nil {
-		return fmt.Errorf("installing packages: %w", err)
+		return fmt.Errorf("installing packages: %w", notInLists(err))
 	}
 	return nil
 }
@@ -178,7 +199,7 @@ func (p *packages) Remove(ctx context.Context, purge bool, names ...string) erro
 	if purge {
 		verb = "purge"
 	}
-	if _, err := p.apt(ctx, append([]string{verb, "-y", "-q", "--"}, names...)...); err != nil {
+	if _, err := p.apt(ctx, append([]string{verb, "-y", "-q", "-o", lockWait, "--"}, names...)...); err != nil {
 		return fmt.Errorf("removing packages: %w", err)
 	}
 	return nil
@@ -205,7 +226,7 @@ func (p *packages) Upgrade(ctx context.Context, full bool) error {
 	if full {
 		verb = "full-upgrade"
 	}
-	args := []string{verb, "-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
+	args := []string{verb, "-y", "-q", "-o", lockWait, "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
 	if _, err := p.h.run.Run(ctx, system.Command{Path: progAptGet, Args: args, Timeout: 2 * time.Hour}); err != nil {
 		return fmt.Errorf("upgrading packages: %w", err)
 	}
@@ -265,7 +286,7 @@ func (p *packages) AddSource(ctx context.Context, src system.AptSource) error {
 	return nil
 }
 
-var sourceNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
+var sourceNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9.-]{0,62}$`)
 
 func (p *packages) RemoveSource(ctx context.Context, name string) error {
 	if !sourceNamePattern.MatchString(name) {

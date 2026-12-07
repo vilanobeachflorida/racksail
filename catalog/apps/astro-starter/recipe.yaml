@@ -46,6 +46,7 @@ inputs:
 # workflow writes for it reach the site's archive too.
 downloads:
   - &release
+    # renovate: datasource=git-refs depName=withastro/blog-tutorial-demo branch=complete
     url: https://codeload.github.com/withastro/blog-tutorial-demo/tar.gz/b3e12cc12d3292eff8c1237fb14f9b93f31ec33e
     sha256: b26cf19ac28cbf9a2914b6f66de5f275e8092ffc0c243acc7c891e771b191a07
     size: 50027

@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Logins are the names people sign in to an account with over SSH besides
@@ -103,18 +104,18 @@ const (
 // loginPattern is a login's name: the account's slug, a dash and a name of
 // its own, which keeps every login apart from the system's users and from
 // other accounts'.
-var loginPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}-[a-z0-9][a-z0-9_-]{0,14}$`)
+var loginPattern = lazyregexp.New(`^[a-z][a-z0-9]{2,15}-[a-z0-9][a-z0-9_-]{0,14}$`)
 
 // accountSlugPattern is an account's slug (decision D3).
-var accountSlugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
+var accountSlugPattern = lazyregexp.New(`^[a-z][a-z0-9]{2,15}$`)
 
 // cryptPattern is a crypt(3) hash Debian's libxcrypt reads: yescrypt,
 // SHA-512, SHA-256, MD5 or bcrypt.
-var cryptPattern = regexp.MustCompile(`^\$(y|6|5|1|2[aby])\$[./0-9A-Za-z$=,]{8,512}$`)
+var cryptPattern = lazyregexp.New(`^\$(y|6|5|1|2[aby])\$[./0-9A-Za-z$=,]{8,512}$`)
 
 // jailNamePattern is a name the directory an SFTP login reaches is shown
 // under at the top of its own.
-var jailNamePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$`)
+var jailNamePattern = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$`)
 
 // ValidLoginName reports whether name can be a login of the account slug.
 func ValidLoginName(slug, name string) bool {

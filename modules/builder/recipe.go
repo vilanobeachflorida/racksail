@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -196,13 +196,13 @@ var (
 )
 
 var (
-	iniKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]{0,127}$`)
+	iniKeyPattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_.]{0,127}$`)
 	// Ini values are written into the file between double quotes.
-	iniValueForbidden = regexp.MustCompile(`["\\\x00-\x1f\x7f]`)
-	exactVersion      = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	iniValueForbidden = lazyregexp.New(`["\\\x00-\x1f\x7f]`)
+	exactVersion      = lazyregexp.New(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 	// restartPattern is what the agent restarts for a recipe: Racksail's
 	// services, which the slice check narrows to an account's own.
-	restartPattern = regexp.MustCompile(`^racksail-[A-Za-z0-9:_.@-]{1,200}\.service$`)
+	restartPattern = lazyregexp.New(`^racksail-[A-Za-z0-9:_.@-]{1,200}\.service$`)
 )
 
 const (
@@ -496,7 +496,7 @@ func (c RecipeContent) Hash() string {
 // Hash returns the recipe's hash.
 func (s RecipeSpec) Hash() string { return s.Content().Hash() }
 
-var hashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var hashPattern = lazyregexp.New(`^[0-9a-f]{64}$`)
 
 // ValidHash reports whether h looks like a recipe hash.
 func ValidHash(h string) bool { return hashPattern.MatchString(h) }

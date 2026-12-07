@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/netip"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -799,9 +799,11 @@ func accountOwned(id int) bool {
 // and for the server's engines through a directory an account or its
 // containers may write in. An engine mounts a path as it finds it each
 // time the container starts, so a link put in its place would have the
-// server's engine, which runs as root, mount whatever it names. What isn't
-// there yet is made by the agent, without following links, before the
-// container is.
+// server's engine, which runs as root, mount whatever it names. Only what
+// is there is checked: a preview runs before the steps that make the
+// directories of data volumes and a stack's own, without following links,
+// and nothing makes a path of the server an app or a stack mounts as it
+// is, which missingBind refuses before the container is made.
 func checkBinds(ctx context.Context, env *agent.Env, e system.EngineRef, mounts []system.ContainerMount) error {
 	for _, m := range mounts {
 		if m.Type != "bind" || rootOwned(e, m) {
@@ -832,6 +834,29 @@ func checkBinds(ctx context.Context, env *agent.Env, e system.EngineRef, mounts 
 			if !e.Rootless() && i < len(levels)-1 && writableByAccount(info) {
 				return fmt.Errorf("%s may be changed by an account, which could put a link in the place of %s: %w", d, m.Source, system.ErrInvalid)
 			}
+		}
+	}
+	return nil
+}
+
+// missingBind refuses a container whose bind mount's source isn't there,
+// which an engine won't make, with the module's own error naming the path
+// rather than the engine's refusal.
+func missingBind(ctx context.Context, env *agent.Env, e system.EngineRef, mounts []system.ContainerMount) error {
+	for _, m := range mounts {
+		if m.Type != "bind" || rootOwned(e, m) {
+			continue
+		}
+		base, err := dataBase(e, m.Source)
+		if err != nil {
+			return err
+		}
+		_, err = env.System.Files.Beneath(base).Stat(ctx, m.Source)
+		if errors.Is(err, system.ErrNotFound) {
+			return ErrHostPathMissing.New("path", m.Source)
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return nil
@@ -1198,6 +1223,11 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 			}
 			effects = append(effects, system.Effect{Type: system.EffectProcess, Action: action, Target: "container " + spec.Name})
 			if !env.Check {
+				// The container that runs stays when its successor can't
+				// be made.
+				if err := missingBind(ctx, env, e, spec.Mounts); err != nil {
+					return ContainerResult{}, err
+				}
 				if exists {
 					if current.Running() {
 						if err := c.StopContainer(ctx, e, spec.Name, stopTimeout(spec)); err != nil && !errors.Is(err, system.ErrNotFound) {
@@ -1617,7 +1647,7 @@ type DirInput struct {
 	Path string `json:"path" doc:"The directory"`
 }
 
-var accountAppsPattern = regexp.MustCompile(`^/srv/racksail/accounts/[a-z][a-z0-9]{2,15}/apps$`)
+var accountAppsPattern = lazyregexp.New(`^/srv/racksail/accounts/[a-z][a-z0-9]{2,15}/apps$`)
 
 // Validate implements agent.Input.
 func (in DirInput) Validate() error {
@@ -1690,7 +1720,7 @@ func (in InspectInput) Validate() error {
 	return nil
 }
 
-var labelValuePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
+var labelValuePattern = lazyregexp.New(`^[a-zA-Z0-9_.-]{1,128}$`)
 
 // InspectOutput lists containers as the engine reports them.
 type InspectOutput struct {

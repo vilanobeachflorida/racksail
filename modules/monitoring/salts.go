@@ -7,11 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // A day's salt is a file beside the module's other files rather than a row
@@ -25,7 +25,7 @@ const (
 )
 
 // saltDay matches the name of a day's salt.
-var saltDay = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+var saltDay = lazyregexp.New(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
 // daySalts returns the salts of the days entries came on.
 func (in *ingester) daySalts(dir string, entries []edge.AccessEntry) (map[string][]byte, error) {

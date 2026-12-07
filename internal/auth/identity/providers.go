@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -459,7 +459,7 @@ func (s *Service) userByEmail(ctx context.Context, email string) (*User, error) 
 	return s.withCredentials(ctx, found[0])
 }
 
-var unsafeUsername = regexp.MustCompile(`[^a-z0-9._@-]+`)
+var unsafeUsername = lazyregexp.New(`[^a-z0-9._@-]+`)
 
 // providerActor is the panel adding users for a provider that adds them:
 // it gives what the admin who connected the provider chose, which never

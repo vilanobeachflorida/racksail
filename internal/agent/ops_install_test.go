@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -106,15 +107,24 @@ func TestKeyOnlyAdminGetsSudo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var ran []string
+	var ran, tmpfiles []string
 	m.SetProgram(progChroot, func(_ context.Context, _ *sim.Machine, cmd system.Command) (system.Output, error) {
 		ran = append(ran, cmd.Args[1])
+		return system.Output{}, nil
+	})
+	m.SetProgram(progTmpfiles, func(_ context.Context, _ *sim.Machine, cmd system.Command) (system.Output, error) {
+		tmpfiles = append(tmpfiles, strings.Join(cmd.Args, " "))
 		return system.Output{}, nil
 	})
 	c := NewLocal(b, nil)
 	in := SystemSetupInput{Binary: "/usr/local/bin/racksail", Source: "/usr/local/bin/racksail", Admin: TargetAdmin{Username: "admin", SSHKeys: []string{installTestKey}}, Enable: []string{"ssh.service"}}
 	if _, err := SetUpInstalledSystem.Call(ctx, c, in, CallOptions{}); err != nil {
 		t.Fatal(err)
+	}
+	// systemd-tmpfiles needs /proc, which the new system doesn't have
+	// mounted, so it runs from outside.
+	if slices.Contains(ran, progTmpfiles) || !slices.Equal(tmpfiles, []string{"--root=" + system.InstallTarget + " --create"}) {
+		t.Errorf("systemd-tmpfiles ran in the new system: %v, and from outside it: %q", slices.Contains(ran, progTmpfiles), tmpfiles)
 	}
 	rule, err := b.Files.ReadFile(ctx, target(adminSudoers), 0)
 	if err != nil || !strings.Contains(string(rule), "admin ALL=(ALL:ALL) NOPASSWD: ALL\n") {
@@ -193,6 +203,23 @@ func TestConsoleOperations(t *testing.T) {
 	want := [][]string{{progNetworkctl, "reload"}, {progNetworkctl, "reload"}, {progNetworkctl, "reload"}, {progSystemctl, "poweroff"}}
 	if !slices.EqualFunc(ran, want, slices.Equal[[]string]) {
 		t.Errorf("ran %q, want %q", ran, want)
+	}
+
+	// systemctl that the shutdown it asked for terminates has done what it
+	// was asked; one killed for running out of time, or refused, hasn't.
+	for _, tc := range []struct {
+		err  *system.ExitError
+		done bool
+	}{
+		{&system.ExitError{Program: progSystemctl, ExitCode: -1, Signal: syscall.SIGTERM}, true},
+		{&system.ExitError{Program: progSystemctl, ExitCode: -1, Signal: syscall.SIGKILL}, false},
+		{&system.ExitError{Program: progSystemctl, ExitCode: 1, Stderr: "Operation inhibited"}, false},
+	} {
+		m.FailNext("exec.run", progSystemctl, tc.err)
+		res, err := PowerMachine.Call(ctx, c, PowerInput{Action: "reboot"}, CallOptions{})
+		if (err == nil) != tc.done || (err == nil && !res.Changed) {
+			t.Errorf("rebooting when systemctl %v: %+v, %v", tc.err, res, err)
+		}
 	}
 }
 

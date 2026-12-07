@@ -4,15 +4,15 @@ kind: runtime
 id: php-5-5
 name: PHP 5.5
 version: "5.5.38"
-revision: 1
+revision: 2
 summary: PHP 5.5, at its end of life, with the extensions the applications that still need it use.
 description: >-
   PHP 5.5.38 with apcu, bcmath, curl, exif, gd, imagick, intl, mbstring, mcrypt, mysql, mysqli, opcache,
-  pdo_mysql, pdo_pgsql, redis, soap, sodium, xmlrpc and zip, besides the extensions every build has. The
-  builder downloads it prebuilt and signed by Racksail's builds workflow, or compiles it on the server in a
-  Debian 8 build root. PHP 5.5 reached its end of life on 21 July 2016: upstream no longer fixes it, even for
-  security, and it stays available for the sites that can't leave it yet, which run in the strictest sandbox,
-  with the web application firewall blocking attacks whatever their own setting, and a warning in the panel.
+  pdo_mysql, pdo_pgsql, redis, soap, xmlrpc and zip, besides the extensions every build has. The builder
+  downloads it prebuilt and signed by Racksail's builds workflow, or compiles it on the server in a Debian 8
+  build root. PHP 5.5 reached its end of life on 21 July 2016: upstream no longer fixes it, even for security,
+  and it stays available for the sites that can't leave it yet, which run in the strictest sandbox, with the
+  web application firewall blocking attacks whatever their own setting, and a warning in the panel.
 license: PHP-3.01
 licenseClass: open-source
 homepage: https://www.php.net/
@@ -45,7 +45,6 @@ resources:
         - {name: pdo_pgsql}
         - {name: redis, version: "4.3.0"}
         - {name: soap}
-        - {name: sodium, version: "1.0.7"}
         - {name: xmlrpc}
         - {name: zip}
 downloads:
@@ -53,7 +52,6 @@ downloads:
   - {url: "https://pecl.php.net/get/apcu-4.0.11.tgz", sha256: 454f302ec13a6047ca4c39e081217ce5a61bbea815aec9c1091fb849e70b4d00, size: 119535}
   - {url: "https://pecl.php.net/get/imagick-3.7.0.tgz", sha256: 5a364354109029d224bcbb2e82e15b248be9b641227f45e63425c06531792d3e, size: 360138}
   - {url: "https://pecl.php.net/get/redis-4.3.0.tgz", sha256: c0f04cec349960a842b60920fb8a433656e2e494eaed6e663397d67102a51ba2, size: 241883}
-  - {url: "https://pecl.php.net/get/libsodium-1.0.7.tgz", sha256: 416af03f284bd56de7d1cf93c777d7dac49a948f859e0d123416beca4d9a6fb1, size: 170352}
 health:
   - {type: resource, target: php}
 tests:

@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -71,7 +71,7 @@ type BillingPeriod struct {
 	End   time.Time `json:"end" doc:"When it ends, not included"`
 }
 
-var billingEventPattern = regexp.MustCompile(`^hosting(\.[a-z][a-z0-9_]*){2}$`)
+var billingEventPattern = lazyregexp.New(`^hosting(\.[a-z][a-z0-9_]*){2}$`)
 
 // Validate checks a notice before it goes to a billing system.
 func (n BillingNotice) Validate() error {

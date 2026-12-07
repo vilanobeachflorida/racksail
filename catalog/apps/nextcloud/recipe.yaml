@@ -72,7 +72,7 @@ resources:
     kind: databases.database
     # The character set is left out, so the database has the engine's own:
     # utf8mb4 on MariaDB, MySQL and Percona, and UTF-8 on PostgreSQL.
-    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", description: "Nextcloud at ${inputs.domain}"}
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", description: "The Nextcloud site ${inputs.name}"}
   - name: databaseUser
     kind: databases.user
     spec:
@@ -80,7 +80,7 @@ resources:
       username: "${inputs.databaseName}"
       password: "${inputs.databasePassword}"
       grants: [{database: "${resources.database.id}", access: all}]
-      description: "Nextcloud at ${inputs.domain}"
+      description: "The Nextcloud site ${inputs.name}"
     dependsOn: [database]
   - name: site
     kind: web.site

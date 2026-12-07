@@ -5,10 +5,10 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -33,7 +33,7 @@ var GetFacts = Register(Def[Empty, system.MachineFacts]{
 	},
 })
 
-var sysctlNamePattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+var sysctlNamePattern = lazyregexp.New(`^[a-z0-9-]{1,32}$`)
 
 // SysctlInput is a group of kernel parameters kept in one file.
 type SysctlInput struct {

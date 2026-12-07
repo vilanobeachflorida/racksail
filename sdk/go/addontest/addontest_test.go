@@ -174,7 +174,7 @@ func TestPanelClientChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	created := cs.Changes[0]
-	if cs.State != "applied" || cs.Actor == nil || cs.Actor.Type != "addon" || cs.Title != "Create backup policy" || created.Diff[0].Path != "destinations" {
+	if cs.State != "applied" || created.State != "done" || cs.Actor == nil || cs.Actor.Type != "addon" || cs.Title != "Create backup policy" || created.Diff[0].Path != "destinations" {
 		t.Errorf("the change set is %+v", cs)
 	}
 	r, ok := p.Resource(created.ID)

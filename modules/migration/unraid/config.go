@@ -7,11 +7,12 @@ import (
 	"io"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Files are what a scan read of an Unraid server: the flash drive's
@@ -355,10 +356,10 @@ func poolNames(config map[string][]byte) map[string]map[string]string {
 }
 
 var (
-	slotNumber = regexp.MustCompile(`^(.*?)([0-9]+)$`)
+	slotNumber = lazyregexp.New(`^(.*?)([0-9]+)$`)
 	// paritySlot and dataSlot are the array's slots as emhttp names them.
-	paritySlot = regexp.MustCompile(`^parity[0-9]*$`)
-	dataSlot   = regexp.MustCompile(`^disk[0-9]+$`)
+	paritySlot = lazyregexp.New(`^parity[0-9]*$`)
+	dataSlot   = lazyregexp.New(`^disk[0-9]+$`)
 )
 
 // readDisks reads emhttp's disks.ini into the array's slots and the
@@ -669,8 +670,8 @@ func parseNetwork(v map[string]string) Network {
 }
 
 var (
-	acsArg  = regexp.MustCompile(`(?:^|\s)pcie_acs_override=(\S+)`)
-	vfioArg = regexp.MustCompile(`(?:^|\s)vfio-pci\.ids=(\S+)`)
+	acsArg  = lazyregexp.New(`(?:^|\s)pcie_acs_override=(\S+)`)
+	vfioArg = lazyregexp.New(`(?:^|\s)vfio-pci\.ids=(\S+)`)
 )
 
 // kernelArgs reads the boot loader's settings for what the kernel is told

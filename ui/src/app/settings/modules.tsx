@@ -440,6 +440,11 @@ function ModuleCard({
             {info.error}
           </Alert>
         ) : null}
+        {info.unfinished ? (
+          <Alert tone="warning" title={intl.formatMessage(m.modulesUnfinished)}>
+            {info.unfinished}
+          </Alert>
+        ) : null}
         {stuck ? (
           <p id={`${id}-stuck`} className="text-muted-foreground">
             {intl.formatMessage(m.modulesCantTurnOff, { name, count: resources })}

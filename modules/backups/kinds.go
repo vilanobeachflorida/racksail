@@ -64,7 +64,7 @@ type SFTPTarget struct {
 	Path string `json:"path" doc:"The repository's directory on that server" example:"/backups/web1"`
 	// HostKey is the server's public key as ssh-keyscan prints it; the
 	// connection is refused when the server answers with another.
-	HostKey    string `json:"hostKey" doc:"The server's SSH public key, such as ssh-ed25519 AAAA..., which every connection must find; scanBackupsHostKey reads it for you to check"`
+	HostKey    string `json:"hostKey" doc:"The server's SSH public key, such as ssh-ed25519 AAAA..., which every connection must find; check it with the server's owner"`
 	PrivateKey string `json:"privateKey,omitempty" doc:"A reference to the private key to sign in with, in OpenSSH's format, set through the change's secrets"`
 }
 

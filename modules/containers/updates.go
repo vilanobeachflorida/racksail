@@ -655,6 +655,19 @@ func (m *Module) watch(ctx context.Context) error {
 			if !had || o.stopped {
 				continue
 			}
+			// The owner's status says whether its containers pass their
+			// health checks, and only its reconcile writes it, so a check
+			// that starts or stops failing has the owner reconciled again
+			// rather than wait for the next resync.
+			if failing := c.Health == "unhealthy"; failing != (before.health == "unhealthy") {
+				reason := "the health check of " + c.Name + " passes again"
+				if failing {
+					reason = "the health check of " + c.Name + " fails"
+				}
+				if all := m.services(); all != nil {
+					all.Modules.Enqueue(store.ID(ownerID), reason)
+				}
+			}
 			service := c.Labels[system.LabelService]
 			notice := ContainerNotice{Container: c.Name, Service: service, ExitCode: c.ExitCode}
 			crashed, unhealthy := EventAppCrashed, EventAppUnhealthy

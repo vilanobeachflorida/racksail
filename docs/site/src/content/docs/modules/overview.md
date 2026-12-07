@@ -5,7 +5,7 @@ description: "How modules are turned on and off, what each profile includes and 
 
 Racksail is built from modules: web hosting, mail, DNS, databases, containers, virtual machines and the rest. Every module ships in the `racksail` binary, but a module that is off installs nothing, runs nothing, stores nothing and makes no network calls. Turning one on is a change you preview first, like any other.
 
-Find them in **Settings → Modules**. Each card says what the module does, what it costs in memory and disk when idle and when in use, what it needs, what uses it, the software it installs once something needs it, and why it can't run on this server when that's the case. Cards follow the module's state as it changes, such as a module turning active when the first resource uses it.
+Find them in **Settings → Modules**. Each card says what the module does, what it costs in memory and disk when idle and when in use, what it needs, what uses it, the software it installs once something needs it, and why it can't run on this server when that's the case, or why it didn't start, or why its last change hasn't finished, as while it waits for a server of the cluster that doesn't answer. Cards follow the module's state as it changes, such as a module turning active when the first resource uses it.
 
 ## States
 
@@ -55,7 +55,7 @@ Every profile includes the network module, which is always on.
 | DNS server | DNS, backups, monitoring |
 | Minimal | The network module only |
 
-The assistant, migration, the cluster, the builder and security scanning are in no profile: turn them on when you need them.
+The assistant, migration, multi-server, the builder and security scanning are in no profile: turn them on when you need them.
 
 ## From the API
 

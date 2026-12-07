@@ -11,12 +11,12 @@ import (
 	"io"
 	"net/http"
 	"reflect"
-	"regexp"
 	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -52,7 +52,7 @@ type ExecContainerInput struct {
 	Rows    uint16   `json:"rows,omitempty" doc:"The terminal's height, in rows"`
 }
 
-var execUserPattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}(:[a-zA-Z0-9_.-]{1,64})?$`)
+var execUserPattern = lazyregexp.New(`^[a-zA-Z0-9_.-]{1,64}(:[a-zA-Z0-9_.-]{1,64})?$`)
 
 // Validate implements Input.
 func (in ExecContainerInput) Validate() error {

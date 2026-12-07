@@ -10,8 +10,9 @@ import (
 // needsHold reports whether text holds what a rule needs, as ScanContent
 // finds it.
 func needsHold(r Rule, text []byte) bool {
-	found := make([]bool, needles.count)
-	needles.find(text, found)
+	n := needles()
+	found := make([]bool, n.count)
+	n.find(text, found)
 	return r.needs.holds(found)
 }
 

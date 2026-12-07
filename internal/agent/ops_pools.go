@@ -8,11 +8,11 @@ import (
 	"io/fs"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -876,7 +876,7 @@ func (in ChangeZpoolInput) Validate() error {
 
 // zvdevNamePattern is a group of a pool as zpool names it, such as
 // raidz1-0, which attaching a disk to widens.
-var zvdevNamePattern = regexp.MustCompile(`^(mirror|raidz[1-3]?)-[0-9]{1,3}$`)
+var zvdevNamePattern = lazyregexp.New(`^(mirror|raidz[1-3]?)-[0-9]{1,3}$`)
 
 // inZpool reports whether a device belongs to a pool, however it is named.
 func inZpool(ctx context.Context, env *Env, p system.ZPool, dev string) bool {
@@ -1791,7 +1791,7 @@ type PoolNameInput struct {
 	Pool string `json:"pool" doc:"The pool's name"`
 }
 
-var renderedPoolPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+var renderedPoolPattern = lazyregexp.New(`^[a-z][a-z0-9_-]{0,31}$`)
 
 // Validate implements Input.
 func (in PoolNameInput) Validate() error {
@@ -1950,9 +1950,9 @@ type ParityReport struct {
 }
 
 var (
-	snapraidUnscrubbed = regexp.MustCompile(`([0-9]+)% of the array is not scrubbed`)
-	snapraidOldest     = regexp.MustCompile(`oldest block was scrubbed ([0-9]+) days? ago`)
-	snapraidErrors     = regexp.MustCompile(`(?i)([0-9]+) (?:errors?|io errors?|data errors?)`)
+	snapraidUnscrubbed = lazyregexp.New(`([0-9]+)% of the array is not scrubbed`)
+	snapraidOldest     = lazyregexp.New(`oldest block was scrubbed ([0-9]+) days? ago`)
+	snapraidErrors     = lazyregexp.New(`(?i)([0-9]+) (?:errors?|io errors?|data errors?)`)
 )
 
 // parseSnapraidStatus reads what snapraid status prints.

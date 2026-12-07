@@ -2,9 +2,9 @@ package capabilities
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -22,16 +22,16 @@ var RiskyCapabilities = system.RiskyCapabilities
 // UnraidLANNetwork matches the networks Unraid gives containers addresses
 // on the LAN with, named after the interface they sit on, such as br0 or
 // its VLAN br0.20.
-var UnraidLANNetwork = regexp.MustCompile(`^(br|bond|eth)[0-9]+(\.[0-9]+)?$`)
+var UnraidLANNetwork = lazyregexp.New(`^(br|bond|eth)[0-9]+(\.[0-9]+)?$`)
 
 // UnraidVPNNetwork matches the networks Unraid's WireGuard sends
 // containers' traffic through one of its tunnels with, named after the
 // tunnel, such as wg0. The tunnel stays with the old server, so an app on
 // one comes over stopped rather than sending that traffic out through
 // this server's own connection.
-var UnraidVPNNetwork = regexp.MustCompile(`^wg[0-9]+$`)
+var UnraidVPNNetwork = lazyregexp.New(`^wg[0-9]+$`)
 
-var appNameCleaner = regexp.MustCompile(`[^a-z0-9-]+`)
+var appNameCleaner = lazyregexp.New(`[^a-z0-9-]+`)
 
 // ContainerAppName is the name an app here gets of a name from elsewhere,
 // such as an Unraid template's: lower case letters, digits and dashes, up

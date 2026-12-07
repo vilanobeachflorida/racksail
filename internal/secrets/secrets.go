@@ -8,13 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -33,7 +33,7 @@ var (
 // Ref names a secret: the ID of the resource that owns it and a name.
 type Ref string
 
-var refNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+var refNamePattern = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 
 // NewRef builds a reference.
 func NewRef(owner store.ID, name string) Ref { return Ref(string(owner) + "/" + name) }

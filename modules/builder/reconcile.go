@@ -1,6 +1,7 @@
 package builder
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -135,7 +136,77 @@ func (r recipeReconciler) Apply(ctx context.Context, obj *store.Object[RecipeSpe
 			obj.Status = cur.Status
 		}
 	}
-	return r.m.applyRecipe(ctx, obj, plan.Steps, ex.Run, true)
+	st, err := r.m.applyRecipe(ctx, obj, plan.Steps, ex.Run, true)
+	// The runner records the status only after the lock is released, so
+	// it is recorded here as well: a build job that takes the lock next
+	// goes on from it, and MergeStatus keeps what the job records then.
+	if werr := r.m.writeStatus(context.WithoutCancel(ctx), Recipe.Name(), obj.ID, st); werr != nil {
+		err = errors.Join(err, werr)
+	}
+	return st, err
+}
+
+// MergeStatus implements reconcile.StatusMerger. Apply records the status
+// it works out before it releases the recipe's lock, and the runner stores
+// it again afterwards, by when a build job may have switched the recipe or
+// recorded how its build went, going on from that status: what the job
+// recorded stays. Otherwise the status stored differs from the one Apply
+// returned only in what the runner adds to the fields every status has,
+// such as that drift was put right, which is kept. Build jobs leave
+// recipes being deleted alone, so theirs is stored as Apply returned it.
+func (r recipeReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	if stored.Deleted() {
+		return applied, false, nil
+	}
+	var got RecipeStatus
+	if err := json.Unmarshal(applied, &got); err != nil {
+		return nil, false, err
+	}
+	cur, err := Recipe.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	before, err := recipeFields(got)
+	if err != nil {
+		return nil, false, err
+	}
+	now, err := recipeFields(cur.Status)
+	if err != nil {
+		return nil, false, err
+	}
+	if bytes.Equal(before, now) {
+		return applied, false, nil
+	}
+	out, err := json.Marshal(cur.Status)
+	return out, false, err
+}
+
+// recipeFields is a recipe's status without the fields every status has.
+func recipeFields(st RecipeStatus) ([]byte, error) {
+	st.Status = store.Status{}
+	return json.Marshal(st)
+}
+
+// merging is the recipes' reconciler as the runner sees it, with its
+// actions and its limit, whose status is merged into the one stored (see
+// MergeStatus).
+type merging struct {
+	reconcile.Reconciler
+	r recipeReconciler
+}
+
+func (w merging) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	return w.r.PlanAction(ctx, req)
+}
+
+func (w merging) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	return w.r.ApplyAction(ctx, req)
+}
+
+func (w merging) Concurrency() int { return w.r.Concurrency() }
+
+func (w merging) MergeStatus(ctx context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	return w.r.MergeStatus(ctx, stored, applied)
 }
 
 // Concurrency lets a few recipes install at once; builds themselves run as

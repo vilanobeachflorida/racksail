@@ -1,10 +1,11 @@
 package system
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Links udev keeps under /dev/disk name a block device by what it is, so the
@@ -15,7 +16,7 @@ const (
 	DiskByPartUUIDDir = "/dev/disk/by-partuuid"
 )
 
-var stableDevicePattern = regexp.MustCompile(`^/dev/disk/(by-id|by-uuid|by-partuuid)/[A-Za-z0-9][A-Za-z0-9_.:+@=-]{0,127}$`)
+var stableDevicePattern = lazyregexp.New(`^/dev/disk/(by-id|by-uuid|by-partuuid)/[A-Za-z0-9][A-Za-z0-9_.:+@=-]{0,127}$`)
 
 // StableDevicePath reports whether p names a block device by one of the
 // links under /dev/disk: by-id for a disk (with -partN for its partitions),

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Virt runs virtual machines and system containers with Incus. Racksail
@@ -340,18 +342,18 @@ type VirtPool struct {
 }
 
 var (
-	virtNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,61}[a-z0-9]$|^[a-z]$`)
-	snapshotPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
-	devicePattern     = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
-	pciAddressPattern = regexp.MustCompile(`^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$`)
-	usbIDPattern      = regexp.MustCompile(`^[0-9a-f]{4}$`)
-	imageAliasPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*){0,3}$`)
-	virtCPUSetPattern = regexp.MustCompile(`^[0-9]{1,4}(-[0-9]{1,4})?(,[0-9]{1,4}(-[0-9]{1,4})?)*$`)
-	sizePattern       = regexp.MustCompile(`^[1-9][0-9]{0,8}(MiB|GiB|TiB)$`)
-	scheduleField     = regexp.MustCompile(`^(\*|[0-9]{1,2}(-[0-9]{1,2})?(,[0-9]{1,2}(-[0-9]{1,2})?)*)(/[0-9]{1,2})?$`)
-	expiryPattern     = regexp.MustCompile(`^[1-9][0-9]{0,3}[HdwmMy]$`)
-	snapPatternValue  = regexp.MustCompile(`^[A-Za-z0-9._%{}-]{1,63}$`)
-	serialPattern     = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
+	virtNamePattern   = lazyregexp.New(`^[a-z][a-z0-9-]{0,61}[a-z0-9]$|^[a-z]$`)
+	snapshotPattern   = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+	devicePattern     = lazyregexp.New(`^[a-z][a-z0-9_-]{0,31}$`)
+	pciAddressPattern = lazyregexp.New(`^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$`)
+	usbIDPattern      = lazyregexp.New(`^[0-9a-f]{4}$`)
+	imageAliasPattern = lazyregexp.New(`^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*){0,3}$`)
+	virtCPUSetPattern = lazyregexp.New(`^[0-9]{1,4}(-[0-9]{1,4})?(,[0-9]{1,4}(-[0-9]{1,4})?)*$`)
+	sizePattern       = lazyregexp.New(`^[1-9][0-9]{0,8}(MiB|GiB|TiB)$`)
+	scheduleField     = lazyregexp.New(`^(\*|[0-9]{1,2}(-[0-9]{1,2})?(,[0-9]{1,2}(-[0-9]{1,2})?)*)(/[0-9]{1,2})?$`)
+	expiryPattern     = lazyregexp.New(`^[1-9][0-9]{0,3}[HdwmMy]$`)
+	snapPatternValue  = lazyregexp.New(`^[A-Za-z0-9._%{}-]{1,63}$`)
+	serialPattern     = lazyregexp.New(`^[A-Za-z0-9._:-]{1,64}$`)
 )
 
 // ValidInstanceName reports whether name can name an instance: what Incus
@@ -462,7 +464,7 @@ var instanceConfig = map[string]func(t InstanceType, v string) error{
 
 // userConfigPattern is the config Racksail keeps about an instance for
 // itself, such as InstanceOwnerKey.
-var userConfigPattern = regexp.MustCompile(`^user\.racksail\.[a-z][a-z0-9_.-]{0,62}$`)
+var userConfigPattern = lazyregexp.New(`^user\.racksail\.[a-z][a-z0-9_.-]{0,62}$`)
 
 // ManagedInstanceConfig reports whether Racksail manages a config key of an
 // instance: one of the keys it sets, or its own user.racksail.* keys. An
@@ -513,7 +515,7 @@ func cloudInit(_ InstanceType, v string) error {
 	return nil
 }
 
-func checkPattern(v string, p *regexp.Regexp, want string) error {
+func checkPattern(v string, p *lazyregexp.Regexp, want string) error {
 	if !p.MatchString(v) {
 		return fmt.Errorf("use %s", want)
 	}
@@ -704,7 +706,7 @@ func (s InstanceSpec) Validate() error {
 	return errors.Join(errs...)
 }
 
-var userValuePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+var userValuePattern = lazyregexp.New(`^[A-Za-z0-9_.-]+$`)
 
 // deviceKeys are the settings each device type may have, beyond its type.
 var deviceKeys = map[string][]string{

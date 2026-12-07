@@ -236,6 +236,16 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	return plan, nil
 }
 
+var _ modules.ServerRemovalPlanner = (*Module)(nil)
+
+// PlanServerRemoval implements modules.ServerRemovalPlanner: on another
+// server of a cluster that machines ran on, removing the module takes
+// away the default storage pool, and without its data the module's
+// directory with the machines' disks, as it does on the panel's own.
+func (m *Module) PlanServerRemoval(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
+	return m.PlanTransition(ctx, req)
+}
+
 // incusUnits are Incus's units that start it at boot: its socket and
 // daemon, and incus-startup, which starts the daemon as the server boots
 // when an instance autostarts.

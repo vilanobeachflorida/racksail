@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -57,12 +58,17 @@ func newInstallCommand() *cobra.Command {
 				data = []byte("format: 1\nmode: convert\n")
 			case answersPath == "" && image != nil:
 				data, err = lookForAnswers(cmd, image)
-				if errors.Is(err, errNoAnswers) && interactive(cmd) && !dryRun {
+				switch {
+				case errors.Is(err, errNoAnswers) && interactive(cmd) && !dryRun:
 					source := binary
 					if source == "" {
 						source = installer.ImageSource
 					}
 					return terminalInstall(cmd, image, source, simulated)
+				case err != nil && !errors.Is(err, errNoAnswers):
+					// Answers that are there but can't be read or fetched
+					// are looked for again too, once someone has read why.
+					return holdOnImage(cmd, !dryRun, err)
 				}
 			case answersPath == "":
 				return errors.New(installer.TerminalWords().Say("installer.install.no_answers"))
@@ -177,11 +183,15 @@ func carryOut(cmd *cobra.Command, steps []installer.Step, plan planned, simulate
 	})
 }
 
+// simulatedImage makes the installer image --sim runs on; tests plug a USB
+// stick into theirs here.
+var simulatedImage = installer.SimulatedImage
+
 // installerImage returns the backend of the installer image this runs on,
 // the simulated one with --sim, or nil off the image.
 func installerImage(cmd *cobra.Command, simulated bool) (*system.Backend, error) {
 	if simulated {
-		m, err := installer.SimulatedImage()
+		m, err := simulatedImage()
 		if err != nil {
 			return nil, err
 		}
@@ -204,11 +214,12 @@ func installerImage(cmd *cobra.Command, simulated bool) (*system.Backend, error)
 }
 
 // holdOnImage keeps why an install the image started from its own answers
-// failed on the screen until someone presses Enter. The image starts the
-// installer again the moment it exits, which would scroll the reason away
-// and fail the same way every second.
+// failed, or why it couldn't get them, on the screen until someone presses
+// Enter. The image starts the installer again the moment it exits, which
+// would scroll the reason away and fail the same way every second, until
+// systemd gave up starting it.
 func holdOnImage(cmd *cobra.Command, found bool, err error) error {
-	if err == nil || !found || !interactive(cmd) {
+	if err == nil || !found || !interactive(cmd) || errors.Is(err, context.Canceled) {
 		return err
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(), "racksail: %v\n", err)

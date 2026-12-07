@@ -78,7 +78,7 @@ resources:
     kind: databases.database
     # Upgrades replace the specs, so what a new database would be given by
     # default is spelled out.
-    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", charset: utf8mb4, description: "WooCommerce at ${inputs.domain}"}
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", charset: utf8mb4, description: "The WooCommerce site ${inputs.name}"}
   - name: databaseUser
     kind: databases.user
     spec:
@@ -86,7 +86,7 @@ resources:
       username: "${inputs.databaseName}"
       password: "${inputs.databasePassword}"
       grants: [{database: "${resources.database.id}", access: all}]
-      description: "WooCommerce at ${inputs.domain}"
+      description: "The WooCommerce site ${inputs.name}"
     dependsOn: [database]
   - name: site
     kind: web.site

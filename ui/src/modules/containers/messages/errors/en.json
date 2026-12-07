@@ -14,6 +14,7 @@
   "error.containers.engine_stopped": "{engine} isn't running. Turn the Containers module on, or wait for it to start.",
   "error.containers.exec_unavailable": "The agent this panel talks to can't run commands in containers.",
   "error.containers.follow_unavailable": "The agent this panel talks to can't follow what containers write.",
+  "error.containers.host_path_missing": "{path} isn't on the server, so it can't be mounted into a container. Make it first, or choose a path that is there.",
   "error.containers.name_clash": "{name} would give a container the name {container}, which another app or stack here has already. Choose another name.",
   "error.containers.name_taken": "{value} is already the name of another one here.",
   "error.containers.network_in_use": "The network {network} is used by {users}. Move them to another network first.",
@@ -51,6 +52,7 @@
   "error.containers.settings_rolled_back": "{engine} didn't come back with its new settings, so the ones before were put back: {reason}.",
   "error.containers.share_unavailable": "Where the share {share} is isn't known, because the Storage module is off. Turn it on to mount shares.",
   "error.containers.template_invalid": "The template can't be read: {reason}.",
+  "error.containers.unhealthy": "The health check of {container} fails.",
   "error.containers.web_unreachable": "Apps with their own address on the LAN are reached at that address, which the edge can't reach, so their web interface can't be published. Reach it at its LAN address instead.",
   "error.containers.websocket_required": "This opens a terminal over a WebSocket. Connect with a WebSocket client, such as the panel's console."
 }

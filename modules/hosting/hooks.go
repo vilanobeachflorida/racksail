@@ -701,9 +701,16 @@ func (m *Module) customerApplied(ctx context.Context, c *hooks.Context) {
 		ch := c.ChangeSet.Changes[i]
 		for _, t := range transitions(ch) {
 			sub, err := Customer.Get(ctx, svc.Store, ch.ID)
-			if err != nil && ch.Op == changeset.OpDelete {
-				// A customer that is gone is told about as it was.
-				sub, err = removedCustomer(ch)
+			// Observers run in the background once the change set is
+			// applied, so the customer may be gone by now: removed by this
+			// change, or by one applied since, as when an account is taken
+			// off its plan right after it was put on one. Its billing
+			// systems are told all the same, about the customer as the
+			// change left it, so none hears an account was taken off its
+			// plan without having heard it was put on one.
+			gone := err != nil && (ch.Op == changeset.OpDelete || store.ErrNotFound.Is(err))
+			if gone {
+				sub, err = changedCustomer(ch)
 			}
 			if err != nil {
 				if !store.ErrNotFound.Is(err) {
@@ -712,7 +719,8 @@ func (m *Module) customerApplied(ctx context.Context, c *hooks.Context) {
 				continue
 			}
 			id := fmt.Sprintf("%s/%s/%s", c.ChangeSet.ID, ch.ID, t.event)
-			if t.email != "" && !(t.email == TemplateWelcome && (m.settings(ctx).NoWelcome || ch.Labels[LabelImported] != "" || ch.Labels[LabelNoWelcome] != "")) {
+			// One that is gone gets no email, being no longer a customer.
+			if t.email != "" && !gone && !(t.email == TemplateWelcome && (m.settings(ctx).NoWelcome || ch.Labels[LabelImported] != "" || ch.Labels[LabelNoWelcome] != "")) {
 				vars, err := m.transitionVars(ctx, sub, t.email)
 				if err == nil {
 					_, err = m.sendEmail(ctx, svc.Store, sub, t.email, vars, t.severity, id)
@@ -735,10 +743,15 @@ func (m *Module) customerApplied(ctx context.Context, c *hooks.Context) {
 	}
 }
 
-// removedCustomer is a customer a change deleted, as it was before.
-func removedCustomer(ch changeset.ResourceChange) (*store.Object[CustomerSpec, CustomerStatus], error) {
+// changedCustomer is a customer as a change left it, or, for a change that
+// deleted it, as it was before.
+func changedCustomer(ch changeset.ResourceChange) (*store.Object[CustomerSpec, CustomerStatus], error) {
 	sub := &store.Object[CustomerSpec, CustomerStatus]{Meta: store.Meta{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}}
-	return sub, json.Unmarshal(ch.Before, &sub.Spec)
+	spec := ch.After
+	if ch.Op == changeset.OpDelete {
+		spec = ch.Before
+	}
+	return sub, json.Unmarshal(spec, &sub.Spec)
 }
 
 // transition is a change in an account's life as a customer.
@@ -856,20 +869,13 @@ func (m *Module) checkAccountLimits(ctx context.Context, c *hooks.Context) error
 		return nil
 	}
 	if ch.Op == changeset.OpUpdate {
-		sub, err := customerOf(ctx, rd, ch.ID)
+		plan, onPlan, err := m.accountPlan(ctx, rd, c.ChangeSet, ch.ID)
 		if err != nil {
 			return err
 		}
-		if sub != nil {
-			plan, err := Plan.Get(ctx, rd, sub.Spec.Plan)
-			if err != nil {
-				if store.ErrNotFound.Is(err) {
-					return nil
-				}
-				return err
-			}
-			if after.Limits != plan.Spec.Resources.AccountLimits() {
-				return ErrLimitsFromPlan.New("plan", plan.Spec.Name)
+		if onPlan {
+			if plan != nil && after.Limits != plan.Resources.AccountLimits() {
+				return ErrLimitsFromPlan.New("plan", plan.Name)
 			}
 			return nil
 		}
@@ -885,6 +891,96 @@ func (m *Module) checkAccountLimits(ctx context.Context, c *hooks.Context) error
 		return err
 	}
 	return checkLimitsAllocation(r, after.Limits)
+}
+
+// accountPlan returns the settings of the plan an account's customer is
+// on, and whether it has a customer; the settings are nil when the plan is
+// gone. In an undo it is the plan the undo leaves the customer on, with the
+// settings it leaves the plan with, as the change set it undoes found
+// them: an undo reverts the account first, since that change set changed
+// it last, so its limits follow a plan the undo hasn't put back yet.
+func (m *Module) accountPlan(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, acct store.ID) (*PlanSpec, bool, error) {
+	var undone *changeset.ChangeSet
+	if svc := m.services(); cs != nil && cs.UndoOf != "" && svc != nil && svc.Pipeline != nil {
+		var err error
+		if undone, err = svc.Pipeline.Get(ctx, cs.UndoOf); err != nil {
+			return nil, false, err
+		}
+	}
+	plan, changed, err := undoneCustomer(undone, acct)
+	switch {
+	case err != nil:
+		return nil, false, err
+	case changed && plan == "":
+		// The change set gave the account its customer, which the undo
+		// removes.
+		return nil, false, nil
+	case !changed:
+		sub, err := customerOf(ctx, rd, acct)
+		if err != nil || sub == nil {
+			return nil, false, err
+		}
+		plan = sub.Spec.Plan
+	}
+	if spec, changed, err := undonePlan(undone, plan); changed || err != nil {
+		return spec, err == nil, err
+	}
+	obj, err := Plan.Get(ctx, rd, plan)
+	if err != nil {
+		if store.ErrNotFound.Is(err) {
+			return nil, true, nil
+		}
+		return nil, false, err
+	}
+	return &obj.Spec, true, nil
+}
+
+// undoneCustomer returns the plan an undo of cs puts an account's customer
+// back on, as cs found it, and whether cs changed the account's customer.
+// The plan is empty when cs gave the account its customer, which the undo
+// removes.
+func undoneCustomer(cs *changeset.ChangeSet, acct store.ID) (store.ID, bool, error) {
+	if cs == nil {
+		return "", false, nil
+	}
+	created := false
+	for _, c := range cs.Changes {
+		if c.Kind != Customer.Name() || c.Scope.Level != store.ScopeAccount || c.Scope.ID != acct {
+			continue
+		}
+		if c.Op == changeset.OpCreate {
+			created = true
+			continue
+		}
+		var before CustomerSpec
+		if err := json.Unmarshal(c.Before, &before); err != nil {
+			return "", false, err
+		}
+		return before.Plan, true, nil
+	}
+	return "", created, nil
+}
+
+// undonePlan returns a plan's settings as cs found them, which an undo of
+// cs puts back, and whether cs changed them; nil when cs made the plan.
+func undonePlan(cs *changeset.ChangeSet, plan store.ID) (*PlanSpec, bool, error) {
+	if cs == nil {
+		return nil, false, nil
+	}
+	for _, c := range cs.Changes {
+		if c.ID != plan || c.Kind != Plan.Name() {
+			continue
+		}
+		if c.Op == changeset.OpCreate {
+			return nil, true, nil
+		}
+		var before PlanSpec
+		if err := json.Unmarshal(c.Before, &before); err != nil {
+			return nil, false, err
+		}
+		return &before, true, nil
+	}
+	return nil, false, nil
 }
 
 // checkLimitsAllocation refuses limits for an account of a reseller that

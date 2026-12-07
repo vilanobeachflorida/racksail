@@ -2,11 +2,8 @@ package migration
 
 import (
 	"path"
-	"regexp"
 	"strings"
 )
-
-func regexpMust(s string) *regexp.Regexp { return regexp.MustCompile(s) }
 
 func isAbsClean(p string) bool {
 	return path.IsAbs(p) && path.Clean(p) == p && !strings.ContainsAny(p, "\x00\r\n") && len(p) <= 4096

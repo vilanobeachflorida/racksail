@@ -98,7 +98,7 @@ Every hook's kind must be one of the levels `permissions.hooks` asks for: a mani
 | `importer` | `provide.importer` | A source to migrate from |
 | `failover-ip` | `provide.failover-ip` | Floating or failover addresses at a hosting provider, which the network module moves to the server |
 
-Each capability's interface, the methods it has and what they take, belongs to the part of Racksail that uses it; [SDKs](../sdks/#capabilities) has the methods of sign-in providers, second steps and notification channels. What an add-on provides serves the whole server, so only a server admin installs one that provides anything.
+Each capability's interface, the methods it has and what they take, belongs to the part of Racksail that uses it; [SDKs](../sdks/#capabilities) has the methods of sign-in providers, second steps, notification channels, DNS services, importers, model providers, billing systems and failover addresses. What an add-on provides serves the whole server, so only a server admin installs one that provides anything.
 
 ## Kinds
 
@@ -130,6 +130,8 @@ The panel refuses a manifest, with the reason, when:
 - a tab or a column names no `kind`, or a column's `path` isn't one of its `GET` routes;
 - a route's path starts with `/ui/` or `/frames/`, where the panel serves the add-on's [screens](../ui-extensions/#screens);
 - its `id` isn't the id the add-on is installed under.
+
+The panel checks the manifests of installed add-ons again each time it starts, so a check a newer Racksail adds, such as the one on hooks that cover the same points, applies to add-ons installed before it too. An add-on that no longer passes doesn't start, and the kinds it adds are left out, their resources kept, until a version of it that passes is installed; its status says why.
 
 An add-on an account owner installs, a `core.account_addon`, also may not ask for `system` hooks or `override`, provide a capability, or attach to a point outside the change pipeline, such as `core.boot` or `auth.login.validate`; see [Permissions and sandboxing](../permissions/#add-ons-of-an-account).
 

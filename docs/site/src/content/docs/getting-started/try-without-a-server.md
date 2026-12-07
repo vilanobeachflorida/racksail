@@ -7,7 +7,7 @@ description: "Run the whole panel on your own computer against a simulated serve
 
 ## Run it
 
-You need Go 1.27, Node.js 22.22.2 or later with npm, git and make.
+You need Go 1.27, Node.js 22.23.4 or later with npm (24.15 or later on Node.js 24), git and make.
 
 ```sh
 git clone https://github.com/vilanobeachflorida/racksail.git

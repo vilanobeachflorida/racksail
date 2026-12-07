@@ -11,12 +11,12 @@ import (
 	"io"
 	"maps"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -521,14 +521,7 @@ func lastAddr(p netip.Prefix) netip.Addr {
 	return a.Unmap()
 }
 
-// hostsFile is the file the fully qualified name is set in, as Debian's
-// installer does: 127.0.1.1 followed by the full name and the host name.
-const hostsFile = "/etc/hosts"
-
-// hostsMarker ends the line Racksail keeps, so it finds it again.
-const hostsMarker = "# racksail"
-
-var hostsNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+var hostsNamePattern = lazyregexp.New(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
 // SetHostsNameInput is the server's names.
 type SetHostsNameInput struct {
@@ -547,45 +540,6 @@ func (in SetHostsNameInput) Validate() error {
 	return nil
 }
 
-// RenderHosts sets the server's names in a hosts file: Racksail's line for
-// 127.0.1.1 replaces any other line for that address, and every other line
-// stays as it was.
-func RenderHosts(current []byte, hostname, fqdn string) []byte {
-	names := hostname
-	if fqdn != "" && fqdn != hostname {
-		names = fqdn + " " + hostname
-	}
-	line := "127.0.1.1\t" + names + "\t" + hostsMarker
-	var out []string
-	placed := false
-	for _, l := range strings.Split(strings.TrimRight(string(current), "\n"), "\n") {
-		fields := strings.Fields(l)
-		if len(fields) > 0 && fields[0] == "127.0.1.1" {
-			if !placed {
-				out = append(out, line)
-				placed = true
-			}
-			continue
-		}
-		if l == "" && len(out) == 0 {
-			continue
-		}
-		out = append(out, l)
-	}
-	if !placed {
-		// After the localhost lines, as the installer writes it.
-		at := 0
-		for i, l := range out {
-			if f := strings.Fields(l); len(f) > 0 && (f[0] == "127.0.0.1" || f[0] == "::1") {
-				at = i + 1
-				break
-			}
-		}
-		out = slices.Insert(out, at, line)
-	}
-	return []byte(strings.Join(out, "\n") + "\n")
-}
-
 // SetHostsName keeps the server's names in /etc/hosts, so its fully
 // qualified name resolves on the server itself, as mail servers and the
 // hostname command expect.
@@ -595,23 +549,23 @@ var SetHostsName = agent.Register(agent.Def[SetHostsNameInput, agent.Result]{
 	Description: "Keeps the line for 127.0.1.1 in /etc/hosts as the fully qualified name followed by the host name, as Debian's installer " +
 		"writes it, so the full name resolves on the server. Every other line stays as it is.",
 	Effects: func(in SetHostsNameInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: hostsFile}}
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: system.HostsFile}}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in SetHostsNameInput) (agent.Result, error) {
 		files := env.System.Files
-		current, err := files.ReadFile(ctx, hostsFile, 1<<20)
+		current, err := files.ReadFile(ctx, system.HostsFile, 1<<20)
 		if err != nil && !errors.Is(err, system.ErrNotFound) {
 			return agent.Result{}, err
 		}
-		next := RenderHosts(current, in.Hostname, in.FQDN)
+		next := system.RenderHosts(current, in.Hostname, in.FQDN)
 		if bytes.Equal(current, next) {
 			return agent.Unchanged(), nil
 		}
-		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: hostsFile}
+		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: system.HostsFile}
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		return agent.Changed(effect), files.WriteFile(ctx, hostsFile, next, 0o644, system.Owner{})
+		return agent.Changed(effect), files.WriteFile(ctx, system.HostsFile, next, 0o644, system.Owner{})
 	},
 })
 

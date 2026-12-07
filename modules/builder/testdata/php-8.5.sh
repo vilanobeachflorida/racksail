@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 8.5.11 for linux/arm64; recipe 1d8729e26d221d28d385a8c5b6a4e124f8fa7e77959780e5d4f95d1f6d9b157f.
+# Builds PHP 8.5.11 for linux/arm64; recipe ee9564c4fab6f2f10b1fc39ae89fd981b096ed3d6d52c8b407005ad1413d3aae.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/1d8729e26d221d28d385a8c5b6a4e124f8fa7e77959780e5d4f95d1f6d9b157f
+PREFIX=/opt/racksail/runtimes/builds/ee9564c4fab6f2f10b1fc39ae89fd981b096ed3d6d52c8b407005ad1413d3aae
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -13,7 +13,7 @@ step() { printf '==> %s\n' "$*"; }
 
 step 'Unpacking PHP 8.5.11'
 mkdir -p "$WORK/php"
-cp -R "$SRC/php/." "$WORK/php"/
+cp -R --preserve=timestamps "$SRC/php/." "$WORK/php"/
 mkdir -p /build/tmp/compat/include "/build/tmp/compat/lib/$MULTIARCH"
 for h in gmp.h; do
 	if [ -e "/usr/include/$MULTIARCH/$h" ]; then ln -sf "/usr/include/$MULTIARCH/$h" /build/tmp/compat/include/$h; fi
@@ -42,7 +42,7 @@ mkdir -p "$PREFIX/etc/conf.d"
 cp php.ini-production "$PREFIX/etc/php.ini"
 step 'Building xhprof 2.3.10'
 mkdir -p "$WORK/pecl/xhprof"
-cp -R "$SRC/pecl-xhprof/." "$WORK/pecl/xhprof"/
+cp -R --preserve=timestamps "$SRC/pecl-xhprof/." "$WORK/pecl/xhprof"/
 cd "$(find "$WORK/pecl/xhprof" -maxdepth 3 -name config.m4 | awk '{ print length($0), $0 }' | sort -n | head -n 1 | cut -d' ' -f2- | xargs dirname)"
 "$PREFIX/bin/phpize"
 ./configure --with-php-config="$PREFIX/bin/php-config"
@@ -104,7 +104,7 @@ is_glibc() {
 }
 find "$PREFIX" -type f ! -path "$LIBS/*" > "$WORK/files"
 while read -r f; do
-	file -b "$f" | grep -q '^ELF' || continue
+	file -b "$f" | grep -qE '^ELF [^,]*(executable|shared object), .*dynamically linked' || continue
 	ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | while read -r lib; do
 		name="$(basename "$lib")"
 		is_glibc "$name" && continue

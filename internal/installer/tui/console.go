@@ -188,7 +188,7 @@ func (m *Model) errText(err error) string {
 	case errors.Is(err, installer.ErrSignIn):
 		return m.say("installer.console.sign_in.refused")
 	case errors.As(err, &wait):
-		return m.say("installer.console.sign_in.wait", "wait", humanDuration(m.w, wait.Wait))
+		return m.say("installer.console.sign_in.wait", "wait", installer.HumanDurationIn(m.w, wait.Wait))
 	case errors.Is(err, installer.ErrUplinkUnchanged):
 		return m.say("installer.console.network.unchanged")
 	case errors.Is(err, installer.ErrPanelSilent):
@@ -766,13 +766,4 @@ func (s *panelResetScreen) view(m *Model) string {
 		out += "\n" + s.status + "\n"
 	}
 	return out
-}
-
-// humanDuration says how long a wait is in words, such as "a minute" or
-// "90 seconds".
-func humanDuration(w i18n.Words, d time.Duration) string {
-	if d >= time.Minute && d%time.Minute == 0 {
-		return w.Say("installer.duration.minutes", "count", int(d/time.Minute))
-	}
-	return w.Say("installer.duration.seconds", "count", int(d.Round(time.Second)/time.Second))
 }

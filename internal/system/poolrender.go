@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Where the storage module keeps what it renders.
@@ -99,7 +100,7 @@ type MountUnit struct {
 // Name is the unit's name, which systemd derives from where it mounts.
 func (m MountUnit) Name() string { return UnitNameForPath(m.Where) + ".mount" }
 
-var descriptionPattern = regexp.MustCompile(`^[^\n\r%\\]{1,200}$`)
+var descriptionPattern = lazyregexp.New(`^[^\n\r%\\]{1,200}$`)
 
 // Render writes the unit. Options always include nosuid and nodev.
 func (m MountUnit) Render() ([]byte, error) {
@@ -239,7 +240,7 @@ func dataPath(p string) error {
 	return nil
 }
 
-var mountNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+var mountNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 
 // SnapraidData is a data disk of a parity pool.
 type SnapraidData struct {
@@ -264,8 +265,8 @@ type SnapraidConfig struct {
 }
 
 var (
-	snapraidNamePattern    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
-	snapraidExcludePattern = regexp.MustCompile(`^[^\n\r\x00]{1,200}$`)
+	snapraidNamePattern    = lazyregexp.New(`^[a-z][a-z0-9_-]{0,31}$`)
+	snapraidExcludePattern = lazyregexp.New(`^[^\n\r\x00]{1,200}$`)
 	snapraidParityKeywords = []string{"parity", "2-parity", "3-parity", "4-parity", "5-parity", "6-parity"}
 )
 
@@ -705,7 +706,7 @@ func RemovalDevice(unit []byte) string {
 	return ""
 }
 
-var fsUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var fsUUIDPattern = lazyregexp.New(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // DegradedRulePath is where the rule that lets a Btrfs pool mount without
 // one of its devices goes.

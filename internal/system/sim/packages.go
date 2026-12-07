@@ -228,6 +228,9 @@ func (m *Machine) resolve(names []string) ([]system.Package, error) {
 		if _, installed := m.packages[name]; installed {
 			return nil
 		}
+		if m.noLists {
+			return fmt.Errorf("unable to locate package %s, as the package lists were never downloaded: %w", name, system.ErrNotFound)
+		}
 		e := catalogEntry(name)
 		if e.origin != debianOrigin && !m.hasSourceFor(e.origin, name) {
 			return fmt.Errorf("package %s has no installation candidate; it comes from %s: %w", name, e.origin, system.ErrNotFound)
@@ -296,7 +299,11 @@ func (p simPackages) UpdateIndex(ctx context.Context) error {
 		return err
 	}
 	defer m.mu.Unlock()
-	return m.record("packages", "update_index", "")
+	if err := m.record("packages", "update_index", ""); err != nil {
+		return err
+	}
+	m.noLists = false
+	return nil
 }
 
 func (p simPackages) Install(ctx context.Context, pkgs ...system.PackageRequest) error {
@@ -821,16 +828,25 @@ func (p simPackages) Sources(ctx context.Context) ([]string, error) {
 
 var (
 	downloadsMu sync.RWMutex
-	downloads   = map[string][]byte{}
+	downloads   = map[string]func() []byte{}
 )
 
 // RegisterDownload makes url downloadable on every simulated machine, so a
 // module's vendor archives, signatures and checksum lists can be installed
 // and verified for real.
 func RegisterDownload(url string, data []byte) {
+	data = slices.Clone(data)
+	RegisterDownloadFunc(url, func() []byte { return data })
+}
+
+// RegisterDownloadFunc is RegisterDownload for contents made the first time
+// a simulated machine downloads them, such as an image to install from:
+// modules register downloads in every process the binary starts, and only
+// a simulated server downloads them.
+func RegisterDownloadFunc(url string, data func() []byte) {
 	downloadsMu.Lock()
 	defer downloadsMu.Unlock()
-	downloads[url] = slices.Clone(data)
+	downloads[url] = sync.OnceValue(data)
 }
 
 // SetDownload makes url downloadable on this machine only, taking
@@ -852,7 +868,10 @@ func (m *Machine) download(url string) ([]byte, bool) {
 	downloadsMu.RLock()
 	defer downloadsMu.RUnlock()
 	data, ok := downloads[url]
-	return data, ok
+	if !ok {
+		return nil, false
+	}
+	return data(), true
 }
 
 // mkdirParents creates the missing directories above p. The caller holds

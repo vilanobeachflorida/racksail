@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { bare } from "../test/fixtures.ts";
-import { decodeSettings, mfaPassed, refuse, signIn, type JSONObject, type Message, type MFAResult } from "./index.ts";
+import {
+  AddonError, decodeSettings, failed, invalid, mfaPassed, refuse, signIn, type AIChatAnswer, type AIChatRequest, type AIToolCall,
+  type BillingNotice, type FailoverAddress, type JSONObject, type Message, type MFAResult,
+} from "./index.ts";
 import { FakePanel, Failure } from "./testing.ts";
 
 async function withPanel(addon: ReturnType<typeof bare>, fn: (panel: FakePanel) => Promise<void>): Promise<void> {
@@ -89,5 +93,127 @@ test("delivers notifications", async () => {
     await assert.rejects(panel.provide("notifier", "send", {}, ["not", "a", "message"]), /isn't an object/);
     await assert.rejects(panel.provide("notifier", "send", {}, { title: 1 }), /title isn't a string/);
     await assert.rejects(panel.provide("dns", "zones"), /doesn't provide dns/);
+  });
+});
+
+// Every capability the protocol document describes method by method has a
+// helper registering those methods. Importer, whose inventories hold the
+// archive's items, takes provide and the bodies the document describes.
+test("has a helper for each capability the protocol describes", async () => {
+  const doc = JSON.parse(await readFile(new URL("../../../spec/addon-protocol.json", import.meta.url), "utf8")) as { paths: Record<string, unknown> };
+  const described = new Map<string, string[]>();
+  for (const path of Object.keys(doc.paths)) {
+    const m = /^\/provide\/([a-z][a-z0-9-]*)\/([a-z][a-z0-9-]*)$/.exec(path);
+    if (m?.[1] && m[2] && m[1] !== "importer") described.set(m[1], [...(described.get(m[1]) ?? []), m[2]]);
+  }
+  assert.ok(described.size > 0, "the protocol document describes no capability's methods");
+  const closed = () => {
+    throw failed("closed");
+  };
+  const addon = bare();
+  addon.provideDNS(closed);
+  addon.provideSignIn(closed);
+  addon.provideSecondStep(closed);
+  addon.provideNotifier(closed);
+  addon.provideAI(closed);
+  addon.provideBilling(closed);
+  addon.provideFailoverIPs(closed);
+  await withPanel(addon, async (panel) => {
+    for (const [capability, methods] of described) {
+      for (const method of methods) {
+        // A method that is there answers with what went wrong in it, not that it isn't there.
+        await assert.rejects(panel.provide(capability, method, {}, {}), (e: unknown) => e instanceof Failure && e.status !== 404,
+          `${capability} has no helper with ${method}`);
+      }
+    }
+  });
+});
+
+test("answers the assistant's rounds", async () => {
+  const addon = bare();
+  const rounds: AIChatRequest[] = [];
+  addon.provideAI((settings) => {
+    const { apiKey } = decodeSettings(settings, ["apiKey"]);
+    if (!apiKey) throw invalid("give the provider's API key");
+    return {
+      chat: (round): AIChatAnswer => {
+        rounds.push(round);
+        const last = round.messages[round.messages.length - 1];
+        if (last?.role === "tool") return { text: `The tool said ${last.content}`, usage: { input: 20, output: 5 }, stop: "end_turn" };
+        // No arguments at all go out as an empty object.
+        return { toolCalls: [{ id: "call_1", name: round.tools?.[0]?.name ?? "" } as AIToolCall], usage: { input: 12, output: 4 } };
+      },
+    };
+  });
+  await withPanel(addon, async (panel) => {
+    const round = {
+      model: "large-2", system: "Be brief.", maxTokens: 512,
+      messages: [{ role: "user", content: "Which sites are down?" }],
+      tools: [{ name: "list_sites", description: "Lists the sites", schema: { type: "object" } }],
+      // What a later panel adds to a round doesn't stop the model.
+      temperature: 0.2,
+    };
+    const answer = await panel.provide<AIChatAnswer>("ai", "chat", { apiKey: "k-123" }, round);
+    assert.deepEqual(answer, { toolCalls: [{ id: "call_1", name: "list_sites", arguments: {} }], usage: { input: 12, output: 4 } });
+    assert.equal(rounds[0]?.model, "large-2");
+    const next = {
+      ...round,
+      messages: [...round.messages, { role: "assistant", toolCalls: answer.toolCalls ?? [] }, { role: "tool", toolCallId: "call_1", name: "list_sites", content: "none" }],
+    } as unknown as JSONObject;
+    assert.deepEqual(await panel.provide("ai", "chat", { apiKey: "k-123" }, next), { text: "The tool said none", usage: { input: 20, output: 5 }, stop: "end_turn" });
+    await assert.rejects(panel.provide("ai", "chat", {}, round), (e: unknown) => e instanceof Failure && e.status === 422 && /API key/.test(e.message));
+    await assert.rejects(panel.provide("ai", "chat", { apiKey: "k" }, { ...round, messages: "hi" }), /messages isn't a list/);
+    await assert.rejects(panel.provide("ai", "chat", { apiKey: "k" }, { ...round, model: 7 }), /model isn't a string/);
+  });
+});
+
+test("tells a billing system what happened to its accounts", async () => {
+  const addon = bare();
+  const notices = new Map<string, BillingNotice>();
+  addon.provideBilling(() => ({
+    notify: (notice) => {
+      if (notice.account.slug === "unknown") throw failed(`the billing system doesn't know ${notice.account.slug}`);
+      if (!notices.has(notice.id)) notices.set(notice.id, notice);
+    },
+  }));
+  await withPanel(addon, async (panel) => {
+    const notice = {
+      id: "evt_01", event: "hosting.usage.monthly", time: "2026-11-01T00:00:00Z", plan: "starter",
+      account: { id: "acct_01", slug: "acme", customer: "C-7", service: "S-9" },
+      usage: [{ meter: "hosting.bandwidth", unit: "bytes", value: 5368709120, limit: 107374182400 }],
+      period: { start: "2026-10-01T00:00:00Z", end: "2026-11-01T00:00:00Z" },
+    };
+    assert.deepEqual(await panel.provide("billing", "notify", {}, notice), {});
+    // A notice sent again after a failure keeps its id.
+    assert.deepEqual(await panel.provide("billing", "notify", {}, notice), {});
+    assert.equal(notices.size, 1);
+    assert.equal(notices.get("evt_01")?.usage?.[0]?.value, 5368709120);
+    await assert.rejects(panel.provide("billing", "notify", {}, { ...notice, id: "evt_02", account: { id: "acct_02", slug: "unknown" } }),
+      (e: unknown) => e instanceof Failure && e.status === 502);
+    await assert.rejects(panel.provide("billing", "notify", {}, { ...notice, id: 7 }), /id isn't a string/);
+    await assert.rejects(panel.provide("billing", "notify", {}, { ...notice, account: "acme" }), /account isn't an object/);
+  });
+});
+
+test("moves failover addresses", async () => {
+  const addon = bare();
+  const routes = new Map([["198.51.100.40", "101"], ["2001:db8::1", ""]]);
+  addon.provideFailoverIPs(() => ({
+    list: () => [...routes].map(([address, target]): FailoverAddress => (target ? { address, target, id: `ip-${address}` } : { address, id: `ip-${address}` })),
+    route: (address, server) => {
+      if (!routes.has(address)) throw new AddonError(`the account has no address ${address}`, 404, "floating.unknown_address");
+      routes.set(address, server);
+    },
+  }));
+  await withPanel(addon, async (panel) => {
+    assert.deepEqual(await panel.provide("failover-ip", "list"), {
+      addresses: [{ address: "198.51.100.40", target: "101", id: "ip-198.51.100.40" }, { address: "2001:db8::1", id: "ip-2001:db8::1" }],
+    });
+    assert.deepEqual(await panel.provide("failover-ip", "route", {}, { address: "2001:db8::1", server: "102" }), {});
+    assert.equal(routes.get("2001:db8::1"), "102");
+    await assert.rejects(panel.provide("failover-ip", "route", {}, { address: "203.0.113.9", server: "102" }), (e: unknown) => e instanceof Failure && e.status === 404);
+    await assert.rejects(panel.provide("failover-ip", "route", {}, { address: "not-an-address", server: "102" }), /needs an address and a server/);
+    await assert.rejects(panel.provide("failover-ip", "route", {}, { address: "198.51.100.40" }), /needs an address and a server/);
+    await assert.rejects(panel.provide("failover-ip", "route", {}, { address: "198.51.100.40", server: "102", zone: "x" }), /doesn't take/);
   });
 });

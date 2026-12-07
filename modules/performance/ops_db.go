@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -34,8 +34,8 @@ const (
 var vendorUpstream = map[string]string{engineMySQL: "mysql", enginePercona: "percona-server"}
 
 var (
-	serverNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,19}$`)
-	versionPattern    = regexp.MustCompile(`^[0-9]{1,2}(\.[0-9]{1,2})?$`)
+	serverNamePattern = lazyregexp.New(`^[a-z][a-z0-9-]{1,19}$`)
+	versionPattern    = lazyregexp.New(`^[0-9]{1,2}(\.[0-9]{1,2})?$`)
 	engines           = []string{engineMariaDB, engineMySQL, enginePercona, enginePostgreSQL, engineValkey, engineMemcached}
 )
 

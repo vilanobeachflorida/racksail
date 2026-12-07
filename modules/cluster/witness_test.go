@@ -1,7 +1,8 @@
 package cluster
 
 import (
-	"encoding/json"
+	"context"
+	"fmt"
 	"net/netip"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
 )
 
 // A pair doesn't fail over on its own while its standby still reaches the
@@ -199,42 +201,25 @@ func TestFailoverNeedsTheStandby(t *testing.T) {
 // has gone by as the primary had to be down.
 func TestFailedAutomaticFailoverWaitsToTryAgain(t *testing.T) {
 	ctx := t.Context()
-	e, m, web2, _ := clusterOfTwo(t)
-	web3 := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13"}, true)
-	id := standbyPairOf(t, e, web3, web2)
-	// web2 answers the check, then runs a release the panel gives no work
-	// while the failover runs, which fails it before it moves anything.
-	setSkew := func(skew string) {
-		t.Helper()
-		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
-			r, err := tx.Get(ctx, web2)
-			if err != nil {
-				return err
-			}
-			var st ServerStatus
-			if err := json.Unmarshal(r.Status, &st); err != nil {
-				return err
-			}
-			st.Skew = skew
-			raw, err := json.Marshal(st)
-			if err != nil {
-				return err
-			}
-			return tx.UpdateStatus(ctx, web2, raw)
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	was, err := Server.Get(ctx, e.Store, web2)
+	// web2 runs the next major release, which the panel gives no work, so
+	// the failover fails before it moves anything. The watch reaches web2
+	// all the same, as an upgrade does, so web2 answers the check; the
+	// failover's job doesn't, however soon it starts. Changing the release
+	// the panel keeps for web2 around the watch instead would race that job,
+	// which may start before the watch returns, and the reconcile that reads
+	// web2's release again.
+	next := fmt.Sprintf("v%d.0.0", parseVersion(updates.Build().Version).major+1)
+	e, m, web2, _ := clusterOfTwoOn(t, next, nil, nil)
+	s, err := Server.Get(ctx, e.Store, web2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch := func() {
-		t.Helper()
-		setSkew(was.Status.Skew)
-		m.watchStandbys(ctx)
-		setSkew(SkewUnsupported)
+	if s.Status.Skew != SkewUnsupported {
+		t.Fatalf("web2 on %s stands %q to the panel, want %q", next, s.Status.Skew, SkewUnsupported)
 	}
+	web3 := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13"}, true)
+	id := standbyPairOf(t, e, web3, web2)
+	watch := func() { m.watchStandbys(context.WithValue(ctx, upgradeCall{}, true)) }
 	tries := func() int {
 		t.Helper()
 		e.Settle(t)

@@ -111,8 +111,15 @@ func ConvertSteps(a *Answers, binary string) ([]Step, error) {
 	}
 	steps = append(steps, Step{Title: "Create Racksail's directories", Ops: dirs})
 	if a.Hostname != "" {
-		short, _, _ := strings.Cut(a.Hostname, ".")
-		steps = append(steps, Step{Title: "Set the hostname", Ops: []agent.Step{agent.SetHostname.Step(agent.HostnameInput{Name: short})}})
+		// A name with a domain is set in /etc/hosts too, as on a server the
+		// installer image installed, so the server's fully qualified name,
+		// and with it the network settings' domain, is the one asked for.
+		short, _, dotted := strings.Cut(a.Hostname, ".")
+		names := agent.HostnameInput{Name: short}
+		if dotted {
+			names.FQDN = a.Hostname
+		}
+		steps = append(steps, Step{Title: "Set the hostname", Ops: []agent.Step{agent.SetHostname.Step(names)}})
 	}
 	steps = append(steps, DefaultSteps()...)
 	if handover, ok, err := AdminHandover(a); err != nil {
@@ -129,9 +136,10 @@ func ConvertSteps(a *Answers, binary string) ([]Step, error) {
 		agent.InstallConsoleScreen.Step(agent.ConsoleScreenInput{Binary: binary}),
 	}})
 	steps = append(steps, Step{Title: "Start the agent, the panel and their sockets", Ops: []agent.Step{
-		agent.EnableUnits.Step(agent.UnitsInput{Names: []string{AgentUnit, PanelSocket, PanelUnit, EdgeSocket}}),
+		agent.EnableUnits.Step(agent.UnitsInput{Names: []string{AgentUnit, PanelSocket, AddonsSocket, PanelUnit, EdgeSocket}}),
 		agent.StartUnit.Step(agent.UnitInput{Name: AgentUnit}),
 		agent.StartUnit.Step(agent.UnitInput{Name: PanelSocket}),
+		agent.StartUnit.Step(agent.UnitInput{Name: AddonsSocket}),
 		agent.StartUnit.Step(agent.UnitInput{Name: PanelUnit}),
 		agent.StartUnit.Step(agent.UnitInput{Name: EdgeSocket}),
 	}})

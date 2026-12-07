@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -67,7 +67,7 @@ type Event struct {
 	Seq int64 `json:"-"`
 }
 
-var typePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*){2,}$`)
+var typePattern = lazyregexp.New(`^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*){2,}$`)
 
 // ValidType reports whether name looks like <module>.<name>.<verb>.
 func ValidType(name string) bool { return typePattern.MatchString(name) }

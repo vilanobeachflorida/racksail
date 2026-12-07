@@ -5,12 +5,13 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Firewall applies nftables rulesets. Rulesets are rendered as nft syntax by
@@ -40,7 +41,7 @@ type RulesetTable struct {
 
 var (
 	nftFamilies             = []string{"inet", "ip", "ip6", "bridge", "netdev", "arp"}
-	rulesetTableNamePattern = regexp.MustCompile(`^racksail[A-Za-z0-9_-]{0,56}$`)
+	rulesetTableNamePattern = lazyregexp.New(`^racksail[A-Za-z0-9_-]{0,56}$`)
 	// nftDirectives read other files, or define variables that could hide
 	// what a statement says from this check.
 	nftDirectives = []string{"include", "define", "redefine", "undefine"}
@@ -370,7 +371,7 @@ func portNumber(s string) (int, bool) {
 
 // cgroupNamePattern is one control group of a path, as systemd names
 // them: a slice, a service or a scope.
-var cgroupNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,254}\.(?:slice|service|scope)$`)
+var cgroupNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,254}\.(?:slice|service|scope)$`)
 
 // ValidCgroupPath reports whether v is a control group a set of cgroups
 // holds, which nft takes by its path below /sys/fs/cgroup, such as
@@ -388,7 +389,7 @@ func ValidCgroupPath(v string) bool {
 	return true
 }
 
-var nftNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
+var nftNamePattern = lazyregexp.New(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 
 // Valid reports whether the set reference names a set Racksail may change.
 func (s SetRef) Valid() bool {
@@ -458,7 +459,7 @@ type Sysctl interface {
 	Set(ctx context.Context, key, value string) error
 }
 
-var sysctlKeyPattern = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_-]+)+$`)
+var sysctlKeyPattern = lazyregexp.New(`^[a-z0-9_]+(\.[a-z0-9_-]+)+$`)
 
 // ValidSysctlKey reports whether key looks like net.core.somaxconn.
 func ValidSysctlKey(key string) bool { return sysctlKeyPattern.MatchString(key) }

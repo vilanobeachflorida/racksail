@@ -210,7 +210,7 @@ func (s *networkScreen) view(m *Model) string {
 	case s.repair:
 		b.WriteString(wrap(m.say("installer.network.repair.lead"), 76))
 	case s.console:
-		b.WriteString(wrap(m.say("installer.network.console.lead", "wait", humanDuration(m.w, m.con.opts.Confirm)), 76))
+		b.WriteString(wrap(m.say("installer.network.console.lead", "wait", installer.HumanDurationIn(m.w, m.con.opts.Confirm)), 76))
 	default:
 		b.WriteString(wrap(m.say("installer.network.lead"), 76))
 	}

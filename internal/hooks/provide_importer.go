@@ -11,7 +11,6 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -296,20 +296,20 @@ type IMAPEndpoint struct {
 // with the values filled in, name them the same way.
 type SecretSetting string
 
-var secretSettingPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z][A-Za-z0-9_-]*)*$`)
+var secretSettingPattern = lazyregexp.New(`^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z][A-Za-z0-9_-]*)*$`)
 
 // Valid reports whether s is a settings path.
 func (s SecretSetting) Valid() bool { return secretSettingPattern.MatchString(string(s)) }
 
 var (
-	transferIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-	headerPattern     = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$")
-	certPattern       = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	hostPattern       = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9])?)*\.?$`)
+	transferIDPattern = lazyregexp.New(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+	headerPattern     = lazyregexp.New("^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$")
+	certPattern       = lazyregexp.New(`^[0-9a-f]{64}$`)
+	hostPattern       = lazyregexp.New(`^[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9])?)*\.?$`)
 	// sshUserPattern keeps users to plain names: one starting with a dash
 	// would reach ssh as an option, such as -oProxyCommand=..., and one
 	// with an @ or a colon would change the host rsync reaches.
-	sshUserPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
+	sshUserPattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
 )
 
 // Limits on what a transfer says, which come from importers, add-ons'
@@ -577,7 +577,7 @@ func (h *HTTPEndpoint) validate() error {
 // numericLabel is a label the C library reads as a number, which makes a
 // name it ends an address in shorthand, such as 127.1 or 0x7f.1, however
 // many labels it has.
-var numericLabel = regexp.MustCompile(`^([0-9]+|0[xX][0-9A-Fa-f]*)$`)
+var numericLabel = lazyregexp.New(`^([0-9]+|0[xX][0-9A-Fa-f]*)$`)
 
 // remoteHost refuses hosts written as this server itself rather than a
 // source: loopback and unspecified addresses, link-local ones, where cloud

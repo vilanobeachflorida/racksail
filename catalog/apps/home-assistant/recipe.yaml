@@ -96,7 +96,10 @@ upgrade:
     the new version starts, so its data is snapshotted first, and restoring that snapshot is the way back.
 uninstall:
   keepData: true
-  notes: Home Assistant's configuration, history and automations are kept unless you choose otherwise.
+  notes: >-
+    Unless you choose to remove the data, Home Assistant itself is kept, still running your automations, with its
+    configuration and history. It stays on the Containers page, where you can stop it, or remove it, which deletes
+    its data after a snapshot; until then Home Assistant can't be installed again.
 tests:
   inputs: {domain: home.example.test}
   timeoutSeconds: 600

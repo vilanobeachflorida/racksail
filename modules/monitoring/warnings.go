@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -378,7 +378,7 @@ func (w *warner) errorSpikes(ctx context.Context, ds *dataStore, s settingsOf, n
 	return out, nil
 }
 
-var sshFailure = regexp.MustCompile(`(?:Failed password|Invalid user|authentication failure).* from ([0-9a-fA-F:.]+)`)
+var sshFailure = lazyregexp.New(`(?:Failed password|Invalid user|authentication failure).* from ([0-9a-fA-F:.]+)`)
 
 // maxLoginFailures is the most failed sign-ins the settings can count as
 // an attack, the maximum of their loginFailures.

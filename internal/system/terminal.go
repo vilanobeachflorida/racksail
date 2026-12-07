@@ -4,7 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"regexp"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Terminals open the shells of the panel's web terminal: the server's own
@@ -38,7 +39,7 @@ type TerminalOptions struct {
 	From string `json:"from,omitempty"`
 }
 
-var termPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$`)
+var termPattern = lazyregexp.New(`^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$`)
 
 // Validate checks the options.
 func (o TerminalOptions) Validate() error {

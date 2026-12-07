@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Files the tuning renderers produce.
@@ -111,7 +112,7 @@ var interfaceSysctls = map[string][]string{
 	"net.ipv6.conf.": {"accept_redirects", "forwarding", "accept_ra", "disable_ipv6", "proxy_ndp", "use_tempaddr", "autoconf"},
 }
 
-var interfaceNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,15}$`)
+var interfaceNamePattern = lazyregexp.New(`^[A-Za-z0-9_-]{1,15}$`)
 
 // TunableSysctl reports whether key is a kernel parameter Racksail sets.
 func TunableSysctl(key string) bool {
@@ -151,7 +152,7 @@ func CheckSysctl(key, value string) error {
 // BBR, and connection tracking so its parameters exist.
 var KernelModules = []string{"tcp_bbr", "nf_conntrack"}
 
-var sysctlValuePattern = regexp.MustCompile(`^[A-Za-z0-9 ._:,/-]{1,256}$`)
+var sysctlValuePattern = lazyregexp.New(`^[A-Za-z0-9 ._:,/-]{1,256}$`)
 
 // RenderSysctl renders a sysctl.d file.
 func RenderSysctl(values map[string]string) ([]byte, error) {
@@ -166,7 +167,7 @@ func RenderSysctl(values map[string]string) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-var moduleNamePattern = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
+var moduleNamePattern = lazyregexp.New(`^[a-z0-9_-]{1,64}$`)
 
 // RenderModulesLoad renders a modules-load.d file.
 func RenderModulesLoad(modules []string) ([]byte, error) {
@@ -239,9 +240,9 @@ type UnattendedUpgrades struct {
 }
 
 var (
-	originPattern     = regexp.MustCompile(`^[A-Za-z0-9=,.:${}_ +/-]{1,200}$`)
-	timeOfDayPattern  = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
-	aptPackagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.+*-]{0,99}$`)
+	originPattern     = lazyregexp.New(`^[A-Za-z0-9=,.:${}_ +/-]{1,200}$`)
+	timeOfDayPattern  = lazyregexp.New(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	aptPackagePattern = lazyregexp.New(`^[a-z0-9][a-z0-9.+*-]{0,99}$`)
 	aptCommentHeader  = "// " + strings.TrimPrefix(GeneratedHeader, "# ")
 )
 
@@ -312,7 +313,7 @@ type TimeSync struct {
 	Fallback []string `json:"fallback,omitempty"`
 }
 
-var ntpServerPattern = regexp.MustCompile(`^[A-Za-z0-9.:-]{1,253}$`)
+var ntpServerPattern = lazyregexp.New(`^[A-Za-z0-9.:-]{1,253}$`)
 
 // DefaultNTPServers are Debian's pool.
 var DefaultNTPServers = []string{"0.debian.pool.ntp.org", "1.debian.pool.ntp.org", "2.debian.pool.ntp.org", "3.debian.pool.ntp.org"}

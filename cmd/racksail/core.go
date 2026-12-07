@@ -29,6 +29,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/hooks/addons"
 	"github.com/vilanobeachflorida/racksail/internal/hooks/rules"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
+	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
@@ -40,6 +41,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
 	"github.com/vilanobeachflorida/racksail/internal/webui"
+	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
 // core is what the panel runs: the store, the change pipeline and
@@ -71,6 +73,9 @@ type core struct {
 	// publishing is what the panel does with the edge for modules, and
 	// answers the edge about requests to what it publishes.
 	publishing *publishing.Service
+	// consoleRequests follows how the panel answers what the server's
+	// console asks of it.
+	consoleRequests installer.RequestStats
 	// cancel ends the background work, which work counts, so stop can wait
 	// for it before closing the database.
 	cancel context.CancelFunc
@@ -79,8 +84,9 @@ type core struct {
 
 // newCore wires the panel's services around an agent client and an edge
 // router. Resources, change sets, jobs, the timeline, the audit log and
-// webhook deliveries are kept in the panel database. socket says whether
-// the panel answers the edge on the socket systemd passed in.
+// webhook deliveries are kept in the panel database. sockets are the ones
+// systemd passed in: whether the edge has one says where it reaches the
+// panel, and the add-ons' one is where they call it.
 // outside is how the panel reaches beyond the server for what catalogs'
 // recipes install: the zero value is the network, as on a server.
 type outside struct {
@@ -90,7 +96,7 @@ type outside struct {
 	visits *http.Client
 }
 
-func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClient agent.Client, router edge.Router, socket bool, reach outside) (c *core, err error) {
+func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClient agent.Client, router edge.Router, sockets passedSockets, reach outside) (c *core, err error) {
 	if err := checkRegistries(); err != nil {
 		return nil, err
 	}
@@ -385,7 +391,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	// The edge is the core's, so publishing through it is too, whichever
 	// modules are on.
-	edges, err := newPublishing(ctx, cfg, db, svc, router, authorizer, runner, socket, log)
+	edges, err := newPublishing(ctx, cfg, db, svc, router, authorizer, runner, sockets.edge != nil, log)
 	if err != nil {
 		return nil, err
 	}
@@ -439,6 +445,10 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 			}
 			return failed[ids[0]]
 		}},
+		// Only the panel on a server answers the console, from when it
+		// starts to.
+		{Name: "console_requests", Check: c.consoleRequests.Check, Active: func() bool { return c.consoleRequests.State().Started }},
+		{Name: "console", Check: c.checkConsole},
 	}...)
 	c.health = append(c.health, moduleHealthChecks(reg, manager, svc)...)
 	// A module that doesn't start is reported by the health check rather
@@ -471,7 +481,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	// panel through their gateway.
 	addonRuntime.Load(ctx)
 	c.work.Go(func() { addonRuntime.Run(ctx) })
-	c.work.Go(func() { c.serveAddonGateway(ctx) })
+	c.work.Go(func() { c.serveAddonGateway(ctx, sockets.addons) })
 	// The update settings exist from the first start; then the updater
 	// finishes an update the panel restarted onto and looks for releases.
 	if err := updater.Boot(ctx); err != nil {
@@ -690,11 +700,18 @@ func (c *core) metrics(ctx context.Context) ([]api.Metric, error) {
 		return nil, err
 	}
 	r := c.runner.Stats()
+	cr := c.consoleRequests.State()
 	gauge := func(name, help string, v float64) api.Metric { return api.Metric{Name: name, Help: help, Value: v} }
 	counter := func(name, help string, v int64) api.Metric {
 		return api.Metric{Name: name, Help: help, Counter: true, Value: float64(v)}
 	}
-	return []api.Metric{
+	flag := func(name, help string, on bool) api.Metric {
+		if on {
+			return gauge(name, help, 1)
+		}
+		return gauge(name, help, 0)
+	}
+	out := []api.Metric{
 		gauge("racksail_jobs_queued", "Jobs waiting for a worker.", float64(q.Queued)),
 		gauge("racksail_jobs_waiting", "Jobs waiting for a later time, such as automatic retries.", float64(q.Waiting)),
 		gauge("racksail_jobs_running", "Jobs running now.", float64(q.Running)),
@@ -719,7 +736,46 @@ func (c *core) metrics(ctx context.Context) ([]api.Metric, error) {
 		// Sequence numbers are never reused, so the last one counts every
 		// event the timeline took.
 		counter("racksail_events_total", "Events published.", published),
-	}, nil
+		flag("racksail_console_requests_serving", "Whether the panel answers what the server's console asks of it: 1 when it does.", cr.Serving),
+		flag("racksail_console_requests_polling", "Whether the panel looks for the console's requests on a timer, as it can't watch their directory: 1 when it does.", cr.Polling),
+		counter("racksail_console_requests_answered_total", "Requests from the server's console the panel answered.", cr.Answered),
+		counter("racksail_console_requests_dropped_total", "Requests from the server's console found after it stopped waiting for them.", cr.Dropped),
+		counter("racksail_console_requests_stopped_total", "Times answering the server's console stopped on an error.", cr.Stopped),
+	}
+	// The first console is left out while the agent can't say how it is,
+	// which the agent's health check reports.
+	ctx, cancel := context.WithTimeout(ctx, consoleStateTimeout)
+	defer cancel()
+	if st, err := c.consoleState(ctx); err == nil {
+		out = append(out, flag("racksail_console_running", "Whether the server's first console, which shows the status screen, runs: 1 when it does.", st.Active()))
+	}
+	return out, nil
+}
+
+// consoleStateTimeout bounds asking the agent how the first console is,
+// so the metrics never wait long for it.
+const consoleStateTimeout = 2 * time.Second
+
+// consoleState asks the agent how the server's first console is, the
+// status screen on servers the image, the install script or the package set
+// up.
+func (c *core) consoleState(ctx context.Context) (system.UnitState, error) {
+	return agent.UnitStatus.Call(ctx, c.agent, agent.UnitStatusInput{Name: motd.ConsoleUnit}, agent.CallOptions{})
+}
+
+// checkConsole fails while the server's first console has failed, as when
+// what it runs stopped too often for systemd to start it again, so the
+// server's own screen shows nothing. A console that runs, or a server
+// without one, passes.
+func (c *core) checkConsole(ctx context.Context) error {
+	st, err := c.consoleState(ctx)
+	if err != nil {
+		return err
+	}
+	if st.Failed() {
+		return fmt.Errorf("the server's first console stopped and systemd doesn't start it again: systemctl restart %s brings it back, and journalctl -u %s says why it stopped", motd.ConsoleUnit, motd.ConsoleUnit)
+	}
+	return nil
 }
 
 // newHTTPServer returns a server with sensible timeouts for the panel. When

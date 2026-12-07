@@ -95,6 +95,35 @@ func TestWatchSerial(t *testing.T) {
 	if line, ok := findMarker(file, installStopped); !ok || !strings.HasPrefix(line, "Fix the answers") {
 		t.Errorf("answers that don't pass: %q, %v", line, ok)
 	}
+	unread := "racksail: /dev/sda is labelled RACKSAIL but has no answers.yaml at its root\r\nFix the answers or what they need, then press Enter to look for them again.\r\n"
+	if err := os.WriteFile(file, []byte(unread), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if line, ok := findMarker(file, installStopped); !ok || !strings.HasPrefix(line, "Fix the answers") {
+		t.Errorf("answers that can't be read: %q, %v", line, ok)
+	}
+}
+
+// The installed server's serial console passes once it shows agetty's
+// login prompt, and fails with its last lines when it never does.
+func TestCheckSerialLogin(t *testing.T) {
+	ctx := context.Background()
+	file := filepath.Join(t.TempDir(), "boot-serial.log")
+	booting := "[  OK  ] Started racksail-panel.service - Racksail panel.\r\n[  OK  ] Reached target multi-user.target - Multi-User System.\r\n"
+	if err := os.WriteFile(file, []byte(booting), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := checkSerialLogin(ctx, file, 20*time.Millisecond, time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "no login prompt") || !strings.Contains(err.Error(), "Multi-User System") {
+		t.Errorf("a console without a login prompt: %v", err)
+	}
+	prompt := booting + "\r\nDebian GNU/Linux 13 web1 ttyS0\r\n\r\nweb1 login: "
+	if err := os.WriteFile(file, []byte(prompt), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSerialLogin(ctx, file, 10*time.Second, time.Millisecond); err != nil {
+		t.Errorf("a console with a login prompt: %v", err)
+	}
 }
 
 func TestSudoAsksPassword(t *testing.T) {

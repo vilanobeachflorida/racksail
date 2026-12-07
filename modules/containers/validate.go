@@ -7,7 +7,6 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -68,13 +68,13 @@ const (
 )
 
 var (
-	devicePattern   = regexp.MustCompile(`^/dev/(dri(/(card|renderD)[0-9]+)?|tty(USB|ACM|AMA|S)[0-9]+|serial/by-(id|path)/[A-Za-z0-9._:+@-]+|bus/usb(/[0-9]{3}(/[0-9]{3})?)?|snd|net/tun|kvm|video[0-9]+|hidraw[0-9]+|apex_[0-9]+|uinput|input/event[0-9]+|fuse)$`)
-	hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
-	domainPattern   = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$`)
-	ifacePattern    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
-	userPattern     = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}(:[a-zA-Z0-9_.-]{1,64})?$`)
-	labelKeyPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}$`)
-	digestPattern   = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+	devicePattern   = lazyregexp.New(`^/dev/(dri(/(card|renderD)[0-9]+)?|tty(USB|ACM|AMA|S)[0-9]+|serial/by-(id|path)/[A-Za-z0-9._:+@-]+|bus/usb(/[0-9]{3}(/[0-9]{3})?)?|snd|net/tun|kvm|video[0-9]+|hidraw[0-9]+|apex_[0-9]+|uinput|input/event[0-9]+|fuse)$`)
+	hostnamePattern = lazyregexp.New(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+	domainPattern   = lazyregexp.New(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$`)
+	ifacePattern    = lazyregexp.New(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
+	userPattern     = lazyregexp.New(`^[a-zA-Z0-9_.-]{1,64}(:[a-zA-Z0-9_.-]{1,64})?$`)
+	labelKeyPattern = lazyregexp.New(`^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}$`)
+	digestPattern   = lazyregexp.New(`^sha256:[a-f0-9]{64}$`)
 )
 
 // riskyCapabilities give a container power over the server, as privileged

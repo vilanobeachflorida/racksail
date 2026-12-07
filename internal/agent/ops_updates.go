@@ -207,7 +207,13 @@ func ensurePackage(ctx context.Context, env *Env, name string) ([]system.Effect,
 	if len(installed) > 0 {
 		return nil, nil
 	}
-	candidates, err := env.System.Packages.Candidates(ctx, name)
+	pk := env.System.Packages
+	fresh := env.Check
+	var candidates []system.Package
+	err = withFreshLists(ctx, pk, &fresh, func() (err error) {
+		candidates, err = pk.Candidates(ctx, name)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +221,7 @@ func ensurePackage(ctx context.Context, env *Env, name string) ([]system.Effect,
 	if env.Check {
 		return effects, nil
 	}
-	return effects, env.System.Packages.Install(ctx, system.PackageRequest{Name: name})
+	return effects, withFreshLists(ctx, pk, &fresh, func() error { return pk.Install(ctx, system.PackageRequest{Name: name}) })
 }
 
 // ConfigureUpdatesInput configures automatic updates.

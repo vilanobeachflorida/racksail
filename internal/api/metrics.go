@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -32,7 +32,7 @@ type Metric struct {
 	Value   float64
 }
 
-var metricName = regexp.MustCompile(`^racksail_[a-z][a-z0-9_]*$`)
+var metricName = lazyregexp.New(`^racksail_[a-z][a-z0-9_]*$`)
 
 // apiMetrics are the API's own metrics.
 func (s *Server) apiMetrics() []Metric {

@@ -7,13 +7,13 @@ import (
 	"html"
 	"io"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -91,9 +91,9 @@ type ImportedApp struct {
 const maxTemplate = 1 << 20
 
 var (
-	webUIPort     = regexp.MustCompile(`\[PORT:(\d{1,5})\]`)
-	nameCleaner   = regexp.MustCompile(`[^a-z0-9-]+`)
-	markupPattern = regexp.MustCompile(`<[^>]*>|\[/?[a-zA-Z]+[^\]]*\]`)
+	webUIPort     = lazyregexp.New(`\[PORT:(\d{1,5})\]`)
+	nameCleaner   = lazyregexp.New(`[^a-z0-9-]+`)
+	markupPattern = lazyregexp.New(`<[^>]*>|\[/?[a-zA-Z]+[^\]]*\]`)
 )
 
 // appName turns a template's name into an app's name, as a migration's

@@ -25,7 +25,8 @@ import (
 // firewall comes in a change set of its own, so nothing about the server's
 // names or addresses can keep it from being set up. The addresses are
 // recorded as configured elsewhere, so nothing about the network changes
-// until someone asks for it.
+// until someone asks for it. What the change sets don't carry out goes to
+// the reconcile queue, which tries it again.
 func (m *Module) ensureSetUp(ctx context.Context, svc *modules.Services) error {
 	fw, err := singleton(ctx, svc.Store, Firewall)
 	if err != nil {
@@ -36,25 +37,70 @@ func (m *Module) ensureSetUp(ctx context.Context, svc *modules.Services) error {
 		return err
 	}
 	var errs []error
+	var made []*changeset.ChangeSet
 	if fw == nil {
-		if err := m.setUpFirewall(ctx, svc); err != nil {
+		cs, err := m.setUpFirewall(ctx, svc)
+		if err != nil {
 			errs = append(errs, fmt.Errorf("setting up the firewall: %w", err))
+		} else {
+			made = append(made, cs)
 		}
 	}
 	if settings == nil {
-		if err := m.setUpSettings(ctx, svc); err != nil {
+		cs, err := m.setUpSettings(ctx, svc)
+		if err != nil {
 			errs = append(errs, fmt.Errorf("recording the server's names and addresses: %w", err))
+		} else {
+			made = append(made, cs)
 		}
+	}
+	for _, cs := range made {
+		m.queueWhatFailed(ctx, svc, cs)
 	}
 	return errors.Join(errs...)
 }
 
+// queueWhatFailed waits for the job of a change set the module made on its
+// own, and hands the changes it didn't carry out to the reconcile queue,
+// which tries them again with a growing wait. A change set's job stops at
+// the first change that fails and leaves trying again to whoever asked for
+// it, and nobody asked for these: while nftables can't be installed because
+// the package lists can't be downloaded yet, the firewall would otherwise
+// wait for the next resync, and the addresses recorded after the first
+// wouldn't be tried until then.
+func (m *Module) queueWhatFailed(ctx context.Context, svc *modules.Services, cs *changeset.ChangeSet) {
+	if cs == nil || cs.Job == "" || svc.Jobs == nil || svc.Modules == nil {
+		return
+	}
+	if _, err := svc.Jobs.Wait(ctx, cs.Job); err != nil {
+		if ctx.Err() == nil {
+			svc.Log.Warn("waiting for the network module's first changes", "changeSet", cs.ID, "error", err)
+		}
+		return
+	}
+	final, err := svc.Pipeline.Get(ctx, cs.ID)
+	if err != nil {
+		if ctx.Err() == nil {
+			svc.Log.Warn("reading how the network module's first changes went", "changeSet", cs.ID, "error", err)
+		}
+		return
+	}
+	if final.State != changeset.StateFailed {
+		return
+	}
+	for _, c := range final.Changes {
+		if c.State != changeset.ChangeDone {
+			svc.Modules.Enqueue(c.ID, "the network module's first start couldn't apply it")
+		}
+	}
+}
+
 // setUpFirewall makes the firewall, which lets SSH in on the port sshd
 // listens on.
-func (m *Module) setUpFirewall(ctx context.Context, svc *modules.Services) error {
+func (m *Module) setUpFirewall(ctx context.Context, svc *modules.Services) (*changeset.ChangeSet, error) {
 	ssh, err := SSHPorts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	access := SSHAccess{Port: defaultSSHPort}
 	if len(ssh.Ports) > 0 {
@@ -67,46 +113,44 @@ func (m *Module) setUpFirewall(ctx context.Context, svc *modules.Services) error
 	}
 	spec, err := json.Marshal(FirewallSpec{SSH: access})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: systemActor, Title: "Set up the firewall", Changes: []changeset.Change{
+	return svc.Pipeline.Submit(ctx, changeset.Request{Actor: systemActor, Title: "Set up the firewall", Changes: []changeset.Change{
 		{Op: changeset.OpCreate, Kind: Firewall.Name(), Scope: store.ServerScope(), Spec: spec},
 	}})
-	return err
 }
 
 // setUpSettings records the server's names and, unless some were recorded
 // already, the addresses it has.
-func (m *Module) setUpSettings(ctx context.Context, svc *modules.Services) error {
+func (m *Module) setUpSettings(ctx context.Context, svc *modules.Services) (*changeset.ChangeSet, error) {
 	facts, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	host, domain := hostNames(facts.Hostname, facts.FQDN)
 	raw, err := json.Marshal(SettingsSpec{Hostname: host, Domain: domain, Blocklists: defaultBlocklists, MailProbe: defaultMailProbe})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	changes := []changeset.Change{{Op: changeset.OpCreate, Kind: Settings.Name(), Scope: store.ServerScope(), Spec: raw}}
 	existing, err := listAll(ctx, svc.Store, Address)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(existing) == 0 {
 		state, err := agent.GetNetworkState.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, spec := range discoveredAddresses(state) {
 			raw, err := json.Marshal(spec)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: raw})
 		}
 	}
-	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: systemActor, Title: "Record the server's network", Changes: changes})
-	return err
+	return svc.Pipeline.Submit(ctx, changeset.Request{Actor: systemActor, Title: "Record the server's network", Changes: changes})
 }
 
 // hostNames turns what the server is called now into the network

@@ -7,12 +7,12 @@ import (
 	"io"
 	"net"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -159,11 +159,11 @@ type Auth struct {
 }
 
 var (
-	authCookiePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	authCookiePattern = lazyregexp.New(`^[A-Za-z0-9_-]{1,64}$`)
 	// checkPattern is a path with an optional query of the characters a
 	// URL's query has without escapes and percent-escapes, and no braces,
 	// which Caddy would read as placeholders.
-	checkPattern = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*(\?[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*)?$`)
+	checkPattern = lazyregexp.New(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*(\?[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*)?$`)
 )
 
 // maxAuthHeaders bounds the headers a route's check passes on.
@@ -246,12 +246,12 @@ const (
 )
 
 var (
-	hostPattern    = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	routeIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	headerPattern  = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
-	envPattern     = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
-	splitPattern   = regexp.MustCompile(`^\.[a-z0-9]{1,15}$`)
-	certPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+	hostPattern    = lazyregexp.New(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	routeIDPattern = lazyregexp.New(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	headerPattern  = lazyregexp.New(`^[A-Za-z0-9-]{1,64}$`)
+	envPattern     = lazyregexp.New(`^[A-Z_][A-Z0-9_]{0,63}$`)
+	splitPattern   = lazyregexp.New(`^\.[a-z0-9]{1,15}$`)
+	certPattern    = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 )
 
 // cleanURLPath reports whether p is a clean path starting with /. Braces

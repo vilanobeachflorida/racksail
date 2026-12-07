@@ -327,6 +327,11 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 	info := kind.Info()
 	var old, next *store.Resource
 	var action store.Action
+	// unfit is why the kind couldn't fill in a new resource's defaults,
+	// such as a spec whose fields have the wrong types. It stops the change
+	// only once the authorizer has answered, so the attempt is recorded,
+	// denied or failed, as one the kind's validation refuses.
+	var unfit error
 	risk := info.Risks.Update
 	// A change to a resource no earlier change of the draft touched is
 	// planned against its stored version.
@@ -349,10 +354,7 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 		if len(next.Spec) == 0 {
 			next.Spec = json.RawMessage("{}")
 		}
-		if err := kind.Default(ctx, next); err != nil {
-			return err
-		}
-		if next.Server == "" && e.opts.Place != nil {
+		if unfit = kind.Default(ctx, next); unfit == nil && next.Server == "" && e.opts.Place != nil {
 			server, err := e.opts.Place(ctx, p.view, next)
 			if err != nil {
 				return err
@@ -424,6 +426,9 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 			e.refusal(ctx, p, actor, perm, next, err, title)
 		}
 	}()
+	if unfit != nil {
+		return unfit
+	}
 	if len(ch.Secrets) > 0 {
 		if ch.Op != OpCreate && ch.Op != OpUpdate {
 			return i18n.Invalid(i18n.Field("secrets", i18n.ErrBadValue, "reason", "only creating or updating a resource sets secrets"))
@@ -1560,13 +1565,25 @@ func (e *Engine) claimed(id store.ID) bool {
 // undoChanges builds the changes that revert a change set, last change
 // first: creates become deletes, updates and actions put the previous spec
 // and labels back, and deletes become creates with the same ID, placement,
-// labels and spec.
+// labels and spec. An update that changed nothing has nothing to revert,
+// but when what modules' hooks made for others was made for its resource,
+// the undo updates the resource again as it is now: the reverts of what
+// was made for it stand only as made for a resource the undo changes too
+// (decision D8), as the change set had to change it for them to stand.
 func (e *Engine) undoChanges(ctx context.Context, orig *ChangeSet) ([]Change, error) {
 	created := map[store.ID]bool{}
+	reverted := map[store.ID]bool{}
 	for _, c := range orig.Changes {
-		if c.Op == OpCreate {
+		switch {
+		case c.Op == OpCreate:
 			created[c.ID] = true
+		case !unchanged(c):
+			reverted[c.ID] = true
 		}
+	}
+	madeFor, err := e.ownersOfMade(ctx, orig)
+	if err != nil {
+		return nil, err
 	}
 	guarded := map[store.ID]bool{}
 	var out []Change
@@ -1585,7 +1602,21 @@ func (e *Engine) undoChanges(ctx context.Context, orig *ChangeSet) ([]Change, er
 		case OpUpdate, OpAction:
 			// Reverting an update of a resource whose creation is undone too
 			// would only be thrown away.
-			if created[c.ID] || (bytes.Equal(c.Before, c.After) && maps.Equal(c.Labels, c.LabelsBefore)) {
+			if created[c.ID] {
+				continue
+			}
+			if unchanged(c) {
+				// Another revert of the resource changes it already, and a
+				// resource that is gone is no one's to make anything for.
+				if !madeFor[c.ID] || reverted[c.ID] || guarded[c.ID] || !exists || cur.Deleted() {
+					continue
+				}
+				ch := Change{Op: OpUpdate, Kind: cur.Kind, ID: c.ID, Spec: cur.Spec, Labels: maps.Clone(cur.Labels), Revision: cur.Revision}
+				if ch.Labels == nil {
+					ch.Labels = map[string]string{}
+				}
+				guarded[c.ID] = true
+				out = append(out, ch)
 				continue
 			}
 			if !exists || cur.Deleted() {
@@ -1617,9 +1648,16 @@ func (e *Engine) undoChanges(ctx context.Context, orig *ChangeSet) ([]Change, er
 	return out, nil
 }
 
+// unchanged reports whether an update or an action left its resource's
+// spec and labels as they were.
+func unchanged(c ResourceChange) bool {
+	return (c.Op == OpUpdate || c.Op == OpAction) && bytes.Equal(c.Before, c.After) && maps.Equal(c.Labels, c.LabelsBefore)
+}
+
 // changedSince lists the resources an undo puts back or deletes whose
 // settings or labels aren't the ones the change set it undoes left them
 // with: the undo replaces what changed since too, which its preview says.
+// An update that keeps its resource as it is replaces nothing.
 func changedSince(orig, undo *ChangeSet) []store.ID {
 	left := map[store.ID]ResourceChange{}
 	for _, c := range orig.Changes {
@@ -1628,7 +1666,7 @@ func changedSince(orig, undo *ChangeSet) []store.ID {
 	var out []store.ID
 	for _, c := range undo.Changes {
 		was, ok := left[c.ID]
-		if !ok || c.Source != RequestSource || slices.Contains(out, c.ID) {
+		if !ok || c.Source != RequestSource || slices.Contains(out, c.ID) || unchanged(c) {
 			continue
 		}
 		labels := c.LabelsBefore

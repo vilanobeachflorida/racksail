@@ -311,7 +311,7 @@ type diagnosis struct {
 
 // get calls a reading operation of the API as whoever asked.
 func (d *diagnosis) get(opID string, args map[string]any) (int, []byte, bool) {
-	tool, ok := d.m.chat.cat.Tool(d.m.chat.apiDoc(), opID)
+	tool, ok := d.m.chat.tool(opID)
 	if !ok {
 		return 0, nil, false
 	}
@@ -407,7 +407,7 @@ func (d *diagnosis) find(l lookup, target string) (map[string]any, string, []any
 		}
 		return nil, "no_id", []any{"target", target}
 	}
-	tool, _ := d.m.chat.cat.Tool(d.m.chat.apiDoc(), l.list)
+	tool, _ := d.m.chat.tool(l.list)
 	if target == "" {
 		var p page
 		if !d.getJSON(l.list, map[string]any{"limit": maxChoices + 1}, &p) {
@@ -796,7 +796,7 @@ func (d *diagnosis) target(l lookup) (map[string]any, bool) {
 	} else {
 		d.titled(l.all)
 	}
-	if _, ok := d.m.chat.cat.Tool(d.m.chat.apiDoc(), l.list); !ok || !d.on(l.module) {
+	if _, ok := d.m.chat.tool(l.list); !ok || !d.on(l.module) {
 		d.off("lookup", l.module)
 		return nil, false
 	}
@@ -1009,7 +1009,7 @@ func (d *diagnosis) certificates() {
 // the target names, point here and are verified, which the edge needs to
 // obtain and renew their certificates.
 func (d *diagnosis) siteCertificates(target string) bool {
-	if _, ok := d.m.chat.cat.Tool(d.m.chat.apiDoc(), siteLookup.list); !ok {
+	if _, ok := d.m.chat.tool(siteLookup.list); !ok {
 		return false
 	}
 	var sites []map[string]any
@@ -1295,7 +1295,7 @@ func (d *diagnosis) migration() {
 		d.titled("migrations")
 	}
 	var lists []Tool
-	for _, t := range d.m.chat.cat.Tools(d.m.chat.apiDoc()) {
+	for _, t := range d.m.chat.tools() {
 		if t.Group == "migration" && !t.Mutating && strings.HasPrefix(t.Name, "list") && t.Kind != "" {
 			lists = append(lists, t)
 		}

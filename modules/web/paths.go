@@ -5,9 +5,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -92,7 +92,7 @@ func verificationPath(token string) string {
 // verificationRecord is where the TXT record goes.
 func verificationRecord(domain string) string { return "_racksail-verification." + domain }
 
-var hostLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+var hostLabel = lazyregexp.New(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // shortID is the end of a resource's ID, for names that must be short.
 func shortID(id store.ID) string {

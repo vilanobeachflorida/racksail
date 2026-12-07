@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2/validation"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // SchemaField turns what the JSON Schema validator found wrong with the
@@ -28,7 +30,7 @@ func SchemaField(path, message string) FieldError {
 // schemaFinding is one kind of message the validator gives, and the field
 // error it means.
 type schemaFinding struct {
-	pattern *regexp.Regexp
+	pattern *lazyregexp.Regexp
 	field   func(path string, args []string) FieldError
 }
 
@@ -91,10 +93,10 @@ func fixed(text string) func(path string, args []string) FieldError {
 
 // schemaPattern matches a message of the validator made from format, whose
 // %v, %d and %s become what the message says there.
-func schemaPattern(format string) *regexp.Regexp {
+func schemaPattern(format string) *lazyregexp.Regexp {
 	quoted := regexp.QuoteMeta(format)
 	quoted = strings.NewReplacer("%v", "(.*)", "%d", `(-?\d+)`, "%s", "(.*)").Replace(quoted)
-	return regexp.MustCompile("^" + quoted + "$")
+	return lazyregexp.New("^" + quoted + "$")
 }
 
 // schemaFindings are the validator's messages, checked in order: those with

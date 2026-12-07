@@ -8,12 +8,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // The edge tells the network module's brute-force watchers about sign-ins
@@ -52,7 +53,7 @@ const maxFaultScan = 256 << 10
 
 // rpcSignInFault is how WordPress's XML-RPC server answers a sign-in that
 // failed, once for each one a multicall tried.
-var rpcSignInFault = regexp.MustCompile(`<name>faultCode</name>\s*<value>\s*<(?:int|i4)>\s*403\s*</(?:int|i4)>`)
+var rpcSignInFault = lazyregexp.New(`<name>faultCode</name>\s*<value>\s*<(?:int|i4)>\s*403\s*</(?:int|i4)>`)
 
 // signInKind says which sign-ins a request may be: wp-login.php or
 // xmlrpc.php, by POST, or "" for anything else.

@@ -3,7 +3,6 @@ package ai
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -34,11 +34,12 @@ type Tool struct {
 	Destructive bool       `json:"destructive,omitempty" doc:"Whether it removes data"`
 	// Approval says every call needs the person's approval, in auto mode
 	// too, and AsksFor the fields that make a call need it: they route mail
-	// to, send data to or fetch from an address the call names. Calls whose
-	// arguments don't show all they change, such as a restore's or an
-	// add-on kind's, always need it.
+	// to, send data to or fetch from an address the call names, or accept
+	// something for the person, such as a license. Calls whose arguments
+	// don't show all they change, such as a restore's or an add-on kind's,
+	// always need it.
 	Approval bool     `json:"approval,omitempty" doc:"Whether every call needs your approval, in auto mode too: what it changes routes mail or reaches addresses its arguments name, or isn't all in its arguments, as with a restore or an add-on's kind"`
-	AsksFor  []string `json:"asksFor,omitempty" doc:"The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names"`
+	AsksFor  []string `json:"asksFor,omitempty" doc:"The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names, or accept something for you, such as a license"`
 	// Schema is what the tool takes: the operation's path and query
 	// parameters, and its body under body.
 	Schema json.RawMessage `json:"schema" doc:"What it takes, as a JSON schema: the operation's parameters, and its body under body"`
@@ -63,8 +64,15 @@ const (
 // Tools left out of what the assistant may call, each with why: whatever
 // sends email or requests to addresses of someone's choosing, or runs
 // commands of their choosing. The assistant has no free-form command, HTTP
-// or email tool.
+// or email tool. Reads count too, though they change nothing and never
+// wait for approval: looking up a name the call made up, or connecting to
+// a host it names, reaches servers a prompt injection chose, and the name
+// itself can carry what the model read to them.
 var deniedTools = map[string]string{
+	"scanBackupsHostKey":          "it connects to a host and port the call names to read their SSH host keys, which people compare with what the server's owner says in the panel",
+	"lookUpMigrationHostKeys":     "it connects to a host the call names to read its SSH host keys, which people compare with what the server's owner says in the panel",
+	"previewDnsImport":            "its zone transfers and scans query a server and names the call gives",
+	"checkSetup":                  "it looks up the names the call gives",
 	"sendHostingNotice":           "it emails a notice to the customers it is for",
 	"notifyHostingCustomer":       "it emails a customer",
 	"sendTestMailServer":          "it sends a message to an address the call names",
@@ -107,34 +115,31 @@ var deniedKinds = map[string]bool{"core.notification_channel": true, "core.smtp_
 // deniedActions are actions that send a message, whatever their kind.
 var deniedActions = map[string]bool{"notify": true, "send": true, "send_test": true, "test": true, "redeliver": true}
 
-var deniedPattern = regexp.MustCompile(`(?i)(terminal|console|exec|shell)`)
+var deniedPattern = lazyregexp.New(`(?i)(terminal|console|exec|shell)`)
 
-// catalog is the tools of an API document, made once for each document.
+// catalog is the tools of the panel's API, made once for each API. They
+// come from its whole document, which the panel builds when asked for
+// (api.Document), and which the catalog doesn't keep.
 type catalog struct {
 	mu    sync.Mutex
-	doc   *huma.OpenAPI
-	count int
+	api   huma.API
 	tools []Tool
 	index map[string]int
 }
 
-// Tools returns the tools of the API document: every operation people
-// may use that the assistant may call, grouped by module.
-func (c *catalog) Tools(doc *huma.OpenAPI) []Tool {
+// Tools returns the tools of an API: every operation people may use that
+// the assistant may call, grouped by module.
+func (c *catalog) Tools(a huma.API) []Tool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if doc == nil {
+	if a == nil {
 		return nil
 	}
-	n := 0
-	for _, p := range doc.Paths {
-		n += len(operationsOf(p))
-	}
-	if c.doc == doc && c.count == n && c.tools != nil {
+	if c.api == a && c.tools != nil {
 		return c.tools
 	}
-	c.doc, c.count = doc, n
-	c.tools = buildTools(doc)
+	c.api = a
+	c.tools = buildTools(api.Document(a))
 	c.index = make(map[string]int, len(c.tools))
 	for i, t := range c.tools {
 		c.index[t.Name] = i
@@ -143,8 +148,8 @@ func (c *catalog) Tools(doc *huma.OpenAPI) []Tool {
 }
 
 // Tool returns one tool by name.
-func (c *catalog) Tool(doc *huma.OpenAPI, name string) (Tool, bool) {
-	tools := c.Tools(doc)
+func (c *catalog) Tool(a huma.API, name string) (Tool, bool) {
+	tools := c.Tools(a)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	i, ok := c.index[name]
@@ -152,16 +157,6 @@ func (c *catalog) Tool(doc *huma.OpenAPI, name string) (Tool, bool) {
 		return Tool{}, false
 	}
 	return tools[i], true
-}
-
-func operationsOf(p *huma.PathItem) []*huma.Operation {
-	var out []*huma.Operation
-	for _, op := range []*huma.Operation{p.Get, p.Post, p.Put, p.Patch, p.Delete} {
-		if op != nil {
-			out = append(out, op)
-		}
-	}
-	return out
 }
 
 // buildTools makes the tools of an API document.

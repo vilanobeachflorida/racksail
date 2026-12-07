@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
@@ -60,7 +60,7 @@ type Options struct {
 // kernelConsole is a console= value the new system may keep: a screen,
 // a serial port with its optional speed, parity, bits and flow control,
 // or a hypervisor's console.
-var kernelConsole = regexp.MustCompile(`^(tty[0-9]{0,2}|ttyS[0-9]{1,2}|ttyAMA[0-9]{1,2}|hvc[0-9]{1,2})(,[0-9]{1,7}[noe]?[5-8]?r?)?$`)
+var kernelConsole = lazyregexp.New(`^(tty[0-9]{0,2}|ttyS[0-9]{1,2}|ttyAMA[0-9]{1,2}|hvc[0-9]{1,2})(,[0-9]{1,7}[noe]?[5-8]?r?)?$`)
 
 // KernelConsoles returns the console= values of a kernel command line, in
 // their order, which decides where the boot's messages go: the last one.
@@ -302,7 +302,7 @@ func sysusersAndTmpfiles() (users, dirs []byte, err error) {
 // enabledUnits start at boot on an installed server.
 var enabledUnits = []string{
 	"systemd-networkd.service", "systemd-resolved.service", "systemd-timesyncd.service", "ssh.service",
-	AgentUnit, PanelSocket, PanelUnit, EdgeSocket,
+	AgentUnit, PanelSocket, AddonsSocket, PanelUnit, EdgeSocket,
 }
 
 // handoverPath is where the panel finds its first admin, and restorePath

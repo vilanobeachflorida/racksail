@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -83,9 +83,9 @@ func (m *mounts) List(ctx context.Context) ([]system.Mount, error) {
 }
 
 var (
-	mountOptionPattern = regexp.MustCompile(`^[A-Za-z0-9=._:/@+-]+$`)
-	mountSourcePattern = regexp.MustCompile(`^[A-Za-z0-9/][A-Za-z0-9=._:/@+-]*$`)
-	fsTypePattern      = regexp.MustCompile(`^[a-z0-9.]+$`)
+	mountOptionPattern = lazyregexp.New(`^[A-Za-z0-9=._:/@+-]+$`)
+	mountSourcePattern = lazyregexp.New(`^[A-Za-z0-9/][A-Za-z0-9=._:/@+-]*$`)
+	fsTypePattern      = lazyregexp.New(`^[a-z0-9.]+$`)
 )
 
 // mountPoint checks that a mount point is a directory reached without a

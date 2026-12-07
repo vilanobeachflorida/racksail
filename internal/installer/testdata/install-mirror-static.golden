@@ -158,14 +158,28 @@
    | 
    | [Install]
    | WantedBy=sockets.target
+   --- /etc/systemd/system/racksail-addons.socket (0644)
+   | # Managed by Racksail. Changes made here are overwritten.
+   | 
+   | [Unit]
+   | Description=Racksail panel socket for add-ons
+   | Documentation=https://github.com/vilanobeachflorida/racksail
+   | 
+   | [Socket]
+   | ListenStream=/run/racksail/addons.sock
+   | SocketMode=0666
+   | Service=racksail-panel.service
+   | 
+   | [Install]
+   | WantedBy=sockets.target
    --- /etc/systemd/system/racksail-panel.service (0644)
    | # Managed by Racksail. Changes made here are overwritten.
    | 
    | [Unit]
    | Description=Racksail panel
    | Documentation=https://github.com/vilanobeachflorida/racksail
-   | Requires=racksail-panel.socket
-   | After=network-online.target racksail-agent.service racksail-panel.socket
+   | Requires=racksail-panel.socket racksail-addons.socket
+   | After=network-online.target racksail-agent.service racksail-panel.socket racksail-addons.socket
    | Wants=network-online.target racksail-agent.service
    | 
    | [Service]
@@ -373,7 +387,7 @@
    --- /var/lib/racksail/bootstrap.json (0600)
    | {"username":"admin","sshKeys":["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOVCx0Utmhvafzmm0HYOckUK9zP6j0GTY3znySw9HGV e2e@racksail.test"]}
 6. Set up Racksail and the admin's account
-   SetUpInstalledSystem {"binary":"/usr/local/bin/racksail","source":"/usr/local/bin/racksail","admin":{"username":"admin","sshKeys":["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOVCx0Utmhvafzmm0HYOckUK9zP6j0GTY3znySw9HGV e2e@racksail.test"]},"handovers":["/var/lib/racksail/bootstrap.json"],"enable":["systemd-networkd.service","systemd-resolved.service","systemd-timesyncd.service","ssh.service","racksail-agent.service","racksail-panel.socket","racksail-panel.service","racksail-edge.socket"]}
+   SetUpInstalledSystem {"binary":"/usr/local/bin/racksail","source":"/usr/local/bin/racksail","admin":{"username":"admin","sshKeys":["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOVCx0Utmhvafzmm0HYOckUK9zP6j0GTY3znySw9HGV e2e@racksail.test"]},"handovers":["/var/lib/racksail/bootstrap.json"],"enable":["systemd-networkd.service","systemd-resolved.service","systemd-timesyncd.service","ssh.service","racksail-agent.service","racksail-panel.socket","racksail-addons.socket","racksail-panel.service","racksail-edge.socket"]}
 7. Install the bootloader
    InstallBootloader {"arch":"amd64","esps":["/dev/vda2","/dev/vdb2"],"biosDisks":["/dev/vda","/dev/vdb"],"uefi":true}
 8. Unmount the new system

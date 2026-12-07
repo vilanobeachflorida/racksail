@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Rules adjust how a route answers before its handler does: what a site's
@@ -180,16 +181,16 @@ const (
 )
 
 var (
-	rulePathPattern   = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$`)
-	extensionPattern  = regexp.MustCompile(`^[a-z0-9]{1,10}$`)
-	tokenPattern      = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_|~-]{1,64}$`)
-	originPattern     = regexp.MustCompile(`^(\*|https?://[a-z0-9.-]+(:[0-9]{1,5})?)$`)
-	cookiePattern     = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_|~-]{1,64}$`)
-	contentTypeRegexp = regexp.MustCompile(`^[a-z]+/[a-z0-9.+-]+(; ?charset=[a-z0-9-]+)?$`)
-	usernamePattern   = regexp.MustCompile(`^[^:\s]{1,64}$`)
-	realmPattern      = regexp.MustCompile(`^[^"\r\n\x00]{0,64}$`)
-	bcryptPattern     = regexp.MustCompile(`^\$2[aby]?\$[0-9]{2}\$[./A-Za-z0-9]{53}$`)
-	placeholderWords  = regexp.MustCompile(`\{[a-z]+\}`)
+	rulePathPattern   = lazyregexp.New(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$`)
+	extensionPattern  = lazyregexp.New(`^[a-z0-9]{1,10}$`)
+	tokenPattern      = lazyregexp.New(`^[A-Za-z0-9!#$%&'*+.^_|~-]{1,64}$`)
+	originPattern     = lazyregexp.New(`^(\*|https?://[a-z0-9.-]+(:[0-9]{1,5})?)$`)
+	cookiePattern     = lazyregexp.New(`^[A-Za-z0-9!#$%&'*+.^_|~-]{1,64}$`)
+	contentTypeRegexp = lazyregexp.New(`^[a-z]+/[a-z0-9.+-]+(; ?charset=[a-z0-9-]+)?$`)
+	usernamePattern   = lazyregexp.New(`^[^:\s]{1,64}$`)
+	realmPattern      = lazyregexp.New(`^[^"\r\n\x00]{0,64}$`)
+	bcryptPattern     = lazyregexp.New(`^\$2[aby]?\$[0-9]{2}\$[./A-Za-z0-9]{53}$`)
+	placeholderWords  = lazyregexp.New(`\{[a-z]+\}`)
 )
 
 // checkRulePath checks a path pattern of a rule: a path starting with /,

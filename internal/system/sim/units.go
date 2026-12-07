@@ -6,11 +6,11 @@ import (
 	"context"
 	"io/fs"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -568,8 +568,8 @@ func matchesAny(name string, patterns []string) bool {
 }
 
 var (
-	propertyName  = regexp.MustCompile(`^[A-Z][A-Za-z]{1,63}$`)
-	propertyValue = regexp.MustCompile(`^[^\n\r\x00\\]{0,128}$`)
+	propertyName  = lazyregexp.New(`^[A-Z][A-Za-z]{1,63}$`)
+	propertyValue = lazyregexp.New(`^[^\n\r\x00\\]{0,128}$`)
 )
 
 // setPropertyHeader starts the drop-ins set-property writes, as systemd's.
@@ -909,16 +909,16 @@ func (m *Machine) seedUnitsAndPackages(now time.Time) {
 	release := kernelRelease(catalogEntry(kernelPackage[m.facts.Arch]).version, m.facts.Arch)
 	m.files["/boot/vmlinuz-"+release] = &node{mode: 0o644, modTime: now.Add(-72 * time.Hour), data: []byte("simulated kernel " + release)}
 	for _, name := range []string{
-		"racksail.slice", "racksail-accounts.slice", "racksail-panel.service", "racksail-panel.socket", "racksail-agent.service",
-		"racksail-edge.service", "racksail-edge.socket", "systemd-networkd.service", "systemd-journald.service",
-		"systemd-timesyncd.service", "ssh.service", "cron.service", "multi-user.target",
+		"racksail.slice", "racksail-accounts.slice", "racksail-panel.service", "racksail-panel.socket", "racksail-addons.socket",
+		"racksail-agent.service", "racksail-edge.service", "racksail-edge.socket", "systemd-networkd.service",
+		"systemd-journald.service", "systemd-timesyncd.service", "ssh.service", "cron.service", "multi-user.target",
 	} {
 		m.builtin[name] = true
 	}
 	for _, name := range []string{
-		"racksail.slice", "racksail-accounts.slice", "racksail-panel.socket", "racksail-panel.service", "racksail-agent.service",
-		"racksail-edge.socket", "systemd-networkd.service", "systemd-journald.service", "systemd-timesyncd.service",
-		"ssh.service", "cron.service",
+		"racksail.slice", "racksail-accounts.slice", "racksail-panel.socket", "racksail-addons.socket", "racksail-panel.service",
+		"racksail-agent.service", "racksail-edge.socket", "systemd-networkd.service", "systemd-journald.service",
+		"systemd-timesyncd.service", "ssh.service", "cron.service",
 	} {
 		if err := m.startUnit(name); err == nil && path.Ext(name) != ".slice" {
 			m.enabled[name] = true

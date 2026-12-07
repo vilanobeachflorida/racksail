@@ -17,7 +17,7 @@ An add-on takes part in the panel in a few ways, and most do one or two of them:
 | Add to a change before it's previewed | A modify hook | `Modify` |
 | React once something happened | An observe hook | `Observe` |
 | Patch a service's generated configuration | A system hook | `System` |
-| Sign people in, ask for a second step, keep DNS zones elsewhere, send notifications | A capability | `ProvideSignIn`, `ProvideSecondStep`, `ProvideDNS`, `ProvideNotifier`, `Provide` |
+| Sign people in, ask for a second step, keep DNS zones elsewhere, send notifications, answer the assistant, tell a billing system, move failover addresses, import from another panel | A capability | `ProvideSignIn`, `ProvideSecondStep`, `ProvideDNS`, `ProvideNotifier`, `ProvideAI`, `ProvideBilling`, `ProvideFailoverIPs`, and `Provide` for the rest, such as importer |
 | Keep resources of its own | A [kind](../hooks/#kinds-an-add-on-adds) | `Kind` |
 | Show screens and serve API routes | [UI extensions](../ui-extensions/) | `Screens`, `Route` |
 
@@ -149,4 +149,4 @@ tar -czf deploy-guard-1.0.0-linux-amd64.tar.gz addon
 
 ## In other languages
 
-The Python and TypeScript SDKs have the same parts under the names their languages expect: an `Addon` whose decorators or methods register hooks, capabilities, with a typed helper for each the panel knows, kinds and routes, a client of the panel's API, and a fake panel for tests, `racksail_addon.testing.FakePanel` and `FakePanel` from `@racksail/addon-sdk/testing`, which fills in change sets and holds the add-on to its permissions as `addontest` does. Each has whole add-ons to read in its `examples` directory: the deploy guard and the chat notifier in both, and in TypeScript a Pushover notifier, which provides `notifier`. The protocol is HTTP and JSON on a Unix socket, so an add-on can also be written in any language that serves HTTP; [SDKs](../sdks/) shows a whole add-on in Go, Python and TypeScript with nothing but each language's standard library.
+The Python and TypeScript SDKs have the same parts under the names their languages expect: an `Addon` whose decorators or methods register hooks, capabilities, with helpers for dns, auth-provider, mfa, notifier, ai, billing and failover-ip, kinds and routes, a client of the panel's API, and a fake panel for tests, `racksail_addon.testing.FakePanel` and `FakePanel` from `@racksail/addon-sdk/testing`, which fills in change sets and holds the add-on to its permissions as `addontest` does. Each has whole add-ons to read in its `examples` directory: the deploy guard and the chat notifier in both, and in TypeScript a Pushover notifier, which provides `notifier`. The protocol is HTTP and JSON on a Unix socket, so an add-on can also be written in any language that serves HTTP; [SDKs](../sdks/) shows a whole add-on in Go, Python and TypeScript with nothing but each language's standard library.

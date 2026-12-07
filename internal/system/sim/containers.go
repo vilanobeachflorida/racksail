@@ -907,10 +907,11 @@ func (m *Machine) containerInfo(e system.EngineRef, eng *simEngine, c *simContai
 		}
 	}
 	if c.Spec.Health != nil && (len(c.Spec.Health.Test) == 0 || c.Spec.Health.Test[0] != "NONE") && c.State == "running" {
+		// The simulated check passes as soon as the container runs, and
+		// engines call a container healthy at its first passing check,
+		// start period or not: the period only keeps the failures of one
+		// that has yet to pass from counting.
 		info.Health = "healthy"
-		if m.now().Sub(c.StartedAt) < c.Spec.Health.StartPeriod {
-			info.Health = "starting"
-		}
 		if c.Unhealthy {
 			info.Health = "unhealthy"
 		}

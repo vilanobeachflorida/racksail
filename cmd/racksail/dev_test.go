@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -142,9 +144,10 @@ func TestPanelAgentAndEdgeInOneProcess(t *testing.T) {
 		t.Errorf("certificate names = %v", names)
 	}
 	// Recipes' health checks reach the same page through the edge, whose
-	// local CA they trust, without asking anyone's DNS.
+	// local CA they trust, without asking anyone's DNS, on whichever port
+	// they name: https meets the edge's TLS, http its plain listener.
 	check := reconcile.AgentChecker{Agent: d.core.agent, HTTP: edgeVisitor(d.edge)}
-	for _, url := range []string{"https://demo.localhost/", "http://demo.localhost/"} {
+	for _, url := range []string{"https://demo.localhost/", "http://demo.localhost/", "https://demo.localhost:8443/", "http://demo.localhost:8080/", "http://demo.localhost:443/"} {
 		if err := check.Check(ctx, "", reconcile.HealthCheck{Name: url, Type: reconcile.CheckHTTP, Target: url, Timeout: 10 * time.Second}); err != nil {
 			t.Errorf("the health check of %s didn't pass: %v", url, err)
 		}
@@ -375,6 +378,87 @@ func TestDevAgentSocketServesOnFirstConnection(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Errorf("stopping before any connection: %v", err)
+	}
+}
+
+// failingListener fails its first Accepts with err, then accepts as its
+// listener does.
+type failingListener struct {
+	net.Listener
+	mu    sync.Mutex
+	fails int
+	err   error
+}
+
+func (l *failingListener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	if l.fails > 0 {
+		l.fails--
+		l.mu.Unlock()
+		return nil, l.err
+	}
+	l.mu.Unlock()
+	return l.Listener.Accept()
+}
+
+// Running out of file descriptors, or a connection reset before the
+// socket accepted it, passes: the simulated agent waits it out and serves
+// the next tool that connects rather than end racksail dev, as an HTTP
+// server does. Any other error of the socket still ends it.
+func TestDevAgentSocketWaitsOutErrorsThatPass(t *testing.T) {
+	backend := sim.New(sim.Options{Hostname: "racksail-dev"}).Backend()
+	build := func() *agent.Server {
+		return agent.NewServerWith(agent.ServerOptions{Backend: backend, Log: slog.New(slog.DiscardHandler)})
+	}
+	for _, errno := range []syscall.Errno{syscall.EMFILE, syscall.ENFILE, syscall.ECONNABORTED, syscall.ECONNRESET} {
+		sock := filepath.Join(shortTemp(t), "agent.sock")
+		raw, err := agent.ListenUnix(sock, 0o600, -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ln := &failingListener{Listener: raw, fails: 3, err: &net.OpError{Op: "accept", Net: "unix", Err: os.NewSyscallError("accept", errno)}}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- serveOnFirstConnection(ctx, ln, build) }()
+		call, called := context.WithTimeout(ctx, 20*time.Second)
+		facts, err := agent.GetFacts.Call(call, agent.DialUnix(sock), agent.Empty{}, agent.CallOptions{})
+		called()
+		if err != nil || facts.Hostname != "racksail-dev" {
+			t.Errorf("a call after %v: %+v, %v", errno, facts, err)
+		}
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("serving the socket after %v ended with %v", errno, err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("serving the socket didn't stop with its context after %v", errno)
+		}
+	}
+
+	sock := filepath.Join(shortTemp(t), "agent.sock")
+	raw, err := agent.ListenUnix(sock, 0o600, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	gone := errors.New("the socket's directory is gone")
+	ln := &failingListener{Listener: raw, fails: 1, err: &net.OpError{Op: "accept", Net: "unix", Err: gone}}
+	done := make(chan error, 1)
+	go func() {
+		done <- serveOnFirstConnection(context.Background(), ln, func() *agent.Server {
+			t.Error("a server was built though the socket failed")
+			return nil
+		})
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, gone) {
+			t.Errorf("an error that doesn't pass ended serving the socket with %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("an error that doesn't pass didn't end serving the socket")
 	}
 }
 

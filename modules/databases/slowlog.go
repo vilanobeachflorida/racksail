@@ -5,13 +5,14 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // SlowEntry is one slow query a server recorded, or for PostgreSQL the
@@ -38,15 +39,15 @@ const (
 )
 
 var (
-	slowTimeISO     = regexp.MustCompile(`^# Time: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)`)
-	slowTimeMariaDB = regexp.MustCompile(`^# Time: (\d{6})\s+(\d{1,2}:\d{2}:\d{2})`)
-	slowUserHost    = regexp.MustCompile(`^# User@Host: ([^\[\s]*)\[([^\]]*)\]`)
-	slowSchema      = regexp.MustCompile(`Schema: ([A-Za-z0-9_$]+)`)
-	slowStats       = regexp.MustCompile(`Query_time: ([0-9.]+)\s+Lock_time: [0-9.]+\s+Rows_sent: (\d+)\s+Rows_examined: (\d+)`)
-	useStatement    = regexp.MustCompile("(?i)^use `?([A-Za-z0-9_$]+)`?;$")
+	slowTimeISO     = lazyregexp.New(`^# Time: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)`)
+	slowTimeMariaDB = lazyregexp.New(`^# Time: (\d{6})\s+(\d{1,2}:\d{2}:\d{2})`)
+	slowUserHost    = lazyregexp.New(`^# User@Host: ([^\[\s]*)\[([^\]]*)\]`)
+	slowSchema      = lazyregexp.New(`Schema: ([A-Za-z0-9_$]+)`)
+	slowStats       = lazyregexp.New(`Query_time: ([0-9.]+)\s+Lock_time: [0-9.]+\s+Rows_sent: (\d+)\s+Rows_examined: (\d+)`)
+	useStatement    = lazyregexp.New("(?i)^use `?([A-Za-z0-9_$]+)`?;$")
 	// slowLogHeader starts the lines a server writes when it opens a log,
 	// wherever its binary is.
-	slowLogHeader = regexp.MustCompile(`^/\S+, Version: .*started with:$|^Tcp port: |^Time  `)
+	slowLogHeader = lazyregexp.New(`^/\S+, Version: .*started with:$|^Tcp port: |^Time  `)
 )
 
 // parseSlowLog reads entries of a MySQL or MariaDB slow query log.
@@ -137,13 +138,13 @@ var (
 	// or a comment marker in a string is read for what it is. MySQL quotes
 	// strings in double quotes too and starts comments with #; PostgreSQL
 	// names things in double quotes, and its strings take no backslashes.
-	fpTokensMySQL    = regexp.MustCompile(`(?s)'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|/\*.*?\*/|--[^\n]*|#[^\n]*`)
-	fpTokensPostgres = regexp.MustCompile(`(?s)'(?:[^']|'')*'|"(?:[^"]|"")*"|/\*.*?\*/|--[^\n]*`)
-	fpNumbers        = regexp.MustCompile(`-?\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b|\b0x[0-9a-f]+\b`)
-	fpParams         = regexp.MustCompile(`\$\d+`)
-	fpLists          = regexp.MustCompile(`\(\s*\?(?:\s*,\s*\?)*\s*\)`)
-	fpValues         = regexp.MustCompile(`(?i)values\s*\(\?\+?\)(?:\s*,\s*\(\?\+?\))*`)
-	fpWhitespace     = regexp.MustCompile(`\s+`)
+	fpTokensMySQL    = lazyregexp.New(`(?s)'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|/\*.*?\*/|--[^\n]*|#[^\n]*`)
+	fpTokensPostgres = lazyregexp.New(`(?s)'(?:[^']|'')*'|"(?:[^"]|"")*"|/\*.*?\*/|--[^\n]*`)
+	fpNumbers        = lazyregexp.New(`-?\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b|\b0x[0-9a-f]+\b`)
+	fpParams         = lazyregexp.New(`\$\d+`)
+	fpLists          = lazyregexp.New(`\(\s*\?(?:\s*,\s*\?)*\s*\)`)
+	fpValues         = lazyregexp.New(`(?i)values\s*\(\?\+?\)(?:\s*,\s*\(\?\+?\))*`)
+	fpWhitespace     = lazyregexp.New(`\s+`)
 )
 
 // withoutValues replaces a query's strings with question marks and its
@@ -287,13 +288,13 @@ type queryShape struct {
 }
 
 var (
-	shapeFrom    = regexp.MustCompile("(?:from|update|delete from)\\s+`?(?:[a-z0-9_$]+`?\\.`?)?([a-z0-9_$]+)`?(?:\\s+(?:as\\s+)?([a-z][a-z0-9_]*))?")
-	shapeJoin    = regexp.MustCompile(`\bjoin\b`)
-	shapeWhere   = regexp.MustCompile(`\bwhere\b(.*?)(?:\bgroup by\b|\border by\b|\blimit\b|\bfor update\b|$)`)
-	shapeOrder   = regexp.MustCompile(`\border by\b(.*?)(?:\blimit\b|\bfor update\b|$)`)
-	shapeEqual   = regexp.MustCompile("`?(?:[a-z][a-z0-9_]*`?\\.`?)?([a-z][a-z0-9_]*)`?\\s*(?:=|<=>|\\bin\\b|\\bis\\b)\\s*(?:\\?|\\(\\?|null)")
-	shapeRange   = regexp.MustCompile("`?(?:[a-z][a-z0-9_]*`?\\.`?)?([a-z][a-z0-9_]*)`?\\s*(?:<|>|<=|>=|\\bbetween\\b|\\blike\\b)\\s*\\?")
-	shapeOrderBy = regexp.MustCompile("^`?(?:[a-z][a-z0-9_]*`?\\.`?)?([a-z][a-z0-9_]*)`?(?:\\s+(?:asc|desc))?$")
+	shapeFrom    = lazyregexp.New("(?:from|update|delete from)\\s+`?(?:[a-z0-9_$]+`?\\.`?)?([a-z0-9_$]+)`?(?:\\s+(?:as\\s+)?([a-z][a-z0-9_]*))?")
+	shapeJoin    = lazyregexp.New(`\bjoin\b`)
+	shapeWhere   = lazyregexp.New(`\bwhere\b(.*?)(?:\bgroup by\b|\border by\b|\blimit\b|\bfor update\b|$)`)
+	shapeOrder   = lazyregexp.New(`\border by\b(.*?)(?:\blimit\b|\bfor update\b|$)`)
+	shapeEqual   = lazyregexp.New("`?(?:[a-z][a-z0-9_]*`?\\.`?)?([a-z][a-z0-9_]*)`?\\s*(?:=|<=>|\\bin\\b|\\bis\\b)\\s*(?:\\?|\\(\\?|null)")
+	shapeRange   = lazyregexp.New("`?(?:[a-z][a-z0-9_]*`?\\.`?)?([a-z][a-z0-9_]*)`?\\s*(?:<|>|<=|>=|\\bbetween\\b|\\blike\\b)\\s*\\?")
+	shapeOrderBy = lazyregexp.New("^`?(?:[a-z][a-z0-9_]*`?\\.`?)?([a-z][a-z0-9_]*)`?(?:\\s+(?:asc|desc))?$")
 	notIndexable = []string{"and", "or", "not", "null", "is", "in", "like", "between", "select", "where", "set"}
 )
 

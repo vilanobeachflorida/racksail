@@ -81,12 +81,22 @@ func (r *OSRunner) Run(ctx context.Context, c system.Command) (system.Output, er
 		return out, nil
 	case errors.As(err, &exitErr):
 		out.ExitCode = exitErr.ExitCode()
-		return out, &system.ExitError{Program: c.Path, ExitCode: out.ExitCode, Stderr: string(out.Stderr)}
+		return out, &system.ExitError{Program: c.Path, ExitCode: out.ExitCode, Signal: endedBy(exitErr), Stderr: string(out.Stderr)}
 	case ctx.Err() != nil:
 		return out, fmt.Errorf("%s: %w", c.Path, ctx.Err())
 	default:
 		return out, fmt.Errorf("running %s: %w", c.Path, err)
 	}
+}
+
+// endedBy returns the signal that ended a program, or 0 when it exited. A
+// program that runs out of time is killed, and one systemd stops is
+// terminated.
+func endedBy(e *exec.ExitError) syscall.Signal {
+	if status, ok := e.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return status.Signal()
+	}
+	return 0
 }
 
 // Stream runs a program with its standard input and output connected to in
@@ -104,7 +114,7 @@ func (r *OSRunner) Stream(ctx context.Context, c system.Command, in io.Reader, o
 	err = cmd.Run()
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		return &system.ExitError{Program: c.Path, ExitCode: exitErr.ExitCode(), Stderr: stderr.buf.String()}
+		return &system.ExitError{Program: c.Path, ExitCode: exitErr.ExitCode(), Signal: endedBy(exitErr), Stderr: stderr.buf.String()}
 	}
 	if err != nil {
 		return fmt.Errorf("running %s: %w", c.Path, err)

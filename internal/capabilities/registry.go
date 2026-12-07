@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Name is a capability's name, as module manifests list it under
@@ -23,7 +23,7 @@ type Name string
 // are always available.
 const Core = "core"
 
-var namePattern = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9-]*$`)
+var namePattern = lazyregexp.New(`^[a-z][a-z0-9]*\.[a-z][a-z0-9-]*$`)
 
 // Errors consumers get when a capability can't be used.
 var (

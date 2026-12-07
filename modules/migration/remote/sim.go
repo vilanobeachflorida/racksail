@@ -253,20 +253,37 @@ func (s *SimSource) readFile(p string) ([]byte, error) {
 
 var (
 	simMu      sync.RWMutex
-	simSources = map[netip.Addr]*SimSource{}
+	simSources = map[netip.Addr]*simulated{}
 )
+
+// simulated is a source simulated machines reach, loaded the first time
+// one does.
+type simulated struct{ load func() *SimSource }
 
 // SimulateSource has every simulated machine reach src at addr, until the
 // function it returns is called.
 func SimulateSource(addr netip.Addr, src *SimSource) func() {
+	return simulate(addr, func() *SimSource { return src })
+}
+
+// SimulateSourceFunc is SimulateSource for a source loaded the first time a
+// simulated machine reaches it: modules simulate sources in every process
+// the binary starts, and only simulated machines reach them. A source that
+// loads as nil can't be reached.
+func SimulateSourceFunc(addr netip.Addr, load func() *SimSource) func() {
+	return simulate(addr, sync.OnceValue(load))
+}
+
+func simulate(addr netip.Addr, load func() *SimSource) func() {
 	simMu.Lock()
 	defer simMu.Unlock()
 	addr = addr.Unmap()
-	simSources[addr] = src
+	s := &simulated{load: load}
+	simSources[addr] = s
 	return func() {
 		simMu.Lock()
 		defer simMu.Unlock()
-		if simSources[addr] == src {
+		if simSources[addr] == s {
 			delete(simSources, addr)
 		}
 	}
@@ -278,9 +295,13 @@ func simSource(host string) (*SimSource, bool) {
 		return nil, false
 	}
 	simMu.RLock()
-	defer simMu.RUnlock()
 	s, ok := simSources[addr.Unmap()]
-	return s, ok
+	simMu.RUnlock()
+	if !ok {
+		return nil, false
+	}
+	src := s.load()
+	return src, src != nil
 }
 
 func init() {

@@ -9,11 +9,12 @@ import (
 	"io"
 	"net/textproto"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // FastCGIRequest is one request to a FastCGI server listening on a Unix
@@ -56,9 +57,9 @@ const (
 )
 
 var (
-	fastCGISocketPattern = regexp.MustCompile(`^/run/[A-Za-z0-9._/-]+\.sock$`)
-	fastCGIParamPattern  = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
-	fastCGIOwnerPattern  = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	fastCGISocketPattern = lazyregexp.New(`^/run/[A-Za-z0-9._/-]+\.sock$`)
+	fastCGIParamPattern  = lazyregexp.New(`^[A-Z][A-Z0-9_]{0,63}$`)
+	fastCGIOwnerPattern  = lazyregexp.New(`^[a-z_][a-z0-9_-]{0,31}$`)
 )
 
 // Validate checks a request before anything is sent.

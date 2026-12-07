@@ -20,7 +20,7 @@ func TestRenderedBuilds(t *testing.T) {
 			{Name: "intl"}, {Name: "gd"}, {Name: "opcache"}, {Name: "redis"}, {Name: "xdebug"}, {Name: "pdo_mysql"},
 		}, Flags: []string{"argon2"}, Ini: map[string]string{"memory_limit": "256M", "upload_max_filesize": "64M"}}, AMD64},
 		{"php-5.4.sh", RecipeSpec{Runtime: PHP, Version: "5.4.45", Extensions: []RecipeExtension{
-			{Name: "mysql"}, {Name: "opcache"}, {Name: "gmp"}, {Name: "mcrypt"}, {Name: "sodium"},
+			{Name: "mysql"}, {Name: "opcache"}, {Name: "gmp"}, {Name: "mcrypt"},
 		}}, AMD64},
 		{"php-8.5.sh", RecipeSpec{Runtime: PHP, Version: "8.5.11", Extensions: []RecipeExtension{{Name: "opcache"}, {Name: "xhprof"}}, Flags: []string{"zts"}}, ARM64},
 		{"node-24.sh", RecipeSpec{Runtime: Node, Version: "24.22.0"}, ARM64},
@@ -188,8 +188,14 @@ func TestEveryPHPTellsSystemdItIsReady(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", v, err)
 		}
-		if !strings.Contains(RenderScript(p), "--with-fpm-systemd") {
+		script := RenderScript(p)
+		if !strings.Contains(script, "--with-fpm-systemd") {
 			t.Errorf("PHP %s is built without --with-fpm-systemd", v)
+		}
+		// 5.4's configure looks for the library systemd 209 merged into
+		// libsystemd, so its build points configure at libsystemd.
+		if fix := strings.Contains(script, "s/-lsystemd-daemon/-lsystemd/g"); fix != (v == "5.4.45") {
+			t.Errorf("PHP %s: configure pointed at libsystemd: %v", v, fix)
 		}
 	}
 }

@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -50,10 +50,10 @@ type mdstatArray struct {
 }
 
 var (
-	mdstatHead     = regexp.MustCompile(`^(md[0-9]+|md_[A-Za-z0-9_]+)\s*:\s*(\S+)\s*(\((?:auto-)?read-only\))?\s*(raid[0-9]+|linear)?\s*(.*)$`)
-	mdstatMember   = regexp.MustCompile(`^([A-Za-z0-9]+)\[([0-9]+)\](\((?:F|S|W|J|R)\))?$`)
-	mdstatCount    = regexp.MustCompile(`\[([0-9]+)/([0-9]+)\]`)
-	mdstatProgress = regexp.MustCompile(`(resync|recovery|reshape|check|repair)\s*=\s*([0-9.]+)%`)
+	mdstatHead     = lazyregexp.New(`^(md[0-9]+|md_[A-Za-z0-9_]+)\s*:\s*(\S+)\s*(\((?:auto-)?read-only\))?\s*(raid[0-9]+|linear)?\s*(.*)$`)
+	mdstatMember   = lazyregexp.New(`^([A-Za-z0-9]+)\[([0-9]+)\](\((?:F|S|W|J|R)\))?$`)
+	mdstatCount    = lazyregexp.New(`\[([0-9]+)/([0-9]+)\]`)
+	mdstatProgress = lazyregexp.New(`(resync|recovery|reshape|check|repair)\s*=\s*([0-9.]+)%`)
 )
 
 // parseMdstat reads /proc/mdstat.
@@ -195,7 +195,7 @@ func (r *raid) Arrays(ctx context.Context) ([]system.MDArray, error) {
 	return out, nil
 }
 
-var examineArray = regexp.MustCompile(`^ARRAY\s+(\S+)\s+(.*)$`)
+var examineArray = lazyregexp.New(`^ARRAY\s+(\S+)\s+(.*)$`)
 
 // parseExamineScan reads mdadm --examine --scan --verbose: an ARRAY line
 // per array, with a devices= line under it.
@@ -422,9 +422,9 @@ func (r *raid) arrayFS(ctx context.Context, name string) (string, int64, string,
 }
 
 var (
-	xfsData        = regexp.MustCompile(`(?m)^data\s+=\s+bsize=([0-9]+)\s+blocks=([0-9]+)`)
-	ext4BlockCount = regexp.MustCompile(`(?m)^Block count:\s+([0-9]+)`)
-	ext4BlockSize  = regexp.MustCompile(`(?m)^Block size:\s+([0-9]+)`)
+	xfsData        = lazyregexp.New(`(?m)^data\s+=\s+bsize=([0-9]+)\s+blocks=([0-9]+)`)
+	ext4BlockCount = lazyregexp.New(`(?m)^Block count:\s+([0-9]+)`)
+	ext4BlockSize  = lazyregexp.New(`(?m)^Block size:\s+([0-9]+)`)
 )
 
 // filesystemBytes reads the size of an XFS filesystem from xfs_info, or of
@@ -693,10 +693,10 @@ func (z *zfsAdapter) Pools(ctx context.Context) ([]system.ZPool, error) {
 }
 
 var (
-	importPool  = regexp.MustCompile(`^\s*pool:\s*(\S+)`)
-	importID    = regexp.MustCompile(`^\s*id:\s*(\S+)`)
-	importState = regexp.MustCompile(`^\s*state:\s*(\S+)`)
-	importGroup = regexp.MustCompile(`^(mirror|raidz[1-3]?|draid[0-9]*)(-[0-9]+)?$`)
+	importPool  = lazyregexp.New(`^\s*pool:\s*(\S+)`)
+	importID    = lazyregexp.New(`^\s*id:\s*(\S+)`)
+	importState = lazyregexp.New(`^\s*state:\s*(\S+)`)
+	importGroup = lazyregexp.New(`^(mirror|raidz[1-3]?|draid[0-9]*)(-[0-9]+)?$`)
 )
 
 // parseZpoolImport reads what zpool import lists: each pool's name, id and
@@ -934,7 +934,7 @@ func (z *zfsAdapter) Attach(ctx context.Context, pool, existing, device string) 
 	return wrap("attaching a device to the ZFS pool "+pool, err)
 }
 
-var zvdevName = regexp.MustCompile(`^(mirror|raidz[1-3]?)-[0-9]{1,3}$`)
+var zvdevName = lazyregexp.New(`^(mirror|raidz[1-3]?)-[0-9]{1,3}$`)
 
 func (z *zfsAdapter) Replace(ctx context.Context, pool, old, device string) error {
 	if err := checkPool(pool); err != nil {
@@ -1214,8 +1214,8 @@ func (c *tasks) StartBurnIn(ctx context.Context, name string, spec system.BurnIn
 }
 
 var (
-	burnInDone = regexp.MustCompile(`(?i)(writing|testing with pattern|reading and comparing)[^:]*:\s*done`)
-	burnInPass = regexp.MustCompile(`Pass completed, ([0-9]+) bad blocks found`)
+	burnInDone = lazyregexp.New(`(?i)(writing|testing with pattern|reading and comparing)[^:]*:\s*done`)
+	burnInPass = lazyregexp.New(`Pass completed, ([0-9]+) bad blocks found`)
 )
 
 // parseBurnIn reads what badblocks wrote to the journal in its latest run:

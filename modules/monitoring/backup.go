@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -45,7 +45,7 @@ const maxFigureFile = 2 * figuresChunk
 const maxFigureRead = 64 << 20
 
 // figuresFile names a dump's files: analytics-0001.jsonl.gz and on.
-var figuresFile = regexp.MustCompile(`^analytics-[0-9]{4}\.jsonl\.gz$`)
+var figuresFile = lazyregexp.New(`^analytics-[0-9]{4}\.jsonl\.gz$`)
 
 // figureLine is one line of a dump: its header, which comes first, an
 // hour or a day.

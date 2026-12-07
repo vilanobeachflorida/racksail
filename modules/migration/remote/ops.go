@@ -22,6 +22,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -57,7 +58,7 @@ const (
 	keyscanDeadline = 30 * time.Second
 )
 
-var userPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
+var userPattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
 
 // Conn is how an operation reaches a source over SSH: an address the panel
 // checked, the host key pinned to its fingerprint, and the key or password
@@ -251,20 +252,20 @@ func sideEffectNames() string {
 }
 
 var (
-	dbNamePattern = regexp.MustCompile(`^[A-Za-z0-9_$-]{1,64}$`)
-	readSQL       = regexp.MustCompile(`(?is)^\s*(select|show)\s`)
+	dbNamePattern = lazyregexp.New(`^[A-Za-z0-9_$-]{1,64}$`)
+	readSQL       = lazyregexp.New(`(?is)^\s*(select|show)\s`)
 	// writeSQL is what a statement that selects does more than read with:
 	// a call of one of sideEffects, by its name quoted or not; writing a
 	// file, a table or a variable; locking the rows it reads; or what
 	// would hide one of those, a comment or an escaped identifier.
-	writeSQL = regexp.MustCompile(`(?is)"?\b(` + sideEffectNames() + `)"?\s*\(|\binto\b|\bnext\s+value\s+for\b|` +
+	writeSQL = lazyregexp.New(`(?is)"?\b(` + sideEffectNames() + `)"?\s*\(|\binto\b|\bnext\s+value\s+for\b|` +
 		`\bfor\s+(update|share|no\s+key\s+update|key\s+share)\b|\block\s+in\s+share\s+mode\b|/\*|--|#|\bu&|\buescape\b`)
 	findWrites   = []string{"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
 	phpReadFlags = []string{"-v", "-m", "-i", "--version"}
 	// hostnameFlags only print: hostname with a name, or -F and -b, sets
 	// the host's name.
 	hostnameFlags = []string{"-f", "--fqdn", "--long", "-s", "--short", "-d", "--domain", "-A", "--all-fqdns", "-i", "--ip-address", "-I", "--all-ip-addresses"}
-	sqlEnd        = regexp.MustCompile(`;\s*\S`)
+	sqlEnd        = lazyregexp.New(`;\s*\S`)
 )
 
 // checkRead holds what a source runs while it is read to the programs and
@@ -956,7 +957,7 @@ type PullMailInput struct {
 	Dest string `json:"dest" doc:"The Maildir the mail goes to, in the migration's staging directory"`
 }
 
-var hostNamePattern = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+var hostNamePattern = lazyregexp.New(`^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 
 // Validate implements agent.Input.
 func (in PullMailInput) Validate() error {
@@ -1112,7 +1113,7 @@ func bindFile(name string) bool {
 		strings.HasPrefix(name, "managed-keys.bind") || strings.HasSuffix(name, ".jnl")
 }
 
-var zoneNamePattern = regexp.MustCompile(`^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+var zoneNamePattern = lazyregexp.New(`^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // UpdateZoneInput writes a zone file on a source and has its name server
 // load it.

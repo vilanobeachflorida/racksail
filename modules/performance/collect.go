@@ -7,7 +7,6 @@ import (
 	"math"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -1080,7 +1080,7 @@ func (m *Module) edgeHTTPS() (string, error) {
 	return "", ErrEdgeNotLocal.New("address", addr)
 }
 
-var methodPattern = regexp.MustCompile(`^[A-Z]{3,10}$`)
+var methodPattern = lazyregexp.New(`^[A-Z]{3,10}$`)
 
 // facts and defaults the last round measured, which hooks read rather than
 // ask the agent while a change is planned.

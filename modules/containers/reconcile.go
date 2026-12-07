@@ -40,6 +40,25 @@ func runPlan(ctx context.Context, generation int64, plan reconcile.Plan, ex reco
 	return results, nil
 }
 
+// degradeUnhealthy says, of a status whose settings were applied, that
+// the resource is degraded while one of the containers that should run
+// fails its health check. What reads the phase then sees that it doesn't
+// work, as an installation's resource check does long after the install;
+// the watch has the owner reconciled again as soon as a check starts or
+// stops failing.
+func degradeUnhealthy(status *store.Status, running bool, containers ...*ContainerState) {
+	if !running || status.Phase != store.PhaseReady {
+		return
+	}
+	for _, c := range containers {
+		if c != nil && c.Health == "unhealthy" {
+			e := i18n.From(ErrUnhealthy.New("container", c.Name))
+			status.Phase, status.Message, status.Code = store.PhaseDegraded, e.Message, e.Code
+			return
+		}
+	}
+}
+
 // outputsOf decodes what the steps of one operation answered.
 func outputsOf[T any](results []agent.StepResult, op string) []T {
 	var out []T
@@ -583,6 +602,7 @@ func (r *appReconciler) Apply(ctx context.Context, obj *store.Object[AppSpec, Ap
 	st.Volumes = volumeStates(obj.Spec.Volumes, in.Spec.Mounts)
 	st.Web = r.m.webState(ctx, obj.ID, obj.Spec.Web, obj.Spec.Network.Mode)
 	st.Update = r.m.updates.state(obj.ID, "", checkedImage(obj.Spec.Image), st.Image.known(), st.Update)
+	degradeUnhealthy(&st.Status, !obj.Spec.Stopped, st.Container)
 	return st, nil
 }
 
@@ -1100,6 +1120,11 @@ func (r *stackReconciler) Apply(ctx context.Context, obj *store.Object[StackSpec
 		ws := r.m.stackWebState(ctx, obj.ID, w.Service, aw)
 		st.Web = append(st.Web, *ws)
 	}
+	var containers []*ContainerState
+	for _, s := range st.Services {
+		containers = append(containers, s.Container)
+	}
+	degradeUnhealthy(&st.Status, !obj.Spec.Stopped, containers...)
 	return st, nil
 }
 

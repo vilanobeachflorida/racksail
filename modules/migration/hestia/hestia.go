@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"net/http"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +25,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
@@ -432,7 +432,7 @@ func (b *backup) databaseItems(items *[]capabilities.ArchiveItem, keep keeper) {
 	}
 }
 
-var charset = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
+var charset = lazyregexp.New(`^[a-z0-9_]{1,32}$`)
 
 // databaseHash is a database user's password hash as its engine keeps it.
 func databaseHash(engine, h string) (string, bool) {
@@ -633,7 +633,7 @@ func siteFolder(domain string, taken map[string]bool) string {
 	return "sites/" + name
 }
 
-var nonName = regexp.MustCompile(`[^a-z0-9-]+`)
+var nonName = lazyregexp.New(`[^a-z0-9-]+`)
 
 // ftpItems has each web domain's FTP users come over as SFTP users kept
 // to the site's folder.
@@ -906,7 +906,7 @@ func (b *backup) zoneOf(z *zone) (*source.Zone, []string) {
 // jobs run.
 var panelBins = []string{"/usr/local/hestia/", "/usr/local/vesta/", "$HESTIA/", "$VESTA/", "${HESTIA}/", "${VESTA}/"}
 
-var jobID = regexp.MustCompile(`^[0-9]{1,9}$`)
+var jobID = lazyregexp.New(`^[0-9]{1,9}$`)
 
 func (b *backup) cronItems(sites []site, items *[]capabilities.ArchiveItem, keep keeper) {
 	home := b.home + "/"

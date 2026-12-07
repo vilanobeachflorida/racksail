@@ -9,9 +9,9 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
-	"regexp"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -41,7 +41,7 @@ func splitArgs(args []string) (opts map[string]string, operands []string) {
 	return opts, operands
 }
 
-var zonePattern = regexp.MustCompile(`^(UTC|Etc/UTC|[A-Z][A-Za-z_-]+(/[A-Za-z0-9_+-]+){1,2})$`)
+var zonePattern = lazyregexp.New(`^(UTC|Etc/UTC|[A-Z][A-Za-z_-]+(/[A-Za-z0-9_+-]+){1,2})$`)
 
 func timedatectl(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
 	if len(cmd.Args) == 0 {

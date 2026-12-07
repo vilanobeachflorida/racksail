@@ -568,6 +568,54 @@ func TestLoadKindsAsThePanelStarts(t *testing.T) {
 	}
 }
 
+// An add-on installed before a check it doesn't pass, as one with two
+// hooks of a level covering the same points was before the panel refused
+// them, is checked again as the panel starts: its kinds aren't added, it
+// doesn't start, and its status says why.
+func TestAnInstalledAddonIsCheckedAgainAsThePanelStarts(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	old := withKinds(t, kindsManifest)
+	old.Manifest = strings.Replace(kindsManifest, "  - {point: web.site.*.plan, kind: modify}\n",
+		"  - {point: web.site.*.plan, kind: modify}\n  - {point: web.*.update.plan, kind: modify}\n", 1)
+	if _, err := hooks.ParseAddonManifest([]byte(old.Manifest)); err == nil || !strings.Contains(err.Error(), "cover the same points") {
+		t.Fatalf("the old manifest passes today's checks: %v", err)
+	}
+	id := store.NewID("addon")
+	if err := e.store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: id, Kind: Addon.Name(), Scope: store.ServerScope()}, Spec: spec(t, old)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	kinds := store.NewKindRegistry()
+	for _, k := range []store.Kind{siteKind, Addon, AccountAddon, recipes.CatalogKind} {
+		if err := kinds.Register(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rt := NewRuntime(Options{Registry: hooks.NewRegistry(), Store: e.store, Kinds: kinds, Reconcilers: reconcile.NewRegistry(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	rt.LoadKinds(ctx)
+	if _, ok := kinds.Get("guard.rule"); ok {
+		t.Error("the kind of an add-on that doesn't pass the checks was added")
+	}
+	e.runtime.Load(ctx)
+	var common store.Status
+	waitFor(t, "the add-on fails to start", func() bool {
+		res, err := e.store.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		common, _ = res.CommonStatus()
+		return common.Phase == store.PhaseFailed
+	})
+	if common.Code != ErrManifest.Code || !strings.Contains(common.Message, "cover the same points") {
+		t.Errorf("the add-on's status = %+v", common)
+	}
+	if _, ok := e.kinds.Get("guard.rule"); ok || e.registry.Known("guard.rule.create.validate") {
+		t.Error("the add-on's kinds were added as it was reconciled")
+	}
+}
+
 // A kind in the namespace of a module, as one installed before the module
 // was there could be, isn't registered as the panel starts, so the module's
 // kinds never meet it; its add-on's status says so.

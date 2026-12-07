@@ -131,7 +131,9 @@ func TestMailFollowsTheNetworksAddresses(t *testing.T) {
 // account: moving a customer onto a plan that gives one, or off it, with
 // the same resources; a plan starting to give one, or no longer; deleting
 // a customer whose account stays; and putting that account on a plan
-// again. The reseller still can't change the address itself.
+// again. The reseller can undo each of these, and undo the undo, though
+// the address changes stand only with a change of the account. The
+// reseller still can't change the address itself.
 func TestResellersPlansDedicateAddresses(t *testing.T) {
 	ctx := context.Background()
 	h := hosting.New()
@@ -177,12 +179,6 @@ func TestResellersPlansDedicateAddresses(t *testing.T) {
 
 	bright := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "bright", Source: auth.SourceAPI,
 		Grants: []auth.Grant{{Role: auth.RoleReseller, Scope: store.ResellerScope(reseller)}}}
-	as := func(what string, changes ...changeset.Change) {
-		t.Helper()
-		if _, err := e.Submit(t, changeset.Request{Actor: bright, Title: what, Changes: changes}); err != nil {
-			t.Fatalf("the reseller %s: %v", what, err)
-		}
-	}
 	// owner is whom the address is dedicated to.
 	owner := func() store.ID {
 		t.Helper()
@@ -191,6 +187,34 @@ func TestResellersPlansDedicateAddresses(t *testing.T) {
 			t.Fatal(err)
 		}
 		return a.Spec.Owner
+	}
+	// as has the reseller make a change, then undo it and undo the undo,
+	// checking whom the address is dedicated to before and after.
+	as := func(what string, change changeset.Change) {
+		t.Helper()
+		was := owner()
+		cs, err := e.Submit(t, changeset.Request{Actor: bright, Title: what, Changes: []changeset.Change{change}})
+		if err != nil || cs.State != changeset.StateApplied {
+			t.Fatalf("the reseller %s: %+v, %v", what, cs, err)
+		}
+		e.Settle(t)
+		is := owner()
+		for _, want := range []store.ID{was, is} {
+			undo, err := e.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: bright, ChangeSet: cs.ID})
+			if err != nil {
+				t.Fatalf("the reseller undoing %q: %v", cs.Title, err)
+			}
+			if _, err := e.Queue.Wait(ctx, undo.Job); err != nil {
+				t.Fatal(err)
+			}
+			if cs, err = e.Pipeline.Get(ctx, undo.ID); err != nil || cs.State != changeset.StateApplied {
+				t.Fatalf("the reseller undoing that it %s: %+v, %v", what, cs, err)
+			}
+			e.Settle(t)
+			if got := owner(); got != want {
+				t.Errorf("after %q, the address is %q's, want %q's", cs.Title, got, want)
+			}
+		}
 	}
 	onPlan := func(plan store.ID) changeset.Change {
 		t.Helper()

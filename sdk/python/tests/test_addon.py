@@ -9,6 +9,7 @@ import sys
 import tempfile
 import textwrap
 import threading
+import time
 import unittest
 
 import racksail_addon
@@ -232,8 +233,9 @@ class AddonTest(unittest.TestCase):
         cs = self.panel.change_set({"op": "update", "kind": "mail.mailbox", "id": "mbox_01", "before": {"quota": 1},
                                     "after": {"quota": 2}, "labels": {"team": "a"}})
         sent = self.panel.grants.filter_set(cs)
+        # A planned change hasn't started, so it has no state of its own.
         self.assertEqual(sent["changes"][0], {"op": "update", "kind": "mail.mailbox", "id": "mbox_01", "scope": {"level": "server"},
-                                              "source": {"type": "request"}, "state": "planned"})
+                                              "source": {"type": "request"}})
         self.assertEqual(diff({"a": [1, 2], "b": {"c": True}}, {"a": [1], "b": {"c": True}, "d e": 1}),
                          [{"path": "a[1]", "op": "remove", "before": 2}, {"path": '["d e"]', "op": "add", "after": 1}])
 
@@ -313,7 +315,6 @@ class AddonTest(unittest.TestCase):
             ("/provide/dns/zones", b"[]", "it isn't an object"),
             ("/provide/dns/zones", b'{"input": "zones"}', "its input isn't an object"),
             ("/provide/dns/zones", b'{"input": {"settings": ["token"]}}', "its input.settings isn't an object"),
-            ("/provide/dns/records", b'{"input": {"settings": {}, "input": 1}}', "its input.input isn't an object"),
             ("/kinds/helper.note/plan", b'"note"', "it isn't an object"),
             ("/kinds/helper.note/plan", b'{"resource": []}', "its resource isn't an object"),
             ("/kinds/helper.note/apply", b'{"resource": {}, "results": {}}', "its results isn't a list"),
@@ -324,6 +325,24 @@ class AddonTest(unittest.TestCase):
                 problem = json.loads(raw)
                 self.assertEqual((status, problem["code"]), (400, "addon.bad_call"))
                 self.assertIn(said, problem["detail"])
+
+    def test_methods_take_any_input(self):
+        # What a method takes is its capability's to say, which the protocol
+        # leaves open, as the Go and TypeScript SDKs do; the typed helpers
+        # refuse what isn't theirs as the add-on's own answer.
+        addon = bare()
+        got = []
+        addon.provide("registrar", "check")(lambda settings, given: got.append(given) or {"checked": True})
+        addon.provide_dns(lambda settings: None)
+        with FakePanel(addon) as panel:
+            for given in (1, "example.com", [1, 2], False, 0, {"domain": "example.com"}):
+                self.assertEqual(panel.provide("registrar", "check", {}, given), {"checked": True})
+            status, raw = exchange(panel._addon_sock, [request("POST", "/provide/registrar/check", b'{"input": {"settings": {}}}')])[0]
+            self.assertEqual((status, json.loads(raw)), (200, {"checked": True}))
+            with self.assertRaises(Failure) as refused:
+                panel.provide("dns", "records", {}, 1)
+            self.assertEqual((refused.exception.status, refused.exception.code), (422, "addon.invalid"))
+        self.assertEqual(got, [1, "example.com", [1, 2], False, 0, {"domain": "example.com"}, {}])
 
     def test_keep_alive_after_a_chunked_body(self):
         # The first route never reads its body; what is left of it must not
@@ -364,7 +383,7 @@ class AddonTest(unittest.TestCase):
         self.panel.defaults("backups.policy", {"schedule": "daily", "retention": {"days": 7}})
         cs = panel.create("backups.policy", {"destinations": ["bdst_local"]})
         created = cs["changes"][0]
-        self.assertEqual(cs["state"], "applied")
+        self.assertEqual((cs["state"], created["state"]), ("applied", "done"))
         self.assertEqual(cs["actor"]["type"], "addon")
         self.assertEqual(cs["title"], "Create backup policy")
         self.assertEqual(created["diff"][0], {"path": "destinations", "op": "add", "after": ["bdst_local"]})
@@ -444,6 +463,42 @@ class AddonTest(unittest.TestCase):
         self.assertTrue(racksail_addon.match_point("web.*s.*.applied", "web.sites.deploy.applied"))
         self.assertFalse(racksail_addon.match_point("web.site.*.applied", "web.site.deploy.validate"))
         self.assertFalse(racksail_addon.match_point("web.*", "web.site.deploy"))
+
+
+class DeadlineTest(unittest.TestCase):
+    def test_stops_waiting_for_an_observe_hook_once_its_time_is_up(self):
+        addon = bare()
+        self.assertEqual(addon.observe_timeout, 60)
+        addon.observe_timeout = 0.05
+        release = threading.Event()
+        self.addCleanup(release.set)
+        left = []
+
+        @addon.observe("backups.run.after")
+        def stuck(call):
+            left.append(call.time_left())
+            # Waits on something that answers late, looking at nothing else.
+            release.wait(10)
+
+        with FakePanel(addon) as panel, self.assertLogs("racksail_addon", "WARNING") as logs:
+            started = time.monotonic()
+            panel.notify("backups.run.after", {"name": "nightly"})
+            self.assertLess(time.monotonic() - started, 5, "the add-on waited for the hook past its time")
+        self.assertTrue(0 < left[0] <= 0.05, left)
+        self.assertEqual(logs.output, ["WARNING:racksail_addon:an observe hook at backups.run.after ran for 0.05 s, "
+                                       "as long as observe hooks may, so the add-on stopped waiting for it"])
+
+    def test_hooks_know_when_the_panel_stops_waiting(self):
+        addon = bare()
+        left = {}
+        addon.validate("web.site.deploy.validate", deadline_ms=1500)(lambda call: left.setdefault("validate", call.time_left()))
+        addon.modify("backups.policy.create.plan")(lambda call: left.setdefault("modify", call.time_left()))
+        with FakePanel(addon) as panel:
+            panel.validate("web.site.deploy.validate", {"op": "action", "action": "deploy", "kind": "web.site", "id": "site_01"})
+            panel.modify("backups.policy.create.plan", {"op": "create", "kind": "backups.policy", "id": "bpol_01", "after": {}})
+        self.assertTrue(1 < left["validate"] <= 1.5, left)
+        self.assertTrue(1 < left["modify"] <= 2, left)
+        self.assertIsNone(racksail_addon.Call({}).time_left())
 
 
 class ListenTest(unittest.TestCase):
@@ -657,6 +712,129 @@ class ProvideTest(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 panel.provide("dns", "zones")
         self.assertEqual(sent, [("ops", "Disk full", "ntf_01")])
+
+    def test_a_helper_for_each_capability_the_protocol_describes(self):
+        # Importer, whose inventories hold the archive's items, takes provide
+        # and the bodies the document describes.
+        spec = pathlib.Path(__file__).resolve().parents[3] / "spec" / "addon-protocol.json"
+        described = {}
+        for path in json.loads(spec.read_text())["paths"]:
+            parts = path.split("/")
+            if len(parts) == 4 and parts[1] == "provide" and not parts[2].startswith("{") and parts[2] != "importer":
+                described.setdefault(parts[2], set()).add(parts[3])
+        self.assertTrue(described, "the protocol document describes no capability's methods")
+        addon = racksail_addon.Addon(MANIFEST)
+        for helper in (addon.provide_dns, addon.provide_sign_in, addon.provide_second_step, addon.provide_notifier,
+                       addon.provide_ai, addon.provide_billing, addon.provide_failover_ips):
+            helper(lambda settings: None)
+        for capability, methods in described.items():
+            self.assertEqual(set(addon._provides.get(capability, {})), methods, capability)
+
+    def test_ai(self):
+        addon = racksail_addon.Addon(MANIFEST)
+        rounds = []
+
+        class Model:
+            def __init__(self, settings):
+                if not racksail_addon.decode_settings(settings, ["apiKey"]).get("apiKey"):
+                    raise racksail_addon.Invalid("give the provider's API key")
+
+            def chat(self, round_):
+                rounds.append(round_)
+                last = round_["messages"][-1]
+                if last["role"] == "tool":
+                    return {"text": f"The tool said {last['content']}", "usage": {"input": 20, "output": 5}, "stop": "end_turn"}
+                # No arguments at all go out as an empty object.
+                return {"toolCalls": [{"id": "call_1", "name": round_["tools"][0]["name"]}], "usage": {"input": 12, "output": 4}}
+
+        addon.provide_ai(Model)
+        round_ = {"model": "large-2", "system": "Be brief.", "maxTokens": 512,
+                  "messages": [{"role": "user", "content": "Which sites are down?"}],
+                  "tools": [{"name": "list_sites", "description": "Lists the sites", "schema": {"type": "object"}}],
+                  # What a later panel adds to a round doesn't stop the model.
+                  "temperature": 0.2}
+        with FakePanel(addon) as panel:
+            answer = panel.provide("ai", "chat", {"apiKey": "k-123"}, round_)
+            self.assertEqual(answer, {"toolCalls": [{"id": "call_1", "name": "list_sites", "arguments": {}}],
+                                      "usage": {"input": 12, "output": 4}})
+            following = {**round_, "messages": round_["messages"] + [
+                {"role": "assistant", "toolCalls": answer["toolCalls"]},
+                {"role": "tool", "toolCallId": "call_1", "name": "list_sites", "content": "none"}]}
+            self.assertEqual(panel.provide("ai", "chat", {"apiKey": "k-123"}, following),
+                             {"text": "The tool said none", "usage": {"input": 20, "output": 5}, "stop": "end_turn"})
+            with self.assertRaisesRegex(Failure, "API key") as caught:
+                panel.provide("ai", "chat", {}, round_)
+            self.assertEqual(caught.exception.status, 422)
+            with self.assertRaisesRegex(Failure, "messages isn't a list"):
+                panel.provide("ai", "chat", {"apiKey": "k"}, {**round_, "messages": "hi"})
+            with self.assertRaisesRegex(Failure, "maxTokens isn't a number"):
+                panel.provide("ai", "chat", {"apiKey": "k"}, {**round_, "maxTokens": True})
+        self.assertEqual(rounds[0]["model"], "large-2")
+
+    def test_billing(self):
+        addon = racksail_addon.Addon(MANIFEST)
+        notices = {}
+
+        class Ledger:
+            def __init__(self, settings):
+                pass
+
+            def notify(self, notice):
+                if notice["account"]["slug"] == "unknown":
+                    raise racksail_addon.Failed(f"the billing system doesn't know {notice['account']['slug']}")
+                notices.setdefault(notice["id"], notice)
+
+        addon.provide_billing(Ledger)
+        notice = {"id": "evt_01", "event": "hosting.usage.monthly", "time": "2026-11-01T00:00:00Z", "plan": "starter",
+                  "account": {"id": "acct_01", "slug": "acme", "customer": "C-7", "service": "S-9"},
+                  "usage": [{"meter": "hosting.bandwidth", "unit": "bytes", "value": 5 << 30, "limit": 100 << 30}],
+                  "period": {"start": "2026-10-01T00:00:00Z", "end": "2026-11-01T00:00:00Z"}}
+        with FakePanel(addon) as panel:
+            self.assertEqual(panel.provide("billing", "notify", {}, notice), {})
+            # A notice sent again after a failure keeps its id.
+            self.assertEqual(panel.provide("billing", "notify", {}, notice), {})
+            with self.assertRaises(Failure) as caught:
+                panel.provide("billing", "notify", {}, {**notice, "id": "evt_02", "account": {"id": "acct_02", "slug": "unknown"}})
+            self.assertEqual(caught.exception.status, 502)
+            with self.assertRaisesRegex(Failure, "id isn't a string"):
+                panel.provide("billing", "notify", {}, {**notice, "id": 7})
+            with self.assertRaisesRegex(Failure, "account isn't an object"):
+                panel.provide("billing", "notify", {}, {**notice, "account": "acme"})
+        self.assertEqual(list(notices), ["evt_01"])
+        self.assertEqual(notices["evt_01"]["usage"][0]["value"], 5 << 30)
+
+    def test_failover_ips(self):
+        addon = racksail_addon.Addon(MANIFEST)
+        routes = {"198.51.100.40": "101", "2001:db8::1": ""}
+
+        class Floating:
+            def __init__(self, settings):
+                pass
+
+            def list(self):
+                return [{"address": a, "id": f"ip-{a}", **({"target": t} if t else {})} for a, t in routes.items()]
+
+            def route(self, address, server):
+                if address not in routes:
+                    raise racksail_addon.Error(f"the account has no address {address}", "floating.unknown_address", 404)
+                routes[address] = server
+
+        addon.provide_failover_ips(Floating)
+        with FakePanel(addon) as panel:
+            self.assertEqual(panel.provide("failover-ip", "list"), {"addresses": [
+                {"address": "198.51.100.40", "id": "ip-198.51.100.40", "target": "101"},
+                {"address": "2001:db8::1", "id": "ip-2001:db8::1"}]})
+            self.assertEqual(panel.provide("failover-ip", "route", {}, {"address": "2001:db8::1", "server": "102"}), {})
+            self.assertEqual(routes["2001:db8::1"], "102")
+            with self.assertRaises(Failure) as caught:
+                panel.provide("failover-ip", "route", {}, {"address": "203.0.113.9", "server": "102"})
+            self.assertEqual(caught.exception.status, 404)
+            for bad in ({"address": "not-an-address", "server": "102"}, {"address": 3325256745, "server": "102"},
+                        {"address": "198.51.100.40"}):
+                with self.assertRaisesRegex(Failure, "needs an address and a server"):
+                    panel.provide("failover-ip", "route", {}, bad)
+            with self.assertRaisesRegex(Failure, "doesn't take"):
+                panel.provide("failover-ip", "route", {}, {"address": "198.51.100.40", "server": "102", "zone": "x"})
 
 
 def request(method, path, body=b"", chunked=False, keep_alive=False, chunks=None):

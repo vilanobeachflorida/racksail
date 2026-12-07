@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -397,7 +397,7 @@ const (
 // wrongPasswordLine is a wrong password a share user who has a sign-in
 // gave, as the WebDAV server logs it with webdavLogFormat. Names Apache
 // doesn't know are logged as AH01618 and never lock anyone out.
-var wrongPasswordLine = regexp.MustCompile(`^\[auth_basic:error\] ` + wrongPasswordCode + `: user ([a-z][a-z0-9._-]{0,16}): authentication failure for "`)
+var wrongPasswordLine = lazyregexp.New(`^\[auth_basic:error\] ` + wrongPasswordCode + `: user ([a-z][a-z0-9._-]{0,16}): authentication failure for "`)
 
 // parseWrongPassword reads the share user a line of the WebDAV server's
 // log says gave a wrong password; false for any other line.

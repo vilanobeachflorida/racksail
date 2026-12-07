@@ -2,8 +2,8 @@ package databases
 
 import (
 	"fmt"
-	"regexp"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 )
 
@@ -171,9 +171,9 @@ func releaseOf(engineID, series string) *release {
 }
 
 var (
-	fingerprintPattern    = regexp.MustCompile(`^[0-9A-F]{40}$`)
-	sha256Pattern         = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	releaseVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$`)
+	fingerprintPattern    = lazyregexp.New(`^[0-9A-F]{40}$`)
+	sha256Pattern         = lazyregexp.New(`^[0-9a-f]{64}$`)
+	releaseVersionPattern = lazyregexp.New(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$`)
 )
 
 // check reports a release that can't be installed as written.
