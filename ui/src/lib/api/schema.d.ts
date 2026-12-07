@@ -22385,7 +22385,7 @@ export interface components {
              * @example backup.example.com
              */
             host: string;
-            /** @description The server's SSH public key, such as ssh-ed25519 AAAA..., which every connection must find; scanBackupsHostKey reads it for you to check */
+            /** @description The server's SSH public key, such as ssh-ed25519 AAAA..., which every connection must find; check it with the server's owner */
             hostKey: string;
             /**
              * @description The repository's directory on that server
