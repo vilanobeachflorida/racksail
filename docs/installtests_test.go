@@ -15,7 +15,7 @@ var installSuites = []struct {
 	what          []string
 }{
 	{"../test/catalog/phpapps/phpapps_test.go", "`test/catalog/phpapps`", []string{"PHP app"}},
-	{"../modules/marketplace/webapps_install_test.go", "`modules/marketplace`", []string{"web app", "starter", "stack"}},
+	{"../modules/all/webapps_install_test.go", "`modules/all`", []string{"web app", "starter", "stack"}},
 	{"../catalog/tool/homeapps_test.go", "the catalog tool's own tests", []string{"for home servers"}},
 }
 
