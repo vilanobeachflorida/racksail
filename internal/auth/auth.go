@@ -835,6 +835,26 @@ func NarrowLimit(limit, more []string) (out []string, ok bool) {
 	return out, len(out) > 0
 }
 
+// ForToken returns a grant as an API token of its holder carries it: the
+// special permissions it names stay with the person unless the token names
+// them too, and the token's permissions narrow it. ok is false when the
+// token gets nothing of it, as from a collaborator's grant that names only
+// special permissions the token leaves out: with them gone it would read as
+// a collaborator's grant naming nothing, which looks at everything.
+func ForToken(g Grant, permissions []string) (out Grant, ok bool) {
+	out = g.Clone()
+	out.Permissions = slices.DeleteFunc(out.Permissions, func(p Permission) bool {
+		return p.Special() && !slices.Contains(permissions, string(p))
+	})
+	if g.Role == RoleCollaborator && len(g.Permissions) > 0 && len(out.Permissions) == 0 {
+		return Grant{}, false
+	}
+	if out.Limit, ok = NarrowLimit(g.Limit, permissions); !ok {
+		return Grant{}, false
+	}
+	return out, true
+}
+
 // Patterns returns what an actor may do somewhere, as permission names and
 // patterns, for the UI to decide what to show. The server still checks
 // every request against the scope it is about.

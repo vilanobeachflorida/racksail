@@ -161,15 +161,10 @@ func tokenGrants(ctx context.Context, az auth.Authorizer, grants []auth.Grant, l
 	}
 	var out []auth.Grant
 	for _, g := range grants {
-		n := g.Clone()
-		n.Permissions = slices.DeleteFunc(n.Permissions, func(p auth.Permission) bool {
-			return p.Special() && !slices.Contains(limit, string(p))
-		})
-		narrowed, ok := auth.NarrowLimit(g.Limit, limit)
+		n, ok := auth.ForToken(g, limit)
 		if !ok {
 			continue
 		}
-		n.Limit = narrowed
 		if len(accounts) == 0 {
 			out = append(out, n)
 			continue

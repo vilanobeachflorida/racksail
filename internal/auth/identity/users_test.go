@@ -806,6 +806,43 @@ func TestTokens(t *testing.T) {
 	}
 }
 
+// A token of someone whose grant names only a special permission gets
+// nothing of that grant unless it names the permission too: in particular
+// not the looking at everything a collaborator's grant naming nothing has.
+func TestTokensOfSpecialPermissionsOnly(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	shop := h.createAccount("shop", "")
+	h.user("sid", store.AccountScope(shop), auth.Grant{Role: auth.RoleCollaborator, Scope: store.AccountScope(shop), Permissions: []auth.Permission{auth.PermSecretsRead}})
+	sid, _ := h.signIn("sid")
+	az := h.svc.opts.Authorizer
+	where := auth.Target{Scope: store.AccountScope(shop)}
+	if az.Authorize(ctx, sid, "web.site.read", where) == nil {
+		t.Fatal("the grant itself looks at the account")
+	}
+	plain, err := h.svc.CreateToken(ctx, sid, TokenInput{Name: "plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor, err := h.bearer(plain.Token, client.IP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actor.Grants) != 0 || az.Authorize(ctx, actor, "web.site.read", where) == nil || az.Authorize(ctx, actor, auth.PermSecretsRead, where) == nil {
+		t.Errorf("a token without the permission = %+v", actor.Grants)
+	}
+	named, err := h.svc.CreateToken(ctx, sid, TokenInput{Name: "named", Permissions: []string{string(auth.PermSecretsRead)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actor, err = h.bearer(named.Token, client.IP); err != nil {
+		t.Fatal(err)
+	}
+	if az.Authorize(ctx, actor, auth.PermSecretsRead, where) != nil || az.Authorize(ctx, actor, "web.site.read", where) == nil {
+		t.Errorf("a token naming the permission = %+v", actor.Grants)
+	}
+}
+
 func TestImpersonation(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)

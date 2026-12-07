@@ -310,16 +310,10 @@ func (s *Service) authenticateToken(ctx context.Context, secret string, client a
 func (s *Service) tokenGrants(ctx context.Context, u *User, t *Token) ([]auth.Grant, error) {
 	var out []auth.Grant
 	for _, g := range u.Grants {
-		n := g.Clone()
-		// Special permissions stay with people, unless the token names one.
-		n.Permissions = slices.DeleteFunc(n.Permissions, func(p auth.Permission) bool {
-			return p.Special() && !slices.Contains(t.Permissions, string(p))
-		})
-		limit, ok := auth.NarrowLimit(g.Limit, t.Permissions)
+		n, ok := auth.ForToken(g, t.Permissions)
 		if !ok {
 			continue
 		}
-		n.Limit = limit
 		if len(t.Accounts) == 0 {
 			out = append(out, n)
 			continue

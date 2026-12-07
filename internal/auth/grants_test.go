@@ -258,6 +258,56 @@ func TestOnlyCollaboratorsCarryNames(t *testing.T) {
 	}
 }
 
+// A token carries no more of a grant than its person does: special
+// permissions only when it names them, and nothing at all of a
+// collaborator's grant that named only special ones, which without them
+// would look at everything.
+func TestForToken(t *testing.T) {
+	ctx := context.Background()
+	az := NewRoleAuthorizer(nil)
+	acct := store.AccountScope(store.NewID("acct"))
+	secretsOnly := Grant{Role: RoleCollaborator, Scope: acct, Permissions: []Permission{PermSecretsRead}}
+	for _, tc := range []struct {
+		name   string
+		grant  Grant
+		token  []string
+		ok     bool
+		allows []Permission
+		denies []Permission
+	}{
+		{"named only special permissions", secretsOnly, nil, false, nil, nil},
+		{"named only special permissions, narrowed", secretsOnly, []string{"web.*"}, false, nil, nil},
+		{"the token names them too", secretsOnly, []string{"secrets.read"}, true, []Permission{PermSecretsRead}, []Permission{"web.site.read"}},
+		{"named ordinary ones besides", Grant{Role: RoleCollaborator, Scope: acct, Permissions: []Permission{PermSecretsRead, "web.site.read"}}, nil, true,
+			[]Permission{"web.site.read"}, []Permission{PermSecretsRead, "mail.mailbox.read"}},
+		{"named nothing, and looks", Grant{Role: RoleCollaborator, Scope: acct}, nil, true, []Permission{"web.site.read"}, []Permission{"web.site.delete"}},
+		{"an owner's role carries what it does", Grant{Role: RoleOwner, Scope: acct, Permissions: []Permission{PermImpersonate}}, nil, true,
+			[]Permission{"web.site.delete"}, []Permission{PermImpersonate}},
+		{"narrowed by the token", Grant{Role: RoleOwner, Scope: acct}, []string{"web.*"}, true, []Permission{"web.site.delete"}, []Permission{"mail.mailbox.read"}},
+		{"nothing of the limit left", Grant{Role: RoleOwner, Scope: acct, Limit: []string{"*.read"}}, []string{"web.*"}, false, nil, nil},
+	} {
+		got, ok := ForToken(tc.grant, tc.token)
+		if ok != tc.ok {
+			t.Errorf("%s: ok = %v, %+v", tc.name, ok, got)
+			continue
+		}
+		actor := &Actor{Grants: []Grant{got}, Limit: tc.token}
+		for _, perm := range tc.allows {
+			if err := az.Authorize(ctx, actor, perm, Target{Scope: acct}); err != nil {
+				t.Errorf("%s: %s = %v", tc.name, perm, err)
+			}
+		}
+		for _, perm := range tc.denies {
+			if az.Authorize(ctx, actor, perm, Target{Scope: acct}) == nil {
+				t.Errorf("%s: %s allowed", tc.name, perm)
+			}
+		}
+	}
+	if !slices.Equal(secretsOnly.Permissions, []Permission{PermSecretsRead}) {
+		t.Errorf("the grant itself changed: %+v", secretsOnly)
+	}
+}
+
 func TestPatternsAndMatrix(t *testing.T) {
 	acct := store.NewID("acct")
 	actor := &Actor{Grants: []Grant{
