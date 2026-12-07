@@ -6,7 +6,14 @@ import type { Kind } from "@/app/screens/resources/kinds";
 import { ModuleOff } from "@/app/screens/resources/layout";
 import { Badge } from "@/design/components/ui/display";
 import { ErrorState } from "@/design/components/ui/states";
-import { type Migration, type SourceInfo, type Stage, useMigrationKind, type Warning } from "./api";
+import {
+  type ItemNote,
+  type Migration,
+  type SourceInfo,
+  type Stage,
+  useMigrationKind,
+  type Warning,
+} from "./api";
 import { MigrationMessages } from "./i18n";
 import { m } from "./m";
 
@@ -108,7 +115,24 @@ const warningWords = {
   htaccess_password_limit: m("migration.warning.htaccess_password_limit"),
   nothing_selected: m("migration.warning.nothing_selected"),
   transfer_unsupported: m("migration.warning.transfer_unsupported"),
+  vm_lan_nat: m("migration.warning.vm_lan_nat"),
+  vm_account_nat: m("migration.warning.vm_account_nat"),
 } as const;
+
+/** What an importer made otherwise than the source has it, by its code. */
+const noteWords = {
+  vm_lan_nat: m("migration.note.vm_lan_nat"),
+  vm_account_nat: m("migration.note.vm_account_nat"),
+} as const;
+
+/** An import's note in the person's words, or the English the importer wrote. */
+export function useNoteText(): (n: ItemNote) => string {
+  const intl = useIntl();
+  return (n) => {
+    const words = noteWords[n.code as keyof typeof noteWords];
+    return words ? intl.formatMessage(words, n.params ?? {}) : n.message;
+  };
+}
 
 /** Why a transfer can't be copied here, by the code the server gives. */
 const unsupportedWords = {

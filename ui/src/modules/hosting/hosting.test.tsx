@@ -227,6 +227,77 @@ describe("the hosting module's entry", () => {
     );
   });
 
+  it("words its refusals from numbers, symbols and choices, as the panel's answers do", () => {
+    const errors = import.meta.glob<Record<string, string>>("./messages/errors/en.json", {
+      eager: true,
+      import: "default",
+    });
+    const intl = createIntl({ locale: "en", messages: errors["./messages/errors/en.json"] ?? {} });
+    const say = (code: string, values: Record<string, string | number>) =>
+      intl.formatMessage({ id: `error.hosting.${code}` }, values);
+    const meter = (key: string, title: string, unit: string) => ({
+      reseller: "Brightweb",
+      what: "meter",
+      meter: key,
+      title,
+      unit,
+    });
+    expect(
+      say("allocation_full", {
+        ...meter("mail_storage", "Mail storage", "bytes"),
+        limit: 1.5,
+        limitSymbol: "GiB",
+        total: 2,
+        totalSymbol: "GiB",
+      }),
+    ).toBe(
+      "Brightweb may have up to 1.5 GiB of mail storage across its customers, and this would make it 2 GiB.",
+    );
+    expect(
+      say("allocation_full", {
+        ...meter("shop_orders", "orders", "count"),
+        limit: 1000,
+        total: 1200,
+      }),
+    ).toBe(
+      "Brightweb may have up to 1,000 of orders across its customers, and this would make it 1,200.",
+    );
+    expect(
+      say("allocation_full", { reseller: "Brightweb", what: "accounts", limit: 1, total: 2 }),
+    ).toBe("Brightweb may have up to 1 account across its customers, and this would make it 2.");
+    expect(
+      say("outside_allocation", {
+        ...meter("mail_sent", "Sending rate", "per_hour"),
+        limit: 100,
+        asked: "none",
+      }),
+    ).toBe("Brightweb may sell up to 100/h of sending rate, and this asks for no limit.");
+    expect(
+      say("outside_allocation", {
+        reseller: "Brightweb",
+        what: "memory",
+        limit: 2,
+        limitSymbol: "GiB",
+        asked: 2.5,
+        askedSymbol: "GiB",
+      }),
+    ).toBe("Brightweb may sell up to 2 GiB of memory, and this asks for 2.5 GiB.");
+    expect(say("wrong_state", { state: "full_speed", action: "unthrottle" })).toBe(
+      "The account is at full speed, so it can't be sped up again.",
+    );
+    expect(say("account_suspended", { account: "Acme", state: "terminated" })).toBe(
+      "The account Acme is terminated, so only its reseller or the server's admins can change it.",
+    );
+    expect(say("limit_reached", { limit: 5, what: "Sites", meter: "web_sites", count: 5 })).toBe(
+      "The account's plan allows 5 of sites, and it has 5. Choose a bigger plan or remove one first.",
+    );
+    expect(
+      say("reseller_not_empty", { reseller: "Brightweb", count: 2, kinds: "Theme: 1, Plan: 1" }),
+    ).toBe(
+      "Brightweb still has 2 resources of its own (Theme: 1, Plan: 1). Delete them first, or remove the reseller with everything it has.",
+    );
+  });
+
   it("has the words of everything the module puts in the inbox", () => {
     for (const code of ["over_limit", "removing", "billing_failing"]) {
       expect(catalog[`hosting.inbox.${code}`], code).toBeTruthy();

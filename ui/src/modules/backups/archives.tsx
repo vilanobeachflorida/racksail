@@ -167,6 +167,7 @@ function ImportArchive({ account }: { account: string }) {
   const [identity, setIdentity] = useState("");
   const [renames, setRenames] = useState("");
   const [skipped, setSkipped] = useState<ImportResult["skipped"]>(null);
+  const [notes, setNotes] = useState<ImportResult["notes"]>(null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const domains: Record<string, string> = {};
@@ -194,6 +195,7 @@ function ImportArchive({ account }: { account: string }) {
           options,
         );
         setSkipped(result.skipped ?? null);
+        setNotes(result.notes ?? null);
         return result.changeSet as ChangeSet;
       },
     });
@@ -261,6 +263,20 @@ function ImportArchive({ account }: { account: string }) {
               {skipped.map((s) => (
                 <li key={s.key}>
                   {s.key}: {s.reason}
+                </li>
+              ))}
+            </ul>
+          </Alert>
+        ) : null}
+        {notes && notes.length > 0 ? (
+          <Alert
+            tone="warning"
+            title={intl.formatMessage(m("backups.import.notes"), { count: notes.length })}
+          >
+            <ul className="list-disc ps-5">
+              {notes.map((n) => (
+                <li key={`${n.key} ${n.code}`}>
+                  {n.key}: {n.message}
                 </li>
               ))}
             </ul>

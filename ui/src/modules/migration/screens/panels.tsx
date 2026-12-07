@@ -20,7 +20,7 @@ import { useFormat } from "@/lib/format";
 import { list, type Migration } from "../api";
 import type { Change } from "../change";
 import { m } from "../m";
-import { useDataWords, useItemWords } from "../shared";
+import { useDataWords, useItemWords, useNoteText } from "../shared";
 
 export interface PanelProps {
   mig: Migration;
@@ -93,6 +93,7 @@ export function CopiesPanel(props: PanelProps) {
   const format = useFormat();
   const itemWords = useItemWords();
   const dataWords = useDataWords();
+  const noteText = useNoteText();
   const items = itemsByKey(mig);
   const transfers = list(mig.status?.transfers);
   const imports = list(mig.status?.imports);
@@ -216,6 +217,14 @@ export function CopiesPanel(props: PanelProps) {
                     {intl.formatMessage(m("migration.copies.skipped"), {
                       key: items.get(s.key)?.title ?? s.key,
                       reason: s.reason,
+                    })}
+                  </p>
+                ))}
+                {list(r.notes).map((n) => (
+                  <p key={`${n.key} ${n.code}`} className="text-sm text-warning">
+                    {intl.formatMessage(m("migration.copies.note"), {
+                      key: items.get(n.key)?.title ?? n.key,
+                      note: noteText(n),
                     })}
                   </p>
                 ))}

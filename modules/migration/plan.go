@@ -332,10 +332,58 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 			}
 		}
 	}
+	// VMs' network cards that can't be had here as they were come over
+	// behind NAT, as the VMs module imports them: an account's machine
+	// reaches the network through NAT alone, and a card of the server's on
+	// the local network needs an interface this server bridges.
+	for _, a := range c.accounts {
+		for _, it := range a.items {
+			if it.Type == capabilities.ItemVM && it.VM != nil && slices.ContainsFunc(it.VM.Networks, func(n string) bool { return n != "nat" }) {
+				warn(Warning{Code: "vm_account_nat", Severity: SeverityInfo, Item: it.Key, Account: a.source, Params: map[string]string{"vm": it.Title},
+					Message: fmt.Sprintf("%s comes over behind NAT, since an account's machine reaches the network through NAT alone", it.Title)})
+			}
+		}
+	}
+	var bridged *bool
+	for _, it := range c.server {
+		if it.Type != capabilities.ItemVM || it.VM == nil || !slices.Contains(it.VM.Networks, "lan") {
+			continue
+		}
+		if bridged == nil {
+			ok, err := lanBridged(ctx, rd, caps)
+			if err != nil {
+				return nil, err
+			}
+			bridged = &ok
+		}
+		if !*bridged {
+			warn(Warning{Code: "vm_lan_nat", Item: it.Key, Params: map[string]string{"vm": it.Title},
+				Message: fmt.Sprintf("%s comes over behind NAT, since this server can't bridge onto its network until Racksail configures the interface it reaches it through; configure that interface in the network settings before importing to keep it on the local network", it.Title)})
+		}
+	}
 	if len(c.accounts) == 0 && len(c.server) == 0 {
 		warn(Warning{Code: "nothing_selected", Severity: SeverityBlocking, Message: "Nothing is chosen to come over"})
 	}
 	return plan, nil
+}
+
+// lanBridged reports whether a VM's card on the local network can be
+// bridged onto this server's, as the network module tells; true when
+// nothing here says otherwise.
+func lanBridged(ctx context.Context, rd store.Reader, caps *capabilities.Registry) (bool, error) {
+	if caps == nil {
+		return true, nil
+	}
+	bridges, err := capabilities.Bridges.Get(caps)
+	if err != nil {
+		return true, nil
+	}
+	uplinks, ok := bridges.(capabilities.LANUplinks)
+	if !ok {
+		return true, nil
+	}
+	_, ok, err = uplinks.LANUplink(ctx, rd, "")
+	return ok, err
 }
 
 // slugTaken reports whether an account here has a slug.

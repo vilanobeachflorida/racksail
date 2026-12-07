@@ -323,3 +323,69 @@ func TestTheBuilderTurnsItselfOn(t *testing.T) {
 		t.Fatalf("the recipe after turning the builder on: %+v %v", obj, err)
 	}
 }
+
+// Removing the builder with its data deletes every recipe, and a site
+// that builds with the builder runs from its own: that removal is refused,
+// naming the site, whether the builder is on or off, so no site is left
+// waiting for a recipe that is gone. Once the site runs on another
+// runtime, its recipe goes with the setting and the builder can go.
+func TestTheBuilderStaysWhileASiteBuildsWithIt(t *testing.T) {
+	ctx := context.Background()
+	e, scope, _ := builderSites(t)
+	site := store.NewID(web.Site.Info().Prefix)
+	spec := web.SiteSpec{Name: "blog", Stack: web.StackPHP, Runtime: web.RuntimeRef{Version: "8.4", Builder: true}}
+	e.MustApply(t, changeset.Request{Title: "Create blog", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: web.Site.Name(), ID: site, Scope: scope, Spec: modulestest.JSON(t, spec),
+	}}})
+	e.Settle(t)
+	status := func() *store.Object[web.SiteSpec, web.SiteStatus] {
+		t.Helper()
+		s, err := web.Site.Get(ctx, e.Store, site)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	until(t, "the site to run on its first build", func() bool {
+		rt := status().Status.Runtime
+		return rt != nil && rt.Active != ""
+	})
+	running := status().Status.Runtime
+	removing := func(when string) {
+		t.Helper()
+		req, err := e.Manager.RemoveRequest(ctx, "builder", "builder", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = e.Submit(t, req)
+		if !builder.ErrOwnedRecipe.Is(err) || !strings.Contains(i18n.From(err).Message, "blog") {
+			t.Fatalf("removing the builder with its data %s: %v", when, err)
+		}
+	}
+	removing("while blog builds with it")
+	e.TurnOff(t, "builder")
+	removing("while it is off and blog builds with it")
+	if rs := recipesOf(t, e, site); len(rs) != 1 || rs[0].ID != running.Recipe {
+		t.Fatalf("the site's recipes after the refusals: %+v", rs)
+	}
+	e.TurnOn(t, "builder")
+	until(t, "the site to run from its recipe's build again", func() bool {
+		s := status()
+		rt := s.Status.Runtime
+		return s.Status.Phase == store.PhaseReady && rt != nil && rt.Recipe == running.Recipe && rt.Active != ""
+	})
+
+	s := status()
+	stock := s.Spec
+	stock.Runtime.Builder = false
+	e.MustApply(t, changeset.Request{Title: "Run blog on the packaged PHP", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: web.Site.Name(), ID: site, Revision: s.Revision, Spec: modulestest.JSON(t, stock),
+	}}})
+	e.Settle(t)
+	if rs := recipesOf(t, e, site); len(rs) != 0 {
+		t.Fatalf("the recipe stayed after the site stopped building with the builder: %+v", rs)
+	}
+	e.Remove(t, "builder", false)
+	e.Settle(t)
+	e.RequireState(t, "builder", modules.StateOff)
+}

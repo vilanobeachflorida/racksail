@@ -256,6 +256,47 @@ const tower: Migration = {
   },
 } as unknown as Migration;
 
+// The home server imported, its VM behind NAT, as the plan said it would be.
+const towerImported: Migration = {
+  ...tower,
+  id: "mig_01k00000000000000000000007",
+  status: {
+    ...tower.status,
+    stage: "imported",
+    plan: {
+      accounts: [],
+      server: ["share:photos", "vm:Debian"],
+      warnings: [
+        {
+          code: "vm_lan_nat",
+          severity: "warning",
+          item: "vm:Debian",
+          params: { vm: "Debian" },
+          message: "Debian comes over behind NAT",
+        },
+      ],
+    },
+    imports: [
+      {
+        changeSet: "chg_2",
+        at: "2026-10-26T11:00:00Z",
+        accounts: {},
+        serverItems: ["share:photos", "vm:Debian"],
+        state: "loaded",
+        notes: [
+          {
+            key: "vm:Debian",
+            code: "vm_lan_nat",
+            params: { machine: "debian", cards: "eth0, eth1" },
+            message: "debian's cards eth0, eth1 are behind NAT",
+          },
+          { key: "share:photos", code: "elsewhere", message: "photos came over as it could" },
+        ],
+      },
+    ],
+  },
+} as unknown as Migration;
+
 function panel() {
   const sent: { method: string; path: string; body: unknown }[] = [];
   const preview = (id: string) =>
@@ -284,6 +325,7 @@ function panel() {
       return preview(mapped.id);
     },
     [`GET /api/v1/migration/migrations/${tower.id}`]: () => json(tower),
+    [`GET /api/v1/migration/migrations/${towerImported.id}`]: () => json(towerImported),
     [`PUT /api/v1/migration/migrations/${tower.id}`]: async (request) => {
       sent.push({
         method: "PUT",
@@ -1168,6 +1210,35 @@ describe("the migrations", () => {
     const body = sent[0]?.body as { spec: { selection: { skip?: string[] } } };
     expect(sent[0]?.path).toContain("dryRun=true");
     expect(body.spec.selection.skip).toEqual(["vm:Debian"]);
+  });
+
+  it("say which VMs come over behind NAT, and what the import made otherwise", async () => {
+    const user = userEvent.setup();
+    const { api } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${towerImported.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Tower" });
+    expect(
+      screen.getByText(
+        "Debian comes over behind NAT, since this server can't bridge onto its network until Racksail configures the interface it reaches it through. Configure that interface in the network settings before importing to keep it on the local network.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Copies" }));
+    const copies = screen.getByRole("tabpanel", { name: "Copies" });
+    expect(
+      within(copies).getByText(
+        "Changed: Debian, debian's cards eth0, eth1 are behind NAT, since this server had no interface to bridge onto its network. Configure the interface it reaches its network through in the network settings, then put them back on the local network.",
+      ),
+    ).toBeInTheDocument();
+    // A note the screens have no words for is the importer's English.
+    expect(
+      within(copies).getByText("Changed: photos, photos came over as it could"),
+    ).toBeInTheDocument();
   });
 
   it("say where to lower the TTLs when the switch was prepared by hand", async () => {

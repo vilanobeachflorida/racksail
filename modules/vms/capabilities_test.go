@@ -1,8 +1,11 @@
 package vms
 
 import (
+	"encoding/json"
+	"maps"
 	"path"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -145,6 +148,64 @@ func TestArchiveContainer(t *testing.T) {
 	if in.Type != system.InstanceContainer || in.Owner != string(id) || in.Config["security.nesting"] != "true" || in.State != system.StateStopped {
 		t.Errorf("instance = %+v", in)
 	}
+}
+
+// A machine another server had on the local network comes over behind NAT,
+// with a note, while this server has no interface to bridge, rather than
+// keep the import from being made, and stays on the local network once
+// one can be bridged; an account's machine comes with NAT cards alone,
+// which is all it may have.
+func TestImportBehindNAT(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	te.bridges.NoUplink = true
+	arch := accountArchive{m: te.mod}
+	items := []capabilities.ArchiveItem{{Key: "vm:tower", Type: capabilities.ItemVM, Title: "Tower", VM: &capabilities.VMItem{
+		Name: "tower", CPUs: 1, MemoryMB: 1024, Firmware: "uefi", Networks: []string{"lan", "isolated", "nat"},
+	}}}
+	modes := func(raw json.RawMessage) []string {
+		t.Helper()
+		var s MachineSpec
+		if err := json.Unmarshal(raw, &s); err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, n := range s.Networks {
+			out = append(out, n.Name+" "+n.Mode)
+		}
+		return out
+	}
+
+	plan, err := arch.Import(ctx, te.Store, capabilities.ArchiveImport{Scope: store.ServerScope(), Items: items})
+	if err != nil || len(plan.Changes) != 1 || len(plan.Skipped) != 0 {
+		t.Fatalf("plan = %+v, %v", plan, err)
+	}
+	if got := modes(plan.Changes[0].Spec); !slices.Equal(got, []string{"eth0 nat", "eth1 isolated", "eth2 nat"}) {
+		t.Errorf("the cards = %v", got)
+	}
+	if len(plan.Notes) != 1 || plan.Notes[0].Key != "vm:tower" || plan.Notes[0].Code != "vm_lan_nat" ||
+		!maps.Equal(plan.Notes[0].Params, map[string]string{"machine": "tower", "cards": "eth0"}) || !strings.Contains(plan.Notes[0].Message, "network settings") {
+		t.Errorf("notes = %+v", plan.Notes)
+	}
+	te.MustApply(t, changeset.Request{Changes: plan.Changes})
+	if got := te.machine(t, plan.IDs["vm:tower"]); got.Spec.Networks[0].Mode != "nat" {
+		t.Errorf("imported = %+v", got.Spec)
+	}
+
+	te.bridges.NoUplink = false
+	plan, err = arch.Import(ctx, te.Store, capabilities.ArchiveImport{Scope: store.ServerScope(), Items: items})
+	if err != nil || len(plan.Changes) != 1 || len(plan.Notes) != 0 || !slices.Equal(modes(plan.Changes[0].Spec), []string{"eth0 lan", "eth1 isolated", "eth2 nat"}) {
+		t.Errorf("with an interface to bridge = %+v, %v", plan, err)
+	}
+
+	acct := te.Account(t)
+	plan, err = arch.Import(ctx, te.Store, capabilities.ArchiveImport{Scope: acct, Items: items})
+	if err != nil || len(plan.Changes) != 1 || !slices.Equal(modes(plan.Changes[0].Spec), []string{"eth0 nat", "eth1 nat", "eth2 nat"}) {
+		t.Fatalf("an account's = %+v, %v", plan, err)
+	}
+	if len(plan.Notes) != 1 || plan.Notes[0].Code != "vm_account_nat" || plan.Notes[0].Params["cards"] != "eth0, eth1" {
+		t.Errorf("an account's notes = %+v", plan.Notes)
+	}
+	te.MustApply(t, changeset.Request{Changes: plan.Changes})
 }
 
 // A machine is backed up as Incus writes it, while it runs, and restored
