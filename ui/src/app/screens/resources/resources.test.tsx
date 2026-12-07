@@ -1171,10 +1171,13 @@ describe("kinds add-ons add", () => {
       confirm: "xmlrpc",
     });
     await user.click(await within(dialog).findByRole("button", { name: "Apply" }));
-    const confirm = await screen.findByRole("alertdialog");
-    expect(within(confirm).getByRole("button", { name: "Apply" })).toBeDisabled();
+    // The confirmation asks the change's title, and its button repeats it.
+    const confirm = await screen.findByRole("alertdialog", { name: "Create guard rule?" });
+    const create = within(confirm).getByRole("button", { name: "Create guard rule" });
+    expect(create).toBeDisabled();
     await user.type(within(confirm).getByRole("textbox"), "xmlrpc");
-    await user.click(within(confirm).getByRole("button", { name: "Apply" }));
+    expect(create).toBeEnabled();
+    await user.click(create);
     await waitFor(() =>
       expect(sent.some((s) => s.path === "/api/v1/changesets/chg_rule/apply")).toBe(true),
     );
