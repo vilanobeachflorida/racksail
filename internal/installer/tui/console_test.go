@@ -242,7 +242,7 @@ func TestConsoleStatusFitsTheScreen(t *testing.T) {
 	m.width, m.height = 80, 25
 	s, code := (&fakeConsole{}).Status(context.Background())
 	m.Update(consoleStatusMsg{status: s, code: code})
-	for _, sc := range []screen{&statusScreen{}, newSignInScreen(), newPanelResetScreen()} {
+	for _, sc := range []screen{&statusScreen{}, newSignInScreen(m), newPanelResetScreen(m)} {
 		m.cur = sc
 		view := m.View()
 		lines := strings.Split(view, "\n")

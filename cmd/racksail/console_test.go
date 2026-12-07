@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/installer"
 )
 
 func TestConsoleAndMotd(t *testing.T) {
@@ -13,7 +15,7 @@ func TestConsoleAndMotd(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := consoleStatus{SetupCode: "4KQ7-M2XD"}
-	if screen := consoleScreen(s); !strings.Contains(screen, "    4KQ7-M2XD\n") || !strings.Contains(screen, "no network address") {
+	if screen := consoleScreen(installer.English(), s); !strings.Contains(screen, "    4KQ7-M2XD\n") || !strings.Contains(screen, "no network address") {
 		t.Errorf("screen = %s", screen)
 	}
 	if strings.Contains(s.Render(), "4KQ7") {

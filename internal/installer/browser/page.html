@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}" dir="{{.Dir}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Racksail installer</title>
+<title>{{call .T "installer.header"}}</title>
 <style>{{.CSS}}</style>
 <style>
   * { box-sizing: border-box; }
@@ -52,111 +52,115 @@
 </style>
 </head>
 <body>
-<header><strong>Racksail installer</strong><span>{{.Version}}</span></header>
+<header><strong>{{call .T "installer.header"}}</strong><span>{{.Version}}</span></header>
 <main>
 {{if not .SignedIn}}
   <section>
-    <h1>Sign in</h1>
+    <h1>{{call .T "installer.page.sign_in.title"}}</h1>
     {{if .Locked}}
-      <p class="error">Too many wrong codes were tried. Start the browser mode again from the server's console for a new code.</p>
+      <p class="error">{{call .T "installer.page.sign_in.locked"}}</p>
     {{else if .Taken}}
-      <p class="error">Another browser signed in with this server's code, which works once. To install from here, start the browser mode again from the server's console.</p>
+      <p class="error">{{call .T "installer.page.sign_in.taken"}}</p>
     {{else}}
-      <p>Type the code the server's console shows. It works once, from one browser.</p>
+      <p>{{call .T "installer.page.sign_in.lead"}}</p>
       <form method="post" action="/sign-in">
-        <label for="code">Code</label>
+        <label for="code">{{call .T "installer.browser.code"}}</label>
         <input id="code" name="code" type="text" class="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" required autofocus>
-        {{if .Error}}<p class="error" role="alert">That code isn't the one on the console.</p>{{end}}
-        <div class="actions"><button class="primary" type="submit">Sign in</button></div>
+        {{if .Error}}<p class="error" role="alert">{{call .T "installer.page.sign_in.wrong"}}</p>{{end}}
+        <div class="actions"><button class="primary" type="submit">{{call .T "installer.page.sign_in.button"}}</button></div>
       </form>
     {{end}}
   </section>
 {{else}}
   <section id="step-network">
-    <h1>Network</h1>
-    <p class="muted">How the server reaches the network. DHCP suits most networks; a server with a fixed public address takes a static one.</p>
+    <h1>{{call .T "installer.network.title"}}</h1>
+    <p class="muted">{{call .T "installer.network.lead"}}</p>
     <div class="row">
-      <div><label for="port">Port</label><select id="port"><option value="">The first with a link</option></select></div>
-      <div><label for="v4">IPv4</label><select id="v4"><option value="dhcp">DHCP</option><option value="static">Static address</option></select></div>
+      <div><label for="port">{{call .T "installer.network.port"}}</label><select id="port"><option value="">{{call .T "installer.network.port.first"}}</option></select></div>
+      <div><label for="v4">{{call .T "installer.network.ipv4"}}</label><select id="v4"><option value="dhcp">{{call .T "installer.network.dhcp"}}</option><option value="static">{{call .T "installer.network.static"}}</option></select></div>
     </div>
     <div class="row" id="static4" hidden>
-      <div><label for="address">Address</label><input id="address" type="text" placeholder="203.0.113.10/24"></div>
-      <div><label for="gateway">Gateway</label><input id="gateway" type="text" placeholder="203.0.113.1"></div>
+      <div><label for="address">{{call .T "installer.network.address"}}</label><input id="address" type="text" placeholder="203.0.113.10/24"></div>
+      <div><label for="gateway">{{call .T "installer.network.gateway"}}</label><input id="gateway" type="text" placeholder="203.0.113.1"></div>
     </div>
     <div class="row">
-      <div><label for="dns">DNS servers</label><input id="dns" type="text" placeholder="from DHCP"></div>
-      <div><label for="vlan">VLAN</label><input id="vlan" type="number" min="1" max="4094" placeholder="none"></div>
+      <div><label for="dns">{{call .T "installer.network.dns"}}</label><input id="dns" type="text" placeholder="{{call .T "installer.network.dns.placeholder"}}"></div>
+      <div><label for="vlan">{{call .T "installer.network.vlan"}}</label><input id="vlan" type="number" min="1" max="4094" placeholder="{{call .T "installer.network.vlan.placeholder"}}"></div>
     </div>
     <div class="row">
-      <div><label for="v6">IPv6</label><select id="v6"><option value="auto">Automatic</option><option value="static">Static address</option><option value="off">Off</option></select></div>
+      <div><label for="v6">{{call .T "installer.network.ipv6"}}</label><select id="v6"><option value="auto">{{call .T "installer.network.ipv6.auto"}}</option><option value="static">{{call .T "installer.network.static"}}</option><option value="off">{{call .T "installer.network.ipv6.off"}}</option></select></div>
     </div>
     <div class="row" id="static6" hidden>
-      <div><label for="address6">IPv6 address</label><input id="address6" type="text" placeholder="2001:db8::10/64"></div>
-      <div><label for="gateway6">IPv6 gateway</label><input id="gateway6" type="text" placeholder="optional"></div>
+      <div><label for="address6">{{call .T "installer.network.address6"}}</label><input id="address6" type="text" placeholder="2001:db8::10/64"></div>
+      <div><label for="gateway6">{{call .T "installer.network.gateway6"}}</label><input id="gateway6" type="text" placeholder="{{call .T "installer.form.optional"}}"></div>
     </div>
   </section>
 
   <section id="step-disks">
-    <h2>Disks</h2>
-    <p class="muted">Installing erases the disks you choose, unless you keep the data of a Racksail system already there.</p>
+    <h2>{{call .T "installer.disks.title"}}</h2>
+    <p class="muted">{{call .T "installer.disks.lead"}}</p>
     <div id="disks"></div>
     <div class="row">
-      <div><label for="layout">Layout</label><select id="layout"><option value="single">One disk</option><option value="mirror">Mirror of two disks</option><option value="custom">Custom</option></select></div>
-      <div id="profile-row" hidden><label for="profile">Data profile</label><select id="profile"><option>single</option><option>raid1</option><option>raid1c3</option><option>raid10</option></select></div>
+      <div><label for="layout">{{call .T "installer.disks.layout"}}</label><select id="layout"><option value="single">{{call .T "installer.disks.layout.single"}}</option><option value="mirror">{{call .T "installer.disks.layout.mirror"}}</option><option value="custom">{{call .T "installer.disks.layout.custom"}}</option></select></div>
+      <div id="profile-row" hidden><label for="profile">{{call .T "installer.disks.profile"}}</label><select id="profile"><option>single</option><option>raid1</option><option>raid1c3</option><option>raid10</option></select></div>
     </div>
-    <div id="keep-row" hidden><label><input id="keep" type="checkbox"> Keep the data of the Racksail system on the chosen disks</label></div>
+    <div id="keep-row" hidden><label><input id="keep" type="checkbox"> {{call .T "installer.disks.existing.keep"}}</label></div>
   </section>
 
   <section id="step-account">
-    <h2>Admin and server</h2>
-    <p class="muted">The admin signs in to the server over SSH and becomes the panel's first admin, with the same password and keys.</p>
+    <h2>{{call .T "installer.page.account.title"}}</h2>
+    <p class="muted">{{call .T "installer.account.lead"}}</p>
     <div class="row">
-      <div><label for="username">Admin's login</label><input id="username" type="text" value="admin" autocomplete="username"></div>
-      <div><label for="hostname">Server's name</label><input id="hostname" type="text" placeholder="racksail"></div>
+      <div><label for="username">{{call .T "installer.account.username"}}</label><input id="username" type="text" value="admin" autocomplete="username"></div>
+      <div><label for="hostname">{{call .T "installer.account.hostname"}}</label><input id="hostname" type="text" placeholder="racksail"></div>
     </div>
     <div class="row">
-      <div><label for="password">Password</label><input id="password" type="password" autocomplete="new-password"><div class="meter"><span id="meter"></span></div><small id="meter-text" class="muted">Leave it empty to sign in with SSH keys alone.</small></div>
-      <div><label for="confirm">Password again</label><input id="confirm" type="password" autocomplete="new-password"></div>
+      <div><label for="password">{{call .T "installer.account.password"}}</label><input id="password" type="password" autocomplete="new-password"><div class="meter"><span id="meter"></span></div><small id="meter-text" class="muted">{{call .T "installer.page.password.empty"}}</small></div>
+      <div><label for="confirm">{{call .T "installer.account.confirm"}}</label><input id="confirm" type="password" autocomplete="new-password"></div>
     </div>
-    <label for="keys">SSH public keys, one a line</label><textarea id="keys" spellcheck="false" placeholder="ssh-ed25519 AAAA… you@laptop"></textarea>
-    <label for="github">GitHub keys of</label><input id="github" type="text" placeholder="a GitHub login (optional)">
-    <label for="keyboard">Keyboard</label>
+    <label for="keys">{{call .T "installer.page.account.keys"}}</label><textarea id="keys" spellcheck="false" placeholder="ssh-ed25519 AAAA…"></textarea>
+    <label for="github">{{call .T "installer.account.github"}}</label><input id="github" type="text" placeholder="{{call .T "installer.account.github.placeholder"}}">
+    <label for="keyboard">{{call .T "installer.keyboard.title"}}</label>
     <select id="keyboard">
-      <option value="us">English (US)</option><option value="gb">English (UK)</option><option value="de">German</option><option value="fr">French</option>
-      <option value="es">Spanish</option><option value="it">Italian</option><option value="pt">Portuguese</option><option value="br">Portuguese (Brazil)</option>
-      <option value="nl">Dutch</option><option value="be">Belgian</option><option value="ch">Swiss</option><option value="se">Swedish</option>
-      <option value="no">Norwegian</option><option value="dk">Danish</option><option value="fi">Finnish</option><option value="pl">Polish</option>
-      <option value="cz">Czech</option><option value="jp">Japanese</option>
+      <option value="us">{{call .T "installer.keyboard.us"}}</option><option value="gb">{{call .T "installer.keyboard.gb"}}</option><option value="de">{{call .T "installer.keyboard.de"}}</option><option value="fr">{{call .T "installer.keyboard.fr"}}</option>
+      <option value="es">{{call .T "installer.keyboard.es"}}</option><option value="it">{{call .T "installer.keyboard.it"}}</option><option value="pt">{{call .T "installer.keyboard.pt"}}</option><option value="br">{{call .T "installer.keyboard.br"}}</option>
+      <option value="nl">{{call .T "installer.keyboard.nl"}}</option><option value="be">{{call .T "installer.keyboard.be"}}</option><option value="ch">{{call .T "installer.keyboard.ch"}}</option><option value="se">{{call .T "installer.keyboard.se"}}</option>
+      <option value="no">{{call .T "installer.keyboard.no"}}</option><option value="dk">{{call .T "installer.keyboard.dk"}}</option><option value="fi">{{call .T "installer.keyboard.fi"}}</option><option value="pl">{{call .T "installer.keyboard.pl"}}</option>
+      <option value="cz">{{call .T "installer.keyboard.cz"}}</option><option value="jp">{{call .T "installer.keyboard.jp"}}</option>
     </select>
     <p class="error" id="form-error" role="alert" hidden></p>
-    <div class="actions"><button class="primary" id="review">Review</button></div>
+    <div class="actions"><button class="primary" id="review">{{call .T "installer.page.review"}}</button></div>
   </section>
 
   <section id="step-review" hidden>
-    <h2>Review</h2>
+    <h2>{{call .T "installer.review.title"}}</h2>
     <dl id="summary"></dl>
     <div id="erases"></div>
     <p class="error" id="review-error" role="alert" hidden></p>
-    <div class="actions"><button id="edit">Change the answers</button><button class="danger" id="install">Install</button></div>
+    <div class="actions"><button id="edit">{{call .T "installer.page.edit"}}</button><button class="danger" id="install">{{call .T "installer.page.install"}}</button></div>
   </section>
 
   <section id="step-progress" hidden>
-    <h2 id="progress-title">Installing</h2>
+    <h2 id="progress-title">{{call .T "installer.progress.title"}}</h2>
     <div class="bar"><span id="bar"></span></div>
     <ul class="steps" id="steps"></ul>
     <div id="failure" hidden>
       <p class="error" id="explain"></p>
       <p class="muted" id="what"></p>
       <p class="note" id="exported" hidden></p>
-      <div class="actions"><button id="export">Export the log to a USB stick</button><button id="back">Change the answers</button><button class="primary" id="retry">Try again</button></div>
+      <div class="actions"><button id="export">{{call .T "installer.page.export"}}</button><button id="back">{{call .T "installer.page.edit"}}</button><button class="primary" id="retry">{{call .T "installer.page.retry"}}</button></div>
     </div>
     <div id="done" hidden>
-      <p>Racksail is installed. Remove the installer's USB stick or disc, then restart. Once the server is up, its screen shows the panel's address.</p>
-      <div class="actions"><button id="poweroff">Shut down</button><button class="primary" id="reboot">Restart</button></div>
+      <p>{{call .T "installer.page.done"}}</p>
+      <div class="actions"><button id="poweroff">{{call .T "installer.welcome.shut_down"}}</button><button class="primary" id="reboot">{{call .T "installer.welcome.restart"}}</button></div>
     </div>
   </section>
 <script>
 "use strict";
+// words are the messages the script says, in the page's language.
+const words = {{.Script}};
+const t = (key, params = {}) => (words[key] ?? key).replace(/\{(\w+)\}/g, (all, name) => (name in params ? String(params[name]) : all));
+const andList = (items) => items.reduce((out, item) => t("installer.list.and", { first: out, last: item }));
 const $ = (id) => document.getElementById(id);
 const post = async (path, body) => {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
@@ -165,7 +169,7 @@ const post = async (path, body) => {
   return data;
 };
 let machine = { disks: [], ports: [], found: [] };
-const fmtBytes = (n) => { const u = ["B", "kB", "MB", "GB", "TB", "PB"]; let i = 0; while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; } return Math.round(n) + " " + u[i]; };
+const fmtBytes = (n) => { const u = ["B", "kB", "MB", "GB", "TB", "PB"]; let i = 0; while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; } return Math.round(n).toLocaleString(document.documentElement.lang) + " " + u[i]; };
 
 function showFields() {
   $("static4").hidden = $("v4").value !== "static";
@@ -182,23 +186,24 @@ async function load() {
   for (const p of machine.ports) {
     const o = document.createElement("option");
     o.value = p.id;
-    o.textContent = p.name + (p.carrier ? " (link" + (p.speedMbps ? ", " + p.speedMbps + " Mb/s" : "") + ")" : " (no link)") + (p.addresses?.length ? " " + p.addresses.join(", ") : "");
+    const state = !p.carrier ? "installer.network.port.no_link" : p.speedMbps ? "installer.network.port.speed" : "installer.network.port.link";
+    o.textContent = t(state, { port: p.name, speed: p.speedMbps }) + (p.addresses?.length ? " " + p.addresses.join(", ") : "");
     $("port").append(o);
   }
   const box = $("disks");
-  if (!machine.disks.length) box.textContent = "No disk of 20 GB or more was found.";
+  if (!machine.disks.length) box.textContent = t("installer.disks.none_found");
   machine.disks.forEach((d, i) => {
     const l = document.createElement("label");
     l.className = "disk";
     const c = document.createElement("input");
     c.type = "checkbox"; c.name = "disk"; c.value = d.path; c.checked = i === 0;
     c.addEventListener("change", showFields);
-    const t = document.createElement("span");
-    t.textContent = d.path + " · " + fmtBytes(d.sizeBytes) + (d.transport ? " · " + d.transport : "") + (d.model ? " · " + d.model : "");
     const s = document.createElement("small");
-    s.textContent = (d.holds || []).map((h) => "holds " + h).join("; ");
-    t.append(s);
-    l.append(c, t);
+    s.textContent = (d.holds || []).map((h) => t("installer.disks.holds", { what: h })).join("; ");
+    const span = document.createElement("span");
+    span.textContent = d.path + " · " + fmtBytes(d.sizeBytes) + (d.transport ? " · " + d.transport : "") + (d.model ? " · " + d.model : "");
+    span.append(s);
+    l.append(c, span);
     box.append(l);
   });
   showFields();
@@ -229,12 +234,13 @@ $("password").addEventListener("input", () => {
   clearTimeout(meterTimer);
   meterTimer = setTimeout(async () => {
     const pw = $("password").value;
-    if (!pw) { $("meter").style.width = "0"; $("meter-text").textContent = "Leave it empty to sign in with SSH keys alone."; return; }
+    if (!pw) { $("meter").style.width = "0"; $("meter-text").textContent = t("installer.page.password.empty"); return; }
     const r = await post("/api/strength", { password: pw, username: $("username").value });
     const colors = ["var(--rs-danger)", "var(--rs-warning)", "var(--rs-success)", "var(--rs-success)"];
+    const levels = ["weak", "fair", "good", "strong"];
     $("meter").style.width = Math.max(10, (r.score / 3) * 100) + "%";
     $("meter").style.background = colors[r.score];
-    $("meter-text").textContent = r.score === 0 ? "Too weak: " + r.problem + "." : ["", "Fair", "Good", "Strong"][r.score];
+    $("meter-text").textContent = t("installer.page.meter." + levels[r.score], { problem: r.problem });
   }, 200);
 });
 for (const id of ["v4", "v6", "layout"]) $(id).addEventListener("change", showFields);
@@ -243,22 +249,25 @@ function fail(id, msg) { $(id).textContent = msg; $(id).hidden = !msg; }
 
 $("review").addEventListener("click", async () => {
   fail("form-error", "");
-  if ($("password").value !== $("confirm").value) return fail("form-error", "The two passwords differ.");
+  if ($("password").value !== $("confirm").value) return fail("form-error", t("installer.form.passwords_differ"));
   try {
     const req = request();
     const r = await post("/api/review", req);
-    const rows = [["Server's name", req.hostname || "racksail"], ["Network", req.network.mode === "static" ? req.network.address + " via " + req.network.gateway : "DHCP"],
-      ["Disks", req.disks.devices.join(" and ") + (req.disks.layout === "mirror" ? ", mirrored" : "") + (req.disks.keepData ? ", keeping the data" : "")],
-      ["Admin", req.account.username], ["Keyboard", req.keyboard]];
-    $("summary").replaceChildren(...rows.flatMap(([k, v]) => { const dt = document.createElement("dt"); dt.textContent = k; const dd = document.createElement("dd"); dd.textContent = v; return [dt, dd]; }));
+    let disks = andList(req.disks.devices);
+    if (req.disks.layout === "mirror") disks = t("installer.review.disks.mirror", { disks });
+    if (req.disks.keepData) disks = t("installer.review.disks.keep", { disks });
+    const network = req.network.mode === "static" ? t("installer.review.network.static", { address: req.network.address, gateway: req.network.gateway }) : t("installer.review.network.dhcp");
+    const rows = [["installer.review.hostname", req.hostname || "racksail"], ["installer.review.network", network], ["installer.review.disks", disks],
+      ["installer.review.admin.label", req.account.username], ["installer.review.keyboard", $("keyboard").selectedOptions[0].textContent]];
+    $("summary").replaceChildren(...rows.flatMap(([k, v]) => { const dt = document.createElement("dt"); dt.textContent = t(k); const dd = document.createElement("dd"); dd.textContent = v; return [dt, dd]; }));
     const er = $("erases");
     er.replaceChildren();
     if (r.erases.length) {
-      const p = document.createElement("p"); p.className = "error"; p.textContent = "Installing erases: " + r.erases.join("; ") + ". This can't be undone.";
+      const p = document.createElement("p"); p.className = "error"; p.textContent = t("installer.page.erases", { erases: r.erases.join("; ") });
       er.append(p);
-      $("install").textContent = "Erase and install";
+      $("install").textContent = t("installer.page.erase_install");
     } else {
-      $("install").textContent = "Install";
+      $("install").textContent = t("installer.page.install");
     }
     for (const id of ["step-network", "step-disks", "step-account"]) $(id).hidden = true;
     $("step-review").hidden = false;
@@ -277,19 +286,19 @@ $("install").addEventListener("click", async () => {
 });
 $("retry").addEventListener("click", async () => { await post("/api/retry"); poll(); });
 $("export").addEventListener("click", async () => { const r = await post("/api/export-log"); $("exported").textContent = r.exported; $("exported").hidden = false; $("export").disabled = true; });
-for (const action of ["reboot", "poweroff"]) $(action).addEventListener("click", async () => { await post("/api/power", { action }); $("done").textContent = action === "reboot" ? "The server is restarting." : "The server is shutting down."; });
+for (const action of ["reboot", "poweroff"]) $(action).addEventListener("click", async () => { await post("/api/power", { action }); $("done").textContent = t(action === "reboot" ? "installer.page.restarting" : "installer.page.shutting_down"); });
 
 async function poll() {
   const res = await fetch("/api/status");
   const s = await res.json();
   const total = s.total || 1;
   $("bar").style.width = ((s.state === "installed" ? total : s.step) / total) * 100 + "%";
-  const items = s.done.map((t) => { const li = document.createElement("li"); li.textContent = t; return li; });
+  const items = s.done.map((title) => { const li = document.createElement("li"); li.textContent = title; return li; });
   if (s.title && s.state !== "installed") { const li = document.createElement("li"); li.textContent = s.title; li.className = s.state === "failed" ? "failed" : "now"; items.push(li); }
   $("steps").replaceChildren(...items);
   $("failure").hidden = s.state !== "failed";
   $("done").hidden = s.state !== "installed";
-  $("progress-title").textContent = { running: "Installing", failed: "The install didn't finish", installed: "Installed" }[s.state] || "Installing";
+  $("progress-title").textContent = t({ failed: "installer.page.progress.failed", installed: "installer.page.progress.installed" }[s.state] || "installer.progress.title");
   if (s.state === "failed") { $("explain").textContent = s.explain; $("what").textContent = s.error; if (s.exported) { $("exported").textContent = s.exported; $("exported").hidden = false; $("export").disabled = true; } else { $("exported").hidden = true; $("export").disabled = false; } }
   if (s.state === "running") setTimeout(poll, 1000);
 }

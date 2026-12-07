@@ -15,6 +15,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/hooks/addons"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/installer/tui"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -59,22 +60,22 @@ func gatherStatus(cmd *cobra.Command, b *system.Backend, configPath string) (con
 // consoleScreen draws the status screen as text, for --once and terminals
 // without a keyboard: the QR code of the panel's first address beside
 // nothing else, so it stays large enough to scan, then the status as the
-// login message shows it.
-func consoleScreen(s consoleStatus) string {
+// login message shows it, in the language of w.
+func consoleScreen(w i18n.Words, s consoleStatus) string {
 	var b strings.Builder
 	b.WriteString("Racksail\n\n")
 	if len(s.PanelURLs) > 0 {
-		fmt.Fprintf(&b, "Open %s in a browser to manage this server, or scan the code with your phone.\n\n", s.PanelURLs[0])
+		b.WriteString(w.Say("installer.console.text.open", "url", s.PanelURLs[0]) + "\n\n")
 		if code, err := installer.QRCode(s.PanelURLs[0]); err == nil {
 			b.WriteString(code)
 			b.WriteString("\n")
 		}
 	}
 	if s.SetupCode != "" {
-		fmt.Fprintf(&b, "The panel has no admin yet. Create the first one there with this one-time setup code:\n\n    %s\n\n", s.SetupCode)
+		b.WriteString(w.Say("installer.console.text.setup_code") + "\n\n    " + s.SetupCode + "\n\n")
 	}
-	b.WriteString(s.Render())
-	b.WriteString("\nThis screen updates on its own. Press Alt+F2 for a login prompt.\n")
+	b.WriteString(s.RenderIn(w))
+	b.WriteString("\n" + w.Say("installer.console.text.updates") + "\n")
 	return b.String()
 }
 
@@ -126,7 +127,10 @@ func newConsoleCommand() *cobra.Command {
 				if err := con.Start(cmd.Context()); err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), "racksail console: %v\n", err)
 				}
-				opts := tui.ConsoleOptions{Version: updates.Build().Version, Palette: theme.Default().Console, Depth: theme.DetectColorDepth(os.Getenv), Every: every}
+				opts := tui.ConsoleOptions{
+					Version: updates.Build().Version, Palette: theme.Default().Console, Depth: theme.DetectColorDepth(os.Getenv), Every: every,
+					Words: installer.TerminalWords(),
+				}
 				return tui.RunConsole(cmd.Context(), con, opts, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(out))
 			}
 			for {
@@ -135,11 +139,11 @@ func newConsoleCommand() *cobra.Command {
 					return err
 				}
 				if once {
-					_, err := io.WriteString(out, consoleScreen(s))
+					_, err := io.WriteString(out, consoleScreen(installer.TerminalWords(), s))
 					return err
 				}
 				// Clear the screen and draw from its top left corner.
-				if _, err := io.WriteString(out, "\x1b[H\x1b[2J"+consoleScreen(s)); err != nil {
+				if _, err := io.WriteString(out, "\x1b[H\x1b[2J"+consoleScreen(installer.TerminalWords(), s)); err != nil {
 					return err
 				}
 				select {
@@ -175,7 +179,9 @@ func newMotdCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = io.WriteString(cmd.OutOrStdout(), "\n"+s.Render()+"\n")
+			// pam_motd runs this with an empty environment, so it speaks the
+			// language set in /etc/default/locale.
+			_, err = io.WriteString(cmd.OutOrStdout(), "\n"+s.RenderIn(installer.TerminalWords())+"\n")
 			return err
 		},
 	}

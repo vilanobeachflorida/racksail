@@ -385,11 +385,11 @@ func TestScreensFitTheConsole(t *testing.T) {
 		view := m.View()
 		lines := strings.Split(view, "\n")
 		if len(lines) > 25 {
-			t.Errorf("%s has %d lines:\n%s", s.title(), len(lines), view)
+			t.Errorf("%s has %d lines:\n%s", s.title(m), len(lines), view)
 		}
 		for _, l := range lines {
 			if w := visibleWidth(l); w > 80 {
-				t.Errorf("%s has a line %d wide: %q", s.title(), w, l)
+				t.Errorf("%s has a line %d wide: %q", s.title(m), w, l)
 			}
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -232,22 +233,32 @@ type Found struct {
 	Disks   []string `json:"disks"`
 }
 
-// Describe says what was found in a sentence.
-func (f Found) Describe() string {
-	what := map[string]string{
-		"linux_raid_member": "a software RAID member", "LVM2_member": "an LVM volume", "crypto_LUKS": "an encrypted volume",
-		"zfs_member": "a ZFS pool", "ntfs": "a Windows (NTFS) filesystem", "vfat": "a FAT filesystem",
-	}[f.FSType]
-	if what == "" {
-		what = "a " + f.FSType + " filesystem"
+// foundKinds are the messages naming what a filesystem type holds, by the
+// name blkid gives the type.
+var foundKinds = map[string]string{
+	"linux_raid_member": "installer.found.raid", "LVM2_member": "installer.found.lvm", "crypto_LUKS": "installer.found.luks",
+	"zfs_member": "installer.found.zfs", "ntfs": "installer.found.ntfs", "vfat": "installer.found.vfat",
+}
+
+// Describe says what was found in a sentence, in English.
+func (f Found) Describe() string { return f.DescribeIn(English()) }
+
+// DescribeIn says what was found in a sentence, in the language of w.
+func (f Found) DescribeIn(w i18n.Words) string {
+	var what string
+	switch key, ok := foundKinds[f.FSType]; {
+	case f.Racksail:
+		what = w.Say("installer.found.racksail")
+	case ok:
+		what = w.Say(key)
+	default:
+		what = w.Say("installer.found.filesystem", "type", f.FSType)
 	}
-	if f.Racksail {
-		what = "a Racksail system"
-	}
+	devices := strings.Join(f.Devices, ", ")
 	if f.Label != "" && !f.Racksail {
-		what += " labelled " + f.Label
+		return w.Say("installer.found.labelled", "what", what, "label", f.Label, "devices", devices)
 	}
-	return what + " on " + strings.Join(f.Devices, ", ")
+	return w.Say("installer.found.on", "what", what, "devices", devices)
 }
 
 // Existing lists the data on the machine's disks other than the running

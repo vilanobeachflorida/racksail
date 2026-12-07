@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
@@ -35,13 +36,11 @@ func (s styles) sgr(on, off, text string) string {
 func (s styles) bold(text string) string { return s.sgr("1", "22", text) }
 func (s styles) dim(text string) string  { return s.sgr("2", "22", text) }
 
-// header is the line at the top of every screen of the installer, and of
-// the server's console with console set.
-func (s styles) header(title, version string, width int, console bool) string {
-	left := "Racksail installer"
-	if console {
-		left = "Racksail"
-	}
+// header is the line at the top of every screen of the installer and of
+// the server's console: what it is and its version, then the screen's
+// title.
+func (s styles) header(name, title, version string, width int) string {
+	left := name
 	if version != "" {
 		left += " " + version
 	}
@@ -53,17 +52,17 @@ func (s styles) header(title, version string, width int, console bool) string {
 }
 
 // meter draws a password's strength out of three.
-func (s styles) meter(score int, problem string) string {
+func (s styles) meter(w i18n.Words, score int, problem string) string {
 	bar := strings.Repeat("■", score) + strings.Repeat("□", 3-score)
 	switch score {
 	case 0:
-		return s.danger(bar + " too weak: " + problem)
+		return s.danger(bar + " " + w.Say("installer.meter.weak", "problem", problem))
 	case 1:
-		return s.warning(bar + " fair")
+		return s.warning(bar + " " + w.Say("installer.meter.fair"))
 	case 2:
-		return s.success(bar + " good")
+		return s.success(bar + " " + w.Say("installer.meter.good"))
 	}
-	return s.success(bar + " strong")
+	return s.success(bar + " " + w.Say("installer.meter.strong"))
 }
 
 // bar draws how far the install has got.
@@ -73,6 +72,11 @@ func (s styles) bar(done, total, width int) string {
 	}
 	filled := done * width / total
 	return s.accent(strings.Repeat("█", filled)) + s.dim(strings.Repeat("░", width-filled)) + fmt.Sprintf(" %d/%d", done, total)
+}
+
+// pad fills text with spaces to width characters, so what follows lines up.
+func pad(text string, width int) string {
+	return text + strings.Repeat(" ", max(0, width-utf8.RuneCountInString(text)))
 }
 
 // wrap breaks text into lines of at most width characters at spaces.

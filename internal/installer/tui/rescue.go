@@ -19,13 +19,13 @@ type rescueScreen struct {
 func newRescueScreen(m *Model) *rescueScreen {
 	s := &rescueScreen{found: m.machine.Rescuable()}
 	for i, f := range s.found {
-		s.menu.items = append(s.menu.items, menuItem{key: string(rune('0' + i)), label: f.Describe()})
+		s.menu.items = append(s.menu.items, menuItem{key: string(rune('0' + i)), label: f.DescribeIn(m.w)})
 	}
 	return s
 }
 
-func (*rescueScreen) title() string { return "Rescue" }
-func (*rescueScreen) help() string  { return "↑↓ choose · Enter mount it · Esc back" }
+func (*rescueScreen) title(m *Model) string { return m.say("installer.rescue.title") }
+func (*rescueScreen) help(m *Model) string  { return m.say("installer.rescue.help") }
 
 type mountedMsg struct {
 	found installer.Found
@@ -37,7 +37,7 @@ func (s *rescueScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	case mountedMsg:
 		s.busy = false
 		if msg.err != nil {
-			s.status = m.st.danger(wrap("It couldn't be mounted: "+msg.err.Error(), 76))
+			s.status = m.st.danger(wrap(m.say("installer.rescue.not_mounted", "error", msg.err.Error()), 76))
 			return nil, nil
 		}
 		s.status = ""
@@ -53,7 +53,7 @@ func (s *rescueScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	if key := s.menu.update(msg); key != "" {
 		f := s.found[int(key[0]-'0')]
 		s.busy = true
-		s.status = "Mounting…"
+		s.status = m.say("installer.rescue.mounting")
 		return nil, func() tea.Msg { return mountedMsg{f, m.env.MountInstalled(m.ctx, f)} }
 	}
 	return nil, nil
@@ -61,7 +61,7 @@ func (s *rescueScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 
 func (s *rescueScreen) view(m *Model) string {
 	var b strings.Builder
-	b.WriteString(wrap("The rescue mode mounts an installed Racksail server's system so you can open a shell in it, give an admin a new password or repair its network. Its data stays as it is.", 76))
+	b.WriteString(wrap(m.say("installer.rescue.lead"), 76))
 	b.WriteString("\n\n" + s.menu.view(m.st))
 	if s.status != "" {
 		b.WriteString("\n" + s.status + "\n")
@@ -80,19 +80,19 @@ type rescueMenuScreen struct {
 func newRescueMenu(m *Model, f installer.Found) *rescueMenuScreen {
 	s := &rescueMenuScreen{found: f}
 	if m.opts.Shell != nil {
-		s.menu.items = append(s.menu.items, menuItem{key: "shell", label: "Open a shell in it", note: "exit to come back"})
+		s.menu.items = append(s.menu.items, menuItem{key: "shell", label: m.say("installer.rescue.shell"), note: m.say("installer.rescue.shell.note")})
 	}
 	s.menu.items = append(s.menu.items,
-		menuItem{key: "password", label: "Give an admin a new password"},
-		menuItem{key: "network", label: "Repair its network"},
-		menuItem{key: "reboot", label: "Unmount it and restart"},
-		menuItem{key: "leave", label: "Unmount it and go back"},
+		menuItem{key: "password", label: m.say("installer.rescue.password")},
+		menuItem{key: "network", label: m.say("installer.rescue.network")},
+		menuItem{key: "reboot", label: m.say("installer.rescue.reboot")},
+		menuItem{key: "leave", label: m.say("installer.rescue.leave")},
 	)
 	return s
 }
 
-func (*rescueMenuScreen) title() string { return "Rescue" }
-func (*rescueMenuScreen) help() string  { return "↑↓ choose · Enter go on" }
+func (*rescueMenuScreen) title(m *Model) string { return m.say("installer.rescue.title") }
+func (*rescueMenuScreen) help(m *Model) string  { return m.say("installer.rescue.menu.help") }
 
 type shellDoneMsg struct{ err error }
 type releasedMsg struct {
@@ -104,7 +104,7 @@ func (s *rescueMenuScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	switch msg := msg.(type) {
 	case shellDoneMsg:
 		if msg.err != nil {
-			s.status = m.st.warning("The shell ended: " + msg.err.Error())
+			s.status = m.st.warning(m.say("installer.shell.ended", "error", msg.err.Error()))
 		} else {
 			s.status = ""
 		}
@@ -112,7 +112,7 @@ func (s *rescueMenuScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	case releasedMsg:
 		s.busy = false
 		if msg.err != nil {
-			s.status = m.st.danger(wrap("It couldn't be unmounted: "+msg.err.Error(), 76))
+			s.status = m.st.danger(wrap(m.say("installer.rescue.not_unmounted", "error", msg.err.Error()), 76))
 			return nil, nil
 		}
 		if msg.then == "reboot" {
@@ -149,7 +149,7 @@ func (s *rescueMenuScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 
 func (s *rescueMenuScreen) view(m *Model) string {
 	var b strings.Builder
-	b.WriteString(wrap("Mounted "+s.found.Describe()+" at /target.", 76) + "\n\n")
+	b.WriteString(wrap(m.say("installer.rescue.mounted", "what", s.found.DescribeIn(m.w)), 76) + "\n\n")
 	b.WriteString(s.menu.view(m.st))
 	if s.status != "" {
 		b.WriteString("\n" + s.status + "\n")
@@ -173,8 +173,8 @@ func newResetScreen(m *Model) *resetScreen {
 	}}
 }
 
-func (*resetScreen) title() string { return "New password" }
-func (*resetScreen) help() string  { return "↑↓ move · ←→ change · Enter next · Esc back" }
+func (*resetScreen) title(m *Model) string { return m.say("installer.reset.title") }
+func (*resetScreen) help(m *Model) string  { return m.say("installer.help.form") }
 
 type adminsMsg struct {
 	admins []string
@@ -195,15 +195,16 @@ func (s *resetScreen) focus() tea.Cmd {
 
 func (s *resetScreen) build(m *Model, admins []string) tea.Cmd {
 	s.admins = admins
-	user := choice("user", "Admin", admins, admins)
-	pw := secret("password", "New password")
+	user := choice("user", m.say("installer.reset.admin"), admins, admins)
+	pw := secret("password", m.say("installer.reset.password"))
 	pw.note = func() string {
 		if pw.input.Value() == "" {
 			return ""
 		}
-		return m.st.meter(installer.Strength(pw.input.Value(), user.value()))
+		score, problem := installer.StrengthIn(m.w, pw.input.Value(), user.value())
+		return m.st.meter(m.w, score, problem)
 	}
-	confirm := secret("confirm", "Again")
+	confirm := secret("confirm", m.say("installer.reset.confirm"))
 	s.form = form{fields: []*field{user, pw, confirm}}
 	return s.form.move(1)
 }
@@ -219,12 +220,12 @@ func (s *resetScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	case resetMsg:
 		s.busy = false
 		if msg.err != nil {
-			s.status = m.st.danger(wrap("The password wasn't changed: "+msg.err.Error(), 76))
+			s.status = m.st.danger(wrap(m.say("installer.reset.failed", "error", msg.err.Error()), 76))
 			return nil, nil
 		}
 		cmd := m.goBack()
 		if r, ok := m.cur.(*rescueMenuScreen); ok {
-			r.status = m.st.success(msg.user + " has a new password, and their login is unlocked.")
+			r.status = m.st.success(m.say("installer.reset.done", "login", msg.user))
 		}
 		return nil, cmd
 	case tea.KeyMsg:
@@ -245,22 +246,22 @@ func (s *resetScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	f := &s.form
 	f.clearErrors()
 	user, pw, again := f.value("user"), f.get("password").input.Value(), f.get("confirm").input.Value()
-	if score, problem := installer.Strength(pw, user); score == 0 {
-		return nil, f.fail("password", "Choose a stronger password: "+problem+".")
+	if score, problem := installer.StrengthIn(m.w, pw, user); score == 0 {
+		return nil, f.fail("password", m.say("installer.form.password_weak", "problem", problem))
 	}
 	if pw != again {
-		return nil, f.fail("confirm", "The two passwords differ.")
+		return nil, f.fail("confirm", m.say("installer.form.passwords_differ"))
 	}
 	s.busy = true
-	s.status = "Setting the password…"
+	s.status = m.say("installer.reset.setting")
 	return nil, func() tea.Msg { return resetMsg{user, m.env.ResetPassword(m.ctx, user, pw)} }
 }
 
 func (s *resetScreen) view(m *Model) string {
 	var b strings.Builder
-	b.WriteString(wrap("The admin signs in to the server with this password over SSH and at its console. Their panel password stays as it was: reset it from the server's console menu once it runs.", 76) + "\n\n")
+	b.WriteString(wrap(m.say("installer.reset.lead"), 76) + "\n\n")
 	if s.form.fields == nil && s.status == "" {
-		b.WriteString("Looking for the server's admins…\n")
+		b.WriteString(m.say("installer.reset.looking") + "\n")
 	} else {
 		b.WriteString(s.form.view(m.st))
 	}

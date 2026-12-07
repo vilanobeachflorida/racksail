@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 )
 
@@ -18,43 +19,54 @@ type restoreScreen struct {
 }
 
 // destinationFields are each destination type's fields: the key in the
-// destination, the label, and whether it is one of the destination's
-// secrets, which the answer carries apart from it.
+// destination, the message of its label, and whether it is one of the
+// destination's secrets, which the answer carries apart from it.
 var destinationFields = map[string][][3]string{
-	"s3":    {{"endpoint", "Endpoint", ""}, {"bucket", "Bucket", ""}, {"prefix", "Folder", ""}, {"region", "Region", ""}, {"accessKeyId", "Access key ID", ""}, {"secretAccessKey", "Secret key", "secret"}},
-	"b2":    {{"bucket", "Bucket", ""}, {"prefix", "Folder", ""}, {"accountId", "Key ID", ""}, {"accountKey", "Application key", "secret"}},
-	"sftp":  {{"host", "Host", ""}, {"port", "Port", ""}, {"user", "User", ""}, {"path", "Directory", ""}, {"hostKey", "Host key", ""}, {"privateKey", "Private key", "secret"}},
-	"rest":  {{"url", "URL", ""}, {"username", "User", ""}, {"password", "Password", "secret"}},
-	"local": {{"path", "Directory", ""}},
+	"s3":    {{"endpoint", "installer.restore.endpoint", ""}, {"bucket", "installer.restore.bucket", ""}, {"prefix", "installer.restore.folder", ""}, {"region", "installer.restore.region", ""}, {"accessKeyId", "installer.restore.access_key_id", ""}, {"secretAccessKey", "installer.restore.secret_key", "secret"}},
+	"b2":    {{"bucket", "installer.restore.bucket", ""}, {"prefix", "installer.restore.folder", ""}, {"accountId", "installer.restore.key_id", ""}, {"accountKey", "installer.restore.application_key", "secret"}},
+	"sftp":  {{"host", "installer.restore.host", ""}, {"port", "installer.restore.port", ""}, {"user", "installer.restore.user", ""}, {"path", "installer.restore.directory", ""}, {"hostKey", "installer.restore.host_key", ""}, {"privateKey", "installer.restore.private_key", "secret"}},
+	"rest":  {{"url", "installer.restore.url", ""}, {"username", "installer.restore.user", ""}, {"password", "installer.restore.password", "secret"}},
+	"local": {{"path", "installer.restore.directory", ""}},
 }
 
-var destinationPlaceholders = map[string]string{
-	"s3.endpoint": "s3.amazonaws.com", "s3.prefix": "optional", "s3.region": "optional", "b2.prefix": "optional",
-	"sftp.port": "22", "sftp.hostKey": "ssh-ed25519 AAAA…", "sftp.privateKey": "paste the whole key",
-	"rest.url": "https://backup.example.com:8000/web1", "rest.username": "optional", "local.path": "/mnt/racksail/usb1/backups",
+// destinationExamples show what goes in a field, as it is written.
+var destinationExamples = map[string]string{
+	"s3.endpoint": "s3.amazonaws.com", "sftp.port": "22", "sftp.hostKey": "ssh-ed25519 AAAA…",
+	"rest.url": "https://backup.example.com:8000/web1", "local.path": "/mnt/racksail/usb1/backups",
+}
+
+// destinationHints say what goes in a field in words, as the messages
+// named.
+var destinationHints = map[string]string{
+	"s3.prefix": "installer.form.optional", "s3.region": "installer.form.optional", "b2.prefix": "installer.form.optional",
+	"sftp.privateKey": "installer.restore.private_key.placeholder", "rest.username": "installer.form.optional",
 }
 
 func newRestoreScreen(m *Model) *restoreScreen {
 	s := &restoreScreen{}
-	typ := choice("type", "Backups are on", []string{"S3-compatible storage", "Backblaze B2", "An SFTP server", "A rest-server", "A disk of this server"}, []string{"s3", "b2", "sftp", "rest", "local"})
+	typ := choice("type", m.say("installer.restore.type"), []string{m.say("installer.restore.type.s3"), m.say("installer.restore.type.b2"), m.say("installer.restore.type.sftp"), m.say("installer.restore.type.rest"), m.say("installer.restore.type.local")}, []string{"s3", "b2", "sftp", "rest", "local"})
 	s.form.fields = []*field{typ}
 	for _, t := range typ.values {
 		for _, spec := range destinationFields[t] {
 			var f *field
 			if spec[2] == "secret" {
-				f = secret(t+"."+spec[0], spec[1])
+				f = secret(t+"."+spec[0], m.say(spec[1]))
 				f.input.CharLimit = 16 << 10
 			} else {
-				f = text(t+"."+spec[0], spec[1], destinationPlaceholders[t+"."+spec[0]], 1024)
+				placeholder := destinationExamples[t+"."+spec[0]]
+				if hint, ok := destinationHints[t+"."+spec[0]]; ok {
+					placeholder = m.say(hint)
+				}
+				f = text(t+"."+spec[0], m.say(spec[1]), placeholder, 1024)
 			}
 			want := t
 			f.shown = func() bool { return typ.value() == want }
 			s.form.fields = append(s.form.fields, f)
 		}
 	}
-	key := secret("key", "Backup key")
+	key := secret("key", m.say("installer.restore.key"))
 	key.input.CharLimit = 1024
-	snap := text("snapshot", "Backup", "the newest", 64)
+	snap := text("snapshot", m.say("installer.restore.snapshot"), m.say("installer.restore.snapshot.placeholder"), 64)
 	s.form.fields = append(s.form.fields, key, snap)
 	if r := m.answers.Restore; r != nil {
 		t, _ := r.Destination["type"].(string)
@@ -82,8 +94,8 @@ func newRestoreScreen(m *Model) *restoreScreen {
 	return s
 }
 
-func (*restoreScreen) title() string { return "Restore" }
-func (*restoreScreen) help() string  { return "↑↓ move · ←→ change · Enter next · Esc back" }
+func (*restoreScreen) title(m *Model) string { return m.say("installer.restore.title") }
+func (*restoreScreen) help(m *Model) string  { return m.say("installer.help.form") }
 
 func (s *restoreScreen) focus() tea.Cmd { return s.form.focusField() }
 
@@ -162,7 +174,7 @@ func (s *restoreScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 
 func (s *restoreScreen) view(m *Model) string {
 	var b strings.Builder
-	b.WriteString(wrap("Racksail is installed as usual, then the panel restores the old server from its backup: its settings, sites, apps and data. Give the destination as the old server had it, and the backup key saved when its backups were set up.", 76))
+	b.WriteString(wrap(m.say("installer.restore.lead"), 76))
 	b.WriteString("\n\n" + s.form.view(m.st))
 	if s.err != "" {
 		b.WriteString("\n" + m.st.danger(wrap(s.err, 76)) + "\n")
@@ -171,15 +183,15 @@ func (s *restoreScreen) view(m *Model) string {
 }
 
 // describeDestination says where backups are without their credentials.
-func describeDestination(dest map[string]any) string {
+func describeDestination(w i18n.Words, dest map[string]any) string {
 	t, _ := dest["type"].(string)
 	fields, _ := dest[t].(map[string]any)
 	get := func(k string) string { v, _ := fields[k].(string); return v }
 	switch t {
 	case "s3":
-		return "the bucket " + get("bucket") + " on " + get("endpoint")
+		return w.Say("installer.restore.destination.s3", "bucket", get("bucket"), "endpoint", get("endpoint"))
 	case "b2":
-		return "the B2 bucket " + get("bucket")
+		return w.Say("installer.restore.destination.b2", "bucket", get("bucket"))
 	case "sftp":
 		return get("host") + ":" + get("path")
 	case "rest":

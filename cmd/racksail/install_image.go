@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -29,9 +28,16 @@ import (
 
 // errNoAnswers explains how to give the installer its answers when it found
 // none and there is no terminal to ask on.
-var errNoAnswers = errors.New("no answers file was found. Put answers.yaml at the root of a USB stick labelled " +
-	installer.AnswersLabel + ", or add " + installer.AnswersParam + "=https://… to the kernel command line; " +
-	"https://vilanobeachflorida.github.io/racksail/install/unattended/ shows the file")
+var errNoAnswers error = noAnswersError{}
+
+// unattendedDocs is the documentation of the answers file.
+const unattendedDocs = "https://vilanobeachflorida.github.io/racksail/install/unattended/"
+
+type noAnswersError struct{}
+
+func (noAnswersError) Error() string {
+	return installer.TerminalWords().Say("installer.image.no_answers", "label", installer.AnswersLabel, "param", installer.AnswersParam, "docs", unattendedDocs)
+}
 
 // lookForAnswers looks for the answers of an unattended install where the
 // installer image's documentation says to leave them.
@@ -45,7 +51,7 @@ func lookForAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
 		Every:   time.Second,
 		Network: installer.AnswersNetworkWait,
 		Retrying: func(err error) {
-			fmt.Fprintf(cmd.OutOrStdout(), "%v. Trying again for two minutes while the network comes up.\n", err)
+			fmt.Fprintln(cmd.OutOrStdout(), installer.TerminalWords().Say("installer.image.retrying", "error", err.Error()))
 		},
 	})
 	if err != nil {
@@ -54,7 +60,7 @@ func lookForAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
 	if data == nil {
 		return nil, errNoAnswers
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Using the answers from %s.\n", source)
+	fmt.Fprintln(cmd.OutOrStdout(), installer.TerminalWords().Say("installer.image.using", "source", source))
 	return data, nil
 }
 
@@ -92,9 +98,9 @@ func lockInstaller(out io.Writer, wait bool) (unlock func(), err error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		if !wait {
 			f.Close()
-			return nil, errors.New("the installer is busy on another console; finish or leave it there first")
+			return nil, errors.New(installer.TerminalWords().Say("installer.image.busy"))
 		}
-		fmt.Fprintln(out, "The installer is running on another console. This one follows it.")
+		fmt.Fprintln(out, installer.TerminalWords().Say("installer.image.following"))
 		stop, followed := make(chan struct{}), make(chan struct{})
 		go func() {
 			defer close(followed)
@@ -184,17 +190,18 @@ func newSession(cmd *cobra.Command, b *system.Backend, source string, simulated 
 // installed says the install is done and restarts the machine, at once when
 // the answers say to, or when the person at the console presses Enter.
 func installed(cmd *cobra.Command, out io.Writer, s *installer.Session, a *installer.Answers, simulated bool) error {
-	fmt.Fprintln(out, "Racksail is installed. Remove the installer's USB stick or disc; after the reboot, the server's screen shows the panel's address.")
+	say := installer.TerminalWords()
+	fmt.Fprintln(out, say.Say("installer.image.installed"))
 	if a.Mode == installer.ModeRestore {
-		fmt.Fprintln(out, "Once the panel starts and its Backups module is on, it restores the old server from its backup; the setup wizard shows how far it got.")
+		fmt.Fprintln(out, say.Say("installer.done.restore"))
 	}
 	switch {
 	case simulated && a.Reboot:
-		fmt.Fprintln(out, "The server would reboot now.")
+		fmt.Fprintln(out, say.Say("installer.image.would_reboot"))
 		return nil
 	case simulated:
 		return nil
-	case !a.Reboot && !waitForEnter(cmd, out, "Press Enter to restart the server."):
+	case !a.Reboot && !waitForEnter(cmd, out, say.Say("installer.image.press_restart")):
 		return nil
 	}
 	return s.Power(cmd.Context(), "reboot")
@@ -240,27 +247,28 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 	if name == "" {
 		name = "racksail"
 	}
-	verb := "Installing Racksail on"
+	say := installer.TerminalWords()
+	doing := "installer.image.installing"
 	if a.Disks.KeepData {
-		verb = "Reinstalling Racksail, keeping its data, on"
+		doing = "installer.image.reinstalling"
 	}
-	fmt.Fprintf(out, "%s %s as %s.\n", verb, strings.Join(a.Disks.Devices, " and "), name)
-	for _, e := range machine.Erases(a) {
-		fmt.Fprintf(out, "This erases %s.\n", e)
+	fmt.Fprintln(out, say.Say(doing, "disks", installer.AndList(say, a.Disks.Devices), "name", name))
+	for _, e := range machine.ErasesIn(say, a) {
+		fmt.Fprintln(out, say.Say("installer.image.erases", "what", e))
 	}
 	for {
 		err := s.Install(ctx, a, func(i, total int, title string) {
-			fmt.Fprintf(out, "[%d/%d] %s\n", i+1, total, title)
+			fmt.Fprintf(out, "[%d/%d] %s\n", i+1, total, installer.StepTitle(say, title))
 		})
 		if err == nil {
 			break
 		}
-		fmt.Fprintln(out, installer.Explain(err))
-		fmt.Fprintf(out, "What failed: %v\n", err)
+		fmt.Fprintln(out, installer.ExplainIn(say, err))
+		fmt.Fprintln(out, say.Say("installer.image.what_failed", "error", err.Error()))
 		if dev, exportErr := s.ExportLog(ctx); exportErr == nil {
-			fmt.Fprintf(out, "The log is on %s as %s.\n", dev, installer.LogFile)
+			fmt.Fprintln(out, say.Say("installer.progress.exported", "device", dev, "file", installer.LogFile))
 		}
-		if !waitForEnter(cmd, out, "Press Enter to try again.") {
+		if !waitForEnter(cmd, out, say.Say("installer.image.press_retry")) {
 			return err
 		}
 	}
@@ -290,12 +298,13 @@ func showInstallPlan(cmd *cobra.Command, s *installer.Session, a *installer.Answ
 	if err != nil {
 		return err
 	}
-	for _, e := range machine.Erases(a) {
-		fmt.Fprintf(out, "Installing would erase %s.\n", e)
+	say := installer.TerminalWords()
+	for _, e := range machine.ErasesIn(say, a) {
+		fmt.Fprintln(out, say.Say("installer.image.would_erase", "what", e))
 	}
-	fmt.Fprintln(out, "Installing would:")
+	fmt.Fprintln(out, say.Say("installer.image.would"))
 	for i, st := range steps {
-		fmt.Fprintf(out, "%d. %s\n", i+1, st.Title)
+		fmt.Fprintf(out, "%d. %s\n", i+1, installer.StepTitle(say, st.Title))
 		effects, err := agent.PlannedEffects(st.Ops)
 		if err != nil {
 			return err
@@ -369,7 +378,11 @@ func (e *consoleEnv) Release(ctx context.Context) error {
 
 func (e *consoleEnv) Power(ctx context.Context, action string) error {
 	if e.simulated {
-		fmt.Fprintf(e.out, "The machine would %s now.\n", map[string]string{"reboot": "restart", "poweroff": "shut down"}[action])
+		key := "installer.image.would_restart"
+		if action == "poweroff" {
+			key = "installer.image.would_shut_down"
+		}
+		fmt.Fprintln(e.out, installer.TerminalWords().Say(key))
 		return nil
 	}
 	return e.Session.Power(ctx, action)
@@ -390,6 +403,7 @@ func terminalInstall(cmd *cobra.Command, b *system.Backend, source string, simul
 		Depth:   theme.DetectColorDepth(os.Getenv),
 		Shell:   s.Shell,
 		Browser: browserMode(env, simulated),
+		Words:   installer.TerminalWords(),
 	}
 	outcome, err := tui.Run(cmd.Context(), env, opts, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(cmd.OutOrStdout()))
 	if err != nil {
@@ -398,7 +412,7 @@ func terminalInstall(cmd *cobra.Command, b *system.Backend, source string, simul
 	if outcome == tui.Quit && !simulated {
 		// The image starts the installer again when it exits, so leaving
 		// it shows the welcome screen afresh.
-		fmt.Fprintln(cmd.OutOrStdout(), "Leaving the installer.")
+		fmt.Fprintln(cmd.OutOrStdout(), installer.TerminalWords().Say("installer.image.leaving"))
 	}
 	return nil
 }
@@ -412,7 +426,7 @@ func browserMode(env *consoleEnv, simulated bool) tui.Browser {
 		if simulated {
 			listen = "127.0.0.1:0"
 		}
-		srv, urls, err := browser.Launch(ctx, env, updates.Build().Version, listen)
+		srv, urls, err := browser.Launch(ctx, env, updates.Build().Version, listen, installer.TerminalWords())
 		if err != nil {
 			return tui.BrowserMode{}, err
 		}

@@ -19,26 +19,26 @@ type welcomeScreen struct {
 func newWelcome(m *Model) *welcomeScreen {
 	w := &welcomeScreen{}
 	w.menu.items = append(w.menu.items,
-		menuItem{key: "install", label: "Install Racksail", note: "erases the disks you choose"},
-		menuItem{key: "restore", label: "Restore a server from its backup", note: "installs, then brings a server back"},
+		menuItem{key: "install", label: m.say("installer.welcome.install"), note: m.say("installer.welcome.install.note")},
+		menuItem{key: "restore", label: m.say("installer.welcome.restore"), note: m.say("installer.welcome.restore.note")},
 	)
 	if len(m.machine.Rescuable()) > 0 {
-		w.menu.items = append(w.menu.items, menuItem{key: "rescue", label: "Rescue an installed server", note: "shell, password, network"})
+		w.menu.items = append(w.menu.items, menuItem{key: "rescue", label: m.say("installer.welcome.rescue"), note: m.say("installer.welcome.rescue.note")})
 	}
 	if m.opts.Browser != nil {
-		w.menu.items = append(w.menu.items, menuItem{key: "browser", label: "Install from a browser", note: "on another computer"})
+		w.menu.items = append(w.menu.items, menuItem{key: "browser", label: m.say("installer.welcome.browser"), note: m.say("installer.welcome.browser.note")})
 	}
 	w.menu.items = append(w.menu.items,
-		menuItem{key: "keyboard", label: "Keyboard layout", note: m.answers.Keyboard},
-		menuItem{key: "reboot", label: "Restart"},
-		menuItem{key: "poweroff", label: "Shut down"},
+		menuItem{key: "keyboard", label: m.say("installer.welcome.keyboard"), note: m.answers.Keyboard},
+		menuItem{key: "reboot", label: m.say("installer.welcome.restart")},
+		menuItem{key: "poweroff", label: m.say("installer.welcome.shut_down")},
 	)
 	return w
 }
 
-func (*welcomeScreen) title() string { return "Welcome" }
-func (*welcomeScreen) help() string {
-	return "↑↓ choose · Enter go on · Ctrl+C leave the installer"
+func (*welcomeScreen) title(m *Model) string { return m.say("installer.welcome.title") }
+func (*welcomeScreen) help(m *Model) string {
+	return m.say("installer.welcome.help")
 }
 
 func (w *welcomeScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
@@ -78,14 +78,7 @@ func (w *welcomeScreen) view(m *Model) string {
 	var b strings.Builder
 	mark := m.opts.Palette.Mark(theme.MarkSmall, m.st.depth)
 	lines := strings.Split(strings.TrimRight(mark, "\n"), "\n")
-	intro := []string{
-		"",
-		m.st.bold("Welcome to Racksail."),
-		"",
-		"This installs Debian 13 and Racksail on this",
-		"machine's disks, and gives you the panel's",
-		"address to open in a browser once it restarts.",
-	}
+	intro := append([]string{"", m.st.bold(m.say("installer.welcome.heading")), ""}, strings.Split(wrap(m.say("installer.welcome.intro"), 46), "\n")...)
 	for i := 0; i < len(lines) || i < len(intro); i++ {
 		left := strings.Repeat(" ", 16)
 		if i < len(lines) {
@@ -115,13 +108,13 @@ func power(m *Model, action string) tea.Cmd {
 }
 
 // keyboards are the layouts the keyboard screen offers, as console-setup
-// names them, with the languages they are for.
+// names them, with the messages of the languages they are for.
 var keyboards = [][2]string{
-	{"us", "English (US)"}, {"gb", "English (UK)"}, {"de", "German"}, {"fr", "French"}, {"es", "Spanish"},
-	{"it", "Italian"}, {"pt", "Portuguese"}, {"br", "Portuguese (Brazil)"},
-	{"nl", "Dutch"}, {"be", "Belgian"}, {"ch", "Swiss"}, {"at", "Austrian"}, {"se", "Swedish"}, {"no", "Norwegian"},
-	{"dk", "Danish"}, {"fi", "Finnish"}, {"pl", "Polish"}, {"cz", "Czech"}, {"hu", "Hungarian"}, {"ru", "Russian"},
-	{"ua", "Ukrainian"}, {"tr", "Turkish"}, {"jp", "Japanese"}, {"kr", "Korean"},
+	{"us", "installer.keyboard.us"}, {"gb", "installer.keyboard.gb"}, {"de", "installer.keyboard.de"}, {"fr", "installer.keyboard.fr"}, {"es", "installer.keyboard.es"},
+	{"it", "installer.keyboard.it"}, {"pt", "installer.keyboard.pt"}, {"br", "installer.keyboard.br"},
+	{"nl", "installer.keyboard.nl"}, {"be", "installer.keyboard.be"}, {"ch", "installer.keyboard.ch"}, {"at", "installer.keyboard.at"}, {"se", "installer.keyboard.se"}, {"no", "installer.keyboard.no"},
+	{"dk", "installer.keyboard.dk"}, {"fi", "installer.keyboard.fi"}, {"pl", "installer.keyboard.pl"}, {"cz", "installer.keyboard.cz"}, {"hu", "installer.keyboard.hu"}, {"ru", "installer.keyboard.ru"},
+	{"ua", "installer.keyboard.ua"}, {"tr", "installer.keyboard.tr"}, {"jp", "installer.keyboard.jp"}, {"kr", "installer.keyboard.kr"},
 }
 
 // keyboardScreen picks the keyboard layout, for this console and the
@@ -133,7 +126,7 @@ type keyboardScreen struct {
 func newKeyboardScreen(m *Model) *keyboardScreen {
 	k := &keyboardScreen{}
 	for i, kb := range keyboards {
-		k.menu.items = append(k.menu.items, menuItem{key: kb[0], label: kb[1], note: kb[0]})
+		k.menu.items = append(k.menu.items, menuItem{key: kb[0], label: m.say(kb[1]), note: kb[0]})
 		if kb[0] == m.answers.Keyboard {
 			k.menu.cursor = i
 		}
@@ -141,8 +134,8 @@ func newKeyboardScreen(m *Model) *keyboardScreen {
 	return k
 }
 
-func (*keyboardScreen) title() string { return "Keyboard" }
-func (*keyboardScreen) help() string  { return "↑↓ choose · Enter use it · Esc back" }
+func (*keyboardScreen) title(m *Model) string { return m.say("installer.keyboard.title") }
+func (*keyboardScreen) help(m *Model) string  { return m.say("installer.keyboard.help") }
 
 type keyboardSetMsg struct {
 	layout string
@@ -155,7 +148,7 @@ func (k *keyboardScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		m.answers.Keyboard = msg.layout
 		m.home()
 		if msg.err != nil {
-			m.status = "This console kept its layout (" + msg.err.Error() + "); the installed server still gets " + msg.layout + "."
+			m.status = m.say("installer.keyboard.kept", "error", msg.err.Error(), "layout", msg.layout)
 		}
 		return nil, nil
 	case tea.KeyMsg:
@@ -178,5 +171,5 @@ func (k *keyboardScreen) view(m *Model) string {
 		start = k.menu.cursor - rows + 1
 	}
 	window := menu{items: k.menu.items[start:min(start+rows, len(k.menu.items))], cursor: k.menu.cursor - start}
-	return "Choose the keyboard you type on. The installed server uses it too.\n\n" + window.view(m.st)
+	return m.say("installer.keyboard.lead") + "\n\n" + window.view(m.st)
 }

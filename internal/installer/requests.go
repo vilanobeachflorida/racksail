@@ -68,6 +68,9 @@ type ConsoleResponse struct {
 // dropped rather than acted on.
 const maxRequestAge = 2 * time.Minute
 
+// ErrPanelSilent is a request the panel didn't answer in time.
+var ErrPanelSilent = errors.New("the panel didn't answer; check that it runs on the status screen")
+
 // Requests is the directory the console and the panel share.
 type Requests struct {
 	Dir string
@@ -176,7 +179,7 @@ func (r Requests) Ask(ctx context.Context, req ConsoleRequest) (ConsoleResponse,
 		select {
 		case <-ctx.Done():
 			_ = os.Remove(reqPath)
-			return ConsoleResponse{}, errors.New("the panel didn't answer; check that it runs on the status screen")
+			return ConsoleResponse{}, ErrPanelSilent
 		case _, ok := <-changes:
 			if !ok {
 				changes, tick = nil, time.Tick(r.poll())

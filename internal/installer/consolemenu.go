@@ -71,6 +71,17 @@ func (c *Console) Ports(ctx context.Context) ([]system.Interface, error) {
 // saying whether the login or the password was wrong.
 var ErrSignIn = errors.New("that login and password don't open the menu; it takes an admin of this server, a member of its sudo group")
 
+// SignInWaitError is a sign-in to the console's menu refused after too many
+// wrong passwords, until Wait has passed.
+type SignInWaitError struct{ Wait time.Duration }
+
+func (e *SignInWaitError) Error() string {
+	return fmt.Sprintf("too many wrong passwords; try again in %s", e.Wait)
+}
+
+// ErrUplinkUnchanged is a network change to what the uplink is already.
+var ErrUplinkUnchanged = errors.New("the server's uplink has this configuration already")
+
 // signInDelay is how long the menu waits after wrong passwords: three are
 // free, then each doubles the wait, up to five minutes.
 func signInDelay(failed int) time.Duration {
@@ -88,7 +99,7 @@ func (c *Console) SignIn(ctx context.Context, login, password string) error {
 	c.mu.Lock()
 	if wait := c.until.Sub(c.clock()); wait > 0 {
 		c.mu.Unlock()
-		return fmt.Errorf("too many wrong passwords; try again in %s", wait.Round(time.Second))
+		return &SignInWaitError{Wait: wait.Round(time.Second)}
 	}
 	c.mu.Unlock()
 	ok, err := c.verify(ctx, login, password)
@@ -211,7 +222,7 @@ func (c *Console) ApplyUplink(ctx context.Context, by string, n Network, confirm
 	}
 	res, err := agent.ApplyUplink.Call(ctx, c.Client, in, agent.CallOptions{})
 	if err == nil && res.Pending == nil {
-		err = errors.New("the server's uplink has this configuration already")
+		err = ErrUplinkUnchanged
 	}
 	outcome := "success"
 	if err != nil {

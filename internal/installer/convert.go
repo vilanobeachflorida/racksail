@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -15,6 +16,37 @@ import (
 type Step struct {
 	Title string       `json:"title"`
 	Ops   []agent.Step `json:"ops"`
+}
+
+// stepTitles are the messages of the steps' titles, which the plans and
+// the install's log write in English, by that English.
+var stepTitles = map[string]string{
+	"Tune the kernel and the network":                         "installer.step.tune",
+	"Keep the clock on UTC and synchronized":                  "installer.step.clock",
+	"Create the Racksail system users":                        "installer.step.users",
+	"Create Racksail's directories":                           "installer.step.directories",
+	"Set the hostname":                                        "installer.step.hostname",
+	"Hand the admin's account to the panel":                   "installer.step.handover",
+	"Install Racksail's services":                             "installer.step.services",
+	"Show Racksail's status on the console and at SSH logins": "installer.step.status",
+	"Start the agent, the panel and their sockets":            "installer.step.start",
+	"Partition the disks":                                     "installer.step.partition",
+	"Create the filesystems":                                  "installer.step.filesystems",
+	"Lay out the system's subvolumes":                         "installer.step.subvolumes",
+	"Install Debian 13":                                       "installer.step.debian",
+	"Configure the system":                                    "installer.step.configure",
+	"Set up Racksail and the admin's account":                 "installer.step.setup",
+	"Install the bootloader":                                  "installer.step.bootloader",
+	"Unmount the new system":                                  "installer.step.unmount",
+}
+
+// StepTitle is a step's title in the language of w; one it doesn't know
+// stays as it is.
+func StepTitle(w i18n.Words, title string) string {
+	if key, ok := stepTitles[title]; ok {
+		return w.Say(key)
+	}
+	return title
 }
 
 // Engine installs Racksail. The installer image provides one that also

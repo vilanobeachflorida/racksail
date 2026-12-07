@@ -3,9 +3,11 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 )
 
@@ -18,12 +20,12 @@ type reviewScreen struct {
 
 func newReviewScreen(*Model) *reviewScreen { return &reviewScreen{} }
 
-func (*reviewScreen) title() string { return "Review" }
-func (s *reviewScreen) help() string {
+func (*reviewScreen) title(m *Model) string { return m.say("installer.review.title") }
+func (s *reviewScreen) help(m *Model) string {
 	if s.confirming {
-		return "Enter erase and install · Esc don't"
+		return m.say("installer.review.help.confirm")
 	}
-	return "Enter install · Esc back"
+	return m.say("installer.review.help")
 }
 
 func (s *reviewScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
@@ -45,7 +47,7 @@ func (s *reviewScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 			s.err = err.Error()
 			return nil, nil
 		}
-		if len(m.machine.Erases(a)) > 0 && !s.confirming {
+		if len(m.machine.ErasesIn(m.w, a)) > 0 && !s.confirming {
 			s.confirming = true
 			return nil, nil
 		}
@@ -56,59 +58,56 @@ func (s *reviewScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 }
 
 // describeNetwork says how the server reaches the network.
-func describeNetwork(n installer.Network) string {
-	out := "DHCP"
+func describeNetwork(w i18n.Words, n installer.Network) string {
+	out := w.Say("installer.review.network.dhcp")
 	if n.Mode == "static" {
-		out = n.Address + " via " + n.Gateway
+		out = w.Say("installer.review.network.static", "address", n.Address, "gateway", n.Gateway)
 	}
 	if n.VLAN > 0 {
-		out += fmt.Sprintf(" on VLAN %d", n.VLAN)
+		out = w.Say("installer.review.network.vlan", "network", out, "vlan", n.VLAN)
 	}
 	if n.Interface != "" {
-		out += " on " + n.Interface
+		out = w.Say("installer.review.network.port", "network", out, "port", n.Interface)
 	} else {
-		out += " on the first port with a link"
+		out = w.Say("installer.review.network.first_port", "network", out)
 	}
 	switch {
 	case n.IPv6 == nil || n.IPv6.Mode == "auto":
-		out += "; IPv6 automatic"
+		out = w.Say("installer.review.network.ipv6_auto", "network", out)
 	case n.IPv6.Mode == "static":
-		out += "; IPv6 " + n.IPv6.Address
+		out = w.Say("installer.review.network.ipv6_static", "network", out, "address", n.IPv6.Address)
 	default:
-		out += "; no IPv6"
+		out = w.Say("installer.review.network.ipv6_off", "network", out)
 	}
 	return out
 }
 
-func describeDisks(d installer.Disks) string {
-	names := strings.Join(d.Devices, " and ")
+func describeDisks(w i18n.Words, d installer.Disks) string {
+	names := installer.AndList(w, d.Devices)
 	switch d.Layout {
 	case "mirror":
-		names += ", mirrored"
+		names = w.Say("installer.review.disks.mirror", "disks", names)
 	case "custom":
-		names += ", " + d.Profile
+		names = w.Say("installer.review.disks.profile", "disks", names, "profile", d.Profile)
 	}
 	if d.KeepData {
-		names += ", keeping the data"
+		names = w.Say("installer.review.disks.keep", "disks", names)
 	}
 	return names
 }
 
-func describeAccount(a installer.Account) string {
+func describeAccount(w i18n.Words, a installer.Account) string {
 	var how []string
 	if a.PasswordHash != "" {
-		how = append(how, "a password")
+		how = append(how, w.Say("installer.review.admin.password"))
 	}
-	switch n := len(a.SSHKeys); {
-	case n == 1:
-		how = append(how, "1 SSH key")
-	case n > 1:
-		how = append(how, fmt.Sprintf("%d SSH keys", n))
+	if n := len(a.SSHKeys); n > 0 {
+		how = append(how, w.Say("installer.review.admin.keys", "count", n))
 	}
 	if a.GitHubKeys != "" {
-		how = append(how, a.GitHubKeys+"'s GitHub keys")
+		how = append(how, w.Say("installer.review.admin.github", "login", a.GitHubKeys))
 	}
-	return a.Username + ", with " + strings.Join(how, " and ")
+	return w.Say("installer.review.admin", "login", a.Username, "ways", installer.AndList(w, how))
 }
 
 func (s *reviewScreen) view(m *Model) string {
@@ -117,40 +116,46 @@ func (s *reviewScreen) view(m *Model) string {
 	if name == "" {
 		name = "racksail"
 	}
-	mode := "Install Racksail"
+	mode := m.say("installer.review.mode.install")
 	if a.Disks.KeepData {
-		mode = "Reinstall Racksail, keeping the data"
+		mode = m.say("installer.review.mode.reinstall")
 	}
 	if a.Mode == installer.ModeRestore && a.Restore != nil {
-		mode += ", then restore the server from its backup at " + describeDestination(a.Restore.Destination)
+		mode = m.say("installer.review.mode.restore", "mode", mode, "destination", describeDestination(m.w, a.Restore.Destination))
 	}
 	rows := [][2]string{
-		{"Doing", mode},
-		{"Server's name", name},
-		{"Network", describeNetwork(a.Network)},
-		{"Disks", describeDisks(a.Disks)},
-		{"Admin", describeAccount(a.Account)},
-		{"Keyboard", a.Keyboard},
+		{m.say("installer.review.doing"), mode},
+		{m.say("installer.review.hostname"), name},
+		{m.say("installer.review.network"), describeNetwork(m.w, a.Network)},
+		{m.say("installer.review.disks"), describeDisks(m.w, a.Disks)},
+		{m.say("installer.review.admin.label"), describeAccount(m.w, a.Account)},
+		{m.say("installer.review.keyboard"), a.Keyboard},
+	}
+	// The labels line up, however long the language makes them.
+	width := 14
+	for _, r := range rows {
+		width = max(width, utf8.RuneCountInString(r[0]))
 	}
 	var b strings.Builder
 	for _, r := range rows {
-		fmt.Fprintf(&b, "  %-14s %s\n", r[0], strings.ReplaceAll(wrap(r[1], 60), "\n", "\n"+strings.Repeat(" ", 17)))
+		label := r[0] + strings.Repeat(" ", width-utf8.RuneCountInString(r[0]))
+		fmt.Fprintf(&b, "  %s %s\n", label, strings.ReplaceAll(wrap(r[1], 74-width), "\n", "\n"+strings.Repeat(" ", width+3)))
 	}
 	b.WriteString("\n")
-	erases := m.machine.Erases(&a)
+	erases := m.machine.ErasesIn(m.w, &a)
 	switch {
 	case a.Disks.KeepData:
-		b.WriteString(wrap("The system is installed afresh and its settings with it; the sites, apps, databases and backups on the disks stay.", 76) + "\n")
+		b.WriteString(wrap(m.say("installer.review.keeping"), 76) + "\n")
 	case len(erases) > 0:
-		b.WriteString(m.st.danger(m.st.bold("Installing erases:")) + "\n")
+		b.WriteString(m.st.danger(m.st.bold(m.say("installer.review.erases"))) + "\n")
 		for _, e := range erases {
 			b.WriteString(m.st.danger("  ✗ "+e) + "\n")
 		}
 	default:
-		b.WriteString(wrap("The chosen disks hold nothing the installer recognizes. Installing erases them all the same.", 76) + "\n")
+		b.WriteString(wrap(m.say("installer.review.nothing_found"), 76) + "\n")
 	}
 	if s.confirming {
-		b.WriteString("\n" + m.st.warning(m.st.bold(wrap("Press Enter again to erase "+strings.Join(a.Disks.Devices, " and ")+" and install. This can't be undone.", 76))) + "\n")
+		b.WriteString("\n" + m.st.warning(m.st.bold(wrap(m.say("installer.review.confirm", "disks", installer.AndList(m.w, a.Disks.Devices)), 76))) + "\n")
 	}
 	if s.err != "" {
 		b.WriteString("\n" + m.st.danger(wrap(s.err, 76)) + "\n")

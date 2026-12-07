@@ -7,9 +7,11 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/boombuler/barcode/qr"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -119,48 +121,67 @@ func panelURLs(listen string, addrs []string) []string {
 	return out
 }
 
-// Attention lists what needs looking at, in sentences.
-func (s ConsoleStatus) Attention() []string {
+// ServiceName is a service's name in the language of w.
+func ServiceName(w i18n.Words, svc ServiceStatus) string {
+	return w.Say("installer.service.name", "service", strings.ToLower(svc.Name))
+}
+
+// Attention lists what needs looking at, in sentences, in English.
+func (s ConsoleStatus) Attention() []string { return s.AttentionIn(English()) }
+
+// AttentionIn lists what needs looking at, as Attention does, in the
+// language of w.
+func (s ConsoleStatus) AttentionIn(w i18n.Words) []string {
 	var out []string
 	if len(s.PanelURLs) == 0 {
-		out = append(out, "The server has no network address, so the panel can't be reached. Check the cable or the network's DHCP server.")
+		out = append(out, w.Say("installer.status.no_address"))
 	}
 	for _, svc := range s.Services {
 		if !svc.Running() {
-			out = append(out, fmt.Sprintf("The %s isn't running (%s). journalctl -u %s says why.", strings.ToLower(svc.Name), svc.State, svc.Unit))
+			out = append(out, w.Say("installer.status.not_running", "service", strings.ToLower(svc.Name), "state", svc.State, "unit", svc.Unit))
 		}
 	}
 	return out
 }
 
-// Render writes the status as text, the way the SSH login message shows it.
-func (s ConsoleStatus) Render() string {
+// Render writes the status as text, the way the SSH login message shows
+// it, in English.
+func (s ConsoleStatus) Render() string { return s.RenderIn(English()) }
+
+// RenderIn writes the status as Render does, in the language of w.
+func (s ConsoleStatus) RenderIn(w i18n.Words) string {
 	var b strings.Builder
-	name := s.Hostname
-	if name == "" {
-		name = "This server"
+	if s.Hostname == "" {
+		b.WriteString(w.Say("installer.status.this_server_runs", "version", s.Version) + "\n\n")
+	} else {
+		b.WriteString(w.Say("installer.status.runs", "name", s.Hostname, "version", s.Version) + "\n\n")
 	}
-	fmt.Fprintf(&b, "%s runs Racksail %s.\n\n", name, s.Version)
 	if len(s.PanelURLs) > 0 {
-		b.WriteString("The panel:\n")
+		b.WriteString(w.Say("installer.status.panel") + "\n")
 		for _, u := range s.PanelURLs {
 			fmt.Fprintf(&b, "  %s\n", u)
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("Services:\n")
-	for _, svc := range s.Services {
-		mark := "running"
+	b.WriteString(w.Say("installer.status.services") + "\n")
+	names := make([]string, len(s.Services))
+	width := 6
+	for i, svc := range s.Services {
+		names[i] = ServiceName(w, svc)
+		width = max(width, utf8.RuneCountInString(names[i]))
+	}
+	for i, svc := range s.Services {
+		mark := w.Say("installer.status.running")
 		if svc.State == "listening" {
-			mark = "ready, starts on the first connection"
+			mark = w.Say("installer.status.on_demand")
 		}
 		if !svc.Running() {
-			mark = "not running (" + svc.State + ")"
+			mark = w.Say("installer.status.stopped", "state", svc.State)
 		}
-		fmt.Fprintf(&b, "  %-6s %s\n", svc.Name, mark)
+		fmt.Fprintf(&b, "  %s %s\n", names[i]+strings.Repeat(" ", width-utf8.RuneCountInString(names[i])), mark)
 	}
-	if att := s.Attention(); len(att) > 0 {
-		b.WriteString("\nNeeds attention:\n")
+	if att := s.AttentionIn(w); len(att) > 0 {
+		b.WriteString("\n" + w.Say("installer.status.attention") + "\n")
 		for _, a := range att {
 			fmt.Fprintf(&b, "  - %s\n", a)
 		}

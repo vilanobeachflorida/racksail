@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
@@ -547,25 +548,27 @@ func (e *StepError) Error() string { return e.Title + ": " + e.Err.Error() }
 func (e *StepError) Unwrap() error { return e.Err }
 
 // Explain says what a failed install means for the person installing and
-// what to try, in plain words.
-func Explain(err error) string {
-	var se *StepError
-	title := "The install"
-	if errors.As(err, &se) {
-		title = se.Title
-	}
+// what to try, in plain words, in English.
+func Explain(err error) string { return ExplainIn(English(), err) }
+
+// ExplainIn says what a failed install means and what to try, as Explain
+// does, in the language of w.
+func ExplainIn(w i18n.Words, err error) string {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "none of the Debian mirrors answered"):
-		return "Debian's mirrors couldn't be reached. Check that the network has a route to the internet and names resolve, or give a mirror you can reach, then try again."
+		return w.Say("installer.explain.mirrors")
 	case strings.Contains(msg, "holds the running system"), strings.Contains(msg, "is mounted"), strings.Contains(msg, "in use by"):
-		return "A chosen disk is in use, perhaps by the installer's own USB stick. Choose other disks, then try again."
+		return w.Say("installer.explain.disk_in_use")
 	case strings.Contains(msg, "doesn't fit"):
-		return "The partitions don't fit on a chosen disk. Choose a larger disk."
+		return w.Say("installer.explain.too_small")
 	case strings.Contains(msg, "grub-install"), strings.Contains(msg, "update-grub"):
-		return "The bootloader couldn't be installed. Check the firmware's settings, such as the boot mode, then try again; the log has GRUB's own words."
+		return w.Say("installer.explain.bootloader")
 	}
-	return title + " didn't work. Try again; if it fails the same way, export the log to a USB stick and look at the last lines."
+	if se, ok := errors.AsType[*StepError](err); ok {
+		return w.Say("installer.explain.step", "step", StepTitle(w, se.Title))
+	}
+	return w.Say("installer.explain.install")
 }
 
 // PinUplink settles which port a static address or a VLAN goes on when the

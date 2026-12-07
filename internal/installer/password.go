@@ -3,6 +3,7 @@ package installer
 import (
 	"crypto/rand"
 	"errors"
+	"strconv"
 	"unicode"
 	"unicode/utf8"
 
@@ -56,10 +57,41 @@ func HashPassword(password string) (string, error) {
 	return string(h), nil
 }
 
+// StrengthIn rates a password as Strength does, saying what is wrong with
+// a refused one in the language of w.
+func StrengthIn(w i18n.Words, password, username string) (score int, problem string) {
+	score, problem = Strength(password, username)
+	if score > 0 {
+		return score, ""
+	}
+	return 0, weakness(w, problem)
+}
+
+// weakness words what the panel's rules find wrong with a password, which
+// they say in English, in the language of w; what they say otherwise stays
+// as it is.
+func weakness(w i18n.Words, reason string) string {
+	switch reason {
+	case "use at least " + strconv.Itoa(auth.MinPasswordLength) + " characters":
+		return w.Say("installer.strength.too_short", "count", auth.MinPasswordLength)
+	case "use at most " + strconv.Itoa(auth.MaxPasswordLength) + " bytes":
+		return w.Say("installer.strength.too_long", "count", auth.MaxPasswordLength)
+	case "it isn't valid text":
+		return w.Say("installer.strength.not_text")
+	case "use more than a few different characters":
+		return w.Say("installer.strength.repetitive")
+	case "leave your username out of it":
+		return w.Say("installer.strength.username")
+	case "it is too close to a password everyone tries":
+		return w.Say("installer.strength.common")
+	}
+	return reason
+}
+
 // Strength rates a password for the account screen's meter, from 0 for one
 // the panel would refuse to 3 for a strong one, with what is wrong with a
-// refused one. The rules are the panel's own, so a password the installer
-// takes is one the panel takes too.
+// refused one, in English. The rules are the panel's own, so a password the
+// installer takes is one the panel takes too.
 func Strength(password, username string) (score int, problem string) {
 	if err := auth.CheckPasswordStrength(password, username); err != nil {
 		var reason string

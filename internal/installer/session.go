@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -145,14 +146,18 @@ func (m Machine) Ports() []system.Interface {
 // Erases lists what installing on the chosen disks erases, in sentences,
 // so the review screen and an unattended install can say so before they
 // start.
-func (m Machine) Erases(a *Answers) []string {
+func (m Machine) Erases(a *Answers) []string { return m.ErasesIn(English(), a) }
+
+// ErasesIn says what installing with the answers erases, as Erases does,
+// in the language of w.
+func (m Machine) ErasesIn(w i18n.Words, a *Answers) []string {
 	if a.Mode == ModeConvert || a.Disks.KeepData {
 		return nil
 	}
 	var out []string
 	for _, f := range m.Found {
 		if slices.ContainsFunc(f.Disks, func(d string) bool { return chosen(a.Disks.Devices, d, m.Disks) }) {
-			out = append(out, f.Describe())
+			out = append(out, f.DescribeIn(w))
 		}
 	}
 	return out

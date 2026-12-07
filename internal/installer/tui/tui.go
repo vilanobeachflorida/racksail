@@ -14,6 +14,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
@@ -54,6 +55,9 @@ type Options struct {
 	Version string
 	Palette theme.Console
 	Depth   theme.ColorDepth
+	// Words are what the screens say, in the language of the system the
+	// installer runs in; English when they have no catalog.
+	Words i18n.Words
 	// Shell opens a shell in the system the rescue mode mounted, or is nil
 	// where there is none.
 	Shell func() *exec.Cmd
@@ -77,11 +81,11 @@ const (
 
 // screen is one of the installer's screens.
 type screen interface {
-	title() string
+	title(m *Model) string
 	update(m *Model, msg tea.Msg) (screen, tea.Cmd)
 	view(m *Model) string
 	// help is the keys line at the foot of the screen.
-	help() string
+	help(m *Model) string
 }
 
 // Model is the installer's state.
@@ -90,6 +94,7 @@ type Model struct {
 	env     Env
 	opts    Options
 	st      styles
+	w       i18n.Words
 	width   int
 	height  int
 	machine installer.Machine
@@ -107,13 +112,24 @@ type Model struct {
 // New returns the installer's model. The machine is surveyed before the
 // first screen shows.
 func New(ctx context.Context, env Env, opts Options) *Model {
-	m := &Model{ctx: ctx, env: env, opts: opts, st: styles{pal: opts.Palette.Effective(), depth: opts.Depth}}
+	m := &Model{ctx: ctx, env: env, opts: opts, st: styles{pal: opts.Palette.Effective(), depth: opts.Depth}, w: wordsOr(opts.Words)}
 	m.answers = installer.Answers{Format: 1, Mode: installer.ModeInstall, Keyboard: "us", Locale: "en-US"}
 	m.answers.Network.Mode = "dhcp"
 	m.answers.Account.Username = "admin"
 	m.cur = &surveyScreen{}
 	return m
 }
+
+// wordsOr is w, or English when w has no catalog.
+func wordsOr(w i18n.Words) i18n.Words {
+	if w.Catalog == nil {
+		return installer.English()
+	}
+	return w
+}
+
+// say is a message of the screens in the model's language.
+func (m *Model) say(key string, params ...any) string { return m.w.Say(key, params...) }
 
 // Outcome is how the installer ended.
 func (m *Model) Outcome() Outcome { return m.outcome }
@@ -230,13 +246,13 @@ func (m *Model) View() string {
 	}
 	var b strings.Builder
 	if m.con != nil {
-		title := m.cur.title()
+		title := m.cur.title(m)
 		if title == "" {
 			title = m.con.status.Hostname
 		}
-		b.WriteString(m.st.header(title, m.opts.Version, width, true))
+		b.WriteString(m.st.header("Racksail", title, m.opts.Version, width))
 	} else {
-		b.WriteString(m.st.header(m.cur.title(), m.opts.Version, width, false))
+		b.WriteString(m.st.header(m.say("installer.header"), m.cur.title(m), m.opts.Version, width))
 	}
 	b.WriteString("\n\n")
 	body := m.cur.view(m)
@@ -251,20 +267,20 @@ func (m *Model) View() string {
 			b.WriteString("\n")
 		}
 	}
-	b.WriteString(m.st.dim(m.cur.help()))
+	b.WriteString(m.st.dim(m.cur.help(m)))
 	return b.String()
 }
 
 // surveyScreen waits for the survey of the machine.
 type surveyScreen struct{}
 
-func (*surveyScreen) title() string                            { return "Starting" }
+func (*surveyScreen) title(m *Model) string                    { return m.say("installer.survey.title") }
 func (*surveyScreen) update(*Model, tea.Msg) (screen, tea.Cmd) { return nil, nil }
-func (*surveyScreen) view(*Model) string {
-	return "Looking at this machine's disks and network ports…"
+func (*surveyScreen) view(m *Model) string {
+	return m.say("installer.survey.looking")
 }
-func (*surveyScreen) help() string          { return "" }
-func (s *failedSurveyScreen) title() string { return "Something is wrong" }
+func (*surveyScreen) help(*Model) string            { return "" }
+func (s *failedSurveyScreen) title(m *Model) string { return m.say("installer.survey.failed.title") }
 func (s *failedSurveyScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok {
 		switch k.String() {
@@ -279,8 +295,8 @@ func (s *failedSurveyScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (s *failedSurveyScreen) view(m *Model) string {
-	return m.st.danger("The installer couldn't look at this machine:") + "\n\n" + wrap(s.err.Error(), 76) + "\n"
+	return m.st.danger(m.say("installer.survey.failed.lead")) + "\n\n" + wrap(s.err.Error(), 76) + "\n"
 }
-func (s *failedSurveyScreen) help() string { return "Enter try again · q leave the installer" }
+func (s *failedSurveyScreen) help(m *Model) string { return m.say("installer.survey.failed.help") }
 
 type failedSurveyScreen struct{ err error }

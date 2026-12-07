@@ -1,7 +1,7 @@
 package tui
 
 import (
-	"fmt"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,19 +28,20 @@ type accountScreen struct {
 
 func newAccountScreen(m *Model) *accountScreen {
 	s := &accountScreen{}
-	user := text("username", "Admin's login", "admin", 32)
-	pw := secret("password", "Password")
+	user := text("username", m.say("installer.account.username"), "admin", 32)
+	pw := secret("password", m.say("installer.account.password"))
 	pw.note = func() string {
 		if pw.input.Value() == "" {
-			return m.st.dim("leave it empty to sign in with SSH keys alone")
+			return m.st.dim(m.say("installer.account.password.empty"))
 		}
-		return m.st.meter(installer.Strength(pw.input.Value(), user.value()))
+		score, problem := installer.StrengthIn(m.w, pw.input.Value(), user.value())
+		return m.st.meter(m.w, score, problem)
 	}
-	confirm := secret("confirm", "Password again")
+	confirm := secret("confirm", m.say("installer.account.confirm"))
 	confirm.shown = func() bool { return pw.input.Value() != "" }
-	key := text("sshkey", "SSH public key", "ssh-ed25519 AAAA… (optional)", 16<<10)
-	gh := text("github", "GitHub keys of", "a GitHub login (optional)", 39)
-	host := text("hostname", "Server's name", "racksail", 253)
+	key := text("sshkey", m.say("installer.account.sshkey"), m.say("installer.account.sshkey.placeholder"), 16<<10)
+	gh := text("github", m.say("installer.account.github"), m.say("installer.account.github.placeholder"), 39)
+	host := text("hostname", m.say("installer.account.hostname"), "racksail", 253)
 	s.form.fields = []*field{user, pw, confirm, key, gh, host}
 	a := m.answers.Account
 	user.set(a.Username)
@@ -52,8 +53,8 @@ func newAccountScreen(m *Model) *accountScreen {
 	return s
 }
 
-func (*accountScreen) title() string { return "Account" }
-func (*accountScreen) help() string  { return "↑↓ move · Enter next · Esc back" }
+func (*accountScreen) title(m *Model) string { return m.say("installer.account.title") }
+func (*accountScreen) help(m *Model) string  { return m.say("installer.account.help") }
 
 func (s *accountScreen) focus() tea.Cmd { return s.form.focusField() }
 
@@ -99,36 +100,36 @@ func (s *accountScreen) submit(m *Model) tea.Cmd {
 	key, gh, host := f.value("sshkey"), f.value("github"), strings.ToLower(f.value("hostname"))
 	switch {
 	case !loginName.MatchString(user):
-		return f.fail("username", "A login is lowercase letters, digits, - and _, starting with a letter.")
+		return f.fail("username", m.say("installer.account.username.invalid"))
 	case agent.ReservedName(user):
-		return f.fail("username", fmt.Sprintf("%s belongs to the system; choose another login.", user))
+		return f.fail("username", m.say("installer.account.username.reserved", "login", user))
 	case pw != "" && pw != confirm:
-		return f.fail("confirm", "The two passwords differ.")
+		return f.fail("confirm", m.say("installer.form.passwords_differ"))
 	case gh != "" && !githubName.MatchString(gh):
-		return f.fail("github", "That isn't a GitHub login.")
+		return f.fail("github", m.say("installer.account.github.invalid"))
 	case host != "" && !hostnameRule.MatchString(host):
-		return f.fail("hostname", "A name is lowercase letters, digits and hyphens, with dots between its parts.")
+		return f.fail("hostname", m.say("installer.account.hostname.invalid"))
 	case pw == "" && key == "" && gh == "":
-		return f.fail("password", "Give a password, an SSH key or a GitHub login, or the admin can't sign in.")
+		return f.fail("password", m.say("installer.account.no_way_in"))
 	}
 	if pw != "" {
-		if score, problem := installer.Strength(pw, user); score == 0 {
-			return f.fail("password", "Choose a stronger password: "+problem+".")
+		if score, problem := installer.StrengthIn(m.w, pw, user); score == 0 {
+			return f.fail("password", m.say("installer.form.password_weak", "problem", problem))
 		}
 	}
 	var keys []string
 	if key != "" {
 		parsed, err := installer.ParseAuthorizedKeys([]byte(key), "")
 		if err != nil || len(parsed) != 1 {
-			return f.fail("sshkey", "That isn't an SSH public key; paste the one line of your .pub file.")
+			return f.fail("sshkey", m.say("installer.account.sshkey.invalid"))
 		}
 		// The key keeps its comment, which says whose it is.
 		keys = []string{strings.Join(strings.Fields(key), " ")}
 	}
 	s.busy = true
-	s.status = "Getting the account ready…"
+	s.status = m.say("installer.account.preparing")
 	if gh != "" {
-		s.status = "Fetching " + gh + "'s keys from GitHub…"
+		s.status = m.say("installer.account.fetching", "login", gh)
 	}
 	return func() tea.Msg {
 		a := installer.Account{Username: user, SSHKeys: keys}
@@ -145,7 +146,7 @@ func (s *accountScreen) submit(m *Model) tea.Cmd {
 				return accountReadyMsg{field: "github", err: err}
 			}
 			if len(fetched) == 0 && a.PasswordHash == "" && len(a.SSHKeys) == 0 {
-				return accountReadyMsg{field: "github", err: fmt.Errorf("the GitHub account %s has no SSH keys, and the admin has no other way to sign in", gh)}
+				return accountReadyMsg{field: "github", err: errors.New(m.say("installer.account.github.no_keys", "login", gh))}
 			}
 			for _, k := range fetched {
 				if !slices.ContainsFunc(a.SSHKeys, func(have string) bool { return strings.Fields(have)[1] == strings.Fields(k)[1] }) {
@@ -159,7 +160,7 @@ func (s *accountScreen) submit(m *Model) tea.Cmd {
 
 func (s *accountScreen) view(m *Model) string {
 	var b strings.Builder
-	b.WriteString(wrap("The admin signs in to the server over SSH and becomes the panel's first admin, with the same password and keys, which follow the panel's rules.", 76))
+	b.WriteString(wrap(m.say("installer.account.lead"), 76))
 	b.WriteString("\n\n")
 	b.WriteString(s.form.view(m.st))
 	if s.status != "" {
