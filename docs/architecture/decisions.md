@@ -7,7 +7,7 @@ Settled choices. Change one by opening a pull request that edits this file and e
 | # | Decision |
 |---|---|
 | P1 | Name: **Racksail**. Tagline: "Your server, your rules." Binary and CLI: `racksail`. |
-| P2 | License: AGPL-3.0-or-later for the code. Catalog recipes: MIT. Documentation: CC BY 4.0. |
+| P2 | License: [AGPL-3.0-or-later](../../LICENSE) for the code. Catalog recipes: [MIT](../../catalog/LICENSE). Documentation: [CC BY 4.0](../LICENSE). |
 | P3 | Contributions use the Developer Certificate of Origin (sign-off), not a contributor license agreement, so no single party can relicense the project. |
 | P4 | Everything the project ships or installs by default is free and open source. No paid tiers, license keys, telemetry, ads or upgrade prompts. Catalogs may list other software, labelled, never installed by default. |
 | P5 | Go module path: `github.com/vilanobeachflorida/racksail`. |

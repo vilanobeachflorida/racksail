@@ -54,7 +54,7 @@ Recipes for the official catalog live in [catalog/](https://github.com/vilanobea
 
 ## Licenses
 
-Code is licensed under the GNU Affero General Public License v3.0 or later. Recipes in the official catalog are licensed under MIT, and the documentation under CC BY 4.0. By contributing, you agree your contribution is licensed the same way.
+Code is licensed under the [GNU Affero General Public License v3.0 or later](https://github.com/vilanobeachflorida/racksail/blob/main/LICENSE). Recipes in the official catalog are licensed under [MIT](https://github.com/vilanobeachflorida/racksail/blob/main/catalog/LICENSE), and the documentation under [CC BY 4.0](https://github.com/vilanobeachflorida/racksail/blob/main/docs/LICENSE). By contributing, you agree your contribution is licensed the same way.
 
 ## Conduct
 
