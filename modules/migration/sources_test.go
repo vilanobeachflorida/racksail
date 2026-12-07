@@ -11,9 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log"
 	"maps"
+	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"path"
 	"slices"
 	"strings"
@@ -610,6 +615,170 @@ func TestMigrationFromDownloadedArchive(t *testing.T) {
 	if f.exists(t, remote.StagingDir(id)) {
 		t.Error("finishing left the archive fetched or the copies")
 	}
+}
+
+// apiSource lists an old panel's sites through its HTTPS API, the way a
+// panel with an API is read.
+const apiSource = "test-api"
+
+func init() {
+	source.Register(source.Source{
+		Name: apiSource, Title: "An old panel", Description: "An account's sites, as an old panel's HTTPS API lists them.",
+		Reaches: []source.Reach{source.ReachAPI},
+		Open: func(_ context.Context, env source.Env) (hooks.Importer, error) {
+			if env.API == nil {
+				return nil, fmt.Errorf("the panel is asked through its API")
+			}
+			return &apiImporter{env: env}, nil
+		},
+	})
+}
+
+type apiImporter struct{ env source.Env }
+
+func (a *apiImporter) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
+	var sites []string
+	if err := a.env.API.GetJSON(ctx, "sites", nil, &sites); err != nil {
+		return nil, err
+	}
+	acct := hooks.ImportAccount{Account: capabilities.ArchivedAccount{Slug: "panel", Name: "Old panel"}}
+	for _, d := range sites {
+		acct.Items = append(acct.Items, capabilities.ArchiveItem{
+			Type: capabilities.ItemSite, Key: source.Key(capabilities.ItemSite, d), Title: d,
+			Site: &capabilities.SiteItem{Domain: d, Runtime: "static"},
+		})
+	}
+	return &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: apiSource}, Accounts: []hooks.ImportAccount{acct}}, nil
+}
+
+func (a *apiImporter) Transfers(context.Context, []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
+	return nil, nil
+}
+
+// A migration from a panel asked through its API: the token is kept as a
+// secret whose value only the requests carry, the API's host name is
+// dialed at the address it resolves to that isn't this server's own, and
+// the server is taken only with the certificate pinned. A name that only
+// resolves to this server is never dialed.
+func TestMigrationThroughAnAPI(t *testing.T) {
+	f := newFlow(t, "192.0.2.174")
+	var (
+		mu     sync.Mutex
+		dialed []string
+		signed []string
+	)
+	panel := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		signed = append(signed, r.Header.Get("Authorization"))
+		mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer panel-token" {
+			http.Error(w, "sign in first", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path != "/api/sites" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]string{"example.org", "shop.example.org"})
+	}))
+	// A client that refuses the certificate leaves a handshake error the
+	// server would log.
+	panel.Config.ErrorLog = log.New(io.Discard, "", 0)
+	panel.StartTLS()
+	t.Cleanup(panel.Close)
+	f.m.resolve = func(_ context.Context, host string) ([]netip.Addr, error) {
+		switch host {
+		case "panel.example.net":
+			// The first is this server's own address.
+			return []netip.Addr{netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("198.51.100.30")}, nil
+		case "self.example.net":
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("203.0.113.10")}, nil
+		}
+		return nil, fmt.Errorf("%s isn't known", host)
+	}
+	f.m.dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		mu.Lock()
+		dialed = append(dialed, addr)
+		mu.Unlock()
+		var d net.Dialer
+		return d.DialContext(ctx, network, panel.Listener.Addr().String())
+	}
+	sum := sha256.Sum256(panel.Certificate().Raw)
+	pin := hex.EncodeToString(sum[:])
+	create := func(name, url, pin string) store.ID {
+		t.Helper()
+		id := store.NewID("mig")
+		spec := MigrationSpec{Name: name, Source: apiSource, Settings: source.Settings{
+			Reach: source.ReachAPI, API: &source.APISettings{URL: url, CertSHA256: pin},
+		}}
+		f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+			Secrets: map[string]string{"settings.api.token": "panel-token"},
+		}}})
+		return id
+	}
+	// failed has a scan fail, and says why: the job shows a summary of an
+	// error it doesn't describe to people, so the reach is opened and
+	// asked as the scan asks it, for the error itself.
+	failed := func(id store.ID) string {
+		t.Helper()
+		f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionScan}}})
+		f.Settle(t)
+		waitFor(t, f, id, func(st MigrationStatus) bool { return st.Failed != "" })
+		o, err := f.m.open(context.Background(), f.get(t, id))
+		if err == nil {
+			_, err = o.importer.Scan(context.Background())
+		}
+		if err == nil {
+			t.Fatal("the scan failed, but the source answers when asked again")
+		}
+		return err.Error()
+	}
+
+	id := create("Old panel", "https://panel.example.net:8443/api/", pin)
+	if api := f.get(t, id).Spec.Settings.API; api == nil || api.Token == "" || strings.Contains(api.Token, "panel-token") {
+		t.Fatalf("the API's settings are kept as %+v", api)
+	}
+	f.act(t, id, ActionScan, nil)
+	inv := f.get(t, id).Status.Inventory
+	if inv == nil || len(inv.Accounts) != 1 || len(inv.Accounts[0].Items) != 2 || inv.Accounts[0].Items[1].Title != "shop.example.org" {
+		t.Fatalf("the inventory = %+v", inv)
+	}
+	mu.Lock()
+	if len(dialed) == 0 || slices.ContainsFunc(dialed, func(a string) bool { return a != "198.51.100.30:8443" }) {
+		t.Errorf("the API was dialed at %v, want 198.51.100.30:8443 alone", dialed)
+	}
+	if len(signed) == 0 || slices.ContainsFunc(signed, func(v string) bool { return v != "Bearer panel-token" }) {
+		t.Errorf("the requests were signed in with %q", signed)
+	}
+	mu.Unlock()
+
+	// A server with another certificate than the one pinned is left
+	// before anything is asked of it.
+	mu.Lock()
+	asked := len(signed)
+	mu.Unlock()
+	other := create("Someone else's panel", "https://panel.example.net:8443/api/", strings.Repeat("ab", 32))
+	if msg := failed(other); !strings.Contains(msg, "isn't the one pinned") {
+		t.Errorf("a scan of a server whose certificate isn't the one pinned: %q", msg)
+	}
+	mu.Lock()
+	if len(signed) != asked {
+		t.Errorf("the token was sent to a server whose certificate isn't the one pinned")
+	}
+	reached := len(dialed)
+	mu.Unlock()
+
+	// A name that resolves to nothing but this server is never dialed.
+	self := create("This server", "https://self.example.net:8443/api/", pin)
+	if msg := failed(self); !strings.Contains(msg, "this server's own addresses") {
+		t.Errorf("a scan of an API at this server's own address: %q", msg)
+	}
+	mu.Lock()
+	if len(dialed) != reached {
+		t.Errorf("an address of this server's own was dialed: %v", dialed[reached:])
+	}
+	mu.Unlock()
 }
 
 // A migration from an old server's disk mounted here: the sites are

@@ -13427,7 +13427,7 @@ export interface paths {
         put?: never;
         /**
          * Look for security updates and vulnerabilities now
-         * @description Lists the package updates waiting and asks osv.dev about the runtimes sites use right away, rather than on their schedule, and answers with what they found. It runs only while the module is on. With dryRun=true it checks the request and answers with what the last checks found, looking for nothing.
+         * @description Lists the package updates waiting and asks osv.dev about the runtimes sites use right away, rather than on their schedule, and answers with what they found. It runs only while the module is on, and leaves out the checks the monitoring settings turn off, as their schedule does: updatesOff and vulnerabilitiesOff say which. With dryRun=true it checks the request and answers with what the last checks found, looking for nothing.
          */
         post: operations["checkMonitoringSecurity"];
         delete?: never;
@@ -41253,11 +41253,15 @@ export interface components {
              * @description Package updates waiting
              */
             updates: number;
+            /** @description Whether the monitoring settings turn off looking for updates, so they weren't looked for */
+            updatesOff?: boolean;
             /**
              * Format: int64
              * @description Known vulnerabilities in the runtimes sites use
              */
             vulnerabilities: number;
+            /** @description Whether the monitoring settings turn off asking osv.dev about vulnerabilities, so it wasn't asked */
+            vulnerabilitiesOff?: boolean;
         };
         MonitoringSecurityEvent: {
             /**
@@ -41299,6 +41303,8 @@ export interface components {
              * @description When the updates were last listed
              */
             updatesChecked?: string;
+            /** @description Whether the monitoring settings turn off looking for updates */
+            updatesOff?: boolean;
             /** @description Known vulnerabilities in the runtimes sites use */
             vulnerabilities: components["schemas"]["MonitoringVulnerability"][] | null;
             /**
@@ -41308,6 +41314,8 @@ export interface components {
             vulnerabilitiesChecked?: string;
             /** @description Why osv.dev couldn't be asked last time */
             vulnerabilitiesError?: string;
+            /** @description Whether the monitoring settings turn off asking osv.dev about vulnerabilities */
+            vulnerabilitiesOff?: boolean;
         };
         MonitoringSecuritySettings: {
             /** @description Don't look for Debian's security updates waiting to be installed */

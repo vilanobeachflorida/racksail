@@ -30,24 +30,29 @@ type promSample struct {
 	Value  float64
 }
 
-// promName is a metric's Prometheus name.
+// promName is a metric's Prometheus name: racksail_, its name, and its
+// unit unless the name already ends with it, as system.memory.percent does.
 func promName(info MetricInfo) string {
 	name := "racksail_" + strings.ReplaceAll(info.Name, ".", "_")
+	suffix := ""
 	switch info.Unit {
 	case UnitPercent:
-		name += "_percent"
+		suffix = "_percent"
 	case UnitBytes:
-		name += "_bytes"
+		suffix = "_bytes"
 	case UnitBytesSec:
-		name += "_bytes_per_second"
+		suffix = "_bytes_per_second"
 	case UnitPerSec:
-		name += "_per_second"
+		suffix = "_per_second"
 	case UnitMillis:
-		name += "_milliseconds"
+		suffix = "_milliseconds"
 	case UnitSeconds:
-		name += "_seconds"
+		suffix = "_seconds"
 	}
-	return name
+	if strings.HasSuffix(name, suffix) {
+		return name
+	}
+	return name + suffix
 }
 
 // targetLabel names what a metric's series are about.

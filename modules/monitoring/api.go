@@ -278,6 +278,10 @@ type SecurityCheck struct {
 	SecurityUpdates int    `json:"securityUpdates" doc:"Debian security updates among them"`
 	Vulnerabilities int    `json:"vulnerabilities" doc:"Known vulnerabilities in the runtimes sites use"`
 	Error           string `json:"error,omitempty" doc:"What couldn't be checked, and why"`
+	// UpdatesOff and VulnerabilitiesOff say which checks the settings turn
+	// off, which a check now doesn't run either.
+	UpdatesOff         bool `json:"updatesOff,omitempty" doc:"Whether the monitoring settings turn off looking for updates, so they weren't looked for"`
+	VulnerabilitiesOff bool `json:"vulnerabilitiesOff,omitempty" doc:"Whether the monitoring settings turn off asking osv.dev about vulnerabilities, so it wasn't asked"`
 }
 
 type securityCheckOutput struct {
@@ -623,7 +627,8 @@ func (m *Module) registerAPI(a huma.API) {
 		OperationID: "checkMonitoringSecurity", Method: http.MethodPost, Path: base + "/security/check",
 		Summary: "Look for security updates and vulnerabilities now",
 		Description: "Lists the package updates waiting and asks osv.dev about the runtimes sites use right away, rather than on their schedule, and answers with " +
-			"what they found. It runs only while the module is on. With dryRun=true it checks the request and answers with what the last checks found, " +
+			"what they found. It runs only while the module is on, and leaves out the checks the monitoring settings turn off, as their schedule does: " +
+			"updatesOff and vulnerabilitiesOff say which. With dryRun=true it checks the request and answers with what the last checks found, " +
 			"looking for nothing.",
 		Responses: api.ChangeResponses(a, reflect.TypeFor[SecurityCheck](),
 			"What the last checks found, without looking again, for a dry run", "What the checks found just now"),
@@ -979,11 +984,15 @@ func (m *Module) securityReport(ctx context.Context, days int) (SecurityReport, 
 	if out.Runtimes, err = m.runtimeInventory(ctx); err != nil {
 		out.Runtimes = []RuntimeInfo{}
 	}
+	s := m.settings(ctx)
+	out.UpdatesOff, out.VulnerabilitiesOff = s.Security.NoUpdates, s.Security.NoVulnerabilities
 	return out, nil
 }
 
 // checkSecurityNow runs the security checks right away, while the module
-// is on; a dry run answers with what the last checks found.
+// is on, leaving out those the settings turn off just as their schedule
+// does: osv.dev isn't asked when the settings say not to ask it. A dry run
+// answers with what the last checks found.
 func (m *Module) checkSecurityNow(ctx context.Context, dryRun bool) (SecurityCheck, error) {
 	var out SecurityCheck
 	if !m.running() {
@@ -993,14 +1002,20 @@ func (m *Module) checkSecurityNow(ctx context.Context, dryRun bool) (SecurityChe
 	if err != nil {
 		return out, err
 	}
+	s := m.settings(ctx)
+	out.UpdatesOff, out.VulnerabilitiesOff = s.Security.NoUpdates, s.Security.NoVulnerabilities
 	now := m.now()
 	var problems []string
 	if !dryRun {
-		if err := m.security.checkUpdates(ctx, ds, now); err != nil {
-			problems = append(problems, "updates: "+err.Error())
+		if !out.UpdatesOff {
+			if err := m.security.checkUpdates(ctx, ds, now); err != nil {
+				problems = append(problems, "updates: "+err.Error())
+			}
 		}
-		if err := m.security.checkVulnerabilities(ctx, ds, now); err != nil {
-			problems = append(problems, "osv.dev: "+err.Error())
+		if !out.VulnerabilitiesOff {
+			if err := m.security.checkVulnerabilities(ctx, ds, now); err != nil {
+				problems = append(problems, "osv.dev: "+err.Error())
+			}
 		}
 	}
 	updates, err := listUpdates(ctx, ds.db)

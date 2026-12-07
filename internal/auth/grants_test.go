@@ -271,3 +271,62 @@ func TestPatternsAndMatrix(t *testing.T) {
 		t.Error("registered permissions are known, kinds' only with their kinds")
 	}
 }
+
+// A token's grants are its person's, narrowed: special permissions stay
+// with the person unless the token names them, the token's permissions
+// limit every grant, and a token narrowed to accounts reaches them only,
+// as their owner, through grants that cover them.
+func TestTokenGrants(t *testing.T) {
+	ctx := context.Background()
+	reseller, customer, other := store.NewID("rsl"), store.NewID("acct"), store.NewID("acct")
+	az := NewRoleAuthorizer(owners{customer: reseller, other: store.NewID("rsl")})
+	admin := Grant{Role: RoleAdmin, Scope: store.ServerScope(), Permissions: []Permission{PermOverride, PermImpersonate}}
+	res := Grant{Role: RoleReseller, Scope: store.ResellerScope(reseller)}
+	readOnly := Grant{Role: RoleOwner, Scope: store.AccountScope(other), Limit: []string{"*.read"}}
+
+	// A token with its person's access keeps every grant, without the
+	// special permissions it doesn't name.
+	got, err := TokenGrants(ctx, []Grant{admin, res}, nil, nil, az.Covers)
+	if err != nil || len(got) != 2 || len(got[0].Permissions) != 0 || got[0].Scope != store.ServerScope() || got[0].Role != RoleAdmin {
+		t.Fatalf("a token with its person's access = %+v, %v", got, err)
+	}
+	if len(admin.Permissions) != 2 {
+		t.Error("narrowing changed the person's own grant")
+	}
+	// One that names a special permission keeps it.
+	got, _ = TokenGrants(ctx, []Grant{admin}, []string{"web.*", string(PermImpersonate)}, nil, az.Covers)
+	if len(got) != 1 || !slices.Equal(got[0].Permissions, []Permission{PermImpersonate}) || !slices.Contains(got[0].Limit, "web.*") {
+		t.Errorf("a token that names a special permission = %+v", got)
+	}
+	// The token's permissions limit every grant, and a grant they leave
+	// nothing of goes.
+	got, _ = TokenGrants(ctx, []Grant{admin, readOnly}, []string{"web.site.update"}, nil, az.Covers)
+	if len(got) != 1 || got[0].Role != RoleAdmin || !slices.Equal(got[0].Limit, []string{"web.site.update"}) {
+		t.Errorf("a token that may update sites = %+v", got)
+	}
+	// Narrowed to an account, the server's and the reseller's grants reach
+	// it as its owner; the reseller's doesn't reach another reseller's.
+	got, err = TokenGrants(ctx, []Grant{admin, res}, nil, []store.ID{customer}, az.Covers)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("a token for the customer = %+v, %v", got, err)
+	}
+	for _, g := range got {
+		if g.Role != RoleOwner || g.Scope != store.AccountScope(customer) {
+			t.Errorf("a token for the customer has %+v", g)
+		}
+	}
+	if got, _ := TokenGrants(ctx, []Grant{res}, nil, []store.ID{other}, az.Covers); len(got) != 0 {
+		t.Errorf("a reseller's token for another reseller's customer = %+v", got)
+	}
+	// Without a way to tell which accounts a grant reaches, a token
+	// narrowed to accounts has nothing.
+	if got, err := TokenGrants(ctx, []Grant{admin}, nil, []store.ID{customer}, nil); err != nil || len(got) != 0 {
+		t.Errorf("accounts with nothing to tell what reaches them = %+v, %v", got, err)
+	}
+	broken := errors.New("the directory is gone")
+	if _, err := TokenGrants(ctx, []Grant{admin}, nil, []store.ID{customer}, func(context.Context, store.Scope, store.Scope) (bool, error) {
+		return false, broken
+	}); !errors.Is(err, broken) {
+		t.Errorf("a failure to tell = %v", err)
+	}
+}

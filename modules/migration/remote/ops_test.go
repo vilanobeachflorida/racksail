@@ -199,7 +199,7 @@ func TestPullDirectoryAs(t *testing.T) {
 	// A file of root's in the account's site, as a backup root made there.
 	src.Sim.Owners["/home/acme/public_html/wp-cron.php"] = "root"
 	src.Sim.Modes["/home/acme/public_html/wp-cron.php"] = "600"
-	stats, err := s.Pull(ctx, "acme", "/home/acme/public_html", dest, true, nil, 0)
+	stats, err := s.Pull(ctx, "acme", "/home/acme/public_html", dest, true, nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,11 +213,11 @@ func TestPullDirectoryAs(t *testing.T) {
 		t.Error("root's file came over")
 	}
 	// Read as root, everything comes over.
-	if stats, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0); err != nil || stats.Unreadable != 0 {
+	if stats, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0, 0); err != nil || stats.Unreadable != 0 {
 		t.Errorf("as root: %+v, %v", stats, err)
 	}
 	src.Sim.Links = map[string]string{"/home/acme/public_html": "/root"}
-	if _, err := s.Pull(ctx, "acme", "/home/acme/public_html", dest, true, nil, 0); err == nil || !strings.Contains(err.Error(), "Permission denied") {
+	if _, err := s.Pull(ctx, "acme", "/home/acme/public_html", dest, true, nil, 0, 0); err == nil || !strings.Contains(err.Error(), "Permission denied") {
 		t.Errorf("acme's site leading to root's directory: %v", err)
 	}
 	if _, err := files.Stat(ctx, dest+"/.my.cnf"); err == nil {
@@ -225,6 +225,55 @@ func TestPullDirectoryAs(t *testing.T) {
 	}
 	if _, err := files.Stat(ctx, dest+"/wp-config.php"); err != nil {
 		t.Errorf("the earlier copy went: %v", err)
+	}
+}
+
+// A copy given the room the migration has measures what it would write
+// as the source has it then, and copies nothing when that is more; once
+// it fits it copies as any other, and copying again needs room only for
+// what changed.
+func TestPullWithinRoom(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.176", fixtures.CWP(), cwp.Queries)
+	files := env.Machine.Backend().Files
+	for _, dir := range []string{"/srv", "/srv/racksail", remote.StagingRoot} {
+		if _, err := files.Stat(ctx, dir); err != nil {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	id := store.ID("mig_01h455vb4pex5vsknk084sn02s")
+	s := env.Dial(t, src, id)
+	whole, err := s.Pull(ctx, "", "/home/acme/public_html", remote.StagingDir(id)+"/measured", true, nil, 0, 0)
+	if err != nil || whole.Sent == 0 {
+		t.Fatalf("a copy with no cap: %+v, %v", whole, err)
+	}
+	dest := remote.StagingDir(id) + "/acme/site/files"
+	if _, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0, whole.Sent-1); !errors.Is(err, remote.ErrNoRoom) {
+		t.Fatalf("a copy a byte larger than the room: %v", err)
+	}
+	if _, err := files.Stat(ctx, dest); err == nil {
+		t.Error("a copy that doesn't fit wrote something")
+	}
+	if got, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0, whole.Sent); err != nil || got.Sent != whole.Sent {
+		t.Fatalf("a copy that just fits: %+v, %v", got, err)
+	}
+	if _, err := files.Stat(ctx, dest+"/wp-config.php"); err != nil {
+		t.Errorf("the copy that fits didn't come over: %v", err)
+	}
+	if again, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0, 1); err != nil || again.Sent != 0 {
+		t.Errorf("copying again with nothing changed: %+v, %v", again, err)
+	}
+	// A file read alone is measured too.
+	file := remote.StagingDir(id) + "/acme/site/htpasswd-1"
+	if _, err := s.Pull(ctx, "", "/home/acme/private/shop.htpasswd", file, false, nil, 0, 1); !errors.Is(err, remote.ErrNoRoom) {
+		t.Errorf("a file larger than the room: %v", err)
+	}
+	if err := (remote.PullInput{Conn: remote.Conn{Addr: src.Addr, User: "root", HostKey: src.HostKey, Fingerprint: src.Fingerprint, Password: "pw"},
+		Source: "/home/acme/public_html", Dest: dest, MaxBytes: -1}).Validate(); err == nil {
+		t.Error("a negative room was taken")
 	}
 }
 

@@ -257,21 +257,37 @@ func (a accountArchive) exportAnalytics(ctx context.Context, rd store.Reader, r 
 	return ex, nil
 }
 
-// filesSize is how much the files in a directory take, and nothing when
-// there is no such directory.
+// filesSize is how much the files in a directory and the directories in
+// it take, such as the access logs an earlier import brought, and nothing
+// when there is no such directory.
 func filesSize(ctx context.Context, c agent.Client, dir string) (int64, error) {
 	info, err := agent.StatPath.Call(ctx, c, agent.PathInput{Path: dir}, agent.CallOptions{})
 	if err != nil || !info.Exists || !info.Info.IsDir() {
 		return 0, err
 	}
+	return treeSize(ctx, c, dir, 0)
+}
+
+// maxTreeDepth bounds how deep filesSize looks: a site moved this many
+// times over still has its access logs counted.
+const maxTreeDepth = 32
+
+func treeSize(ctx context.Context, c agent.Client, dir string, depth int) (int64, error) {
 	list, err := agent.ListDir.Call(ctx, c, agent.PathInput{Path: dir}, agent.CallOptions{})
 	if err != nil {
 		return 0, err
 	}
 	var size int64
 	for _, e := range list.Entries {
-		if e.Mode.IsRegular() {
+		switch {
+		case e.Mode.IsRegular():
 			size += e.Size
+		case e.Mode.IsDir() && depth < maxTreeDepth:
+			n, err := treeSize(ctx, c, e.Path, depth+1)
+			if err != nil {
+				return 0, err
+			}
+			size += n
 		}
 	}
 	return size, nil
@@ -541,8 +557,12 @@ func (a accountArchive) analyticsSteps(req capabilities.ArchiveImport, it capabi
 	}
 	var steps []agent.Step
 	if d, ok := req.DataOf(it.Key, capabilities.SiteAnalyticsAccessLogs); ok && made && !d.Unpacked && !d.InPlace {
-		if in, ok := unpackInput(d.Path, path.Join(machineState, "access", string(site))); ok {
-			// The site's first moments here may be logged already.
+		// The site's first moments here may be logged already, in files of
+		// the days the archive has too, so the archive's go where the site's
+		// archive reads them with its own and nothing the site logs goes
+		// (importedDir). Only imports write there, and a retried step
+		// unpacks the same files again.
+		if in, ok := unpackInput(d.Path, path.Join(machineState, "access", string(site), importedDir)); ok {
 			in.Merge = true
 			steps = append(steps, agent.ExtractArchive.Titled("Bring back the access logs of "+it.Title, in))
 		}

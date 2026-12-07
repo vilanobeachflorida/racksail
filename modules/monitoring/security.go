@@ -44,10 +44,30 @@ type PendingUpdatesResult struct {
 }
 
 // securityArchive reports whether an upgrade comes from Debian's security
-// archive, as apt names it: Debian-Security, or a suite ending in
-// -security.
+// archive. apt names each archive a version comes from as label:version/
+// suite, or label:suite, or the host of a repository without a release
+// file, several of them separated by commas. Debian's security archive is
+// labelled Debian-Security; Debian's own label with a suite ending in
+// -security counts too. A third-party repository with security in its
+// name, label or suite is none of these.
 func securityArchive(origin string) bool {
-	return strings.Contains(strings.ToLower(origin), "security")
+	for entry := range strings.SplitSeq(origin, ",") {
+		label, rest, ok := strings.Cut(strings.TrimSpace(entry), ":")
+		if !ok {
+			continue
+		}
+		suite := rest
+		if i := strings.LastIndexByte(rest, '/'); i >= 0 {
+			suite = rest[i+1:]
+		}
+		switch {
+		case strings.EqualFold(label, "Debian-Security"):
+			return true
+		case strings.EqualFold(label, "Debian") && strings.HasSuffix(strings.ToLower(suite), "-security"):
+			return true
+		}
+	}
+	return false
 }
 
 // PendingUpdates lists the packages with updates waiting, saying which
@@ -350,6 +370,10 @@ type SecurityReport struct {
 	VulnsChecked    *time.Time      `json:"vulnerabilitiesChecked,omitempty" doc:"When osv.dev was last asked"`
 	VulnsError      string          `json:"vulnerabilitiesError,omitempty" doc:"Why osv.dev couldn't be asked last time"`
 	Runtimes        []RuntimeInfo   `json:"runtimes" doc:"The runtimes osv.dev is asked about, and those it can't be"`
+	// UpdatesOff and VulnerabilitiesOff say which checks the settings turn
+	// off, so a screen doesn't offer to run them.
+	UpdatesOff         bool `json:"updatesOff,omitempty" doc:"Whether the monitoring settings turn off looking for updates"`
+	VulnerabilitiesOff bool `json:"vulnerabilitiesOff,omitempty" doc:"Whether the monitoring settings turn off asking osv.dev about vulnerabilities"`
 }
 
 // securityTypes are the event types the security view shows.
