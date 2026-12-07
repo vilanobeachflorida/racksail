@@ -295,9 +295,10 @@ func TestEnsureSettings(t *testing.T) {
 	if err != nil || len(paths) != 1 || paths[0] != "/var/lib/racksail/monitoring/access" {
 		t.Errorf("the settings' data = %v, %v", paths, err)
 	}
-	// racksail dev keeps the panel's state under its data directory, where
-	// the agent doesn't go, and backs up its simulated server, which keeps
-	// the archive where a server does.
+	// racksail dev keeps the panel's state, the archive included, under its
+	// data directory, where the agent doesn't go. Its backups still name
+	// where a server keeps the archive, which the agent may read, rather
+	// than fail, and so hold none of the panel's archive.
 	e.Services.Config.Paths.State = filepath.Join(t.TempDir(), "state")
 	paths, err = b.Paths(ctx, e.mustResource(t, obj.ID))
 	if err != nil || len(paths) != 1 || paths[0] != "/var/lib/racksail/monitoring/access" || agent.CheckRead(paths[0]) != nil {

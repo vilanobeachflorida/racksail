@@ -18,8 +18,9 @@ import (
 // access log archive: the settings resource, which the module makes the
 // first time it runs, holds all of it, and a site's analytics the site's
 // own days, with a dump of the site's figures that a restore loads back.
-// The agent backs them up from where they are on the server, which is
-// where racksail dev's simulated server has them too.
+// The agent backs them up from where a server keeps them (machineState).
+// racksail dev's panel keeps its archive under its data directory instead,
+// off the simulated server, so a backup there holds none of it.
 func (m *Module) Backups() []modules.Backup {
 	archive := func() string {
 		svc := m.services()
