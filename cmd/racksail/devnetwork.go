@@ -25,12 +25,14 @@ import (
 // simulated server and the world it finds, never the developer's own
 // network or the internet. Names resolve as the simulated server resolves
 // them, from its /etc/hosts and then the simulated world's DNS, with
-// localhost's names on the loopback and sslip.io's at the address they
-// spell, as the internet's sslip.io answers. The loopback and the
-// simulated server's own addresses lead to it: its web ports to the edge
-// here, the addresses the panel's process listens on to those listeners,
-// and every other port to what the simulated server runs. No other
-// address answers.
+// localhost's names on the loopback, sslip.io's at the address they
+// spell, as the internet's sslip.io answers, and the server's fully
+// qualified name and the names under it, where sites' temporary addresses
+// are made, at the server's own addresses, as the records such a server
+// needs would have them. The loopback and the simulated server's own
+// addresses lead to it: its web ports to the edge here, the addresses the
+// panel's process listens on to those listeners, and every other port to
+// what the simulated server runs. No other address answers.
 type devNetwork struct {
 	machine *sim.Machine
 	edge    *edge.Edge
@@ -153,7 +155,50 @@ func (n devNetwork) lookup(ctx context.Context, name string) ([]netip.Addr, erro
 	if a, ok := sslipAddr(name); ok {
 		return []netip.Addr{a}, nil
 	}
+	if n.underServerName(ctx, name) {
+		if addrs := n.serverAddrs(ctx); len(addrs) > 0 {
+			return addrs, nil
+		}
+	}
 	return n.world.LookupAddrs(ctx, name)
+}
+
+// underServerName reports whether a name is the simulated server's fully
+// qualified name or one under it, when the server has a name the world
+// could know it by: one with a dot that isn't a local one.
+func (n devNetwork) underServerName(ctx context.Context, name string) bool {
+	facts, err := n.machine.Backend().Facts.Facts(ctx)
+	if err != nil {
+		return false
+	}
+	fqdn := strings.ToLower(strings.TrimSuffix(facts.FQDN, "."))
+	if !strings.Contains(fqdn, ".") || strings.HasSuffix(fqdn, ".localdomain") || strings.HasSuffix(fqdn, ".local") {
+		return false
+	}
+	return name == fqdn || strings.HasSuffix(name, "."+fqdn)
+}
+
+// serverAddrs are the simulated server's own addresses that stand for
+// public ones, IPv4 first.
+func (n devNetwork) serverAddrs(ctx context.Context) []netip.Addr {
+	ifaces, err := n.machine.Backend().Network.Interfaces(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, ifc := range ifaces {
+		for _, addr := range ifc.Addresses {
+			p, err := netip.ParsePrefix(addr.CIDR)
+			if err != nil {
+				continue
+			}
+			if a := p.Addr().Unmap().WithZone(""); a.IsGlobalUnicast() && !a.IsPrivate() && !slices.Contains(out, a) {
+				out = append(out, a)
+			}
+		}
+	}
+	slices.SortFunc(out, netip.Addr.Compare)
+	return out
 }
 
 // hosts are the addresses the simulated server's /etc/hosts gives a name,

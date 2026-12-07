@@ -45,29 +45,42 @@ func TestDevChecksReachTheSimulatedServer(t *testing.T) {
 	n := d.network
 	backend := d.machine.Backend()
 
+	// Sites' temporary addresses are made under the server's name, which
+	// is the one it was made with until /etc/hosts says otherwise: they
+	// lead to the server's own addresses.
+	for _, name := range []string{"racksail-dev.racksail.test", "icsite-icacct.racksail-dev.racksail.test."} {
+		if got, err := n.LookupHost(ctx, name); err != nil || !slices.Equal(got, []string{"203.0.113.10", "2001:db8::10"}) {
+			t.Errorf("%s resolves to %v, %v", name, got, err)
+		}
+	}
+
 	// The simulated server's /etc/hosts comes first, then localhost's
-	// names, sslip.io's, and the simulated world's DNS, which knows no
-	// other name.
+	// names, sslip.io's, the server's name and those under it, and the
+	// simulated world's DNS, which knows no other name.
 	hosts := "127.0.0.1\tlocalhost\n203.0.113.10\tracksail-dev.example.net racksail-dev\n::1\tlocalhost ip6-localhost\n"
 	if err := backend.Files.WriteFile(ctx, system.HostsFile, []byte(hosts), 0o644, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string][]string{
-		"racksail-dev":                    {"203.0.113.10"},
-		"localhost":                       {"127.0.0.1", "::1"},
-		"demo.localhost.":                 {"127.0.0.1", "::1"},
-		"blog-acme.203-0-113-10.sslip.io": {"203.0.113.10"},
-		"blog-acme.2001-db8--10.sslip.io": {"2001:db8::10"},
-		"www.203.0.113.10.sslip.io":       {"203.0.113.10"},
-		"192.0.2.80":                      {"192.0.2.80"},
+		"racksail-dev":                       {"203.0.113.10"},
+		"localhost":                          {"127.0.0.1", "::1"},
+		"demo.localhost.":                    {"127.0.0.1", "::1"},
+		"blog-acme.203-0-113-10.sslip.io":    {"203.0.113.10"},
+		"blog-acme.2001-db8--10.sslip.io":    {"2001:db8::10"},
+		"www.203.0.113.10.sslip.io":          {"203.0.113.10"},
+		"192.0.2.80":                         {"192.0.2.80"},
+		"racksail-dev.example.net":           {"203.0.113.10"},
+		"blog-acme.racksail-dev.example.net": {"203.0.113.10", "2001:db8::10"},
 	} {
 		if got, err := n.LookupHost(ctx, name); err != nil || !slices.Equal(got, want) {
 			t.Errorf("%s resolves to %v, %v, not %v", name, got, err, want)
 		}
 	}
-	var dnsErr *net.DNSError
-	if got, err := n.LookupHost(ctx, "nowhere.example.com"); !errors.As(err, &dnsErr) || !dnsErr.IsNotFound {
-		t.Errorf("a name nobody serves resolves to %v, %v", got, err)
+	for _, name := range []string{"nowhere.example.com", "blog.racksail-dev.racksail.test", "notracksail-dev.example.net"} {
+		var dnsErr *net.DNSError
+		if got, err := n.LookupHost(ctx, name); !errors.As(err, &dnsErr) || !dnsErr.IsNotFound {
+			t.Errorf("%s, which nobody serves, resolves to %v, %v", name, got, err)
+		}
 	}
 
 	// The simulated server's own addresses stand for public ones; its
@@ -128,7 +141,8 @@ func TestDevChecksReachTheSimulatedServer(t *testing.T) {
 
 	// A site's page is served by the edge here, on the server's web ports
 	// and on the edge's own address, with a certificate from the local CA
-	// the network trusts.
+	// the network trusts, at its temporary address under the server's name
+	// too.
 	root := "/srv/racksail/accounts/demo/sites/www"
 	steps := []agent.Step{
 		agent.EnsureDir.Step(agent.EnsureDirInput{Path: root, Mode: 0o755, Parents: true}),
@@ -141,7 +155,7 @@ func TestDevChecksReachTheSimulatedServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := d.core.services.Edge.SetRoutes(ctx, store.NewID("site"), []edge.Route{{
-		ID: "main", Hosts: []string{"demo.localhost"},
+		ID: "main", Hosts: []string{"demo.localhost", "demo-acme.racksail-dev.example.net"},
 		Handler: edge.Handler{Type: edge.HandleStatic, Root: root},
 	}}); err != nil {
 		t.Fatal(err)
@@ -175,7 +189,7 @@ func TestDevChecksReachTheSimulatedServer(t *testing.T) {
 		}
 		return string(body), err
 	}
-	for _, url := range []string{"https://demo.localhost/", "https://demo.localhost:" + httpsPort + "/"} {
+	for _, url := range []string{"https://demo.localhost/", "https://demo.localhost:" + httpsPort + "/", "https://demo-acme.racksail-dev.example.net/"} {
 		// The edge makes its local CA once it serves a name of its own.
 		var body string
 		for body, err = get(url); err != nil && time.Now().Before(deadline); body, err = get(url) {
