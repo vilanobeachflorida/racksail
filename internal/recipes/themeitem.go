@@ -167,7 +167,8 @@ func ThemeItemFiles(files map[string][]byte, item ThemeItem) (map[string][]byte,
 }
 
 // checkThemeItem checks what an item says besides the theme, as the
-// catalog's recipe schema and tool do.
+// catalog's recipe schema and tool do. Its links are held to http and
+// https too, the addresses a catalog's visitors can follow safely.
 func checkThemeItem(item ThemeItem, add func(field, format string, args ...any)) {
 	switch n := utf8.RuneCountInString(item.Summary); {
 	case strings.TrimSpace(item.Summary) == "":
