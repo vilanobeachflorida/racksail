@@ -250,6 +250,7 @@
   "identity.passkeysTitle": "Passkeys",
   "identity.passwordAdd": "Add the password",
   "identity.passwordAddDescription": "You sign in without a password now. Add one to sign in with it too.",
+  "identity.passwordAddDirectoryDescription": "You sign in with your password at {directory}, which also confirms it's you. A password added here takes its place on this panel's sign-in screen, and keeps working even once {directory} no longer lets you in.",
   "identity.passwordAddTitle": "Add a password",
   "identity.passwordChange": "Change the password",
   "identity.passwordChanged": "Your password is changed.",

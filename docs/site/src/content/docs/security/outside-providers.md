@@ -30,6 +30,8 @@ Under **Settings → Security → Outside sign-ins**, **Link** a provider:
 
 From then on, signing in with that account signs you in as your user, and it [confirms it's you](../sign-in/#confirming-its-you) before sensitive changes too: with your password at the directory, or by signing in again on the provider's page. An account at a provider signs in as one user only. Linking or unlinking asks you to confirm it's you, and you get an alert when an account is linked to your user. You can't unlink the only way you have to sign in.
 
+Someone who signs in through a directory needs no password here. One added under **Settings → Profile** takes the directory password's place on the panel's sign-in screen, which asks a directory only about people without a password here, and it keeps working after the directory stops letting them in, until their user is turned off. The profile says so before they add one.
+
 ## LDAP settings
 
 | Setting | What it is | To start with |

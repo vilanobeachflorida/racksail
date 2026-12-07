@@ -256,6 +256,7 @@ export const t = {
   passkeysTitle: m("identity.passkeysTitle"),
   passwordAdd: m("identity.passwordAdd"),
   passwordAddDescription: m("identity.passwordAddDescription"),
+  passwordAddDirectoryDescription: m("identity.passwordAddDirectoryDescription"),
   passwordAddTitle: m("identity.passwordAddTitle"),
   passwordChange: m("identity.passwordChange"),
   passwordChanged: m("identity.passwordChanged"),

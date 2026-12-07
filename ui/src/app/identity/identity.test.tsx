@@ -401,6 +401,52 @@ describe("confirming it's you", () => {
       { api },
     );
 
+  it("tells someone who signs in at a directory that a password here takes its place", async () => {
+    const me = {
+      id: "user_1",
+      username: "carol",
+      name: "Carol",
+      home: { level: "server" },
+      grants: [{ role: "readonly", scope: { level: "server" } }],
+      allowFrom: [],
+      passwordSet: false,
+      twoFactor: false,
+      createdAt: "2026-10-01T10:00:00Z",
+      updatedAt: "2026-10-15T10:00:00Z",
+      revision: 1,
+    };
+    const profile = (session: PanelSession) =>
+      renderApp(
+        fakeApi({
+          ...shell,
+          "GET /api/v1/session": () => json(session),
+          "GET /api/v1/me": () => json(me),
+        }),
+        "/settings/profile",
+      );
+    const { unmount } = profile(
+      carol(["directory:signprov_1", "directory:signprov_4"], {
+        "directory:signprov_1": "Company directory",
+        "directory:signprov_4": "Lab directory",
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "You sign in with your password at Company directory or Lab directory, which also confirms it's you. " +
+          "A password added here takes its place on this panel's sign-in screen, " +
+          "and keeps working even once Company directory or Lab directory no longer lets you in.",
+      ),
+    ).toBeInTheDocument();
+    unmount();
+
+    profile(carol(["redirect:signprov_2"], { "redirect:signprov_2": "Acme SSO" }));
+    expect(
+      await screen.findByText(
+        "You sign in without a password now. Add one to sign in with it too.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("asks for the password of the directory someone signs in with, not one here", async () => {
     let confirmed = false;
     let sent: unknown = null;

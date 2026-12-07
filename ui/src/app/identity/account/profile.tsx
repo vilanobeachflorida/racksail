@@ -153,7 +153,20 @@ function Password({ me }: { me: Me }) {
   const intl = useIntl();
   const api = useApi();
   const client = useQueryClient();
+  const { session } = useSession();
   const { guard } = useStepUp();
+  // The sign-in screen asks a directory only for people without a password
+  // here, so one added here takes the place of theirs at the directory.
+  const directories = (session?.stepUpMethods ?? [])
+    .filter((m) => m.startsWith("directory:"))
+    .map((m) => session?.stepUpTitles?.[m] || m.slice("directory:".length));
+  const description = me.passwordSet
+    ? intl.formatMessage(t.passwordDescription)
+    : directories.length > 0
+      ? intl.formatMessage(t.passwordAddDirectoryDescription, {
+          directory: intl.formatList(directories, { type: "disjunction" }),
+        })
+      : intl.formatMessage(t.passwordAddDescription);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -190,9 +203,7 @@ function Password({ me }: { me: Me }) {
   return (
     <Section
       title={intl.formatMessage(me.passwordSet ? t.passwordTitle : t.passwordAddTitle)}
-      description={intl.formatMessage(
-        me.passwordSet ? t.passwordDescription : t.passwordAddDescription,
-      )}
+      description={description}
     >
       <form onSubmit={save} className="flex flex-col gap-4">
         <input
