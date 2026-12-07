@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 // german is a translation of some of the installer's words, for the tests.
@@ -184,6 +185,13 @@ func TestWordsInTheirLanguage(t *testing.T) {
 		"  - Das Panel läuft nicht (failed). journalctl -u " + PanelUnit + " sagt, warum.\n"
 	if got := s.Render(de); got != want {
 		t.Errorf("the status in German:\n%s\nwant:\n%s", got, want)
+	}
+	// The SSH login message says it beside the mark, in the same language.
+	motd := s.Motd(de, theme.Default().Console, theme.NoColor)
+	for _, line := range strings.Split(strings.TrimSuffix(want, "\n"), "\n") {
+		if line != "" && !strings.Contains(motd, line) {
+			t.Errorf("the login message in German lacks %q:\n%s", line, motd)
+		}
 	}
 	if got := s.Render(WordsFor("fr-FR")); !strings.Contains(got, "  Panel  not running (failed)\n") {
 		t.Errorf("without a translation, the status is in English:\n%s", got)
