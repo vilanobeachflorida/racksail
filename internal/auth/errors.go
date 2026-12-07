@@ -25,6 +25,7 @@ var (
 	ErrNoPassword          = i18n.Define("auth.no_password", http.StatusConflict, "You have no password on this panel. Confirm it's you another way, such as with the outside provider you sign in with.")
 	ErrSomeoneElse         = i18n.Define("auth.someone_else", http.StatusForbidden, "You signed in at {provider} as someone else. Sign in there as yourself to confirm it's you.")
 	ErrNotSignedInAgain    = i18n.Define("auth.not_signed_in_again", http.StatusForbidden, "{provider} didn't say you signed in again, so it can't confirm it's you. Sign out there and try again, or confirm it another way.")
+	ErrSignInAgain         = i18n.Define("auth.sign_in_again", http.StatusForbidden, "Sign out and sign in again to add a password: without another way to confirm it's you, a first password can only be added in the {minutes, plural, one {# minute} other {# minutes}} after signing in.")
 	ErrPanelOnly           = i18n.Define("auth.panel_only", http.StatusForbidden, "Only you, signed in to the panel, can do this: API tokens can't change how you sign in. Do it in the panel instead.")
 	ErrImpersonating       = i18n.Define("auth.impersonating", http.StatusForbidden, "You're viewing the panel as {user}. Stop viewing as them to {action}.")
 	ErrCannotImpersonate   = i18n.Define("auth.cannot_impersonate", http.StatusForbidden, "You can't view the panel as {user}: {reason}.")

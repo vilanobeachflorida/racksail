@@ -32,6 +32,15 @@ From then on, signing in with that account signs you in as your user, and it [co
 
 Someone who signs in through a directory needs no password here. One added under **Settings → Profile** takes the directory password's place on the panel's sign-in screen, which asks a directory only about people without a password here, and it keeps working after the directory stops letting them in, until their user is turned off. The profile says so before they add one.
 
+## Confirming it's you without a password of your own
+
+Someone a provider signs in, who has no password on the panel, still confirms it's them before [sensitive changes](../sign-in/#confirming-its-you), with the provider:
+
+- with a directory, they type the directory's password, which the panel checks with the directory for the account linked to their user;
+- with an OpenID Connect provider, they sign in again on its page.
+
+A password of their own, added under **Settings → Profile**, is a way in that the provider never checks, past its second step and after the directory has turned the account off. So adding the first one asks them to confirm it's them, or, with nothing to confirm with, as when the add-on of the provider they sign in with isn't running, to have signed in in the last 10 minutes. Once they have one, the sign-in screen checks it rather than the directory's.
+
 ## LDAP settings
 
 | Setting | What it is | To start with |

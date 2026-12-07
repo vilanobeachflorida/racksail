@@ -14,7 +14,7 @@ When the server's screen is hard to reach, or you'd rather type on your own comp
 
 Your browser warns that the certificate isn't trusted: the installer made it a moment ago, and nothing has vouched for it yet. Compare the fingerprint the browser shows for it with the one on the server's screen, and go ahead only if they match. A different fingerprint means something between you and the server answered instead.
 
-While you work in the browser, the server's screen follows along: which address signed in, wrong codes tried, and the install's steps as they run. <kbd>Esc</kbd> on the server's screen stops the browser mode and goes back to the **Welcome** screen.
+The page speaks your browser's language, wherever the installer has a translation, and offers the language chosen on the server's screen for the installed server; the screen keeps its own. While you work in the browser, the server's screen follows along: which address signed in, wrong codes tried, and the install's steps as they run. <kbd>Esc</kbd> on the server's screen stops the browser mode and goes back to the **Welcome** screen.
 
 ## The one-time code
 

@@ -180,7 +180,7 @@ func (r Resources) Items(ctx context.Context, q Query) ([]Item, error) {
 // resourceItem describes a resource that needs attention.
 func resourceItem(info *store.KindInfo, res *store.Resource) Item {
 	st, _ := res.CommonStatus()
-	name := titleOf(info, res)
+	name := info.TitleOf(res.ID, res.Spec)
 	it := Item{
 		ID: "resource:" + string(res.ID), Category: CategoryResource, Severity: events.SeverityError,
 		Code: "resource_failed", Params: map[string]string{"kind": info.Title, "name": name, "message": st.Message},
@@ -201,27 +201,6 @@ func resourceItem(info *store.KindInfo, res *store.Resource) Item {
 	}
 	it.Actions = append(it.Actions, Action{Type: ActionOpenEvents, Title: "Show its events", Target: string(res.ID)})
 	return it
-}
-
-// titleOf returns what a resource is called: its kind's title field, or
-// its ID.
-func titleOf(info *store.KindInfo, res *store.Resource) string {
-	if info.UI.TitleField != "" {
-		var v any
-		if json.Unmarshal(res.Spec, &v) == nil {
-			for _, key := range strings.Split(info.UI.TitleField, ".") {
-				m, _ := v.(map[string]any)
-				v = m[key]
-			}
-			if list, ok := v.([]any); ok && len(list) > 0 {
-				v = list[0]
-			}
-			if s, ok := v.(string); ok && s != "" {
-				return s
-			}
-		}
-	}
-	return string(res.ID)
 }
 
 // EventLog is the part of the timeline alerts read.

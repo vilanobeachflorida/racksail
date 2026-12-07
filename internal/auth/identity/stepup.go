@@ -358,6 +358,24 @@ func (s *Service) SteppedUp(actor *auth.Actor) bool {
 	return actor != nil && actor.SteppedUpWithin(s.Policy().StepUp(), s.now())
 }
 
+// recentProof refuses unless the person confirmed it's them in the minutes
+// a confirmation lasts. Someone with no way to confirm it, as when no
+// provider they sign in with can check them now, proves it by having
+// signed in during them instead.
+func (s *Service) recentProof(ctx context.Context, actor *auth.Actor) error {
+	if s.SteppedUp(actor) {
+		return nil
+	}
+	if len(s.StepUpMethods(ctx, actor)) > 0 {
+		return auth.ErrStepUpRequired.New()
+	}
+	window := s.Policy().StepUp()
+	if !actor.SignedInAt.IsZero() && s.now().Sub(actor.SignedInAt) <= window {
+		return nil
+	}
+	return auth.ErrSignInAgain.New("minutes", int(window/time.Minute))
+}
+
 // RequireStepUp refuses a sensitive action from someone in the panel
 // unless they confirmed it's them recently. API tokens are scoped to what
 // they may do instead, and can't confirm anything; what they mustn't do at

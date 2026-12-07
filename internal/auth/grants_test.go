@@ -166,6 +166,45 @@ func TestOwnUser(t *testing.T) {
 	}
 }
 
+// People and tokens narrowed to nothing use add-ons as their scope says,
+// but what an add-on's routes do is the add-on's to say: a token kept to
+// some permissions uses them only when it names add-ons' use, and one kept
+// to some accounts never those of the whole server.
+func TestAddonsAllowed(t *testing.T) {
+	me, acct := store.NewID("user"), store.NewID("acct")
+	for _, tc := range []struct {
+		name          string
+		actor         *Actor
+		server, owned bool
+	}{
+		{"nobody", nil, false, false},
+		{"person", &Actor{Type: ActorUser, ID: me}, true, true},
+		{"someone viewing as them", &Actor{Type: ActorUser, ID: me, Impersonator: store.NewID("user")}, true, true},
+		{"token", &Actor{Type: ActorToken, User: me}, true, true},
+		{"token kept to looking", &Actor{Type: ActorToken, User: me, Limit: []string{"*.read"}}, false, false},
+		{"token kept to records", &Actor{Type: ActorToken, User: me, Limit: []string{"dns.record.read"}}, false, false},
+		{"token kept to add-ons", &Actor{Type: ActorToken, User: me, Limit: []string{"dns.*", string(PermAddonUse)}}, true, true},
+		{"token kept to a pattern of add-ons", &Actor{Type: ActorToken, User: me, Limit: []string{"core.addon.*"}}, true, true},
+		{"token kept to anything", &Actor{Type: ActorToken, User: me, Limit: []string{"*"}}, true, true},
+		{"token kept to an account", &Actor{Type: ActorToken, User: me, Accounts: []store.ID{acct}}, false, true},
+		{"token kept to an account's records", &Actor{Type: ActorToken, User: me, Accounts: []store.ID{acct}, Limit: []string{"dns.*"}}, false, false},
+	} {
+		if got := AddonsAllowed(tc.actor, true); got != tc.server {
+			t.Errorf("%s using the server's add-ons = %v", tc.name, got)
+		}
+		if got := AddonsAllowed(tc.actor, false); got != tc.owned {
+			t.Errorf("%s using an account's add-ons = %v", tc.name, got)
+		}
+	}
+	// No role carries it, so the permission matrix doesn't misstate who may
+	// use add-ons.
+	for _, p := range Permissions(nil) {
+		if p.Name == PermAddonUse {
+			t.Errorf("%s is registered", PermAddonUse)
+		}
+	}
+}
+
 func TestGrantValidation(t *testing.T) {
 	acct := store.NewID("acct")
 	for _, tc := range []struct {

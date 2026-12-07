@@ -21,6 +21,7 @@ The `x-racksail-` extensions on each operation in the document say the same in a
 | `x-racksail-dry-run` | It takes `dryRun=true` and answers with a preview |
 | `x-racksail-long` | It runs as a job and answers `202` at once |
 | `x-racksail-destructive` | It deletes data, so the panel asks you to type a confirmation |
+| `x-racksail-confirm` | Where in the body the value it takes again in `confirm` is, such as `spec.name` for a new pool, whose disks it formats; the panel refuses with `changeset.confirm_create` when that removes data and `confirm` isn't the same |
 | `x-racksail-reversible` | It can be undone |
 | `x-racksail-stream` | It answers with Server-Sent Events |
 | `x-racksail-step-up` | It needs the person in the panel to have confirmed it's them recently, whatever its risk; see [Confirming it's you](../../security/sign-in/#confirming-its-you) |

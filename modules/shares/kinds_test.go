@@ -2,6 +2,7 @@ package shares
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -54,6 +55,28 @@ func TestValidateShare(t *testing.T) {
 	moved := &store.Object[ShareSpec, ShareStatus]{Spec: ShareSpec{Name: "Media", Protocols: Protocols{SMB: true}, Pool: store.NewID("pool")}}
 	if got := invalidPaths(t, validateShare(ctx, moved, old)); len(got) != 1 || got[0] != "spec.pool" {
 		t.Errorf("moving a share to another pool: %v", got)
+	}
+}
+
+// A share whose settings name a field it doesn't have, as days for the
+// recycle bin's keepDays, is refused, rather than made without the
+// retention someone asked for.
+func TestShareSettingsKeepNoMisspelledField(t *testing.T) {
+	ctx := context.Background()
+	for spec, path := range map[string]string{
+		`{"name":"Media","recycleBin":{"enabled":true,"days":7}}`:        "spec.recycleBin.days",
+		`{"name":"Media","snapshots":{"enabled":true,"every":"hourly"}}`: "spec.snapshots.every",
+		`{"name":"Media","protocols":{"smb":true},"bogus":1}`:            "spec.bogus",
+	} {
+		r := &store.Resource{Meta: store.Meta{ID: store.NewID("share"), Kind: Share.Name(), Scope: store.ServerScope()}, Spec: json.RawMessage(spec)}
+		if got := invalidPaths(t, Share.Default(ctx, r)); len(got) != 1 || got[0] != path {
+			t.Errorf("%s: %v", spec, got)
+		}
+	}
+	r := &store.Resource{Meta: store.Meta{ID: store.NewID("share"), Kind: Share.Name(), Scope: store.ServerScope()},
+		Spec: json.RawMessage(`{"name":"Media","recycleBin":{"enabled":true,"keepDays":7}}`)}
+	if err := Share.Default(ctx, r); err != nil {
+		t.Errorf("the recycle bin's own fields: %v", err)
 	}
 }
 

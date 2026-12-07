@@ -149,15 +149,15 @@ func (s *Service) SetPreferences(ctx context.Context, actor *auth.Actor, prefs j
 
 // PasswordInput changes the actor's password.
 type PasswordInput struct {
-	Current string `json:"current,omitempty" maxLength:"1024" doc:"Your current password; not needed when you have none, or when a sign-in link let you in to choose one"`
+	Current string `json:"current,omitempty" maxLength:"1024" doc:"Your current password; not needed when a sign-in link let you in to choose one, or when you have none, which takes confirming it's you instead, or, with no way to confirm, signing in again"`
 	New     string `json:"new" maxLength:"1024" doc:"The new password"`
 	// EndOtherSessions signs the person out everywhere else.
 	EndOtherSessions bool `json:"endOtherSessions,omitempty" doc:"Sign out everywhere else too"`
 }
 
-// ChangePassword sets a new password for the actor. Unless they have no
-// password yet, or must choose a new one, the current one has to check
-// out.
+// ChangePassword sets a new password for the actor. Unless they must
+// choose a new one, the current one has to check out, and a first password
+// takes confirming it's them (recentProof).
 func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in PasswordInput) error {
 	if err := requirePerson(actor); err != nil {
 		return err
@@ -169,7 +169,9 @@ func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in Pass
 	if err != nil {
 		return err
 	}
-	if u.PasswordHash != "" && actor.Pending != PendingPassword {
+	switch {
+	case actor.Pending == PendingPassword:
+	case u.PasswordHash != "":
 		ok, _, err := auth.VerifyPassword(ctx, u.PasswordHash, in.Current)
 		if err != nil && !errors.Is(err, auth.ErrHashFormat) {
 			return err
@@ -178,6 +180,15 @@ func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in Pass
 			s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeFailed, "wrong current password", "Change their password")
 			s.failed(ctx, u, auth.Client{IP: actor.IP})
 			return auth.ErrWrongPassword.New()
+		}
+	default:
+		// A first password is a way in that no outside provider checks, and
+		// that outlasts the provider's own, so holding the session isn't
+		// proof enough: a browser left open or a copied cookie mustn't
+		// get one.
+		if err := s.recentProof(ctx, actor); err != nil {
+			s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeDenied, "no recent sign-in or confirmation", "Add a password")
+			return err
 		}
 	}
 	if err := auth.CheckPasswordStrength(in.New, u.Username); err != nil {

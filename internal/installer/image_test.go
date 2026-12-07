@@ -559,3 +559,20 @@ func TestExportLog(t *testing.T) {
 		t.Errorf("log = %q", got)
 	}
 }
+
+// The install says the prompts the harness watches for in its answers'
+// language, and the harness's answers keep English, so their English words
+// are the lines in ConsoleWaits.
+func TestThePromptsTheHarnessWatchesForAreTheInstallsWords(t *testing.T) {
+	for key, line := range map[string]string{
+		"installer.unattended.press_enter":         RetryPrompt,
+		"installer.unattended.press_enter_restart": RestartPrompt,
+	} {
+		if got := (Words{}).T(key); got != line {
+			t.Errorf("the install says %q for %s in English, but the harness watches for %q", got, key, line)
+		}
+		if !slices.Contains(ConsoleWaits, line) {
+			t.Errorf("the harness doesn't watch for %q", line)
+		}
+	}
+}

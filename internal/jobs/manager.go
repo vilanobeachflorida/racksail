@@ -223,8 +223,10 @@ func (m *Manager) typeFor(name string) (Type, bool) {
 }
 
 // Start picks up the jobs a previous run of the panel left behind and starts
-// running jobs. Call it once every component has registered its job types;
-// queuing a job starts the queue too.
+// running jobs. Call it once every component has registered its job types.
+// Jobs queued before then wait for it: a type nobody handles yet would fail
+// them, and a job left running would be marked interrupted instead of
+// running again.
 func (m *Manager) Start() {
 	m.startOnce.Do(func() {
 		if m.base.Err() != nil {
@@ -587,7 +589,8 @@ func (m *Manager) Enqueue(ctx context.Context, typ string, args any, opts Option
 }
 
 // insert stores a new queued job, after dropping what has outlived the
-// retention, and wakes the dispatcher once the job is committed.
+// retention, and wakes the dispatcher once the job is committed. Until the
+// queue starts, the job just waits.
 func (m *Manager) insert(ctx context.Context, job *Job) (*Job, error) {
 	ctx = context.WithoutCancel(ctx)
 	if err := m.storage.prune(ctx, m.retention, job.CreatedAt); err != nil {
@@ -596,10 +599,7 @@ func (m *Manager) insert(ctx context.Context, job *Job) (*Job, error) {
 	if err := m.storage.insert(ctx, job); err != nil {
 		return nil, fmt.Errorf("jobs: queueing %s: %w", job.Type, err)
 	}
-	m.storage.afterCommit(ctx, func() {
-		m.Start()
-		m.signal()
-	})
+	m.storage.afterCommit(ctx, m.signal)
 	return job.clone(), nil
 }
 

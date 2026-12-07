@@ -464,6 +464,8 @@ export function ResourceForm({
   const [refused, setRefused] = useState(false);
   const [applied, setApplied] = useState(false);
   const [open, setOpen] = useState(false);
+  // What creating one that removes data asks to be typed, as a pool's name.
+  const [typed, setTyped] = useState("");
   const errorId = useId();
   const flow = useChangeFlow({
     onApplied: (cs: ChangeSet) => {
@@ -512,6 +514,11 @@ export function ResourceForm({
       Object.entries(secrets).filter(([path]) => secretFields.includes(path)),
     );
     const carriesSecrets = Object.keys(kept).length > 0;
+    const asked =
+      !resource && kind.confirmCreate
+        ? String((spec as Record<string, unknown> | null)?.[kind.confirmCreate] ?? "")
+        : "";
+    setTyped(asked);
     const scope =
       kind.scope === "server"
         ? {}
@@ -545,6 +552,7 @@ export function ResourceForm({
                   ...scope,
                   ...(rows.length > 0 ? { labels: labelMap } : {}),
                   ...(carriesSecrets ? { secrets: kept } : {}),
+                  ...(asked ? { confirm: asked } : {}),
                 },
                 options,
               ),
@@ -564,6 +572,11 @@ export function ResourceForm({
       }
     }
   };
+  // The value is typed again only when the preview removes data, as the
+  // panel only asks for it then.
+  const shown =
+    flow.state.step === "preview" || flow.state.step === "applying" ? flow.state.preview : null;
+  const destroys = (shown?.effects ?? []).some((e) => e.destructive);
   return (
     <div className="flex flex-col gap-6">
       {changedSince && resource && latest ? (
@@ -627,6 +640,7 @@ export function ResourceForm({
         flow={flow}
         kindLabel={labels.kind}
         resourceName={labels.resourceName}
+        {...(typed && destroys ? { confirmText: typed } : {})}
       />
     </div>
   );

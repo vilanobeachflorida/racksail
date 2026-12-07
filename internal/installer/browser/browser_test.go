@@ -85,14 +85,16 @@ func newServer(t *testing.T, e Env) *Server {
 // origin is where the tests' browsers load the page from.
 const origin = "https://192.0.2.10"
 
-// client talks to the browser mode's handler as one browser would. It adds
-// the headers a browser adds, as browsers set them, rather than ones a test
+// client talks to the browser mode's handler as one browser would, in the
+// languages lang names as an Accept-Language header does. It adds the
+// headers a browser adds, as browsers set them, rather than ones a test
 // picks: Sec-Fetch-Site and Sec-Fetch-Mode, and Origin as the Fetch
 // standard sets it from the kind of request and the page's Referrer-Policy.
 type client struct {
 	t      *testing.T
 	h      http.Handler
 	addr   string
+	lang   string
 	cookie *http.Cookie
 	// legacy is a browser too old for Sec-Fetch-Site, such as Safari
 	// before 16.4, which says where a request comes from in Origin alone.
@@ -149,6 +151,9 @@ func (c *client) send(kind requestKind, method, path, contentType, body string) 
 	}
 	if contentType != "" {
 		r.Header.Set("Content-Type", contentType)
+	}
+	if c.lang != "" {
+		r.Header.Set("Accept-Language", c.lang)
 	}
 	if c.cookie != nil {
 		r.AddCookie(c.cookie)
@@ -240,7 +245,8 @@ func TestTheCodeSignsInOneBrowserOnce(t *testing.T) {
 	s := newServer(t, newEnv(t))
 	h := s.Handler()
 	alice := &client{t: t, h: h, addr: "192.0.2.50"}
-	if w := alice.open("/"); !strings.Contains(w.Body.String(), "Type the code the server's console shows") {
+	// The page's words are escaped as HTML, as the browser reads them.
+	if w := alice.open("/"); !strings.Contains(html.UnescapeString(w.Body.String()), "Type the code the server's console shows") {
 		t.Fatalf("page = %s", w.Body)
 	}
 	if code := alice.json("GET", "/api/machine", nil, nil); code != http.StatusUnauthorized {
@@ -447,8 +453,10 @@ func TestThePageKeepsUpWithTheConsoleAndScreenReaders(t *testing.T) {
 	for _, o := range regexp.MustCompile(`<option value="([^"]+)">([^<]+)</option>`).FindAllStringSubmatch(sel[1], -1) {
 		offered = append(offered, installer.Keyboard{Layout: o[1], Name: html.UnescapeString(o[2])})
 	}
-	if !slices.Equal(offered, installer.Keyboards) {
-		t.Errorf("the page offers %v, the console %v", offered, installer.Keyboards)
+	// The browser asks for no language, so the page names them in English,
+	// as the console does to begin with.
+	if console := (installer.Words{}).Keyboards(); !slices.Equal(offered, console) {
+		t.Errorf("the page offers %v, the console %v", offered, console)
 	}
 	bar := regexp.MustCompile(`<div class="bar"[^>]*>`).FindString(page)
 	for _, want := range []string{`role="progressbar"`, `aria-labelledby="progress-title"`, `aria-valuemin="0"`, `aria-valuemax=`, `aria-valuenow=`} {
@@ -479,7 +487,7 @@ func TestLaunchServesTLSWithTheShownFingerprint(t *testing.T) {
 	e := newEnv(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s, urls, err := Launch(ctx, e, "1.2.3", "127.0.0.1:0")
+	s, urls, err := Launch(ctx, e, "1.2.3", "127.0.0.1:0", "en-US")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,5 +523,5 @@ func TestLaunchServesTLSWithTheShownFingerprint(t *testing.T) {
 	}
 	// An install the browser started outlives the mode; what it says then
 	// goes nowhere.
-	s.say("Racksail is installed.")
+	s.say("installer.browser.installed")
 }

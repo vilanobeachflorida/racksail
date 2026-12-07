@@ -4,6 +4,8 @@ Themes for the panel, its emails and the pages visitors of hosted sites see: the
 
 The [racksail](racksail/), [high-contrast](high-contrast/) and [compact](compact/) themes are built into Racksail. Their `theme.yaml` files aren't edited here: `make gen` writes them from `internal/theme`, and a test fails when they drift. Their recipes and icons are kept by hand, so a new version of a built-in theme needs its recipe's version changed too. The marketplace module's tests install every theme here from a catalog, as a panel does, and wait for its health check.
 
+To propose a theme, lay out its item with the panel's theme editor (**Make catalog item**) or `racksail theme catalog-item ./my-theme --out catalog ...`, which write the recipe and an icon drawn in the theme's colors and check what follows, and open a pull request with the directory.
+
 Rules for themes, besides the catalog's:
 
 - `theme.yaml` passes [spec/schemas/theme.schema.json](../../spec/schemas/theme.schema.json) and the WCAG AA contrast checks, in light and dark mode.

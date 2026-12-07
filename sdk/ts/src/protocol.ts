@@ -30,6 +30,13 @@ export interface Actor {
   /** Who was viewing the panel as the person. */
   impersonator?: string;
   impersonatorName?: string;
+  /**
+   * The permission names and patterns an API token was narrowed to, such as
+   * `dns.*` or `*.read`, which the add-on's routes and screens hold the token
+   * to; absent when it wasn't narrowed. Only requests for routes and screens
+   * carry them.
+   */
+  permissions?: string[];
 }
 
 /** Who a resource belongs to: the server, or a reseller or an account by its ID. */

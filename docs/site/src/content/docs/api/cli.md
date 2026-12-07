@@ -123,7 +123,7 @@ racksail job cancel job_01j9… --check
 racksail web site upload site_01j9… --file site.zip --check
 ```
 
-Commands that remove data, such as `racksail user delete` or `racksail account delete`, and critical ones ask you to type what they're about before they go ahead, such as the ID of what they delete. Without a terminal to ask on, as in scripts, they need `--yes`; `--dry-run` and `--check` never ask, since they change nothing.
+Commands that remove data, such as `racksail user delete` or `racksail account delete`, and critical ones ask you to type what they're about before they go ahead, such as the ID of what they delete. Without a terminal to ask on, as in scripts, they need `--yes`; `--dry-run` and `--check` never ask, since they change nothing. `racksail storage pool create` formats the pool's disks, so it asks you to type the pool's name and sends it in `confirm`, which the panel asks for too, previews included; scripts pass it themselves, as `--yes --confirm tank` or `--dry-run --confirm tank`.
 
 ```sh
 racksail user create --scope account:acct_01j9… --username ana --grants owner@acct_01j9…

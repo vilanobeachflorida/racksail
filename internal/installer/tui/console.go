@@ -2,7 +2,7 @@ package tui
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"os/exec"
 	"strings"
 	"time"
@@ -50,6 +50,9 @@ type ConsoleOptions struct {
 	// Confirm is how long a network change waits to be kept before the
 	// agent puts the old network back; a minute when zero.
 	Confirm time.Duration
+	// Locale is the installed system's, such as de-DE, which the console
+	// speaks; English when empty.
+	Locale string
 }
 
 // consoleState is the console's part of the model.
@@ -164,47 +167,23 @@ func (m *Model) signOut() {
 // phone, the panel's setup code while it has no admin, and the services.
 type statusScreen struct{}
 
-func (*statusScreen) title() string { return "" }
-func (*statusScreen) help() string {
-	return "Enter menu for admins · Alt+F2 login prompt · updates on its own"
+func (*statusScreen) title(m *Model) string { return "" }
+func (*statusScreen) help(m *Model) string {
+	return m.t("installer.console.status_help")
 }
 
 func (s *statusScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok && (k.String() == "enter" || k.String() == "m") {
-		return nil, m.go2(newSignInScreen())
+		return nil, m.go2(newSignInScreen(m))
 	}
 	return nil, nil
 }
 
 func (s *statusScreen) view(m *Model) string {
 	if !m.con.loaded {
-		return "Reading the server's status…\n"
+		return m.t("installer.console.reading") + "\n"
 	}
 	st := m.con.status
-	var right []string
-	if len(st.PanelURLs) > 0 {
-		right = append(right, m.st.bold("Open the panel in a browser:"), m.st.accent(st.PanelURLs[0]))
-		for _, u := range st.PanelURLs[1:min(len(st.PanelURLs), 3)] {
-			right = append(right, m.st.dim(u))
-		}
-		right = append(right, "", "or scan the code with your phone.")
-	} else {
-		right = append(right, m.st.warning("The server has no network address,"), m.st.warning("so the panel can't be reached."))
-	}
-	if m.con.code != "" {
-		right = append(right, "", "The panel has no admin yet. Create", "the first one with this setup code:", "", "    "+m.st.bold(m.con.code))
-	}
-	right = append(right, "")
-	for _, svc := range st.Services {
-		state := m.st.success("running")
-		switch {
-		case svc.State == "listening":
-			state = m.st.success("ready")
-		case !svc.Running():
-			state = m.st.danger("not running (" + svc.State + ")")
-		}
-		right = append(right, fmt.Sprintf("%-6s %s", svc.Name, state))
-	}
 	var left []string
 	leftWidth := 16
 	if len(st.PanelURLs) > 0 {
@@ -217,6 +196,50 @@ func (s *statusScreen) view(m *Model) string {
 		left = strings.Split(strings.TrimRight(m.st.pal.Mark(theme.MarkSmall, m.st.depth), "\n"), "\n")
 	}
 	textWidth := 80 - leftWidth - 3
+	// Sentences are broken into lines before they are painted, so a color
+	// never runs into the code beside them, whatever the language.
+	lines := func(paint func(string) string, text string) []string {
+		var out []string
+		for _, l := range strings.Split(wrap(text, textWidth), "\n") {
+			out = append(out, paint(l))
+		}
+		return out
+	}
+	plain := func(s string) string { return s }
+	var right []string
+	if len(st.PanelURLs) > 0 {
+		right = append(right, lines(m.st.bold, m.t("installer.console.open"))...)
+		right = append(right, m.st.accent(st.PanelURLs[0]))
+		for _, u := range st.PanelURLs[1:min(len(st.PanelURLs), 3)] {
+			right = append(right, m.st.dim(u))
+		}
+		right = append(right, "")
+		right = append(right, lines(plain, m.t("installer.console.scan"))...)
+	} else {
+		right = append(right, lines(m.st.warning, m.t("installer.console.no_address"))...)
+	}
+	if m.con.code != "" {
+		right = append(right, "")
+		right = append(right, lines(plain, m.t("installer.console.setup_code"))...)
+		right = append(right, "", "    "+m.st.bold(m.con.code))
+	}
+	right = append(right, "")
+	w := m.words()
+	nameWidth := 6
+	for _, svc := range st.Services {
+		nameWidth = max(nameWidth, utf8.RuneCountInString(svc.Title(w)))
+	}
+	for _, svc := range st.Services {
+		state := m.st.success(m.t("installer.status.running"))
+		switch {
+		case svc.State == "listening":
+			state = m.st.success(m.t("installer.console.ready"))
+		case !svc.Running():
+			state = m.st.danger(m.t("installer.status.stopped", "state", svc.State))
+		}
+		name := svc.Title(w)
+		right = append(right, name+strings.Repeat(" ", nameWidth-utf8.RuneCountInString(name))+" "+state)
+	}
 	var wrapped []string
 	for _, line := range right {
 		if visibleLen(line) <= textWidth {
@@ -240,9 +263,9 @@ func (s *statusScreen) view(m *Model) string {
 		b.WriteString(l + "   " + r + "\n")
 	}
 	if u := m.con.uplink; u != nil {
-		b.WriteString("\n" + m.st.warning(wrap("! "+uplinkWaiting(u), 78)) + "\n")
+		b.WriteString("\n" + m.st.warning(wrap("! "+uplinkWaiting(w, u), 78)) + "\n")
 	}
-	if att := st.Attention(); len(att) > 0 {
+	if att := st.Attention(w); len(att) > 0 {
 		b.WriteString("\n")
 		for _, a := range att[:min(len(att), 3)] {
 			b.WriteString(m.st.warning(wrap("! "+a, 78)) + "\n")
@@ -252,13 +275,12 @@ func (s *statusScreen) view(m *Model) string {
 }
 
 // uplinkWaiting says what becomes of a network change nobody kept yet.
-func uplinkWaiting(u *agent.UplinkChange) string {
-	who := "at the console"
+func uplinkWaiting(w installer.Words, u *agent.UplinkChange) string {
+	at := u.Deadline.Local().Format("15:04:05")
 	if u.By != "" {
-		who = "by " + u.By
+		return w.T("installer.console.uplink_waiting_by", "login", u.By, "time", at)
 	}
-	return "The network change made " + who + " goes back at " + u.Deadline.Local().Format("15:04:05") +
-		" unless an admin signs in and keeps it."
+	return w.T("installer.console.uplink_waiting", "time", at)
 }
 
 // visibleLen counts the characters of a line without its escape codes.
@@ -284,14 +306,14 @@ type signInScreen struct {
 	busy   bool
 }
 
-func newSignInScreen() *signInScreen {
+func newSignInScreen(m *Model) *signInScreen {
 	s := &signInScreen{}
-	s.form.fields = []*field{text("login", "Login", "your login on this server", 32), secret("password", "Password")}
+	s.form.fields = []*field{text("login", m.t("installer.console.login"), m.t("installer.console.login_placeholder"), 32), secret("password", m.t("installer.console.password"))}
 	return s
 }
 
-func (*signInScreen) title() string { return "Sign in" }
-func (*signInScreen) help() string  { return "Enter sign in · Esc back to the status" }
+func (*signInScreen) title(m *Model) string { return m.t("installer.console.sign_in") }
+func (*signInScreen) help(m *Model) string  { return m.t("installer.console.sign_in_help") }
 
 func (s *signInScreen) focus() tea.Cmd { return s.form.focusField() }
 
@@ -306,7 +328,7 @@ func (s *signInScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		s.busy = false
 		if msg.err != nil {
 			s.form.get("password").input.SetValue("")
-			s.status = m.st.danger(wrap(msg.err.Error(), 76))
+			s.status = m.st.danger(wrap(consoleError(m, msg.err), 76))
 			return nil, s.form.fail("password", "")
 		}
 		m.con.by = msg.login
@@ -333,12 +355,12 @@ func (s *signInScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		return nil, cmd
 	}
 	login, pw := s.form.value("login"), s.form.get("password").input.Value()
-	s.busy, s.status = true, "Checking…"
+	s.busy, s.status = true, m.t("installer.console.checking")
 	return nil, func() tea.Msg { return signedInMsg{login, m.con.env.SignIn(m.ctx, login, pw)} }
 }
 
 func (s *signInScreen) view(m *Model) string {
-	out := wrap("The menu is for the server's admins: sign in with your login and password on this server, as at its login prompt. What you do is recorded in the panel's audit log.", 76) + "\n\n" + s.form.view(m.st)
+	out := wrap(m.t("installer.console.sign_in_intro"), 76) + "\n\n" + s.form.view(m.st)
 	if s.status != "" {
 		out += "\n" + s.status + "\n"
 	}
@@ -354,25 +376,25 @@ type consoleMenuScreen struct {
 func newConsoleMenu(m *Model) *consoleMenuScreen {
 	s := &consoleMenuScreen{}
 	s.menu.items = []menuItem{
-		{key: "network", label: "Network", note: "change the uplink, with a way back"},
-		{key: "reset", label: "Reset a panel password", note: "a sign-in link to choose a new one"},
-		{key: "shell", label: "Shell", note: "your own login; sudo for root"},
+		{key: "network", label: m.t("installer.console.menu_network"), note: m.t("installer.console.menu_network_note")},
+		{key: "reset", label: m.t("installer.console.menu_reset"), note: m.t("installer.console.menu_reset_note")},
+		{key: "shell", label: m.t("installer.console.menu_shell"), note: m.t("installer.console.menu_shell_note")},
 	}
 	if m.con.env.SafeModeOn() {
-		s.menu.items = append(s.menu.items, menuItem{key: "safe-on", label: "Safe mode", note: "on: add-ons are stopped"})
+		s.menu.items = append(s.menu.items, menuItem{key: "safe-on", label: m.t("installer.console.menu_safe"), note: m.t("installer.console.menu_safe_on_note")})
 	} else {
-		s.menu.items = append(s.menu.items, menuItem{key: "safe", label: "Safe mode", note: "stop every add-on"})
+		s.menu.items = append(s.menu.items, menuItem{key: "safe", label: m.t("installer.console.menu_safe"), note: m.t("installer.console.menu_safe_note")})
 	}
 	s.menu.items = append(s.menu.items,
-		menuItem{key: "reboot", label: "Restart"},
-		menuItem{key: "poweroff", label: "Shut down"},
-		menuItem{key: "leave", label: "Sign out"},
+		menuItem{key: "reboot", label: m.t("installer.console.menu_restart")},
+		menuItem{key: "poweroff", label: m.t("installer.console.menu_shutdown")},
+		menuItem{key: "leave", label: m.t("installer.console.menu_sign_out")},
 	)
 	return s
 }
 
-func (*consoleMenuScreen) title() string { return "Menu" }
-func (*consoleMenuScreen) help() string  { return "↑↓ choose · Enter go on · Esc sign out" }
+func (*consoleMenuScreen) title(m *Model) string { return m.t("installer.console.menu") }
+func (*consoleMenuScreen) help(m *Model) string  { return m.t("installer.console.menu_help") }
 
 type consoleShellMsg struct{ err error }
 
@@ -380,7 +402,7 @@ func (s *consoleMenuScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	switch msg := msg.(type) {
 	case consoleShellMsg:
 		if msg.err != nil {
-			s.status = m.st.warning("The shell ended: " + msg.err.Error())
+			s.status = m.st.warning(m.t("installer.console.shell_ended", "error", msg.err.Error()))
 		}
 		return nil, nil
 	case tea.KeyMsg:
@@ -394,29 +416,33 @@ func (s *consoleMenuScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	case "network":
 		return nil, m.go2(newConsoleNetworkScreen(m))
 	case "reset":
-		return nil, m.go2(newPanelResetScreen())
+		return nil, m.go2(newPanelResetScreen(m))
 	case "shell":
 		return nil, tea.ExecProcess(m.con.env.Shell(m.ctx, by), func(err error) tea.Msg { return consoleShellMsg{err} })
 	case "safe":
 		return nil, m.go2(&confirmScreen{
-			heading: "Safe mode",
-			text:    "Safe mode stops every add-on within seconds and keeps them out of every change, so one that misbehaves can't keep the panel from working. Turn it off in the panel, or with racksail safe-mode off.",
-			button:  "Enter turn safe mode on",
+			heading: m.t("installer.console.menu_safe"),
+			text:    m.t("installer.console.safe_text"),
+			button:  m.t("installer.console.safe_button"),
 			run:     func() error { return m.con.env.SafeMode(m.ctx, by) },
-			done:    "Safe mode is on. Add-ons stop within a few seconds.",
+			done:    m.t("installer.console.safe_done"),
 		})
 	case "safe-on":
-		s.status = "Safe mode is already on. Turn it off in the panel, or with racksail safe-mode off."
+		s.status = m.t("installer.console.safe_already")
 	case "reboot", "poweroff":
 		action := s.menu.items[s.menu.cursor].key
-		verb := map[string]string{"reboot": "restart", "poweroff": "shut down"}[action]
-		return nil, m.go2(&confirmScreen{
-			heading: map[string]string{"reboot": "Restart", "poweroff": "Shut down"}[action],
-			text:    "The server " + map[string]string{"reboot": "restarts now; its sites and apps are away until it is back.", "poweroff": "shuts down now and stays off until someone starts it."}[action],
-			button:  "Enter " + verb + " now",
+		c := &confirmScreen{
+			heading: m.t("installer.console.menu_restart"),
+			text:    m.t("installer.console.restart_text"),
+			button:  m.t("installer.console.restart_button"),
 			run:     func() error { return m.con.env.Power(m.ctx, by, action) },
-			done:    "The server is going to " + verb + ".",
-		})
+			done:    m.t("installer.console.restart_done"),
+		}
+		if action == "poweroff" {
+			c.heading, c.text = m.t("installer.console.menu_shutdown"), m.t("installer.console.shutdown_text")
+			c.button, c.done = m.t("installer.console.shutdown_button"), m.t("installer.console.shutdown_done")
+		}
+		return nil, m.go2(c)
 	case "leave":
 		m.signOut()
 	}
@@ -424,7 +450,7 @@ func (s *consoleMenuScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (s *consoleMenuScreen) view(m *Model) string {
-	out := "Signed in as " + m.st.bold(m.con.by) + ".\n\n" + s.menu.view(m.st)
+	out := m.t("installer.console.signed_in", "login", m.st.bold(m.con.by)) + "\n\n" + s.menu.view(m.st)
 	if s.status != "" {
 		out += "\n" + wrap(s.status, 76) + "\n"
 	}
@@ -441,12 +467,12 @@ type confirmScreen struct {
 
 type confirmedMsg struct{ err error }
 
-func (c *confirmScreen) title() string { return c.heading }
-func (c *confirmScreen) help() string {
+func (c *confirmScreen) title(m *Model) string { return c.heading }
+func (c *confirmScreen) help(m *Model) string {
 	if c.result != "" {
-		return "Esc back to the menu"
+		return m.t("installer.console.back_to_menu")
 	}
-	return c.button + " · Esc don't"
+	return c.button + " · " + m.t("installer.console.dont")
 }
 
 func (c *confirmScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
@@ -481,7 +507,7 @@ func (c *confirmScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 func (c *confirmScreen) view(m *Model) string {
 	out := wrap(c.text, 76) + "\n"
 	if c.busy {
-		out += "\nWorking…\n"
+		out += "\n" + m.t("installer.console.working") + "\n"
 	}
 	if c.result != "" {
 		out += "\n" + c.result + "\n"
@@ -530,12 +556,12 @@ type uplinkEndedMsg struct {
 	err  error
 }
 
-func (k *keepUplinkScreen) title() string { return "Keep the network?" }
-func (k *keepUplinkScreen) help() string {
+func (k *keepUplinkScreen) title(m *Model) string { return m.t("installer.console.keep_title") }
+func (k *keepUplinkScreen) help(m *Model) string {
 	if k.done != "" {
-		return "Esc back to the menu"
+		return m.t("installer.console.back_to_menu")
 	}
-	return "Enter keep it · Esc put the old one back now"
+	return m.t("installer.console.keep_help")
 }
 
 func keepTick() tea.Cmd {
@@ -571,22 +597,22 @@ func (k *keepUplinkScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 		// The change ended without this screen: its time ran out, so the
 		// agent put the old network back.
 		if l := msg.status.Last; l != nil && l.Token == k.change.Token && l.Outcome == "confirmed" {
-			k.done = m.st.success("The new network stays.")
+			k.done = m.st.success(m.t("installer.console.kept"))
 		} else {
-			k.done = "Nobody kept the change in time, so the network is back as it was."
+			k.done = m.t("installer.console.timed_out")
 		}
 		return nil, nil
 	case uplinkEndedMsg:
 		k.busy = false
 		switch {
 		case msg.err != nil && msg.kept:
-			k.done = m.st.danger(wrap("The change couldn't be kept: "+msg.err.Error(), 76))
+			k.done = m.st.danger(wrap(m.t("installer.console.keep_failed", "error", msg.err.Error()), 76))
 		case msg.err != nil:
-			k.done = m.st.danger(wrap("The old network couldn't be put back: "+msg.err.Error(), 76))
+			k.done = m.st.danger(wrap(m.t("installer.console.revert_failed", "error", msg.err.Error()), 76))
 		case msg.kept:
-			k.done = m.st.success("The new network stays.")
+			k.done = m.st.success(m.t("installer.console.kept"))
 		default:
-			k.done = "The network is back as it was."
+			k.done = m.t("installer.console.reverted")
 		}
 		return nil, nil
 	case tea.KeyMsg:
@@ -619,17 +645,17 @@ func (k *keepUplinkScreen) view(m *Model) string {
 		return wrap(k.done, 76) + "\n"
 	}
 	if k.busy {
-		return "Asking the agent…\n"
+		return m.t("installer.console.asking_agent") + "\n"
 	}
-	out := wrap("The server's network changed. Check that you can still reach it, such as by opening the panel from another computer, then press Enter to keep the change.", 76) + "\n"
+	out := wrap(m.t("installer.console.keep_intro"), 76) + "\n"
 	if k.change.Summary != "" {
-		out += "\n" + m.st.dim(wrap("The change: "+k.change.Summary, 76)) + "\n"
+		out += "\n" + m.st.dim(wrap(m.t("installer.console.change", "summary", k.change.Summary), 76)) + "\n"
 	}
 	left := k.left()
 	if left <= 0 {
-		return out + "\n" + m.st.warning("The time ran out; the old network is coming back.") + "\n"
+		return out + "\n" + m.st.warning(m.t("installer.console.time_ran_out")) + "\n"
 	}
-	return out + "\n" + m.st.warning(fmt.Sprintf("Without Enter, the old network comes back in %d seconds.", int(left.Seconds()))) + "\n"
+	return out + "\n" + m.st.warning(m.t("installer.console.countdown", "seconds", int(left.Seconds()))) + "\n"
 }
 
 // panelResetScreen gets a panel user a sign-in link to choose a new
@@ -642,21 +668,21 @@ type panelResetScreen struct {
 	qr     string
 }
 
-func newPanelResetScreen() *panelResetScreen {
+func newPanelResetScreen(m *Model) *panelResetScreen {
 	s := &panelResetScreen{}
-	user := text("username", "Panel user", "admin", 64)
+	user := text("username", m.t("installer.console.panel_user"), "admin", 64)
 	user.set("admin")
-	twofa := choice("twofa", "Second steps", []string{"Keep them", "Remove them too"}, []string{"keep", "remove"})
+	twofa := choice("twofa", m.t("installer.console.second_steps"), []string{m.t("installer.console.keep_them"), m.t("installer.console.remove_them")}, []string{"keep", "remove"})
 	s.form.fields = []*field{user, twofa}
 	return s
 }
 
-func (*panelResetScreen) title() string { return "Reset a panel password" }
-func (s *panelResetScreen) help() string {
+func (*panelResetScreen) title(m *Model) string { return m.t("installer.console.menu_reset") }
+func (s *panelResetScreen) help(m *Model) string {
 	if s.link != "" {
-		return "Esc back to the menu"
+		return m.t("installer.console.back_to_menu")
 	}
-	return "↑↓ move · ←→ change · Enter make the link · Esc back"
+	return m.t("installer.console.reset_help")
 }
 
 func (s *panelResetScreen) focus() tea.Cmd { return s.form.focusField() }
@@ -671,14 +697,14 @@ func (s *panelResetScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	case panelResetMsg:
 		s.busy = false
 		if msg.err != nil {
-			s.status = m.st.danger(wrap(msg.err.Error(), 76))
+			s.status = m.st.danger(wrap(consoleError(m, msg.err), 76))
 			return nil, nil
 		}
 		s.link = msg.resp.Link
 		if code, err := installer.QRCode(s.link); err == nil && strings.Count(code, "\n") <= 14 {
 			s.qr = code
 		}
-		s.status = "It works once, until " + msg.resp.ExpiresAt.Local().Format("15:04 on Jan 2") + "."
+		s.status = m.t("installer.console.link_expires", "expires", msg.resp.ExpiresAt.Local())
 		return nil, nil
 	case tea.KeyMsg:
 		if s.busy {
@@ -697,9 +723,9 @@ func (s *panelResetScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 	}
 	user, remove := s.form.value("username"), s.form.value("twofa") == "remove"
 	if user == "" {
-		return nil, s.form.fail("username", "Give the panel user's name.")
+		return nil, s.form.fail("username", m.t("installer.console.reset_no_user"))
 	}
-	s.busy, s.status = true, "Asking the panel…"
+	s.busy, s.status = true, m.t("installer.console.asking_panel")
 	by := m.con.by
 	return nil, func() tea.Msg {
 		resp, err := m.con.env.ResetPanelPassword(m.ctx, by, user, remove)
@@ -709,15 +735,41 @@ func (s *panelResetScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 
 func (s *panelResetScreen) view(m *Model) string {
 	if s.link != "" {
-		out := "Open this link to choose a new password, or scan the code:\n\n  " + m.st.accent(s.link) + "\n\n"
+		out := m.t("installer.console.reset_link") + "\n\n  " + m.st.accent(s.link) + "\n\n"
 		if s.qr != "" {
 			out += s.qr
 		}
 		return out + s.status + "\n"
 	}
-	out := wrap("The panel makes a sign-in link with which the user chooses a new password. It also lifts a lockout after wrong passwords, and can remove their second sign-in steps, such as a lost authenticator app.", 76) + "\n\n" + s.form.view(m.st)
+	out := wrap(m.t("installer.console.reset_intro"), 76) + "\n\n" + s.form.view(m.st)
 	if s.status != "" {
 		out += "\n" + s.status + "\n"
 	}
 	return out
+}
+
+// consoleError says what went wrong in the console's language, for the
+// errors the console's menu knows; others are in the words of what failed.
+func consoleError(m *Model, err error) string {
+	var locked *installer.LockedOutError
+	switch {
+	case errors.Is(err, installer.ErrSignIn):
+		return m.t("installer.console.sign_in_refused")
+	case errors.As(err, &locked):
+		return m.t("installer.console.locked_out", "wait", humanDuration(m.words(), locked.Wait))
+	case errors.Is(err, installer.ErrUplinkUnchanged):
+		return m.t("installer.console.uplink_unchanged")
+	case errors.Is(err, installer.ErrPanelSilent):
+		return m.t("installer.console.panel_silent")
+	}
+	return err.Error()
+}
+
+// humanDuration says how long a wait is in words, such as "a minute" or
+// "90 seconds".
+func humanDuration(w installer.Words, d time.Duration) string {
+	if d >= time.Minute && d%time.Minute == 0 {
+		return w.T("installer.console.minutes", "count", int(d/time.Minute))
+	}
+	return w.T("installer.console.seconds", "count", int(d.Round(time.Second)/time.Second))
 }

@@ -307,6 +307,7 @@ func TestModifyHooksCantChangeWhatIsAuthorized(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		queue.Start()
 		editor := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{
 			Role: auth.RoleCollaborator, Scope: store.AccountScope(acct), Permissions: []auth.Permission{"web.site.update", "web.site.read"},
 		}}}

@@ -45,7 +45,7 @@ func TestStrengthFollowsThePanel(t *testing.T) {
 		{"Sixteen-Chars-42", "", 3},
 		{"correct horse battery staple", "", 3},
 	} {
-		score, problem := Strength(tc.password, tc.user)
+		score, problem := Strength(Words{}, tc.password, tc.user)
 		if score != tc.score {
 			t.Errorf("Strength(%q) = %d, want %d", tc.password, score, tc.score)
 		}

@@ -196,6 +196,10 @@ func (s *sqlStorage) queryEvents(ctx context.Context, q Query) ([]Event, string,
 	if q.MinSeverity != "" {
 		w.add("severity_rank >= ?", severityRank[q.MinSeverity])
 	}
+	if q.Summary {
+		// Event.SummedUp, in SQL.
+		w.add("NOT (change_set <> '' AND subject <> '' AND type <> kind || '.failed')")
+	}
 	limit := q.limit()
 	rows, err := s.db.Reader().QueryContext(ctx, `SELECT `+eventColumns+` FROM events`+w.sql()+` ORDER BY seq DESC LIMIT ?`, append(w.args, limit+1)...)
 	if err != nil {

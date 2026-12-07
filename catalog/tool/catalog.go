@@ -22,11 +22,12 @@ import (
 )
 
 // Limits keep items small, since every panel with the marketplace on
-// fetches what it offers.
+// fetches what it offers. The panel holds the theme items it lays out to
+// the same ones.
 const (
-	maxItemFiles = 64
-	maxFileSize  = 2 << 20
-	maxItemSize  = 8 << 20
+	maxItemFiles = recipes.MaxItemFiles
+	maxFileSize  = recipes.MaxItemFileBytes
+	maxItemSize  = recipes.MaxItemBytes
 )
 
 // kinds maps the catalog's directories to the item kinds they hold.

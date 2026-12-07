@@ -221,9 +221,6 @@ func NewClient(server, token, caFile, profile string) (*Client, error) {
 	return &Client{Server: strings.TrimSuffix(server, "/"), Profile: profile, token: token, http: &http.Client{Transport: transport}}, nil
 }
 
-// HasToken reports whether the client signs in.
-func (c *Client) HasToken() bool { return c.token != "" }
-
 // Request is one call of the API.
 type Request struct {
 	Method string
@@ -387,6 +384,8 @@ func (p *Problem) Error() string {
 		b.WriteString("\nSign in with racksail login, or set " + TokenEnv + " to an API token.")
 	case p.Code == "auth.step_up_required":
 		b.WriteString("\nConfirm it's you in the panel, then try again.")
+	case p.Code == "changeset.confirm_create":
+		fmt.Fprintf(&b, "\nType it in %s, or leave out --yes and --dry-run to be asked for it.", p.where("body.confirm"))
 	}
 	return b.String()
 }

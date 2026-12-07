@@ -10220,6 +10220,10 @@
             "description": "The action to run, for action changes",
             "type": "string"
           },
+          "confirm": {
+            "description": "For a create that removes data, as making a pool formats its disks: the value of the field its kind asks to be typed, such as the pool's name",
+            "type": "string"
+          },
           "id": {
             "description": "The resource; on create, an ID chosen up front so later changes can refer to it",
             "type": "string"
@@ -10477,7 +10481,7 @@
             "type": "boolean"
           },
           "events": {
-            "description": "Event types to send, as patterns such as *.failed or backups.*; * sends every event",
+            "description": "Event types to send, as patterns such as *.failed or backups.*; * sends every event, and when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules",
             "examples": [
               [
                 "*.failed",
@@ -10488,7 +10492,6 @@
               "type": "string"
             },
             "maxItems": 64,
-            "minItems": 1,
             "type": [
               "array",
               "null"
@@ -10543,8 +10546,7 @@
         },
         "required": [
           "name",
-          "type",
-          "events"
+          "type"
         ],
         "type": "object"
       },
@@ -36785,6 +36787,10 @@
             "description": "Whether changing one asks people in the panel to confirm it's them",
             "type": "boolean"
           },
+          "confirmCreate": {
+            "description": "The field of the settings, such as name, whose value creating one that removes data, as a pool that formats its disks, takes again in confirm",
+            "type": "string"
+          },
           "description": {
             "description": "What the kind is, in English",
             "type": "string"
@@ -41744,6 +41750,23 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "Maintainer": {
+        "additionalProperties": false,
+        "properties": {
+          "github": {
+            "description": "The maintainer's GitHub login, such as octocat",
+            "type": "string"
+          },
+          "name": {
+            "description": "The maintainer's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
         "type": "object"
       },
       "Manifest": {
@@ -49228,7 +49251,7 @@
             "type": "boolean"
           },
           "events": {
-            "description": "Event types to send, as patterns such as *.failed; failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty",
+            "description": "Event types to send, as patterns such as *.failed; when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules",
             "items": {
               "type": "string"
             },
@@ -52856,7 +52879,7 @@
             "type": "boolean"
           },
           "events": {
-            "description": "Event types to send, as patterns such as *.failed; failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty",
+            "description": "Event types to send, as patterns such as *.failed; when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules",
             "items": {
               "type": "string"
             },
@@ -53049,6 +53072,10 @@
       "Operation": {
         "additionalProperties": false,
         "properties": {
+          "confirm": {
+            "description": "Where the value it asks to be typed again is in its body, such as spec.name, which the body's confirm carries",
+            "type": "string"
+          },
           "description": {
             "description": "What it does, in full",
             "type": "string"
@@ -53454,7 +53481,7 @@
         "additionalProperties": false,
         "properties": {
           "current": {
-            "description": "Your current password; not needed when you have none, or when a sign-in link let you in to choose one",
+            "description": "Your current password; not needed when a sign-in link let you in to choose one, or when you have none, which takes confirming it's you instead, or, with no way to confirm, signing in again",
             "maxLength": 1024,
             "type": "string"
           },
@@ -57171,7 +57198,7 @@
             "type": "boolean"
           },
           "events": {
-            "description": "Event types to send, as patterns such as *.failed; failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty",
+            "description": "Event types to send, as patterns such as *.failed; when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules",
             "items": {
               "type": "string"
             },
@@ -65215,6 +65242,10 @@
         "additionalProperties": false,
         "description": "A new pool.",
         "properties": {
+          "confirm": {
+            "description": "The new pool's name again, typed to confirm creating it when that removes data that is there now; a create that doesn't needs none",
+            "type": "string"
+          },
           "id": {
             "description": "An ID chosen up front, starting with pool_; one is made when left out",
             "type": "string"
@@ -66892,6 +66923,76 @@
         },
         "required": [
           "tests"
+        ],
+        "type": "object"
+      },
+      "ThemeCatalogItemRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "description": "Up to 5 categories the catalog files the theme under, in lowercase letters, digits and hyphens, such as dark or high-contrast",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "description": {
+            "description": "What the catalog says about the theme besides its summary",
+            "type": "string"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Files the theme refers to, by their paths, each named by the hash the panel keeps it by, as uploading a theme package answers. Any other file the theme refers to is taken from the themes in effect for you, your reseller's and then the server's: their images and fonts, and their templates when you may read that theme.",
+            "type": "object"
+          },
+          "homepage": {
+            "description": "The theme's web page, an http or https address",
+            "type": "string"
+          },
+          "licenseClass": {
+            "description": "What the theme's license allows, as every item of a catalog says: open-source for a license the Open Source Initiative approved, free-to-use or proprietary",
+            "enum": [
+              "open-source",
+              "free-to-use",
+              "proprietary"
+            ],
+            "type": "string"
+          },
+          "maintainers": {
+            "description": "Who looks after the item; at least one of them has a GitHub account, so problems reach someone",
+            "items": {
+              "$ref": "#/components/schemas/Maintainer"
+            },
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "Where the theme's sources are, an http or https address",
+            "type": "string"
+          },
+          "summary": {
+            "description": "The one line the catalog lists the theme with",
+            "maxLength": 160,
+            "type": "string"
+          },
+          "theme": {
+            "description": "The theme, as the JSON of its theme.yaml"
+          }
+        },
+        "required": [
+          "theme",
+          "summary",
+          "maintainers",
+          "licenseClass"
         ],
         "type": "object"
       },
@@ -118343,6 +118444,16 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up",
+            "explode": false,
+            "in": "query",
+            "name": "summary",
+            "schema": {
+              "description": "A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -118439,6 +118550,16 @@
                 "critical"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up",
+            "explode": false,
+            "in": "query",
+            "name": "summary",
+            "schema": {
+              "description": "A line per change: leaves out the events of the changes of a change set that went through, which the change set's own event sums up",
+              "type": "boolean"
             }
           },
           {
@@ -167009,7 +167130,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "Disks that keep data together, mounted at /mnt/racksail/\u003cname\u003e: a Btrfs filesystem, an mdadm array, a ZFS pool, or a parity pool of disks that each keep their own filesystem, joined with mergerfs and protected by SnapRAID parity, with a cache in front when one is set. Creating a pool formats its disks; taking existing disks in mounts them read-only until you make the pool writable. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "Disks that keep data together, mounted at /mnt/racksail/\u003cname\u003e: a Btrfs filesystem, an mdadm array, a ZFS pool, or a parity pool of disks that each keep their own filesystem, joined with mergerfs and protected by SnapRAID parity, with a cache in front when one is set. Creating a pool formats its disks; taking existing disks in mounts them read-only until you make the pool writable. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest. Creating one can remove data that is there now, so a create that does, its preview included, takes the new pool's name again in confirm, typed by whoever asks for it, and is refused with changeset.confirm_create otherwise.",
         "operationId": "createStoragePool",
         "parameters": [
           {
@@ -167084,11 +167205,12 @@
         "tags": [
           "Storage"
         ],
+        "x-racksail-confirm": "spec.name",
+        "x-racksail-destructive": true,
         "x-racksail-dry-run": true,
         "x-racksail-kind": "storage.pool",
         "x-racksail-operation": "create",
         "x-racksail-permission": "storage.pool.create",
-        "x-racksail-reversible": true,
         "x-racksail-risk": "high"
       }
     },
@@ -169574,6 +169696,59 @@
         "x-racksail-permission": "storage.pool.create",
         "x-racksail-risk": "high",
         "x-racksail-step-up": true
+      }
+    },
+    "/api/v1/themes/catalog-items": {
+      "post": {
+        "description": "Lays out a theme as an item of a catalog's themes, ready to publish in a catalog: a zip archive of themes/\u003cid\u003e/ with the theme.yaml, the files it refers to, the item's recipe.yaml and an icon drawn in the theme's colors. Unpacked at the root of a catalog's directory, such as a copy of Racksail's own catalog, the item is in place for the catalog tool to check, index and sign. The theme is checked as the panel checks every theme and the item as the catalog tool checks every item, and the answer names every problem at once. Nothing changes on the panel.",
+        "operationId": "makeThemeCatalogItem",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThemeCatalogItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The item, as a zip archive"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Make a theme's catalog item",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-risk": "read"
       }
     },
     "/api/v1/themes/packages": {

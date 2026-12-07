@@ -141,17 +141,17 @@ func (m Machine) Ports() []system.Interface {
 	return out
 }
 
-// Erases lists what installing on the chosen disks erases, in sentences,
-// so the review screen and an unattended install can say so before they
-// start.
-func (m Machine) Erases(a *Answers) []string {
+// Erases lists what installing on the chosen disks erases, in phrases in
+// the words' language, so the review screen and an unattended install can
+// say so before they start.
+func (m Machine) Erases(w Words, a *Answers) []string {
 	if a.Mode == ModeConvert || a.Disks.KeepData {
 		return nil
 	}
 	var out []string
 	for _, f := range m.Found {
 		if slices.ContainsFunc(f.Disks, func(d string) bool { return chosen(a.Disks.Devices, d, m.Disks) }) {
-			out = append(out, f.Describe())
+			out = append(out, f.Describe(w))
 		}
 	}
 	return out

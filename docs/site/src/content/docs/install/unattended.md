@@ -58,7 +58,7 @@ reboot: true
 | `format` | Always `1` |
 | `mode` | `install` erases the chosen disks; `restore` installs and then restores a backup; `convert` sets up a running Debian 13 system and is used by the [install script](../existing-server/) |
 | `hostname` | The server's name |
-| `locale`, `keyboard` | Such as `en-US` and `us` |
+| `locale`, `keyboard` | The installed server's language and keyboard layout, such as `de-DE` and `de`; the language is `en-US` when it's left out. What the install writes is in that language wherever the installer has a translation, and so is the server's own screen once it's installed |
 | `mirror` | A Debian mirror to install from first, such as one on your network: `http://` or `https://`. Debian's own, `deb.debian.org` and then `ftp.debian.org`, take over when it doesn't answer or fails partway |
 | `channel` | The release channel to follow: `stable`, `beta` or `nightly` |
 | `network` | `mode: dhcp`, or `mode: static` with `address` (with its prefix length), `gateway` and `dns`. Optionally `interface` (a name or MAC address), `vlan`, and `ipv6` with `mode: auto`, `static` or `off` |

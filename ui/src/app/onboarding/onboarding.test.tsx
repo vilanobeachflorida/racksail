@@ -774,6 +774,55 @@ describe("the setup wizard", () => {
     expect(await screen.findByRole("heading", { name: "Get started" })).toBeInTheDocument();
   });
 
+  it("adds a channel that gets the panel's alerts unless patterns are typed", async () => {
+    const user = userEvent.setup();
+    const sent: { spec?: { events?: string[] } }[] = [];
+    const done = Object.fromEntries(stepIds.slice(0, 5).map((id) => [id, "done"]));
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(wizard(done)),
+      "GET /api/v1/core/notification-channels": () => json({ items: [] }),
+      "GET /api/v1/notifications/types": () =>
+        json({
+          types: [
+            {
+              name: "webhook",
+              title: "Webhook",
+              description: "Posts each notification as JSON to a URL.",
+              schema: {
+                type: "object",
+                required: ["url"],
+                properties: { url: { type: "string" } },
+              },
+            },
+          ],
+        }),
+      "POST /api/v1/core/notification-channels": async (request) => {
+        sent.push((await request.json()) as { spec?: { events?: string[] } });
+        return json({ error: "stop at the preview" }, 500);
+      },
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {} });
+    const events = await screen.findByRole("textbox", { name: "Events" });
+    // The field starts empty and says what empty sends, full disks among it.
+    expect(events).toHaveValue("");
+    expect(events).toHaveAccessibleDescription(
+      /when empty, the panel's alerts: .*a disk filling up/,
+    );
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Ops");
+    await user.click(screen.getByRole("combobox", { name: "Type" }));
+    await user.click(await screen.findByRole("option", { name: "Webhook" }));
+    await user.type(await screen.findByRole("textbox", { name: /^URL/ }), "https://hooks.example");
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // Without patterns, the server's alerts apply, which it keeps up to date.
+    expect(sent[0]?.spec).not.toHaveProperty("events");
+
+    await user.type(events, "backups.*, *.failed");
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.spec?.events).toEqual(["backups.*", "*.failed"]);
+  });
+
   it("finishes from its last step and goes home", async () => {
     const user = userEvent.setup();
     const saved: unknown[] = [];

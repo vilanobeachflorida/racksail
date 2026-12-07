@@ -908,7 +908,9 @@ def _match_route(pattern, path):
 
 
 class Request:
-    """A request for a route or a screen, with who asks."""
+    """A request for a route or a screen, with who asks: actor is the
+    dictionary the panel sends, and its permissions, when an API token was
+    narrowed to some, are what the add-on holds the token to."""
 
     def __init__(self, handler, url, path):
         self.method = handler.command

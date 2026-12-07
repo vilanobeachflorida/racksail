@@ -536,6 +536,60 @@ describe("the home screen", () => {
     expect(within(activity).getAllByRole("listitem")).toHaveLength(3);
   });
 
+  it("shows a line for each change, which its change set's event sums up", async () => {
+    const { live, sources } = fakeLive();
+    let asked = new URLSearchParams();
+    const applied = (id: string, changeSet: string, title: string) =>
+      event(id, {
+        type: "core.changeset.applied",
+        changeSet,
+        message: `Applied: ${title}`,
+        data: { title, resources: [] },
+      });
+    const events = fakeApi({
+      "GET /api/v1/events": (request) => {
+        asked = new URL(request.url).searchParams;
+        return json({ events: [applied("evt_1", "chg_1", "Create backup destination")] });
+      },
+      "GET /api/v1/jobs": () => json({ jobs: [] }),
+    });
+    await shell({ api: events, live });
+    const activity = screen.getByRole("region", { name: "Recent activity" });
+    expect(
+      await within(activity).findByText("Applied: Create backup destination"),
+    ).toBeInTheDocument();
+    expect(asked.get("summary")).toBe("true");
+
+    const stream = sources.find((s) => s.url === "/api/v1/events/stream");
+    act(() => {
+      stream?.emit(
+        "event",
+        event("evt_2", {
+          subject: "site_02",
+          kind: "web.site",
+          changeSet: "chg_2",
+          message: "Site example.org created.",
+        }),
+      );
+      stream?.emit("event", applied("evt_3", "chg_2", "Create site"));
+      stream?.emit(
+        "event",
+        event("evt_4", {
+          type: "web.site.failed",
+          severity: "error",
+          subject: "site_03",
+          kind: "web.site",
+          changeSet: "chg_3",
+          message: "The disk is full.",
+        }),
+      );
+    });
+    expect(await within(activity).findByText("Applied: Create site")).toBeInTheDocument();
+    expect(within(activity).getByText("The disk is full.")).toBeInTheDocument();
+    expect(within(activity).queryByText("Site example.org created.")).not.toBeInTheDocument();
+    expect(within(activity).getAllByRole("listitem")).toHaveLength(3);
+  });
+
   it("explains an empty timeline, and leaves it out for people who can't read it", async () => {
     const { unmount } = await shell();
     expect(await screen.findByText("Nothing has happened yet")).toBeInTheDocument();

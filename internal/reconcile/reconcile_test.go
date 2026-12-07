@@ -438,6 +438,103 @@ func TestReportedDrift(t *testing.T) {
 	}
 }
 
+// A reconcile asked for because something the resource depends on changed
+// makes the changes it was asked for, and a change set's job carries out
+// its own: neither is drift, so the resource is marked with no Drifted
+// condition and no <kind>.drifted is published.
+func TestWhatADependencyAsksForIsNoDrift(t *testing.T) {
+	r, m, s := setup(t)
+	bus := events.NewMemory(100)
+	r.Events = bus
+	drifts := bus.Subscribe(events.Filter{Types: []string{"*.drifted"}}, 4)
+	defer drifts.Close()
+	ctx := context.Background()
+	id := createNote(t, s, "original")
+	if err := r.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	// The note's plan writes the file again once it's gone, as a plan
+	// changes what changed among what the resource depends on.
+	files := m.Backend().Files
+	gone := func() {
+		t.Helper()
+		if err := files.Remove(ctx, notePath(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	back := func() bool {
+		_, err := files.Stat(ctx, notePath(id))
+		return err == nil
+	}
+	gone()
+	if err := r.Reconcile(ctx, id, nil); err != nil || !back() {
+		t.Fatalf("a change set's reconcile = %v, note there: %v", err, back())
+	}
+	run(t, r, time.Hour)
+	waitFor(t, "finished the first pass", func() bool {
+		st := r.Stats()
+		return st.Resyncs >= 1 && st.Reconciles >= 3 && st.Queued == 0 && st.Running == 0
+	})
+	gone()
+	r.Enqueue(id, "the active modules changed")
+	waitFor(t, "wrote the note again", back)
+	waitFor(t, "finished the reconcile", func() bool { st := r.Stats(); return st.Reconciles >= 4 && st.Running == 0 })
+	select {
+	case e := <-drifts.C:
+		t.Errorf("drift was reported: %+v", e)
+	default:
+	}
+	got, err := noteKind.Get(ctx, s, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := got.Status.Condition(ConditionDrifted); ok || r.Stats().Drift != 0 {
+		t.Errorf("the note is marked as drifted: %+v, %d", c, r.Stats().Drift)
+	}
+	// Reconciled as the resync does, the same change is drift.
+	gone()
+	if err := r.Resync(ctx, id); err != nil || !back() {
+		t.Fatalf("resyncing = %v, note there: %v", err, back())
+	}
+	select {
+	case e := <-drifts.C:
+		if e.Subject != id {
+			t.Errorf("drift = %+v", e)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("resyncing reported no drift")
+	}
+}
+
+// A resource the resync or a drift report queued looks for drift, unless
+// something else asked for it too, before or after: its reconcile then
+// makes the changes that was asked for.
+func TestOnlyResyncsAndDriftReportsLookForDrift(t *testing.T) {
+	var q workQueue
+	q.setRunning(true)
+	now := time.Now()
+	resync, reported, joined, first := store.NewID("note"), store.NewID("note"), store.NewID("note"), store.NewID("note")
+	q.push(resync, now, reasonResync)
+	q.push(reported, now, reasonDrift)
+	q.push(reported, now, reasonResync)
+	q.push(joined, now, reasonResync)
+	q.push(joined, now, "the active modules changed")
+	q.push(first, now, "the active modules changed")
+	q.push(first, now, reasonResync)
+	want := map[store.ID]bool{resync: true, reported: true, joined: false, first: false}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	for range want {
+		it := q.next(ctx, time.Now)
+		if it == nil {
+			t.Fatal("the queue ran dry")
+		}
+		if it.drift != want[it.id] {
+			t.Errorf("%s looks for drift: %v", it.id, it.drift)
+		}
+	}
+}
+
 // flakyReconciler fails until failures runs out.
 type flakyReconciler struct {
 	failures *atomic.Int32

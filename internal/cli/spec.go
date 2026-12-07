@@ -48,6 +48,9 @@ type Operation struct {
 	StepUp      bool
 	Session     bool
 	Public      bool
+	// Confirm is where the value the operation asks to be typed again is
+	// in its body, such as spec.name, which goes in the body's confirm.
+	Confirm string
 }
 
 // Param is a path, query or header parameter.
@@ -233,22 +236,6 @@ func (d *Document) Resolve(s *Schema) *Schema {
 	return s
 }
 
-// Schema returns the component schema with the given name.
-func (d *Document) Schema(name string) (*Schema, bool) {
-	s, ok := d.schemas[name]
-	return s, ok
-}
-
-// Find returns the operation with the given ID.
-func (d *Document) Find(id string) *Operation {
-	for _, op := range d.Operations {
-		if op.ID == id {
-			return op
-		}
-	}
-	return nil
-}
-
 // At returns the operation of a method on a path.
 func (d *Document) At(method, path string) *Operation {
 	for _, op := range d.Operations {
@@ -338,7 +325,7 @@ func parseOperation(method, path string, raw json.RawMessage) (*Operation, error
 		Params: r.Parameters, Responses: map[string]*Response{},
 		Kind: text(api.ExtKind), Operation: text(api.ExtOperation), Permission: text(api.ExtPermission), Risk: text(api.ExtRisk),
 		DryRun: flag(api.ExtDryRun), Long: flag(api.ExtLong), Destructive: flag(api.ExtDestructive), Stream: flag(api.ExtStream),
-		StepUp: flag(api.ExtStepUp), Session: flag(api.ExtSession), Public: len(r.Security) == 0,
+		StepUp: flag(api.ExtStepUp), Session: flag(api.ExtSession), Public: len(r.Security) == 0, Confirm: text(api.ExtConfirm),
 	}
 	if r.RequestBody != nil {
 		if m, ok := r.RequestBody.Content["application/json"]; ok {

@@ -479,7 +479,7 @@ describe("confirming it's you", () => {
     profile(carol(["redirect:signprov_2"], { "redirect:signprov_2": "Acme SSO" }));
     expect(
       await screen.findByText(
-        "You sign in without a password now. Add one to sign in with it too.",
+        "You sign in without a password of your own now. Add one to sign in with it too; it asks you to confirm it's you first.",
       ),
     ).toBeInTheDocument();
   });

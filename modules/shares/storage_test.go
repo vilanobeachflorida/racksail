@@ -36,6 +36,7 @@ func withStorage(t *testing.T) (*modulestest.Env, *Module) {
 		Op: changeset.OpCreate, Kind: storagemod.Pool.Name(), ID: store.NewID("pool"), Scope: store.ServerScope(),
 		Spec: modulestest.JSON(t, storagemod.PoolSpec{Name: "tank", Type: storagemod.TypeBtrfs, Default: true,
 			Disks: []storagemod.PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}}),
+		Confirm: "tank",
 	}}})
 	return e, m
 }
@@ -136,6 +137,7 @@ func withZFS(t *testing.T) (*modulestest.Env, *Module) {
 		Op: changeset.OpCreate, Kind: storagemod.Pool.Name(), ID: store.NewID("pool"), Scope: store.ServerScope(),
 		Spec: modulestest.JSON(t, storagemod.PoolSpec{Name: "deep", Type: storagemod.TypeZFS, Layout: "mirror", Default: true,
 			Disks: []storagemod.PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}}),
+		Confirm: "deep",
 	}}})
 	return e, m
 }

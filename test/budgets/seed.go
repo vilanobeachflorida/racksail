@@ -125,6 +125,7 @@ type change struct {
 	Scope   *scope            `json:"scope,omitempty"`
 	Spec    fields            `json:"spec"`
 	Secrets map[string]string `json:"secrets,omitempty"`
+	Confirm string            `json:"confirm,omitempty"`
 }
 
 type fields = map[string]any
@@ -148,6 +149,10 @@ func create(kind string, in *scope, spec fields) change {
 func (c change) withID(id string) change { c.ID = id; return c }
 
 func (c change) withSecrets(secrets map[string]string) change { c.Secrets = secrets; return c }
+
+// withConfirm types again the value a create that removes data asks for,
+// as a pool's name, whose disks making it formats.
+func (c change) withConfirm(value string) change { c.Confirm = value; return c }
 
 // unfilled are the kinds the data leaves empty, with why: each needs what
 // racksail dev can't give it. Any other kind of a module that is on and has
@@ -352,7 +357,7 @@ func (s *seeding) serverWide() []changeSet {
 			create("storage.disk", serverScope, fields{"serial": s.disks[0], "label": "Bay 1"}),
 			create("storage.pool", serverScope, fields{
 				"name": "tank", "type": "btrfs", "layout": "raid1", "disks": []fields{{"serial": s.disks[1]}, {"serial": s.disks[2]}},
-			}).withID(s.pool))
+			}).withID(s.pool).withConfirm("tank"))
 	}
 	add("vms", "Set up virtual machines",
 		create("vms.template", serverScope, fields{"name": "Web server", "type": "container", "cpus": 1, "memoryMB": 512, "diskGB": 4, "image": "debian/13"}),

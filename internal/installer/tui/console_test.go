@@ -242,7 +242,7 @@ func TestConsoleStatusFitsTheScreen(t *testing.T) {
 	m.width, m.height = 80, 25
 	s, code := (&fakeConsole{}).Status(context.Background())
 	m.Update(consoleStatusMsg{status: s, code: code})
-	for _, sc := range []screen{&statusScreen{}, newSignInScreen(), newPanelResetScreen()} {
+	for _, sc := range []screen{&statusScreen{}, newSignInScreen(m), newPanelResetScreen(m)} {
 		m.cur = sc
 		view := m.View()
 		lines := strings.Split(view, "\n")
@@ -260,11 +260,17 @@ func TestConsoleStatusFitsTheScreen(t *testing.T) {
 		t.Errorf("status:\n%s", view)
 	}
 	// Without an address there is no code to scan, and the small mark
-	// stands in its place with the text beside it in one column.
+	// stands in its place with the text beside it in one column, the
+	// warning wrapped to the width beside it, as in any language.
 	s.PanelURLs = nil
 	m.Update(consoleStatusMsg{status: s})
 	view := m.View()
-	for _, text := range []string{"The server has no network address,", "so the panel can't be reached.", "Agent"} {
+	beside := theme.MarkWidth(theme.MarkSmall) + 3
+	texts := append(strings.Split(wrap(installer.Words{}.T("installer.console.no_address"), 80-beside), "\n"), "Agent")
+	if len(texts) < 3 {
+		t.Fatalf("the warning fits on one line beside the mark, so its lines can't be seen to line up: %q", texts)
+	}
+	for _, text := range texts {
 		found := false
 		for _, l := range strings.Split(view, "\n") {
 			// What needs attention follows below, at the screen's edge.
@@ -273,7 +279,7 @@ func TestConsoleStatusFitsTheScreen(t *testing.T) {
 			}
 			if i := strings.Index(l, text); i >= 0 {
 				found = true
-				if col := visibleWidth(l[:i]); col != theme.MarkWidth(theme.MarkSmall)+3 {
+				if col := visibleWidth(l[:i]); col != beside {
 					t.Errorf("%q starts in column %d beside the mark: %q", text, col, l)
 				}
 			}

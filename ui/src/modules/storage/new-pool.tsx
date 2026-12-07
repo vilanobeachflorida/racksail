@@ -177,7 +177,10 @@ function NewPool() {
     change.launch({
       title: intl.formatMessage(m("storage.newPool.changeTitle"), { name }),
       description: intl.formatMessage(m("storage.newPool.changeHelp"), { count: chosen.length }),
-      send: (options) => createResource(api, kind, { spec, scope: { level: "server" } }, options),
+      // Making a pool formats its disks: the name typed in the preview is
+      // the confirmation the server asks for too.
+      send: (options) =>
+        createResource(api, kind, { spec, scope: { level: "server" }, confirm: name }, options),
       confirmText: name,
       onApplied: (applied) => {
         const created = applied.changes?.[0]?.id;

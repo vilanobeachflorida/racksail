@@ -54,7 +54,7 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 func (r *Runner) sweep(ctx context.Context) {
 	now := r.now()
 	for _, q := range []store.Query{{Unreconciled: true}, {IncludeDeleted: true}} {
-		reason := "resync"
+		reason := reasonResync
 		if q.Unreconciled {
 			reason = "unfinished"
 		}
@@ -73,7 +73,7 @@ func (r *Runner) work(ctx context.Context) {
 		if item == nil {
 			return
 		}
-		if err := r.reconcile(ctx, item.id, nil, true); err != nil && ctx.Err() == nil {
+		if err := r.reconcile(ctx, item.id, nil, true, item.drift); err != nil && ctx.Err() == nil {
 			r.log().Debug("a queued reconcile failed", "resource", item.id, "reason", item.reason, "error", err)
 		}
 	}
@@ -81,10 +81,23 @@ func (r *Runner) work(ctx context.Context) {
 
 // Enqueue asks for a resource to be reconciled as soon as there is room,
 // for example because something it depends on changed. It does nothing
-// until Run is going.
+// until Run is going. What such a reconcile changes on the machine is what
+// it was asked for, not drift, unless the reason is a drift report's.
 func (r *Runner) Enqueue(id store.ID, reason string) {
 	r.queue.push(id, r.now(), reason)
 }
+
+// The reasons a reconcile looks for drift for: the periodic resync and a
+// report that the machine changed. A resource that was ready should then
+// need nothing, so whatever its plan changes had drifted. Any other reason,
+// such as something the resource depends on changing, comes with changes
+// of its own.
+const (
+	reasonResync = "resync"
+	reasonDrift  = "drift"
+)
+
+func findsDrift(reason string) bool { return reason == reasonResync || reason == reasonDrift }
 
 // DriftReport is what the agent saw change on the machine, for one
 // resource.
@@ -128,7 +141,7 @@ func (r *Runner) ReportDrift(ctx context.Context, report DriftReport) error {
 	r.stats.drift.Add(1)
 	r.publish(ctx, res, events.Event{Type: res.Kind + ".drifted", Severity: events.SeverityWarning, Message: message},
 		events.Drift{Source: "agent", Changes: report.Changes})
-	r.Enqueue(res.ID, "drift")
+	r.Enqueue(res.ID, reasonDrift)
 	return nil
 }
 
@@ -206,8 +219,12 @@ type queued struct {
 	id     store.ID
 	due    time.Time
 	reason string
-	seq    int64
-	index  int
+	// drift says the reconcile looks for drift: every reason it was
+	// queued for does, so one that makes the changes a dependency asked
+	// for isn't taken for drift because a resync queued it too.
+	drift bool
+	seq   int64
+	index int
 }
 
 func (q *workQueue) init() {
@@ -253,9 +270,10 @@ func (q *workQueue) push(id store.ID, due time.Time, reason string) {
 			it.due, it.reason = due, reason
 			heap.Fix(&q.order, it.index)
 		}
+		it.drift = it.drift && findsDrift(reason)
 	} else {
 		q.seq++
-		it := &queued{id: id, due: due, reason: reason, seq: q.seq}
+		it := &queued{id: id, due: due, reason: reason, drift: findsDrift(reason), seq: q.seq}
 		q.items[id] = it
 		heap.Push(&q.order, it)
 	}

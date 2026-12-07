@@ -272,6 +272,7 @@ func (b *builder) command(op *Operation, name string) *cobra.Command {
 	} else if op.FileType != "" {
 		cmd.Flags().VarP(&oc.in.file, "file", "f", "the file to send, as "+op.FileType+", or - for standard input (required)")
 	}
+	// The help names flags, so it's written once they're known.
 	cmd.Long, cmd.Example = oc.long(), oc.example()
 	if paged(oc.doc, op) {
 		cmd.Flags().BoolVar(&oc.in.all, "all", false, "read every page, not just the first")
@@ -293,28 +294,43 @@ func (oc *opCommand) confirms() bool {
 }
 
 // confirm asks the person to type what the operation is about before it
-// removes data or does something critical: its first argument, such as
-// the ID of what it deletes. Without a terminal to ask on, it takes --yes.
-func (oc *opCommand) confirm(cmd *cobra.Command, args []string) error {
+// removes data or does something critical. Without a terminal to ask on,
+// it takes --yes.
+func (oc *opCommand) confirm(cmd *cobra.Command, args []string, req *Request) error {
 	if !oc.confirms() || oc.in.yes || oc.opts.DryRun || oc.checking(cmd) {
 		return nil
 	}
-	words := "racksail " + strings.Join(CommandPath(oc.op), " ")
-	what := "this"
-	if len(args) > 0 {
-		what = args[0]
-	}
 	in, ok := cmd.InOrStdin().(*os.File)
 	if !ok || !term.IsTerminal(int(in.Fd())) {
+		words := "racksail " + strings.Join(CommandPath(oc.op), " ")
+		if what, asks := oc.typed(args, req); asks {
+			// The panel asks for the value too, previews included.
+			return fmt.Errorf("%s %s; run it again with --yes --confirm %s to go ahead, or --dry-run --confirm %s to see what it would do",
+				words, oc.consequence(), quoteArg(what), quoteArg(what))
+		}
 		return fmt.Errorf("%s %s; run it again with --yes to go ahead, or --dry-run to see what it would do", words, oc.consequence())
 	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "%s %s. Type %s to go ahead: ", words, oc.consequence(), what)
+	return oc.ask(in, cmd.ErrOrStderr(), args, req)
+}
+
+// ask has the person type what the operation is about and goes ahead
+// only when they do. A value the operation names in its body, such as a
+// new pool's name, goes in the body's confirm once typed, for the panel
+// to check too.
+func (oc *opCommand) ask(in io.Reader, out io.Writer, args []string, req *Request) error {
+	what, asks := oc.typed(args, req)
+	fmt.Fprintf(out, "racksail %s %s. Type %s to go ahead: ", strings.Join(CommandPath(oc.op), " "), oc.consequence(), what)
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
 	if strings.TrimSpace(line) != what {
 		return errors.New("nothing was changed")
+	}
+	if body, _ := req.Body.(map[string]any); asks {
+		if _, given := body["confirm"]; !given {
+			body["confirm"] = what
+		}
 	}
 	return nil
 }
@@ -333,6 +349,39 @@ func (oc *opCommand) checking(cmd *cobra.Command) bool {
 // hasCheck reports whether the command takes --check.
 func (oc *opCommand) hasCheck() bool {
 	return slices.ContainsFunc(oc.flags.fields, func(f *field) bool { return f.flag == checkFlag && f.in == "query" })
+}
+
+// typed is what the person types to confirm the operation: the value it
+// names in its body, such as a new pool's name, or else its first
+// argument, such as the ID of what it deletes. asks says it was the
+// body's value.
+func (oc *opCommand) typed(args []string, req *Request) (what string, asks bool) {
+	body, _ := req.Body.(map[string]any)
+	if named, ok := bodyText(body, oc.op.Confirm); ok {
+		return named, true
+	}
+	if len(args) > 0 {
+		return args[0], false
+	}
+	return "this", false
+}
+
+// bodyText is the text at a dotted path of a request body, such as
+// spec.name, when there is some.
+func bodyText(body map[string]any, path string) (string, bool) {
+	if path == "" {
+		return "", false
+	}
+	var at any = body
+	for _, part := range strings.Split(path, ".") {
+		m, ok := at.(map[string]any)
+		if !ok {
+			return "", false
+		}
+		at = m[part]
+	}
+	s, ok := at.(string)
+	return s, ok && s != ""
 }
 
 // consequence says why an operation is confirmed first.
@@ -388,7 +437,9 @@ func (oc *opCommand) long() string {
 	if op.Destructive {
 		notes = append(notes, "It removes data.")
 	}
-	if oc.confirms() {
+	if flag, named := oc.flags.byPath[op.Confirm]; oc.confirms() && named {
+		notes = append(notes, "It asks you to type what --"+flag+" says again before it goes ahead and sends that in --confirm, which the panel asks for too when it removes data, previews included; --yes skips asking, for scripts, which give --confirm themselves.")
+	} else if oc.confirms() {
 		notes = append(notes, "It asks you to type what it's about before it goes ahead; --yes skips that, for scripts.")
 	}
 	if op.Stream {
@@ -494,7 +545,7 @@ func (oc *opCommand) run(cmd *cobra.Command, args []string) error {
 	if oc.opts.DryRun && !oc.op.DryRun {
 		return describeRequest(out, c, req)
 	}
-	if err := oc.confirm(cmd, args); err != nil {
+	if err := oc.confirm(cmd, args, &req); err != nil {
 		return err
 	}
 	if oc.op.ID == "streamJob" {

@@ -31,10 +31,10 @@ func newDisksScreen(m *Model) *disksScreen {
 	if len(s.selected) == 0 && len(s.disks) > 0 {
 		s.selected[s.disks[0].Path] = true
 	}
-	layout := choice("layout", "Layout", []string{"One disk", "Mirror of two disks", "Custom"}, []string{"single", "mirror", "custom"})
-	profile := choice("profile", "Data profile", []string{"single", "raid1", "raid1c3", "raid10"}, []string{"single", "raid1", "raid1c3", "raid10"})
+	layout := choice("layout", m.t("installer.disks.layout"), []string{m.t("installer.disks.single"), m.t("installer.disks.mirror"), m.t("installer.disks.custom")}, []string{"single", "mirror", "custom"})
+	profile := choice("profile", m.t("installer.disks.profile"), []string{"single", "raid1", "raid1c3", "raid10"}, []string{"single", "raid1", "raid1c3", "raid10"})
 	profile.shown = func() bool { return layout.value() == "custom" }
-	keep := choice("keep", "Existing data", []string{"Erase it", "Keep the Racksail system's data"}, []string{"erase", "keep"})
+	keep := choice("keep", m.t("installer.disks.existing"), []string{m.t("installer.disks.erase"), m.t("installer.disks.keep")}, []string{"erase", "keep"})
 	keep.shown = func() bool { return s.racksailChosen(m) }
 	s.form.fields = []*field{layout, profile, keep}
 	if m.answers.Disks.Layout != "" {
@@ -50,9 +50,9 @@ func newDisksScreen(m *Model) *disksScreen {
 	return s
 }
 
-func (*disksScreen) title() string { return "Disks" }
-func (*disksScreen) help() string {
-	return "↑↓ move · Space choose a disk · ←→ change · Enter next · Esc back"
+func (*disksScreen) title(m *Model) string { return m.t("installer.disks.title") }
+func (*disksScreen) help(m *Model) string {
+	return m.t("installer.disks.help")
 }
 
 // racksailChosen reports whether a chosen disk holds a Racksail system.
@@ -158,13 +158,13 @@ func (s *disksScreen) read(m *Model) (installer.Disks, error) {
 	d.KeepData = s.racksailChosen(m) && s.form.value("keep") == "keep"
 	switch {
 	case len(s.disks) == 0:
-		return d, errors.New("this server has no disk Racksail can go on: each needs 20 GB or more and mustn't be the installer's own")
+		return d, errors.New(m.t("installer.disks.none"))
 	case len(d.Devices) == 0:
-		return d, errors.New("choose a disk with Space")
+		return d, errors.New(m.t("installer.disks.choose"))
 	case d.Layout == "single" && len(d.Devices) > 1:
-		return d, errors.New("one disk takes one disk; for two, choose the mirror")
+		return d, errors.New(m.t("installer.disks.too_many"))
 	case d.Layout == "mirror" && len(d.Devices) != 2:
-		return d, errors.New("a mirror takes exactly two disks")
+		return d, errors.New(m.t("installer.disks.mirror_two"))
 	}
 	if _, err := installer.PlanLayout(d, m.machine.Disks, runtime.GOARCH); err != nil {
 		return d, err
@@ -174,15 +174,15 @@ func (s *disksScreen) read(m *Model) (installer.Disks, error) {
 
 func (s *disksScreen) view(m *Model) string {
 	var b strings.Builder
-	b.WriteString(wrap("Choose the disks Racksail goes on. Installing erases them, unless you keep the data of a Racksail system that is already there.", 76))
+	b.WriteString(wrap(m.t("installer.disks.intro"), 76))
 	b.WriteString("\n\n")
 	if len(s.disks) == 0 {
-		b.WriteString(m.st.warning("No disk of 20 GB or more was found.") + "\n")
+		b.WriteString(m.st.warning(m.t("installer.disks.none_found")) + "\n")
 	}
 	found := map[string][]string{}
 	for _, f := range m.machine.Found {
 		for _, d := range f.Disks {
-			found[d] = append(found[d], f.Describe())
+			found[d] = append(found[d], f.Describe(m.words()))
 		}
 	}
 	for i, d := range s.disks {
@@ -198,7 +198,7 @@ func (s *disksScreen) view(m *Model) string {
 		}
 		b.WriteString(line + "\n")
 		for _, what := range found[d.Path] {
-			b.WriteString("      " + m.st.dim(wrap("holds "+what, 70)) + "\n")
+			b.WriteString("      " + m.st.dim(wrap(m.t("installer.disks.holds", "what", what), 70)) + "\n")
 		}
 	}
 	b.WriteString("\n")
@@ -214,7 +214,7 @@ func (s *disksScreen) view(m *Model) string {
 		b.WriteString("\n" + m.st.danger(wrap(s.err, 76)) + "\n")
 	}
 	if m.machine.Disks != nil && slices.ContainsFunc(m.machine.Disks, func(d system.Disk) bool { return d.System }) {
-		b.WriteString("\n" + m.st.dim("The installer's own USB stick or disc isn't listed.") + "\n")
+		b.WriteString("\n" + m.st.dim(m.t("installer.disks.installer_media")) + "\n")
 	}
 	return b.String()
 }

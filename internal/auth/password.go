@@ -168,31 +168,32 @@ func WasteTime(ctx context.Context, password string) {
 }
 
 // CheckPasswordStrength refuses passwords that are too short, too long or
-// obviously weak: the same character over and over, or the username.
+// obviously weak: the same character over and over, or the username. Its
+// error's rule parameter names the rule broken, for words of one's own.
 func CheckPasswordStrength(password, username string) error {
 	n := utf8.RuneCountInString(password)
 	switch {
 	case n < MinPasswordLength:
-		return ErrWeakPassword.New("reason", "use at least "+strconv.Itoa(MinPasswordLength)+" characters")
+		return ErrWeakPassword.New("reason", "use at least "+strconv.Itoa(MinPasswordLength)+" characters", "rule", "short")
 	case len(password) > MaxPasswordLength:
-		return ErrWeakPassword.New("reason", "use at most "+strconv.Itoa(MaxPasswordLength)+" bytes")
+		return ErrWeakPassword.New("reason", "use at most "+strconv.Itoa(MaxPasswordLength)+" bytes", "rule", "long")
 	case !utf8.ValidString(password):
-		return ErrWeakPassword.New("reason", "it isn't valid text")
+		return ErrWeakPassword.New("reason", "it isn't valid text", "rule", "invalid")
 	}
 	distinct := map[rune]bool{}
 	for _, r := range password {
 		distinct[r] = true
 	}
 	if len(distinct) < 4 {
-		return ErrWeakPassword.New("reason", "use more than a few different characters")
+		return ErrWeakPassword.New("reason", "use more than a few different characters", "rule", "repetitive")
 	}
 	lower := strings.ToLower(password)
 	if username != "" && strings.Contains(lower, strings.ToLower(username)) {
-		return ErrWeakPassword.New("reason", "leave your username out of it")
+		return ErrWeakPassword.New("reason", "leave your username out of it", "rule", "username")
 	}
 	for _, common := range commonPasswords {
 		if strings.Contains(lower, common) && n < len(common)+6 {
-			return ErrWeakPassword.New("reason", "it is too close to a password everyone tries")
+			return ErrWeakPassword.New("reason", "it is too close to a password everyone tries", "rule", "common")
 		}
 	}
 	return nil

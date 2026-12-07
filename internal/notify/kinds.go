@@ -140,8 +140,10 @@ type ChannelSpec struct {
 	// or add-on provides.
 	Type     string          `json:"type" minLength:"1" maxLength:"64" doc:"email, webhook, matrix, ntfy, telegram, discord, slack, or a notifier a module or add-on provides" example:"ntfy"`
 	Settings json.RawMessage `json:"settings,omitempty" doc:"The channel type's settings; secret settings hold references, and their values are sent in the change's secrets as settings.<name>"`
-	// Events are the event types to send, as glob patterns.
-	Events []string `json:"events" minItems:"1" maxItems:"64" doc:"Event types to send, as patterns such as *.failed or backups.*; * sends every event" example:"[\"*.failed\",\"core.safe_mode.*\"]"`
+	// Events are the event types to send, as glob patterns; DefaultEvents,
+	// the panel's alerts, when empty, so a channel set up without choosing
+	// hears about what people do until they choose.
+	Events []string `json:"events,omitempty" maxItems:"64" doc:"Event types to send, as patterns such as *.failed or backups.*; * sends every event, and when empty, the panel's alerts: failures, security events, monitoring's warnings such as a disk filling up, alerts that fire, checks and services that go down such as a certificate about to expire, sites that can't be reached, disks and pools in trouble, crashes, cluster servers that go offline, safe mode, hooks switched off, Racksail's updates and reboots the server schedules" example:"[\"*.failed\",\"core.safe_mode.*\"]"`
 	// MinSeverity leaves out events less urgent than it.
 	MinSeverity events.Severity `json:"minSeverity,omitempty" enum:"info,notice,warning,error,critical" doc:"Only send events at least this urgent"`
 	// Owner limits the channel to events about one reseller's or account's
