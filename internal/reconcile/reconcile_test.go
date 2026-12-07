@@ -535,6 +535,86 @@ func TestOnlyResyncsAndDriftReportsLookForDrift(t *testing.T) {
 	}
 }
 
+// followingNotes writes notes and, whenever a note's new text is written,
+// names the notes that follow it.
+type followingNotes struct {
+	noteReconciler
+	followers map[store.ID][]store.ID
+}
+
+func (f followingNotes) Notify(_ context.Context, before *store.Resource, applied json.RawMessage) []Dependent {
+	var was, now noteStatus
+	if len(before.Status) > 0 {
+		if err := json.Unmarshal(before.Status, &was); err != nil {
+			return nil
+		}
+	}
+	if err := json.Unmarshal(applied, &now); err != nil || now.ObservedGeneration == was.ObservedGeneration {
+		return nil
+	}
+	var out []Dependent
+	for _, id := range f.followers[before.ID] {
+		out = append(out, Dependent{ID: id, Reason: "the note it follows has new text"})
+	}
+	return out
+}
+
+// The resources a reconciler names once it stored a status their plans
+// read are queued as asked for, even those the resync queued already, so
+// what they change isn't taken for drift. A reconcile that stores what
+// was there queues nobody.
+func TestDependentsFollowTheStatusTheyRead(t *testing.T) {
+	ctx := context.Background()
+	r, _, s := setup(t)
+	followed, follower := createNote(t, s, "followed"), createNote(t, s, "follower")
+	r.Registry = NewRegistry()
+	if err := r.Registry.Register(Typed(noteKind, followingNotes{followers: map[store.ID][]store.ID{followed: {follower}}})); err != nil {
+		t.Fatal(err)
+	}
+	r.queue.setRunning(true)
+	next := func() *queued {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		return r.queue.next(ctx, time.Now)
+	}
+	if err := r.Reconcile(ctx, follower, nil); err != nil {
+		t.Fatal(err)
+	}
+	if queued, _ := r.queue.counts(); queued != 0 {
+		t.Fatalf("a note nobody follows queued %d", queued)
+	}
+
+	r.queue.push(follower, time.Now(), reasonResync)
+	if err := r.Reconcile(ctx, followed, nil); err != nil {
+		t.Fatal(err)
+	}
+	if it := next(); it == nil || it.id != follower || it.drift {
+		t.Fatalf("once the followed note was written, the queue has %+v", it)
+	}
+	if err := r.Reconcile(ctx, followed, nil); err != nil {
+		t.Fatal(err)
+	}
+	if queued, _ := r.queue.counts(); queued != 0 {
+		t.Errorf("a reconcile that stored the same status queued %d", queued)
+	}
+
+	res, err := s.Get(ctx, followed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Spec = json.RawMessage(`{"text":"followed again"}`)
+	if err := s.Write(ctx, store.WriteMeta{}, func(tx store.Tx) error { return tx.Update(ctx, res) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Reconcile(ctx, followed, nil); err != nil {
+		t.Fatal(err)
+	}
+	if it := next(); it == nil || it.id != follower || it.drift || it.reason != "the note it follows has new text" {
+		t.Errorf("once the followed note had new text, the queue has %+v", it)
+	}
+}
+
 // flakyReconciler fails until failures runs out.
 type flakyReconciler struct {
 	failures *atomic.Int32

@@ -243,6 +243,36 @@ func (r certificateReconciler) Apply(ctx context.Context, obj *certificate, plan
 	return st, nil
 }
 
+// Notify has the certificate's owner reconciled again whenever what is
+// installed changed, or why the edge couldn't get it: the owner's
+// configuration names the installed files once there are some, and its
+// status says how its certificate stands, so both follow at once rather
+// than at the next resync, which would take the change for drift.
+func (r certificateReconciler) Notify(_ context.Context, before *store.Resource, applied json.RawMessage) []reconcile.Dependent {
+	obj, err := CertificateKind.Decode(before)
+	if err != nil || obj.Deleted() || obj.Spec.Owner == "" {
+		return nil
+	}
+	var now ServiceCertificateStatus
+	if err := json.Unmarshal(applied, &now); err != nil {
+		return nil
+	}
+	was, name := obj.Status, obj.Spec.Name
+	var reason string
+	switch {
+	case now.Fingerprint == was.Fingerprint && now.NotAfter.Equal(was.NotAfter):
+		if now.Error == was.Error {
+			return nil
+		}
+		reason = "what the edge says of its certificate " + name + " changed"
+	case was.NotAfter.IsZero():
+		reason = "its certificate " + name + " was installed"
+	default:
+		reason = "its certificate " + name + " was renewed"
+	}
+	return []reconcile.Dependent{{ID: obj.Spec.Owner, Reason: reason}}
+}
+
 // edgeState is what the edge says of a certificate's route.
 func edgeState(ctx context.Context, keeper edge.CertificateKeeper, owner store.ID) edge.Certificate {
 	certs, err := keeper.Certificates(ctx)

@@ -24,7 +24,11 @@
 // retried with a growing wait, resources reported as drifted (ReportDrift)
 // are put back, and everything is reconciled again at every resync. A
 // change set's job reports the failures of the reconciles it runs itself.
-// Stats and Check are the queue's metrics and health check. A reconcile of
-// a resource that was ready which still changes something has found drift:
-// the Drifted condition and a <kind>.drifted event say what was put back.
+// Stats and Check are the queue's metrics and health check. A reconcile the
+// resync or a drift report queued, of a resource that was ready, which
+// still changes something has found drift: the Drifted condition and a
+// <kind>.drifted event say what was put back. What a reconcile changes
+// because something its resource depends on changed is no drift: Enqueue
+// asks for such a reconcile, and the runner queues the resources a
+// reconciler names once it has stored a status they depend on (Notifier).
 package reconcile

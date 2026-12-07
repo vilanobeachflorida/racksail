@@ -43,3 +43,31 @@ func TestGateKeepsStatusMerging(t *testing.T) {
 		t.Errorf("merge = %s, %v, %v", out, again, err)
 	}
 }
+
+// notifyingReconciler names the resource a thing is part of.
+type notifyingReconciler struct {
+	plainReconciler
+	whole store.ID
+}
+
+func (n notifyingReconciler) Notify(context.Context, *store.Resource, json.RawMessage) []reconcile.Dependent {
+	return []reconcile.Dependent{{ID: n.whole, Reason: "its part changed"}}
+}
+
+// A gated reconciler names the resources the kind's reconciler names once
+// a status they read is stored.
+func TestGateKeepsDependents(t *testing.T) {
+	m := NewManager(newRegistry(t), ManagerOptions{})
+	whole := store.NewID("thing")
+	n, ok := m.Gate(notifyingReconciler{whole: whole}).(reconcile.Notifier)
+	if !ok {
+		t.Fatal("the gate hid the reconciler's dependents")
+	}
+	got := n.Notify(context.Background(), &store.Resource{}, json.RawMessage(`{}`))
+	if len(got) != 1 || got[0].ID != whole || got[0].Reason != "its part changed" {
+		t.Errorf("dependents = %+v", got)
+	}
+	if got := m.Gate(plainReconciler{}).(reconcile.Notifier).Notify(context.Background(), &store.Resource{}, nil); got != nil {
+		t.Errorf("a reconciler that names nobody named %+v", got)
+	}
+}

@@ -164,6 +164,9 @@ type ServiceCertificates interface {
 	// service answers on obtained, renewed, installed where the service
 	// reads it, and the service's units reloaded whenever it changes.
 	// Asking again with the owner's same name changes what was asked.
+	// Whenever what is installed, or why it couldn't be obtained, changes,
+	// the owner is reconciled again, so its configuration and status can
+	// follow.
 	Request(ctx context.Context, rd store.Reader, req CertificateRequest) (CertificatePlan, error)
 	// Release returns the changes that stop keeping an owner's
 	// certificates and remove them from the server.
@@ -198,8 +201,9 @@ type CertificatePlan struct {
 type ServiceCertificate struct {
 	Name  string   `json:"name" doc:"What the owner calls the certificate, which names its files" example:"mail"`
 	Hosts []string `json:"hosts" doc:"The names it is for"`
-	// Chain and Key are the paths of the installed files, which the
-	// service's configuration names before the certificate first arrives.
+	// Chain and Key are the paths of the installed files, known before
+	// the certificate first arrives; nothing is there until NotAfter says
+	// one is installed.
 	Chain string `json:"chain" doc:"Where the certificate chain is installed" example:"/etc/racksail/certs/mail/fullchain.pem"`
 	Key   string `json:"key" doc:"Where its private key is installed" example:"/etc/racksail/certs/mail/privkey.pem"`
 	// NotAfter is when the installed certificate expires; zero until one

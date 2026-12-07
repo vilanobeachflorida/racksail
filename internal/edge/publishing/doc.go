@@ -11,8 +11,11 @@
 // the edge's routes: a proxy to the publication's upstream, and a bundle
 // route whose one certificate names every host of the service, which the
 // reconciler installs where the service reads it and reinstalls whenever
-// the edge renews it (Run). Only Publish and Request change them
-// (ManagedHooks), so nobody points a publication at another upstream.
+// the edge renews it (Run). Whenever what is installed, or why the edge
+// couldn't get it, changes, the certificate's owner is reconciled again at
+// once (reconcile.Notifier), so its configuration and status follow. Only
+// Publish and Request change them (ManagedHooks), so nobody points a
+// publication at another upstream.
 //
 // A publication with the panel's sign-in in front has the edge ask the
 // panel about every request (Handler): a cookie of the publication's host

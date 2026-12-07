@@ -707,6 +707,142 @@ func TestCertificatesForServices(t *testing.T) {
 	}
 }
 
+// ownerReconciler reconciles the apps of the tests and tells a test each
+// time, as a service's module renders its configuration again.
+type ownerReconciler struct{ seen chan store.ID }
+
+func (ownerReconciler) Plan(context.Context, *store.Object[appSpec, appStatus], reconcile.Request) (reconcile.Plan, error) {
+	return reconcile.Plan{}, nil
+}
+
+func (o ownerReconciler) Apply(ctx context.Context, obj *store.Object[appSpec, appStatus], plan reconcile.Plan, ex reconcile.Executor) (appStatus, error) {
+	select {
+	case o.seen <- obj.ID:
+	default:
+	}
+	st := obj.Status
+	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
+	return st, err
+}
+
+// A certificate's owner is reconciled again as soon as its certificate is
+// installed, renewed or can't be had, so the service's configuration and
+// status follow at once rather than at a resync, which would take what
+// they change for drift.
+func TestOwnersFollowTheirCertificates(t *testing.T) {
+	ctx := context.Background()
+	te := newEnv(t, "server.example.test", nil)
+	seen := make(chan store.ID, 16)
+	if err := te.Runner.Registry.Register(reconcile.Typed(appKind, ownerReconciler{seen: seen})); err != nil {
+		t.Fatal(err)
+	}
+	app := te.newApp(t, store.ServerScope(), appSpec{Certificate: &appCertificate{Name: "mail", Hosts: []string{"mail.example.org"}}})
+	have, _ := owned(ctx, te.Store, CertificateKind, app, func(c ServiceCertificateSpec) string { return c.Name })
+	cert := have["mail"].ID
+
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		te.Runner.Run(runCtx, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	// The queue's first pass reconciles everything, the app included.
+	idle := func() bool {
+		st := te.Runner.Stats()
+		return st.Resyncs > 0 && st.Queued == 0 && st.Running == 0
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for !idle() || func() bool { time.Sleep(50 * time.Millisecond); return !idle() }() {
+		if time.Now().After(deadline) {
+			t.Fatal("the reconcile queue never went quiet")
+		}
+	}
+	for len(seen) > 0 {
+		<-seen
+	}
+
+	followed := func(what string) {
+		t.Helper()
+		te.service.followCertificates(ctx)
+		te.reconcileAsked(t)
+		select {
+		case id := <-seen:
+			if id != app {
+				t.Errorf("once %s, %s was reconciled", what, id)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("the owner wasn't reconciled once %s", what)
+		}
+	}
+	te.edge.issue(t, cert, time.Now().Add(90*24*time.Hour), "mail.example.org")
+	followed("its certificate was installed")
+	te.edge.issue(t, cert, time.Now().Add(180*24*time.Hour), "mail.example.org")
+	followed("its certificate was renewed")
+	te.edge.fail(cert, "the CA said no")
+	followed("the edge couldn't renew it")
+}
+
+// What the owner is told of: what is installed and why the edge couldn't
+// get a certificate, and nothing else.
+func TestCertificateReasonsToReconcileItsOwner(t *testing.T) {
+	ctx := context.Background()
+	owner := store.NewID("tapp")
+	expires := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
+	installed := ServiceCertificateStatus{NotAfter: expires, Issuer: "Test CA", Fingerprint: "aa"}
+	renewed := ServiceCertificateStatus{NotAfter: expires.AddDate(0, 3, 0), Issuer: "Test CA", Fingerprint: "bb"}
+	failing := installed
+	failing.Error = "the CA said no"
+	ready := installed
+	ready.Phase = store.PhaseReady
+	resource := func(st ServiceCertificateStatus, deleted bool) *store.Resource {
+		t.Helper()
+		obj := CertificateKind.New(store.ServerScope(), ServiceCertificateSpec{Owner: owner, Name: "mail", Hosts: []string{"mail.example.org"}})
+		obj.Status = st
+		if deleted {
+			now := time.Now()
+			obj.DeletedAt = &now
+		}
+		r, err := CertificateKind.Encode(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	for _, c := range []struct {
+		name     string
+		was, now ServiceCertificateStatus
+		deleted  bool
+		want     string
+	}{
+		{name: "the first certificate", now: installed, want: "its certificate mail was installed"},
+		{name: "a renewal", was: installed, now: renewed, want: "its certificate mail was renewed"},
+		{name: "a renewal that failed", was: installed, now: failing, want: "what the edge says of its certificate mail changed"},
+		{name: "a certificate that can't be had", now: ServiceCertificateStatus{Error: "the CA said no"}, want: "what the edge says of its certificate mail changed"},
+		{name: "nothing new", was: installed, now: installed},
+		{name: "only the phase", was: installed, now: ready},
+		{name: "a certificate that goes", was: installed, now: renewed, deleted: true},
+	} {
+		applied, err := json.Marshal(c.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := certificateReconciler{}.Notify(ctx, resource(c.was, c.deleted), applied)
+		switch {
+		case c.want == "" && len(got) != 0:
+			t.Errorf("%s: the owner was told %+v", c.name, got)
+		case c.want != "" && (len(got) != 1 || got[0].ID != owner || got[0].Reason != c.want):
+			t.Errorf("%s: the owner was told %+v, want %q", c.name, got, c.want)
+		}
+	}
+	if got := (certificateReconciler{}).Notify(ctx, resource(installed, false), json.RawMessage("not json")); len(got) != 0 {
+		t.Errorf("a status that doesn't parse told the owner %+v", got)
+	}
+}
+
 // Where the server serves a host's zone, the publication's records point it
 // at where the owner is reached; elsewhere, they come back to be made by
 // hand.

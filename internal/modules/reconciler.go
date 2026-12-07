@@ -911,6 +911,13 @@ func (g *gated) Concurrency() int {
 	return 0
 }
 
+func (g *gated) Notify(ctx context.Context, before *store.Resource, applied json.RawMessage) []reconcile.Dependent {
+	if n, ok := g.rec.(reconcile.Notifier); ok {
+		return n.Notify(ctx, before, applied)
+	}
+	return nil
+}
+
 // Hooks are the manager's own hooks: only the panel adds modules, nobody
 // deletes them, and nothing of a module that is off can be created or
 // changed until it is turned on.

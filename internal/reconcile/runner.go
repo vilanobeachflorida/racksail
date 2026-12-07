@@ -294,6 +294,7 @@ func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec
 		if err := r.writeApplied(record, rec, res.ID, raw); err != nil {
 			return err
 		}
+		r.notify(record, rec, res, raw)
 	}
 	if applyErr != nil {
 		if status == nil {
@@ -426,6 +427,21 @@ func (r *Runner) writeApplied(ctx context.Context, rec Reconciler, id store.ID, 
 		r.Enqueue(id, "its status changed while it was reconciled")
 	}
 	return err
+}
+
+// notify queues the resources that depend on the status a reconcile of res
+// stored, as its reconciler names them (Notifier). They are queued only
+// once the status is stored, so their plans read it.
+func (r *Runner) notify(ctx context.Context, rec Reconciler, res *store.Resource, applied json.RawMessage) {
+	n, ok := rec.(Notifier)
+	if !ok {
+		return
+	}
+	for _, d := range n.Notify(ctx, res, applied) {
+		if d.ID != "" {
+			r.Enqueue(d.ID, d.Reason)
+		}
+	}
 }
 
 // writeCommon changes the fields every kind's status shares. For a

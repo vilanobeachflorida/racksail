@@ -134,6 +134,28 @@ type Limiter interface {
 	Concurrency() int
 }
 
+// Dependent is a resource to reconcile again because one it depends on
+// changed.
+type Dependent struct {
+	ID store.ID
+	// Reason says what changed, as Enqueue's reason does.
+	Reason string
+}
+
+// Notifier is implemented by reconcilers of kinds whose status other
+// resources' plans read, such as a certificate a service's configuration
+// names once it is installed. Such a status changes without a change set
+// that would carry out the others' changes too, so once a reconcile has
+// stored the status Apply returned, the runner queues the resources
+// Notify names, as asked for: they follow at once, and what they change
+// then is no drift, as it would be at the next resync.
+type Notifier interface {
+	// Notify names the resources to reconcile again, from the resource as
+	// the reconcile read it and the status Apply returned, which the
+	// runner has stored by then. It must not do I/O.
+	Notify(ctx context.Context, before *store.Resource, applied json.RawMessage) []Dependent
+}
+
 // TypedReconciler is a reconciler written against a kind's own types.
 type TypedReconciler[S, T any] interface {
 	Plan(ctx context.Context, obj *store.Object[S, T], req Request) (Plan, error)
@@ -141,7 +163,8 @@ type TypedReconciler[S, T any] interface {
 }
 
 // Typed adapts a typed reconciler to the Reconciler interface. If r also
-// implements ActionPlanner, ActionApplier or Limiter, so does the result.
+// implements ActionPlanner, ActionApplier, Limiter or Notifier, so does the
+// result.
 func Typed[S, T any](kind *store.KindOf[S, T], r TypedReconciler[S, T]) Reconciler {
 	t := &typed[S, T]{kind: kind, r: r}
 	ap, planner := r.(ActionPlanner)
@@ -186,6 +209,15 @@ func (t *typed[S, T]) Concurrency() int {
 		return l.Concurrency()
 	}
 	return 0
+}
+
+// Notify passes on the resources the typed reconciler names, if it names
+// any.
+func (t *typed[S, T]) Notify(ctx context.Context, before *store.Resource, applied json.RawMessage) []Dependent {
+	if n, ok := t.r.(Notifier); ok {
+		return n.Notify(ctx, before, applied)
+	}
+	return nil
 }
 
 type typedActions[S, T any] struct {
