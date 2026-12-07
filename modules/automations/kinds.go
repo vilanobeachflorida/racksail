@@ -329,6 +329,11 @@ var Workflow = store.Define[WorkflowSpec, WorkflowStatus](store.KindInfo{
 	},
 	Backup: store.Backup{SettingsOnly: true},
 }).WithDefaults(defaultWorkflow).WithValidator(func(ctx context.Context, obj, old *store.Object[WorkflowSpec, WorkflowStatus]) error {
+	// Once someone is responsible for the runs, someone stays: the audit
+	// log names them beside every change the runs make.
+	if old != nil && old.Spec.Identity.Owner != "" && obj.Spec.Identity.Owner == "" {
+		return i18n.Invalid(i18n.Field("identity.owner", i18n.ErrBadValue, "reason", "someone stays responsible for the runs once named, so name who takes over"))
+	}
 	return validateSpec(obj.Scope, obj.Spec)
 })
 

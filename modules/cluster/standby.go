@@ -975,6 +975,13 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 		if pair, err = Standby.Get(ctx, svc.Store, id); err != nil {
 			return err
 		}
+	} else if pair.Status.State == StateStandingBy {
+		// Running a server from a replica that took over in a failover that
+		// stopped would lose what the server took since; while the primary
+		// answers, a copy first brings that along.
+		if names := m.divergedReplicas(ctx, pair); len(names) > 0 {
+			return ErrStandbyDiverged.New("servers", strings.Join(names, ", "), "name", pair.Spec.Name)
+		}
 	}
 	// split is whether some of the primary's accounts may run on the
 	// standby already. A failover that stops once it recorded what moves

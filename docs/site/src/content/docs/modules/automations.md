@@ -60,8 +60,8 @@ curl -X POST -H 'Content-Type: application/json' \
 | Read | Reads one resource, or a kind's resources with the labels given, for later steps to look at: those the workflow may read, up to a limit, 100 unless set otherwise |
 | Condition | Goes on when an expression holds. Otherwise it ends the run, fails it, or goes on anyway, as you choose; when it holds, it can skip ahead to a later step |
 | Wait | Waits for a while, such as `10m` or `1d`, until a time, or until an expression holds, checked again and again up to a limit |
-| Approval | Asks people to approve or reject the run before it goes on, with a message. Only the people it names may decide, or anyone allowed to approve when it names nobody. The run fails when nobody decides in time, a day unless set otherwise |
-| Notify | Sends a notification to people, email addresses or notification channels, with a title, a message and a severity; see [Who a workflow tells](#who-a-workflow-tells) |
+| Approval | Asks people to approve or reject the run before it goes on, with a message. Only the people it names may decide, or anyone allowed to approve when it names nobody; the editor offers them by name from the users you may see. The run fails when nobody decides in time, a day unless set otherwise |
+| Notify | Sends a notification to people, email addresses or notification channels, with a title, a message and a severity; the editor offers people and channels by name. See [Who a workflow tells](#who-a-workflow-tells) |
 | Recipe | Runs a recipe from a catalog or a module, with its inputs, as installing it would |
 
 Each step also has, under **When it runs, retries and time limits**:
@@ -89,11 +89,11 @@ Expressions are checked when the workflow is saved, and a run can't spend unboun
 
 ## What runs act as
 
-A run never acts as the person who made the workflow, nor as whoever started it. It acts as the workflow's own identity, inside what the workflow belongs to, with the permissions given under **How it runs**, such as `web.site.deploy` or `databases.*`, besides reading. Nobody can give a workflow permissions they don't have themselves: the preview refuses it. An action step can do no more than the same change sent through the API with those permissions: it can't set the labels Racksail sets itself, change what Racksail keeps for something else, such as the publication of an app's web interface, or say where a database server keeps its replica. Each change a run makes is recorded with the workflow as its actor, and the audit log has every run, how it ended and what started it.
+A run never acts as the person who made the workflow, nor as whoever started it. It acts as the workflow's own identity, inside what the workflow belongs to, with the permissions given under **How it runs**, such as `web.site.deploy` or `databases.*`, besides reading. Nobody can give a workflow permissions they don't have themselves: the preview refuses it. Nor can anyone change what its runs do, its steps, triggers, inputs or variables, unless they could give it its permissions; pausing, resuming or renaming it, or changing who hears of failures, needs only the permission to change workflows. An action step can do no more than the same change sent through the API with those permissions: it can't set the labels Racksail sets itself, change what Racksail keeps for something else, such as the publication of an app's web interface, or say where a database server keeps its replica. Each change a run makes is recorded with the workflow as its actor, and the audit log has every run, how it ended and what started it.
 
 A run keeps the identity it started with. Changing the workflow's permissions doesn't widen what its queued and waiting runs may do: each of their steps acts with the permissions the run started with, narrowed to those the workflow has now, so a permission taken away applies to them at once.
 
-Each workflow names a person responsible for its runs, `identity.owner` in the API, shown on its page and chosen under **How it runs**. It's whoever adds the workflow unless they name someone else, and changes made later keep it, whoever makes them. You can name yourself, or someone you may manage, whose access you could give, who may see the workflow; the preview refuses anyone else. The audit log names that person beside the workflow for each change its runs make. Being named lends a run nothing: it reads no more of their user than the workflow's own permissions allow, as it reads anyone else's.
+Each workflow names a person responsible for its runs, `identity.owner` in the API, shown on its page and chosen under **How it runs**. It's whoever adds the workflow unless they name someone else, and changes made later keep it, whoever makes them; a change can name someone else, but not leave the workflow without anyone. You can name yourself, or someone you may manage, whose access you could give, who may see the workflow; the preview refuses anyone else. The audit log names that person beside the workflow for each change its runs make. Being named lends a run nothing: it reads no more of their user than the workflow's own permissions allow, as it reads anyone else's.
 
 Steps can't approve, reject or cancel runs, and no run decides an approval, not even one that names the person responsible for it: decisions are for people.
 
@@ -101,7 +101,7 @@ Steps can't approve, reject or cancel runs, and no run decides an approval, not 
 
 **Run now** asks for the run's inputs, with a list of the resources of its kind for a resource input, those of the account for an account's workflow, and whether it's a **dry run**. Once the run has started, **Open the run** goes to its page. A dry run previews every change and sends no notification: each action step's preview shows what it would do, and nothing changes. Try a new workflow as a dry run first.
 
-**Runs at once** limits how many runs of the workflow go on at the same time, waiting ones included; a run past the limit waits for its turn, or is skipped, as you choose. The module's settings limit how many runs go on across every workflow. **Time limit for a run** bounds a whole run, waits and approvals included, a day unless set otherwise.
+**Runs at once** limits how many runs of the workflow go on at the same time, waiting ones included; a run past the limit waits for its turn, or is skipped, as you choose. The module's settings limit how many runs go on across every workflow, and a run past that limit waits for its turn too. A run waiting for its turn is queued, and its page says so. **Time limit for a run** bounds a whole run, waits and approvals included, a day unless set otherwise.
 
 **Pause** stops the workflow's triggers until **Resume**; a paused workflow can't be run by hand either. Schedules pass while it is paused: on **Resume**, each one waits for its next time rather than making up for the times it missed.
 
@@ -112,6 +112,8 @@ Each workflow's page lists its runs, and **Automations → Run history** lists e
 A run reads with the workflow's identity, which may read everything where the workflow belongs, so its steps' results, its variables, what its trigger handed it and whatever its expressions put into words, such as an approval's message or a notification's title, can hold what you may not read. Someone who may see the workflow but not all of that sees how each step went, what it logged and why it failed, without those: log lines leave out what expressions gave them, and they see an approval's message only when they may decide it. The run's page says when something is left out. Why a step failed never quotes what an expression gave; the log line beside it does, for those who may see it.
 
 The module's settings say for how many days the history of runs that ended is kept, and how many runs that ended each workflow keeps at most, older ones going first. Runs that haven't ended are kept, however old.
+
+Deleting a workflow cancels its runs that haven't ended and keeps its run history, which lists of runs leave out while the workflow is gone, for as long as the settings keep history. Undoing the deletion brings the workflow back with its runs; its schedules start counting again rather than making up for the time it was gone.
 
 ### Failure alerts
 
@@ -125,7 +127,7 @@ A notification says what the workflow's author wrote and links to the run, so a 
 - **Email addresses** in a server workflow can be any address. An account's workflow emails only its own people who may see it, by the address on their user. A reseller's workflow tells people, who get it by their notification settings, rather than addresses.
 - **Notification channels** are the server's, so only the server's own workflows use them.
 
-Saving a workflow refuses a recipient it may not tell, with why. People's access changes, so each message is checked again as a run sends it: someone who may no longer see the workflow isn't told, the step's log says so, and a notify step that told nobody fails.
+Saving a workflow refuses a recipient it may not tell, with why; a change checks the recipients it adds, and the approvers it asks, and not those named before, so pausing a workflow isn't held up by someone whose access changed since. People's access changes, so each message is checked again as a run sends it: someone who may no longer see the workflow isn't told, the step's log says so, and a notify step that told nobody fails.
 
 ## Import and export
 
@@ -164,7 +166,7 @@ The module's settings are part of its `core.module` resource, which you change l
 
 ## Health, metrics and events
 
-The module's health check says whether runs are being moved on, and warns when a run has been due for more than ten minutes without moving. Its metrics give the number of workflows, active and paused, the runs going on by state, the runs waiting for approval, and the runs that ended in the last day by how they ended. It sends events when a run starts, succeeds, fails, is canceled or skipped, and when an approval is asked for or expires without a decision.
+The module's health check says whether runs are being moved on, and warns when a run has been due for more than ten minutes without moving. Its metrics give the number of workflows, active and paused, the runs going on by state, the runs waiting for approval, and the runs that ended in the last day by how they ended. It sends events when a run starts, succeeds, fails, is canceled or skipped, and when an approval is asked for or expires without a decision. An approval's events name the run, the workflow, the step and who may decide, and leave out what the step asks, which the run's page shows only to those allowed to see it.
 
 ## For add-ons
 
@@ -172,4 +174,4 @@ Two hook points let add-ons take part in runs. `automations.run.before` runs bef
 
 ## Turning the module off
 
-Turning the module off stops every trigger and pauses runs where they are, and keeps the workflows and their history. Webhooks stop answering while it is off, as if they didn't exist, and nothing can start a run. Turning it on again carries on the runs that were going on; schedules missed meanwhile fire once, and events that happened meanwhile don't start runs. Removing the module deletes the workflows and their run history unless you choose to keep them.
+Turning the module off stops every trigger and pauses runs where they are, and keeps the workflows and their history. Webhooks stop answering while it is off, as if they didn't exist, and nothing can start a run. Turning it on again carries on the runs that were going on; schedules missed meanwhile fire once, and events that happened meanwhile don't start runs. Removing the module deletes the workflows and the run history, that of workflows deleted before included, unless you choose to keep them.

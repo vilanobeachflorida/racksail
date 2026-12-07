@@ -82,6 +82,10 @@ var (
 	ErrNotEmpty = errors.New("not empty")
 	ErrInvalid  = errors.New("invalid argument")
 	ErrTooLarge = errors.New("too large")
+	// ErrDenied is what a view reading for a user who isn't root refuses
+	// what the user may not reach, list or read with, as ReadingAs
+	// describes; the kernel's own refusals are never it.
+	ErrDenied = errors.New("permission denied")
 )
 
 // Owner names the user and group that own a file. Empty fields mean root.

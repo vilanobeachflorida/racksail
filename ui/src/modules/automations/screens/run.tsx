@@ -255,7 +255,7 @@ function RunScreen() {
               </Field>
             </div>
           </Alert>
-        ) : run.state === "waiting" && run.waiting ? (
+        ) : (run.state === "waiting" || run.state === "queued") && run.waiting ? (
           <Alert
             tone="info"
             title={intl.formatMessage(m("automations.run.waiting"), { reason: run.waiting.reason })}

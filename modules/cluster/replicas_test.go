@@ -627,6 +627,101 @@ func TestStandbyReplicasThatFail(t *testing.T) {
 	}
 }
 
+// A failover that stops once a replica took over has its server take
+// writes again, which the replica lacks. Tried again while the primary
+// answers, the failover doesn't run the server from that replica: it
+// refuses, unless it copies first, which seeds the replica anew. A primary
+// that doesn't answer takes no writes, so a failover then goes on.
+func TestFailoverAfterAReplicaTookOver(t *testing.T) {
+	ctx := t.Context()
+	mod := newReplicatingDatabases()
+	reps := mod.reps
+	e, m, web2, _ := clusterOfTwoWith(t, nil, nil, mod)
+	e.TurnOn(t, "databases")
+	servers, _ := standInServers(t, e, map[string]string{"a-maria": "mariadb", "b-pg": "postgresql"})
+	maria, pg := servers["a-maria"], servers["b-pg"]
+	name := map[store.ID]string{maria: "a-maria", pg: "b-pg"}
+	// The replicas are promoted in the order of their servers' IDs.
+	first, second := maria, pg
+	if second < first {
+		first, second = second, first
+	}
+	id := pairOf(t, e, m, web2, FailoverSpec{})
+	reps.set(func(f *fakeReplicas) {
+		f.failPromote[second] = errors.New("the replica didn't catch up with its server")
+	})
+	if err := m.failover(ctx, id, nil); err == nil || !strings.Contains(err.Error(), "didn't catch up") {
+		t.Fatalf("failing over with a replica that doesn't take over = %v", err)
+	}
+	reps.set(func(f *fakeReplicas) { clear(f.failPromote) })
+
+	calls := len(reps.Calls())
+	err := m.failover(ctx, id, nil)
+	if !ErrStandbyDiverged.Is(err) || !strings.Contains(err.Error(), name[first]) || strings.Contains(err.Error(), name[second]) {
+		t.Fatalf("failing over again while the primary answers = %v", err)
+	}
+	if got := reps.Calls()[calls:]; len(got) > 0 {
+		t.Errorf("the failover that refused did %q", got)
+	}
+	pair, err := Standby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pair.Status.State != StateStandingBy || len(pair.Status.Resources) > 0 {
+		t.Errorf("after the failover refused, the pair is %s with %v recorded", pair.Status.State, pair.Status.Resources)
+	}
+	for _, rid := range []store.ID{maria, pg} {
+		if r, err := e.Store.Get(ctx, rid); err != nil || r.Server != "" {
+			t.Fatalf("%s runs on %q after the failover refused, %v", rid, r.Server, err)
+		}
+	}
+
+	// With a primary that doesn't answer, the replica stands as it took
+	// over, and nothing counts as written since.
+	web3 := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13"}, true)
+	place := func(server store.ID) {
+		t.Helper()
+		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+			r, err := tx.Get(ctx, first)
+			if err != nil {
+				return err
+			}
+			r.Server = server
+			return tx.Update(ctx, r)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	place(web3)
+	down := *pair
+	down.Spec.Primary = web3
+	if got := m.divergedReplicas(ctx, &down); len(got) > 0 {
+		t.Errorf("with a primary that doesn't answer, %v count as having taken writes", got)
+	}
+	place("")
+	if err := e.Runner.Reconcile(ctx, first, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Copying first seeds the replica anew, from the server as it is now,
+	// and the failover goes on.
+	calls = len(reps.Calls())
+	if err := m.failoverWith(ctx, id, FailoverInput{CopyFirst: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := reps.Calls()[calls:]
+	seed, promote := slices.Index(got, "seed "+name[first]+" on "+where(web2)), slices.Index(got, "promote "+name[first]+" from the panel's server")
+	if seed < 0 || promote < seed {
+		t.Errorf("failing over with a copy first did %q", got)
+	}
+	if pair, err = Standby.Get(ctx, e.Store, id); err != nil {
+		t.Fatal(err)
+	}
+	if pair.Status.State != StateFailedOver {
+		t.Errorf("after failing over with a copy first, the pair is %s (%q)", pair.Status.State, pair.Status.Error)
+	}
+}
+
 // Removing a pair has its primary's database servers keep no replicas on
 // its standby.
 func TestRemovingAPairDropsItsReplicas(t *testing.T) {
