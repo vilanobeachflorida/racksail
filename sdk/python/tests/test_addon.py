@@ -1,6 +1,8 @@
 import base64
+import contextlib
 import copy
 import datetime
+import io
 import json
 import os
 import pathlib
@@ -16,6 +18,13 @@ import unittest
 import racksail_addon
 from racksail_addon import _yaml
 from racksail_addon.testing import FakePanel, Failure, diff
+
+from quiet import quiet
+
+
+def setUpModule():
+    quiet()
+
 
 MANIFEST = {
     "id": "site-helper",
@@ -500,6 +509,34 @@ class DeadlineTest(unittest.TestCase):
         self.assertTrue(1 < left["validate"] <= 1.5, left)
         self.assertTrue(1 < left["modify"] <= 2, left)
         self.assertIsNone(racksail_addon.Call({}).time_left())
+
+
+class QuietTest(unittest.TestCase):
+    # The tests make the add-on refuse calls, and it logs each refusal as a
+    # warning: those stay out of make check's output, which keeps to what
+    # went wrong, while an error the add-on logs still shows there.
+    def test_refusals_stay_out_of_the_output_and_errors_dont(self):
+        addon = bare()
+        addon.provide_dns(lambda settings: None)
+
+        @addon.route("POST", "/fail", summary="Fail")
+        def fail(request):
+            raise RuntimeError("the disk is full")
+
+        with FakePanel(addon) as panel:
+            with contextlib.redirect_stderr(io.StringIO()) as output, self.assertRaises(Failure):
+                panel.provide("dns", "records", {}, 1)
+            self.assertEqual(output.getvalue(), "")
+            # The add-on still logs the refusal, for whoever runs it.
+            with self.assertLogs("racksail_addon", "WARNING") as logs, self.assertRaises(Failure):
+                panel.provide("dns", "records", {}, 1)
+            self.assertEqual(logs.output, ["WARNING:racksail_addon:answering POST /provide/dns/records: "
+                                           "the records call can't be read: it isn't an object"])
+            with contextlib.redirect_stderr(io.StringIO()) as output:
+                status, _ = panel.request("POST", "/fail")
+            self.assertEqual(status, 500)
+            self.assertIn("answering POST /routes/fail", output.getvalue())
+            self.assertIn("RuntimeError: the disk is full", output.getvalue())
 
 
 class ListenTest(unittest.TestCase):

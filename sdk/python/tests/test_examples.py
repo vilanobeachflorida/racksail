@@ -7,6 +7,8 @@ from unittest import mock
 from racksail_addon import APIError
 from racksail_addon.testing import ACTOR, FakePanel, Failure
 
+from quiet import quiet
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "examples"))
 
 import chat_notifier  # noqa: E402
@@ -14,6 +16,10 @@ import deploy_guard  # noqa: E402
 
 SLACK_ROOM = "https://hooks.slack.com/services/T000/B000/XXXX"
 DISCORD_ROOM = "https://discord.com/api/webhooks/123/abc"
+
+
+def setUpModule():
+    quiet()
 
 
 class DeployGuardTest(unittest.TestCase):
