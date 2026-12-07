@@ -49,7 +49,8 @@ for (const id of ids) {
     if (nothingToTurnOn) {
       await expect(page.getByRole("dialog")).toHaveCount(0);
     }
-    // The wizard goes on to the server's names once the profile is applied.
+    // The wizard goes on to the server's names once the profile's job has
+    // turned its modules on, not as soon as the panel took the change.
     await expect(page.getByRole("heading", { level: 2, name: "Names" })).toBeVisible({ timeout: 120_000 });
     await expect(page.getByRole("button", { name: "Profile done" })).toBeVisible();
 

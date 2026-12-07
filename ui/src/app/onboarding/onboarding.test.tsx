@@ -1,11 +1,19 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Globe } from "lucide-react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
+import type { Job } from "@/lib/changes";
 import { shellMessages } from "@/lib/i18n";
 import type { ModuleUI } from "@/modules/types";
-import { fakeApi, json, renderApp, renderShell, renderWithProviders } from "@/test/render";
+import {
+  fakeApi,
+  fakeLive,
+  json,
+  renderApp,
+  renderShell,
+  renderWithProviders,
+} from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { type StepId, splitName, stepIds, suggestModel } from "./api";
 import { Outcome } from "./checks";
@@ -371,6 +379,102 @@ describe("the setup wizard", () => {
     expect(await screen.findByRole("heading", { name: "Names" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(saved).toEqual([{ steps: [{ id: "profile", state: "done" }] }]);
+  });
+
+  /**
+   * The wizard at its profile step, offering Web hosting, whose preview
+   * applies as the job job_profile, which the test drives through its
+   * stream; saved holds what the wizard saved of its steps.
+   */
+  async function applyWebHosting() {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    let state = wizard();
+    const { live, sources } = fakeLive();
+    const running: Job = {
+      id: "job_profile",
+      type: "changeset.apply",
+      title: "Turn on the Web hosting profile",
+      state: "running",
+      progress: { done: 1, total: 4, message: "Installing Caddy" },
+      attempt: 1,
+      createdAt: "2026-11-16T00:00:00Z",
+    };
+    const preview = changeSet({ title: "Turn on the Web hosting profile", risk: "low" });
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(state),
+      "PUT /api/v1/setup": async (request) => {
+        const body = (await request.json()) as { steps: { id: StepId; state: string }[] };
+        saved.push(body);
+        state = wizard({ [body.steps[0]?.id ?? "profile"]: body.steps[0]?.state });
+        return json(state);
+      },
+      "GET /api/v1/modules/profiles": () =>
+        json({
+          profiles: [
+            {
+              id: "web-hosting",
+              name: "Web hosting",
+              description: "Sites with their mail and DNS.",
+              modules: ["network", "web"],
+            },
+          ],
+        }),
+      "POST /api/v1/modules/profiles/web-hosting": () => json({ skipped: [], changeSet: preview }),
+      [`POST /api/v1/changesets/${preview.id}/apply`]: () =>
+        json({ ...preview, dryRun: false, state: "applying", job: running.id }, 202),
+      "GET /api/v1/jobs/job_profile": () => json(running),
+      "GET /api/v1/network/settings": () => json(settings),
+      "POST /api/v1/setup/checks": () =>
+        json({ addresses: publicAddresses, checkedAt: "2026-11-16T00:00:00Z" }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {}, live });
+    await user.click(await screen.findByRole("radio", { name: /^Web hosting/ }));
+    await user.click(screen.getByRole("button", { name: "Preview and apply" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+    expect(
+      await screen.findByRole("progressbar", { name: "Turning on the profile's modules" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Installing Caddy")).toBeInTheDocument();
+    const stream = await waitFor(() => {
+      const found = sources.find((s) => s.url === "/api/v1/jobs/job_profile/stream");
+      expect(found).toBeDefined();
+      return found;
+    });
+    act(() => stream?.open());
+    return { saved, running, stream };
+  }
+
+  it("goes on from the profile once its modules are on, not once the panel took it", async () => {
+    const { saved, running, stream } = await applyWebHosting();
+    // The panel took the change, and its job is still turning modules on.
+    expect(screen.queryByRole("heading", { name: "Names" })).not.toBeInTheDocument();
+    expect(saved).toEqual([]);
+    act(() => stream?.emit("job", { ...running, progress: { done: 3, total: 4 } }));
+    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "75");
+    act(() =>
+      stream?.emit("job", { ...running, state: "succeeded", progress: { done: 4, total: 4 } }),
+    );
+    expect(await screen.findByRole("heading", { name: "Names" })).toBeInTheDocument();
+    expect(saved).toEqual([{ steps: [{ id: "profile", state: "done" }] }]);
+  });
+
+  it("stays on the profile, saying why, when its modules weren't all turned on", async () => {
+    const { saved, running, stream } = await applyWebHosting();
+    act(() =>
+      stream?.emit("job", {
+        ...running,
+        state: "failed",
+        error: { code: "core.unavailable", message: "The mirror didn't answer." },
+      }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The profile's modules weren't all turned on");
+    expect(alert).toHaveTextContent("The mirror didn't answer.");
+    expect(screen.getByRole("button", { name: "Preview and apply" })).toBeEnabled();
+    expect(screen.queryByRole("heading", { name: "Names" })).not.toBeInTheDocument();
+    expect(saved).toEqual([]);
   });
 
   it("previews a profile with the modules it turns on by name, in the panel's words", async () => {

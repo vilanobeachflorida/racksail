@@ -9,10 +9,10 @@ import {
   DialogTitle,
 } from "@/design/components/ui/dialog";
 import { toast } from "@/design/components/ui/toaster";
-import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import { errorMessage } from "@/lib/errors";
+import { applyPreview } from "../screens/changes/api";
 import { settingsChangeMessages as m } from "../screens/messages";
 import { useKindLabels } from "../screens/resources/labels";
 
@@ -54,9 +54,15 @@ export type PreviewOutcome = "shown" | "unchanged" | "failed";
 /**
  * Runs a change the way every change runs: a preview first, applied only
  * when the person agrees. A preview is applied as it was shown, or sent
- * again when the request asks for that.
+ * again when the request asks for that. onApplied gets the change set the
+ * panel took, whose job may still be running, or undefined for a request
+ * sent again, whose answer is the request's own.
  */
-export function useChangeFlow({ onApplied }: { onApplied?: () => void } = {}) {
+export function useChangeFlow({
+  onApplied,
+}: {
+  onApplied?: (applied: ChangeSet | undefined) => void;
+} = {}) {
   const api = useApi();
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -94,19 +100,16 @@ export function useChangeFlow({ onApplied }: { onApplied?: () => void } = {}) {
     }
     setBusy(true);
     try {
+      let applied: ChangeSet | undefined;
       if (pending.resend) {
         await pending.request(false);
       } else {
-        await unwrap(
-          api.POST("/api/v1/changesets/{id}/apply", {
-            params: { path: { id: pending.preview.id } },
-          }),
-        );
+        applied = await applyPreview(api, pending.preview.id);
       }
       toast.success(intl.formatMessage(m.changeApplied, { title: pending.preview.title }));
       setPending(null);
       await queryClient.invalidateQueries();
-      onApplied?.();
+      onApplied?.(applied);
     } catch (error) {
       toast.error(errorMessage(intl, error));
     } finally {
