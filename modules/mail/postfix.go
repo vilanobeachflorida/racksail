@@ -23,8 +23,9 @@ import (
 // postfixUnit is the unit that reloads Postfix's configuration.
 const postfixUnit = "postfix.service"
 
-// maxPostfixConfig bounds a file the operation reads back to compare.
-const maxPostfixConfig = 4 << 20
+// maxConfigRead bounds a file the operations that write Postfix's and
+// Cyrus's configuration read back to compare.
+const maxConfigRead = 4 << 20
 
 // PostfixService is a line of master.cf.
 type PostfixService struct {
@@ -128,6 +129,12 @@ func (in PostfixInput) files() []postfixFile {
 // ships, which purging it leaves.
 var postfixOwnFiles = []string{render.SASLDir, render.OwnAddressesTable, render.LocalHeaderChecks}
 
+// postfixFiles are every file ConfigurePostfix writes.
+var postfixFiles = []string{
+	render.PostfixDir + "/main.cf", render.PostfixDir + "/master.cf", render.OwnAddressesTable, render.LocalHeaderChecks,
+	render.SASLDir + "/smtpd.conf", render.SASLDir + "/" + render.LocalSASLName + ".conf", render.SASLDir + "/" + render.CyrusSASLName + ".conf",
+}
+
 // ConfigurePostfix writes Postfix's configuration and has it reload.
 var ConfigurePostfix = agent.Register(agent.Def[PostfixInput, agent.Result]{
 	Name:    "mail.ConfigurePostfix",
@@ -162,12 +169,14 @@ var ConfigurePostfix = agent.Register(agent.Def[PostfixInput, agent.Result]{
 				return agent.Result{}, err
 			}
 			if same {
+				env.RememberFile(ctx, f.path, f.content)
 				continue
 			}
 			if !env.Check {
 				if err := files.WriteFile(ctx, f.path, f.content, 0o644, system.Owner{}); err != nil {
 					return agent.Result{}, err
 				}
+				env.RememberFile(ctx, f.path, f.content)
 			}
 			res.Changed = true
 			res.Effects = append(res.Effects, system.Effect{Type: system.EffectFile, Action: "write", Target: f.path, DiskBytes: int64(len(f.content))})
@@ -197,7 +206,8 @@ var RemovePostfixFiles = agent.Register(agent.Def[NoInput, agent.Result]{
 	Name:    "mail.RemovePostfixFiles",
 	Summary: "Remove Racksail's Postfix files",
 	Description: "Removes the files Racksail adds to those Postfix's package ships, which purging the package leaves: Cyrus SASL's " +
-		"settings, the table of the server's own addresses and the sendmail command's header checks.",
+		"settings, the table of the server's own addresses and the sendmail command's header checks. None of the files " +
+		"ConfigurePostfix wrote is checked for changes afterwards.",
 	Effects: func(NoInput) []system.Effect {
 		out := make([]system.Effect, 0, len(postfixOwnFiles))
 		for _, p := range postfixOwnFiles {
@@ -208,6 +218,7 @@ var RemovePostfixFiles = agent.Register(agent.Def[NoInput, agent.Result]{
 	Run: func(ctx context.Context, env *agent.Env, _ NoInput) (agent.Result, error) {
 		var res agent.Result
 		if _, err := env.System.Files.Stat(ctx, render.PostfixDir); missing(err) {
+			env.Forget(ctx, postfixFiles...)
 			return res, nil
 		} else if err != nil {
 			return res, err
@@ -227,6 +238,9 @@ var RemovePostfixFiles = agent.Register(agent.Def[NoInput, agent.Result]{
 			res.Changed = true
 			res.Effects = append(res.Effects, system.Effect{Type: system.EffectFile, Action: "remove", Target: p})
 		}
+		// None of what ConfigurePostfix wrote is Racksail's to put back any
+		// more: main.cf and master.cf stay for purging Postfix's package.
+		env.Forget(ctx, postfixFiles...)
 		return res, nil
 	},
 })
@@ -240,25 +254,32 @@ func (NoInput) Validate() error { return nil }
 // writtenAs reports whether a file is already as the operation writes it:
 // the same contents, root's, readable by all and written by root alone.
 func writtenAs(ctx context.Context, files system.Files, f postfixFile) (bool, error) {
-	info, err := files.Stat(ctx, f.path)
+	return writtenWith(ctx, files, f.path, f.content, 0o644, "root")
+}
+
+// writtenWith reports whether a file is already as an operation writes
+// it: the same contents, owned by root and the group given, with the
+// permissions given.
+func writtenWith(ctx context.Context, files system.Files, p string, content []byte, perm fs.FileMode, group string) (bool, error) {
+	info, err := files.Stat(ctx, p)
 	switch {
 	case missing(err):
 		return false, nil
 	case err != nil:
 		return false, err
 	case info.IsDir():
-		return false, fmt.Errorf("%s is a directory: %w", f.path, system.ErrExists)
-	case info.IsSymlink() || info.Perm() != 0o644 || info.Owner != "root" || info.Group != "root":
+		return false, fmt.Errorf("%s is a directory: %w", p, system.ErrExists)
+	case info.IsSymlink() || info.Perm() != perm || info.Owner != "root" || info.Group != group:
 		return false, nil
 	}
-	current, err := files.ReadFile(ctx, f.path, maxPostfixConfig)
+	current, err := files.ReadFile(ctx, p, maxConfigRead)
 	if errors.Is(err, system.ErrTooLarge) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	return bytes.Equal(current, f.content), nil
+	return bytes.Equal(current, content), nil
 }
 
 // ensureRootDir makes a directory of root's that all may read, unless it

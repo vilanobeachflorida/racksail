@@ -167,3 +167,93 @@ func TestPostfixSettingsWriteTheSame(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Cyrus's master runs as root until it has bound its services, so no
+// setting of imapd.conf decides as whom Cyrus runs, where its master
+// writes as it starts or which programs it runs, for Cyrus or for one
+// service, and cyrus.conf runs only Cyrus's own programs, reading no other
+// imapd.conf, with START recovering Cyrus's databases alone and services
+// listening on the network or in the mail module's spool.
+func TestCyrusRootStaysCyruss(t *testing.T) {
+	for name, value := range map[string]string{
+		"cyrus_user":           "root",
+		"imap_cyrus_user":      "root",
+		"cyrus_group":          "root",
+		"master_pid_file":      "/etc/cron.d/racksail",
+		"master_ready_file":    "/etc/cron.d/racksail",
+		"debug_command":        "/srv/racksail/x/evil %s %d %d",
+		"imapd_debug_command":  "/srv/racksail/x/evil",
+		"annotation_callout":   "/srv/racksail/x/evil",
+		"notify_external":      "/srv/racksail/x/evil",
+		"lmtp_notify_external": "/srv/racksail/x/evil",
+		"@include":             "/srv/racksail/x/imapd.conf",
+		"servername":           "mail.example.net\ncyrus_user: root",
+	} {
+		doc := IMAPDDoc(server())
+		doc[name] = value
+		if CheckIMAPD(doc) == nil {
+			t.Errorf("imapd.conf took %s = %q", name, value)
+		}
+	}
+	for what, change := range map[string]func(doc Patched){
+		"a start of another program": func(doc Patched) { doc["start"] = Patched{"recover": Patched{"cmd": "squatter"}} },
+		"recovery with more":         func(doc Patched) { doc["start"] = Patched{"recover": Patched{"cmd": "ctl_cyrusdb -r -x"}} },
+		"a section of no one's":      func(doc Patched) { doc["evil"] = Patched{"x": Patched{"cmd": "imapd"}} },
+		"a program by path": func(doc Patched) {
+			doc["services"].(Patched)["imap"] = Patched{"cmd": "/srv/racksail/x/imapd", "listen": "imap"}
+		},
+		"another imapd.conf": func(doc Patched) {
+			doc["services"].(Patched)["imap"] = Patched{"cmd": "imapd -C /srv/racksail/x/imapd.conf", "listen": "imap"}
+		},
+		"another imapd.conf among flags": func(doc Patched) {
+			doc["services"].(Patched)["imap"] = Patched{"cmd": "imapd -sC x", "listen": "imap"}
+		},
+		"an argument that's a path": func(doc Patched) {
+			doc["events"].(Patched)["tlsprune"] = Patched{"cmd": "tls_prune /srv/racksail/x", "at": "0400"}
+		},
+		"a socket outside the spool": func(doc Patched) {
+			doc["services"].(Patched)["lmtpunix"] = Patched{"cmd": "lmtpd", "listen": "/etc/shadow"}
+		},
+		"a socket climbing out of the spool": func(doc Patched) {
+			doc["services"].(Patched)["lmtpunix"] = Patched{"cmd": "lmtpd", "listen": SpoolDir + "/lmtp/../../../etc/shadow"}
+		},
+		"a setting entries don't have": func(doc Patched) {
+			doc["services"].(Patched)["imap"] = Patched{"cmd": "imapd", "listen": "imap", "env": "LD_PRELOAD=/x.so"}
+		},
+		"a value that isn't one": func(doc Patched) {
+			doc["services"].(Patched)["imap"] = Patched{"cmd": "imapd", "listen": "imap", "maxchild": "1 listen=/etc/shadow"}
+		},
+		"an event at no time": func(doc Patched) {
+			doc["events"].(Patched)["tlsprune"] = Patched{"cmd": "tls_prune", "at": "2500"}
+		},
+	} {
+		doc := CyrusDoc(server())
+		change(doc)
+		if CheckCyrus(doc) == nil {
+			t.Errorf("cyrus.conf took %s", what)
+		}
+	}
+	// What the module renders passes, also with a service listening on a
+	// socket of its own in the spool.
+	doc := CyrusDoc(server())
+	doc["services"].(Patched)["lmtpother"] = Patched{"cmd": "lmtpd -a", "listen": LMTPDir + "/other.sock", "proto": "tcp", "babysit": "yes"}
+	if err := CheckCyrus(doc); err != nil {
+		t.Error(err)
+	}
+}
+
+// The agent takes imapd.conf and cyrus.conf as settings and entries, and
+// writes what the module would have written from its documents.
+func TestCyrusDocumentsRoundTrip(t *testing.T) {
+	imapd := WithCyrusSenders(IMAPDDoc(server()), "sieve-s3cret", "jmap-s3cret")
+	if got, want := WriteIMAPD(IMAPDOf(IMAPDSettings(imapd))), WriteIMAPD(imapd); !bytes.Equal(got, want) {
+		t.Errorf("imapd.conf from its settings =\n%s\nwant\n%s", got, want)
+	}
+	cyrus := CyrusDoc(server())
+	if got, want := WriteCyrus(CyrusOf(CyrusEntries(cyrus))), WriteCyrus(cyrus); !bytes.Equal(got, want) {
+		t.Errorf("cyrus.conf from its entries =\n%s\nwant\n%s", got, want)
+	}
+	if err := CheckCyrus(CyrusOf(CyrusEntries(cyrus))); err != nil {
+		t.Error(err)
+	}
+}

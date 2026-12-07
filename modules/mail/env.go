@@ -606,10 +606,7 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 		steps = append(steps,
 			dir(render.SpoolDir, 0o755, system.Owner{}),
 			dir(render.LMTPDir, 0o750, system.Owner{User: "cyrus", Group: "postfix"}),
-			writeConfig("Configure Cyrus IMAP", []ConfigFile{
-				file(render.IMAPDConf, render.WriteIMAPD(render.WithCyrusSenders(imapd, sieve, jmap)), 0o640, system.Owner{Group: "mail"}),
-				file(render.CyrusConf, render.WriteCyrus(cyrusDoc), 0o644, system.Owner{}),
-			}, []string{"cyrus-imapd.service"}, nil),
+			ConfigureCyrus.Titled("Configure Cyrus IMAP", cyrusInput(imapd, cyrusDoc, sieve, jmap)),
 		)
 	}
 	var units []string

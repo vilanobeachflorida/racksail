@@ -3,6 +3,7 @@ package mail
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -168,6 +169,20 @@ func TestConfigurePostfix(t *testing.T) {
 		t.Errorf("Postfix reloaded %d times, want once", n)
 	}
 
+	// A file changed by hand is drift, which writing it again puts right.
+	if err := files.WriteFile(ctx, render.PostfixDir+"/main.cf", []byte("daemon_directory = /opt/racksail/x\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := drift(t, c); len(got) != 1 || got[0].Target != render.PostfixDir+"/main.cf" || got[0].Reason != "changed" {
+		t.Errorf("drift = %+v, want main.cf changed", got)
+	}
+	if fixed, err := ConfigurePostfix.Call(ctx, c, in, agent.CallOptions{}); err != nil || !fixed.Changed {
+		t.Fatalf("putting main.cf back = %+v, %v", fixed, err)
+	}
+	if got := drift(t, c); len(got) != 0 {
+		t.Errorf("drift after putting main.cf back = %+v", got)
+	}
+
 	// Removing the module takes away the files Racksail adds, and leaves
 	// Postfix's own to purging its package.
 	removed, err := RemovePostfixFiles.Call(ctx, c, NoInput{}, agent.CallOptions{})
@@ -185,4 +200,27 @@ func TestConfigurePostfix(t *testing.T) {
 	if again, err := RemovePostfixFiles.Call(ctx, c, NoInput{}, agent.CallOptions{}); err != nil || again.Changed {
 		t.Errorf("removing again = %+v, %v; want nothing to change", again, err)
 	}
+	// Nothing ConfigurePostfix wrote is drift once it's gone, main.cf
+	// included when purging Postfix's package takes it.
+	if err := files.Remove(ctx, render.PostfixDir+"/main.cf"); err != nil {
+		t.Fatal(err)
+	}
+	if got := drift(t, c); len(got) != 0 {
+		t.Errorf("drift after removing the module = %+v", got)
+	}
+	for _, f := range in.files() {
+		if !slices.Contains(postfixFiles, f.path) {
+			t.Errorf("RemovePostfixFiles doesn't forget %s", f.path)
+		}
+	}
+}
+
+// drift is what the agent finds changed on the machine.
+func drift(t *testing.T, c agent.Client) []agent.Drift {
+	t.Helper()
+	report, err := agent.CheckDrift.Call(context.Background(), c, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report.Drift
 }
