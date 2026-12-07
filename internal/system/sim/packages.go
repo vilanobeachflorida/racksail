@@ -660,8 +660,10 @@ func (m *Machine) rebootLocked() {
 		m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool { return mt.Source == m.crypts[name].Volume.Path })
 		m.closeVolume(name)
 	}
-	// /run is empty again, and with it what a runtime set-property kept.
+	// /run is empty again, and with it what a runtime set-property kept
+	// and the pins.
 	m.removeTree(system.RuntimeControlDir)
+	m.pinsRebooted()
 	for pid := range m.procs {
 		if pid != 1 {
 			delete(m.procs, pid)

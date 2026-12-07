@@ -77,6 +77,10 @@ type ShareStatus struct {
 	NFS       string         `json:"nfs,omitempty" doc:"What NFS clients mount" example:"nas:/mnt/racksail/tank/shares/share_01k7/data"`
 	WebDAV    string         `json:"webdav,omitempty" doc:"The share's WebDAV address" example:"https://webdav-0a1b2c3d.nas.example.com/Media/"`
 	Snapshots []SnapshotInfo `json:"snapshots,omitempty" doc:"The share's snapshots, newest first"`
+	// NFSGroupID is the ID of the group the share's files belong to. The
+	// users of an NFS client who keep their own IDs open the share only
+	// as members of a group with that ID on their machine.
+	NFSGroupID int `json:"nfsGroupId,omitempty" doc:"The ID of the group the share's files belong to, which the users of an NFS client who keep their own IDs need among their groups to open the share; set while the share is exported over NFS" example:"996"`
 	// RecycleFiles and RecycleBytes are what the recycle bin holds.
 	RecycleFiles int   `json:"recycleFiles,omitempty" doc:"How many files the recycle bin holds"`
 	RecycleBytes int64 `json:"recycleBytes,omitempty" doc:"What the recycle bin holds, in bytes"`

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import type { PanelSession } from "@/lib/api/session";
 import { loadModules } from "@/modules/registry";
 import { hasRest } from "@/modules/types";
 import { renderApp } from "@/test/render";
@@ -45,18 +46,61 @@ function words(id: string): Record<string, string> {
   );
 }
 
+/** Waits for a settings page to load. */
+async function loaded() {
+  await waitFor(
+    () => {
+      expect(document.querySelector("main")?.textContent?.trim()).toBeTruthy();
+      expect(document.querySelector("[data-slot='skeleton'], [aria-busy='true']")).toBeNull();
+    },
+    { timeout: 15_000 },
+  );
+}
+
 /** What a settings page shows once it has loaded. */
 async function shown(path: string): Promise<string> {
   const { unmount } = renderApp(specApi(), path);
   try {
-    await waitFor(
-      () => {
-        expect(document.querySelector("main")?.textContent?.trim()).toBeTruthy();
-        expect(document.querySelector("[data-slot='skeleton'], [aria-busy='true']")).toBeNull();
-      },
-      { timeout: 15_000 },
-    );
+    await loaded();
     return document.querySelector("main")?.textContent ?? "";
+  } finally {
+    unmount();
+  }
+}
+
+/** Someone who may see everything in the panel and change nothing. */
+const looker: PanelSession = {
+  user: { id: "user_01k70000000000000000000009", name: "Lee" },
+  permissions: ["*.read"],
+  modules: Object.fromEntries(Object.keys(manifests).map((id) => [id, "active"])),
+};
+
+// What someone fills in or presses in a form.
+const controls =
+  "input, select, textarea, button, [role='switch'], [role='checkbox'], [role='radio'], [role='combobox'], [role='slider']";
+
+/**
+ * How a settings page stands for someone, once it has loaded: whether it
+ * says why they can't change the settings, and the controls of its forms
+ * that show any of the settings' labels, which are the settings' own.
+ */
+async function standing(
+  path: string,
+  labels: string[],
+  note: string,
+  session?: PanelSession,
+): Promise<{ says: boolean; controls: Element[] }> {
+  const { unmount } = renderApp(specApi(), path, session ? { session } : {});
+  try {
+    await loaded();
+    const main = document.querySelector("main");
+    const forms = [...(main?.querySelectorAll("form") ?? [])].filter((form) =>
+      labels.some((label) => form.textContent?.includes(label)),
+    );
+    return {
+      says: main?.textContent?.includes(note) ?? false,
+      controls: forms.flatMap((form) => [...form.querySelectorAll(controls)]),
+    };
   } finally {
     unmount();
   }
@@ -92,6 +136,45 @@ describe("every module's own settings", () => {
       const missing = (text: string) => labels.filter((label) => !text.includes(label));
       const best = texts.map(missing).sort((a, b) => a.length - b.length)[0] ?? labels;
       expect(best, `settings of ${id} that none of its settings pages shows`).toEqual([]);
+    },
+  );
+});
+
+describe("every module's own settings, for someone who may only see them", () => {
+  it.each(settled)(
+    "%s shows its settings turned off, and says why",
+    { timeout: 120_000 },
+    async (id, manifest) => {
+      const [module] = await loadModules([id as never]);
+      const rest = module && hasRest(module) ? (await module.rest()).default : module;
+      const catalog = words(id);
+      const note = catalog[`${id}.settings.readOnly`];
+      expect(note, `${id}.settings.readOnly in ${id}'s catalogs`).toBeTruthy();
+      const labels = paths(manifest.settings as Schema).map(
+        (path) => catalog[`${id}.settings.fields.${path}`] ?? path,
+      );
+      let said = false;
+      for (const page of rest?.settings ?? []) {
+        const path = `/settings/${id}/${page.id}`;
+        const looked = await standing(path, labels, note as string, looker);
+        said ||= looked.says;
+        for (const control of looked.controls) {
+          expect(control, `${path}: ${control.outerHTML.slice(0, 120)}`).toBeDisabled();
+        }
+        if (looked.controls.length > 0) {
+          expect(looked.says, `${path} doesn't say why its settings are turned off`).toBe(true);
+          // Someone who may change them finds them on, without the note.
+          const changer = await standing(path, labels, note as string);
+          expect(changer.says, `${path} says so to someone who may change them`).toBe(false);
+          expect(
+            changer.controls.find((c) => c.matches("button[type='submit']")),
+            `${path}'s button`,
+          ).toBeEnabled();
+        }
+      }
+      expect(said, `none of ${id}'s settings pages says why its settings can't be changed`).toBe(
+        true,
+      );
     },
   );
 });

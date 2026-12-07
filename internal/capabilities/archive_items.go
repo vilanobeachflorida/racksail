@@ -42,9 +42,12 @@ const (
 // ItemOrder is the order items are imported in, so that what an item
 // refers to is there first: pools before the shares, apps and VMs on them,
 // databases before the sites that use them, mail domains before their
-// mailboxes, share users before their groups and both before the shares
-// they reach, checks before the alert rules that watch them, and sites
-// before their analytics.
+// mailboxes, share users before the share groups that list them as members
+// and both before the shares they reach, checks before the alert rules
+// that watch them, and sites before their analytics. It follows how items
+// refer to each other, not the resources made of them: one importer takes
+// share users, groups and shares together, and makes the groups first,
+// since a share user's resource names the groups it is in.
 var ItemOrder = []ItemType{
 	ItemPool, ItemPlan, ItemDNSZone, ItemCertificate, ItemDatabase, ItemDatabaseUser, ItemMailDomain, ItemMailbox,
 	ItemMailAlias, ItemAutoresponder, ItemSite, ItemCronJob, ItemSFTPUser, ItemShareUser, ItemShareGroup, ItemShare, ItemApp, ItemVM,

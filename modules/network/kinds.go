@@ -299,7 +299,7 @@ func (s BanSettings) ipv6Network() int {
 
 // Jail is one watcher's settings.
 type Jail struct {
-	Name     string `json:"name" enum:"ssh,sftp,panel,mail,wordpress" doc:"What the watcher watches"`
+	Name     string `json:"name" enum:"ssh,sftp,panel,mail,wordpress,smb,webdav" doc:"What the watcher watches"`
 	Disabled bool   `json:"disabled,omitempty" doc:"Whether this watcher is off"`
 	// MaxRetry failures within FindTime ban an address for BanTime.
 	MaxRetry int `json:"maxRetry,omitempty" minimum:"0" maximum:"1000" doc:"Failures that ban an address"`

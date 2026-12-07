@@ -344,6 +344,7 @@ func TestPublishingThroughTheEdge(t *testing.T) {
 	scope := te.Account(t)
 	api := web("api", capabilities.EdgePublic)
 	api.Host, api.Path, api.Upstream = "Media.Example.org.", "/api/", capabilities.EdgeUpstream{Network: "unix", Address: "/srv/apps/media.sock"}
+	api.SignIns = capabilities.EdgeWebDAVSignIns
 	app := te.newApp(t, scope, appSpec{Publications: []capabilities.EdgePublication{web("web", capabilities.EdgePanel), api}})
 
 	have := te.publications(t, app)
@@ -371,8 +372,13 @@ func TestPublishingThroughTheEdge(t *testing.T) {
 	if r := routes[string(other.ID)+"/web"]; r.Auth != nil || r.Path != "/api" || r.Hosts[0] != "media.example.org" || r.Handler.Upstreams[0].Address != "/srv/apps/media.sock" {
 		t.Errorf("the public route = %+v", r)
 	}
+	// The edge watches the sign-ins of what asks it to, and only those.
+	if a, w := routes[string(other.ID)+"/web"], routes[string(pub.ID)+"/web"]; a.SignIns != edge.AppWebDAV || w.SignIns != "" {
+		t.Errorf("the routes watch the sign-ins %q and %q", a.SignIns, w.SignIns)
+	}
 	edges, _ := capabilities.Edge.Get(te.Capabilities)
-	if list, err := edges.Publications(context.Background(), te.Store, app); err != nil || len(list) != 2 || list[0].Name != "api" || list[1].Host != pub.Spec.Host {
+	if list, err := edges.Publications(context.Background(), te.Store, app); err != nil || len(list) != 2 || list[0].Name != "api" || list[1].Host != pub.Spec.Host ||
+		list[0].SignIns != capabilities.EdgeWebDAVSignIns {
 		t.Errorf("Publications = %+v, %v", list, err)
 	}
 
@@ -506,6 +512,7 @@ func TestPublishRefuses(t *testing.T) {
 		"a bad permission":    func(p *capabilities.EdgePublication) { p.Permission = "everything" },
 		"a bad health path":   func(p *capabilities.EdgePublication) { p.HealthPath = "health" },
 		"no host or hostname": func(p *capabilities.EdgePublication) { p.Host = "" },
+		"unknown sign-ins":    func(p *capabilities.EdgePublication) { p.SignIns = "ldap" },
 	}
 	for name, change := range bad {
 		p := web("web", capabilities.EdgePanel)

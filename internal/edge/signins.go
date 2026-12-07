@@ -21,7 +21,10 @@ import (
 // to the web apps it serves that failed, in a line of its log, which they
 // read from the journal: WordPress answers a failed sign-in on wp-login.php
 // with the form again rather than a redirect, and one on xmlrpc.php with a
-// fault whose code is 403, as many times as one request tried.
+// fault whose code is 403, as many times as one request tried. An upstream
+// that asks for HTTP sign-ins, as WebDAV does, answers a request whose
+// credentials it refuses with 401; only the edge sees where those come
+// from, since the upstream sees every request come from the edge.
 
 // SignInFailedMessage is the message of the line the edge logs for each
 // request with failed sign-ins.
@@ -35,8 +38,14 @@ const (
 	signInFailures = "failures"
 )
 
-// AppWordPress is the app whose sign-ins the edge watches.
-const AppWordPress = "wordpress"
+// The apps whose sign-ins the edge watches.
+const (
+	AppWordPress = "wordpress"
+	// AppWebDAV names HTTP sign-ins, which the shares module's WebDAV
+	// server asks for; a route whose upstream asks for them names it in
+	// SignIns.
+	AppWebDAV = "webdav"
+)
 
 // SignInFailure is a request with sign-ins that failed.
 type SignInFailure struct {
@@ -55,9 +64,16 @@ const maxFaultScan = 256 << 10
 // failed, once for each one a multicall tried.
 var rpcSignInFault = lazyregexp.New(`<name>faultCode</name>\s*<value>\s*<(?:int|i4)>\s*403\s*</(?:int|i4)>`)
 
-// signInKind says which sign-ins a request may be: wp-login.php or
-// xmlrpc.php, by POST, or "" for anything else.
-func signInKind(r *http.Request) string {
+// signInKind says which sign-ins a request may be: on a route whose
+// upstream asks for HTTP sign-ins, any request with credentials; elsewhere
+// wp-login.php or xmlrpc.php, by POST; or "" for anything else.
+func signInKind(r *http.Request, signIns string) string {
+	if signIns == AppWebDAV {
+		if r.Header.Get("Authorization") != "" {
+			return "http"
+		}
+		return ""
+	}
 	if r.Method != http.MethodPost {
 		return ""
 	}
@@ -74,6 +90,7 @@ func signInKind(r *http.Request) string {
 // signInWatch follows the answer to a request that may be a sign-in.
 type signInWatch struct {
 	*caddyhttp.ResponseWriterWrapper
+	app    string
 	kind   string
 	status int
 	body   bytes.Buffer
@@ -103,22 +120,29 @@ func (w *signInWatch) failures() int {
 		return 1
 	case w.kind == "xmlrpc" && w.status == http.StatusOK:
 		return len(rpcSignInFault.FindAllIndex(w.body.Bytes(), -1))
+	case w.kind == "http" && w.status == http.StatusUnauthorized:
+		return 1
 	}
 	return 0
 }
 
-// watchSignIns wraps what answers a request that may be a sign-in. An
-// XML-RPC answer is asked for uncompressed, so its faults can be read; the
-// answers are small and for programs.
-func watchSignIns(w http.ResponseWriter, r *http.Request) (http.ResponseWriter, *signInWatch) {
-	kind := signInKind(r)
+// watchSignIns wraps what answers a request that may be a sign-in, on a
+// route whose upstream asks for the sign-ins signIns names. An XML-RPC
+// answer is asked for uncompressed, so its faults can be read; the answers
+// are small and for programs.
+func watchSignIns(w http.ResponseWriter, r *http.Request, signIns string) (http.ResponseWriter, *signInWatch) {
+	kind := signInKind(r, signIns)
 	if kind == "" {
 		return w, nil
+	}
+	app := AppWordPress
+	if kind == "http" {
+		app = signIns
 	}
 	if kind == "xmlrpc" {
 		r.Header.Del("Accept-Encoding")
 	}
-	sw := &signInWatch{ResponseWriterWrapper: &caddyhttp.ResponseWriterWrapper{ResponseWriter: w}, kind: kind}
+	sw := &signInWatch{ResponseWriterWrapper: &caddyhttp.ResponseWriterWrapper{ResponseWriter: w}, app: app, kind: kind}
 	return sw, sw
 }
 
@@ -147,7 +171,7 @@ func (e *Edge) logSignIns(r *http.Request, w *signInWatch) {
 	}
 	rec := slog.NewRecord(time.Now(), slog.LevelWarn, SignInFailedMessage, 0)
 	rec.AddAttrs(
-		slog.String(signInApp, AppWordPress), slog.String(signInClient, client.String()),
+		slog.String(signInApp, w.app), slog.String(signInClient, client.String()),
 		slog.String(signInHost, NormalizeHost(r.Host)), slog.Int(signInFailures, n),
 	)
 	_ = e.log.Handler().Handle(context.Background(), rec)

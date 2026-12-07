@@ -415,6 +415,7 @@
   "backups.server.word": "restore",
   "backups.settings.fields.archiveKeepDays": "Days account archives are kept",
   "backups.settings.change": "Change the backups settings",
+  "backups.settings.readOnly": "Only someone who may change modules can change these.",
   "backups.settings.fields.concurrency": "Backups that run at once",
   "backups.settings.failed": "The backups settings couldn't load",
   "backups.settings.fields.pruneDays": "Days between giving back space",

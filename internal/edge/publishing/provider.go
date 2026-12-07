@@ -334,6 +334,7 @@ func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities
 		spec := PublicationSpec{
 			Owner: req.Owner.ID, Name: p.Name, Host: strings.ToLower(strings.TrimSuffix(p.Host, ".")), Path: strings.TrimSuffix(p.Path, "/"),
 			Upstream: p.Upstream, StripPath: p.StripPath, Access: p.Access, Permission: p.Permission, HealthPath: p.HealthPath,
+			SignIns: p.SignIns,
 		}
 		if spec.Permission == "" {
 			spec.Permission = string(auth.KindPermission(req.Owner.Kind, "read"))
@@ -557,7 +558,7 @@ func (s *Service) Publications(ctx context.Context, rd store.Reader, owner store
 		p := have[name].Spec
 		out = append(out, capabilities.EdgePublication{
 			Name: p.Name, Host: p.Host, Path: p.Path, Upstream: p.Upstream, StripPath: p.StripPath,
-			Access: p.Access, Permission: p.Permission, HealthPath: p.HealthPath,
+			Access: p.Access, Permission: p.Permission, HealthPath: p.HealthPath, SignIns: p.SignIns,
 		})
 	}
 	return out, nil

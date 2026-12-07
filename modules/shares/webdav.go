@@ -196,6 +196,13 @@ BrowserMatch "^gnome-vfs/1.0" redirect-carefully
 		fmt.Fprintf(&b, "    AuthName %q\n", s.Name)
 		b.WriteString("    AuthBasicProvider file\n")
 		fmt.Fprintf(&b, "    AuthUserFile %q\n    AuthGroupFile %q\n", webdavUsersFile, webdavGroupsFile)
+		// A share user the share doesn't let in, such as a reader writing,
+		// is answered 403 rather than asked for the password again, so a 401
+		// only ever means a wrong password or user, which the edge counts
+		// towards banning the address. A 403 shows the password was right
+		// even where its user can't go, but every wrong one still counts
+		// towards the user's lockout and the address's ban.
+		b.WriteString("    AuthzSendForbiddenOnFailure On\n")
 		readers := requires(append(slices.Clone(s.ReadUsers), s.WriteUsers...), append(slices.Clone(s.ReadGroups), s.WriteGroups...))
 		if s.GuestRead {
 			readers = []string{"Require all granted"}
@@ -314,7 +321,7 @@ var webdavFixed = func() map[string]bool {
 		out[strings.TrimSpace(l)] = true
 	}
 	for _, l := range []string{"Dav On", "Options None", "AllowOverride None", "AuthType Basic", "AuthBasicProvider file",
-		"</Directory>", "<Limit " + readMethods + ">", "</Limit>", "<LimitExcept " + readMethods + ">", "</LimitExcept>",
+		"AuthzSendForbiddenOnFailure On", "</Directory>", "<Limit " + readMethods + ">", "</Limit>", "<LimitExcept " + readMethods + ">", "</LimitExcept>",
 		fmt.Sprintf("AuthUserFile %q", webdavUsersFile), fmt.Sprintf("AuthGroupFile %q", webdavGroupsFile)} {
 		out[l] = true
 	}

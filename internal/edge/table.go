@@ -232,6 +232,10 @@ type Route struct {
 	// Rules adjust how the route answers before its handler does, such as
 	// a site's redirects, protected paths and page cache.
 	Rules *Rules `json:"rules,omitempty" doc:"What the edge does before the handler answers"`
+	// SignIns names the sign-ins the route's upstream asks for, which the
+	// edge logs when they fail, for the brute-force watchers: AppWebDAV
+	// for HTTP sign-ins. Elsewhere it watches WordPress's.
+	SignIns string `json:"signIns,omitempty" enum:"webdav" doc:"The sign-ins the upstream asks for, which the edge logs when they fail"`
 }
 
 // CatchAll is the host of a route that answers names no other route has.
@@ -331,6 +335,9 @@ func (r Route) Validate() error {
 	}
 	if r.TLS.Ask && r.TLS.Mode != TLSOnDemand {
 		return fmt.Errorf("route %s: only on-demand certificates are asked for", r.ID)
+	}
+	if r.SignIns != "" && r.SignIns != AppWebDAV {
+		return fmt.Errorf("route %s: the edge doesn't watch sign-ins of %q", r.ID, r.SignIns)
 	}
 	h := r.Handler
 	switch h.Type {

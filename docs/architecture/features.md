@@ -135,7 +135,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - systemd-networkd rendering with safe apply (60-second automatic rollback unless the browser confirms)
 - Outbound IP per account (cgroup-marked traffic and SNAT)
 - Firewall: default deny, ports per active module, allow and deny lists, country blocking (registry data), rate limits, custom rules
-- Brute-force bans for SSH, panel, SFTP, mail and WordPress logins (journal watchers into nftables sets with timeouts)
+- Brute-force bans for SSH, panel, SFTP, mail, WordPress, SMB and WebDAV logins (journal watchers into nftables sets with timeouts)
 - Per-IP reverse DNS display, blocklist checks, outbound port 25 check
 - Hostname and FQDN management
 

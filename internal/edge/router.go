@@ -249,7 +249,7 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 		return nil
 	}
 	e.activity.seen(route)
-	w, signIns := watchSignIns(w, r)
+	w, signIns := watchSignIns(w, r, served.SignIns)
 	if signIns != nil {
 		defer e.logSignIns(asked, signIns)
 	}

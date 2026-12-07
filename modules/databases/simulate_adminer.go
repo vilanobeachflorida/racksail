@@ -10,12 +10,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
@@ -49,7 +49,7 @@ type simAdminerSession struct {
 	Password string `json:"password,omitempty"`
 }
 
-var simSessionID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var simSessionID = lazyregexp.New(`^[0-9a-f]{32}$`)
 
 func simAdminer(m *sim.Machine, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -289,8 +289,8 @@ type simRefused string
 func (r simRefused) Error() string { return string(r) }
 
 var (
-	simConfigPort = regexp.MustCompile(`(?m)^port = '?(\d+)'?$`)
-	simSocketOnly = regexp.MustCompile(`(?m)^(listen_addresses = ''|skip_networking = ON)$`)
+	simConfigPort = lazyregexp.New(`(?m)^port = '?(\d+)'?$`)
+	simSocketOnly = lazyregexp.New(`(?m)^(listen_addresses = ''|skip_networking = ON)$`)
 )
 
 // simAdminerConnect signs in to a simulated server as a user, and opens a

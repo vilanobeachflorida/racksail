@@ -32,7 +32,7 @@ export default defineRest({
       keywords: ["share user", "samba user", "password"],
       permission: `${kindNames.user}.create`,
       start: true,
-      run: ({ navigate }) => navigate(paths.users),
+      run: ({ navigate }) => navigate(paths.newUser),
     },
     {
       id: "shares",

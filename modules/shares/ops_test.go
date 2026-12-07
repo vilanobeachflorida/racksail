@@ -178,7 +178,7 @@ func TestApplyExport(t *testing.T) {
 	// Until the storage module made the share's directory, nothing is
 	// exported.
 	res, err := ApplyExport.Call(ctx, c, in, agent.CallOptions{})
-	if err != nil || !res.Waiting || res.Changed {
+	if err != nil || !res.Waiting || res.Changed || res.GroupID != 0 {
 		t.Fatalf("export before the directory = %+v, %v", res, err)
 	}
 	makeShareDir(t, c, dir)
@@ -191,6 +191,11 @@ func TestApplyExport(t *testing.T) {
 	if err != nil || !res.Changed || res.Waiting {
 		t.Fatalf("export = %+v, %v", res, err)
 	}
+	// Client users who keep their own IDs open the share only in a group
+	// with the shares' group's ID, so the export says which that is.
+	if res.GroupID != grp.GID {
+		t.Errorf("the export gives the group ID %d, want the shares' group's %d", res.GroupID, grp.GID)
+	}
 	got, err := m.Backend().Files.ReadFile(ctx, exportFile(share), maxConfig)
 	if err != nil || string(got) != string(renderExport(nfsExport{ID: string(share), Path: dir, Clients: in.Clients}, grp.GID)) {
 		t.Fatalf("the exports file = %q, %v", got, err)
@@ -202,7 +207,7 @@ func TestApplyExport(t *testing.T) {
 		t.Errorf("exportfs ran %d times, want once", n)
 	}
 	again, err := ApplyExport.Call(ctx, c, in, agent.CallOptions{})
-	if err != nil || again.Changed {
+	if err != nil || again.Changed || again.GroupID != grp.GID {
 		t.Fatalf("exporting again = %+v, %v", again, err)
 	}
 	for i, want := range []bool{true, false} {
@@ -388,6 +393,60 @@ func TestSambaConfigInputRefusesWhatRacksailDoesNotWrite(t *testing.T) {
 	lowered := strings.Replace(base, "server min protocol = SMB2_10", "server min protocol = NT1", 1)
 	if err := (SambaConfigInput{Config: []byte(lowered)}).Validate(); err == nil {
 		t.Error("a configuration taking SMB1 was accepted")
+	}
+	// Samba logs the sign-ins it refuses for the brute-force watchers, and
+	// nothing of them beyond that.
+	if !strings.Contains(base, "   log level = 1 "+sambaAuthAudit+"\n") {
+		t.Errorf("the configuration doesn't log refused sign-ins:\n%s", base)
+	}
+	verbose := strings.Replace(base, "log level = 1 "+sambaAuthAudit, "log level = 1 auth:10", 1)
+	if err := (SambaConfigInput{Config: []byte(verbose)}).Validate(); err == nil {
+		t.Error("a configuration logging sign-ins in full was accepted")
+	}
+}
+
+// A hook may ask for another log level, but the file always logs the
+// sign-ins Samba refuses, so the watchers keep seeing them, and logs the
+// sessions it sets up only where guests are let in.
+func TestSambaConfigInputKeepsTheAuditOfSignIns(t *testing.T) {
+	media := sambaShare{Name: "media", Path: "/mnt/racksail/tank/shares/media/data", Write: []string{unixUser("alice")}}
+	base := string(renderSamba(sambaConfig{Shares: []sambaShare{media}}))
+	guests := string(renderSamba(sambaConfig{Global: sambaGlobal{Guests: true}, Shares: []sambaShare{media}}))
+	if !strings.Contains(guests, "   log level = 1 "+sambaGuestAudit+"\n") {
+		t.Fatalf("a configuration letting guests in doesn't log their sessions:\n%s", guests)
+	}
+	for name, conf := range map[string]string{"without guests": base, "with guests": guests} {
+		if err := (SambaConfigInput{Config: []byte(conf)}).Validate(); err != nil {
+			t.Errorf("%s: the module's own configuration was refused: %v", name, err)
+		}
+	}
+	for name, conf := range map[string]string{
+		"a level alone":         strings.Replace(base, "log level = 1 "+sambaAuthAudit, "log level = 2", 1),
+		"a level alone, guests": strings.Replace(guests, "log level = 1 "+sambaGuestAudit, "log level = 3", 1),
+		"no level":              strings.Replace(base, "   log level = 1 "+sambaAuthAudit+"\n", "", 1),
+		"sessions, no guests":   strings.Replace(base, sambaAuthAudit, sambaGuestAudit, 1),
+		"a level too verbose":   strings.Replace(base, "log level = 1 ", "log level = 10 ", 1),
+		"another class":         strings.Replace(base, sambaAuthAudit, "auth_json_audit:2 auth:10", 1),
+	} {
+		if err := (SambaConfigInput{Config: []byte(conf)}).Validate(); err == nil {
+			t.Errorf("%s: the configuration was accepted:\n%s", name, conf)
+		}
+	}
+}
+
+// Every share's section Racksail writes names its path, so one that names
+// none isn't Racksail's, wherever it is in the file.
+func TestSambaConfigInputRefusesSharesWithoutAPath(t *testing.T) {
+	base := string(renderSamba(sambaConfig{Shares: []sambaShare{{Name: "media", Path: "/mnt/racksail/tank/shares/media/data", Write: []string{unixUser("alice")}}}}))
+	pathless := "[scans]\n   valid users = " + unixUser("alice") + "\n   read only = no\n"
+	for name, conf := range map[string]string{
+		"last":  base + pathless,
+		"first": strings.Replace(base, "[media]", pathless+"\n[media]", 1),
+	} {
+		err := (SambaConfigInput{Config: []byte(conf)}).Validate()
+		if err == nil || !strings.Contains(err.Error(), "[scans] shares no path") {
+			t.Errorf("a share without a path, %s: %v\n%s", name, err, conf)
+		}
 	}
 }
 

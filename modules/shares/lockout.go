@@ -28,8 +28,11 @@ import (
 // Apache a bcrypt check for every further guess. Lockouts go by share user
 // rather than by address: the WebDAV server sees every client at the
 // loopback address its wake proxy connects from, and programs on the
-// server reach Samba from loopback too, which no ban can cover. Whoever
-// looks after a share user can let them back in before the lockout ends.
+// server reach Samba from loopback too, which no ban can cover. Addresses
+// that try a password on many share users are the network module's to
+// ban, from what Samba's audit log and the edge say of refused sign-ins.
+// Whoever looks after a share user can let them back in before the
+// lockout ends.
 
 // The lockout's defaults, which are the panel's own sign-in policy's.
 const (
