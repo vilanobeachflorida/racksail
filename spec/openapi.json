@@ -25016,7 +25016,7 @@
             "type": "string"
           },
           "snippet": {
-            "description": "The words around what matched",
+            "description": "The words around what matched, as text without the pages' Markdown",
             "type": "string"
           },
           "title": {

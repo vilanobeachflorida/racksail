@@ -30,7 +30,7 @@ const Base = "https://vilanobeachflorida.github.io/racksail/"
 type DocHit struct {
 	Title   string `json:"title" doc:"The page's title and the section's heading"`
 	Link    string `json:"link" doc:"The section's address on the documentation site"`
-	Snippet string `json:"snippet" doc:"The words around what matched"`
+	Snippet string `json:"snippet" doc:"The words around what matched, as text without the pages' Markdown"`
 }
 
 // Index is an index of the documentation's sections.
@@ -162,7 +162,8 @@ type section struct {
 	title, heading, anchor, body string
 }
 
-// sections splits a page at its headings, with its front matter's title.
+// sections splits a page at its headings, with its front matter's title,
+// into sections of text (plain).
 func sections(page string) []section {
 	title := ""
 	body := page
@@ -189,12 +190,13 @@ func sections(page string) []section {
 			inCode = !inCode
 		}
 		if m := headingPattern.FindStringSubmatch(line); m != nil && !inCode && len(m[1]) >= 2 {
-			cur.body = strings.TrimSpace(b.String())
+			cur.body = plain(b.String())
 			if cur.body != "" || cur.heading != "" {
 				out = append(out, cur)
 			}
 			b.Reset()
-			cur = section{title: title, heading: m[2], anchor: slug(m[2])}
+			heading := plainInline(m[2])
+			cur = section{title: title, heading: heading, anchor: slug(heading)}
 			continue
 		}
 		if strings.HasPrefix(line, "import ") {
@@ -203,7 +205,7 @@ func sections(page string) []section {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
-	cur.body = strings.TrimSpace(b.String())
+	cur.body = plain(b.String())
 	if cur.body != "" || cur.heading != "" {
 		out = append(out, cur)
 	}

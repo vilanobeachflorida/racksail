@@ -30681,7 +30681,7 @@ export interface components {
         DocHit: {
             /** @description The section's address on the documentation site */
             link: string;
-            /** @description The words around what matched */
+            /** @description The words around what matched, as text without the pages' Markdown */
             snippet: string;
             /** @description The page's title and the section's heading */
             title: string;
