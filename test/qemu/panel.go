@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,15 +32,43 @@ func FreePort() (int, error) {
 // WaitForPanel polls the panel's health endpoint until it answers 200 or the
 // context ends. The panel's certificate is its own, so it isn't verified.
 func WaitForPanel(ctx context.Context, url string, every time.Duration) error {
+	return waitForHealth(ctx, url, every, "the panel didn't become healthy", func([]byte) bool { return true })
+}
+
+// setUpCheck is the health check that passes once a new server has set
+// itself up. The network module, which every server has on, installs
+// nftables and loads the firewall when it first starts, and its checks
+// count only once it is on.
+const setUpCheck = "network.firewall"
+
+// WaitForSetUp polls the panel's health endpoint until it answers 200 with
+// setUpCheck passing, or the context ends. The panel answers before then:
+// on an emulated machine, the network module can start minutes later and
+// take minutes more installing nftables, all of it the agent's work, which
+// leaves the server anything but idle.
+func WaitForSetUp(ctx context.Context, url string, every time.Duration) error {
+	return waitForHealth(ctx, url, every, "the server didn't finish setting itself up", func(body []byte) bool {
+		var report struct {
+			Checks []struct{ Name, Status string } `json:"checks"`
+		}
+		return json.Unmarshal(body, &report) == nil && slices.ContainsFunc(report.Checks, func(c struct{ Name, Status string }) bool {
+			return c.Name == setUpCheck && c.Status == "ok"
+		})
+	})
+}
+
+// waitForHealth polls the panel's health endpoint until it answers 200 with
+// a report that ready accepts, or the context ends, which fails as failed.
+func waitForHealth(ctx context.Context, url string, every time.Duration, failed string, ready func(report []byte) bool) error {
 	last := "none"
 	for {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url+"/api/v1/health", nil)
 		resp, err := panelClient.Do(req)
 		switch {
 		case err == nil:
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
+			if resp.StatusCode == http.StatusOK && ready(body) {
 				return nil
 			}
 			last = fmt.Sprintf("%s: %s", resp.Status, body)
@@ -49,7 +79,7 @@ func WaitForPanel(ctx context.Context, url string, every time.Duration) error {
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("the panel didn't become healthy (last answer: %s): %w", last, ctx.Err())
+			return fmt.Errorf("%s (last answer: %s): %w", failed, last, ctx.Err())
 		case <-time.After(every):
 		}
 	}
