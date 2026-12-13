@@ -386,6 +386,69 @@ describe("a new mailbox", () => {
   });
 });
 
+describe("adding a mail domain", () => {
+  it("leads to opening an account first, while there's none", async () => {
+    const { api } = panel({ "GET /api/v1/core/accounts": () => json({ items: [] }) });
+    render("/mail/domains/new", api);
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Open an account first" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open an account" })).toHaveAttribute(
+      "href",
+      "/accounts?new=1",
+    );
+    expect(screen.queryByRole("button", { name: "Preview the change" })).not.toBeInTheDocument();
+  });
+
+  it("asks for the account in its own words, and takes focus to the server's reasons", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "GET /api/v1/core/accounts": () =>
+        json({
+          items: [
+            { id: account.id, spec: { slug: "jo", name: "Jo's shop" } },
+            { id: "acct_01k70000000000000000000009", spec: { slug: "al", name: "Al's" } },
+          ],
+        }),
+      "POST /api/v1/mail/domains": () =>
+        json(
+          {
+            type: "about:blank",
+            status: 422,
+            code: "validation.failed",
+            errors: [
+              {
+                location: "body.spec.name",
+                code: "mail.some_later_problem",
+                message: "example.org is another account's domain.",
+              },
+            ],
+          },
+          422,
+        ),
+    });
+    render("/mail/domains/new", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Domain/ }), "example.org");
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    expect(
+      await screen.findByText("Choose the account the domain belongs to."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Account/ })).toHaveFocus();
+    expect(sent.some((s) => s.method === "POST")).toBe(false);
+
+    await user.click(screen.getByRole("combobox", { name: /^Account/ }));
+    await user.click(await screen.findByRole("option", { name: "Jo's shop (jo)" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    const name = screen.getByRole("textbox", { name: /^Domain/ });
+    expect(await screen.findByText("example.org is another account's domain.")).toBeInTheDocument();
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => expect(name).toHaveFocus());
+    const create = sent.find((s) => s.method === "POST" && s.path === "/api/v1/mail/domains");
+    expect(create?.body).toMatchObject({ scope: { level: "account", id: account.id } });
+  });
+});
+
 describe("a mail domain", () => {
   it("says where its mail leaves from once the address it names is another account's", async () => {
     const moved = {

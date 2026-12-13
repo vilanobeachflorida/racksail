@@ -13,6 +13,7 @@ import {
 import { Switch } from "@/design/components/ui/choice";
 import { Alert } from "@/design/components/ui/display";
 import { Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -199,7 +200,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
         <CardTitle id={`${id}-title`}>{intl.formatMessage(m.updatesSettings)}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={save}>
+        <Form className="flex flex-col gap-4" onSubmit={save}>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-channel`}>{intl.formatMessage(m.updatesChannel)}</Label>
             <Select
@@ -355,7 +356,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               {intl.formatMessage(m.updatesSave)}
             </Button>
           </div>
-        </form>
+        </Form>
       </CardContent>
       <ChangeDialog flow={flow} />
     </Card>

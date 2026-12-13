@@ -1,42 +1,29 @@
-import { type QueryKey, useMutation, useQueryClient } from "@tanstack/react-query";
-
-export interface OptimisticOptions<TData, TVariables, TResult> {
-  /** The query whose cached data changes at once. */
-  queryKey: QueryKey;
-  mutationFn: (variables: TVariables) => Promise<TResult>;
-  /** The data as it will be once the mutation succeeds. */
-  update: (current: TData | undefined, variables: TVariables) => TData | undefined;
-  onSuccess?: (result: TResult, variables: TVariables) => void;
-  onError?: (error: Error, variables: TVariables) => void;
-}
+import { type QueryKey, useQueryClient } from "@tanstack/react-query";
 
 /**
- * A mutation that shows its result before the server confirms it. If the
- * server refuses, the data goes back to what it was; either way the query
- * is fetched again, so what's shown ends up matching the server. Use it
- * for safe, reversible changes; risky ones go through the change preview.
+ * Sends a change that shows its result before the server confirms it: the
+ * query's data changes at once, goes back to what it was if the server
+ * refuses, and is fetched again either way, so what's shown ends up
+ * matching the server. Use it for safe, reversible changes; risky ones go
+ * through the change preview. It works on the query client directly, so
+ * the home screen, whose inbox dismisses this way, loads no mutation code.
  */
-export function useOptimisticMutation<TData, TVariables, TResult = unknown>({
-  queryKey,
-  mutationFn,
-  update,
-  onSuccess,
-  onError,
-}: OptimisticOptions<TData, TVariables, TResult>) {
+export function useOptimistic<TData>(queryKey: QueryKey) {
   const queryClient = useQueryClient();
-  return useMutation<TResult, Error, TVariables, { previous: TData | undefined }>({
-    mutationFn,
-    onMutate: async (variables) => {
-      await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<TData>(queryKey);
-      queryClient.setQueryData<TData>(queryKey, (current) => update(current, variables));
-      return { previous };
-    },
-    onError: (error, variables, result) => {
-      queryClient.setQueryData<TData>(queryKey, result?.previous);
-      onError?.(error, variables);
-    },
-    onSuccess: (result, variables) => onSuccess?.(result, variables),
-    onSettled: () => queryClient.invalidateQueries({ queryKey }),
-  });
+  return async <TResult>(
+    update: (current: TData | undefined) => TData | undefined,
+    send: () => Promise<TResult>,
+  ): Promise<TResult> => {
+    await queryClient.cancelQueries({ queryKey });
+    const previous = queryClient.getQueryData<TData>(queryKey);
+    queryClient.setQueryData<TData>(queryKey, update);
+    try {
+      return await send();
+    } catch (error) {
+      queryClient.setQueryData<TData>(queryKey, previous);
+      throw error;
+    } finally {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  };
 }

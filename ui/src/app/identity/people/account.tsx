@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { ErrorState } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
@@ -119,7 +120,7 @@ function Settings({ account, editable }: { account: Account; editable: boolean }
       title={intl.formatMessage(t.accountSettings)}
       description={intl.formatMessage(t.accountLimitsHelp)}
     >
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <Form onSubmit={submit} className="flex flex-col gap-4">
         <Field label={intl.formatMessage(t.fieldAccountName)}>
           <Input
             value={name}
@@ -146,7 +147,7 @@ function Settings({ account, editable }: { account: Account; editable: boolean }
             {intl.formatMessage(t.previewButton)}
           </Button>
         ) : null}
-      </form>
+      </Form>
       {previewing ? (
         <PreviewDialog
           open

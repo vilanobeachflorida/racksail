@@ -15,6 +15,7 @@ import {
 import { Checkbox } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { toast } from "@/design/components/ui/toaster";
 import { useApi } from "@/lib/api/context";
@@ -128,7 +129,7 @@ function TypeBack({ ceremony, onKept }: { ceremony: Ceremony; onKept: () => void
         <CardDescription>{intl.formatMessage(m("backups.key.typeHelp"))}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={submit}>
+        <Form className="flex flex-col gap-4" onSubmit={submit}>
           <Field label={intl.formatMessage(m("backups.key.theKey"))}>
             <Input
               value={typed}
@@ -144,7 +145,7 @@ function TypeBack({ ceremony, onKept }: { ceremony: Ceremony; onKept: () => void
               {intl.formatMessage(m("backups.key.keep"))}
             </Button>
           </div>
-        </form>
+        </Form>
         {change.dialog}
       </CardContent>
     </Card>

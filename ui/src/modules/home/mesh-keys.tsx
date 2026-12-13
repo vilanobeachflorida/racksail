@@ -10,6 +10,7 @@ import { Checkbox } from "@/design/components/ui/choice";
 import { ConfirmDialog } from "@/design/components/ui/confirm-dialog";
 import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
@@ -166,7 +167,7 @@ function Keys({ resource }: ResourceContext) {
             <CardTitle id="home-new-key">{intl.formatMessage(m("home.keys.new"))}</CardTitle>
           </CardHeader>
           <CardContent>
-            <form
+            <Form
               className="flex max-w-md flex-col gap-3"
               onSubmit={async (event) => {
                 event.preventDefault();
@@ -231,7 +232,7 @@ function Keys({ resource }: ResourceContext) {
                 <KeyRound aria-hidden="true" />
                 {intl.formatMessage(m("home.keys.submit"))}
               </Button>
-            </form>
+            </Form>
           </CardContent>
         </Card>
       ) : null}

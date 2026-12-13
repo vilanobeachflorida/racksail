@@ -71805,6 +71805,16 @@
               "null"
             ]
           },
+          "conflicts": {
+            "description": "The records the zone has at the name that keep this one out, such as a CNAME leading elsewhere",
+            "items": {
+              "$ref": "#/components/schemas/DNSRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "error": {
             "description": "Why the name couldn't be checked",
             "type": "string"
@@ -71814,7 +71824,7 @@
             "type": "boolean"
           },
           "hosted": {
-            "description": "Whether this server's DNS keeps the record",
+            "description": "Whether this server's DNS answers with the record, from a zone of the site's owner: the zone has it, or a CNAME or ALIAS there leads to it",
             "type": "boolean"
           },
           "name": {
@@ -74064,7 +74074,7 @@
             ]
           },
           "zones": {
-            "description": "The domains whose DNS zone this server serves, where records are made for you",
+            "description": "The DNS zones of the site's owner on this server that serve its domains, where records are made for you",
             "items": {
               "type": "string"
             },
@@ -74785,7 +74795,12 @@
             "type": "integer"
           },
           "running": {
-            "description": "How many of its units run",
+            "description": "How many of the units that run its processes run now",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sleeping": {
+            "description": "How many of the units that run its processes sleep now until the next request wakes them, as a site that isn't always on does when idle",
             "format": "int64",
             "type": "integer"
           },
@@ -74795,7 +74810,7 @@
             "type": "integer"
           },
           "units": {
-            "description": "How many units it has",
+            "description": "How many units run its processes: its web processes and workers, not its scheduled jobs",
             "format": "int64",
             "type": "integer"
           }
@@ -74806,6 +74821,7 @@
           "cpuTime",
           "tasks",
           "running",
+          "sleeping",
           "units",
           "diskBytes",
           "requests"
@@ -116222,6 +116238,62 @@
         "x-racksail-risk": "read"
       }
     },
+    "/api/v1/dns/records/{id}/propagation": {
+      "get": {
+        "description": "Asks well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for the record's name and type, and compares that with what the zone has for them. The zone's own name servers, which whoever edits the zone names, are left to checkDnsPropagation. It queries servers outside this one, so it only runs when you ask.",
+        "operationId": "checkDnsRecordPropagation",
+        "parameters": [
+          {
+            "description": "The record's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The record's ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsPropagationReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check a record's propagation",
+        "tags": [
+          "DNS"
+        ],
+        "x-racksail-kind": "dns.record",
+        "x-racksail-operation": "propagation",
+        "x-racksail-permission": "dns.record.read",
+        "x-racksail-risk": "read"
+      }
+    },
     "/api/v1/dns/secondaries": {
       "get": {
         "description": "A secondary name server that copies this server's zones and answers for them too: another server of the cluster, which learns the zones from a catalog zone, or an outside service, such as a free secondary DNS, which copies them with transfers signed with a TSIG key. Lists the secondaries you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
@@ -118826,7 +118898,7 @@
             "token": []
           }
         ],
-        "summary": "Check a record's propagation",
+        "summary": "Check a name's propagation",
         "tags": [
           "DNS"
         ],
@@ -178467,7 +178539,7 @@
     },
     "/api/v1/web/webhooks/{site}": {
       "post": {
-        "description": "Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way. A push to the production branch deploys the site when it deploys automatically; a push to another branch deploys its preview, and deleting a branch removes it. It needs no sign-in: the signature made with the site's webhook secret is the credential.",
+        "description": "Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way, as JSON or, as GitHub can send it, as a form whose payload field holds the JSON. A push to the production branch deploys the site when it deploys automatically; a push to another branch deploys its preview, and deleting a branch removes it. Other events, such as GitHub's ping, are answered and ignored. It needs no sign-in: the signature made with the site's webhook secret is the credential.",
         "operationId": "receiveWebSiteWebhook",
         "parameters": [
           {
@@ -178481,11 +178553,11 @@
             }
           },
           {
-            "description": "GitHub's signature of the body",
+            "description": "GitHub's signature of the body, which Gitea and Forgejo send too",
             "in": "header",
             "name": "X-Hub-Signature-256",
             "schema": {
-              "description": "GitHub's signature of the body",
+              "description": "GitHub's signature of the body, which Gitea and Forgejo send too",
               "type": "string"
             }
           },
@@ -178499,6 +178571,15 @@
             }
           },
           {
+            "description": "Forgejo's signature of the body",
+            "in": "header",
+            "name": "X-Forgejo-Signature",
+            "schema": {
+              "description": "Forgejo's signature of the body",
+              "type": "string"
+            }
+          },
+          {
             "description": "GitLab's secret token",
             "in": "header",
             "name": "X-Gitlab-Token",
@@ -178508,20 +178589,29 @@
             }
           },
           {
-            "description": "GitHub's event name",
+            "description": "GitHub's event name, which Gitea and Forgejo send too",
             "in": "header",
             "name": "X-GitHub-Event",
             "schema": {
-              "description": "GitHub's event name",
+              "description": "GitHub's event name, which Gitea and Forgejo send too",
               "type": "string"
             }
           },
           {
-            "description": "Gitea's event name",
+            "description": "Gitea's and Forgejo's event name",
             "in": "header",
             "name": "X-Gitea-Event",
             "schema": {
-              "description": "Gitea's event name",
+              "description": "Gitea's and Forgejo's event name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Forgejo's event name",
+            "in": "header",
+            "name": "X-Forgejo-Event",
+            "schema": {
+              "description": "Forgejo's event name",
               "type": "string"
             }
           },
@@ -178542,6 +178632,17 @@
                 "contentMediaType": "application/octet-stream",
                 "format": "binary",
                 "type": "string"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "payload": {
+                    "description": "The push event as JSON",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
               }
             }
           },

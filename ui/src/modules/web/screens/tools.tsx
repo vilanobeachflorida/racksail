@@ -8,6 +8,7 @@ import { Button } from "@/design/components/ui/button";
 import { DialogFooter } from "@/design/components/ui/dialog";
 import { Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -141,7 +142,7 @@ export function ToolRunner({
       .catch(() => {});
   };
   const form = (
-    <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <div className="grid gap-4 sm:grid-cols-[12rem_1fr]">
         <Field label={intl.formatMessage(m("web.tools.tool"))}>
           <Select value={tool} onValueChange={setTool}>
@@ -178,7 +179,7 @@ export function ToolRunner({
         </Button>
         <Button type="submit">{intl.formatMessage(m("web.tools.review"))}</Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
   return (
     <ChangeDialog

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -60,6 +61,12 @@ func (s ServerRef) Validate() error {
 	}
 	if s.Account != "" && !accountSlugPattern.MatchString(s.Account) {
 		return fmt.Errorf("account %q", s.Account)
+	}
+	// A dedicated server runs as its account's user and is given its data:
+	// no account has a name of the system's or Racksail's own, such as
+	// root, mysql or the panel's racksail, so no server runs as one.
+	if agent.ReservedName(s.Account) {
+		return fmt.Errorf("account %q is a name of the system's, which no account has", s.Account)
 	}
 	if s.Port < 0 || s.Port > 65535 || (s.Port > 0 && s.Port < 1024) {
 		return fmt.Errorf("port %d", s.Port)

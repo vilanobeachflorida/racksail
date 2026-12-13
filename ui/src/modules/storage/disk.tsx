@@ -17,6 +17,7 @@ import {
   Progress,
 } from "@/design/components/ui/display";
 import { Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import {
   Table,
   TableBody,
@@ -63,7 +64,7 @@ function BurnInForm({
     preview(send(Number(passes)), serial);
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <Alert tone="danger" title={intl.formatMessage(m("storage.burnIn.destroys"))}>
         {intl.formatMessage(m("storage.burnIn.destroysHelp"), { serial })}
       </Alert>
@@ -103,7 +104,7 @@ function BurnInForm({
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 

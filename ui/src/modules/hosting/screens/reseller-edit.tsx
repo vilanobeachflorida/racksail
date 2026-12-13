@@ -7,6 +7,7 @@ import { createResource, updateResource } from "@/app/screens/resources/api";
 import { newResourceID } from "@/app/screens/resources/ids";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
@@ -153,7 +154,7 @@ export default function ResellerEditor() {
           {t(m("hosting.preview"))}
         </Button>
       </header>
-      <form id={formId} className="flex flex-col gap-6" onSubmit={save}>
+      <Form id={formId} className="flex flex-col gap-6" onSubmit={save}>
         <Section title={t(m("hosting.reseller.who"))}>
           <div className="grid gap-4 md:grid-cols-2">
             <Field label={t(m("hosting.reseller.name"))} required>
@@ -338,7 +339,7 @@ export default function ResellerEditor() {
             </Field>
           </div>
         </Section>
-      </form>
+      </Form>
       <ChangeDialog
         open={open}
         onOpenChange={setOpen}

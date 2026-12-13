@@ -13,6 +13,7 @@ import {
 import { Switch } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -437,7 +438,7 @@ function Tester({ owner }: { owner: Owner }) {
         <CardDescription>{intl.formatMessage(m.rulesTesterHelp)}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={test}>
+        <Form className="flex flex-col gap-4" onSubmit={test}>
           <fieldset className="grid gap-3 md:grid-cols-2">
             <legend className="mb-2 font-semibold">{intl.formatMessage(m.rulesRule)}</legend>
             <div className="flex flex-col gap-1.5">
@@ -592,7 +593,7 @@ function Tester({ owner }: { owner: Owner }) {
           </div>
           {problem ? <Alert tone="danger" title={problem} /> : null}
           {result ? <Result result={result} /> : null}
-        </form>
+        </Form>
       </CardContent>
       <ChangeDialog flow={flow} />
     </Card>

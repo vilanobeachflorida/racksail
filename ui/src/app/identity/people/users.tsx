@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/design/components/ui/dialog";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -202,7 +203,7 @@ function NewUser({ onReady, onCancel }: { onReady: (draft: Draft) => void; onCan
     });
   };
   return (
-    <form onSubmit={create} className="flex flex-col gap-5">
+    <Form onSubmit={create} className="flex flex-col gap-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           label={intl.formatMessage(t.fieldUsername)}
@@ -306,7 +307,7 @@ function NewUser({ onReady, onCancel }: { onReady: (draft: Draft) => void; onCan
         </Button>
         <Button type="submit">{intl.formatMessage(t.userAddPreview)}</Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 

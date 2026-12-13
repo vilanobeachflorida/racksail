@@ -241,7 +241,7 @@ function WizardScreen() {
  */
 export default function SetupWizard() {
   return (
-    <ScreenMessages catalog="onboarding">
+    <ScreenMessages catalog="wizard">
       <WizardScreen />
     </ScreenMessages>
   );

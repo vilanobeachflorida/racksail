@@ -16,6 +16,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
@@ -118,7 +119,7 @@ function Details({ user, editable }: { user: UserResource; editable: boolean }) 
     setBusy(false);
   };
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <Form onSubmit={submit} className="flex flex-col gap-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={intl.formatMessage(t.fieldName)}>
           <Input
@@ -183,7 +184,7 @@ function Details({ user, editable }: { user: UserResource; editable: boolean }) 
           {intl.formatMessage(t.save)}
         </Button>
       ) : null}
-    </form>
+    </Form>
   );
 }
 
@@ -298,7 +299,7 @@ function Password({ user }: { user: UserView }) {
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
-          <form onSubmit={submit} className="flex flex-col gap-4">
+          <Form onSubmit={submit} className="flex flex-col gap-4">
             <DialogHeader>
               <DialogTitle>
                 {intl.formatMessage(t.userSetPasswordTitle, { user: user.username })}
@@ -334,7 +335,7 @@ function Password({ user }: { user: UserView }) {
                 {intl.formatMessage(t.userSetPassword)}
               </Button>
             </DialogFooter>
-          </form>
+          </Form>
         </DialogContent>
       </Dialog>
     </div>
@@ -523,7 +524,7 @@ function HelpBackIn({ user, onLink }: { user: UserView; onLink: (link: IssuedLin
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
-          <form onSubmit={submit} className="flex flex-col gap-4">
+          <Form onSubmit={submit} className="flex flex-col gap-4">
             <DialogHeader>
               <DialogTitle>
                 {intl.formatMessage(t.resetTitleUser, { user: user.username })}
@@ -562,7 +563,7 @@ function HelpBackIn({ user, onLink }: { user: UserView; onLink: (link: IssuedLin
                 {intl.formatMessage(t.resetConfirm)}
               </Button>
             </DialogFooter>
-          </form>
+          </Form>
         </DialogContent>
       </Dialog>
     </>

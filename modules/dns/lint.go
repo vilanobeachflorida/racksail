@@ -45,7 +45,9 @@ type LintRecord struct {
 // LintZone is what Lint knows about the zone besides its records.
 type LintZone struct {
 	Name string
-	TTL  uint32
+	// TTL is what records without a TTL of their own have, zero when it
+	// isn't known.
+	TTL uint32
 	// Nameservers are the names the zone's NS records name, and Managed
 	// the names inside the zone Racksail gives addresses itself, such as
 	// those name servers.
@@ -174,7 +176,7 @@ func Lint(z LintZone, records []LintRecord) []Finding {
 		} else if delegated[r.Name] && r.Type != TypeNS && r.Type != TypeDS {
 			add(r, "occluded", SeverityWarning, fmt.Sprintf("%s is delegated to other name servers, so this record isn't served.", r.Name), "delegation", r.Name)
 		}
-		if ttlMismatch(others, r) {
+		if ttlMismatch(z, others, r) {
 			add(r, "ttl_mismatch", SeverityWarning, fmt.Sprintf("The %s records of %s have different TTLs; resolvers keep the set with one.", r.Type, r.Name))
 		}
 		if target := targetOf(r.Type, r.Value); target != "" && inZone(target, z.Name) {
@@ -242,9 +244,18 @@ func countType(rs []LintRecord, t RecordType) int {
 	return n
 }
 
-func ttlMismatch(rs []LintRecord, r LintRecord) bool {
+// ttlMismatch reports whether another record of r's type at its name has
+// another TTL. A record without a TTL of its own has the zone's, which is
+// what it is served with.
+func ttlMismatch(z LintZone, rs []LintRecord, r LintRecord) bool {
+	ttl := func(x LintRecord) uint32 {
+		if x.TTL == 0 {
+			return z.TTL
+		}
+		return x.TTL
+	}
 	for _, o := range rs {
-		if o.Type == r.Type && o.TTL != r.TTL {
+		if o.Type == r.Type && ttl(o) != ttl(r) {
 			return true
 		}
 	}

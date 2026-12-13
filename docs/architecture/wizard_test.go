@@ -20,7 +20,7 @@ var (
 func wizardWords(t *testing.T) map[string]string {
 	t.Helper()
 	var messages map[string]string
-	if err := json.Unmarshal([]byte(readDoc(t, "../../ui/src/app/onboarding/messages/en.json")), &messages); err != nil {
+	if err := json.Unmarshal([]byte(readDoc(t, "../../ui/src/app/onboarding/messages/wizard/en.json")), &messages); err != nil {
 		t.Fatal(err)
 	}
 	return messages

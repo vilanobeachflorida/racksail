@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/design/components/ui/card";
 import { Checkbox, RadioGroup, RadioGroupItem, Switch } from "@/design/components/ui/choice";
 import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
@@ -207,7 +208,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
     });
   };
   return (
-    <form className="flex flex-col gap-6" onSubmit={submit}>
+    <Form className="flex flex-col gap-6" onSubmit={submit}>
       {ready.length === 0 && !destinations.error && !destinations.pending ? (
         <Alert
           tone="warning"
@@ -433,7 +434,7 @@ function PolicyForm({ policy }: { policy?: Policy }) {
         </Button>
       </div>
       {change.dialog}
-    </form>
+    </Form>
   );
 }
 

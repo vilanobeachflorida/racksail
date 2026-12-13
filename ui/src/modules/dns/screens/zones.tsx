@@ -21,6 +21,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -119,7 +120,7 @@ function NewZoneDialog({ onClose }: { onClose: () => void }) {
               {intl.formatMessage(m("dns.newZone.description"))}
             </DialogDescription>
           </DialogHeader>
-          <form id={formId} className="flex flex-col gap-4" onSubmit={submit} noValidate>
+          <Form id={formId} className="flex flex-col gap-4" onSubmit={submit}>
             <Field
               label={intl.formatMessage(m("dns.newZone.name"))}
               description={intl.formatMessage(m("dns.newZone.nameHelp"))}
@@ -191,7 +192,7 @@ function NewZoneDialog({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
             )}
-          </form>
+          </Form>
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>
               {intl.formatMessage(designMessages.cancel)}
@@ -262,7 +263,7 @@ function ReverseZoneDialog({ onClose }: { onClose: () => void }) {
               {intl.formatMessage(m("dns.reverse.description"))}
             </DialogDescription>
           </DialogHeader>
-          <form id={formId} className="flex flex-col gap-4" onSubmit={submit} noValidate>
+          <Form id={formId} className="flex flex-col gap-4" onSubmit={submit}>
             <Field
               label={intl.formatMessage(m("dns.reverse.block"))}
               description={intl.formatMessage(m("dns.reverse.blockHelp"))}
@@ -315,7 +316,7 @@ function ReverseZoneDialog({ onClose }: { onClose: () => void }) {
                 </p>
               </div>
             </div>
-          </form>
+          </Form>
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>
               {intl.formatMessage(designMessages.cancel)}

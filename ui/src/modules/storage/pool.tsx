@@ -23,6 +23,7 @@ import { RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import { DialogFooter } from "@/design/components/ui/dialog";
 import { Alert, Badge, Progress } from "@/design/components/ui/display";
 import { Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { EmptyState } from "@/design/components/ui/states";
 import {
   Table,
@@ -173,7 +174,7 @@ function AddDiskForm({
     }
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <DiskChoice
         disks={disks}
         value={serial}
@@ -218,7 +219,7 @@ function AddDiskForm({
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 
@@ -245,7 +246,7 @@ function ReplaceForm({
     }
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <p className="text-sm">{intl.formatMessage(m("storage.pool.replaceWith"), { serial })}</p>
       <DiskChoice
         disks={disks}
@@ -266,7 +267,7 @@ function ReplaceForm({
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 
@@ -293,7 +294,7 @@ function BalanceForm({
     preview(send(layout));
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <RadioGroup
         aria-label={intl.formatMessage(m("storage.pool.balance"))}
         value={layout}
@@ -322,7 +323,7 @@ function BalanceForm({
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 
@@ -395,14 +396,14 @@ function KeyForm({ preview, busy }: { preview: (key: string) => void; busy: bool
     }
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <KeyFields onChange={setKey} />
       <DialogFooter>
         <Button type="submit" busy={busy} disabled={!key}>
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 

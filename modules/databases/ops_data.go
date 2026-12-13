@@ -470,7 +470,9 @@ func (p FilePlace) resolve(s ServerRef, database string) (root, file string, err
 		if !dumpNamePattern.MatchString(p.Name) {
 			return "", "", fmt.Errorf("dump name %q", p.Name)
 		}
-		return s.DumpDir(), s.DumpDir() + "/" + database + "/" + p.Name + ".sql.gz", nil
+		// Below the servers' root, so a link at the server's own root or
+		// at its dumps is refused rather than followed.
+		return dataRoot, s.DumpDir() + "/" + database + "/" + p.Name + ".sql.gz", nil
 	case placeAccount:
 		if !accountSlugPattern.MatchString(p.Account) {
 			return "", "", fmt.Errorf("account %q", p.Account)

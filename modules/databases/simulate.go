@@ -279,18 +279,43 @@ func simServer(ctx context.Context, m *sim.Machine, socket string) (string, bool
 
 func dataDirOf(name string) string { return dataRoot + "/" + name + "/data" }
 
+// simMySQLInit makes a data directory as mariadb-install-db and mysqld
+// --initialize do: their options come from the option file their first
+// argument names, unless it is --no-defaults, then from their command
+// line. They run as the user they are started as, or, started as root, as
+// the user --user names, and as that user they write the data directory
+// and mysqld reads its --init-file.
 func simMySQLInit(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	cnf := strings.TrimPrefix(cmd.Args[0], "--defaults-file=")
-	data, err := m.Backend().Files.ReadFile(ctx, cnf, 0)
-	if err != nil {
-		return fail(1, "Could not open required defaults file: %s", cnf)
+	var defaults []byte
+	if len(cmd.Args) == 0 || cmd.Args[0] != "--no-defaults" {
+		if len(cmd.Args) == 0 || !strings.HasPrefix(cmd.Args[0], "--defaults-file=") {
+			return fail(1, "an option file of the server's own is read, which the simulated server has none of")
+		}
+		cnf := strings.TrimPrefix(cmd.Args[0], "--defaults-file=")
+		data, err := m.Backend().Files.ReadFile(ctx, cnf, 0)
+		if err != nil {
+			return fail(1, "Could not open required defaults file: %s", cnf)
+		}
+		defaults = data
 	}
 	dir := option(cmd.Args, "datadir")
-	if match := simDatadir.FindSubmatch(data); dir == "" && match != nil {
+	if match := simDatadir.FindSubmatch(defaults); dir == "" && match != nil {
 		dir = string(match[1])
 	}
 	if dir == "" {
 		return fail(1, "no data directory")
+	}
+	user := cmd.User
+	if user == "" || user == "root" {
+		user = option(cmd.Args, "user")
+	}
+	if err := simWritableDir(ctx, m, user, dir); err != nil {
+		return fail(1, "[ERROR] Can't create/write to the data directory %s: %v", dir, err)
+	}
+	if init := option(cmd.Args, "init-file"); init != "" {
+		if err := simReadAs(ctx, m, user, init); err != nil {
+			return fail(1, "[ERROR] [MY-010455] [Server] Failed to open the bootstrap file %s", init)
+		}
 	}
 	engineID, version := simEngineOf(cmd.Path)
 	st := newState(engineID, version)
@@ -298,10 +323,53 @@ func simMySQLInit(ctx context.Context, m *sim.Machine, cmd system.Command) (syst
 	return system.Output{}, saveState(ctx, m, dir, st)
 }
 
+// simReadAs reads a file as a user would, or as root when none is named.
+func simReadAs(ctx context.Context, m *sim.Machine, user, path string) error {
+	files := m.Backend().Files
+	if user == "" || user == "root" {
+		_, err := files.ReadFile(ctx, path, 0)
+		return err
+	}
+	u, err := m.Backend().Users.LookupUser(ctx, user)
+	if err != nil {
+		return err
+	}
+	view, err := system.ReadingAs(files.Beneath("/"), u.UID, u.GID)
+	if err != nil {
+		return err
+	}
+	_, err = view.ReadFile(ctx, path, 0)
+	return err
+}
+
+// simWritableDir says why a user couldn't write in a directory, as a
+// program run as them would find: it isn't there, isn't a directory or
+// isn't theirs to write in. Root writes anywhere.
+func simWritableDir(ctx context.Context, m *sim.Machine, user, dir string) error {
+	if user == "" || user == "root" {
+		return nil
+	}
+	u, err := m.Backend().Users.LookupUser(ctx, user)
+	if err != nil {
+		return err
+	}
+	info, err := m.Backend().Files.Stat(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.UID != u.UID || info.Perm()&0o200 == 0 {
+		return fmt.Errorf("%s isn't a directory %s may write in", dir, user)
+	}
+	return nil
+}
+
 func simInitdb(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	dir := option(cmd.Args, "pgdata")
 	if dir == "" || cmd.User == "" || cmd.User == "root" {
 		return fail(1, "initdb: cannot be run as root")
+	}
+	if err := simWritableDir(ctx, m, cmd.User, dir); err != nil {
+		return fail(1, "initdb: error: could not access directory %q: %v", dir, err)
 	}
 	_, version := simEngineOf(cmd.Path)
 	st := newState(enginePostgreSQL, version)

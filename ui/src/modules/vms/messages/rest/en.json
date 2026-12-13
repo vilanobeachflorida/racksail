@@ -1,6 +1,6 @@
 {
   "vms.description": "Virtual machines, system containers, the ISO library, templates, passthrough, consoles and snapshots.",
-  "vms.commands.newMachine": "New virtual machine",
+  "vms.commands.newMachine": "Create a virtual machine",
   "vms.commands.importMachine": "Import a VM from Unraid or libvirt",
   "vms.commands.addISO": "Add an ISO image",
   "vms.commands.hardware": "Show the hardware for machines",

@@ -103,6 +103,25 @@ describe("the panel's words", () => {
     expect(offWords("Send it by e-mail")).toEqual(["e-mail: email"]);
   });
 
+  it("name what a command does with a verb, as they show side by side", () => {
+    // The command bar and the home screen's quick actions list every
+    // module's commands together, where "New database" read beside "Add a
+    // site"; the generic fallback for any kind, "New {kind}", can't pick
+    // its article, and stays.
+    const command = /\.commands?\.[^.]+$/;
+    const found: string[] = [];
+    for (const [file, messages] of catalogs()) {
+      for (const [id, message] of Object.entries(messages)) {
+        if (command.test(id) && /^New\b/.test(message)) {
+          found.push(`${file} ${id}: ${message}`);
+        }
+      }
+    }
+    expect(found).toEqual([]);
+    expect(command.test("mail.commands.newDomain")).toBe(true);
+    expect(command.test("databases.command.newDatabase")).toBe(true);
+  });
+
   it("are let off only where another system's word is still in them", () => {
     const all = new Map([...catalogs().values()].flatMap((messages) => Object.entries(messages)));
     for (const id of Object.keys(theirWords)) {

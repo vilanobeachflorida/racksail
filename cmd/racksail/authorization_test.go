@@ -371,14 +371,15 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 			"source": map[string]any{"destination": map[string]any{"name": "offsite", "type": "local"}, "key": "0000-0000"}, "snapshot": "0123456789abcdef",
 		}},
 
-		// DNS: what reads or changes a zone is for who may read or change
-		// it; imports and reverse zones are for who may create zones where
-		// they go.
-		"lintDnsZone":         {path: map[string]string{"id": string(store.NewID("zone"))}, body: map[string]any{}},
-		"checkDnsPropagation": {path: map[string]string{"id": string(store.NewID("zone"))}, query: url.Values{"type": {"A"}}},
-		"checkDnsDelegation":  {path: map[string]string{"id": string(store.NewID("zone"))}},
-		"exportDnsZone":       {path: map[string]string{"id": string(store.NewID("zone"))}},
-		"listDnsZoneChanges":  {path: map[string]string{"id": string(store.NewID("zone"))}},
+		// DNS: what reads or changes a zone or a record is for who may read
+		// or change it; imports and reverse zones are for who may create
+		// zones where they go.
+		"lintDnsZone":               {path: map[string]string{"id": string(store.NewID("zone"))}, body: map[string]any{}},
+		"checkDnsPropagation":       {path: map[string]string{"id": string(store.NewID("zone"))}, query: url.Values{"type": {"A"}}},
+		"checkDnsRecordPropagation": {path: map[string]string{"id": string(store.NewID("rec"))}},
+		"checkDnsDelegation":        {path: map[string]string{"id": string(store.NewID("zone"))}},
+		"exportDnsZone":             {path: map[string]string{"id": string(store.NewID("zone"))}},
+		"listDnsZoneChanges":        {path: map[string]string{"id": string(store.NewID("zone"))}},
 		"previewDnsImport": {body: map[string]any{
 			"scope": map[string]any{"level": "account", "id": account.ID}, "name": "example.com", "source": "file", "file": "@ 3600 IN A 192.0.2.1",
 		}},

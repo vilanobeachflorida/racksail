@@ -15,6 +15,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -227,7 +228,7 @@ function RenamePasskey({ passkey, onClose }: { passkey: PasskeyView; onClose: ()
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent>
-        <form onSubmit={save} className="flex flex-col gap-4">
+        <Form onSubmit={save} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{intl.formatMessage(t.passkeyRenameTitle)}</DialogTitle>
             <DialogDescription>{intl.formatMessage(t.fieldPasskeyNameHelp)}</DialogDescription>
@@ -250,7 +251,7 @@ function RenamePasskey({ passkey, onClose }: { passkey: PasskeyView; onClose: ()
               {intl.formatMessage(t.save)}
             </Button>
           </DialogFooter>
-        </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );
@@ -546,7 +547,7 @@ function LinkDialog({ provider, onClose }: { provider: SignInOption | null; onCl
   return (
     <Dialog open={provider !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent>
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <Form onSubmit={submit} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>
               {intl.formatMessage(t.linkTitleProvider, { provider: provider?.title ?? "" })}
@@ -582,7 +583,7 @@ function LinkDialog({ provider, onClose }: { provider: SignInOption | null; onCl
               {intl.formatMessage(t.link)}
             </Button>
           </DialogFooter>
-        </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

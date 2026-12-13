@@ -36,7 +36,7 @@ One Go binary, `racksail`, runs in several roles.
 | `dev` | the developer | Panel, agent and edge in one process against the simulated backend |
 
 - The panel talks to the agent over HTTP+JSON on a Unix socket (`/run/racksail/agent.sock`) on the same server, and over mutual TLS between servers.
-- The agent accepts only typed operations from a fixed allowlist. There is no operation that runs an arbitrary command.
+- The agent accepts only typed operations from a fixed allowlist. The one operation that runs a command it is given, the assistant's optional shell tool (`ai.RunShell`), is refused unless root on the server allowed it with a file in the agent's own state, as rule 2 of security.md says.
 - systemd units: `racksail-panel.service`, `racksail-agent.service` and `racksail-edge.service`, all in `racksail.slice`, with three sockets systemd holds for them: `racksail-edge.socket`, through which the panel reaches the edge, `racksail-panel.socket`, through which the edge reaches the panel, and `racksail-addons.socket`, through which add-ons call the panel. Account workloads live in `racksail-accounts.slice`.
 
 ## Resources
@@ -153,7 +153,7 @@ SQLite in WAL mode with migrations embedded per module. With the cluster module,
 - The ISO boots Debian's signed bootloader and kernel, so Secure Boot works.
 - A terminal installer asks five questions (welcome, network, disks, account, review) and can be driven from a browser with a one-time code, or run unattended from an answers file.
 - After install, the console shows a status screen with the panel address, a QR code, service status and a recovery menu.
-- The first visit to the panel runs the setup wizard: profile (which modules to turn on), names (the server's hostname and its nameservers, with live checks), network (the public address, NAT, outgoing mail on port 25 and reverse DNS), the assistant, backups (the backup key, then where backups go), notifications, then get started: create a site, install an app or start a migration.
+- The first visit to the panel runs the setup wizard: profile (which modules to turn on), names (the server's hostname and its nameservers, with live checks), network (the public address, NAT, outgoing mail on port 25 and reverse DNS), the assistant, backups (the backup key, then where backups go), notifications, then get started: a first step for each module the profile turned on, such as creating a site, a mail domain, a DNS zone or a virtual machine or installing an app, opening an account first where those belong to one, and starting a migration, which offers to turn the migration module on while it's off.
 - The same install engine converts an existing Debian 13 server and prepares cloud images.
 
 ## Assistant

@@ -10,6 +10,7 @@ import { Button } from "@/design/components/ui/button";
 import { Switch } from "@/design/components/ui/choice";
 import { Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -171,7 +172,7 @@ function Journal() {
           onRetry={() => void accounts.refetch()}
         />
       ) : null}
-      <form onSubmit={submit} className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+      <Form onSubmit={submit} className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
         <Field label={intl.formatMessage(m("monitoring.logs.whose"))}>
           <Select value={whose} onValueChange={setWhose}>
             <SelectTrigger>
@@ -242,7 +243,7 @@ function Journal() {
             </Label>
           </div>
         </div>
-      </form>
+      </Form>
 
       {filter === null ? (
         <EmptyState
@@ -332,7 +333,7 @@ function AccessLog() {
   const days = access.data?.days ?? [];
   return (
     <div className="flex flex-col gap-4">
-      <form
+      <Form
         className="grid gap-3 md:grid-cols-2 lg:grid-cols-4"
         onSubmit={(e) => {
           e.preventDefault();
@@ -389,7 +390,7 @@ function AccessLog() {
             {intl.formatMessage(m("monitoring.logs.search"))}
           </Button>
         </div>
-      </form>
+      </Form>
       {days.length > 0 ? (
         <p className="text-muted-foreground text-sm">
           {intl.formatMessage(m("monitoring.access.kept"), {

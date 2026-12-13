@@ -188,13 +188,6 @@ export function useSiteLogs(id: string, source: LogSource, grep: string, release
   });
 }
 
-/** The line the site's runtime is on, in the catalog of lines. */
-export function lineOf(lines: RuntimeLines | undefined, runtime: string, version: string) {
-  return lines?.runtimes
-    ?.find((r) => r.name === runtime)
-    ?.lines?.find((l) => l.version === version);
-}
-
 /** The runtime a stack runs on, when it has one. */
 export function runtimeOfStack(lines: RuntimeLines | undefined, stack: string): string | undefined {
   return lines?.stacks?.find((s) => s.stack === stack)?.runtime || undefined;

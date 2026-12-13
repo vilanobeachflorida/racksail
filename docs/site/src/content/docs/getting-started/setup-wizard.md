@@ -67,4 +67,4 @@ Choose where alerts go, such as failed backups, expiring certificates and full d
 
 ## Get started
 
-The wizard ends with three choices: create a site, install an app from the marketplace, or start a migration from another panel or server. Each shows when its module is on. **Finish setup** closes the wizard and takes you home.
+The wizard ends with a first thing to set up for each module the profile turned on: create a site, add a mail domain, add a DNS zone, create a virtual machine or install an app from the marketplace. Sites, mail domains, databases and apps belong to an account, so where any of them is on, **Open an account** comes first. Where sites, mail or DNS are on, **Start a migration** moves accounts from another panel or server; migration is off in every profile, so until you turn it on the choice leads to its screen, which offers to. With none of these modules on, as with Minimal, the wizard offers to choose modules instead. **Finish setup** closes the wizard and takes you home.

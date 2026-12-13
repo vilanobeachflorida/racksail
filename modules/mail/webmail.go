@@ -3,7 +3,6 @@ package mail
 import (
 	"context"
 	"encoding/json"
-	"path"
 	"slices"
 	"time"
 
@@ -63,8 +62,7 @@ func (r *webmailReconciler) Plan(ctx context.Context, obj *store.Object[WebmailS
 	if obj.Deleted() {
 		return reconcile.Plan{Steps: []agent.Step{
 			EnsureUnits.Titled("Remove webmail's units", EnsureUnitsInput{Set: UnitsWebmail, Remove: true}),
-			agent.RemovePath.Titled("Remove Racksail's webmail plugin", agent.RemovePathInput{Path: path.Dir(render.RoundcubePlugin), Recursive: true}),
-			RemoveWebmailSettings.Titled("Remove webmail's settings", NoInput{}),
+			RemoveWebmailSettings.Titled("Remove webmail's settings and plugin", NoInput{}),
 			agent.RemovePath.Titled("Remove webmail's PHP settings", agent.RemovePathInput{Path: webmailConf, Recursive: true}),
 			agent.RemovePath.Titled("Remove webmail's data", agent.RemovePathInput{Path: render.WebmailState, Recursive: true}),
 			agent.DeleteUser.Titled("Remove webmail's user", agent.DeleteUserInput{Name: render.WebmailUser}),
@@ -95,12 +93,10 @@ func (r *webmailReconciler) Plan(ctx context.Context, obj *store.Object[WebmailS
 		dir(render.WebmailState, 0o750, system.Owner{User: render.WebmailUser, Group: render.WebmailUser}),
 		dir(render.WebmailState+"/temp", 0o750, system.Owner{User: render.WebmailUser, Group: render.WebmailUser}),
 		dir(webmailConf, 0o750, ownerWebmail),
-		dir(path.Dir(render.RoundcubePlugin), 0o755, system.Owner{}),
-		writeConfig("Add webmail's plugin and PHP settings", []ConfigFile{
-			file(render.RoundcubePlugin, render.RoundcubePluginFile(), 0o644, system.Owner{}),
+		writeConfig("Add webmail's PHP settings", []ConfigFile{
 			file(render.WebmailPHPIni, render.WebmailPHPIniFile(w), 0o640, ownerWebmail),
 		}, nil, []string{webmailUnit}),
-		ConfigureWebmail.Titled("Configure webmail", webmailSettings(w)),
+		ConfigureWebmail.Titled("Configure webmail and add its plugin", webmailSettings(w)),
 		InitWebmailDB.Titled("Set up webmail's database", agent.Empty{}),
 		EnsureUnits.Titled("Install webmail's units", EnsureUnitsInput{Set: UnitsWebmail}),
 		agent.EnableUnits.Titled("Answer webmail at boot", agent.UnitsInput{Names: []string{render.WebmailBase + ".socket"}}),

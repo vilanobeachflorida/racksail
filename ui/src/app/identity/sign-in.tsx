@@ -6,6 +6,7 @@ import { Button } from "@/design/components/ui/button";
 import { Checkbox } from "@/design/components/ui/choice";
 import { Alert, Separator } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { ErrorState } from "@/design/components/ui/states";
 import { type ApiClient, ApiError } from "@/lib/api/client";
@@ -117,7 +118,7 @@ function FirstStep({
 
   return (
     <div className="flex flex-col gap-5">
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <Form onSubmit={submit} className="flex flex-col gap-4">
         <Field label={intl.formatMessage(t.fieldUsername)}>
           <Input
             name="username"
@@ -145,7 +146,7 @@ function FirstStep({
           <LogIn aria-hidden="true" />
           {intl.formatMessage(t.signInButton)}
         </Button>
-      </form>
+      </Form>
       {passkeys || providers.length > 0 ? (
         <>
           <div className="flex items-center gap-3 text-muted-foreground text-xs">
@@ -325,7 +326,7 @@ function SecondStep({
     (method.startsWith("mfa:") && prompt?.input === true);
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <Form onSubmit={submit} className="flex flex-col gap-4">
       {name ? <p className="text-sm">{intl.formatMessage(t.secondGreeting, { name })}</p> : null}
       <p className="flex items-center gap-2 font-medium">
         <ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -432,7 +433,7 @@ function SecondStep({
         <ArrowLeft className="rtl:rotate-180" aria-hidden="true" />
         {intl.formatMessage(t.secondBack)}
       </Button>
-    </form>
+    </Form>
   );
 }
 
@@ -532,7 +533,7 @@ function Setup({ onSignedIn }: { onSignedIn: () => void }) {
       title={intl.formatMessage(t.setupTitle)}
       description={intl.formatMessage(t.setupDescription)}
     >
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <Form onSubmit={submit} className="flex flex-col gap-4">
         <Field
           label={intl.formatMessage(t.fieldSetupCode)}
           description={intl.formatMessage(t.fieldSetupCodeHelp)}
@@ -586,7 +587,7 @@ function Setup({ onSignedIn }: { onSignedIn: () => void }) {
         <Button type="submit" busy={busy}>
           {intl.formatMessage(t.setupButton)}
         </Button>
-      </form>
+      </Form>
     </AuthFrame>
   );
 }
@@ -650,7 +651,7 @@ function Activate({ code, onSignedIn }: { code: string; onSignedIn: () => void }
         expires: formatTime(intl, link.expiresAt),
       })}
     >
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <Form onSubmit={submit} className="flex flex-col gap-4">
         <input
           type="text"
           name="username"
@@ -687,7 +688,7 @@ function Activate({ code, onSignedIn }: { code: string; onSignedIn: () => void }
         <Button type="submit" busy={busy} disabled={mismatch}>
           {intl.formatMessage(t.activateButton)}
         </Button>
-      </form>
+      </Form>
     </AuthFrame>
   );
 }

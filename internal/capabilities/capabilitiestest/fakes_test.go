@@ -76,6 +76,41 @@ func TestDNS(t *testing.T) {
 	if len(recs) != 1 {
 		t.Errorf("records = %+v", recs)
 	}
+	// Answers take a wildcard's records for a name the zone has nothing at
+	// or below, that of the closest name it has, and none for a name it
+	// delegates; the zone below has its own.
+	for _, r := range []capabilities.DNSRecord{
+		{Name: "*.example.com", Type: capabilities.DNSA, Value: "198.51.100.9"},
+		{Name: "a.mid.example.com", Type: capabilities.DNSTXT, Value: "there"},
+		{Name: "dev.example.com", Type: capabilities.DNSNS, Value: "ns1.example.net"},
+		{Name: "*.shop.example.com", Type: capabilities.DNSA, Value: "198.51.100.3"},
+	} {
+		d.AddRecord(r)
+	}
+	for name, want := range map[string]string{
+		"example.com":          "203.0.113.10",
+		"x.y.example.com":      "198.51.100.9",
+		"x.mid.example.com":    "",
+		"mid.example.com":      "",
+		"www.shop.example.com": "198.51.100.3",
+		"app.dev.example.com":  "elsewhere",
+		"example.net":          "elsewhere",
+	} {
+		list, ok, err := d.Answer(ctx, nil, name, capabilities.DNSA)
+		got := "elsewhere"
+		if ok {
+			got = ""
+			for _, r := range list {
+				if r.Name != name {
+					t.Errorf("%s answered for %s", name, r.Name)
+				}
+				got += r.Value
+			}
+		}
+		if err != nil || got != want {
+			t.Errorf("Answer(%s) = %q, %v; want %q", name, got, err, want)
+		}
+	}
 	checks, _ := d.Check(ctx, []capabilities.DNSRecord{{Name: "example.com", Type: capabilities.DNSA, Value: "203.0.113.10"}, {Name: "example.net", Type: capabilities.DNSA, Value: "203.0.113.10"}})
 	if !checks[0].Found || checks[1].Found {
 		t.Errorf("checks = %+v", checks)

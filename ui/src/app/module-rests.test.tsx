@@ -505,9 +505,16 @@ describe("loading the rests", () => {
     expect(words).not.toHaveBeenCalledWith(expect.arrayContaining(["dns"]));
     await user.keyboard("{Escape}");
     // A link to one of the off module's screens loads its rest, which the
-    // screen waits for.
+    // screen waits for: it says the module is off, with what its rest says
+    // the module does, in place of the module's own screen.
     await act(() => router.navigate({ to: "/dns" }));
-    expect(await screen.findByText("Every zone there is")).toBeInTheDocument();
+    // That screen loads on its own the first time, which takes a while
+    // when the whole suite runs at once.
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "DNS is off" }, { timeout: 15_000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The server's zones.")).toBeInTheDocument();
+    expect(screen.queryByText("Every zone there is")).not.toBeInTheDocument();
     expect(dnsRest).toHaveBeenCalledTimes(1);
     expect(words).toHaveBeenLastCalledWith(["dns"]);
   });

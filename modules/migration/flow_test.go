@@ -104,18 +104,21 @@ func newFlowOf(t *testing.T, addr string, fixture fs.FS, queries map[string]stri
 	return newFlowWith(t, addr, fixture, queries)
 }
 
-// newFlowWith is a flow whose dns, files, storage and shares modules stand
-// in as given, such as with an importer of zones or the files of accounts.
-func newFlowWith(t *testing.T, addr string, fixture fs.FS, queries map[string]string, standIns ...modules.Module) *flow {
+// newFlowWith is a flow whose other modules stand in, those importing with
+// importers that keep what they are asked, unless a module is given with
+// the id, such as a stand-in with an importer of zones or the files of
+// accounts, or the module itself.
+func newFlowWith(t *testing.T, addr string, fixture fs.FS, queries map[string]string, given ...modules.Module) *flow {
 	t.Helper()
-	standIn := func(id string) modules.Module {
-		for _, s := range standIns {
+	module := func(id string, standIn modules.Module) modules.Module {
+		for _, s := range given {
 			if s.Manifest().ID == id {
 				return s
 			}
 		}
-		return modulestest.StandIn(id)
+		return standIn
 	}
+	standIn := func(id string) modules.Module { return module(id, modulestest.StandIn(id)) }
 	web := &importer{types: []capabilities.ItemType{capabilities.ItemSite, capabilities.ItemCronJob}}
 	dbs := &importer{types: []capabilities.ItemType{capabilities.ItemDatabase, capabilities.ItemDatabaseUser}}
 	mail := &importer{types: []capabilities.ItemType{capabilities.ItemMailDomain, capabilities.ItemMailbox, capabilities.ItemMailAlias, capabilities.ItemAutoresponder}}
@@ -128,12 +131,12 @@ func newFlowWith(t *testing.T, addr string, fixture fs.FS, queries map[string]st
 			return []reconcile.Reconciler{account.Reconciler(svc.Kinds)}
 		},
 	},
-		modulestest.StandIn("web", capabilities.Archive.Provide(web)),
-		modulestest.StandIn("databases", capabilities.Archive.Provide(dbs)),
-		modulestest.StandIn("mail", capabilities.Archive.Provide(mail)),
-		modulestest.StandIn("hosting", capabilities.Archive.Provide(plans)),
+		module("web", modulestest.StandIn("web", capabilities.Archive.Provide(web))),
+		module("databases", modulestest.StandIn("databases", capabilities.Archive.Provide(dbs))),
+		module("mail", modulestest.StandIn("mail", capabilities.Archive.Provide(mail))),
+		module("hosting", modulestest.StandIn("hosting", capabilities.Archive.Provide(plans))),
 		standIn("dns"), standIn("files"), standIn("storage"),
-		standIn("shares"), modulestest.StandIn("containers"), modulestest.StandIn("vms"), modulestest.StandIn("network"),
+		standIn("shares"), standIn("containers"), standIn("vms"), standIn("network"),
 		m,
 	)
 	table := edge.NewTable()
@@ -599,17 +602,25 @@ func TestImportPreviewAppliedByID(t *testing.T) {
 	}
 }
 
-// Zones come over to the DNS module with the records that led to the old
-// server leading here.
-func TestZonesPointHere(t *testing.T) {
+// importedZone imports acme from the CWP fixture with a DNS importer
+// standing in, the selection skipping some items, and returns the zone of
+// example.com the DNS module was asked to import, with this server's
+// addresses.
+func importedZone(t *testing.T, addr string, skip ...string) (*capabilities.DNSZoneItem, []netip.Addr) {
+	t.Helper()
 	zones := &importer{types: []capabilities.ItemType{capabilities.ItemDNSZone}}
-	f := newFlowWith(t, "192.0.2.107", fixtures.CWP(), cwp.Queries, modulestest.StandIn("dns", capabilities.Archive.Provide(zones)))
+	f := newFlowWith(t, addr, fixtures.CWP(), cwp.Queries, modulestest.StandIn("dns", capabilities.Archive.Provide(zones)))
 	f.TurnOn(t, "dns")
 	ctx := context.Background()
 	id := f.create(t, CutoverSettings{})
 	f.act(t, id, ActionScan, nil)
 	if p := f.get(t, id).Status.Plan; slices.ContainsFunc(p.Warnings, func(w Warning) bool { return w.Code == "no_importer" && w.Params["type"] == "dns_zone" }) {
 		t.Errorf("the plan says nothing imports zones: %+v", p.Warnings)
+	}
+	if len(skip) > 0 {
+		mig := f.get(t, id)
+		mig.Spec.Selection.Skip = skip
+		f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: KindMigration, ID: id, Spec: modulestest.JSON(t, mig.Spec)}}})
 	}
 	f.act(t, id, ActionSync, nil)
 	f.importAll(t, id, "acme")
@@ -628,45 +639,67 @@ func TestZonesPointHere(t *testing.T) {
 	if zone == nil {
 		t.Fatal("the DNS module wasn't asked to import example.com's zone")
 	}
-	var got []string
-	for _, r := range zone.Records {
-		if r.Type == capabilities.DNSA || r.Type == capabilities.DNSAAAA {
-			got = append(got, r.Name+" "+r.Value)
-		}
-		if strings.Contains(r.Value, "198.51.100.24") {
-			t.Errorf("a record still leads to the old server: %+v", r)
-		}
-	}
-	// The old server's zone has A records only, which lead to this
-	// server's IPv4 addresses, and its SPF policy lets them send mail.
-	for _, name := range []string{"example.com", "mail.example.com", "shop.example.com"} {
-		for _, a := range addrs {
-			if a.Is4() && !slices.Contains(got, name+" "+a.String()) {
-				t.Errorf("%s doesn't lead to %s: %q", name, a, got)
-			}
-		}
-	}
-	for _, a := range addrs {
-		if a.Is4() && !slices.ContainsFunc(zone.Records, func(r capabilities.DNSRecord) bool {
-			return r.Type == capabilities.DNSTXT && r.Value == "v=spf1 +a +mx +ip4:"+a.String()+" ~all"
-		}) {
-			t.Errorf("the SPF policy doesn't name %s: %+v", a, zone.Records)
-		}
-	}
-	if len(got) != 3 {
-		t.Errorf("address records: %q", got)
-	}
-	if !slices.ContainsFunc(zone.Records, func(r capabilities.DNSRecord) bool {
-		return r.Type == capabilities.DNSMX && r.Value == "10 mail.example.com"
-	}) {
-		t.Errorf("the zone lost its MX record: %+v", zone.Records)
-	}
 	for _, a := range f.get(t, id).Status.Inventory.Accounts {
 		for _, it := range a.Items {
 			if it.Key == "dns_zone:example.com" && !slices.ContainsFunc(it.DNSZone.Records, func(r capabilities.DNSRecord) bool { return r.Value == "198.51.100.24" }) {
 				t.Error("pointing the zone here changed what the scan found")
 			}
 		}
+	}
+	return zone, addrs
+}
+
+// A zone that comes over leads here: the old server's zone has A records
+// only, which lead to this server's IPv4 addresses. With example.com's
+// mail coming over too, its MX and SPF policy are the mail module's to
+// keep, so the source's go; with its mail left behind, they stay, the SPF
+// policy letting this server send the domain's mail.
+func TestZonesPointHere(t *testing.T) {
+	addressRecords := func(t *testing.T, zone *capabilities.DNSZoneItem, addrs []netip.Addr) {
+		t.Helper()
+		var got []string
+		for _, r := range zone.Records {
+			if r.Type == capabilities.DNSA || r.Type == capabilities.DNSAAAA {
+				got = append(got, r.Name+" "+r.Value)
+			}
+			if strings.Contains(r.Value, "198.51.100.24") {
+				t.Errorf("a record still leads to the old server: %+v", r)
+			}
+		}
+		for _, name := range []string{"example.com", "mail.example.com", "shop.example.com"} {
+			for _, a := range addrs {
+				if a.Is4() && !slices.Contains(got, name+" "+a.String()) {
+					t.Errorf("%s doesn't lead to %s: %q", name, a, got)
+				}
+			}
+		}
+		if len(got) != 3 {
+			t.Errorf("address records: %q", got)
+		}
+	}
+	isSPF := func(r capabilities.DNSRecord) bool {
+		return r.Type == capabilities.DNSTXT && strings.HasPrefix(r.Value, "v=spf1")
+	}
+
+	zone, addrs := importedZone(t, "192.0.2.107")
+	addressRecords(t, zone, addrs)
+	if slices.ContainsFunc(zone.Records, func(r capabilities.DNSRecord) bool { return r.Type == capabilities.DNSMX || isSPF(r) }) {
+		t.Errorf("the zone keeps the source's mail policies beside the mail module's: %+v", zone.Records)
+	}
+
+	zone, addrs = importedZone(t, "192.0.2.111", "mail_domain:example.com")
+	addressRecords(t, zone, addrs)
+	for _, a := range addrs {
+		if a.Is4() && !slices.ContainsFunc(zone.Records, func(r capabilities.DNSRecord) bool {
+			return isSPF(r) && r.Value == "v=spf1 +a +mx +ip4:"+a.String()+" ~all"
+		}) {
+			t.Errorf("the SPF policy doesn't name %s: %+v", a, zone.Records)
+		}
+	}
+	if !slices.ContainsFunc(zone.Records, func(r capabilities.DNSRecord) bool {
+		return r.Type == capabilities.DNSMX && r.Value == "10 mail.example.com"
+	}) {
+		t.Errorf("the zone lost its MX record: %+v", zone.Records)
 	}
 }
 

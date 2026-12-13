@@ -13,6 +13,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/design/components/ui/display";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { unwrap } from "@/lib/api/client";
@@ -208,7 +209,7 @@ function Secrets({ site, flow }: { site: Site; flow: ChangeFlow }) {
           ))}
         </ul>
       ) : null}
-      <form className="flex flex-wrap items-start gap-2" onSubmit={add} noValidate>
+      <Form className="flex flex-wrap items-start gap-2" onSubmit={add}>
         <Input
           className="w-56 font-mono"
           value={name}
@@ -230,7 +231,7 @@ function Secrets({ site, flow }: { site: Site; flow: ChangeFlow }) {
           <Plus aria-hidden="true" />
           {intl.formatMessage(m("web.secrets.add"))}
         </Button>
-      </form>
+      </Form>
       {invalid ? (
         <p className="text-danger text-xs">{intl.formatMessage(m("web.secrets.invalid"))}</p>
       ) : null}
@@ -302,7 +303,7 @@ function Passwords({ site, flow }: { site: Site; flow: ChangeFlow }) {
           {intl.formatMessage(m("web.passwords.none"))}
         </p>
       )}
-      <form className="flex flex-wrap items-start gap-2" onSubmit={set} noValidate>
+      <Form className="flex flex-wrap items-start gap-2" onSubmit={set}>
         <Input
           className="w-40 font-mono"
           value={path}
@@ -331,7 +332,7 @@ function Passwords({ site, flow }: { site: Site; flow: ChangeFlow }) {
           <KeyRound aria-hidden="true" />
           {intl.formatMessage(m("web.passwords.set"))}
         </Button>
-      </form>
+      </Form>
       {invalid ? (
         <p className="text-danger text-xs">{intl.formatMessage(m("web.passwords.invalid"))}</p>
       ) : null}

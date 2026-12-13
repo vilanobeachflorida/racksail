@@ -6,6 +6,7 @@ import { useChangeFlow } from "@/app/screens/changes/flow";
 import { updateResource } from "@/app/screens/resources/api";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -163,7 +164,7 @@ export default function CustomerEditor() {
           {t(m("hosting.preview"))}
         </Button>
       </header>
-      <form id={formId} className="flex flex-col gap-6" onSubmit={save}>
+      <Form id={formId} className="flex flex-col gap-6" onSubmit={save}>
         <Section
           title={t(m("hosting.customer.plan"))}
           description={t(m("hosting.customerEdit.planHelp"))}
@@ -283,7 +284,7 @@ export default function CustomerEditor() {
             </Field>
           </div>
         </Section>
-      </form>
+      </Form>
       <p className="text-muted-foreground text-sm">
         <Link
           activeOptions={{ exact: true }}

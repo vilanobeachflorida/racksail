@@ -64,6 +64,7 @@ export function AccountField({
       label={intl.formatMessage(t("mail.form.account"))}
       description={intl.formatMessage(t("mail.form.accountHelp"))}
       error={error}
+      check={value ? undefined : intl.formatMessage(t("mail.form.accountMissing"))}
       required
       requiredLabel={intl.formatMessage(designWords.formRequiredMark)}
       className="max-w-md"

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -101,6 +102,15 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 	for _, o := range owned {
 		ownedIDs[o.ID] = true
 	}
+	// held are the zones that hold records of the owner's already, which a
+	// request for new zones leaves as they are, unread.
+	var held map[store.ID]bool
+	if req.NewZones {
+		held = map[store.ID]bool{}
+		for _, o := range owned {
+			held[o.Spec.Zone] = true
+		}
+	}
 	// The records of each zone, read once.
 	zoneRecs := map[store.ID][]*store.Object[RecordSpec, RecordStatus]{}
 	recordsOf := func(z store.ID) ([]*store.Object[RecordSpec, RecordStatus], error) {
@@ -120,6 +130,9 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 		}
 		if z == nil {
 			plan.Manual = append(plan.Manual, rec)
+			continue
+		}
+		if held[z.ID] {
 			continue
 		}
 		// Records go only in the owner's own zones; the server's own
@@ -181,6 +194,10 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 			}
 		}
 	}
+	if req.NewZones {
+		err := appendCreates(&plan, want, req.Owner)
+		return plan, err
+	}
 	// Deletes come first, so a record that replaces another of the owner's
 	// at the same name passes validation.
 	have := map[string]bool{}
@@ -206,19 +223,23 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 		}
 	}
 	plan.Changes = append(plan.Changes, updates...)
+	err = appendCreates(&plan, slices.DeleteFunc(want, func(w wanted) bool { return have[w.key()] }), req.Owner)
+	return plan, err
+}
+
+// appendCreates adds the creation of wanted records, kept for owner, to a
+// plan.
+func appendCreates(plan *capabilities.DNSRecordsPlan, want []wanted, owner capabilities.Owner) error {
 	for _, w := range want {
-		if have[w.key()] {
-			continue
-		}
 		raw, err := json.Marshal(RecordSpec{Zone: w.zone.ID, Name: w.name, Type: w.typ, TTL: w.ttl, Value: w.value})
 		if err != nil {
-			return plan, err
+			return err
 		}
 		plan.Changes = append(plan.Changes, changeset.Change{
-			Op: changeset.OpCreate, Kind: Record.Name(), Scope: w.zone.Scope, Spec: raw, Labels: req.Owner.Labels(nil),
+			Op: changeset.OpCreate, Kind: Record.Name(), Scope: w.zone.Scope, Spec: raw, Labels: owner.Labels(nil),
 		})
 	}
-	return plan, nil
+	return nil
 }
 
 // zoneOf finds the zone an owner's wanted records place in a zone ID.
@@ -264,19 +285,99 @@ func (r *records) Records(ctx context.Context, rd store.Reader, name string, typ
 			out = append(out, publicRecord(z, rec))
 		}
 	}
-	slices.SortFunc(out, func(a, b capabilities.DNSRecord) int {
+	sortRecords(out)
+	return out, nil
+}
+
+// sortRecords orders records by type, then value.
+func sortRecords(list []capabilities.DNSRecord) {
+	slices.SortFunc(list, func(a, b capabilities.DNSRecord) int {
 		if a.Type != b.Type {
 			return typeOrder[a.Type] - typeOrder[b.Type]
 		}
-		switch {
-		case a.Value < b.Value:
-			return -1
-		case a.Value > b.Value:
-			return 1
-		}
-		return 0
+		return strings.Compare(a.Value, b.Value)
 	})
-	return out, nil
+}
+
+// Answer implements capabilities.DNSRecords: what the zone file the name
+// server serves answers, which leaves out records of another scope than
+// the zone's.
+func (r *records) Answer(ctx context.Context, rd store.Reader, name string, types ...capabilities.DNSRecordType) ([]capabilities.DNSRecord, bool, error) {
+	name = cleanName(name)
+	z, rel, err := zoneFor(ctx, rd, name)
+	if err != nil || z == nil {
+		return nil, false, err
+	}
+	list, err := zoneRecords(ctx, rd, z.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	byName := map[string][]*store.Object[RecordSpec, RecordStatus]{}
+	for _, rec := range list {
+		if rec.Scope == z.Scope {
+			byName[rec.Spec.Name] = append(byName[rec.Spec.Name], rec)
+		}
+	}
+	// NS records below the apex hand the names at and below them to other
+	// name servers, which answer for them instead.
+	for n := rel; n != Apex; n = parentName(n) {
+		if slices.ContainsFunc(byName[n], func(rec *store.Object[RecordSpec, RecordStatus]) bool { return rec.Spec.Type == TypeNS }) {
+			return nil, false, nil
+		}
+	}
+	// A name the zone doesn't have takes the wildcard of the closest name
+	// above it that it has, the apex at the least, or has no records when
+	// that has no wildcard.
+	source := rel
+	for !nameThere(byName, source) {
+		source = parentName(source)
+		if nameThere(byName, source) {
+			source = wildcardBelow(source)
+			break
+		}
+	}
+	var out []capabilities.DNSRecord
+	for _, rec := range byName[source] {
+		if len(types) == 0 || slices.Contains(types, rec.Spec.Type) {
+			pr := publicRecord(z, rec)
+			pr.Name = name
+			out = append(out, pr)
+		}
+	}
+	sortRecords(out)
+	return out, true, nil
+}
+
+// parentName is the relative name one label up, the apex above a name of
+// one label.
+func parentName(rel string) string {
+	if _, parent, ok := strings.Cut(rel, "."); ok {
+		return parent
+	}
+	return Apex
+}
+
+// wildcardBelow is the relative name of the wildcard right below a name.
+func wildcardBelow(rel string) string {
+	if rel == Apex {
+		return "*"
+	}
+	return "*." + rel
+}
+
+// nameThere reports whether a zone has a relative name: records at it,
+// or at a name below it, which make it there without records of its own.
+// The apex always is.
+func nameThere[T any](byName map[string]T, rel string) bool {
+	if rel == Apex {
+		return true
+	}
+	for n := range byName {
+		if n == rel || strings.HasSuffix(n, "."+rel) {
+			return true
+		}
+	}
+	return false
 }
 
 // Check implements capabilities.DNSRecords.

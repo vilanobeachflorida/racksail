@@ -11,6 +11,7 @@ import {
   CollapsibleTrigger,
 } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -188,7 +189,7 @@ export function TraceView({ domain, initial = "" }: { domain?: string; initial?:
   return (
     <div className="flex flex-col gap-4">
       <search>
-        <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
+        <Form onSubmit={submit} className="flex flex-wrap items-end gap-3">
           <Field label={intl.formatMessage(t("mail.trace.query"))} className="min-w-64 flex-1">
             <Input
               value={text}
@@ -217,7 +218,7 @@ export function TraceView({ domain, initial = "" }: { domain?: string; initial?:
             <Search aria-hidden="true" />
             {intl.formatMessage(t("mail.trace.search"))}
           </Button>
-        </form>
+        </Form>
       </search>
       {trace.isPending ? (
         <div className="flex flex-col gap-2" aria-busy="true">

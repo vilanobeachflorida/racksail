@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/design/components/ui/dialog";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { useApi } from "@/lib/api/context";
 import { type Machine, useVmsKinds } from "../../api";
@@ -51,7 +52,7 @@ export function SaveTemplateDialog({
           </DialogTitle>
           <DialogDescription>{intl.formatMessage(m("vms.template.help"))}</DialogDescription>
         </DialogHeader>
-        <form
+        <Form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
@@ -92,7 +93,7 @@ export function SaveTemplateDialog({
               {intl.formatMessage(m("vms.template.preview"))}
             </Button>
           </DialogFooter>
-        </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

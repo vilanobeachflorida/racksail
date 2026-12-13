@@ -14,6 +14,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
@@ -101,7 +102,7 @@ function NewKey({ onAdded, onCancel }: { onAdded: (name: string) => void; onCanc
     }
   };
   return (
-    <form onSubmit={add} className="flex flex-col gap-4">
+    <Form onSubmit={add} className="flex flex-col gap-4">
       <Field
         label={intl.formatMessage(t.fieldPublicKey)}
         description={intl.formatMessage(t.fieldPublicKeyHelp)}
@@ -132,7 +133,7 @@ function NewKey({ onAdded, onCancel }: { onAdded: (name: string) => void; onCanc
           {intl.formatMessage(t.sshKeyAdd)}
         </Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 

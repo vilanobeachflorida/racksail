@@ -10,6 +10,7 @@ import { Button } from "@/design/components/ui/button";
 import { Checkbox, Switch } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -564,7 +565,7 @@ function Browser() {
               </Button>
             ))}
           </fieldset>
-          <form
+          <Form
             className="flex items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault();
@@ -585,7 +586,7 @@ function Browser() {
             <Button type="submit" variant="outline">
               {intl.formatMessage(m("backups.browser.go"))}
             </Button>
-          </form>
+          </Form>
           {search.resource || search.account ? (
             <Badge variant="outline">
               {intl.formatMessage(m("backups.browser.narrowed"))}

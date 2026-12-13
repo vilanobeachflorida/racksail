@@ -5,7 +5,7 @@ description: "Plans and limits, resellers, white-labelling, usage accounting, su
 
 The hosting business module is for selling hosting from your server. You make **plans** with every limit a customer pays for, put accounts on them, and Racksail turns each plan into the limits the kernel, the file system and the other modules enforce. It measures what every account uses, warns customers before they run out, slows down or suspends accounts that stay over a limit if the plan says so, and emails customers in their own language, under your brand. **Resellers** sell plans of their own to customers of their own, under their own brand. Billing systems such as FOSSBilling open, suspend and close accounts through the provisioning API.
 
-Find it under **Hosting business** in the panel: **Customers**, **Plans** and **Resellers** in the navigation, with **Usage** and **Suspensions** from the customers' screen, and **Customer emails** and **Billing** under **Settings**. It needs the web hosting module, and it is part of the all-in-one and web hosting profiles.
+Find it under **Hosting business** in the panel: **Customers**, **Plans**, **Resellers** and **Notices** in the navigation, with **Usage** and **Suspensions** from the customers' screen, and **Customer emails** and **Billing** under **Settings**. It needs the web hosting module, and it is part of the all-in-one and web hosting profiles.
 
 ## Plans
 
@@ -130,7 +130,7 @@ Customers get an email when an account is opened, comes close to a limit, goes o
 
 Under **Settings → Customer emails** you can reword any of them, for every language or for one, such as `de`. The server's admins reword them for the server's own customers, and resellers for theirs; a reseller's customers get the reseller's words or Racksail's, never the server's. The subject and text take the email's variables in braces, such as `{name}`, `{account}`, `{plan}`, `{what}`, `{used}`, `{limit}` or `{panelUrl}`, and the form lists those each email has; a variable an email doesn't have is refused. The form starts from the words the email has now and shows how it reads as a customer gets it, with made-up values, while you type; `POST /api/v1/hosting/emails/preview` does the same for one of your customers, and answers with the email dressed in your theme too. **Use Racksail's words** goes back to the panel's own words.
 
-To tell customers about an incident or planned maintenance, write a **notice**: the command bar's **New customer notice**, or `hosting.notice` in the API. A notice goes to every customer of whoever sends it, or only to those on some plans or some accounts, and leaves out suspended and terminated accounts unless asked. **Send** emails it; the notice keeps when it was sent and to how many accounts.
+To tell customers about an incident or planned maintenance, write a **notice**: **Notices → New customer notice**, where the notices are listed with when each was last sent, the command bar's **New customer notice**, or `hosting.notice` in the API. A notice goes to every customer of whoever sends it, or only to those on some plans or some accounts, chosen from those you have, and leaves out suspended and terminated accounts unless asked. **Send**, on the notice's screen, emails it after a preview; the notice keeps when it was sent and to how many accounts.
 
 ## Billing systems
 

@@ -13,6 +13,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/design/components/ui/display";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   DropdownMenu,
@@ -131,7 +132,7 @@ export function Domains({ site, kind }: { site: Site; kind: Kind }) {
           ) : null}
         </p>
         {mayUpdate ? (
-          <form className="flex flex-wrap items-start gap-2" onSubmit={add} noValidate>
+          <Form className="flex flex-wrap items-start gap-2" onSubmit={add}>
             <div className="flex min-w-64 flex-1 flex-col gap-1">
               <Input
                 value={adding}
@@ -166,7 +167,7 @@ export function Domains({ site, kind }: { site: Site; kind: Kind }) {
                 ))}
               </SelectContent>
             </Select>
-          </form>
+          </Form>
         ) : null}
       </Section>
 
@@ -213,6 +214,17 @@ export function Domains({ site, kind }: { site: Site; kind: Kind }) {
                         <Badge variant="neutral">
                           {intl.formatMessage(m("web.domains.hosted"))}
                         </Badge>
+                      ) : r.conflicts?.length ? (
+                        <span className="flex flex-col items-start gap-1">
+                          <Badge variant="warning">
+                            {intl.formatMessage(m("web.domains.conflict"))}
+                          </Badge>
+                          <span className="text-muted-foreground text-xs">
+                            {intl.formatMessage(m("web.domains.conflictWith"), {
+                              records: r.conflicts.map((c) => `${c.type} ${c.value}`).join(", "),
+                            })}
+                          </span>
+                        </span>
                       ) : r.found ? (
                         <Badge variant="success">
                           {intl.formatMessage(m("web.domains.found"))}
@@ -275,7 +287,7 @@ function DomainRow({
         {domain.redirect ? (
           <Badge variant="neutral">{intl.formatMessage(m("web.domains.redirects"))}</Badge>
         ) : null}
-        {status?.pointing ? (
+        {!status?.checkedAt ? null : status.pointing ? (
           <Badge variant="success">{intl.formatMessage(m("web.domains.pointing"))}</Badge>
         ) : (
           <Badge variant="warning">{intl.formatMessage(m("web.domains.notPointing"))}</Badge>

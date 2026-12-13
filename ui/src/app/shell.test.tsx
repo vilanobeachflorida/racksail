@@ -1,8 +1,17 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Globe, Plus, Sparkles } from "lucide-react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { horizontalLogo, mark } from "@/design/brand";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/design/components/ui/dialog";
+import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
+import { Input } from "@/design/components/ui/input";
 import { builtinTheme } from "@/design/theme/spec";
 import { ApiError } from "@/lib/api/client";
 import type { TimelineEvent } from "@/lib/events";
@@ -262,6 +271,67 @@ describe("going to another page", () => {
     const heading = await screen.findByRole("heading", { level: 1, name: "Settings" });
     await waitFor(() => expect(heading).toHaveFocus());
     expect(screen.getByText("Settings · Racksail")).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("leaves focus in a dialog the new page opens, which shows nothing to fix yet", async () => {
+    // A page that opens its form in a dialog as it shows, as a link with
+    // ?new=1 asks the accounts' screen to.
+    const asked: ModuleUI = {
+      ...web,
+      routes: [
+        {
+          path: "/sites/new",
+          title: { id: "web.newSite" },
+          screen: async () => ({
+            default: () => (
+              <div>
+                <h1>Sites</h1>
+                <Dialog open>
+                  <DialogContent>
+                    <DialogTitle>New site</DialogTitle>
+                    <DialogDescription>Its name comes first.</DialogDescription>
+                    <Form>
+                      <Field label="Site name">
+                        <Input required autoFocus />
+                      </Field>
+                    </Form>
+                  </DialogContent>
+                </Dialog>
+              </div>
+            ),
+          }),
+        },
+      ],
+    };
+    const { router } = await shell({ modules: [asked] });
+    await act(() => router.navigate({ to: "/web/sites/new" }));
+    const dialog = await screen.findByRole("dialog", { name: "New site" });
+    const field = within(dialog).getByRole("textbox", { name: "Site name" });
+    // The page is announced once the shell would have moved focus.
+    expect(await screen.findByText("Create a site · Racksail")).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+    expect(field).toHaveFocus();
+    expect(field).not.toHaveAttribute("aria-invalid");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("takes focus from a dialog on its way out, as the command bar is once it has gone somewhere", async () => {
+    const { router } = await shell();
+    // What a dialog that closes as the new page shows leaves while it
+    // fades, outside the content, with focus still in it.
+    const closing = document.createElement("div");
+    closing.setAttribute("role", "dialog");
+    closing.setAttribute("data-state", "closed");
+    const search = document.createElement("input");
+    closing.append(search);
+    document.body.append(closing);
+    onTestFinished(() => closing.remove());
+    search.focus();
+    await act(() => router.navigate({ to: "/settings" }));
+    expect(await screen.findByText("Settings · Racksail")).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toHaveFocus();
   });
 
   it("leaves focus where the page put it, so nothing typed there is lost", async () => {

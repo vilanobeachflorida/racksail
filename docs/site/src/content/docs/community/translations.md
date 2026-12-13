@@ -17,7 +17,8 @@ The catalogs are JSON files, one per part of the panel, each in a directory call
 | `ui/src/app/screens/inbox/messages/en.json` | The attention inbox |
 | `ui/src/app/screens/kinds/messages/en.json` | The names and fields of the core's kinds of resources |
 | `ui/src/app/identity/messages/en.json` | Signing in, your account, people and access |
-| `ui/src/app/onboarding/messages/en.json` | The setup wizard |
+| `ui/src/app/onboarding/messages/en.json` | The home screen's card that offers the setup wizard |
+| `ui/src/app/onboarding/messages/wizard/en.json` | The setup wizard |
 | `ui/src/design/messages/en.json` | The words of the parts screens are made of: change previews, forms, tables, charts, the code editor, the terminal and job logs |
 | `ui/src/modules/<id>/messages/en.json` | What the panel's first screen shows of each module: its name, its entries in the navigation, the titles of its screens and of its home cards |
 | `ui/src/modules/<id>/messages/rest/en.json` | The rest of what each module adds to the panel: its commands, settings pages, tabs and inbox actions, and the names and fields of its kinds |

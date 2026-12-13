@@ -71,6 +71,9 @@ var Notice = store.Define[NoticeSpec, NoticeStatus](store.KindInfo{
 		Columns: []store.Column{{Field: "spec.severity", Format: "badge"}, {Field: "status.sentAt", Format: "date"}, {Field: "status.recipients"}},
 		Fields: map[string]store.FieldHint{
 			"subject": {Order: 0}, "body": {Order: 1, Widget: "textarea"}, "severity": {Order: 2}, "audience": {Order: 3},
+			// Plans and accounts are chosen from those there are, not typed as IDs.
+			"audience.plans":    {Widget: "resource", Kind: Plan.Name()},
+			"audience.accounts": {Widget: "resource", Kind: "core.account"},
 		},
 	},
 	Backup: store.Backup{SettingsOnly: true},

@@ -14,6 +14,7 @@ import {
 } from "@/design/components/ui/card";
 import { Checkbox } from "@/design/components/ui/choice";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -83,7 +84,7 @@ function SettingsCard({
     }
   };
   return (
-    <form onSubmit={submit} noValidate>
+    <Form onSubmit={submit}>
       <Card aria-labelledby={id}>
         <CardHeader>
           <CardTitle id={id}>{title}</CardTitle>
@@ -111,7 +112,7 @@ function SettingsCard({
           </CardFooter>
         ) : null}
       </Card>
-    </form>
+    </Form>
   );
 }
 

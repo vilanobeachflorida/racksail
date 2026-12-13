@@ -4,6 +4,7 @@ import { useChangeFlow } from "@/app/screens/changes/flow";
 import { runAction } from "@/app/screens/resources/api";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -59,7 +60,7 @@ export function SuspendDialog({
       .catch(() => {});
   };
   const form = (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <Field label={t(m("hosting.suspend.reason"))} required>
         {(control) => (
           <Select value={reason} onValueChange={setReason}>
@@ -95,7 +96,7 @@ export function SuspendDialog({
           {t(m("hosting.preview"))}
         </Button>
       </div>
-    </form>
+    </Form>
   );
   return (
     <ChangeDialog

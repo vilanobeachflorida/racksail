@@ -10,6 +10,7 @@ import { Checkbox } from "@/design/components/ui/choice";
 import { DialogFooter } from "@/design/components/ui/dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -137,7 +138,7 @@ function NameForm({
     }
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <Field
         label={intl.formatMessage(m("storage.newPool.name"))}
         description={intl.formatMessage(m("storage.newPool.nameHelp"), {
@@ -181,7 +182,7 @@ function NameForm({
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 

@@ -10,6 +10,7 @@ import { RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import { DialogFooter } from "@/design/components/ui/dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { EmptyState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
@@ -87,7 +88,7 @@ function CacheForm({
     preview(send({ pool: cache, move, minFreeGB: Number(minFree) }));
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <div className="flex flex-col gap-2">
         <p id={`${id}-pool`} className="font-medium text-sm">
           {intl.formatMessage(m("storage.cache.pool"))}
@@ -180,7 +181,7 @@ function CacheForm({
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 

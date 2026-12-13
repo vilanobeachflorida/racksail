@@ -102,6 +102,17 @@ const scanned: Migration = {
           params: { item: "shop", data: "dump", method: "teleport", reason: "it is far away" },
           message: "The dump of shop can't be copied here by teleport, so it stays behind",
         },
+        {
+          code: "item_left_out",
+          severity: "warning",
+          item: "cron_job:acme-2",
+          params: {
+            item: "*/5 * * * * php report.php | mail jo@example.com",
+            reason: "scheduled jobs run without a shell",
+          },
+          message:
+            "*/5 * * * * php report.php | mail jo@example.com doesn't come over: scheduled jobs run without a shell",
+        },
       ],
       modules: [
         { id: "web", on: true, types: ["site"] },
@@ -703,6 +714,12 @@ describe("the migrations", () => {
     expect(
       screen.getByText(
         "shop (Database dump) stays behind, since it can't be teleport here: it is far away.",
+      ),
+    ).toBeInTheDocument();
+    // What an importer would leave out, with its reason.
+    expect(
+      screen.getByText(
+        "*/5 * * * * php report.php | mail jo@example.com doesn't come over: scheduled jobs run without a shell.",
       ),
     ).toBeInTheDocument();
     const rows = screen.getAllByRole("row");

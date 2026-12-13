@@ -12,6 +12,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { ApiError } from "@/lib/api/client";
@@ -221,7 +222,7 @@ function StepUpForm({
   const waiting = method?.startsWith("mfa:") === true && prompt?.input !== true;
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <Form onSubmit={submit} className="flex flex-col gap-4">
       <DialogHeader>
         <DialogTitle>{intl.formatMessage(t.stepUpTitle)}</DialogTitle>
         <DialogDescription>
@@ -340,7 +341,7 @@ function StepUpForm({
           </Button>
         ) : null}
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 

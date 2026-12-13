@@ -22,19 +22,18 @@ import (
 )
 
 // What the agent may touch for the mail module: Rspamd's configuration,
-// Roundcube's plugins, the mail service's state and the directory Postfix
-// hands mail to Cyrus through, and the units of the software. Rspamd runs
-// as _rspamd from the start, so its configuration can make nothing run as
-// root, and only webmail's PHP, as webmail's user, loads Roundcube's
-// plugins. Postfix's master runs as root, and Cyrus's does until it has
-// bound its services, so Postfix's configuration is ConfigurePostfix's
-// alone to write and Cyrus's ConfigureCyrus's. Roundcube's package loads
-// config.inc.php as root when it is upgraded, so that is
-// ConfigureWebmail's alone to write.
+// the mail service's state and the directory Postfix hands mail to Cyrus
+// through, and the units of the software. Rspamd runs as _rspamd from the
+// start, so its configuration can make nothing run as root. Postfix's
+// master runs as root, and Cyrus's does until it has bound its services,
+// so Postfix's configuration is ConfigurePostfix's alone to write and
+// Cyrus's ConfigureCyrus's. Roundcube's package runs Roundcube's update
+// script as root when it is upgraded, which loads config.inc.php and the
+// plugins it turns on, so those are ConfigureWebmail's alone to write.
 func init() {
 	for _, root := range []string{
 		path.Dir(render.RspamdLocal),
-		mailauth.StateDir, render.SpoolDir, path.Dir(path.Dir(render.RoundcubePlugin)), render.WebmailState,
+		mailauth.StateDir, render.SpoolDir, render.WebmailState,
 		render.CyrusSpool + "/domain", render.SieveDir + "/domain", render.ValkeyState,
 	} {
 		agent.AllowWrite(root)

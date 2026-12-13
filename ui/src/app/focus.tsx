@@ -49,13 +49,21 @@ export function useNeedsFocusToScroll(ref: RefObject<HTMLElement | null>): boole
  * Whether focus is already in the new page where the person or the page
  * put it: on something that got focus after the navigation began, such as
  * a field the page focuses or one clicked before the page settled, or in a
- * field, where moving it would lose what they type.
+ * field, where moving it would lose what they type. An open dialog keeps
+ * it too, such as the form a link opens with ?new=1, which sits outside
+ * the content: the page behind a dialog never takes focus from it. One on
+ * its way out, as the command bar is while it fades once it has gone
+ * somewhere, gives it up, or focus would go nowhere once it's gone.
  */
 function placed(main: HTMLElement, active: Element | null, before: Element | null): boolean {
-  if (!(active instanceof HTMLElement) || active === main || !main.contains(active)) {
+  if (!(active instanceof HTMLElement) || active === main) {
     return false;
   }
-  return active !== before || typing(active);
+  const dialog = active.closest("[role=dialog],[role=alertdialog]");
+  if (dialog) {
+    return dialog.getAttribute("data-state") !== "closed";
+  }
+  return main.contains(active) && (active !== before || typing(active));
 }
 
 /**

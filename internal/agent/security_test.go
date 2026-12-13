@@ -284,6 +284,41 @@ func TestPrimaryGroupHeldToTheAllowlist(t *testing.T) {
 	}
 }
 
+// A fixed primary group is the user's own, never another user's: the new
+// user would share that one's files, and Roundcube's package runs its
+// update script as root rather than as webmail's user once a second user
+// has the group config.inc.php is in.
+func TestPrimaryGroupIsTheUsersOwn(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	if _, err := EnsureUser.Call(ctx, c, EnsureUserInput{Name: "racksail-webmail", System: true, Home: "/nonexistent", Locked: true}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	webmail, err := m.Backend().Users.LookupGroup(ctx, "racksail-webmail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := EnsureUserInput{Name: "racksail-x", System: true, GID: webmail.GID, Home: "/nonexistent", Locked: true}
+	if _, err := EnsureUser.Call(ctx, c, in, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("a racksail-* user got webmail's group as its own: %v", err)
+	}
+	if _, err := m.Backend().Users.LookupUser(ctx, "racksail-x"); err == nil {
+		t.Error("racksail-x was made")
+	}
+	newAccount(t, c, "blog", 20001)
+	other := EnsureUserInput{Name: "shop", UID: 20002, GID: 20001, Home: system.AccountDir("shop")}
+	if _, err := EnsureUser.Call(ctx, c, other, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("an account got another account's group as its own: %v", err)
+	}
+	if _, err := EnsureGroup.Call(ctx, c, EnsureGroupInput{Name: "shop", GID: 20002}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	own := EnsureUserInput{Name: "shop", UID: 20002, GID: 20002, Home: system.AccountDir("shop")}
+	if _, err := EnsureUser.Call(ctx, c, own, CallOptions{}); err != nil {
+		t.Errorf("an account with its own group: %v", err)
+	}
+}
+
 // Racksail only changes the membership of groups it owns, and only adds
 // accounts to its own groups, so an account can't be slipped into a group
 // such as ssl-cert that reads private keys.

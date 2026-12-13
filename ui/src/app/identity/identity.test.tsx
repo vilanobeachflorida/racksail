@@ -19,7 +19,7 @@ import { SessionProvider } from "./session";
 import { readArrival } from "./sign-in";
 import { readStepUpReturn, StepUpProvider, useStepUp } from "./step-up";
 import { initials } from "./user-menu";
-import { parseScope, parseSize, sizeText } from "./util";
+import { parseSize, sizeText } from "./util";
 
 const problem = (status: number, code: string, detail = "") =>
   json({ type: "about:blank", status, code, detail }, status);
@@ -154,6 +154,34 @@ describe("signing in", () => {
     await userEvent.click(screen.getByRole("button", { name: "Make the admin and sign in" }));
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(body).toEqual({ code: "1234-5678", username: "ada", password: "correct horse battery" });
+  });
+
+  it("checks the first admin's fields in the panel's words, not the browser's", async () => {
+    let asked = false;
+    renderApp(
+      fakeApi({
+        ...shell,
+        "GET /api/v1/session": () => problem(401, "core.unauthenticated"),
+        "GET /api/v1/auth/options": () =>
+          json({ setupRequired: true, passkeys: false, providers: [] }),
+        "POST /api/v1/auth/setup": () => {
+          asked = true;
+          return json({ signedIn: true });
+        },
+      }),
+    );
+    const code = await screen.findByLabelText("Setup code");
+    await userEvent.type(screen.getByLabelText("Email address"), "ada");
+    await userEvent.click(screen.getByRole("button", { name: "Make the admin and sign in" }));
+    // The setup code, the username, the email and the password.
+    expect(await screen.findByText("4 fields need attention.")).toBeInTheDocument();
+    expect(screen.getAllByText("Fill in this field.")).toHaveLength(3);
+    expect(
+      screen.getByText("Enter an email address, such as name@example.com."),
+    ).toBeInTheDocument();
+    expect(code).toHaveFocus();
+    expect(code).toHaveAccessibleDescription(/Fill in this field\./);
+    expect(asked).toBe(false);
   });
 
   it("chooses a password with a sign-in link", async () => {
@@ -1102,11 +1130,7 @@ describe("helpers", () => {
     expect(secretHints([])).toEqual({});
   });
 
-  it("read owners, sizes and initials as people write them", () => {
-    expect(parseScope("server")).toEqual({ level: "server" });
-    expect(parseScope("acct_1")).toEqual({ level: "account", id: "acct_1" });
-    expect(parseScope("reseller:user_9")).toEqual({ level: "reseller", id: "user_9" });
-    expect(parseScope("nobody")).toBeNull();
+  it("read sizes and initials as people write them", () => {
     expect(parseSize("2G")).toBe(2 * 1024 ** 3);
     expect(parseSize("512m")).toBe(512 * 1024 ** 2);
     expect(parseSize("1.5GiB")).toBe(1.5 * 1024 ** 3);

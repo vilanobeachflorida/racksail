@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui
 import { Checkbox, RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -311,7 +312,7 @@ function NewMigration({ kind }: { kind: Kind }) {
           {intl.formatMessage(m("migration.new.description"))}
         </p>
       </header>
-      <form className="flex flex-col gap-6" onSubmit={submit}>
+      <Form className="flex flex-col gap-6" onSubmit={submit}>
         <Card>
           <CardHeader>
             <CardTitle>{intl.formatMessage(m("migration.new.source"))}</CardTitle>
@@ -610,7 +611,7 @@ function NewMigration({ kind }: { kind: Kind }) {
             {intl.formatMessage(m("migration.new.create"))}
           </Button>
         </div>
-      </form>
+      </Form>
       {change.dialog}
     </div>
   );

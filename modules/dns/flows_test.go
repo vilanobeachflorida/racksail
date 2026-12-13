@@ -171,6 +171,149 @@ func TestRecordsCapability(t *testing.T) {
 	}
 }
 
+// A request for new zones asks only for the records of the zones that
+// hold none of the owner's, as one made after the owner asked for them
+// does, and leaves those it has in the others as they are, a shorter TTL a
+// move gave them included.
+func TestRecordsForNewZonesLeaveTheOwnersOthersAlone(t *testing.T) {
+	e := modulestest.New(t, modulestest.Options{}, network(), New(), &siteModule{Base: modules.NewBase(siteManifest)})
+	e.TurnOn(t, "dns")
+	e.TurnOn(t, "shop")
+	ctx := context.Background()
+	scope := e.Account(t)
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{zoneChange(t, scope, ZoneSpec{Name: "example.com"})}})
+	site := changeset.Change{Op: changeset.OpCreate, Kind: siteKind.Name(), ID: store.NewID("shopsite"), Scope: scope,
+		Spec: modulestest.JSON(t, siteSpec{Domains: []string{"shop.example.com", "shop.example.net"}})}
+	e.MustApply(t, changeset.Request{Title: "Create the shop", Changes: []changeset.Change{site}})
+	owned, err := capabilities.OwnedBy(ctx, e.Store, Record.Name(), site.ID)
+	if err != nil || len(owned) != 1 {
+		t.Fatalf("the shop's records: %d, %v", len(owned), err)
+	}
+	short, err := Record.Decode(owned[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	short.Spec.TTL = 60
+	e.MustApply(t, changeset.Request{Title: "Shorten the shop's TTL", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Record.Name(), ID: short.ID, Scope: scope, Spec: modulestest.JSON(t, short.Spec), Labels: short.Labels,
+	}}})
+	// Nothing tells the shop of the zone example.net.
+	e.MustApply(t, changeset.Request{Title: "Create example.net", Changes: []changeset.Change{zoneChange(t, scope, ZoneSpec{Name: "example.net"})}})
+
+	dns, err := capabilities.DNS.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := capabilities.DNSRecordsRequest{
+		Owner: capabilities.Owner{ID: site.ID, Kind: siteKind.Name(), Scope: scope},
+		Records: []capabilities.DNSRecord{
+			{Name: "shop.example.com", Type: capabilities.DNSA, Value: "203.0.113.80"},
+			{Name: "shop.example.net", Type: capabilities.DNSA, Value: "203.0.113.80"},
+		},
+	}
+	if all, err := dns.Ensure(ctx, e.Store, req); err != nil || len(all.Changes) != 2 {
+		t.Fatalf("asked for all of its records, the shop gets %+v, %v", all.Changes, err)
+	}
+	req.NewZones = true
+	plan, err := dns.Ensure(ctx, e.Store, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Changes) != 1 || plan.Changes[0].Op != changeset.OpCreate || plan.Changes[0].Labels[capabilities.OwnerLabel] != string(site.ID) {
+		t.Fatalf("asked for the new zones' records, the shop gets %+v", plan.Changes)
+	}
+	var spec RecordSpec
+	if err := json.Unmarshal(plan.Changes[0].Spec, &spec); err != nil || spec.Name != "shop" || spec.Value != "203.0.113.80" {
+		t.Fatalf("the record made: %+v, %v", spec, err)
+	}
+	if z, err := Zone.Get(ctx, e.Store, spec.Zone); err != nil || z.Spec.Name != "example.net" {
+		t.Fatalf("the record goes in %+v, %v", z, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Add the shop's records", Changes: plan.Changes})
+	if again, err := dns.Ensure(ctx, e.Store, req); err != nil || len(again.Changes) != 0 {
+		t.Errorf("asked again, the shop gets %+v, %v", again.Changes, err)
+	}
+	kept, err := Record.Get(ctx, e.Store, short.ID)
+	if err != nil || kept.Spec.TTL != 60 {
+		t.Errorf("the shorter TTL became %+v, %v", kept.Spec, err)
+	}
+}
+
+// A zone answers for a name as its name server does: with the records at
+// it; for a name it has nothing at or below, with the wildcard of the
+// closest name above it that it has, named as the name, or with nothing
+// when that one has no wildcard; and not at all for a name in a part it
+// delegates to other name servers.
+func TestRecordsAnswerAsTheNameServer(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	ctx := context.Background()
+	scope := e.Account(t)
+	zc := zoneChange(t, scope, ZoneSpec{Name: "example.com"})
+	add := func(name string, typ RecordType, value string) changeset.Change {
+		return recordChange(t, scope, RecordSpec{Zone: zc.ID, Name: name, Type: typ, Value: value})
+	}
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{
+		zc,
+		add("@", TypeA, "203.0.113.10"),
+		add("*", TypeA, "203.0.113.80"),
+		add("www", TypeCNAME, "example.com"),
+		add("mail", TypeMX, "10 mx.example.com"),
+		add("_acme.shop", TypeTXT, "token"),
+		add("*.apps", TypeCNAME, "lb.example.net"),
+		add("dev", TypeNS, "ns1.devhost.example.net"),
+	}})
+	dns, err := capabilities.DNS.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addresses := []capabilities.DNSRecordType{capabilities.DNSA, capabilities.DNSAAAA, capabilities.DNSCNAME}
+	answer := func(name string) string {
+		t.Helper()
+		list, ok, err := dns.Answer(ctx, e.Store, name, addresses...)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !ok {
+			return "elsewhere"
+		}
+		var out []string
+		for _, r := range list {
+			if r.Name != name {
+				t.Errorf("%s answered for %s: %+v", name, r.Name, r)
+			}
+			out = append(out, string(r.Type)+" "+r.Value)
+		}
+		return strings.Join(out, ", ")
+	}
+	for name, want := range map[string]string{
+		"example.com":     "A 203.0.113.10",
+		"www.example.com": "CNAME example.com",
+		// Covered by the wildcard.
+		"blog.example.com":      "A 203.0.113.80",
+		"deep.blog.example.com": "A 203.0.113.80",
+		"x.apps.example.com":    "CNAME lb.example.net",
+		// Names the zone has, which the wildcard doesn't answer for: one
+		// with other records, and one with records only below it.
+		"mail.example.com": "",
+		"shop.example.com": "",
+		// The closest name above it the zone has is shop, which has no
+		// wildcard.
+		"x.shop.example.com": "",
+		// Delegated to other name servers, and a name no zone here serves.
+		"dev.example.com":     "elsewhere",
+		"app.dev.example.com": "elsewhere",
+		"example.net":         "elsewhere",
+	} {
+		if got := answer(name); got != want {
+			t.Errorf("%s answers %q, want %q", name, got, want)
+		}
+	}
+	// Records lists only what is at the name.
+	if recs, err := dns.Records(ctx, e.Store, "blog.example.com"); err != nil || len(recs) != 0 {
+		t.Errorf("the records at blog.example.com: %+v %v", recs, err)
+	}
+}
+
 func TestZoneKeysRollOver(t *testing.T) {
 	e, m := newEnv(t, nil)
 	ctx := context.Background()

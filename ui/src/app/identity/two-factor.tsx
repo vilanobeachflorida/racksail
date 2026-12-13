@@ -4,6 +4,7 @@ import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { ApiError } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
@@ -98,7 +99,7 @@ export function TotpSetup({ onDone, onCancel }: { onDone: () => void; onCancel?:
     );
   }
   return (
-    <form onSubmit={confirm} className="flex flex-col gap-4">
+    <Form onSubmit={confirm} className="flex flex-col gap-4">
       <ol className="flex list-decimal flex-col gap-1 ps-5 text-sm">
         <li>{intl.formatMessage(t.totpStepInstall)}</li>
         <li>{intl.formatMessage(t.totpStepScan)}</li>
@@ -148,7 +149,7 @@ export function TotpSetup({ onDone, onCancel }: { onDone: () => void; onCancel?:
           </Button>
         ) : null}
       </div>
-    </form>
+    </Form>
   );
 }
 
@@ -191,7 +192,7 @@ export function AddPasskey({
     return <Alert tone="info">{intl.formatMessage(t.passkeyUnsupported)}</Alert>;
   }
   return (
-    <form onSubmit={add} className="flex flex-col gap-4">
+    <Form onSubmit={add} className="flex flex-col gap-4">
       <Field
         label={intl.formatMessage(t.fieldPasskeyName)}
         description={intl.formatMessage(t.fieldPasskeyNameHelp)}
@@ -215,7 +216,7 @@ export function AddPasskey({
           </Button>
         ) : null}
       </div>
-    </form>
+    </Form>
   );
 }
 
@@ -296,7 +297,7 @@ export function AddonSetup({
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <Form onSubmit={submit} className="flex flex-col gap-4">
       {started ? (
         <>
           <p className="text-sm">{started.prompt}</p>
@@ -330,6 +331,6 @@ export function AddonSetup({
           {intl.formatMessage(t.cancel)}
         </Button>
       </div>
-    </form>
+    </Form>
   );
 }

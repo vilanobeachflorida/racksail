@@ -60647,7 +60647,7 @@
     },
     "/v1/ops/mail.ConfigureWebmail": {
       "post": {
-        "description": "Writes Roundcube's config.inc.php from webmail's settings, for root and webmail's user alone to read, then restarts webmail's PHP when it runs. Nothing happens when the file is as it would be written.",
+        "description": "Writes Racksail's Roundcube plugin, which signs people in with the panel's webmail tokens, and Roundcube's config.inc.php from webmail's settings, for root and webmail's user alone to read, then restarts webmail's PHP when it runs. Nothing happens when both files are as they would be written.",
         "operationId": "mail.ConfigureWebmail",
         "parameters": [
           {
@@ -63359,7 +63359,7 @@
     },
     "/v1/ops/mail.RemoveWebmailSettings": {
       "post": {
-        "description": "Removes the config.inc.php ConfigureWebmail wrote for Roundcube, which is no longer checked for changes afterwards.",
+        "description": "Removes the config.inc.php and the plugin ConfigureWebmail wrote for Roundcube, which are no longer checked for changes afterwards.",
         "operationId": "mail.RemoveWebmailSettings",
         "parameters": [
           {

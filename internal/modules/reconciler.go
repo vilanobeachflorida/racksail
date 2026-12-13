@@ -923,9 +923,12 @@ func (g *gated) Notify(ctx context.Context, before *store.Resource, applied json
 // changed until it is turned on.
 func (m *Manager) Hooks() []hooks.Registration {
 	const owner = hooks.OwnerCore + ":modules"
+	// Refusals name the panel rather than the hook's owner, which means
+	// nothing to the people reading them.
+	const label = "Racksail"
 	return []hooks.Registration{
 		{
-			Point: hooks.KindPoint(Kind.Name(), "create", "validate"), Kind: hooks.Validate, Owner: owner, Security: true, Priority: -1000,
+			Point: hooks.KindPoint(Kind.Name(), "create", "validate"), Kind: hooks.Validate, Owner: owner, Label: label, Security: true, Priority: -1000,
 			OnValidate: func(ctx context.Context, c *hooks.Context) error {
 				if c.Actor == nil || c.Actor.Type != auth.ActorSystem {
 					return ErrCreatedBySystem.New()
@@ -934,11 +937,11 @@ func (m *Manager) Hooks() []hooks.Registration {
 			},
 		},
 		{
-			Point: hooks.KindPoint(Kind.Name(), "update", "validate"), Kind: hooks.Validate, Owner: owner, Security: true, Priority: -1000,
+			Point: hooks.KindPoint(Kind.Name(), "update", "validate"), Kind: hooks.Validate, Owner: owner, Label: label, Security: true, Priority: -1000,
 			OnValidate: func(ctx context.Context, c *hooks.Context) error { return m.knownModule(c.Change) },
 		},
 		{
-			Point: hooks.KindPoint(Kind.Name(), "delete", "validate"), Kind: hooks.Validate, Owner: owner, Security: true, Priority: -1000,
+			Point: hooks.KindPoint(Kind.Name(), "delete", "validate"), Kind: hooks.Validate, Owner: owner, Label: label, Security: true, Priority: -1000,
 			OnValidate: func(ctx context.Context, c *hooks.Context) error {
 				var spec ModuleSpec
 				_ = json.Unmarshal(c.Change.Before, &spec)
@@ -946,7 +949,7 @@ func (m *Manager) Hooks() []hooks.Registration {
 			},
 		},
 		{
-			Point: "*.*.*.validate", Kind: hooks.Validate, Owner: owner, Security: true, Priority: -1000,
+			Point: "*.*.*.validate", Kind: hooks.Validate, Owner: owner, Label: label, Security: true, Priority: -1000,
 			OnValidate: func(ctx context.Context, c *hooks.Context) error { return m.refuseWhileOff(c) },
 		},
 	}

@@ -7140,6 +7140,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dns/records/{id}/propagation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a record's propagation
+         * @description Asks well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for the record's name and type, and compares that with what the zone has for them. The zone's own name servers, which whoever edits the zone names, are left to checkDnsPropagation. It queries servers outside this one, so it only runs when you ask.
+         */
+        get: operations["checkDnsRecordPropagation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dns/secondaries": {
         parameters: {
             query?: never;
@@ -7604,7 +7624,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Check a record's propagation
+         * Check a name's propagation
          * @description Asks the zone's name servers and well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for a name and type, and compares that with what the zone has. It queries servers outside this one, so it only runs when you ask.
          */
         get: operations["checkDnsPropagation"];
@@ -18663,7 +18683,7 @@ export interface paths {
         put?: never;
         /**
          * Receive a push from a Git host
-         * @description Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way. A push to the production branch deploys the site when it deploys automatically; a push to another branch deploys its preview, and deleting a branch removes it. It needs no sign-in: the signature made with the site's webhook secret is the credential.
+         * @description Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way, as JSON or, as GitHub can send it, as a form whose payload field holds the JSON. A push to the production branch deploys the site when it deploys automatically; a push to another branch deploys its preview, and deleting a branch removes it. Other events, such as GitHub's ping, are answered and ignored. It needs no sign-in: the signature made with the site's webhook secret is the credential.
          */
         post: operations["receiveWebSiteWebhook"];
         delete?: never;
@@ -52677,11 +52697,13 @@ export interface components {
         WebDNSRecordView: {
             /** @description What they answer for the name and type */
             answers?: string[] | null;
+            /** @description The records the zone has at the name that keep this one out, such as a CNAME leading elsewhere */
+            conflicts?: components["schemas"]["DNSRecord"][] | null;
             /** @description Why the name couldn't be checked */
             error?: string;
             /** @description Whether the name servers the world uses answer with the record */
             found: boolean;
-            /** @description Whether this server's DNS keeps the record */
+            /** @description Whether this server's DNS answers with the record, from a zone of the site's owner: the zone has it, or a CNAME or ALIAS there leads to it */
             hosted: boolean;
             /**
              * @description The record's fully qualified name, without the final dot
@@ -53692,7 +53714,7 @@ export interface components {
             addresses: string[] | null;
             /** @description The records the site's domains need */
             records: components["schemas"]["WebDNSRecordView"][] | null;
-            /** @description The domains whose DNS zone this server serves, where records are made for you */
+            /** @description The DNS zones of the site's owner on this server that serve its domains, where records are made for you */
             zones?: string[] | null;
         };
         WebSiteDomain: {
@@ -54022,9 +54044,14 @@ export interface components {
             requests: number;
             /**
              * Format: int64
-             * @description How many of its units run
+             * @description How many of the units that run its processes run now
              */
             running: number;
+            /**
+             * Format: int64
+             * @description How many of the units that run its processes sleep now until the next request wakes them, as a site that isn't always on does when idle
+             */
+            sleeping: number;
             /**
              * Format: int64
              * @description How many processes and threads it runs
@@ -54032,7 +54059,7 @@ export interface components {
             tasks: number;
             /**
              * Format: int64
-             * @description How many units it has
+             * @description How many units run its processes: its web processes and workers, not its scheduled jobs
              */
             units: number;
         };
@@ -75258,6 +75285,38 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkDnsRecordPropagation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The record's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsPropagationReport"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -107456,16 +107515,20 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description GitHub's signature of the body */
+                /** @description GitHub's signature of the body, which Gitea and Forgejo send too */
                 "X-Hub-Signature-256"?: string;
                 /** @description Gitea's and Forgejo's signature of the body */
                 "X-Gitea-Signature"?: string;
+                /** @description Forgejo's signature of the body */
+                "X-Forgejo-Signature"?: string;
                 /** @description GitLab's secret token */
                 "X-Gitlab-Token"?: string;
-                /** @description GitHub's event name */
+                /** @description GitHub's event name, which Gitea and Forgejo send too */
                 "X-GitHub-Event"?: string;
-                /** @description Gitea's event name */
+                /** @description Gitea's and Forgejo's event name */
                 "X-Gitea-Event"?: string;
+                /** @description Forgejo's event name */
+                "X-Forgejo-Event"?: string;
                 /** @description GitLab's event name */
                 "X-Gitlab-Event"?: string;
             };
@@ -107478,6 +107541,10 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": string;
+                "application/x-www-form-urlencoded": {
+                    /** @description The push event as JSON */
+                    payload?: string;
+                };
             };
         };
         responses: {

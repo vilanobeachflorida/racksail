@@ -1,9 +1,13 @@
 import { messageIds } from "@/lib/messages";
-import type catalog from "./messages/en.json";
+import type catalog from "./messages/wizard/en.json";
 
 const m = messageIds<typeof catalog>();
 
-/** The setup wizard's words, which load with it. */
+/**
+ * The setup wizard's words, which load with it. The home screen's card
+ * that offers the wizard has its few words apart (card.tsx), so the home
+ * screen doesn't load the wizard's.
+ */
 export const onboardingMessages = {
   title: m("onboarding.title"),
   description: m("onboarding.description"),
@@ -116,15 +120,21 @@ export const onboardingMessages = {
   notificationsTest: m("onboarding.notificationsTest"),
   notificationsTestSent: m("onboarding.notificationsTestSent"),
   notificationsTestFailed: m("onboarding.notificationsTestFailed"),
+  startAccount: m("onboarding.startAccount"),
+  startAccountHelp: m("onboarding.startAccountHelp"),
   startSite: m("onboarding.startSite"),
   startSiteHelp: m("onboarding.startSiteHelp"),
   startApp: m("onboarding.startApp"),
   startAppHelp: m("onboarding.startAppHelp"),
   startMigration: m("onboarding.startMigration"),
   startMigrationHelp: m("onboarding.startMigrationHelp"),
-  cardTitle: m("onboarding.cardTitle"),
-  cardDescription: m("onboarding.cardDescription"),
-  cardProgress: m("onboarding.cardProgress"),
-  cardStart: m("onboarding.cardStart"),
-  cardContinue: m("onboarding.cardContinue"),
+  startMigrationOffHelp: m("onboarding.startMigrationOffHelp"),
+  startMail: m("onboarding.startMail"),
+  startMailHelp: m("onboarding.startMailHelp"),
+  startZone: m("onboarding.startZone"),
+  startZoneHelp: m("onboarding.startZoneHelp"),
+  startMachine: m("onboarding.startMachine"),
+  startMachineHelp: m("onboarding.startMachineHelp"),
+  startModules: m("onboarding.startModules"),
+  startModulesHelp: m("onboarding.startModulesHelp"),
 };

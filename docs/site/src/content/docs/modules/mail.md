@@ -40,7 +40,7 @@ A mail domain belongs to an account. **Add a mail domain** asks for its name and
 
 ### DNS records
 
-The domain's page lists every record its mail needs: the MX, SPF, DKIM keys and DMARC records, MTA-STS and TLS reporting records, and the names mail apps look up. When this server's [DNS](../dns/) serves the zone, it keeps them itself, and a record that would clash with one already in the zone is shown with what it clashes with; nothing in the zone is overwritten. Otherwise, copy each record to wherever the domain's DNS is hosted.
+The domain's page lists every record its mail needs: the MX, SPF, DKIM keys and DMARC records, MTA-STS and TLS reporting records, and the names mail apps look up. When this server's [DNS](../dns/) serves the zone, it keeps them itself, and a record that would clash with one already in the zone is shown with what it clashes with; nothing in the zone is overwritten. A zone created after the domain gets them too. Otherwise, copy each record to wherever the domain's DNS is hosted.
 
 The mail hostname, such as `mail.example.com`, is every domain's MX and the name its certificate is for. When this server's DNS serves its zone, its address records are kept too, with the record that lets it take every domain's DMARC reports, `*._report._dmarc.` and the hostname, so no domain needs one there.
 
@@ -109,7 +109,7 @@ Outgoing mail is signed with DKIM as its From domain when whoever sent it may se
 
 ## Deliverability
 
-**Deliverability** checks what decides whether a domain's mail lands in inboxes, against the world as it is now: whether its records are published, DKIM signing, SPF, DMARC and its alignment in the reports that came in, MTA-STS, TLS reports, the mail hostname, the reverse DNS of the address mail leaves from, which should give the name mail greets other servers with, whether port 25 is open, the Spamhaus, SpamCop and Barracuda blocklists, and the certificate. Each says what it found and what to do. Where the panel can fix something itself, such as publishing missing records, signing with DKIM, quarantining what fails DMARC, publishing an MTA-STS policy or asking for TLS reports, a button makes the change, previewed first. Reverse DNS belongs to whoever gave you the address, so the check says what to ask them for.
+**Deliverability** checks what decides whether a domain's mail lands in inboxes, against the world as it is now: whether its records are published, DKIM signing, SPF, DMARC and its alignment in the reports that came in, MTA-STS, TLS reports, the mail hostname, the reverse DNS of the address mail leaves from, which should give the name mail greets other servers with, whether port 25 is open, the Spamhaus, SpamCop and Barracuda blocklists, and the certificate. Each says what it found and what to do. A second SPF or DMARC record beside the domain's own fails its check, since receivers then apply neither. Where the panel can fix something itself, such as publishing missing records, signing with DKIM, quarantining what fails DMARC, publishing an MTA-STS policy or asking for TLS reports, a button makes the change, previewed first. Reverse DNS belongs to whoever gave you the address, so the check says what to ask them for.
 
 ## Reports
 

@@ -16,6 +16,7 @@ import {
   CollapsibleTrigger,
 } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -597,7 +598,7 @@ export function AppForm({
   };
 
   return (
-    <form className="flex flex-col gap-6" onSubmit={(e) => void submit(e)} noValidate>
+    <Form className="flex flex-col gap-6" onSubmit={(e) => void submit(e)}>
       {before}
       {moved ? (
         <Alert
@@ -1085,6 +1086,6 @@ export function AppForm({
         title={intl.formatMessage(editing ? m.reviewAppChange : m.reviewApp, { name: draft.name })}
         flow={flow}
       />
-    </form>
+    </Form>
   );
 }
