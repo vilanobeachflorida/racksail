@@ -55,7 +55,7 @@ Each **Copy the data** has pkgacct make each chosen account's archive anew and c
 | Forwarders and default addresses | Aliases, and a domain's catch-all when its default address forwards to an address |
 | Autoresponders | Automatic replies, with their subjects, text and dates |
 | DNS zones | Zones with their records while the [DNS](../../modules/dns/) module is on, the records that pointed at the old server pointing here; the SOA and the apex's name servers are this server's own |
-| SSL certificates and keys | Certificates with their keys and chains, each matched with its key by its public key; of a certificate renewed beside the one it replaces, the one that lasts longest |
+| SSL certificates and keys | [Uploaded certificates](../../modules/web/#uploaded-certificates) with their keys and chains, each matched with its key by its public key; of a certificate renewed beside the one it replaces, the one that lasts longest |
 | Cron jobs | Scheduled jobs, from the account's crontab |
 | FTP accounts | SFTP users with the same password hashes and home directories |
 

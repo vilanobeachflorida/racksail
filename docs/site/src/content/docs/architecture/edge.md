@@ -26,10 +26,10 @@ Each route says how it gets its certificate:
 
 - **Automatic** (the default): the edge obtains it from Let's Encrypt before anyone visits and renews it whether or not anyone does. Names are validated over HTTP or TLS-ALPN; wildcards over DNS, with records Racksail's DNS module publishes; IP addresses get short-lived certificates.
 - **On demand**: the certificate is obtained at the first visit. Routes that match names nobody listed, such as customers' own domains, have the panel approve each name first. A certificate belongs to a name, not a path, so a host that only has routes for paths below its root, such as `/api`, gets its certificate from them.
-- **Uploaded**: a certificate you installed is served as it is.
+- **Uploaded**: a certificate an account uploaded, or brought from another panel, is served as it is for the names it is for. The [web hosting module](../../modules/web/#uploaded-certificates) checks it against its key and installs both in `/etc/racksail/certs`, readable by the edge alone.
 - **Off**: the route is only served over plain HTTP.
 
-The panel lists every certificate with its expiry and status, and can hand one to other services that serve the same names, such as mail. Names no public CA certifies, and everything in development, get certificates from a local CA.
+**Settings → Certificates** lists every certificate the edge serves with its names, issuer, expiry and status, and what uses it, those that failed or expire within two weeks first. Those the edge obtains and renews itself can be renewed there ahead of their schedule; an uploaded one is renewed where it came from, and uploaded again. `racksail certificate list` and `racksail certificate renew <name>` do the same from a shell, and both need a grant on the whole server: certificates belong to the server, whoever's names they are for. The panel can also hand a certificate to other services that serve the same names, such as mail. Names no public CA certifies, and everything in development, get certificates from a local CA.
 
 ## Sleeping sites
 

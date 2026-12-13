@@ -27,10 +27,11 @@ Upload the `.tar` file as the panel wrote it. A backup holds one user: make one 
 | Automatic replies | Automatic replies, with the text the panel kept |
 | DNS domains | Zones with their records while the [DNS](../../modules/dns/) module is on, the records that pointed at the old server pointing here; the SOA and the apex's name servers are this server's own |
 | Cron jobs | Scheduled jobs, of the site whose files or address they use |
+| SSL certificates | [Uploaded certificates](../../modules/web/#uploaded-certificates) of the account, with their keys and chains, each serving its site's names until it expires |
 
 Passwords keep working: mailboxes and database users come over with the hashes the panel keeps, such as `{SHA512-CRYPT}`, `{MD5}` and MySQL's `*` hashes. A hash Racksail can't use, such as MySQL 8's `caching_sha2_password`, is listed in the plan, and its owner sets a new password.
 
-The plan lists the certificates still valid too, those the backup keeps with a key, but they stay behind while no module here imports them, and the plan says so. The copy reads their keys but doesn't keep them: Racksail issues certificates for the sites itself once their domains point here. FTP users come over as SFTP users, since Racksail doesn't serve FTP, each kept to the folder its site's files go in: the plan says which. They keep their passwords when the panel kept a hash this server's logins read, such as SHA-512 crypt or the yescrypt hashes Debian 11, Ubuntu 22.04 and later write; the plan lists those that come over without one, to be given a new password here.
+The plan lists the certificates still valid too, those the backup keeps with a key, and they come over with their keys, which the copy reads. The edge gets certificates of its own for the sites' names once one that came over expires or is deleted. FTP users come over as SFTP users, since Racksail doesn't serve FTP, each kept to the folder its site's files go in: the plan says which. They keep their passwords when the panel kept a hash this server's logins read, such as SHA-512 crypt or the yescrypt hashes Debian 11, Ubuntu 22.04 and later write; the plan lists those that come over without one, to be given a new password here.
 
 ## What the plan tells you
 

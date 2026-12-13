@@ -27,9 +27,10 @@ PostgreSQL is read as its `postgres` system user, through `runuser`, which signs
 | Automatic replies | Automatic replies, with their subjects, text and end dates, or without an end date from a Plesk that keeps none |
 | DNS zones | Zones with their records while the [DNS](../../modules/dns/) module is on, the records that pointed at the Plesk server pointing here; the SOA and the apex's name servers are this server's own |
 | Scheduled tasks | Scheduled jobs of the sites whose files they run, from each subscription's system user's crontab |
+| SSL/TLS certificates | [Uploaded certificates](../../modules/web/#uploaded-certificates) of the accounts, with their keys and the authorities' certificates Plesk keeps with them, each serving its site's names until it expires |
 | System users and FTP users | SFTP users while the [Files](../../modules/files/) module is on, with the passwords the Plesk server keeps for them, since Racksail doesn't serve FTP: the system user reaches all of the account's files, and an FTP user the folder it was kept to |
 
-Of the items the scan lists, only certificates have no module here to import them, so they stay behind: Racksail issues certificates for the sites itself once their domains point here. A certificate is listed with its names and expiry; Plesk keeps it in one file with its key, so nothing of it is copied.
+A certificate still valid is listed with its names and expiry, and one that expired stays behind. Plesk keeps a certificate in one file with its key, so no file of it is copied: the copy reads the certificate, its chain and its key from Plesk's database, and keeps them with the migration's secrets until the import. The edge gets certificates of its own for the sites' names once one that came over expires or is deleted.
 
 Passwords keep working. Plesk keeps most of them encrypted with its secret key, `/etc/psa/private/secret_key`, which Racksail reads only when it copies, never while it scans. No password comes over as it was typed:
 

@@ -108,6 +108,14 @@ A domain that only points to the server isn't verified when another account's si
 
 When the DNS module hosts the zone, the site's records are made there, pointing at the address the site is reached at: its own dedicated address, its account's or its reseller's, or the server's shared one. When an address is dedicated to the site, its account or its reseller, or freed, the records follow by themselves. Otherwise the **Domains** tab lists the records to make where the domain's DNS is hosted, and **Look them up** says which are in place. The first domain is the main one; a domain's menu makes it the main one, or sends its visitors to the main one rather than serving the site there. The www address can redirect to the bare domain, the other way round, answer as well, or not exist.
 
+## Uploaded certificates
+
+The edge gets a certificate for each verified domain by itself. To serve one of your own instead, such as one from your organization's authority, upload it with **Upload a certificate**, in the command bar or on a site's **Domains** tab: its chain in PEM, the certificate itself first, and its private key. The certificate is checked against its key before anything changes, and installed for the edge. Each of the account's sites then serves the names it is for with it while it is valid, and a wildcard covers the names one level below its own. Of two certificates for the same name, the one that lasts longer serves it.
+
+A certificate that has expired isn't accepted, and once one expires its names go back to certificates the edge gets itself, at the sites' next check within 15 minutes. Uploaded certificates aren't renewed: upload the renewed one in its place. Deleting a certificate does the same at once. Its key is kept with the panel's secrets, and backups keep both with the account's settings.
+
+Certificates come over in an account's archive, and from other panels: a migration brings each valid certificate with its key and chain, unless the import renames a domain it is for, in which case the edge gets one for the new name.
+
 ## How a site is doing
 
 ![A site's screen: its state and main domain, its tabs, what it uses right now, its uptime and where it lives](../../../assets/screenshots/site.png)
@@ -175,6 +183,7 @@ With the [Multi-server](../cluster/) module, a site runs on the server its accou
 - Runtimes are in `/opt/racksail/runtimes/<runtime>/<version>`, with a link from each line to its current patch release.
 - Every process runs as the account's user with the account sandbox: a read-only system, no access to other accounts or to Racksail's own sockets, no new privileges and no listening sockets but its own.
 - Two system hook points let add-ons patch what the module generates: `system.phpfpm.pool`, a site's PHP-FPM pool, and `system.caddy.config`, each route the edge serves a site with. Patches can't change the pool's sockets and error log, or a route's names and certificates, and a patched document has to load.
-- The module adds the `web.site`, `web.runtime` and `web.preview` kinds, with the usual permissions for each operation and action.
+- The module adds the `web.site`, `web.runtime`, `web.preview` and `web.certificate` kinds, with the usual permissions for each operation and action.
+- An uploaded certificate is installed in `/etc/racksail/certs/<certificate>`, as `fullchain.pem` and `privkey.pem`, which only root and the edge can read.
 - Besides the events of those kinds and their actions, it publishes `web.site.domain_verified`, `web.site.unreachable`, `web.preview.expired` and `web.runtime.updated`, which webhooks and automations can follow.
 - Other modules' web interfaces, published through the edge, and the certificates of services that aren't websites, such as mail, come from the panel itself, so they work whether or not web hosting is on.

@@ -28,6 +28,7 @@ A backup doesn't say which PHP versions the server's slots ran. Give them in **P
 | Mailboxes | Mailboxes with their mail, quotas and password hashes, and the account's own mailbox from the archive of its home in the backup, empty when that archive has no `Maildir` |
 | Forwarders and catch-alls | Aliases, and the domain's catch-all to the first address it sent mail to |
 | Autoresponders and vacation messages | Automatic replies, with their subjects and text, and a vacation message's dates |
+| SSL certificates | [Uploaded certificates](../../modules/web/#uploaded-certificates) of the account, with their keys and the chains the backup keeps, each serving its site's names until it expires |
 | DNS zones | Zones of each domain and pointer, while the [DNS](../../modules/dns/) module is on, the records that pointed at the old server pointing here |
 | Cron jobs | Scheduled jobs, each of the site whose files it names: by the site's directory, its domain's, or the home's `public_html`, which DirectAdmin links to the main domain's, from `/home/<user>`, `~` or `$HOME`, or from the home itself, where cron runs a job. A job that names no site's files is of the site whose address it fetches, as one that runs WordPress's cron with `wget` or `curl` is |
 | FTP accounts | SFTP users with their password hashes, while the [Files](../../modules/files/) module is on, since Racksail doesn't serve FTP. They sign in after the account's name, such as `acme-designer` for `designer@example.com`. Each is kept to the folder that holds the files it was kept to, such as a site's `sites/<name>/files/public_html`, `sites` when it was kept to `domains`, or the account's whole folder when it was kept to the whole home |
@@ -36,7 +37,7 @@ Passwords keep working: mailboxes, database users and FTP accounts come over wit
 
 The backup doesn't say which engine its databases ran on. They are read as MariaDB's, which DirectAdmin installs, unless their collations are MySQL 8's own, such as `utf8mb4_0900_ai_ci`.
 
-The scan reads SSL certificates and checks that the backup has their keys, without reading those, and the plan lists them, but they stay behind until a module here imports them, and the plan says so. Racksail issues certificates for the sites itself once their domains point here.
+The scan reads SSL certificates and checks that the backup has their keys, without reading those, and the plan lists them; the copy reads the keys, and they come over together. The edge gets certificates of its own for the sites' names once one that came over expires or is deleted.
 
 ## Resellers
 
