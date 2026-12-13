@@ -1,39 +1,14 @@
-import { contrast, hasAlpha, hue, isColor, mix } from "./color";
+import { contrast, hasAlpha, hue, isColor } from "./color";
+import { paletteColors } from "./palette";
 import { defaultTheme, themeSpec } from "./spec";
 import type { Pair, Palette, ProblemPlace, Theme, ThemeProblem } from "./types";
-import { consoleKeys, paletteKeys } from "./types";
+import { consoleKeys } from "./types";
 
 /**
  * The contrast minimum of what isn't text, such as chart series, from
  * WCAG 2.2 AA; text pairs carry theirs in the theme spec.
  */
 export const nonTextContrast = 3;
-
-/**
- * Every color token of a palette by name: the ones themes set, chart1 to
- * chartN and the derived ones, as internal/theme computes them.
- */
-export function paletteColors(palette: Palette): Record<string, string> {
-  const colors: Record<string, string> = {};
-  for (const key of paletteKeys) {
-    const value = palette[key];
-    if (typeof value === "string") {
-      colors[key] = value;
-    }
-  }
-  (palette.chart ?? []).forEach((c, i) => {
-    colors[`chart${i + 1}`] = c;
-  });
-  for (const d of themeSpec.derivations) {
-    const from = colors[d.from];
-    const over = colors[d.over];
-    const mixed = from && over ? mix(from, over, d.share) : null;
-    if (mixed) {
-      colors[d.name] = mixed;
-    }
-  }
-  return colors;
-}
 
 /**
  * The console palette terminals get from a theme: its own colors, and the

@@ -179,6 +179,7 @@ gen: $(UI_DEPS)
 	$(GO) run ./cmd/racksail openapi --kinds > spec/kinds.json.tmp && mv spec/kinds.json.tmp spec/kinds.json
 	$(GO) run ./cmd/racksail theme css > ui/src/design/theme.css.tmp && mv ui/src/design/theme.css.tmp ui/src/design/theme.css
 	$(GO) run ./cmd/racksail theme spec > ui/src/design/themes.json.tmp && mv ui/src/design/themes.json.tmp ui/src/design/themes.json
+	cp spec/schemas/theme.schema.json ui/src/design/theme.schema.json
 	@for id in racksail high-contrast compact; do \
 		echo "$(GO) run ./cmd/racksail theme export $$id > catalog/themes/$$id/theme.yaml"; \
 		$(GO) run ./cmd/racksail theme export $$id > catalog/themes/$$id/theme.yaml.tmp && \
@@ -449,7 +450,7 @@ fuzz:
 # make gen rewrites the generated files, which docs/architecture/internals.md
 # lists; any difference, or a file it adds, means they were committed out of
 # date.
-GENERATED :=spec ui/src/lib/api/schema.d.ts ui/src/design/theme.css ui/src/design/themes.json ui/src/design/brand.ts \
+GENERATED :=spec ui/src/lib/api/schema.d.ts ui/src/design/theme.css ui/src/design/themes.json ui/src/design/theme.schema.json ui/src/design/brand.ts \
 	'catalog/themes/*/theme.yaml' brand/logo brand/icons brand/terminal ui/public docs/site/src/assets/mark-light.svg \
 	docs/site/src/assets/mark-dark.svg docs/site/public/favicon.svg internal/theme/mark_grid.go
 
