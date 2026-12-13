@@ -7,8 +7,13 @@ import racksail_addon
 from racksail_addon.testing import FakePanel, Failure
 
 from protocolcheck import SPEC, Protocol, check_calls
+from quiet import quiet
 
 PROTOCOL = Protocol()
+
+
+def setUpModule():
+    quiet()
 
 
 class ProtocolTest(unittest.TestCase):
