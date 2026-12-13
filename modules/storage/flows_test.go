@@ -259,20 +259,7 @@ func TestParityPoolCacheChangeKeepsItsFiles(t *testing.T) {
 	})
 	write := func(file string) {
 		t.Helper()
-		for dir, missing := path.Dir(file), []string{}; ; dir = path.Dir(dir) {
-			if _, err := b.Files.Stat(ctx, dir); err == nil {
-				for i := len(missing) - 1; i >= 0; i-- {
-					if err := b.Files.Mkdir(ctx, missing[i], 0o755, system.Owner{}); err != nil {
-						t.Fatal(err)
-					}
-				}
-				break
-			}
-			missing = append(missing, dir)
-		}
-		if err := b.Files.WriteFile(ctx, file, []byte(path.Base(file)), 0o644, system.Owner{}); err != nil {
-			t.Fatal(err)
-		}
+		putFiles(t, e, map[string]string{file: path.Base(file)})
 	}
 	there := func(file string) bool {
 		_, err := b.Files.Stat(ctx, file)
@@ -461,6 +448,54 @@ func TestParityDataDiskReplacement(t *testing.T) {
 
 // unraidDisks puts an Unraid server's array disks in the server: two data
 // disks with XFS on their first partition, and a parity disk.
+// A resync that finds files a cache left behind has the pool join them in
+// the reconcile it asks for, which isn't drift; nor is it when another
+// resync gets there first.
+func TestParityPoolJoinsLeftCacheFilesWithoutDrift(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, modulestest.Options{})
+	addDisks(t, e.Machine, hdd("sdc", "P0001", 8), system.Disk{Name: "nvme2n1", Model: "SIM SSD", Serial: "N0002", SizeBytes: 1e12, Transport: "nvme"})
+	fast := createPool(t, PoolSpec{Name: "fast", Type: TypeBtrfs, Disks: []PoolDisk{{Serial: "S0002"}, {Serial: "N0002"}}})
+	media := createPool(t, PoolSpec{Name: "media", Type: TypeParity, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}, {Serial: "P0001", Role: RoleParity}}})
+	e.MustApply(t, changeset.Request{Title: "Pools", Changes: []changeset.Change{fast, media}})
+	resync(t, e, media.ID)
+	if p := getPool(t, e, media.ID); p.Status.Phase != store.PhaseReady {
+		t.Fatalf("the pool is %s: %s", p.Status.Phase, p.Status.Message)
+	}
+	onFast := "/mnt/racksail/fast/.cache/media"
+	putFiles(t, e, map[string]string{onFast + "/a.txt": "a"})
+	union := func() string {
+		t.Helper()
+		u, ok := mounted(t, e.Machine, "/mnt/racksail/media")
+		if !ok {
+			t.Fatal("the pool isn't mounted")
+		}
+		return u.Source
+	}
+	// Nothing works the queue here, so the reconcile the first resync asks
+	// for never comes, and the second resync gets there first.
+	if err := e.Runner.Resync(ctx, media.ID); err != nil {
+		t.Fatal(err)
+	}
+	p := getPool(t, e, media.ID)
+	if !slices.Equal(p.Status.Draining, []string{onFast}) || p.Status.Phase != store.PhaseApplying || strings.Contains(union(), onFast) {
+		t.Fatalf("once the files are found: draining %v, phase %s, union %s", p.Status.Draining, p.Status.Phase, union())
+	}
+	if err := e.Runner.Resync(ctx, media.ID); err != nil {
+		t.Fatal(err)
+	}
+	p = getPool(t, e, media.ID)
+	if !strings.HasPrefix(union(), onFast+"=NC:") || p.Status.Phase != store.PhaseReady {
+		t.Fatalf("after the next resync: union %s, phase %s", union(), p.Status.Phase)
+	}
+	if n := e.Runner.Stats().Drift; n != 0 {
+		t.Errorf("%d reconciles were taken for drift", n)
+	}
+	if c, ok := p.Status.Condition("Drifted"); ok {
+		t.Errorf("the pool is marked as drifted: %+v", c)
+	}
+}
+
 func unraidDisks(t *testing.T, e *modulestest.Env) {
 	t.Helper()
 	data := func(name, serial string) system.Disk {

@@ -635,6 +635,12 @@ func (r *poolReconciler) Apply(ctx context.Context, obj *store.Object[PoolSpec, 
 		st.Phase = store.PhaseDegraded
 		st.Message = poolProblemMessage(st)
 	}
+	// Until the reconcile Notify queues has the pool join or leave those
+	// caches, it isn't what its settings make it, so a resync that gets
+	// there first carries that out without taking it for drift.
+	if st.Phase == store.PhaseReady && obj.Spec.Type == TypeParity && cachesMoved(obj.Status, st) {
+		st.Phase = store.PhaseApplying
+	}
 	if before != st.Health {
 		r.m.poolHealthChanged(ctx, obj, before, st)
 	}
@@ -685,17 +691,23 @@ func (r *poolReconciler) Notify(_ context.Context, before *store.Resource, appli
 			return []reconcile.Dependent{{ID: obj.ID, Reason: "its filesystem's UUID is known"}}
 		}
 	case TypeParity:
-		joined := slices.Clone(obj.Status.Draining)
-		if obj.Status.Cache != "" && obj.Status.Cache != st.Cache {
-			joined = append(joined, obj.Status.Cache)
-		}
-		slices.Sort(joined)
-		now := slices.Sorted(slices.Values(st.Draining))
-		if !slices.Equal(slices.Compact(joined), now) {
+		if cachesMoved(obj.Status, st) {
 			return []reconcile.Dependent{{ID: obj.ID, Reason: "what caches it no longer uses hold of its files changed"}}
 		}
 	}
 	return nil
+}
+
+// cachesMoved reports whether the caches a parity pool no longer uses that
+// still hold its files differ from those its last plan kept in the pool,
+// which were what it had recorded, the cache it used until then included.
+func cachesMoved(before, after PoolStatus) bool {
+	kept := slices.Clone(before.Draining)
+	if before.Cache != "" && before.Cache != after.Cache {
+		kept = append(kept, before.Cache)
+	}
+	slices.Sort(kept)
+	return !slices.Equal(slices.Compact(kept), slices.Sorted(slices.Values(after.Draining)))
 }
 
 func (r *poolReconciler) thresholds(ctx context.Context) SettingsSpec {
