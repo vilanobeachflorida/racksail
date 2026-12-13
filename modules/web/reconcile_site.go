@@ -1085,15 +1085,22 @@ func (r *siteReconciler) verifyDomains(ctx context.Context, obj *store.Object[Si
 		}
 		if zoneHere(ctx, dns, req.Read, obj, d.Name) {
 			// The zone's records say where the domain points without
-			// asking anyone, so they are read at every reconcile; only a
-			// name they lead to outside the zones here is looked up.
+			// asking anyone, so they are read at every reconcile. A name
+			// they lead to outside the zones here is looked up as a
+			// verified domain elsewhere is, once its last check is due,
+			// and where it pointed stands until then.
 			before := ds
-			pointedByZone(ctx, dns, req.Read, d.Name, own, &ds, r.m.checker)
+			due := force || before.CheckedAt == nil || !before.Verified || now.Sub(*before.CheckedAt) >= recheckPointing
+			var world domainChecker
+			if due {
+				world = r.m.checker
+			}
+			outside := pointedByZone(ctx, dns, req.Read, d.Name, own, &ds, world)
 			if !ds.Verified {
 				at := now.UTC()
 				ds.Verified, ds.Method, ds.VerifiedAt = true, "zone", &at
 			}
-			if force || before.CheckedAt == nil || !before.Verified || before.Pointing != ds.Pointing || !slices.Equal(before.Addresses, ds.Addresses) {
+			if (outside && due) || force || before.CheckedAt == nil || !before.Verified || before.Pointing != ds.Pointing || !slices.Equal(before.Addresses, ds.Addresses) {
 				checked := now.UTC()
 				ds.CheckedAt = &checked
 			}

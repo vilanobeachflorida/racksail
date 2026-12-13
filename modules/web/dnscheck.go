@@ -95,8 +95,9 @@ const zoneHops = 8
 // whether the zone is delegated here is the zone's own check. Records that
 // lead to a name no zone here answers for, such as a CNAME to a host name
 // elsewhere, leave the rest to the world's DNS: world is asked where that
-// name points, and without it the domain points nowhere.
-func pointedByZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, domain string, own []netip.Addr, ds *DomainStatus, world domainChecker) {
+// name points, and without it ds is left as it was. outside reports that
+// they lead there.
+func pointedByZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, domain string, own []netip.Addr, ds *DomainStatus, world domainChecker) (outside bool) {
 	var answers []string
 	name := domain
 	for range zoneHops {
@@ -107,9 +108,8 @@ func pointedByZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Re
 		if !ok {
 			if world != nil {
 				world.point(ctx, name, own, ds)
-				return
 			}
-			break
+			return true
 		}
 		next := ""
 		for _, r := range list {
@@ -126,6 +126,7 @@ func pointedByZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Re
 		name = next
 	}
 	pointedAt(ds, own, answers)
+	return false
 }
 
 // fetchToken fetches a domain's verification file, as a visitor would. It

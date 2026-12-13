@@ -150,6 +150,50 @@ func TestVerifiedDomainsAreCheckedAgainForWhereTheyPoint(t *testing.T) {
 	}
 }
 
+// A zone domain's records are read at every reconcile, but the name a
+// CNAME of it leads to elsewhere is looked up only as often as where a
+// verified domain elsewhere points: where it pointed stands for an hour,
+// unless the domain is checked at once.
+func TestZoneDomainsLookUpNamesElsewhereHourly(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	var asked []string
+	world := worldChecker{names: map[string][]string{"shops.example.net": {"198.51.100.7"}}, asked: &asked}
+	e.mod.checker = world
+	e.dns.AddZone("example.com", e.scope)
+	e.dns.AddRecord(capabilities.DNSRecord{Name: "away.example.com", Type: capabilities.DNSCNAME, Value: "shops.example.net"})
+	s := e.create(t, SiteSpec{Name: "shop", WWW: WWWOff, Stack: StackStatic, Domains: []SiteDomain{{Name: "away.example.com"}}}, nil)
+	d := s.Status.Domains[0]
+	away := []string{"198.51.100.7"}
+	if !d.Verified || d.Method != "zone" || d.Pointing || !slices.Equal(d.Addresses, away) || d.CheckedAt == nil {
+		t.Fatalf("the domain once its zone verified it: %+v", d)
+	}
+	world.names["shops.example.net"] = []string{serverIP.String()}
+	r := &siteReconciler{m: e.mod}
+	res, err := e.Store.Get(ctx, s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := reconcile.Request{Resource: res, Read: e.Store}
+	n := len(asked)
+	soon := r.verifyDomains(ctx, s, req, s.Status.Domains, d.CheckedAt.Add(30*time.Minute), false)
+	if got := soon[0]; len(asked) != n || got.Pointing || !slices.Equal(got.Addresses, away) || !got.CheckedAt.Equal(*d.CheckedAt) {
+		t.Errorf("looked up %v again within the hour: %+v", asked[n:], got)
+	}
+	at := d.CheckedAt.Add(2 * time.Hour)
+	later := r.verifyDomains(ctx, s, req, s.Status.Domains, at, false)
+	if got := later[0]; len(asked) != n+1 || !got.Pointing || !slices.Equal(got.Addresses, []string{serverIP.String()}) || !got.CheckedAt.Equal(at) {
+		t.Errorf("looked up %v after an hour: %+v", asked[n:], got)
+	}
+	again := r.verifyDomains(ctx, s, req, later, at.Add(time.Minute), false)
+	if len(asked) != n+1 || !again[0].CheckedAt.Equal(at) {
+		t.Errorf("looked up %v again a minute after: %+v", asked[n:], again[0])
+	}
+	if r.verifyDomains(ctx, s, req, again, at.Add(2*time.Minute), true); len(asked) != n+2 {
+		t.Errorf("checking at once looked up %v", asked[n:])
+	}
+}
+
 // A zone created after a site whose names it serves gets the site's
 // records, which had nowhere to go before, and the site's domain is then
 // verified by it and points here. Another account's site with a name in
