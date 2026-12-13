@@ -12,6 +12,7 @@ import type {
   ModuleUI,
   ResourceContext,
 } from "@/modules/types";
+import { allowConsole } from "@/test/console";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { webhook, webhookKind } from "@/test/resources";
 import { createModuleRests } from "./module-rests";
@@ -43,9 +44,13 @@ function holdIdle() {
     waiting.delete(id);
   };
   return {
-    /** Runs what has waited so far, as the browser does once it's idle. */
+    /**
+     * Runs what has waited so far, as the browser does once it's idle. The
+     * callback is async so that React is told it runs in a test until what
+     * it set off has been rendered, which a sync one stops telling it at once.
+     */
     settle: () =>
-      act(() => {
+      act(async () => {
         for (const [id, run] of [...waiting]) {
           waiting.delete(id);
           run({ didTimeout: false, timeRemaining: () => 50 });
@@ -427,6 +432,7 @@ describe("loading the rests", () => {
 
   it("puts a rest that fails to load in the screen's place, whose retry loads it again", async () => {
     const user = userEvent.setup();
+    allowConsole(/The panel couldn't be reached/, /Error in route match: \/\//);
     let reachable = false;
     const load = vi.fn(async () => {
       if (!reachable) {
