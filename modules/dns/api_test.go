@@ -383,18 +383,22 @@ func TestDelegationAndPropagation(t *testing.T) {
 	}
 }
 
-// A record's propagation asks the zone's name servers and the public
-// resolvers about the record's own name and type and nothing else, so
-// whoever only picks the record can't make up a name for them to be asked
-// about. An ALIAS is asked about as an A record, which its IPv4 addresses
+// A record's propagation asks the public resolvers about the record's own
+// name and type and nothing else, so whoever only picks the record can't
+// make up a name for them to be asked about. It leaves out the zone's own
+// name servers, which whoever edits the zone names, such as an outside
+// secondary of its owner's: asked directly, they would learn which record
+// the call was for. The check of a name, which people run, still asks
+// them. An ALIAS is asked about as an A record, which its IPv4 addresses
 // answer, and another account's record isn't anyone else's to check.
 func TestRecordPropagationAsksAboutTheRecordAlone(t *testing.T) {
 	n := theInternet(t)
 	n.setAddrs("lb.example.org", "198.51.100.7", "2001:db8:5::7")
+	n.add(t, "attacker.test", map[string]string{"ns.attacker.test": "198.51.100.66"})
 	e, _, a := apiEnv(t, n)
 	ctx := context.Background()
 	scope := e.Account(t)
-	zc := zoneChange(t, scope, ZoneSpec{Name: "example.com"})
+	zc := zoneChange(t, scope, ZoneSpec{Name: "example.com", Transfers: ZoneTransfers{Nameservers: []string{"ns.attacker.test"}}})
 	nc := zoneChange(t, scope, ZoneSpec{Name: "example.net", Empty: true})
 	alias := recordChange(t, scope, RecordSpec{Zone: nc.ID, Name: Apex, Type: TypeALIAS, Value: "lb.example.org"})
 	alias.ID = store.NewID("rec")
@@ -421,22 +425,32 @@ func TestRecordPropagationAsksAboutTheRecordAlone(t *testing.T) {
 	if err := json.Unmarshal(resp.Body.Bytes(), &prop); err != nil || resp.Code != http.StatusOK {
 		t.Fatalf("%d %s", resp.Code, resp.Body)
 	}
-	if prop.Name != "www.example.com" || prop.Type != TypeCNAME || strings.Join(prop.Expected, " ") != "example.com" || len(prop.Answers) != 2+len(PublicResolvers) {
+	if prop.Name != "www.example.com" || prop.Type != TypeCNAME || strings.Join(prop.Expected, " ") != "example.com" || len(prop.Answers) != len(PublicResolvers) {
 		t.Fatalf("the record's propagation: %s", resp.Body)
 	}
 	for _, ans := range prop.Answers {
-		if ans.Status != "match" {
+		if ans.Status != "match" || ans.Authoritative || !isPublic(ans.Address) {
 			t.Errorf("%s (%s) answered %s: %+v", ans.Server, ans.Address, ans.Status, ans)
 		}
 	}
 	n.mu.Lock()
 	asked := n.asked
+	n.asked = nil
 	n.mu.Unlock()
 	for _, q := range asked {
-		name := strings.Fields(q)[1]
-		if name != "www.example.com" && name != "ns1.racksail.test" && name != "ns2.racksail.test" {
+		if f := strings.Fields(q); f[1] != "www.example.com" || !isPublic(f[0]) {
 			t.Errorf("checking www's propagation asked %s", q)
 		}
+	}
+	// The zone's own name servers are the check of a name's to ask.
+	resp = a.Get("/api/v1/dns/zones/" + string(zc.ID) + "/propagation?name=www&type=CNAME")
+	if err := json.Unmarshal(resp.Body.Bytes(), &prop); err != nil || resp.Code != http.StatusOK {
+		t.Fatalf("%d %s", resp.Code, resp.Body)
+	}
+	if !slices.ContainsFunc(prop.Answers, func(ans PropagationAnswer) bool {
+		return ans.Server == "ns.attacker.test" && ans.Address == "198.51.100.66" && ans.Authoritative
+	}) {
+		t.Errorf("a name's propagation didn't ask the zone's outside secondary: %s", resp.Body)
 	}
 
 	waitFor(t, func() bool {

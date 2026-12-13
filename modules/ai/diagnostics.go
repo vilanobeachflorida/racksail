@@ -918,8 +918,9 @@ func (d *diagnosis) dns() {
 	}
 }
 
-// propagation checks what the zone's name servers and the public
-// resolvers answer for one of its records.
+// propagation checks what the public resolvers answer for one of the
+// zone's records. The zone's own name servers aren't asked, as whoever
+// edits the zone names them; the delegation check has them answer for it.
 func (d *diagnosis) propagation(record, link string) {
 	var prop struct {
 		Name     string   `json:"name"`

@@ -7149,7 +7149,7 @@ export interface paths {
         };
         /**
          * Check a record's propagation
-         * @description Asks the name servers of the record's zone and well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for the record's name and type, and compares that with what the zone has for them. It queries servers outside this one, so it only runs when you ask.
+         * @description Asks well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for the record's name and type, and compares that with what the zone has for them. The zone's own name servers, which whoever edits the zone names, are left to checkDnsPropagation. It queries servers outside this one, so it only runs when you ask.
          */
         get: operations["checkDnsRecordPropagation"];
         put?: never;

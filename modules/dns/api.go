@@ -300,18 +300,20 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		return &propagationOutput{Body: *m.propagation(ctx, z, absoluteName(rel, z.Spec.Name), in.Type, expected)}, nil
+		return &propagationOutput{Body: *m.propagation(ctx, z, absoluteName(rel, z.Spec.Name), in.Type, expected, true)}, nil
 	})
 
 	// A record's propagation asks the world only about a name and type the
 	// zone has, so the call can't make up a name whose own servers would
-	// get what it carries, as checkDnsPropagation's name could.
+	// get what it carries, as checkDnsPropagation's name could, and only
+	// the public resolvers, so it doesn't tell name servers the zone's
+	// owner named which record it was called for.
 	huma.Register(a, *register(huma.Operation{
 		OperationID: "checkDnsRecordPropagation", Method: http.MethodGet, Path: api.Prefix + "/dns/records/{id}/propagation",
 		Summary: "Check a record's propagation",
-		Description: "Asks the name servers of the record's zone and well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) " +
-			"what they answer for the record's name and type, and compares that with what the zone has for them. It queries servers " +
-			"outside this one, so it only runs when you ask.",
+		Description: "Asks well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for the record's name and type, " +
+			"and compares that with what the zone has for them. The zone's own name servers, which whoever edits the zone names, are left to " +
+			"checkDnsPropagation. It queries servers outside this one, so it only runs when you ask.",
 	}, api.Info{Kind: Record.Name(), Operation: "propagation", Permission: string(api.ReadPermission(Record.Name())), Risk: store.RiskRead}),
 		func(ctx context.Context, in *recordPropagationInput) (*propagationOutput, error) {
 			rec, err := Record.Get(ctx, svc.Store, in.ID)
@@ -333,7 +335,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if err != nil {
 				return nil, err
 			}
-			return &propagationOutput{Body: *m.propagation(ctx, z, absoluteName(rec.Spec.Name, z.Spec.Name), rec.Spec.Type, expected)}, nil
+			return &propagationOutput{Body: *m.propagation(ctx, z, absoluteName(rec.Spec.Name, z.Spec.Name), rec.Spec.Type, expected, false)}, nil
 		})
 
 	huma.Register(a, *register(huma.Operation{
