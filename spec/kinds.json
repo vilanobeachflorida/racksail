@@ -27430,6 +27430,14 @@
           "audience": {
             "order": 3
           },
+          "audience.accounts": {
+            "widget": "resource",
+            "kind": "core.account"
+          },
+          "audience.plans": {
+            "widget": "resource",
+            "kind": "hosting.plan"
+          },
           "body": {
             "widget": "textarea",
             "order": 1

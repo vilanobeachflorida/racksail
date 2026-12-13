@@ -1,6 +1,6 @@
 // Every icon here is part of what the shell loads before it renders, so
 // the module uses icons the shell or other modules load already.
-import { ListChecks, Store, Users } from "lucide-react";
+import { ListChecks, Mail, Store, Users } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineModule } from "../types";
 import type messages from "./messages/en.json";
@@ -44,6 +44,15 @@ export default defineModule({
       to: "/resellers",
       order: 2,
       permission: "hosting.reseller.read",
+    },
+    // Notices to customers, which the kind's own screens list, write and send.
+    {
+      id: "notices",
+      label: m("hosting.nav.notices"),
+      icon: Mail,
+      to: "/notices",
+      order: 3,
+      permission: "hosting.notice.read",
     },
   ],
   // Each route's path, the section its title names and the screen it
