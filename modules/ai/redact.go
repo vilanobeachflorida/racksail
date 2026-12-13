@@ -66,25 +66,27 @@ var (
 	querySecret = lazyregexp.New(`(?i)([?&]([a-z0-9_.-]*(?:ticket|token|password|passwd|secret|sig|key|code|auth)[a-z0-9_.-]*)=)([^&#\s"'<>]+)`)
 )
 
-// settingValue is a setting's value: quoted, or unquoted up to where a
-// link's next parameter starts. An unquoted one doesn't start with what
-// makes the separator => or a comparison, ==.
-const settingValue = `"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|"[^"\n]*"|'[^'\n]*'|=?[^\s"',;&=>][^\s"',;&]*`
-
 // settingForms are the forms in which configuration files and
-// environments give settings, each matching a setting's name, quoted or
-// not, then its value: NAME=value and name: value, as .env, INI, YAML and
-// WireGuard files write them, and => and := too; a quoted name, as JSON,
-// YAML, PHP arrays and Python dictionaries write it, PHP's
-// $settings['hash_salt'] = among them; PHP's define('DB_PASSWORD', …);
-// and an XML element, whose closing tag names it again. secretSetting
-// says which settings hold secrets; only their values are replaced.
-var settingForms = []*lazyregexp.Regexp{
-	lazyregexp.New(`(?i:define)[ \t]*\([ \t]*("[^"\n]{1,128}"|'[^'\n]{1,128}')[ \t]*,[ \t]*(` + settingValue + `)`),
-	lazyregexp.New(`<([A-Za-z_][\w.:-]*)(?:[ \t][^<>\n]*)?>(<!\[CDATA\[[^\n]*?\]\]>|[^<\n]+)</([A-Za-z_][\w.:-]*)[ \t]*>`),
-	lazyregexp.New(`("[^"\n]{1,128}"|'[^'\n]{1,128}')(?:[ \t]*\])?[ \t]*(?:=>|:|=)[ \t]*(?:\n[ \t]+)?(` + settingValue + `)`),
-	lazyregexp.New(`(?:^|[^\w.$])\$?([A-Za-z_][\w.-]*)[ \t]*(?:=>|:=|=|:)[ \t]*(?:\n[ \t]+)?(` + settingValue + `)`),
+// environments give settings: NAME=value and name: value, as .env, INI,
+// YAML and WireGuard files write them, and => and := too; a quoted name,
+// as JSON, YAML, PHP arrays and Python dictionaries write it, PHP's
+// $settings['hash_salt'] = among them; PHP's define('DB_PASSWORD', …); and
+// XML: an element named for the setting, with its value as its text, and
+// one whose key or name attribute names it, with its value in its value
+// attribute or its text, as .NET's appSettings and PHPUnit's env elements
+// give them. Each finds where a setting starts, its head, and reads the
+// setting from there. whatNameSays says which settings hold secrets; only
+// their values are replaced.
+var settingForms = []settingForm{
+	{lazyregexp.New(`(?i:define)[ \t]*\([ \t]*("[^"\n]{1,128}"|'[^'\n]{1,128}')[ \t]*,[ \t]*`), valueAfter},
+	{lazyregexp.New(`<([A-Za-z_][\w.:-]*)((?:\s+[^\s"'<>=/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>=]+))?)*)\s*/?>`), (*settingText).element},
+	{lazyregexp.New(`("[^"\n]{1,128}"|'[^'\n]{1,128}')(?:[ \t]*\])?[ \t]*(?:=>|:|=)[ \t]*(?:\n[ \t]+)?`), valueAfter},
+	{lazyregexp.New(`(?:^|[^\w.$])\$?([A-Za-z_][\w.-]*)[ \t]*(?:=>|:=|=|:)[ \t]*(?:\n[ \t]+)?`), valueAfter},
 }
+
+// xmlAttribute is an attribute of an XML element's start tag: its name,
+// then its value.
+var xmlAttribute = lazyregexp.New(`([^\s"'<>=/]+)\s*=\s*("[^"]*"|'[^']*'|[^\s"'<>=]+)`)
 
 // readsSecret is code that reads a secret from somewhere rather than the
 // secret: an environment variable a shell or Compose expands,
@@ -127,18 +129,35 @@ var secretFields = lazyregexp.New(`(?i)^(accesskey|key|qr|qrcode)$|password|secr
 // prose says after a flag's name, doesn't go from everything else.
 var knownSecret = lazyregexp.New(`^[^\s]{16,}$`)
 
+const (
+	// spreadKey is how many of a secret's first bytes it is looked for by:
+	// every known secret has as many.
+	spreadKey = 16
+	// spreadMaxBytes is the longest a known secret is: longer ones are
+	// blobs, such as a signed token or a file given inline, which their
+	// shape finds wherever they are.
+	spreadMaxBytes = 512
+	// spreadAlike is how many known secrets may start with the same
+	// spreadKey bytes, which keys and passwords seldom do: what text
+	// costs to read stays in proportion to its length, however many
+	// secrets a planted file brings. Further ones are replaced where they
+	// are found.
+	spreadAlike = 4
+)
+
 // redactor replaces secrets with numbered placeholders, the same secret
 // with the same placeholder for as long as the redactor is kept: the
 // engine keeps one for each conversation while the panel runs.
 type redactor struct {
 	mu   sync.Mutex
 	seen map[string]string
-	// spread are the secrets replaced wherever they turn up.
-	spread map[string]bool
+	// spread are the secrets replaced wherever they turn up, by their
+	// first spreadKey bytes, the longest first.
+	spread map[string][]string
 }
 
 func newRedactor() *redactor {
-	return &redactor{seen: map[string]string{}, spread: map[string]bool{}}
+	return &redactor{seen: map[string]string{}, spread: map[string][]string{}}
 }
 
 func (r *redactor) placeholder(secret string) string {
@@ -167,9 +186,14 @@ func (r *redactor) spreadOf(secret string) string {
 		return secret
 	}
 	p := r.placeholder(secret)
-	if knownSecret.MatchString(secret) && strings.ContainsAny(secret, "0123456789") {
+	if len(secret) <= spreadMaxBytes && knownSecret.MatchString(secret) && strings.ContainsAny(secret, "0123456789") {
 		r.mu.Lock()
-		r.spread[secret] = true
+		key := secret[:spreadKey]
+		if alike := r.spread[key]; len(alike) < spreadAlike && !slices.Contains(alike, secret) {
+			alike = append(alike, secret)
+			slices.SortStableFunc(alike, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+			r.spread[key] = alike
+		}
 		r.mu.Unlock()
 	}
 	return p
@@ -215,6 +239,9 @@ func placeholderRefusal(p string) string {
 // resource's ID and a reference to a secret, which name what they stand
 // for in links, previews and change sets.
 func notSecret(s string) bool {
+	if len(s) > shapedBytes {
+		return false
+	}
 	if strings.Contains(s, "_") && store.ID(s).Valid() {
 		return true
 	}
@@ -267,14 +294,34 @@ func (r *redactor) shapes(s string) string {
 	return s
 }
 
-// settings replaces the secrets that settings of one form hold in s. A
-// setting that holds none is passed over from the end of its name, so a
-// setting within its value, as in a connection string, is still read.
-func (r *redactor) settings(form *lazyregexp.Regexp, s string) string {
+// A settingForm finds the settings of one form: head matches where one
+// starts, with the setting's name in its first group, and read reads the
+// setting from there, or says there is none that may hold a secret.
+type settingForm struct {
+	head *lazyregexp.Regexp
+	read func(t *settingText, head []int) (setting, bool)
+}
+
+// setting is a setting a form read: what its name says of it, and where
+// its value is, within its quotes when it was quoted.
+type setting struct {
+	says       nameSays
+	start, end int
+	quoted     bool
+}
+
+// settings replaces the secrets that settings of one form hold in s. The
+// next setting is looked for from the end of each one's head, so one
+// within the value of another that holds no secret, as in a connection
+// string, is still read. Only heads are matched, never values, so a long
+// run of settings with no spaces, whose values each go on to its end, is
+// read once rather than once for each setting in it.
+func (r *redactor) settings(form settingForm, s string) string {
+	t := &settingText{s: s}
 	var b strings.Builder
 	kept := 0
 	for pos := 0; pos < len(s); {
-		m := form.FindStringSubmatchIndex(s[pos:])
+		m := form.head.FindStringSubmatchIndex(s[pos:])
 		if m == nil {
 			break
 		}
@@ -283,24 +330,22 @@ func (r *redactor) settings(form *lazyregexp.Regexp, s string) string {
 				m[i] += pos
 			}
 		}
-		// The first group is the name and the second the value; a third,
-		// an XML element's closing tag, names the element again.
-		if len(m) > 6 && s[m[2]:m[3]] != s[m[6]:m[7]] {
-			pos = m[3]
+		pos = m[1]
+		set, ok := form.read(t, m)
+		if !ok {
 			continue
 		}
-		start, end, quoted := valueSpan(s, m[4], m[5])
-		if secret, spread := r.holdsSecret(unquote(s[m[2]:m[3]]), s, start, end, quoted); secret {
-			b.WriteString(s[kept:start])
-			if spread {
-				b.WriteString(r.spreadOf(s[start:end]))
-			} else {
-				b.WriteString(r.placeholderOf(s[start:end]))
-			}
-			kept, pos = end, m[1]
+		secret, spread := set.holdsSecret(s)
+		if !secret {
 			continue
 		}
-		pos = m[3]
+		b.WriteString(s[kept:set.start])
+		if spread {
+			b.WriteString(r.spreadOf(s[set.start:set.end]))
+		} else {
+			b.WriteString(r.placeholderOf(s[set.start:set.end]))
+		}
+		kept, pos = set.end, max(pos, set.end)
 	}
 	if kept == 0 {
 		// Nothing was replaced.
@@ -310,15 +355,225 @@ func (r *redactor) settings(form *lazyregexp.Regexp, s string) string {
 	return b.String()
 }
 
-// valueSpan is where a setting's value is in s, within its quotes or an
-// XML element's CDATA section and without the spaces around it, and
-// whether it was quoted.
+// settingText is the text settings are read from, with where what ends a
+// value was found next, kept for the next value read: the values of a run
+// of settings with no spaces all end where the run does.
+type settingText struct {
+	s string
+	// valueEnd is where an unquoted value next ends, textEnd an element's
+	// text, cdataEnd a CDATA section and lineEnd a line.
+	valueEnd, textEnd, cdataEnd, lineEnd nextStop
+}
+
+// nextStop is where something is next in a text from a point, kept for
+// the next point asked from: settings are read from the start of a text
+// on, and a point before where the stop is finds it there again without
+// reading the text between.
+type nextStop struct {
+	known    bool
+	from, at int
+}
+
+// find returns where in s the stop next is from p, or len(s) when there is
+// none; index says where it is in what follows p, or -1.
+func (n *nextStop) find(s string, p int, index func(string) int) int {
+	if n.known && n.from <= p && p <= n.at {
+		return n.at
+	}
+	n.known, n.from, n.at = true, p, len(s)
+	if i := index(s[p:]); i >= 0 {
+		n.at = p + i
+	}
+	return n.at
+}
+
+// valueStops end an unquoted value: a space, a quote, and what starts a
+// link's next parameter or a list's next item.
+const valueStops = " \t\n\f\r\"',;&"
+
+// startsValue says whether an unquoted value may start with c: not with
+// what ends one, nor with what makes the separator => or a comparison, ==.
+func startsValue(c byte) bool { return strings.IndexByte(valueStops+"=>", c) < 0 }
+
+// valueAfter reads a setting whose name, quoted or not, is the head's first
+// group and whose value comes right after the head.
+func valueAfter(t *settingText, head []int) (setting, bool) {
+	says := whatNameSays(unquote(t.s[head[2]:head[3]]))
+	if says == saysNothing {
+		return setting{}, false
+	}
+	start, end, quoted, ok := t.valueAt(head[1])
+	return setting{says: says, start: start, end: end, quoted: quoted}, ok
+}
+
+// valueAt is where the value that starts at p is: within its quotes, read
+// with backslash escapes or, when those leave it open on its line,
+// without; or unquoted, up to the next of valueStops, starting with what
+// startsValue allows after one = at most.
+func (t *settingText) valueAt(p int) (start, end int, quoted, ok bool) {
+	s := t.s
+	if p >= len(s) {
+		return 0, 0, false, false
+	}
+	if q := s[p]; q == '"' || q == '\'' {
+		if e := closingQuote(s, p, true); e >= 0 {
+			return p + 1, e, true, true
+		}
+		if e := closingQuote(s, p, false); e >= 0 {
+			return p + 1, e, true, true
+		}
+		return 0, 0, false, false
+	}
+	first := p
+	if s[p] == '=' && p+1 < len(s) && startsValue(s[p+1]) {
+		first++
+	}
+	if !startsValue(s[first]) {
+		return 0, 0, false, false
+	}
+	end = t.valueEnd.find(s, first, func(rest string) int { return strings.IndexAny(rest, valueStops) })
+	return p, end, false, true
+}
+
+// closingQuote is where the quote at p closes on its line, or -1: past
+// every backslash and the character after it with escapes, and at the
+// next quote like it without.
+func closingQuote(s string, p int, escapes bool) int {
+	q := s[p]
+	if !escapes {
+		i := strings.IndexByte(s[p+1:], q)
+		if i < 0 || strings.IndexByte(s[p+1:p+1+i], '\n') >= 0 {
+			return -1
+		}
+		return p + 1 + i
+	}
+	for i := p + 1; i < len(s); i++ {
+		switch s[i] {
+		case q:
+			return i
+		case '\n':
+			return -1
+		case '\\':
+			if i+1 == len(s) || s[i+1] == '\n' {
+				return -1
+			}
+			i++
+		}
+	}
+	return -1
+}
+
+// element reads the setting an XML element gives: named by its key or
+// name attribute, in its value attribute or its text, as .NET's
+// appSettings and applicationSettings and PHPUnit's env elements give
+// them, or named by the element itself, in its text.
+func (t *settingText) element(head []int) (setting, bool) {
+	s := t.s
+	tag := s[head[2]:head[3]]
+	open := s[head[1]-2] != '/'
+	var named, value []int
+	if head[4] < head[5] {
+		for _, a := range xmlAttribute.FindAllStringSubmatchIndex(s[head[4]:head[5]], -1) {
+			for i := range a {
+				a[i] += head[4]
+			}
+			switch name := strings.ToLower(s[a[2]:a[3]]); {
+			case (name == "key" || name == "name") && named == nil:
+				named = a[4:6]
+			case name == "value" && value == nil:
+				value = a[4:6]
+			}
+		}
+	}
+	if named != nil {
+		if says := whatNameSays(unquote(s[named[0]:named[1]])); says != saysNothing {
+			if value != nil {
+				start, end, quoted := valueSpan(s, value[0], value[1])
+				return setting{says: says, start: start, end: end, quoted: quoted}, true
+			}
+			if open {
+				if start, end, quoted, ok := t.elementText(head[1], tag, true); ok {
+					return setting{says: says, start: start, end: end, quoted: quoted}, true
+				}
+			}
+		}
+	}
+	says := whatNameSays(tag)
+	if says == saysNothing || !open {
+		return setting{}, false
+	}
+	start, end, quoted, ok := t.elementText(head[1], tag, false)
+	return setting{says: says, start: start, end: end, quoted: quoted}, ok
+}
+
+// elementText is where the text of an element whose start tag ends at p
+// is, up to its closing tag on the same line: a CDATA section's, or text
+// with no markup; with valueChild, that of a value element right inside it
+// too, as .NET's applicationSettings give a setting's.
+func (t *settingText) elementText(p int, tag string, valueChild bool) (start, end int, quoted, ok bool) {
+	if valueChild {
+		k := p
+		for k < len(t.s) && isSpace(t.s[k]) {
+			k++
+		}
+		if strings.HasPrefix(t.s[k:], "<value>") {
+			if start, end, quoted, ok := t.textUntil(k+len("<value>"), "value"); ok {
+				return start, end, quoted, true
+			}
+		}
+	}
+	return t.textUntil(p, tag)
+}
+
+// textUntil is where the text from p up to the closing tag of tag on the
+// same line is: within its CDATA section, or without the spaces around
+// it.
+func (t *settingText) textUntil(p int, tag string) (start, end int, quoted, ok bool) {
+	s := t.s
+	var after int
+	if strings.HasPrefix(s[p:], "<![CDATA[") {
+		from := p + len("<![CDATA[")
+		closes := t.cdataEnd.find(s, from, func(rest string) int { return strings.Index(rest, "]]>") })
+		if closes == len(s) || t.lineEnd.find(s, from, func(rest string) int { return strings.IndexByte(rest, '\n') }) < closes {
+			return 0, 0, false, false
+		}
+		start, end, quoted, after = from, closes, true, closes+len("]]>")
+	} else {
+		after = t.textEnd.find(s, p, func(rest string) int { return strings.IndexAny(rest, "<\n") })
+		if after == p {
+			return 0, 0, false, false
+		}
+		start, end, quoted = valueSpan(s, p, after)
+	}
+	rest := s[after:]
+	if !strings.HasPrefix(rest, "</") || !strings.HasPrefix(rest[2:], tag) {
+		return 0, 0, false, false
+	}
+	k := after + 2 + len(tag)
+	if k < len(s) && isNameByte(s[k]) {
+		return 0, 0, false, false
+	}
+	for k < len(s) && (s[k] == ' ' || s[k] == '\t') {
+		k++
+	}
+	if k == len(s) || s[k] != '>' {
+		return 0, 0, false, false
+	}
+	return start, end, quoted, true
+}
+
+func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r' }
+
+// isNameByte says whether c may be in an XML name after its first
+// character.
+func isNameByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("_.:-", c) >= 0
+}
+
+// valueSpan is where a value is in s[start:end], within its quotes or
+// without the spaces around it, and whether it was quoted.
 func valueSpan(s string, start, end int) (int, int, bool) {
-	v := s[start:end]
-	switch {
-	case strings.HasPrefix(v, "<![CDATA["):
-		return start + len("<![CDATA["), end - len("]]>"), true
-	case len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0]:
+	if v := s[start:end]; len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
 		return start + 1, end - 1, true
 	}
 	for start < end && (s[start] == ' ' || s[start] == '\t') {
@@ -338,42 +593,74 @@ func unquote(name string) string {
 	return name
 }
 
-// holdsSecret says whether the setting named name holds a secret in
-// s[start:end], and whether it is one to look for wherever text goes on.
-// What is a placeholder already, a resource's ID or a reference to a
-// secret, and code that reads a secret from somewhere, is never one.
-func (r *redactor) holdsSecret(name, s string, start, end int, quoted bool) (secret, spread bool) {
-	value := s[start:end]
-	if value == "" || isPlaceholder(value) || notSecret(value) || !quoted && holdsNoSecret(value) {
+// shapedBytes is as much of a value as is read for its shape. What says a
+// value holds no secret, a resource's ID, a reference to a secret, code
+// that reads one from elsewhere or no value at all, is shorter, and a
+// longer value that starts as a key does is taken for one. The values of a
+// run of settings with no spaces each go on to its end, so reading each
+// whole would read the run again for every setting in it.
+const shapedBytes = 256
+
+// holdsSecret says whether a setting holds a secret in s, and whether it
+// is one to look for wherever text goes on. What is a placeholder already,
+// a resource's ID, a reference to a secret or no value, and code that
+// reads a secret from somewhere, is never one.
+func (set setting) holdsSecret(s string) (secret, spread bool) {
+	value := s[set.start:set.end]
+	if value == "" || isPlaceholder(value) {
 		return false, false
 	}
-	if readsSecret.MatchString(value) {
-		switch {
-		case strings.HasPrefix(value, "${"):
-			return false, false
-		case quoted:
-			// Quoted, it is what it says, but for a variable to expand.
-		case !strings.HasSuffix(value, "(") && !strings.HasSuffix(value, "["):
-			return false, false
-		case end < len(s) && (s[end] == '"' || s[end] == '\''):
-			// A call or an element, given where the secret is.
+	if len(value) <= shapedBytes {
+		if notSecret(value) || !set.quoted && holdsNoSecret(value) {
 			return false, false
 		}
+		if readsSecret.MatchString(value) {
+			switch {
+			case strings.HasPrefix(value, "${"):
+				return false, false
+			case set.quoted:
+				// Quoted, it is what it says, but for a variable to expand.
+			case !strings.HasSuffix(value, "(") && !strings.HasSuffix(value, "["):
+				return false, false
+			case set.end < len(s) && (s[set.end] == '"' || s[set.end] == '\''):
+				// A call or an element, given where the secret is.
+				return false, false
+			}
+		}
 	}
-	return secretSetting(name, value)
+	switch set.says {
+	case saysSecret:
+		return true, true
+	case saysPassword:
+		return !strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "~"), true
+	case saysKey:
+		return looksLikeKey(value), false
+	}
+	return false, false
 }
 
-// secretSetting says whether a setting holds a secret, by its name, and
-// whether that secret is one to look for wherever text goes on. A name
-// that holds a secret as often as something else, a key, an access key
-// or auth alone, which may name a page or a cache entry, holds one only
-// when its value looks like a key, and that secret goes no further, as
-// the value of a field so named doesn't; pwd, which may name a password
-// or the folder a shell is in, holds one unless its value is a path.
-func secretSetting(name, value string) (secret, spread bool) {
+// nameSays is what a setting's name says of its value.
+type nameSays int
+
+const (
+	saysNothing nameSays = iota
+	// saysSecret is a name of what holds nothing but a secret.
+	saysSecret
+	// saysPassword is pwd, which may name a password or the folder a shell
+	// is in: its value is a password unless it is a path.
+	saysPassword
+	// saysKey is a key, an access key or auth alone, which may as well
+	// name a page or a cache entry: its value is a secret when it looks
+	// like a key, and goes no further, as the value of a field so named
+	// doesn't.
+	saysKey
+)
+
+// whatNameSays reads a setting's name by its words.
+func whatNameSays(name string) nameSays {
 	w := words(name)
 	if len(w) == 0 {
-		return false, false
+		return saysNothing
 	}
 	flat := strings.Join(w, "")
 	last := w[len(w)-1]
@@ -381,25 +668,26 @@ func secretSetting(name, value string) (secret, spread bool) {
 	case slices.ContainsFunc(secretWords, func(word string) bool { return strings.Contains(flat, word) }),
 		slices.ContainsFunc(secretKeys, func(key string) bool { return strings.HasSuffix(flat, key) }),
 		last == "salt",
-		strings.HasSuffix(last, "pass") && !slices.Contains(notPasswords, last):
-		return true, true
-	case last == "pwd":
-		return len(w) > 1 || !strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "~"), true
+		strings.HasSuffix(last, "pass") && !slices.Contains(notPasswords, last),
+		last == "pwd" && len(w) > 1:
+		return saysSecret
+	case flat == "pwd":
+		return saysPassword
 	case flat == "key" || flat == "accesskey" || flat == "auth":
-		return looksLikeKey(value), false
+		return saysKey
 	}
-	return false, false
+	return saysNothing
 }
 
 // looksLikeKey says whether a value looks like a key rather than a word,
 // a name or a path: long, written with the characters keys are, and with
-// letters and digits both.
+// letters and digits both, as far as shapedBytes reads it.
 func looksLikeKey(v string) bool {
 	if len(v) < 16 {
 		return false
 	}
 	letter, digit := false, false
-	for _, c := range v {
+	for _, c := range v[:min(len(v), shapedBytes)] {
 		switch {
 		case c >= '0' && c <= '9':
 			digit = true
@@ -490,21 +778,39 @@ func words(name string) []string {
 }
 
 // known replaces the secrets found so far that go wherever they are in
-// text, the longest first, so one that holds another goes whole.
+// text: at each place, the longest of those that start there, so one that
+// holds another goes whole. Text is read once whatever the number of
+// secrets, which are looked up by their first bytes.
 func (r *redactor) known(s string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var found []string
-	for secret := range r.spread {
-		if strings.Contains(s, secret) {
-			found = append(found, secret)
+	if len(r.spread) == 0 {
+		return s
+	}
+	var b strings.Builder
+	kept := 0
+	for i := 0; i+spreadKey <= len(s); {
+		found := ""
+		for _, secret := range r.spread[s[i:i+spreadKey]] {
+			if strings.HasPrefix(s[i:], secret) {
+				found = secret
+				break
+			}
 		}
+		if found == "" {
+			i++
+			continue
+		}
+		b.WriteString(s[kept:i])
+		b.WriteString(r.seen[found])
+		i += len(found)
+		kept = i
 	}
-	slices.SortFunc(found, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
-	for _, secret := range found {
-		s = strings.ReplaceAll(s, secret, r.seen[secret])
+	if kept == 0 {
+		return s
 	}
-	return s
+	b.WriteString(s[kept:])
+	return b.String()
 }
 
 // JSON redacts a JSON document: the values of fields named like secrets,

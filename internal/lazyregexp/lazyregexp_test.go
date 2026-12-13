@@ -47,6 +47,9 @@ func TestDoesWhatRegexpDoes(t *testing.T) {
 	if got, want := lazy.FindAllStringSubmatch(s, -1), re.FindAllStringSubmatch(s, -1); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("FindAllStringSubmatch = %q, want %q", got, want)
 	}
+	if got, want := lazy.FindAllStringSubmatchIndex(s, -1), re.FindAllStringSubmatchIndex(s, -1); !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("FindAllStringSubmatchIndex = %v, want %v", got, want)
+	}
 	if got, want := lazy.ReplaceAllString(s, "$2=$1"), re.ReplaceAllString(s, "$2=$1"); got != want {
 		t.Errorf("ReplaceAllString = %q, want %q", got, want)
 	}
