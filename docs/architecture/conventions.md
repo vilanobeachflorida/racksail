@@ -54,7 +54,7 @@ test/                    end-to-end harness and fixtures
 
 - `gofmt`, `go vet` and `staticcheck` clean. No CGO.
 - Linux-only code lives in `internal/system/linux` or behind a `linux` build tag. Everything must also build for darwin so development works on any machine. `make check` builds for darwin, linux/amd64 and linux/arm64.
-- Wrap errors with `%w` and context. API errors carry a stable `code` (for example `site.domain_taken`) that the UI translates.
+- Wrap errors with `%w` and context. API errors carry a stable `code` (for example `web.domain_taken`) that the UI translates.
 - `context.Context` is the first argument of anything that does I/O.
 - No global state other than registries populated in `init()`.
 - Never log secrets, tokens, passwords or private keys.
@@ -65,7 +65,7 @@ test/                    end-to-end harness and fixtures
 
 ## API
 
-- Resource paths are plural nouns: `/api/v1/web/sites`, `/api/v1/dns/zones/{id}/records`.
+- Resource paths are plural nouns: `/api/v1/web/sites`, `/api/v1/dns/records/{id}`.
 - Actions are `POST /api/v1/<module>/<kind>/{id}/actions/<action>`.
 - Every mutating call accepts `?dryRun=true`, which returns the change set without applying it, and an `Idempotency-Key` header. A call that changes something outside the change pipeline, such as revoking a token, takes both too: its dry run checks the request without changing anything, and a repeat with the same key answers as the first request did, for a day. The exceptions are the steps of signing in and of confirming it's you, the steps of setting up a way to sign in and changing your own password, which a retry can't repeat; calls whose answer shows a secret once, such as a new API token, recovery codes or a sign-in link, which a retry mustn't show again; and calls that change nothing, such as trying a rule.
 - Lists are cursor-paginated (`?cursor=`, `?limit=`) and filterable.
