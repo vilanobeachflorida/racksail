@@ -108,7 +108,7 @@ test/                    end-to-end harness and fixtures
 - Comments explain why, not what. Keep them short. No banners, no emoji.
 - Exported Go identifiers have doc comments.
 - Docs are written for the person using Racksail: sentence-case headings, plain words, short paragraphs, examples.
-- Commit messages: an imperative subject line under 72 characters ("Add DNS zone import"), and a body only when the why isn't obvious. `make check` holds the commits that aren't on `main` yet to the subject's length, while they can still be reworded.
+- Commit messages: an imperative subject line under 72 characters ("Add DNS zone import"), and a body only when the why isn't obvious. `make check` holds the commits that aren't on `main` yet to the subject's length, while they can still be reworded. A merge that stopped on conflicts keeps none of the `# Conflicts:` lines git adds to its message, which `git commit` takes out when it opens the message and `git commit --no-edit` leaves in; `make check` holds the commits that aren't on `main` yet to that too.
 - Sign-off: every commit a pull request adds ends with its author's `Signed-off-by` line, which certifies the [Developer Certificate of Origin](https://developercertificate.org/) (decision P3), and the Sign-off workflow checks each of them. The maintainers' own commits pushed straight to `main` don't go through a pull request and carry no sign-off. No commit carries any other trailer.
 
 ## Naming
