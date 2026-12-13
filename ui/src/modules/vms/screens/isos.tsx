@@ -19,6 +19,7 @@ import {
 } from "@/design/components/ui/card";
 import { Alert, Badge, Progress } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -223,7 +224,7 @@ function DownloadForm({
     onSubmit(downloadSpec({ url, name, how, value, list: sums, os, drivers, version }));
   };
   return (
-    <form className="grid gap-4 md:grid-cols-2" onSubmit={submit} noValidate>
+    <Form className="grid gap-4 md:grid-cols-2" onSubmit={submit}>
       <Field
         label={intl.formatMessage(m("vms.isos.url"))}
         className="md:col-span-2"
@@ -303,7 +304,7 @@ function DownloadForm({
           {intl.formatMessage(m("vms.isos.download"))}
         </Button>
       </div>
-    </form>
+    </Form>
   );
 }
 

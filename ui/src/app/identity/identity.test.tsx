@@ -156,6 +156,34 @@ describe("signing in", () => {
     expect(body).toEqual({ code: "1234-5678", username: "ada", password: "correct horse battery" });
   });
 
+  it("checks the first admin's fields in the panel's words, not the browser's", async () => {
+    let asked = false;
+    renderApp(
+      fakeApi({
+        ...shell,
+        "GET /api/v1/session": () => problem(401, "core.unauthenticated"),
+        "GET /api/v1/auth/options": () =>
+          json({ setupRequired: true, passkeys: false, providers: [] }),
+        "POST /api/v1/auth/setup": () => {
+          asked = true;
+          return json({ signedIn: true });
+        },
+      }),
+    );
+    const code = await screen.findByLabelText("Setup code");
+    await userEvent.type(screen.getByLabelText("Email address"), "ada");
+    await userEvent.click(screen.getByRole("button", { name: "Make the admin and sign in" }));
+    // The setup code, the username, the email and the password.
+    expect(await screen.findByText("4 fields need attention.")).toBeInTheDocument();
+    expect(screen.getAllByText("Fill in this field.")).toHaveLength(3);
+    expect(
+      screen.getByText("Enter an email address, such as name@example.com."),
+    ).toBeInTheDocument();
+    expect(code).toHaveFocus();
+    expect(code).toHaveAccessibleDescription(/Fill in this field\./);
+    expect(asked).toBe(false);
+  });
+
   it("chooses a password with a sign-in link", async () => {
     window.history.replaceState(null, "", "/activate#rsi_code");
     let used = false;

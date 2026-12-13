@@ -6,6 +6,7 @@ import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { EmptyState } from "@/design/components/ui/states";
 import {
@@ -62,7 +63,7 @@ function Bandwidth({ mig, kind, change, editable }: PanelProps) {
     });
   };
   return (
-    <form onSubmit={save} className="flex flex-wrap items-end gap-3">
+    <Form onSubmit={save} className="flex flex-wrap items-end gap-3">
       <Field
         label={intl.formatMessage(m("migration.copies.bandwidth"))}
         description={intl.formatMessage(m("migration.copies.bandwidthDescription"))}
@@ -82,7 +83,7 @@ function Bandwidth({ mig, kind, change, editable }: PanelProps) {
           {intl.formatMessage(m("migration.copies.bandwidthSave"))}
         </Button>
       ) : null}
-    </form>
+    </Form>
   );
 }
 

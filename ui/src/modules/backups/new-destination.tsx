@@ -11,6 +11,7 @@ import {
   CollapsibleTrigger,
 } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -119,7 +120,7 @@ function NewDestinationScreen() {
           {intl.formatMessage(m("backups.dest.keyFirstHelp"))}
         </Alert>
       ) : null}
-      <form className="flex flex-col gap-6" onSubmit={submit}>
+      <Form className="flex flex-col gap-6" onSubmit={submit}>
         <Card>
           <CardContent className="flex flex-col gap-6">
             <Field
@@ -205,7 +206,7 @@ function NewDestinationScreen() {
             {intl.formatMessage(m("backups.form.preview"))}
           </Button>
         </div>
-      </form>
+      </Form>
       {change.dialog}
     </div>
   );

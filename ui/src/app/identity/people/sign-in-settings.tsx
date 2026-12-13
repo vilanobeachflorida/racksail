@@ -14,6 +14,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -145,7 +146,7 @@ function Policy() {
     setPreviewing(true);
   };
   return (
-    <form onSubmit={submit} className="flex flex-col gap-6">
+    <Form onSubmit={submit} className="flex flex-col gap-6">
       <Section
         title={intl.formatMessage(t.policySessions)}
         description={intl.formatMessage(t.policySessionsDescription)}
@@ -310,7 +311,7 @@ function Policy() {
           onClose={() => setPreviewing(false)}
         />
       ) : null}
-    </form>
+    </Form>
   );
 }
 

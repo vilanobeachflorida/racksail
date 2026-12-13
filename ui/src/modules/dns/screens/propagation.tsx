@@ -13,6 +13,7 @@ import {
 } from "@/design/components/ui/card";
 import { Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { ErrorState } from "@/design/components/ui/states";
 import {
@@ -188,7 +189,7 @@ export function PropagationTab({
         <CardDescription>{intl.formatMessage(m("dns.propagation.help"))}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <form id={formId} onSubmit={submit} className="flex flex-wrap items-end gap-3">
+        <Form id={formId} onSubmit={submit} className="flex flex-wrap items-end gap-3">
           <Field label={intl.formatMessage(m("dns.records.name"))} className="w-64">
             <Input
               value={name}
@@ -213,7 +214,7 @@ export function PropagationTab({
             <Radar aria-hidden="true" />
             {intl.formatMessage(m("dns.propagation.check"))}
           </Button>
-        </form>
+        </Form>
         {check.isError ? (
           <ErrorState title={intl.formatMessage(m("dns.propagation.failed"))} error={check.error} />
         ) : check.data ? (

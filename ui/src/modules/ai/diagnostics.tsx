@@ -3,6 +3,7 @@ import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -68,7 +69,7 @@ function Diagnostics() {
         description={intl.formatMessage(m("ai.diag.description"))}
         back={{ to: "/ai", label: intl.formatMessage(m("ai.overview.title")) }}
       />
-      <form className="flex flex-wrap items-end gap-3" onSubmit={run}>
+      <Form className="flex flex-wrap items-end gap-3" onSubmit={run}>
         <Field label={intl.formatMessage(m("ai.diag.check"))} className="w-64">
           <Select value={check} onValueChange={(v) => setCheck(v as Check)}>
             <SelectTrigger>
@@ -96,7 +97,7 @@ function Diagnostics() {
         <Button type="submit" busy={running}>
           {intl.formatMessage(m("ai.diag.run"))}
         </Button>
-      </form>
+      </Form>
       {status.isError ? (
         <ErrorState
           title={intl.formatMessage(m("ai.status.failed"))}

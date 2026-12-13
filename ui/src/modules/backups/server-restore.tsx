@@ -16,6 +16,7 @@ import { RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import { ConfirmDialog } from "@/design/components/ui/confirm-dialog";
 import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { EmptyState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
@@ -131,7 +132,7 @@ function ServerRestoreScreen() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <form className="flex flex-col gap-4" onSubmit={find}>
+                <Form className="flex flex-col gap-4" onSubmit={find}>
                   <Field
                     label={intl.formatMessage(m("backups.dest.name"))}
                     description={intl.formatMessage(m("backups.server.nameHelp"))}
@@ -163,7 +164,7 @@ function ServerRestoreScreen() {
                       {intl.formatMessage(m("backups.server.find"))}
                     </Button>
                   </div>
-                </form>
+                </Form>
               </CardContent>
             </Card>
             {error ? <Alert tone="danger">{error}</Alert> : null}

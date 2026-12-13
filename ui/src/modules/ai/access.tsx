@@ -6,6 +6,7 @@ import { Button } from "@/design/components/ui/button";
 import { Checkbox, Switch } from "@/design/components/ui/choice";
 import { Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -75,7 +76,7 @@ function AccessForm({
     }
   };
   return (
-    <form className="flex flex-col gap-4 rounded-md border border-border p-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4 rounded-md border border-border p-4" onSubmit={submit}>
       <Field label={intl.formatMessage(m("ai.access.account"))}>
         <Select value={draft.account} onValueChange={(v) => set("account", v)} disabled={editing}>
           <SelectTrigger>
@@ -161,7 +162,7 @@ function AccessForm({
           {intl.formatMessage(m("ai.access.save"))}
         </Button>
       </div>
-    </form>
+    </Form>
   );
 }
 

@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui
 import { Checkbox } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -186,7 +187,7 @@ export function PlanPanel({ mig, kind, change, editable }: PanelProps) {
           )}
         </CardContent>
       </Card>
-      <form onSubmit={save} className="flex flex-col gap-6">
+      <Form onSubmit={save} className="flex flex-col gap-6">
         {withAccounts ? (
           <Card>
             <CardHeader>
@@ -429,7 +430,7 @@ export function PlanPanel({ mig, kind, change, editable }: PanelProps) {
             ) : null}
           </div>
         ) : null}
-      </form>
+      </Form>
       {list(plan.modules).length > 0 ? (
         <Card>
           <CardHeader>

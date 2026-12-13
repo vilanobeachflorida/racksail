@@ -10,6 +10,7 @@ import { When } from "@/app/screens/resources/values";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -239,9 +240,8 @@ function NewTest({ sites, onCancel }: { sites: readonly SiteSummary[]; onCancel:
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <form
+        <Form
           className="flex flex-col gap-4"
-          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             const kind = kinds.capacityTest;
@@ -366,7 +366,7 @@ function NewTest({ sites, onCancel }: { sites: readonly SiteSummary[]; onCancel:
               {intl.formatMessage(m("performance.capacity.cancel"))}
             </Button>
           </div>
-        </form>
+        </Form>
         {change.dialog}
       </CardContent>
     </Card>

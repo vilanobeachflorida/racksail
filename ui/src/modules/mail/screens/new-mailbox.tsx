@@ -10,6 +10,7 @@ import {
   CollapsibleTrigger,
 } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
@@ -111,7 +112,7 @@ function NewMailbox() {
       ) : list.length === 0 ? (
         <NoDomains />
       ) : (
-        <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
+        <Form onSubmit={submit} className="flex flex-col gap-6">
           <Section title={intl.formatMessage(t("mail.newMailbox.basics"))}>
             <DomainSelect
               domains={list}
@@ -238,7 +239,7 @@ function NewMailbox() {
               {intl.formatMessage(t("mail.form.cancel"))}
             </Button>
           </div>
-        </form>
+        </Form>
       )}
       {flow.dialog}
     </MailPage>

@@ -12,6 +12,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/design/components/ui/display";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   DropdownMenu,
@@ -122,7 +123,7 @@ export function Domains({ site, kind }: { site: Site; kind: Kind }) {
           </ul>
         )}
         {mayUpdate ? (
-          <form className="flex flex-wrap items-start gap-2" onSubmit={add} noValidate>
+          <Form className="flex flex-wrap items-start gap-2" onSubmit={add}>
             <div className="flex min-w-64 flex-1 flex-col gap-1">
               <Input
                 value={adding}
@@ -157,7 +158,7 @@ export function Domains({ site, kind }: { site: Site; kind: Kind }) {
                 ))}
               </SelectContent>
             </Select>
-          </form>
+          </Form>
         ) : null}
       </Section>
 

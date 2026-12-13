@@ -7,6 +7,7 @@ import { Button } from "@/design/components/ui/button";
 import { Checkbox } from "@/design/components/ui/choice";
 import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -122,7 +123,7 @@ export function StandbyForm({
   }
   return (
     <>
-      <form className="flex flex-col gap-5" onSubmit={submit}>
+      <Form className="flex flex-col gap-5" onSubmit={submit}>
         <Field
           label={t(m("cluster.standby.name"))}
           description={t(m("cluster.standby.nameHelp"))}
@@ -316,7 +317,7 @@ export function StandbyForm({
             {t(m("cluster.standby.submit"))}
           </Button>
         </div>
-      </form>
+      </Form>
       {change.dialog}
     </>
   );

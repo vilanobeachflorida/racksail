@@ -15,6 +15,7 @@ import {
 import { RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { EmptyState, type Status, StatusDot } from "@/design/components/ui/states";
 import {
@@ -99,7 +100,7 @@ function MakeArchive({ account, onMade }: { account: string; onMade: () => void 
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={submit}>
+        <Form className="flex flex-col gap-4" onSubmit={submit}>
           <RadioGroup
             value={secrets}
             onValueChange={(v) => setSecrets(v as Secrets)}
@@ -151,7 +152,7 @@ function MakeArchive({ account, onMade }: { account: string; onMade: () => void 
               {intl.formatMessage(m("backups.archives.make"))}
             </Button>
           </div>
-        </form>
+        </Form>
         {change.dialog}
       </CardContent>
     </Card>
@@ -207,7 +208,7 @@ function ImportArchive({ account }: { account: string }) {
         <CardDescription>{intl.formatMessage(m("backups.import.description"))}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <form className="flex flex-col gap-4" onSubmit={submit}>
+        <Form className="flex flex-col gap-4" onSubmit={submit}>
           <Field
             label={intl.formatMessage(m("backups.import.path"))}
             description={intl.formatMessage(m("backups.import.pathHelp"))}
@@ -253,7 +254,7 @@ function ImportArchive({ account }: { account: string }) {
               {intl.formatMessage(m("backups.import.preview"))}
             </Button>
           </div>
-        </form>
+        </Form>
         {skipped && skipped.length > 0 ? (
           <Alert
             tone="warning"

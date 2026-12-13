@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui
 import { Checkbox, RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -451,7 +452,7 @@ function Install() {
   const show = tried === step;
 
   return (
-    <form className="mx-auto flex max-w-3xl flex-col gap-6" onSubmit={next} noValidate>
+    <Form className="mx-auto flex max-w-3xl flex-col gap-6" onSubmit={next}>
       <Button asChild variant="ghost" className="w-fit">
         <Link activeOptions={{ exact: true }} to={paths.item(item.catalog, item.id)}>
           <ArrowLeft className="rtl:rotate-180" aria-hidden="true" />
@@ -661,7 +662,7 @@ function Install() {
         </Button>
       </div>
       {change.dialog}
-    </form>
+    </Form>
   );
 }
 

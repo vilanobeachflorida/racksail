@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui
 import { DialogFooter } from "@/design/components/ui/dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { EmptyState } from "@/design/components/ui/states";
 import {
@@ -56,7 +57,7 @@ function SnapshotForm({
     }
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <Field
         label={intl.formatMessage(m("storage.snapshot.name"))}
         description={intl.formatMessage(m("storage.snapshot.nameHelp"))}
@@ -69,7 +70,7 @@ function SnapshotForm({
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 

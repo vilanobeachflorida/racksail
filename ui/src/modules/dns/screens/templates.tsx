@@ -15,6 +15,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -304,7 +305,7 @@ function TemplateForm({
   };
   return (
     <>
-      <form id={formId} onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      <Form id={formId} onSubmit={submit} className="flex flex-col gap-4">
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={onBack}>
             <ArrowLeft aria-hidden="true" className="rtl:rotate-180" />
@@ -383,7 +384,7 @@ function TemplateForm({
             {intl.formatMessage(m("dns.action.preview"))}
           </Button>
         </DialogFooter>
-      </form>
+      </Form>
       {change.dialog}
     </>
   );

@@ -5,6 +5,7 @@ import { type IntlConfig, useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Toaster } from "@/design/components/ui/toaster";
 import { useApi } from "@/lib/api/context";
 import type { PanelSession } from "@/lib/api/session";
@@ -45,7 +46,7 @@ function NewPassword({ onDone }: { onDone: () => void }) {
     }
   };
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <Form onSubmit={submit} className="flex flex-col gap-4">
       <Field
         label={intl.formatMessage(t.fieldNewPassword)}
         description={intl.formatMessage(t.passwordRules, { min: minPasswordLength })}
@@ -74,7 +75,7 @@ function NewPassword({ onDone }: { onDone: () => void }) {
       <Button type="submit" busy={busy} disabled={mismatch}>
         {intl.formatMessage(t.passwordSave)}
       </Button>
-    </form>
+    </Form>
   );
 }
 

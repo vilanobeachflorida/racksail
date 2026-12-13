@@ -11,6 +11,7 @@ import { createResource, updateResource } from "@/app/screens/resources/api";
 import type { Resource } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -343,7 +344,7 @@ export default function PlanEditor() {
         </div>
       </header>
 
-      <form id={formId} className="flex flex-col gap-6" onSubmit={save}>
+      <Form id={formId} className="flex flex-col gap-6" onSubmit={save}>
         <fieldset disabled={!editable} className="flex flex-col gap-6">
           <Section title={t(m("hosting.plan.basics"))}>
             <div className="grid gap-4 md:grid-cols-2">
@@ -650,7 +651,7 @@ export default function PlanEditor() {
             ) : null}
           </Section>
         </fieldset>
-      </form>
+      </Form>
 
       {!isNew ? (
         <Section title={t(m("hosting.plan.accounts"), { count: onPlan.length })}>

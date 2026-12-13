@@ -19,6 +19,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
@@ -99,7 +100,7 @@ function AliasEditor({
               {intl.formatMessage(t("mail.aliases.editorHelp"))}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+          <Form onSubmit={submit} className="flex flex-col gap-4">
             {alias ? null : (
               <DomainSelect
                 domains={domains}
@@ -153,7 +154,7 @@ function AliasEditor({
                 {intl.formatMessage(t("mail.form.review"))}
               </Button>
             </DialogFooter>
-          </form>
+          </Form>
         </DialogContent>
       </Dialog>
       {flow.dialog}

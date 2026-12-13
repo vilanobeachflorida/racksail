@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/design/components/ui/dialog";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -321,11 +322,7 @@ export function FilterEditor({
               {intl.formatMessage(t("mail.filter.editorHelp"), { address: mailbox.spec.address })}
             </DialogDescription>
           </DialogHeader>
-          <form
-            onSubmit={submit}
-            className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto"
-            noValidate
-          >
+          <Form onSubmit={submit} className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto">
             <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
               <TextField
                 label={intl.formatMessage(t("mail.filter.name"))}
@@ -414,7 +411,7 @@ export function FilterEditor({
                 {intl.formatMessage(t("mail.form.review"))}
               </Button>
             </DialogFooter>
-          </form>
+          </Form>
         </DialogContent>
       </Dialog>
       {flow.dialog}

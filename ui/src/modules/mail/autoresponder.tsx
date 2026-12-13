@@ -6,6 +6,7 @@ import type { Resource } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
 import { Switch } from "@/design/components/ui/choice";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { useApi } from "@/lib/api/context";
 import { type AutoresponderSpec, kinds, type MailAutoresponder, type MailMailbox } from "./api";
@@ -101,7 +102,7 @@ export function AutoresponderForm({
   };
   return (
     <>
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      <Form onSubmit={submit} className="flex flex-col gap-4">
         <div className="flex items-center gap-2">
           <Switch
             id={`mail-reply-on-${mailbox.id}`}
@@ -190,7 +191,7 @@ export function AutoresponderForm({
             ) : null}
           </div>
         ) : null}
-      </form>
+      </Form>
       {flow.dialog}
       {actions.dialog}
     </>

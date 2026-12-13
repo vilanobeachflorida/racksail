@@ -9,6 +9,7 @@ import {
   CollapsibleTrigger,
 } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import {
   Select,
   SelectContent,
@@ -83,7 +84,7 @@ function NewDomain() {
       description={intl.formatMessage(t("mail.newDomain.description"))}
       back={{ to: "/mail", label: intl.formatMessage(t("mail.common.backToMail")) }}
     >
-      <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
+      <Form onSubmit={submit} className="flex flex-col gap-6">
         <Section title={intl.formatMessage(t("mail.newDomain.basics"))}>
           <AccountField value={account} onChange={setAccount} error={p.scope} />
           <TextField
@@ -222,7 +223,7 @@ function NewDomain() {
             {intl.formatMessage(t("mail.form.cancel"))}
           </Button>
         </div>
-      </form>
+      </Form>
       {flow.dialog}
     </MailPage>
   );

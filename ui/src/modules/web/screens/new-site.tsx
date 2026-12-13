@@ -10,6 +10,7 @@ import { isForbidden } from "@/app/screens/resources/queries";
 import { ChangeDialog, useChangeFlow } from "@/app/settings/change-flow";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -117,7 +118,6 @@ function NewSite() {
   const [url, setURL] = useState("");
   const [branch, setBranch] = useState("");
   const [account, setAccount] = useState("");
-  const [tried, setTried] = useState(false);
   const [newID, setNewID] = useState("");
   const flow = useChangeFlow({
     onApplied: () => void navigate({ to: `/web/sites/${newID}` }),
@@ -164,7 +164,7 @@ function NewSite() {
 
   const accountPicker =
     accountChoices.length > 1 || (accounts.isSuccess && accountChoices.length === 0) ? (
-      <Field label={intl.formatMessage(m("web.new.account"))} error={show("account")}>
+      <Field label={intl.formatMessage(m("web.new.account"))} check={problems.account}>
         <Select value={account} onValueChange={setAccount}>
           <SelectTrigger>
             <SelectValue placeholder={intl.formatMessage(m("web.new.accountPick"))} />
@@ -182,8 +182,8 @@ function NewSite() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    setTried(true);
-    if (Object.keys(problems).length > 0) {
+    // Until the accounts load, or while they can't, there's none to give it.
+    if (!chosenAccount) {
       return;
     }
     const id = newID || newResourceID(kind.prefix);
@@ -208,10 +208,6 @@ function NewSite() {
       ),
     );
   };
-
-  function show(field: string) {
-    return tried ? problems[field] : undefined;
-  }
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
@@ -304,11 +300,11 @@ function NewSite() {
           onInstalled={() => void navigate({ to: "/web" })}
         />
       ) : (
-        <form className="flex flex-col gap-5" onSubmit={submit} noValidate>
+        <Form className="flex flex-col gap-5" onSubmit={submit}>
           <Field
             label={intl.formatMessage(m("web.new.domain"))}
             description={intl.formatMessage(m("web.new.domainHelp"))}
-            error={show("domain")}
+            check={problems.domain}
           >
             <Input
               value={domain}
@@ -330,7 +326,7 @@ function NewSite() {
           <Field
             label={intl.formatMessage(m("web.new.name"))}
             description={intl.formatMessage(m("web.new.nameHelp"))}
-            error={show("name")}
+            check={problems.name}
           >
             <Input
               value={name}
@@ -348,7 +344,7 @@ function NewSite() {
               <Field
                 label={intl.formatMessage(m("web.new.url"))}
                 description={intl.formatMessage(m("web.new.urlHelp"))}
-                error={show("url")}
+                check={problems.url}
               >
                 <Input
                   value={url}
@@ -445,7 +441,7 @@ function NewSite() {
               {intl.formatMessage(m("web.new.review"))}
             </Button>
           </div>
-        </form>
+        </Form>
       )}
       <ChangeDialog flow={flow} />
     </div>

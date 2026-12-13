@@ -5,6 +5,7 @@ import { useChangeFlow } from "@/app/screens/changes/flow";
 import { createResource } from "@/app/screens/resources/api";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -69,7 +70,7 @@ function PutOnPlan({
       .catch(() => {});
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <p className="text-muted-foreground text-sm">{t(m("hosting.tab.noPlan"))}</p>
       <div className="grid gap-4 md:grid-cols-2">
         <Field label={t(m("hosting.open.plan"))} required>
@@ -103,7 +104,7 @@ function PutOnPlan({
         title={t(m("hosting.tab.putOnPlan"))}
         flow={flow}
       />
-    </form>
+    </Form>
   );
 }
 

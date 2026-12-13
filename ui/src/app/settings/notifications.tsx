@@ -14,6 +14,7 @@ import {
 import { Switch } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -286,7 +287,7 @@ function MyPreferences() {
         <CardDescription>{intl.formatMessage(m.notifyMineHelp)}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={save}>
+        <Form className="flex flex-col gap-4" onSubmit={save}>
           <div className="flex items-center gap-2">
             <Switch
               id={`${id}-email`}
@@ -342,7 +343,7 @@ function MyPreferences() {
               {intl.formatMessage(m.notifyMineTest)}
             </Button>
           </div>
-        </form>
+        </Form>
       </CardContent>
       <ChangeDialog flow={flow} />
     </Card>
@@ -733,7 +734,7 @@ function Relay() {
                 })}
               </p>
             ) : null}
-            <form className="grid gap-3 md:grid-cols-2" onSubmit={save}>
+            <Form className="grid gap-3 md:grid-cols-2" onSubmit={save}>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor={`${id}-host`}>{intl.formatMessage(m.notifyRelayHost)}</Label>
                 <Input
@@ -840,7 +841,7 @@ function Relay() {
                   </>
                 ) : null}
               </div>
-            </form>
+            </Form>
           </>
         )}
       </CardContent>

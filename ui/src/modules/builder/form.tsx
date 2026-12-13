@@ -13,6 +13,7 @@ import {
 import { Checkbox, Switch } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -79,7 +80,7 @@ export function RecipeForm({
     onSubmit();
   };
   return (
-    <form className="flex flex-col gap-6" onSubmit={submit} aria-label={submitLabel}>
+    <Form className="flex flex-col gap-6" onSubmit={submit} aria-label={submitLabel}>
       <Card aria-labelledby={`${ids}-runtime`}>
         <CardHeader>
           <CardTitle id={`${ids}-runtime`}>
@@ -220,7 +221,7 @@ export function RecipeForm({
           {submitLabel}
         </Button>
       </div>
-    </form>
+    </Form>
   );
 }
 

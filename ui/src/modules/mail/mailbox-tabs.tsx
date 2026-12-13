@@ -18,6 +18,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
@@ -185,7 +186,7 @@ function NewAppPassword({ mailbox, onClose }: { mailbox: MailMailbox; onClose: (
               </DialogFooter>
             </div>
           ) : (
-            <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+            <Form onSubmit={submit} className="flex flex-col gap-4">
               <TextField
                 label={intl.formatMessage(t("mail.apps.name"))}
                 description={intl.formatMessage(t("mail.apps.nameHelp"))}
@@ -246,7 +247,7 @@ function NewAppPassword({ mailbox, onClose }: { mailbox: MailMailbox; onClose: (
                   {intl.formatMessage(t("mail.form.review"))}
                 </Button>
               </DialogFooter>
-            </form>
+            </Form>
           )}
         </DialogContent>
       </Dialog>
@@ -611,11 +612,7 @@ function NewImport({ mailbox, onClose }: { mailbox: MailMailbox; onClose: () => 
               {intl.formatMessage(t("mail.imports.newHelp"), { address: mailbox.spec.address })}
             </DialogDescription>
           </DialogHeader>
-          <form
-            onSubmit={submit}
-            className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto"
-            noValidate
-          >
+          <Form onSubmit={submit} className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto">
             <ChoiceField
               name="mail-import-source"
               label={intl.formatMessage(t("mail.imports.source"))}
@@ -748,7 +745,7 @@ function NewImport({ mailbox, onClose }: { mailbox: MailMailbox; onClose: () => 
                 {intl.formatMessage(t("mail.form.review"))}
               </Button>
             </DialogFooter>
-          </form>
+          </Form>
         </DialogContent>
       </Dialog>
       {flow.dialog}

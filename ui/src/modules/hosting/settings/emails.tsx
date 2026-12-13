@@ -9,6 +9,7 @@ import { createResource, deleteResource, updateResource } from "@/app/screens/re
 import { Button } from "@/design/components/ui/button";
 import { Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
@@ -207,7 +208,7 @@ function Editor({
       .catch(() => {});
   };
   const form = (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <Field label={t(m("hosting.emails.locale"))} description={t(m("hosting.emails.localeHelp"))}>
         <Input
           value={locale}
@@ -258,7 +259,7 @@ function Editor({
           {t(m("hosting.preview"))}
         </Button>
       </div>
-    </form>
+    </Form>
   );
   return (
     <ChangeDialog

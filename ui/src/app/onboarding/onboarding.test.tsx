@@ -617,6 +617,26 @@ describe("the setup wizard", () => {
     );
   });
 
+  it("checks the destination's name in the panel's words before anything is sent", async () => {
+    const user = userEvent.setup();
+    let sent = false;
+    backupsStep(() => {
+      sent = true;
+      return json(changeSet({ id: "chg_dest", title: "Add the destination" }));
+    });
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await user.type(name, "My backups");
+    await user.type(screen.getByRole("textbox", { name: "Folder" }), "/srv/backups");
+    await user.click(screen.getByRole("button", { name: "Preview and add" }));
+    expect(await screen.findByText("One field needs attention.")).toBeInTheDocument();
+    expect(name).toHaveAccessibleDescription(/This doesn't have the expected format\./);
+    expect(name).toHaveFocus();
+    expect(sent).toBe(false);
+    await user.clear(name);
+    await user.type(name, "offsite");
+    expect(screen.queryByText("One field needs attention.")).not.toBeInTheDocument();
+  });
+
   it("shows what the panel finds wrong under the field it's about", async () => {
     const user = userEvent.setup();
     const problem = (location: string, reason: string) => ({

@@ -12,6 +12,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -195,7 +196,7 @@ function ItemForm({ theme, onDone }: { theme: Theme; onDone: () => void }) {
 
   const problem = (field: string) => problems[field]?.join(" ");
   return (
-    <form onSubmit={make} className="flex flex-col gap-4">
+    <Form onSubmit={make} className="flex flex-col gap-4">
       {problems.theme ? (
         <Alert tone="danger" title={t(tm.themeItemThemeProblems)}>
           <ul className="list-disc ps-5">
@@ -331,6 +332,6 @@ function ItemForm({ theme, onDone }: { theme: Theme; onDone: () => void }) {
           {t(tm.themeItemSubmit)}
         </Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }

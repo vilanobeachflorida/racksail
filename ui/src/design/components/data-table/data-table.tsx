@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Form } from "@/design/components/ui/form";
 import { safeStorage } from "@/design/theme/prefs";
 import { cn } from "@/lib/utils";
 import { words as m, useDesignIntl } from "../../words";
@@ -581,7 +582,7 @@ function ViewsMenu({
         </div>
       </PopoverAnchor>
       <PopoverContent align="start">
-        <form
+        <Form
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
@@ -598,7 +599,7 @@ function ViewsMenu({
           <Button type="submit" size="sm" className="self-end" disabled={name.trim() === ""}>
             {intl.formatMessage(m.tableSaveView)}
           </Button>
-        </form>
+        </Form>
       </PopoverContent>
     </Popover>
   );

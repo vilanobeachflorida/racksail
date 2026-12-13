@@ -14,6 +14,7 @@ import { Button } from "@/design/components/ui/button";
 import { Checkbox } from "@/design/components/ui/choice";
 import { Alert, Badge, Progress } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -229,7 +230,7 @@ function LocalSettings({ spec, onSave }: { spec: LocalSpec; onSave: (spec: Local
     onSave(next);
   };
   return (
-    <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={submit}>
+    <Form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={submit}>
       {fields.map((f) => (
         <Field
           key={f}
@@ -249,7 +250,7 @@ function LocalSettings({ spec, onSave }: { spec: LocalSpec; onSave: (spec: Local
           {intl.formatMessage(m("ai.local.save"))}
         </Button>
       </div>
-    </form>
+    </Form>
   );
 }
 
@@ -281,7 +282,7 @@ function CustomModel({ onAdd }: { onAdd: (spec: ModelSpec) => void }) {
     });
   };
   return (
-    <form className="grid gap-3 sm:grid-cols-2" onSubmit={submit}>
+    <Form className="grid gap-3 sm:grid-cols-2" onSubmit={submit}>
       <Field label={intl.formatMessage(m("ai.custom.name"))}>
         <Input value={draft.name} required onChange={(e) => set("name", e.target.value)} />
       </Field>
@@ -327,7 +328,7 @@ function CustomModel({ onAdd }: { onAdd: (spec: ModelSpec) => void }) {
       <div className="flex items-end">
         <Button type="submit">{intl.formatMessage(m("ai.custom.add"))}</Button>
       </div>
-    </form>
+    </Form>
   );
 }
 

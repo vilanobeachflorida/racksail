@@ -5,6 +5,7 @@ import { useSession } from "@/app/identity/session";
 import { useChangeFlow } from "@/app/screens/changes/flow";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -114,7 +115,7 @@ export function OpenAccount({
   };
 
   const form = (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Form className="flex flex-col gap-4" onSubmit={submit}>
       <Field label={t(m("hosting.open.name"))} required>
         <Input
           value={draft.name}
@@ -172,7 +173,7 @@ export function OpenAccount({
           {t(m("hosting.preview"))}
         </Button>
       </div>
-    </form>
+    </Form>
   );
 
   return (

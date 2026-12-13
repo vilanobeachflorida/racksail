@@ -11,6 +11,7 @@ import {
 } from "@/design/components/ui/card";
 import { Checkbox } from "@/design/components/ui/choice";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -145,7 +146,7 @@ export function ZoneSettingsTab({ zone }: { zone: Zone }) {
 
   return (
     <>
-      <form id={formId} onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      <Form id={formId} onSubmit={submit} className="flex flex-col gap-4">
         <fieldset disabled={!may} className="flex flex-col gap-4">
           <Card aria-labelledby={`${formId}-zone`}>
             <CardHeader>
@@ -335,7 +336,7 @@ export function ZoneSettingsTab({ zone }: { zone: Zone }) {
             </Button>
           </div>
         ) : null}
-      </form>
+      </Form>
       {change.dialog}
     </>
   );

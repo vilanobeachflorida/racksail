@@ -15,6 +15,7 @@ import {
 } from "@/design/components/ui/card";
 import { Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState, type Status, StatusDot } from "@/design/components/ui/states";
@@ -376,7 +377,7 @@ function AddCatalog({
         <CardDescription>{intl.formatMessage(m("marketplace.catalogs.addHelp"))}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+        <Form className="flex flex-col gap-4" onSubmit={submit}>
           <section
             data-critical=""
             className="critical-area rounded-lg border-2 border-critical-warning p-3 text-sm"
@@ -455,7 +456,7 @@ function AddCatalog({
             </Button>
             <Button type="submit">{intl.formatMessage(m("marketplace.catalogs.review"))}</Button>
           </div>
-        </form>
+        </Form>
       </CardContent>
     </Card>
   );
