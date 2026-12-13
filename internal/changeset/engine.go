@@ -942,7 +942,9 @@ func (e *Engine) apply(ctx context.Context, cs *ChangeSet, values map[secrets.Re
 		}
 		e.settle(cleanup, key, cs.ID)
 		if cs.UndoOf != "" {
-			e.markUndone(cleanup, cs.UndoOf, cs.ID)
+			if markErr := e.markUndone(cleanup, cs.UndoOf, cs.ID); markErr != nil {
+				e.opts.Log.Warn("marking a change set as undone", "changeSet", cs.UndoOf, "undoneBy", cs.ID, "error", markErr)
+			}
 		}
 		return true, err
 	}
@@ -956,6 +958,13 @@ func (e *Engine) apply(ctx context.Context, cs *ChangeSet, values map[secrets.Re
 // job, settles the request's idempotency key, marks the change set it
 // undoes and records each change in the audit log.
 func (e *Engine) record(ctx context.Context, cs *ChangeSet, key string) error {
+	// An undo goes through only with the change set it undoes marked, which
+	// a retry carrying that one out again meanwhile prevents.
+	if cs.UndoOf != "" {
+		if err := e.markUndone(ctx, cs.UndoOf, cs.ID); err != nil {
+			return err
+		}
+	}
 	// The change set is kept before its job is queued: a queue outside the
 	// panel database may start the job right away, and the job reads it.
 	cs.State = StateApplying
@@ -980,9 +989,6 @@ func (e *Engine) record(ctx context.Context, cs *ChangeSet, key string) error {
 		if err := e.storage.SettleKey(ctx, key, cs.ID, e.opts.Now()); err != nil {
 			return err
 		}
-	}
-	if cs.UndoOf != "" {
-		e.markUndone(ctx, cs.UndoOf, cs.ID)
 	}
 	for _, c := range cs.Changes {
 		r := &store.Resource{Meta: store.Meta{ID: c.ID, Kind: c.Kind, Scope: c.Scope}}
@@ -1176,6 +1182,9 @@ func (e *Engine) claim(ctx context.Context, id store.ID, job *jobs.Job) (*Change
 			// The job it was queued with, which may start before the change
 			// set records it.
 		case s.State == StateFailed && job.RetryOf != "":
+			if e.claimed(id) {
+				return ErrUndoing.New("title", s.Title)
+			}
 			if err := e.canCarryOn(s); err != nil {
 				return err
 			}
@@ -1255,6 +1264,9 @@ func (e *Engine) retryable(ctx context.Context, job *jobs.Job) error {
 	}
 	if cs.State != StateFailed {
 		return ErrNotRetryable.New("title", cs.Title, "state", string(cs.State))
+	}
+	if e.claimed(cs.ID) {
+		return ErrUndoing.New("title", cs.Title)
 	}
 	return e.canCarryOn(cs)
 }
@@ -1582,25 +1594,32 @@ func (e *Engine) Undo(ctx context.Context, req UndoRequest) (*ChangeSet, error) 
 	undoable := func(cs *ChangeSet) bool {
 		return !cs.DryRun && (cs.State == StateApplied || cs.State == StateFailed)
 	}
+	notUndoable := func(cs *ChangeSet) error {
+		if cs.State == StateApplying {
+			return ErrApplying.New("title", cs.Title)
+		}
+		return ErrNotApplied.New()
+	}
 	orig, err := e.Get(ctx, req.ChangeSet)
 	if err != nil {
 		return refuse(err)
 	}
 	if !undoable(orig) {
-		return refuse(ErrNotApplied.New())
+		return refuse(notUndoable(orig))
 	}
 	if !req.DryRun {
+		// Claimed, the change set is safe from retries too (claim).
 		if !e.claimSet(orig.ID) {
 			return refuse(ErrUndoing.New("title", orig.Title))
 		}
 		defer e.release(orig.ID)
-		// Another undo may have finished between reading the change set and
-		// claiming it.
+		// Another undo may have finished, or a retry started, between
+		// reading the change set and claiming it.
 		if orig, err = e.Get(ctx, req.ChangeSet); err != nil {
 			return refuse(err)
 		}
 		if !undoable(orig) {
-			return refuse(ErrNotApplied.New())
+			return refuse(notUndoable(orig))
 		}
 	}
 	changes, err := e.undoChanges(ctx, orig)
@@ -1620,9 +1639,10 @@ func (e *Engine) Undo(ctx context.Context, req UndoRequest) (*ChangeSet, error) 
 }
 
 // markUndone records that a change set was undone by another. Only one that
-// was applied or failed becomes undone; a change set is undone once. The
-// event goes out once the record is committed.
-func (e *Engine) markUndone(ctx context.Context, id, by store.ID) {
+// was applied or failed becomes undone; a change set is undone once, and
+// not while a retry carries it out again. The event goes out once the
+// record is committed.
+func (e *Engine) markUndone(ctx context.Context, id, by store.ID) error {
 	ctx = context.WithoutCancel(ctx)
 	var marked bool
 	undone, err := e.storage.Update(ctx, id, func(s *ChangeSet) error {
@@ -1631,18 +1651,20 @@ func (e *Engine) markUndone(ctx context.Context, id, by store.ID) {
 			s.State, marked = StateUndone, true
 		case StateUndone:
 			// Marked already, by this undo.
+		case StateApplying:
+			return ErrApplying.New("title", s.Title)
 		default:
 			return ErrNotApplied.New()
 		}
 		return nil
 	})
 	if err != nil {
-		e.opts.Log.Warn("marking a change set as undone", "changeSet", id, "undoneBy", by, "error", err)
-		return
+		return err
 	}
 	if marked {
 		e.afterCommit(ctx, func() { e.publishSet(ctx, events.ChangeSetUndone, undone, by) })
 	}
+	return nil
 }
 
 // claimSet claims a change set for an undo or for applying a preview, and

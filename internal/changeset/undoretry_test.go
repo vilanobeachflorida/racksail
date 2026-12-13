@@ -1,0 +1,144 @@
+package changeset
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// failedHalfway submits a page that fails to be written and a gate after
+// it, and waits for the change set to fail at the page: a retry writes the
+// page and then waits at the gate.
+func failedHalfway(t *testing.T, e *env, gateName string) *ChangeSet {
+	t.Helper()
+	e.sim.FailNext("files.write", pagesDir+"/"+gateName+".html", errors.New("disk full"))
+	cs, err := e.engine.Submit(context.Background(), Request{Actor: e.owner, Changes: []Change{
+		e.createPage(pageSpec{Path: gateName + ".html", Content: "x"}),
+		e.create("test.gate", gateSpec{Name: gateName}),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failed := e.wait(t, cs); failed.State != StateFailed || failed.Changes[1].State != "" {
+		t.Fatalf("the change set = %+v", failed)
+	}
+	return cs
+}
+
+// An undo and a retry of the same change set don't both go ahead: while an
+// undo is being planned, the change set isn't carried out again, so it ends
+// undone with nothing of it left, rather than applied by the retry after
+// its undo.
+func TestUndoKeepsRetriesOff(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	open := gate(t, "undone")
+	cs := failedHalfway(t, e, "undone")
+
+	var once sync.Once
+	var retryErr error
+	var retry *jobs.Job
+	e.hooks.during = func(ctx context.Context, point string) {
+		once.Do(func() {
+			retry, retryErr = e.jobs.Retry(ctx, cs.Job, jobs.RetryOptions{})
+			if retryErr != nil {
+				return
+			}
+			// Without anything to stop it, the retry gets as far as the
+			// gate before the undo goes on.
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				if got, _ := e.engine.Get(ctx, cs.ID); got.State == StateApplying && got.Changes[1].State == ChangeStarted {
+					return
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		})
+	}
+	undo, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID})
+	e.hooks.during = nil
+	open()
+	if retry != nil {
+		e.jobs.Wait(ctx, retry.ID)
+	}
+	if err != nil {
+		t.Fatalf("the undo: %v", err)
+	}
+	if !errors.Is(retryErr, ErrUndoing) {
+		t.Errorf("a retry while the change set is being undone: %v", retryErr)
+	}
+	if got := e.wait(t, undo); got.State != StateApplied {
+		t.Errorf("the undo = %+v", got)
+	}
+	if got, _ := e.engine.Get(ctx, cs.ID); got.State != StateUndone {
+		t.Errorf("the change set it undid = %+v", got)
+	}
+	for _, c := range cs.Changes {
+		if _, err := e.store.Get(ctx, c.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s is still there: %v", c.ID, err)
+		}
+	}
+	if e.file(pagesDir+"/undone.html") != "" {
+		t.Error("the page is on the machine")
+	}
+
+	// A job queued as a retry before the undo began doesn't take the
+	// change set either while the undo has it.
+	open2 := gate(t, "claimed")
+	other := failedHalfway(t, e, "claimed")
+	defer open2()
+	if !e.engine.claimSet(other.ID) {
+		t.Fatal("the change set is claimed already")
+	}
+	_, err = e.engine.claim(ctx, other.ID, &jobs.Job{ID: store.NewID("job"), RetryOf: other.Job})
+	e.engine.release(other.ID)
+	if !errors.Is(err, ErrUndoing) {
+		t.Errorf("a retry's job taking a change set being undone: %v", err)
+	}
+}
+
+// An undo that finds the change set it undoes being carried out again,
+// by a retry that took it before the undo could, doesn't go through: in
+// the panel database nothing of it is written.
+func TestUndoOfAChangeSetBeingRetriedFails(t *testing.T) {
+	ctx := context.Background()
+	e := buildEnv(t, envConfig{db: openDB(t)})
+	open := gate(t, "retried")
+	defer open()
+	cs := failedHalfway(t, e, "retried")
+
+	var once sync.Once
+	e.hooks.during = func(ctx context.Context, point string) {
+		once.Do(func() {
+			// As a retry's job would, past the undo's claim.
+			if _, err := e.engine.storage.Update(context.WithoutCancel(ctx), cs.ID, func(s *ChangeSet) error {
+				s.State, s.Job = StateApplying, store.NewID("job")
+				return nil
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	_, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID})
+	e.hooks.during = nil
+	if !errors.Is(err, ErrApplying) {
+		t.Fatalf("undoing a change set a retry carries out: %v", err)
+	}
+	for _, c := range cs.Changes {
+		if r, err := e.store.Get(ctx, c.ID); err != nil || r.Deleted() {
+			t.Errorf("the undo deleted %s: %v", c.ID, err)
+		}
+	}
+	if got, _ := e.engine.Get(ctx, cs.ID); got.State != StateApplying {
+		t.Errorf("the change set = %+v", got)
+	}
+	// Asked again, the undo says why at once.
+	if _, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID}); !errors.Is(err, ErrApplying) {
+		t.Errorf("undoing a change set being applied: %v", err)
+	}
+}
