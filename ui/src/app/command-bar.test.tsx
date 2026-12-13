@@ -234,7 +234,7 @@ describe("the command bar", () => {
     const user = userEvent.setup();
     const { api, sent } = panel({
       "POST /api/v1/core/webhooks/whk_01jq0000000000000000000001/actions/test": () =>
-        json(changeSet({ id: "chg_test", title: "Send a test webhook", risk: "low" })),
+        json(changeSet({ id: "chg_test", title: "Send a test event to a webhook", risk: "low" })),
     });
     renderShell({
       modules: [],

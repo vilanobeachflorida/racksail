@@ -146,7 +146,7 @@ var Recipe = store.Define[RecipeSpec, RecipeStatus](store.KindInfo{
 			Risk:        store.RiskMedium, Input: RebuildInput{}, Output: RebuildOutput{}, Long: true,
 		},
 		{
-			Name: "rollback", Title: "Roll back", Summary: "Go back to the build in use before",
+			Name: "rollback", Title: "Roll back", ChangeTitle: "Roll back a build recipe", Summary: "Go back to the build in use before",
 			Description: "Puts the recipe's previous settings back, so its link switches back to the build in use before the last change.",
 			Risk:        store.RiskMedium, Reversible: true, Past: "rolled_back",
 		},

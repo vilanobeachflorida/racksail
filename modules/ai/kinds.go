@@ -164,7 +164,7 @@ var Model = store.Define[ModelSpec, ModelStatus](store.KindInfo{
 	Indexes: []store.Index{{Name: "name", Path: "name", Unique: true, Conflict: ErrModelTaken}},
 	Risks:   store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskMedium},
 	Actions: []store.Action{{
-		Name: "speed_test", Title: "Test speed", Summary: "Measure how fast the model answers on this server",
+		Name: "speed_test", Title: "Test speed", ChangeTitle: "Test a local model's speed", Summary: "Measure how fast the model answers on this server",
 		Description: "Has llama.cpp's benchmark read a prompt and write an answer with the model on this server, as the local service's user and with its threads, " +
 			"and keeps how many tokens a second it read and wrote.",
 		Risk: store.RiskLow, Output: SpeedResult{}, Long: true, Past: "speed_tested",

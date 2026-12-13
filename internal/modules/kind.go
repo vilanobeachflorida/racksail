@@ -104,13 +104,13 @@ var Kind = store.Define[ModuleSpec, ModuleStatus](store.KindInfo{
 		"Modules ship in the binary and install nothing until something needs them; turning one on or off is a change with a preview.",
 	Actions: []store.Action{
 		{
-			Name: ActionTurnOn, Title: "Turn on", Summary: "Turn the module on",
+			Name: ActionTurnOn, Title: "Turn on", ChangeTitle: "Turn a module on", Summary: "Turn the module on",
 			Description: "Makes the module visible and ready. Nothing heavy is installed yet: its software is installed the first time something needs it. " +
 				"The modules it needs must be on; POST /api/v1/modules/{id}/actions/turn_on turns them on with it.",
 			Risk: store.RiskLow, Reversible: true,
 		},
 		{
-			Name: ActionTurnOff, Title: "Turn off", Summary: "Turn the module off, keeping its data and settings",
+			Name: ActionTurnOff, Title: "Turn off", ChangeTitle: "Turn a module off", Summary: "Turn the module off, keeping its data and settings",
 			Description: "Stops the module and hides it. Its software, data and settings are kept, so turning it on again brings everything back. " +
 				"Modules that need it must be turned off first.",
 			Risk: store.RiskMedium, Reversible: true,

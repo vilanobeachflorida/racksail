@@ -134,17 +134,17 @@ var Disk = store.Define[DiskSpec, DiskStatus](store.KindInfo{
 			Risk:        store.RiskLow, Past: "refreshed",
 		},
 		{
-			Name: "self_test", Title: "Run a self-test", Summary: "Start a SMART self-test",
+			Name: "self_test", Title: "Run a self-test", ChangeTitle: "Run a disk's self-test", Summary: "Start a SMART self-test",
 			Description: "Starts the disk's short self-test, or its long one, which reads the whole surface and takes hours. The disk keeps working meanwhile.",
 			Risk:        store.RiskLow, Input: SelfTestInput{}, Past: "self_tested",
 		},
 		{
-			Name: "spin_down", Title: "Spin down", Summary: "Spin the disk down now",
+			Name: "spin_down", Title: "Spin down", ChangeTitle: "Spin a disk down", Summary: "Spin the disk down now",
 			Description: "Spins the disk down at once; the next read or write spins it up again.",
 			Risk:        store.RiskLow, Past: "spun_down",
 		},
 		{
-			Name: "burn_in", Title: "Burn in", Summary: "Test a new disk across its whole surface",
+			Name: "burn_in", Title: "Burn in", ChangeTitle: "Burn in a disk", Summary: "Test a new disk across its whole surface",
 			Description: "Writes and reads back test patterns across the whole disk, then runs a long self-test, and compares what SMART " +
 				"reports before and after. It destroys everything on the disk, so it only runs on a disk nothing uses, and takes hours to days. A job follows it.",
 			Risk: store.RiskHigh, Input: BurnInInput{}, Output: BurnInOutput{}, Destructive: true, Long: true, Past: "burned_in",

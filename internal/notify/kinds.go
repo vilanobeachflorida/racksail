@@ -176,7 +176,7 @@ var ChannelKind = store.Define[ChannelSpec, ChannelStatus](store.KindInfo{
 	Description: "Sends alerts to email, a webhook, Matrix, ntfy, Telegram, Discord or Slack as events happen. " +
 		"Each channel picks the events it wants and how urgent they have to be, and can hold back what can wait during quiet hours.",
 	Actions: []store.Action{{
-		Name: "test", Title: "Send a test", Summary: "Send a test notification",
+		Name: "test", Title: "Send a test", ChangeTitle: "Send a test notification", Summary: "Send a test notification",
 		Description: "Sends a test notification through the channel right away and reports what happened. Test notifications ignore quiet hours and aren't tried again.",
 		Risk:        store.RiskLow, Output: ChannelTestOutput{},
 	}},
@@ -244,7 +244,7 @@ var RelayKind = store.Define[RelaySpec, RelayStatus](store.KindInfo{
 	Description: "The mail server the panel sends email through: email notifications, sign-in alerts and messages to customers. " +
 		"Use your provider's submission server, or this server's own when the mail module is on.",
 	Actions: []store.Action{{
-		Name: "test", Title: "Send a test email", Summary: "Send a test email through the relay",
+		Name: "test", Title: "Send a test email", ChangeTitle: "Send a test email through a mail relay", Summary: "Send a test email through the relay",
 		Description: "Sends a short email through the relay to the address given and reports what the relay answered.",
 		Risk:        store.RiskLow, Input: RelayTestInput{}, Output: RelayTestOutput{},
 	}},

@@ -238,7 +238,7 @@ var Scan = store.Define[ScanSpec, ScanStatus](store.KindInfo{
 		"an account's scan reads its own.",
 	Indexes: []store.Index{{Name: "name", Path: "name", Unique: true, PerScope: true, Fold: true, Conflict: ErrScanNameTaken}},
 	Actions: []store.Action{{
-		Name: "run", Title: "Scan now", Summary: "Scan the files now", Past: "started",
+		Name: "run", Title: "Scan now", ChangeTitle: "Run a scan", Summary: "Scan the files now", Past: "started",
 		Description: "Starts the scan now, beside its schedule, as a job whose log shows each file it finds something in.",
 		Risk:        store.RiskLow, Output: RunOutput{},
 	}},
@@ -273,12 +273,12 @@ var Integrity = store.Define[IntegritySpec, IntegrityStatus](store.KindInfo{
 		"the baseline show in the attention inbox until someone accepts them into a new baseline.",
 	Actions: []store.Action{
 		{
-			Name: "check", Title: "Check now", Summary: "Check the files against the baseline now", Past: "checked",
+			Name: "check", Title: "Check now", ChangeTitle: "Check file integrity", Summary: "Check the files against the baseline now", Past: "checked",
 			Description: "Compares the watched files with the baseline now, as a job, and reports what changed.",
 			Risk:        store.RiskLow, Output: RunOutput{},
 		},
 		{
-			Name: "accept", Title: "Accept changes", Summary: "Record a new baseline from the files as they are now", Past: "accepted",
+			Name: "accept", Title: "Accept changes", ChangeTitle: "Accept changed files", Summary: "Record a new baseline from the files as they are now", Past: "accepted",
 			Description: "Records the watched files as they are now as the new baseline, so the changes found so far stop showing. " +
 				"Only accept changes you expect, such as those of a package upgrade.",
 			Risk: store.RiskMedium, Input: AcceptInput{}, Output: RunOutput{},

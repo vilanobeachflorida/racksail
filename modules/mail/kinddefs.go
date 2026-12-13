@@ -52,33 +52,33 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 		"first mail domain; its actions manage the mail queue.",
 	Actions: []store.Action{
 		{
-			Name: "flush_queue", Title: "Retry the queue", Summary: "Try delivering every waiting message again now",
+			Name: "flush_queue", Title: "Retry the queue", ChangeTitle: "Retry the mail queue", Summary: "Try delivering every waiting message again now",
 			Description: "Asks Postfix to try every message waiting in the queue again now, rather than at its next retry.",
 			Risk:        store.RiskLow, Output: QueueOutput{}, Reversible: true, Past: "queue_flushed",
 		},
 		{
-			Name: "hold_messages", Title: "Hold messages", Summary: "Hold messages in the queue",
+			Name: "hold_messages", Title: "Hold messages", ChangeTitle: "Hold queued messages", Summary: "Hold messages in the queue",
 			Description: "Puts messages of the queue on hold, so Postfix leaves them alone until they are released or deleted.",
 			Risk:        store.RiskMedium, Input: QueueInput{}, Output: QueueOutput{}, Reversible: true, Past: "messages_held",
 		},
 		{
-			Name: "release_messages", Title: "Release messages", Summary: "Release held messages",
+			Name: "release_messages", Title: "Release messages", ChangeTitle: "Release held messages", Summary: "Release held messages",
 			Description: "Releases messages held in the queue, quarantined ones included, so Postfix delivers them.",
 			Risk:        store.RiskMedium, Input: QueueInput{}, Output: QueueOutput{}, Past: "messages_released",
 		},
 		{
-			Name: "delete_messages", Title: "Delete messages", Summary: "Delete messages from the queue",
+			Name: "delete_messages", Title: "Delete messages", ChangeTitle: "Delete queued messages", Summary: "Delete messages from the queue",
 			Description: "Deletes messages from the queue for good: they are neither delivered nor bounced. Without IDs, it empties the queue.",
 			Risk:        store.RiskHigh, Destructive: true, Input: QueueInput{}, Output: QueueOutput{}, Past: "messages_deleted",
 		},
 		{
-			Name: "learn_messages", Title: "Train the spam filter", Summary: "Teach the spam filter from messages it holds",
+			Name: "learn_messages", Title: "Train the spam filter", ChangeTitle: "Train the spam filter from queued messages", Summary: "Teach the spam filter from messages it holds",
 			Description: "Teaches the spam filter that messages it holds in quarantine are spam, deleting them, or that they aren't, " +
 				"releasing them, whoever they are for, so it judges the next ones better.",
 			Risk: store.RiskMedium, Input: LearnInput{}, Output: QueueOutput{}, Past: "messages_learned",
 		},
 		{
-			Name: "send_test", Title: "Send a test message", Summary: "Send a test message through the mail server",
+			Name: "send_test", Title: "Send a test message", ChangeTitle: "Send a test message through the mail server", Summary: "Send a test message through the mail server",
 			Description: "Hands a short message to Postfix for the address given, signed and sent as any other, so the message trace and the recipient show how delivery went.",
 			Risk:        store.RiskLow, Input: SendTestInput{}, Output: SendTestOutput{}, Past: "test_sent",
 		},
@@ -109,14 +109,14 @@ var Domain = store.Define[DomainSpec, DomainStatus](store.KindInfo{
 		"the domain's autoconfig and autodiscover names, and webmail answers at webmail.<domain>.",
 	Actions: []store.Action{
 		{
-			Name: "rotate_dkim", Title: "Rotate the DKIM key", Summary: "Publish a new DKIM key, or start signing with the one published",
+			Name: "rotate_dkim", Title: "Rotate the DKIM key", ChangeTitle: "Rotate a mail domain's DKIM key", Summary: "Publish a new DKIM key, or start signing with the one published",
 			Description: "Rotating is two steps, so receivers find a new key before mail is signed with it. The first publishes a new key beside " +
 				"the one signing; the second, once DNS has it, signs with the new key and keeps the old one published for mail on its way. " +
 				"When this server's DNS serves the zone, the second step can follow the first at once.",
 			Risk: store.RiskMedium, Output: RotateOutput{}, Reversible: true, Past: "dkim_rotated",
 		},
 		{
-			Name: "retire_dkim", Title: "Retire the old DKIM key", Summary: "Stop publishing the key mail was signed with before the last rotation",
+			Name: "retire_dkim", Title: "Retire the old DKIM key", ChangeTitle: "Retire a mail domain's old DKIM key", Summary: "Stop publishing the key mail was signed with before the last rotation",
 			Description: "Removes the previous DKIM key from DNS once mail signed with it has arrived, a few days after a rotation.",
 			Risk:        store.RiskLow, Reversible: true, Past: "dkim_retired",
 		},
@@ -161,17 +161,17 @@ var Mailbox = store.Define[MailboxSpec, MailboxStatus](store.KindInfo{
 			Description: "Ends a suspension of the mailbox.", Risk: store.RiskLow, Reversible: true,
 		},
 		{
-			Name: "release_quarantined", Title: "Release from quarantine", Summary: "Deliver messages the spam filter held for the mailbox",
+			Name: "release_quarantined", Title: "Release from quarantine", ChangeTitle: "Release a mailbox's quarantined messages", Summary: "Deliver messages the spam filter held for the mailbox",
 			Description: "Releases messages held in quarantine for this mailbox, so they are delivered.",
 			Risk:        store.RiskMedium, Input: QuarantineInput{}, Output: QueueOutput{}, Past: "quarantine_released",
 		},
 		{
-			Name: "delete_quarantined", Title: "Delete from quarantine", Summary: "Delete messages the spam filter held for the mailbox",
+			Name: "delete_quarantined", Title: "Delete from quarantine", ChangeTitle: "Delete a mailbox's quarantined messages", Summary: "Delete messages the spam filter held for the mailbox",
 			Description: "Deletes messages held in quarantine for this mailbox, for good.",
 			Risk:        store.RiskHigh, Destructive: true, Input: QuarantineInput{}, Output: QueueOutput{}, Past: "quarantine_deleted",
 		},
 		{
-			Name: "learn", Title: "Train the spam filter", Summary: "Teach the spam filter from held messages",
+			Name: "learn", Title: "Train the spam filter", ChangeTitle: "Train the spam filter for a mailbox", Summary: "Teach the spam filter from held messages",
 			Description: "Teaches the spam filter that held messages are spam, deleting them, or that they aren't, releasing them, so it judges the next ones better.",
 			Risk:        store.RiskMedium, Input: LearnInput{}, Output: QueueOutput{}, Past: "learned",
 		},
@@ -266,7 +266,7 @@ var Import = store.Define[ImportSpec, ImportStatus](store.KindInfo{
 	Description: "Copies mail into a mailbox from another server over IMAP, or from Maildir folders on this server, keeping folders, " +
 		"flags and dates. Running it again copies only what arrived since, as before moving a domain's MX here.",
 	Actions: []store.Action{{
-		Name: "run", Title: "Copy mail", Summary: "Copy the mail again, adding what arrived since",
+		Name: "run", Title: "Copy mail", ChangeTitle: "Run a mail import", Summary: "Copy the mail again, adding what arrived since",
 		Description: "Copies what the source has that the mailbox doesn't yet, as a job that reports each folder's progress.",
 		Risk:        store.RiskLow, Long: true, Output: ImportRunOutput{}, Past: "ran",
 	}},

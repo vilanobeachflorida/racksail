@@ -409,7 +409,7 @@ describe("a resource's page", () => {
         json(
           changeSet({
             id: "chg_test",
-            title: "Send a test webhook",
+            title: "Send a test event to a webhook",
             risk: "low",
             changes: [
               {
@@ -450,7 +450,7 @@ describe("a resource's page", () => {
     const user = userEvent.setup();
     const tested = changeSet({
       id: "chg_test",
-      title: "Send a test webhook",
+      title: "Send a test event to a webhook",
       risk: "low",
       changes: [
         {
@@ -468,13 +468,13 @@ describe("a resource's page", () => {
     });
     const undo = changeSet({
       id: "chg_undo",
-      title: "Undo: Send a test webhook",
+      title: "Undo: Send a test event to a webhook",
       undoOf: "chg_test",
     });
     const job = {
       id: "job_t",
       type: "changeset.apply",
-      title: "Send a test webhook",
+      title: "Send a test event to a webhook",
       state: "succeeded",
       progress: { done: 1, total: 1 },
       attempt: 1,
@@ -496,9 +496,9 @@ describe("a resource's page", () => {
     expect(await within(dialog).findByText("Done")).toBeVisible();
     await user.click(within(dialog).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByText("Applied: Undo: Send a test webhook")).toBeInTheDocument();
+    expect(await screen.findByText("Applied: Undo: Send a test event to a webhook")).toBeInTheDocument();
     expect(sent.some((s) => s.path === "/api/v1/changesets/chg_undo/apply")).toBe(true);
-    expect(screen.queryByText("Applied: Send a test webhook")).not.toBeInTheDocument();
+    expect(screen.queryByText("Applied: Send a test event to a webhook")).not.toBeInTheDocument();
   });
 
   it("only offers undo in the history to those who may undo what it takes", async () => {
@@ -1207,7 +1207,7 @@ describe("a module that is off", () => {
   };
   const turnedOn = changeSet({
     id: "chg_on",
-    title: "Turn on module",
+    title: "Turn a module on",
     risk: "low",
     changes: [
       {
@@ -1253,7 +1253,7 @@ describe("a module that is off", () => {
     );
     await user.click(screen.getByRole("button", { name: "Turn on Web hosting" }));
     const dialog = await screen.findByRole("dialog", { name: "Turn on Web hosting" });
-    expect(await within(dialog).findByText("Turn on module")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Turn a module on")).toBeInTheDocument();
     expect(sent.find((s) => s.path === "/api/v1/modules/web/actions/turn_on")?.search).toBe(
       "?dryRun=true",
     );

@@ -134,7 +134,7 @@ var CatalogKind = store.Define[CatalogSpec, CatalogStatus](store.KindInfo{
 		"Its index must be signed by one of the keys trusted when the catalog was added, and every file the panel fetches from it " +
 		"must match the index. The panel fetches the index daily while the marketplace module is on.",
 	Actions: []store.Action{{
-		Name: "sync", Title: "Fetch now", Summary: "Fetch the catalog's index now",
+		Name: "sync", Title: "Fetch now", ChangeTitle: "Fetch a catalog", Summary: "Fetch the catalog's index now",
 		Description: "Fetches the index and its signature, checks the signature and keeps the index, as the daily fetch does.",
 		Risk:        store.RiskLow, Output: SyncOutput{},
 	}},

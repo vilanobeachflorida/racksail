@@ -122,7 +122,7 @@ func installationInfo(name, prefix, plural string, scope store.ScopeLevel, title
 		Description: "Something installed from a recipe: what it is, where the recipe came from and which resources it created. " +
 			"Install, upgrade and uninstall it through the catalog; deleting it only forgets it and leaves what it created.",
 		Actions: []store.Action{{
-			Name: "check", Title: "Check health", Summary: "Run the recipe's health checks now",
+			Name: "check", Title: "Check health", ChangeTitle: "Check the health of what a recipe installed", Summary: "Run the recipe's health checks now",
 			Description: "Runs the health checks the recipe declares, as the panel does every few minutes, and records how they went. " +
 				"Installs and upgrades end with it, waiting for the checks to pass, so a change set that applies is one that works.",
 			Risk: store.RiskRead, Input: CheckInput{}, Output: InstallationHealth{},

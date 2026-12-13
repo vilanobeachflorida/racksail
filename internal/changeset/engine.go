@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -293,7 +295,7 @@ func (e *Engine) plan(ctx context.Context, req Request, id, undoOf store.ID) (*d
 		cs.Title = p.titles[0]
 		switch n := len(p.titles); {
 		case n == 2:
-			cs.Title += " and " + strings.ToLower(p.titles[1][:1]) + p.titles[1][1:]
+			cs.Title += " and " + midSentence(p.titles[1])
 		case n > 2:
 			cs.Title += fmt.Sprintf(" and %d more changes", n-1)
 		}
@@ -540,7 +542,7 @@ func confirmCreate(info *store.KindInfo, ch Change, r *store.Resource, plan []sy
 		json.Unmarshal(fields[info.ConfirmCreate], &want)
 	}
 	if ch.Confirm != want || want == "" {
-		return ErrConfirmCreate.New("kind", strings.ToLower(info.Title), "expected", want)
+		return ErrConfirmCreate.New("kind", midSentence(info.Title), "expected", want)
 	}
 	return nil
 }
@@ -602,7 +604,9 @@ func (p planned) List(ctx context.Context, q store.Query) (*store.Page, error) {
 }
 
 // changeTitle describes a change for people, such as "Update site" or
-// "Deploy site".
+// "Deploy site". An action's title of more than a verb, such as "Check now",
+// doesn't take the kind's name after it, so such an action has a change title
+// of its own, or else its summary says what the change does.
 func changeTitle(info *store.KindInfo, op Op, action store.Action) string {
 	verb := map[Op]string{OpCreate: "Create", OpUpdate: "Update", OpDelete: "Delete"}[op]
 	if op == OpAction {
@@ -613,8 +617,22 @@ func changeTitle(info *store.KindInfo, op Op, action store.Action) string {
 		if verb == "" {
 			verb = strings.ToUpper(action.Name[:1]) + strings.ReplaceAll(action.Name[1:], "_", " ")
 		}
+		if strings.Contains(verb, " ") && action.Summary != "" {
+			return strings.TrimSuffix(action.Summary, ".")
+		}
 	}
-	return verb + " " + strings.ToLower(info.Title)
+	return verb + " " + midSentence(info.Title)
+}
+
+// midSentence writes a title as it goes in the middle of a sentence:
+// lowercased, unless its first word is a name or an abbreviation, such as
+// OpenID or DNS.
+func midSentence(title string) string {
+	r, size := utf8.DecodeRuneInString(title)
+	if rest, _, _ := strings.Cut(title[size:], " "); size == 0 || strings.ContainsFunc(rest, unicode.IsUpper) {
+		return title
+	}
+	return string(unicode.ToLower(r)) + title[size:]
 }
 
 // checkReuse refuses a chosen ID that a purged resource had, unless the

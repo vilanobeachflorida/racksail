@@ -1442,10 +1442,24 @@ func TestChangeTitle(t *testing.T) {
 		{OpAction, store.Action{Name: "add_disk", Title: "Add a disk", ChangeTitle: "Add a disk to a pool"}, "Add a disk to a pool"},
 		{OpAction, store.Action{Name: "roll_back", Title: "Roll back"}, "Roll back pool"},
 		{OpAction, store.Action{Name: "sync"}, "Sync pool"},
+		// A title that is more than a verb doesn't take the kind's name
+		// after it, as an add-on's actions have no change titles.
+		{OpAction, store.Action{Name: "scrub", Title: "Scrub now", Summary: "Check the pool's data now."}, "Check the pool's data now"},
 	}
 	for _, c := range cases {
 		if got := changeTitle(info, c.op, c.action); got != c.want {
 			t.Errorf("changeTitle(%s, %+v) = %q, want %q", c.op, c.action, got, c.want)
+		}
+	}
+	for title, want := range map[string]string{
+		"SFTP user":          "Create SFTP user",
+		"UPS":                "Create UPS",
+		"OpenID Connect app": "Create OpenID Connect app",
+		"Dynamic DNS name":   "Create dynamic DNS name",
+		"Élément":            "Create élément",
+	} {
+		if got := changeTitle(&store.KindInfo{Name: "test.thing", Title: title}, OpCreate, store.Action{}); got != want {
+			t.Errorf("creating a %s is titled %q, want %q", title, got, want)
 		}
 	}
 }

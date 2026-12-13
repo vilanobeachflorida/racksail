@@ -116,13 +116,13 @@ describe("the events screen", () => {
       stream?.emit("event", {
         ...updated,
         id: "evt_3",
-        message: "Send a test webhook",
+        message: "Send a test event to a webhook",
         time: new Date().toISOString(),
       });
     });
-    expect(await screen.findByText("Send a test webhook")).toBeInTheDocument();
+    expect(await screen.findByText("Send a test event to a webhook")).toBeInTheDocument();
     const items = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
-    expect(items.findIndex((t) => t.includes("Send a test webhook"))).toBeLessThan(
+    expect(items.findIndex((t) => t.includes("Send a test event to a webhook"))).toBeLessThan(
       items.findIndex((t) => t.includes("Update webhook")),
     );
   });

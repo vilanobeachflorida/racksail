@@ -64,7 +64,9 @@ type Action struct {
 	Title string
 	// ChangeTitle titles a change that runs the action, for a title the
 	// kind's name can't follow, such as "Add a disk". When empty, the
-	// change is the title and the kind's name, as in "Deploy site".
+	// change is the title and the kind's name, as in "Deploy site", if the
+	// title is a single word, and the summary otherwise. Every action of
+	// the panel's own whose title is more than a verb has one.
 	ChangeTitle string
 	// Summary is one line for API docs, CLI help and assistant tools.
 	Summary string

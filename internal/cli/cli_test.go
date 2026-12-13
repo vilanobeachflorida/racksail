@@ -632,7 +632,7 @@ func TestFieldsFromFiles(t *testing.T) {
 func TestActionOutput(t *testing.T) {
 	isolate(t)
 	p := newPanel(t)
-	p.json("POST /api/v1/core/webhooks/whk_1/actions/test", http.StatusAccepted, `{"id":"chg_2","title":"Send a test webhook","risk":"low","state":"applied",
+	p.json("POST /api/v1/core/webhooks/whk_1/actions/test", http.StatusAccepted, `{"id":"chg_2","title":"Send a test event to a webhook","risk":"low","state":"applied",
 		"changes":[{"op":"action","action":"test","kind":"core.webhook","id":"whk_1","source":{"type":"request"},"output":{"id":"dlv_1","state":"delivered","attemptCount":1}}],
 		"effects":[],"estimate":{}}`)
 	out, err := run(t, "", "webhook", "test", "whk_1", "--server", p.URL)
