@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -236,17 +235,11 @@ func TestInstallationsAreWhatTheirSourceOffers(t *testing.T) {
 	}()); !errors.Is(err, ErrNotFromSource) {
 		t.Errorf("a version the catalog no longer offers, installed anew: %v", err)
 	}
-	undo, err := p.engine.Undo(ctx, changeset.UndoRequest{Actor: p.admin, ChangeSet: upgraded.ID})
-	if err != nil {
-		t.Fatalf("undoing the upgrade: %v", err)
+	if undo := p.undo(t, upgraded); undo.State != changeset.StateApplied {
+		t.Errorf("undoing the upgrade: %s %s", undo.State, undo.Error)
 	}
-	wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	if _, err := p.jobs.Wait(wctx, undo.Job); err != nil {
-		t.Fatal(err)
-	}
-	if back, _ := InstallationKind.Get(ctx, p.store, inst.ID); back.Spec.Version != "6.8.3" || back.Spec.RecipeSHA256 != inst.Spec.RecipeSHA256 {
-		t.Errorf("after the undo = %s %s", back.Spec.Version, back.Spec.RecipeSHA256)
+	if back, _ := InstallationKind.Get(ctx, p.store, inst.ID); back.Spec.Version != "6.8.3" || back.Spec.RecipeSHA256 != inst.Spec.RecipeSHA256 || back.Status.Applied != "6.8.3" {
+		t.Errorf("after the undo = %s %s, %+v", back.Spec.Version, back.Spec.RecipeSHA256, back.Status)
 	}
 }
 

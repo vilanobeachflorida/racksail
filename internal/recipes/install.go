@@ -136,6 +136,9 @@ func installationInfo(name, prefix, plural string, scope store.ScopeLevel, title
 		},
 		// What it created keeps its own data, which its kinds' modules contribute.
 		Backup: store.Backup{SettingsOnly: true},
+		// What an install or an upgrade makes waits for the installation
+		// (Engine.Gate), undoing it included.
+		Leads: true,
 	}
 }
 

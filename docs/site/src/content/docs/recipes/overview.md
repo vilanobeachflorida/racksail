@@ -34,7 +34,7 @@ The panel works from that record: it checks the downloads its recipe pins and ru
 - inputs the recipe doesn't ask for, values it wouldn't take, or a password
 - resources the recipe doesn't create, or that belong to another account
 
-Undoing an upgrade or an uninstall puts back what the installation was before, which was checked when it was written. Health checks only ever read the installation's own resources: one listed in another account fails its check without saying anything about it.
+Undoing an upgrade or an uninstall puts back what the installation was before, which was checked when it was written. The installation goes back first, as it came first, so what an upgrade changed goes back once the version it goes back to is in place: its downloads checked and the snapshot the recipe's upgrade strategy asks for taken. Health checks only ever read the installation's own resources: one listed in another account fails its check without saying anything about it.
 
 ## Health checks
 

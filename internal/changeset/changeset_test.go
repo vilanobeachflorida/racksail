@@ -280,7 +280,7 @@ func buildEnv(t *testing.T, cfg envConfig) *env {
 		ctx = context.Background()
 	}
 	kinds := store.NewKindRegistry()
-	for _, k := range []store.Kind{pageKind, menuKind, ticketKind, labelKind, gateKind, probeKind, account.Kind, resellerKind, offerKind, notebookKind} {
+	for _, k := range []store.Kind{pageKind, menuKind, ticketKind, labelKind, gateKind, probeKind, account.Kind, resellerKind, offerKind, notebookKind, releaseKind} {
 		if err := kinds.Register(k); err != nil {
 			t.Fatal(err)
 		}
@@ -585,6 +585,46 @@ func TestUndoSaysWhatChangedSince(t *testing.T) {
 	e.submit(t, false, Change{Op: OpUpdate, Kind: "test.page", ID: id, Spec: raw, Labels: map[string]string{"team": "web"}})
 	if preview, _ := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: labelled.ID, DryRun: true}); !slices.Equal(preview.ChangedSince, []store.ID{id}) {
 		t.Errorf("undoing after a change of labels = %+v", preview.ChangedSince)
+	}
+}
+
+// An undo goes over the change set last change first, but puts back first
+// what the rest waits for: the change of a kind that leads, as the change
+// set made it first.
+func TestUndoPutsWhatLeadsBackFirst(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	acct := store.AccountScope(e.acct)
+	page := e.submit(t, false, e.createPage(pageSpec{Path: "lead.html", Content: "v1"})).Changes[0].ID
+	release := e.submit(t, false, Change{Op: OpCreate, Kind: "test.release", Scope: acct, Spec: json.RawMessage(`{"name":"1.0"}`)}).Changes[0].ID
+	raw, _ := json.Marshal(pageSpec{Path: "lead.html", Content: "v2"})
+	cs := e.submit(t, false,
+		Change{Op: OpUpdate, Kind: "test.release", ID: release, Spec: json.RawMessage(`{"name":"2.0"}`)},
+		Change{Op: OpUpdate, Kind: "test.page", ID: page, Spec: raw},
+		Change{Op: OpCreate, Kind: "test.label", Scope: acct, Spec: json.RawMessage(`{"name":"new"}`)},
+	)
+	if cs.State != StateApplied {
+		t.Fatalf("change set = %+v", cs)
+	}
+	undo, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, c := range undo.Changes {
+		order = append(order, string(c.Op)+" "+c.Kind)
+	}
+	if want := []string{"update test.release", "delete test.label", "update test.page"}; !slices.Equal(order, want) {
+		t.Errorf("the undo goes %v, want %v", order, want)
+	}
+	if undo = e.wait(t, undo); undo.State != StateApplied {
+		t.Fatalf("undo = %+v", undo)
+	}
+	if got := e.file(pagesDir + "/lead.html"); got != "v1" {
+		t.Errorf("page after the undo = %q", got)
+	}
+	if r, _ := e.store.Get(ctx, release); string(r.Spec) != `{"name":"1.0"}` {
+		t.Errorf("release after the undo = %s", r.Spec)
 	}
 }
 

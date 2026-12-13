@@ -1781,7 +1781,28 @@ func (e *Engine) undoChanges(ctx context.Context, orig *ChangeSet) ([]Change, er
 			out = append(out, Change{Op: OpCreate, Kind: c.Kind, ID: c.ID, Scope: c.Scope, Server: c.Server, Spec: c.Before, Labels: c.Labels})
 		}
 	}
+	// What the change set changed with a resource whose kind leads waits
+	// for that resource, so its reverts go first. The sort is stable, and a
+	// resource's reverts are of one kind, so they keep their order and the
+	// first of them still checks the revision.
+	slices.SortStableFunc(out, func(a, b Change) int {
+		la, lb := e.leads(a.Kind), e.leads(b.Kind)
+		switch {
+		case la && !lb:
+			return -1
+		case lb && !la:
+			return 1
+		}
+		return 0
+	})
 	return out, nil
+}
+
+// leads reports whether what a change set changes with a resource of the
+// kind waits for it (store.KindInfo.Leads).
+func (e *Engine) leads(kind string) bool {
+	k, ok := e.opts.Kinds.Get(kind)
+	return ok && k.Info().Leads
 }
 
 // unchanged reports whether an update or an action left its resource's

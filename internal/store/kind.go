@@ -245,6 +245,13 @@ type KindInfo struct {
 	// change pipeline refuses such a create without it, from the panel's
 	// pages, the API and the racksail command alike.
 	ConfirmCreate string
+	// Leads says that what a change set changes with a resource of the
+	// kind waits for that resource's change, which comes first, as what an
+	// install or an upgrade makes waits for its installation (a reconcile
+	// gate holds it back meanwhile). An undo puts such a resource back
+	// first too, rather than last, or what waits for it would wait for
+	// the undo's own revert of it.
+	Leads bool
 }
 
 // OwnedAt reports whether resources of the kind may be owned at level.

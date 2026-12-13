@@ -230,37 +230,48 @@ func TestRefusedInstallsWaitForTheirRetry(t *testing.T) {
 	}
 }
 
-// An upgrade the installation refused, its new upstream file out of reach,
-// leaves what it changes as it was until its change set is retried: the
-// resync applies none of the resources' new settings and takes none of the
-// snapshots the upgrade takes first, and the retry takes them before
-// anything of the upgrade applies.
-func TestRefusedUpgradesWaitForTheirRetry(t *testing.T) {
+// upgrade is WordPress 6.8.3 installed from a catalog that now offers
+// 6.9.0, which renames the database and adds a cache in front of the
+// site, and whose recipe snapshots the data before it upgrades: the
+// upgrade's request, and the snapshots taken, each with the generation the
+// database had applied by then.
+type upgrade struct {
+	p        *panel
+	upstream *upstreamFiles
+	agent    *snapshotAgent
+	inst, db store.ID
+	// cache is what the upgrade adds.
+	cache store.ID
+	req   changeset.Request
+}
+
+func newUpgrade(t *testing.T) *upgrade {
+	t.Helper()
 	ctx := context.Background()
 	v1, v2 := []byte("wordpress 6.8.3 release"), []byte("wordpress 6.9.0 release")
-	upstream := newUpstream(t)
-	upstream.serve("/wordpress-6.8.3.tar.gz", v1)
-	upstream.serve("/wordpress-6.9.0.tar.gz", v2)
+	u := &upgrade{upstream: newUpstream(t)}
+	u.upstream.serve("/wordpress-6.8.3.tar.gz", v1)
+	u.upstream.serve("/wordpress-6.9.0.tar.gz", v2)
 	srv := healthServer(t)
 	c := newCatalogServer(t)
 	recipe := strings.Replace(checkedRecipe(srv), "upgrade: {strategy: in-place}", "upgrade: {strategy: snapshot-then-replace}", 1)
-	c.add(recipe+"downloads:\n"+upstream.pin("/wordpress-6.8.3.tar.gz", v1), nil)
+	c.add(recipe+"downloads:\n"+u.upstream.pin("/wordpress-6.8.3.tar.gz", v1), nil)
 	p := newPanel(t, func(o *EngineOptions) {
-		o.Verifier = &Verifier{HTTP: upstream.Client(), Dir: t.TempDir()}
+		o.Verifier = &Verifier{HTTP: u.upstream.Client(), Dir: t.TempDir()}
 		o.DataPaths = func(_ context.Context, r *store.Resource) ([]string, error) {
 			return []string{"/srv/databases/" + string(r.ID)}, nil
 		}
 	})
-	var db store.ID
-	ag := &snapshotAgent{applied: func() int64 {
-		r, err := p.store.Get(ctx, db)
+	u.p = p
+	u.agent = &snapshotAgent{applied: func() int64 {
+		r, err := p.store.Get(ctx, u.db)
 		if err != nil {
 			return -1
 		}
 		st, _ := r.CommonStatus()
 		return st.ObservedGeneration
 	}}
-	p.runner.Agent = ag
+	p.runner.Agent = u.agent
 	cat := p.addCatalog(t, c, c.srv.URL)
 	if _, err := p.catalogs.Sync(ctx, cat); err != nil {
 		t.Fatal(err)
@@ -275,35 +286,97 @@ func TestRefusedUpgradesWaitForTheirRetry(t *testing.T) {
 	if cs := p.submit(t, req); cs.State != changeset.StateApplied {
 		t.Fatalf("install: %s %s", cs.State, cs.Error)
 	}
-	inst := req.Changes[0].ID
+	u.inst = req.Changes[0].ID
 	for _, ch := range req.Changes {
 		if ch.Kind == "databases.database" {
-			db = ch.ID
+			u.db = ch.ID
 		}
 	}
 
-	// 6.9.0 renames the database and adds a cache in front of the site.
 	next := strings.Replace(recipe, `version: "6.8.3"`, `version: "6.9.0"`, 1)
 	next = strings.Replace(next, "spec: {name: wordpress,", "spec: {name: wordpress69,", 1)
 	next = strings.Replace(next, "resources:\n", "resources:\n  - name: cache\n    kind: web.site\n    dependsOn: [db]\n    spec: {domains: [\"cache.${inputs.domain}\"], php: \"8.4\", workers: 1, database: \"${resources.db.id}\"}\n", 1)
-	c.add(next+"downloads:\n"+upstream.pin("/wordpress-6.9.0.tar.gz", v2), nil)
+	c.add(next+"downloads:\n"+u.upstream.pin("/wordpress-6.9.0.tar.gz", v2), nil)
 	if _, err := p.catalogs.Sync(ctx, cat); err != nil {
 		t.Fatal(err)
 	}
-	up, err := p.recipes.UpgradeRequest(ctx, inst, UpgradeInput{})
+	if u.req, err = p.recipes.UpgradeRequest(ctx, u.inst, UpgradeInput{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range u.req.Changes {
+		if ch.Op == changeset.OpCreate && ch.Kind == "web.site" {
+			u.cache = ch.ID
+		}
+	}
+	return u
+}
+
+// installation reads the installation as it is now.
+func (u *upgrade) installation(t *testing.T) *store.Object[InstallationSpec, InstallationStatus] {
+	t.Helper()
+	obj, err := InstallationKind.Get(context.Background(), u.p.store, u.inst)
 	if err != nil {
 		t.Fatal(err)
 	}
-	upstream.setDown(true)
-	cs := p.submit(t, up)
+	return obj
+}
+
+// undo undoes a change set and returns the undo once its job ended.
+func (p *panel) undo(t *testing.T, cs *changeset.ChangeSet) *changeset.ChangeSet {
+	t.Helper()
+	ctx := context.Background()
+	undo, err := p.engine.Undo(ctx, changeset.UndoRequest{Actor: p.admin, ChangeSet: cs.ID})
+	if err != nil {
+		t.Fatalf("undoing %q: %v", cs.Title, err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if _, err := p.jobs.Wait(wctx, undo.Job); err != nil {
+		t.Fatal(err)
+	}
+	final, err := p.engine.Get(ctx, undo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return final
+}
+
+// asBefore checks that the installation and what it made are as 6.8.3
+// had them, in place: the installation at 6.8.3, its database by its
+// first name, and no cache.
+func (u *upgrade) asBefore(t *testing.T, when string) {
+	t.Helper()
+	ctx := context.Background()
+	if obj := u.installation(t); obj.Spec.Version != "6.8.3" || obj.Status.Applied != "6.8.3" || obj.Status.Phase != store.PhaseReady || obj.Status.ObservedGeneration != obj.Generation {
+		t.Errorf("%s, the installation = %s, %+v", when, obj.Spec.Version, obj.Status)
+	}
+	db, err := u.p.store.Get(ctx, u.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec databaseSpec
+	json.Unmarshal(db.Spec, &spec)
+	if st, _ := db.CommonStatus(); spec.Name != "wordpress" || st.Phase != store.PhaseReady || st.ObservedGeneration != db.Generation {
+		t.Errorf("%s, the database = %s, generation %d, %+v", when, spec.Name, db.Generation, st)
+	}
+	if r, err := u.p.store.Get(ctx, u.cache); err == nil && !r.Deleted() {
+		t.Errorf("%s, the cache is there: %+v", when, r.Meta)
+	}
+}
+
+// An upgrade the installation refused, its new upstream file out of reach,
+// leaves what it changes as it was until its change set is retried: the
+// resync applies none of the resources' new settings and takes none of the
+// snapshots the upgrade takes first, and the retry takes them before
+// anything of the upgrade applies.
+func TestRefusedUpgradesWaitForTheirRetry(t *testing.T) {
+	ctx := context.Background()
+	u := newUpgrade(t)
+	p, db, cache, inst := u.p, u.db, u.cache, u.inst
+	u.upstream.setDown(true)
+	cs := p.submit(t, u.req)
 	if cs.State != changeset.StateFailed || !strings.Contains(cs.Error, "Nothing of WordPress 6.9.0 was installed") {
 		t.Fatalf("an upgrade whose file is out of reach: %s %s", cs.State, cs.Error)
-	}
-	var cache store.ID
-	for _, ch := range up.Changes {
-		if ch.Op == changeset.OpCreate && ch.Kind == "web.site" {
-			cache = ch.ID
-		}
 	}
 	unchanged := func(when string) {
 		t.Helper()
@@ -313,18 +386,17 @@ func TestRefusedUpgradesWaitForTheirRetry(t *testing.T) {
 		if st, _ := p.statusOf(t, cache); st.ObservedGeneration != 0 || !waits(st) {
 			t.Errorf("%s, the cache = %+v", when, st)
 		}
-		if got := ag.snapshots(); len(got) != 0 {
+		if got := u.agent.snapshots(); len(got) != 0 {
 			t.Errorf("%s, snapshots were taken: %v", when, got)
 		}
-		obj, _ := InstallationKind.Get(ctx, p.store, inst)
-		if obj.Status.Applied != "6.8.3" || obj.Status.Phase != store.PhaseFailed {
+		if obj := u.installation(t); obj.Status.Applied != "6.8.3" || obj.Status.Phase != store.PhaseFailed {
 			t.Errorf("%s, the installation = %+v", when, obj.Status)
 		}
 	}
 
 	p.resync(t)
 	unchanged("after the resync")
-	upstream.setDown(false)
+	u.upstream.setDown(false)
 	p.resync(t)
 	unchanged("after the resync once the file is back")
 
@@ -332,13 +404,13 @@ func TestRefusedUpgradesWaitForTheirRetry(t *testing.T) {
 		t.Fatalf("the retry: %s %s", cs.State, cs.Error)
 	}
 	// The snapshot came first, while the database was as 6.8.3 left it.
-	if got := ag.snapshots(); !slices.Equal(got, []int64{1}) {
+	if got := u.agent.snapshots(); !slices.Equal(got, []int64{1}) {
 		t.Errorf("snapshots taken with the database at generations %v, want [1]", got)
 	}
 	if st, gen := p.statusOf(t, db); st.Phase != store.PhaseReady || st.ObservedGeneration != gen {
 		t.Errorf("the database once retried = %+v", st)
 	}
-	if obj, _ := InstallationKind.Get(ctx, p.store, inst); obj.Status.Applied != "6.9.0" {
+	if obj := u.installation(t); obj.Status.Applied != "6.9.0" {
 		t.Errorf("the installation once retried = %+v", obj.Status)
 	}
 	if st, _ := p.statusOf(t, cache); st.Phase != store.PhaseReady {
@@ -349,4 +421,79 @@ func TestRefusedUpgradesWaitForTheirRetry(t *testing.T) {
 	if code := i18n.CodeOf(p.recipes.Gate(ctx, p.store, &store.Resource{Meta: store.Meta{ID: db, Labels: map[string]string{"racksail.com/installation": string(inst)}}})); code != "" {
 		t.Errorf("a resource of an installation in place waits: %s", code)
 	}
+}
+
+// Undoing an upgrade puts the installation back first, as the upgrade
+// changed it first, so what it made goes back with it rather than waiting
+// for it: the undo ends applied, with the snapshot the way back takes
+// before anything else changes, and the resync leaves it all as it is.
+// Undoing the undo upgrades it again the same way.
+func TestUndoingAnUpgradePutsItBack(t *testing.T) {
+	u := newUpgrade(t)
+	p := u.p
+	upgraded := p.submit(t, u.req)
+	if upgraded.State != changeset.StateApplied {
+		t.Fatalf("upgrade: %s %s", upgraded.State, upgraded.Error)
+	}
+	if got := u.agent.snapshots(); !slices.Equal(got, []int64{1}) {
+		t.Fatalf("the upgrade's snapshots = %v", got)
+	}
+	undo := p.undo(t, upgraded)
+	if undo.State != changeset.StateApplied {
+		t.Fatalf("the undo: %s %s", undo.State, undo.Error)
+	}
+	if first := undo.Changes[0]; first.ID != u.inst || first.Op != changeset.OpUpdate {
+		t.Errorf("the undo starts with %s %s", first.Op, first.ID)
+	}
+	// The database was as 6.9.0 left it, generation 2, when the way back
+	// took its snapshot.
+	if got := u.agent.snapshots(); !slices.Equal(got, []int64{1, 2}) {
+		t.Errorf("snapshots taken with the database at generations %v, want [1 2]", got)
+	}
+	u.asBefore(t, "once undone")
+	if got, _ := p.engine.Get(context.Background(), upgraded.ID); got.State != changeset.StateUndone {
+		t.Errorf("the upgrade = %s", got.State)
+	}
+	p.resync(t)
+	u.asBefore(t, "after the resync")
+
+	redo := p.undo(t, undo)
+	if redo.State != changeset.StateApplied {
+		t.Fatalf("undoing the undo: %s %s", redo.State, redo.Error)
+	}
+	if obj := u.installation(t); obj.Status.Applied != "6.9.0" || obj.Status.Phase != store.PhaseReady {
+		t.Errorf("upgraded again, the installation = %+v", obj.Status)
+	}
+	if st, gen := p.statusOf(t, u.cache); st.Phase != store.PhaseReady || st.ObservedGeneration != gen {
+		t.Errorf("upgraded again, the cache = %+v", st)
+	}
+	if got := u.agent.snapshots(); !slices.Equal(got, []int64{1, 2, 3}) {
+		t.Errorf("snapshots taken with the database at generations %v, want [1 2 3]", got)
+	}
+}
+
+// Undoing an upgrade the installation refused, as its error suggests, puts
+// back what the upgrade wrote and frees what it holds: the installation is
+// in place at the version it had, with nothing to check or snapshot, so
+// what the upgrade changed goes back and what it added goes, and the
+// resync finds nothing waiting.
+func TestUndoingARefusedUpgradePutsItBack(t *testing.T) {
+	u := newUpgrade(t)
+	p := u.p
+	u.upstream.setDown(true)
+	refused := p.submit(t, u.req)
+	if refused.State != changeset.StateFailed {
+		t.Fatalf("an upgrade whose file is out of reach: %s %s", refused.State, refused.Error)
+	}
+	undo := p.undo(t, refused)
+	if undo.State != changeset.StateApplied {
+		t.Fatalf("the undo: %s %s", undo.State, undo.Error)
+	}
+	u.asBefore(t, "once undone")
+	if got := u.agent.snapshots(); len(got) != 0 {
+		t.Errorf("snapshots were taken: %v", got)
+	}
+	u.upstream.setDown(false)
+	p.resync(t)
+	u.asBefore(t, "after the resync")
 }
