@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 5.4.45 for linux/amd64; recipe d7e6eb1a5c0c13afce485aa9b074c8ca52939014c4fd81603a11b2f9b8c1326c.
+# Builds PHP 5.4.45 for linux/amd64; recipe e02a81658135d8b8436a01c4a532ee66f7bc825cff812a258afed9ec270d1a50.
 # Written by Racksail's builder; it runs in a Debian jessie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/d7e6eb1a5c0c13afce485aa9b074c8ca52939014c4fd81603a11b2f9b8c1326c
+PREFIX=/opt/racksail/runtimes/builds/e02a81658135d8b8436a01c4a532ee66f7bc825cff812a258afed9ec270d1a50
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -20,6 +20,7 @@ if [ -e "/usr/lib/$MULTIARCH/libgmp.so" ]; then ln -sf "/usr/lib/$MULTIARCH/libg
 cd "$WORK/php"
 step 'Configuring PHP 5.4.45'
 sed -i 's/-lsystemd-daemon/-lsystemd/g' configure
+cp "$(automake --print-libdir)/config.guess" "$(automake --print-libdir)/config.sub" .
 ./configure \
 	--prefix="$PREFIX" \
 	--with-config-file-path="$PREFIX/etc" \

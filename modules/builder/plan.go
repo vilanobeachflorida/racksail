@@ -391,6 +391,10 @@ func renderPHP(b *strings.Builder, p BuildPlan) {
 		// PHP 5.4's configure looks for sd_notify in libsystemd-daemon
 		// only, which systemd 209 merged into libsystemd.
 		w("sed -i 's/-lsystemd-daemon/-lsystemd/g' configure")
+		// Its config.guess and config.sub, from 2008, don't know arm64,
+		// and automake's do. make install copies them to where phpize
+		// takes them from, so the extensions get them too.
+		w(`cp "$(automake --print-libdir)/config.guess" "$(automake --print-libdir)/config.sub" .`)
 	}
 	w("./configure \\")
 	opts := phpOptions(p)
