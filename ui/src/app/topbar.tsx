@@ -50,7 +50,16 @@ export function Breadcrumbs() {
     .filter(({ match, title }) => title !== "" && match.pathname !== "/")
     .filter(({ match }, i, all) => all.findIndex((m) => m.match.pathname === match.pathname) === i);
   return (
-    <nav aria-label={intl.formatMessage(messages.breadcrumb)} className="min-w-0">
+    // Phones have no room beside the top bar's buttons, so the page's name
+    // takes a row of its own under them, as wide as the bar; wider screens
+    // have it between the logo and the buttons.
+    <nav
+      aria-label={intl.formatMessage(messages.breadcrumb)}
+      className={cn(
+        "order-last min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-auto",
+        trail.length === 0 && "hidden sm:block",
+      )}
+    >
       <ol className="flex min-w-0 items-center gap-1 text-sm">
         <li className="hidden shrink-0 sm:block">
           <Link
@@ -197,7 +206,7 @@ export function TopBar({ runningJobs }: { runningJobs: number }) {
   const shell = useShell();
   const brandName = useBrandName();
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-border border-b bg-card px-3 sm:px-4">
+    <header className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 border-border border-b bg-card px-3 py-2.5 sm:h-14 sm:flex-nowrap sm:gap-x-2 sm:px-4 sm:py-0">
       <Button
         id="menu-button"
         variant="ghost"
@@ -217,9 +226,7 @@ export function TopBar({ runningJobs }: { runningJobs: number }) {
         <BrandLogo />
       </Link>
       <div className="mx-2 hidden h-6 w-px bg-border sm:block" aria-hidden="true" />
-      <div className="min-w-0 flex-1">
-        <Breadcrumbs />
-      </div>
+      <Breadcrumbs />
       <Button
         variant="outline"
         className="hidden w-64 justify-between gap-3 text-muted-foreground md:inline-flex lg:w-72"
@@ -238,7 +245,7 @@ export function TopBar({ runningJobs }: { runningJobs: number }) {
       <Button
         variant="ghost"
         size="icon"
-        className="md:hidden"
+        className="ms-auto sm:ms-0 md:hidden"
         aria-label={intl.formatMessage(messages.commandOpen)}
         onClick={() => shell.setCommandOpen(true)}
       >

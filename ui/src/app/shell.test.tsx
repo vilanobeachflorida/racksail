@@ -741,6 +741,32 @@ describe("a screen that fails", () => {
   });
 });
 
+describe("the top bar on phones", () => {
+  it("gives the page's name a row of its own under the buttons", async () => {
+    await shell({ path: "/web/sites" });
+    await screen.findByRole("heading", { name: "All sites" });
+    const bar = screen.getByRole("banner");
+    const trail = within(bar).getByRole("navigation", { name: "Where you are" });
+    // Layout can't be measured here, so this holds the classes that wrap
+    // the trail onto a row as wide as the bar below the phone's breakpoint
+    // and keep it between the logo and the buttons above it; the browser
+    // suite measures the name itself.
+    expect(bar).toHaveClass("flex-wrap", "sm:flex-nowrap");
+    expect(trail).toHaveClass("order-last", "basis-full", "sm:order-none", "sm:flex-1");
+    expect(within(trail).getByText("Sites")).toHaveAttribute("aria-current", "page");
+    expect(within(trail).getByText("Sites")).toHaveClass("truncate");
+  });
+
+  it("leaves no empty row on the home screen, which has no trail", async () => {
+    await shell();
+    await screen.findByRole("heading", { level: 1, name: "Home" });
+    expect(screen.getByRole("navigation", { name: "Where you are" })).toHaveClass(
+      "hidden",
+      "sm:block",
+    );
+  });
+});
+
 describe("the menu on phones", () => {
   it("opens as a sheet and closes when a page is chosen", async () => {
     const user = userEvent.setup();
