@@ -21,19 +21,21 @@ import (
 // records of the domains whose mail leaves from another address now name
 // it. Those domains and the mail server's settings are reconciled again,
 // so an account given an address for its outgoing mail sends from it, and
-// from the server's own again once the address is freed.
+// from the server's own again once the address is freed. A zone created
+// after the mail domains or the mail hostname it serves gets their records
+// too, which had nowhere to go before.
 
-// subscribeAddresses starts following the network's assignments, before
-// the module's start returns, so none is missed.
+// subscribeAddresses starts following the network's assignments, and the
+// zones created, before the module's start returns, so none is missed.
 func subscribeAddresses(svc *modules.Services) *events.Subscription {
 	if svc == nil || svc.Events == nil {
 		return nil
 	}
-	return svc.Events.Subscribe(events.Filter{Types: []string{capabilities.AddressAssigned}}, 64)
+	return svc.Events.Subscribe(events.Filter{Types: []string{capabilities.AddressAssigned, capabilities.DNSZoneCreated}}, 64)
 }
 
-// followAddresses follows the network's assignments of addresses until ctx
-// ends.
+// followAddresses follows the network's assignments of addresses, and the
+// zones created, until ctx ends.
 func (m *Module) followAddresses(ctx context.Context, sub *events.Subscription) {
 	if sub == nil {
 		return
@@ -46,6 +48,14 @@ func (m *Module) followAddresses(ctx context.Context, sub *events.Subscription) 
 		case e, ok := <-sub.C:
 			if !ok {
 				return
+			}
+			if e.Type == capabilities.DNSZoneCreated {
+				if err := m.zoneCreated(ctx, e.Subject); err != nil && ctx.Err() == nil {
+					if svc := m.services(); svc != nil && svc.Log != nil {
+						svc.Log.Warn("adding mail's records to a new zone", "zone", e.Subject, "error", err)
+					}
+				}
+				continue
 			}
 			var a capabilities.AddressAssignment
 			if json.Unmarshal(e.Data, &a) != nil {
@@ -84,8 +94,12 @@ func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssi
 	// from the records, so the mail server and the domains are reconciled
 	// again whether or not the records could be moved; they are planned
 	// afresh when another change to the zones got in first.
+	title := "Point mail's records at " + a.Address
+	if a.Owner == "" {
+		title = "Point mail's records away from " + a.Address
+	}
 	for range recordAttempts {
-		if err = m.pointRecords(ctx, svc, a, srv, domains); !store.ErrConflict.Is(err) {
+		if err = m.pointRecords(ctx, svc, title, srv, domains); !store.ErrConflict.Is(err) {
 			break
 		}
 	}
@@ -107,10 +121,75 @@ func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssi
 // first.
 const recordAttempts = 3
 
+// zoneCreated puts the records of the mail domains a new zone serves, and
+// of the mail hostname when it is in it, in the zone, in one change set:
+// they asked for them while no zone here served their names. Those
+// domains are reconciled again.
+func (m *Module) zoneCreated(ctx context.Context, zone store.ID) error {
+	svc := m.services()
+	if svc == nil || svc.Store == nil {
+		return nil
+	}
+	dns, err := capabilities.DNS.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	rd := svc.Store
+	var name string
+	// in reports whether the zone serves a name of an owner of scope that
+	// may keep records in it: its own, or any for the server's own.
+	in := func(n string, scope store.Scope) bool {
+		z, ok, err := dns.Zone(ctx, rd, n)
+		if err != nil || !ok || z.ID != zone || (z.Scope != scope && scope.Level != store.ScopeServer) {
+			return false
+		}
+		name = z.Name
+		return true
+	}
+	var domains []*store.Object[DomainSpec, DomainStatus]
+	q := store.Query{Limit: store.MaxLimit}
+	for {
+		page, next, err := Domain.List(ctx, rd, q)
+		if err != nil {
+			return err
+		}
+		for _, d := range page {
+			if !d.Deleted() && d.Spec.DNS != "manual" && in(d.Spec.Name, d.Scope) {
+				domains = append(domains, d)
+			}
+		}
+		if next == "" {
+			break
+		}
+		q.Cursor = next
+	}
+	srv, err := serverOf(ctx, rd)
+	if err != nil {
+		return err
+	}
+	if srv != nil && !in(m.hostname(ctx, rd), store.ServerScope()) {
+		srv = nil
+	}
+	if len(domains) == 0 && srv == nil {
+		return nil
+	}
+	for range recordAttempts {
+		if err = m.pointRecords(ctx, svc, "Add mail's records to "+name, srv, domains); !store.ErrConflict.Is(err) {
+			break
+		}
+	}
+	if svc.Modules != nil {
+		for _, d := range domains {
+			svc.Modules.Enqueue(d.ID, "the zone of its name was created")
+		}
+	}
+	return err
+}
+
 // pointRecords submits the change set that points the mail hostname's
-// address records and the domains' SPF records at the addresses mail is
+// address records and the domains' records at the addresses mail is
 // reached at and leaves from now.
-func (m *Module) pointRecords(ctx context.Context, svc *modules.Services, a capabilities.AddressAssignment, srv *store.Object[ServerSpec, ServerStatus], domains []*store.Object[DomainSpec, DomainStatus]) error {
+func (m *Module) pointRecords(ctx context.Context, svc *modules.Services, title string, srv *store.Object[ServerSpec, ServerStatus], domains []*store.Object[DomainSpec, DomainStatus]) error {
 	dns, err := capabilities.DNS.Get(svc.Capabilities)
 	if err != nil {
 		return nil
@@ -145,10 +224,6 @@ func (m *Module) pointRecords(ctx context.Context, svc *modules.Services, a capa
 	}
 	if len(changes) == 0 || svc.Pipeline == nil {
 		return nil
-	}
-	title := "Point mail's records at " + a.Address
-	if a.Owner == "" {
-		title = "Point mail's records away from " + a.Address
 	}
 	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("mail"), Title: title, Changes: changes})
 	return err

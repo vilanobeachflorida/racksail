@@ -40,7 +40,7 @@ A mail domain belongs to an account. **Add a mail domain** asks for its name and
 
 ### DNS records
 
-The domain's page lists every record its mail needs: the MX, SPF, DKIM keys and DMARC records, MTA-STS and TLS reporting records, and the names mail apps look up. When this server's [DNS](../dns/) serves the zone, it keeps them itself, and a record that would clash with one already in the zone is shown with what it clashes with; nothing in the zone is overwritten. Otherwise, copy each record to wherever the domain's DNS is hosted.
+The domain's page lists every record its mail needs: the MX, SPF, DKIM keys and DMARC records, MTA-STS and TLS reporting records, and the names mail apps look up. When this server's [DNS](../dns/) serves the zone, it keeps them itself, and a record that would clash with one already in the zone is shown with what it clashes with; nothing in the zone is overwritten. A zone created after the domain gets them too. Otherwise, copy each record to wherever the domain's DNS is hosted.
 
 The mail hostname, such as `mail.example.com`, is every domain's MX and the name its certificate is for. When this server's DNS serves its zone, its address records are kept too, with the record that lets it take every domain's DMARC reports, `*._report._dmarc.` and the hostname, so no domain needs one there.
 
