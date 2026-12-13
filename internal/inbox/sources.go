@@ -428,12 +428,16 @@ func (c Certificates) Items(ctx context.Context, q Query) ([]Item, error) {
 		soon = 14 * 24 * time.Hour
 	}
 	var out []Item
+	// The edge reads the certificates uploaded for sites from where the
+	// agent installs them, under the names it lists them by.
+	reported := map[string]bool{}
 	if c.Edge != nil {
 		certs, err := c.Edge(ctx)
 		if err != nil {
 			return nil, err
 		}
 		for _, cert := range certs {
+			reported[cert.Subject] = true
 			it, ok := c.edgeItem(ctx, cert, q.Now, soon)
 			if ok {
 				out = append(out, it)
@@ -449,28 +453,65 @@ func (c Certificates) Items(ctx context.Context, q Query) ([]Item, error) {
 			left := cert.NotAfter.Sub(q.Now)
 			// As for the edge's own, the local CA's certificates renew
 			// themselves well before they expire, so only one that expired
-			// anyway needs attention.
-			if left > soon || (left > 0 && edge.IssuedByLocalCA(cert.IssuerName)) {
+			// anyway needs attention. One the edge serves has its item,
+			// with the sites that use it, already.
+			if left > soon || (left > 0 && edge.IssuedByLocalCA(cert.IssuerName)) || reported[cert.Name] {
 				continue
 			}
-			it := certificateItem("certificate:installed:"+cert.Name, cert.Name, cert.NotAfter, q.Now)
+			// A certificate installed under the ID of the resource it came
+			// from, as one uploaded for sites is, is that resource's, and
+			// named by what it is for.
+			owner, name := c.resource(ctx, store.ID(cert.Name)), cert.Name
+			if owner != nil && len(cert.DNSNames) > 0 {
+				name = cert.DNSNames[0]
+			}
+			it := certificateItem("certificate:installed:"+cert.Name, name, cert.NotAfter, q.Now)
 			it.Version = version(cert.FingerprintSHA256)
 			it.Access = Access{Permission: PermServerRead, Scope: store.ServerScope()}
+			about(&it, owner)
 			out = append(out, it)
 		}
 	}
 	return out, nil
 }
 
+// resource is the resource an item is about, nil when there is none.
+func (c Certificates) resource(ctx context.Context, id store.ID) *store.Resource {
+	if c.Store == nil || id == "" || id == edge.PanelOwner {
+		return nil
+	}
+	res, err := c.Store.Get(ctx, id)
+	if err != nil {
+		return nil
+	}
+	return res
+}
+
+// about makes an item about a resource, which whoever may read it sees.
+func about(it *Item, res *store.Resource) {
+	if res == nil {
+		return
+	}
+	meta := res.Meta
+	it.Subject, it.Kind, it.Scope, it.Access = res.ID, res.Kind, res.Scope, Access{Resource: &meta}
+	it.Actions = append(it.Actions, Action{Type: ActionOpenResource, Title: "Open", Target: string(res.ID)})
+}
+
 // edgeItem describes a certificate of the edge that needs attention.
 func (c Certificates) edgeItem(ctx context.Context, cert edge.Certificate, now time.Time, soon time.Duration) (Item, bool) {
+	// An uploaded certificate is kept under the name it is installed by,
+	// which says nothing to people; what it is for does.
+	name := cert.Subject
+	if cert.Source == "uploaded" && len(cert.Names) > 0 {
+		name = cert.Names[0]
+	}
 	var it Item
 	switch {
 	case cert.Status == edge.CertFailed:
 		it = Item{
 			ID: "certificate:" + cert.Subject, Category: CategoryCertificate, Severity: events.SeverityError, Code: "certificate_failed",
-			Params: map[string]string{"name": cert.Subject, "error": cert.Error},
-			Title:  "The certificate for " + cert.Subject + " couldn't be obtained", Message: cert.Error, Time: now,
+			Params: map[string]string{"name": name, "error": cert.Error},
+			Title:  "The certificate for " + name + " couldn't be obtained", Message: cert.Error, Time: now,
 		}
 	case cert.Status == edge.CertExpired || (cert.Status == edge.CertValid && cert.NotAfter.Sub(now) <= soon):
 		// Certificates from the local CA renew themselves well before they
@@ -480,7 +521,7 @@ func (c Certificates) edgeItem(ctx context.Context, cert edge.Certificate, now t
 		if cert.Source == "local" && cert.Status != edge.CertExpired {
 			return Item{}, false
 		}
-		it = certificateItem("certificate:"+cert.Subject, cert.Subject, cert.NotAfter, now)
+		it = certificateItem("certificate:"+cert.Subject, name, cert.NotAfter, now)
 	default:
 		return Item{}, false
 	}
@@ -489,17 +530,10 @@ func (c Certificates) edgeItem(ctx context.Context, cert edge.Certificate, now t
 	it.Access = Access{Permission: PermServerRead, Scope: store.ServerScope()}
 	// Whoever may read a resource that uses the certificate may see it.
 	for _, owner := range cert.Owners {
-		if c.Store == nil || owner == edge.PanelOwner {
-			continue
+		if res := c.resource(ctx, owner); res != nil {
+			about(&it, res)
+			break
 		}
-		res, err := c.Store.Get(ctx, owner)
-		if err != nil {
-			continue
-		}
-		meta := res.Meta
-		it.Subject, it.Kind, it.Scope, it.Access = res.ID, res.Kind, res.Scope, Access{Resource: &meta}
-		it.Actions = append(it.Actions, Action{Type: ActionOpenResource, Title: "Open", Target: string(res.ID)})
-		break
 	}
 	return it, true
 }

@@ -112,7 +112,7 @@ When the DNS module hosts the zone, the site's records are made there, pointing 
 
 The edge gets a certificate for each verified domain by itself. To serve one of your own instead, such as one from your organization's authority, upload it with **Upload a certificate**, in the command bar or on a site's **Domains** tab: its chain in PEM, the certificate itself first, and its private key. The certificate is checked against its key before anything changes, and installed for the edge. Each of the account's sites then serves the names it is for with it while it is valid, and a wildcard covers the names one level below its own. Of two certificates for the same name, the one that lasts longer serves it.
 
-A certificate that has expired isn't accepted, and once one expires its names go back to certificates the edge gets itself, at the sites' next check within 15 minutes. Uploaded certificates aren't renewed: upload the renewed one in its place. Deleting a certificate does the same at once. Its key is kept with the panel's secrets, and backups keep both with the account's settings.
+A certificate that has expired isn't accepted, and once one expires its names go back to certificates the edge gets itself, then and there. One that isn't valid yet is accepted, and serves its names from when it is. Uploaded certificates aren't renewed: upload the renewed one in its place. Deleting a certificate does the same at once. Its key is kept with the panel's secrets, and backups keep both with the account's settings.
 
 Certificates come over in an account's archive, and from other panels: a migration brings each valid certificate with its key and chain, unless the import renames a domain it is for, in which case the edge gets one for the new name.
 

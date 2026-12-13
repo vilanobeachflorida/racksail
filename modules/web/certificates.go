@@ -293,6 +293,8 @@ func (r *certificateReconciler) Notify(_ context.Context, before *store.Resource
 	if !was.Deleted() && was.Status.Installed == now.Installed && was.Status.Fingerprint == now.Fingerprint && slices.Equal(was.Status.Names, now.Names) {
 		return nil
 	}
+	// When it starts and stops being valid may have changed too.
+	r.m.certificatesChanged()
 	var out []reconcile.Dependent
 	for _, id := range append(slices.Clone(was.Status.Sites), now.Sites...) {
 		if !slices.ContainsFunc(out, func(d reconcile.Dependent) bool { return d.ID == id }) {
@@ -339,6 +341,93 @@ func coveringName(names []string, host string) string {
 		return "*." + parent
 	}
 	return ""
+}
+
+// certificatesChanged wakes followCertificates.
+func (m *Module) certificatesChanged() {
+	select {
+	case m.certificates <- struct{}{}:
+	default:
+	}
+}
+
+// followCertificates has an account's sites reconciled when one of its
+// uploaded certificates becomes valid and when it expires, so the names
+// it covers change certificates then, rather than at the sites' next
+// resync. A turn missed while the panel was down is the startup resync's.
+func (m *Module) followCertificates(ctx context.Context, enqueue func(store.ID, string)) {
+	since := time.Now()
+	for {
+		now := time.Now()
+		wait := housekeepingEvery
+		if svc := m.svc(); svc != nil && svc.Store != nil {
+			next, err := certificateTurns(ctx, svc.Store, since, now, enqueue)
+			switch {
+			case err != nil && ctx.Err() == nil:
+				// The turns since then are looked for again.
+				m.log().Warn("following when uploaded certificates start and stop being valid", "error", err)
+				wait = time.Minute
+			case err == nil:
+				since = now
+				if !next.IsZero() {
+					wait = min(wait, next.Sub(now))
+				}
+			}
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		case <-m.certificates:
+			timer.Stop()
+		}
+	}
+}
+
+// certificateTurns has the sites reconciled whose names an uploaded
+// certificate covers that became valid or expired after since and by now,
+// and returns when the next one does, or zero when none will.
+func certificateTurns(ctx context.Context, rd store.Reader, since, now time.Time, enqueue func(store.ID, string)) (time.Time, error) {
+	var next time.Time
+	q := store.Query{Kind: Certificate.Name(), Limit: store.MaxLimit}
+	for {
+		page, cursor, err := Certificate.List(ctx, rd, q)
+		if err != nil {
+			return time.Time{}, err
+		}
+		for _, c := range page {
+			st := c.Status
+			if c.Deleted() || st.Installed == "" {
+				continue
+			}
+			for _, turn := range []struct {
+				at     time.Time
+				reason string
+			}{
+				{st.NotBefore, "a certificate uploaded for its names became valid"},
+				{st.NotAfter, "a certificate uploaded for its names expired"},
+			} {
+				switch {
+				case turn.at.After(since) && !turn.at.After(now):
+					sites, err := sitesFor(ctx, rd, c.Scope, st.Names)
+					if err != nil {
+						return time.Time{}, err
+					}
+					for _, id := range sites {
+						enqueue(id, turn.reason)
+					}
+				case turn.at.After(now) && (next.IsZero() || turn.at.Before(next)):
+					next = turn.at
+				}
+			}
+		}
+		if cursor == "" {
+			return next, nil
+		}
+		q.Cursor = cursor
+	}
 }
 
 // installedCert is an uploaded certificate the edge has, which a site's

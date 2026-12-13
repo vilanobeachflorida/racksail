@@ -296,6 +296,103 @@ func TestTheLongestLastingCertificateServesAName(t *testing.T) {
 	}
 }
 
+// The sites whose names an uploaded certificate covers are reconciled when
+// it becomes valid and when it expires, as the sites judge it then, and
+// a certificate that changes has the times looked for again at once.
+func TestSitesTakeUpAndLetGoOfUploadedCertificatesOnTime(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	shop := e.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackStatic}, nil)
+	blog := e.create(t, SiteSpec{Name: "blog", Domains: []SiteDomain{{Name: "blog.example.org"}}, Stack: StackStatic}, nil)
+	now := time.Now()
+	later := e.upload(t, "Later", issue(t, []string{"shop.example.com"}, now.Add(time.Hour), now.Add(2*time.Hour)))
+	yearly := e.upload(t, "Yearly", valid(t, "blog.example.org"))
+	from, until := later.Status.NotBefore, later.Status.NotAfter
+	if from.IsZero() || until.IsZero() || yearly.Status.NotAfter.IsZero() {
+		t.Fatalf("the certificates' statuses lack their times: %+v, %+v", later.Status, yearly.Status)
+	}
+
+	type queued struct {
+		site   store.ID
+		reason string
+	}
+	turns := func(since, at time.Time) ([]queued, time.Time) {
+		t.Helper()
+		var got []queued
+		next, err := certificateTurns(ctx, e.Store, since, at, func(id store.ID, reason string) { got = append(got, queued{id, reason}) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got, next
+	}
+	if got, next := turns(now, now); len(got) != 0 || !next.Equal(from) {
+		t.Errorf("before anything turns: %v, next at %v rather than %v", got, next, from)
+	}
+	got, next := turns(now, from)
+	if want := []queued{{shop.ID, "a certificate uploaded for its names became valid"}}; !slices.Equal(got, want) || !next.Equal(until) {
+		t.Errorf("when one becomes valid: %v, next at %v; want %v, next at %v", got, next, want, until)
+	}
+	got, next = turns(from, until)
+	if want := []queued{{shop.ID, "a certificate uploaded for its names expired"}}; !slices.Equal(got, want) || !next.Equal(yearly.Status.NotAfter) {
+		t.Errorf("when it expires: %v, next at %v; want %v, next at %v", got, next, want, yearly.Status.NotAfter)
+	}
+	// The sites judge it at those times as the turns do.
+	for _, c := range []struct {
+		at     time.Time
+		serves bool
+	}{{from.Add(-time.Nanosecond), false}, {from, true}, {until.Add(-time.Nanosecond), true}, {until, false}} {
+		certs, err := accountCertificates(ctx, e.Store, e.scope, c.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if serves := certificateFor(certs, "shop.example.com") == later.Status.Installed; serves != c.serves {
+			t.Errorf("at %v the certificate serves shop.example.com: %v", c.at, serves)
+		}
+	}
+	if got, _ := turns(until, until.Add(time.Hour)); len(got) != 0 {
+		t.Errorf("nothing turned and %v were reconciled", got)
+	}
+	if got, _ := turns(yearly.Status.NotAfter.Add(-time.Second), yearly.Status.NotAfter); len(got) != 1 || got[0].site != blog.ID {
+		t.Errorf("when the other expires: %v", got)
+	}
+}
+
+// A site is reconciled as soon as its uploaded certificate expires, the
+// follower having looked again when the certificate was installed rather
+// than sleeping through it.
+func TestAnExpiringCertificatesSiteIsReconciledThen(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := newTestEnv(t)
+	shop := e.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackStatic}, nil)
+	// A follower of its own, with nothing to follow yet, sleeps for long.
+	m := New()
+	m.setServices(e.Services)
+	queued := make(chan store.ID, 4)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.followCertificates(ctx, func(id store.ID, _ string) { queued <- id })
+	}()
+	c := e.upload(t, "Brief", issue(t, []string{"shop.example.com"}, time.Now().Add(-time.Hour), time.Now().Add(2*time.Second)))
+	// As the certificate's reconcile tells the module once it is stored.
+	before := e.storedCertificate(t, c.ID, func(st *CertificateStatus) { st.Installed, st.Fingerprint = "", "" })
+	(&certificateReconciler{m: m}).Notify(ctx, before, modulestest.JSON(t, c.Status))
+	select {
+	case id := <-queued:
+		if id != shop.ID {
+			t.Errorf("%s was reconciled, not the site", id)
+		}
+		if time.Now().Before(c.Status.NotAfter) {
+			t.Errorf("the site was reconciled before its certificate expired at %v", c.Status.NotAfter)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the site wasn't reconciled when its certificate expired at %v", c.Status.NotAfter)
+	}
+	cancel()
+	<-done
+}
+
 // An uploaded certificate travels in the account's archive as a
 // certificate item with its chain and key, and comes back from it.
 func TestUploadedCertificatesTravelInArchives(t *testing.T) {
