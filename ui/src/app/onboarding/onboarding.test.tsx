@@ -920,6 +920,12 @@ describe("the setup wizard", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     // Without patterns, the server's alerts apply, which it keeps up to date.
     expect(sent[0]?.spec).not.toHaveProperty("events");
+    // The preview the panel couldn't make says so until it's closed.
+    const failed = await screen.findByRole("dialog", { name: "Preview the change" });
+    expect(within(failed).getByRole("alert")).toHaveTextContent("The change couldn't be previewed");
+    const [close] = within(failed).getAllByRole("button", { name: "Close" });
+    await user.click(close as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await user.type(events, "backups.*, *.failed");
     await user.click(screen.getByRole("button", { name: "Preview the change" }));
