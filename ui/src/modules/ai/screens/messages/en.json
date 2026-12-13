@@ -279,6 +279,7 @@
   "ai.providers.settings": "Settings",
   "ai.providers.settingsHelp": "What the add-on needs besides the API key, one name=value a line, such as region=eu.",
   "ai.card.shell": "Run a shell command as root",
+  "ai.card.shellReason": "Why:",
   "ai.message.tool_rounds": "I stopped after {rounds, plural, one {# round} other {# rounds}} of tools without an answer. Ask again with more detail, or in smaller steps.",
   "ai.report.title.certificates": "Certificates",
   "ai.report.title.certificates_of": "Certificates of {name}",

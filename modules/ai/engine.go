@@ -750,7 +750,7 @@ func (e *engine) toolSpecs(offered []Tool, t *turn, set settings) []ToolSpec {
 	if e.shellAllowed(t, set) {
 		specs = append(specs, ToolSpec{Name: toolShell, Description: "Proposes a shell command to run as root on the server. The person approves each command on its own before it runs. " +
 			"Use it only when no other tool can do what is needed, and say why.",
-			Schema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string","description":"The command, for /bin/sh"},"reason":{"type":"string","description":"Why it is needed"}},"required":["command","reason"]}`)})
+			Schema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string","description":"The command, for /bin/sh"},"reason":{"type":"string","description":"Why it is needed, which the person reads beside the command before approving it"}},"required":["command","reason"]}`)})
 	}
 	for _, tool := range offered {
 		desc := tool.Summary
@@ -799,6 +799,10 @@ type callOutcome struct {
 
 // maxResult bounds what a tool's result gives the model, in bytes.
 const maxResult = 24 << 10
+
+// maxReason bounds why the assistant wants a shell command, as its
+// approval shows it, in bytes.
+const maxReason = 1000
 
 // call runs one tool call as the permission mode allows.
 func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered []Tool, call ToolCall, red *redactor) callOutcome {
@@ -866,12 +870,25 @@ func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered [
 		if !e.shellAllowed(t, set) {
 			return failed(ErrShellOff.New().Error())
 		}
-		var cmd string
+		var cmd, reason string
 		_ = json.Unmarshal(args["command"], &cmd)
-		if strings.TrimSpace(cmd) == "" {
+		_ = json.Unmarshal(args["reason"], &reason)
+		reason = strings.TrimSpace(reason)
+		switch {
+		case strings.TrimSpace(cmd) == "":
 			return failed("no command was given")
+		case reason == "":
+			return failed("no reason was given: say why the command is needed, which the person reads before approving it")
 		}
-		data, _ := json.Marshal(map[string]string{"command": cmd})
+		if err := (ShellInput{Command: cmd}).Validate(); err != nil {
+			return failed(err.Error())
+		}
+		if p := placeholderIn(cmd); p != "" {
+			return failed(placeholderRefusal(p))
+		}
+		// The person reads why the assistant wants the command beside it,
+		// which says what it is for when the command alone doesn't.
+		data, _ := json.Marshal(map[string]string{"command": cmd, "reason": truncate(reason, maxReason)})
 		return result(ToolResult{Risk: store.RiskHigh, State: CallWaiting}, "Waiting for the person to approve the command before it runs.",
 			Card{Type: "approval", Title: "Run a shell command as root", ID: call.ID, Data: data})
 	}

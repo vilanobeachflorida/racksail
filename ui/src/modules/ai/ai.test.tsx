@@ -670,6 +670,43 @@ describe("the assistant dock", () => {
     await waitFor(() => expect(decided).toEqual({ approve: true }));
   });
 
+  it("says why the assistant wants a shell command beside it", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("racksail.ai.conversation", "aiconv_1");
+    const waiting = detail({
+      waiting: ["call_1"],
+      messages: [
+        message(1, "user", { text: "Restart nginx" }),
+        message(2, "tool", {
+          tool: { callId: "call_1", name: "run_shell", risk: "high", state: "waiting" },
+          cards: [
+            {
+              type: "approval",
+              id: "call_1",
+              title: "Run a shell command as root",
+              data: {
+                command: "systemctl restart nginx",
+                reason: "nginx stopped answering after the certificate renewed",
+              },
+            },
+          ],
+        }),
+      ],
+    });
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({ "GET /api/v1/ai/conversations/aiconv_1": () => json(waiting) }),
+    });
+    const dock = await openDock(user);
+    expect(await within(dock).findByText("systemctl restart nginx")).toBeInTheDocument();
+    expect(within(dock).getByText("Why:")).toBeInTheDocument();
+    expect(
+      within(dock).getByText("nginx stopped answering after the certificate renewed"),
+    ).toBeInTheDocument();
+    expect(within(dock).getByRole("button", { name: "Run as root" })).toBeInTheDocument();
+  });
+
   it("stops offering a call decided elsewhere", async () => {
     const user = userEvent.setup();
     sessionStorage.setItem("racksail.ai.conversation", "aiconv_1");
