@@ -120,7 +120,7 @@ func (m *Module) serverName() (string, string) {
 
 // Kinds implements modules.KindProvider.
 func (m *Module) Kinds() []store.Kind {
-	return []store.Kind{Site, Runtime, Preview}
+	return []store.Kind{Site, Runtime, Preview, Certificate}
 }
 
 // Reconcilers implements modules.ReconcilerProvider.
@@ -130,6 +130,7 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 		sites,
 		&runtimeReconciler{m: m},
 		&previewReconciler{site: sites},
+		&certificateReconciler{m: m},
 	}
 }
 

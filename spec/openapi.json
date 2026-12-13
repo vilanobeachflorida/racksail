@@ -71230,6 +71230,297 @@
         },
         "type": "object"
       },
+      "WebCertificate": {
+        "additionalProperties": false,
+        "description": "Certificate: A certificate uploaded with its private key, such as one bought from a certificate authority. While it is valid, the account's sites serve the names it is for with it, in place of the certificates the edge obtains for them.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/WebCertificateSpec",
+            "description": "What the certificate should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WebCertificateStatus",
+            "description": "What Racksail last saw of the certificate, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "WebCertificateCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new certificate.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with cert_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "scope": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              }
+            ],
+            "description": "The account it belongs to"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/WebCertificateSpec",
+            "description": "The new certificate's settings"
+          }
+        },
+        "required": [
+          "spec",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "WebCertificateList": {
+        "additionalProperties": false,
+        "description": "One page of certificates.",
+        "properties": {
+          "items": {
+            "description": "The certificates on this page",
+            "items": {
+              "$ref": "#/components/schemas/WebCertificate"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "WebCertificateSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "chain": {
+            "description": "The certificate and the intermediate certificates that vouch for it, in PEM, the certificate first",
+            "maxLength": 65536,
+            "minLength": 1,
+            "type": "string"
+          },
+          "key": {
+            "description": "The certificate's private key, in PEM, which is stored apart and never shown again",
+            "type": "string"
+          },
+          "name": {
+            "description": "What you call the certificate, such as the name it is for",
+            "examples": [
+              "shop.example.com"
+            ],
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "chain",
+          "key"
+        ],
+        "type": "object"
+      },
+      "WebCertificateStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fingerprint": {
+            "description": "The SHA-256 fingerprint of the certificate",
+            "type": "string"
+          },
+          "installed": {
+            "description": "The name it is installed under in /etc/racksail/certs, once it is installed",
+            "type": "string"
+          },
+          "issuer": {
+            "description": "Who issued it",
+            "type": "string"
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "names": {
+            "description": "The names and addresses it is for",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notAfter": {
+            "description": "When it expires",
+            "format": "date-time",
+            "type": "string"
+          },
+          "notBefore": {
+            "description": "When it starts being valid",
+            "format": "date-time",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "sites": {
+            "description": "The account's sites that serve a name it is for, and so serve it while it is valid",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "WebCertificateUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a certificate.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/WebCertificateSpec",
+            "description": "The certificate's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
       "WebContainerSettings": {
         "additionalProperties": false,
         "properties": {
@@ -173192,6 +173483,534 @@
         "x-racksail-operation": "keep upload",
         "x-racksail-permission": "vms.machine.create",
         "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/web/certificates": {
+      "get": {
+        "description": "A certificate uploaded with its private key, such as one bought from a certificate authority. While it is valid, the account's sites serve the names it is for with it, in place of the certificates the edge obtains for them. Lists the certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listWebCertificates",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose name is this value, in any case",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebCertificateList"
+                }
+              }
+            },
+            "description": "A page of certificates"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List certificates",
+        "tags": [
+          "Web hosting"
+        ],
+        "x-racksail-kind": "web.certificate",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "web.certificate.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "A certificate uploaded with its private key, such as one bought from a certificate authority. While it is valid, the account's sites serve the names it is for with it, in place of the certificates the edge obtains for them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createWebCertificate",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebCertificateCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a certificate",
+        "tags": [
+          "Web hosting"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "web.certificate",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "web.certificate.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/web/certificates/{id}": {
+      "delete": {
+        "description": "Deletes the certificate and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteWebCertificate",
+        "parameters": [
+          {
+            "description": "The certificate's ID, which starts with cert_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the certificate since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the certificate from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a certificate",
+        "tags": [
+          "Web hosting"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "web.certificate",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "web.certificate.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      },
+      "get": {
+        "description": "Returns one certificate: its settings (spec), and what Racksail last saw of it (status). A certificate uploaded with its private key, such as one bought from a certificate authority. While it is valid, the account's sites serve the names it is for with it, in place of the certificates the edge obtains for them.",
+        "operationId": "getWebCertificate",
+        "parameters": [
+          {
+            "description": "The certificate's ID, which starts with cert_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebCertificate"
+                }
+              }
+            },
+            "description": "The certificate"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a certificate",
+        "tags": [
+          "Web hosting"
+        ],
+        "x-racksail-kind": "web.certificate",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "web.certificate.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the certificate's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateWebCertificate",
+        "parameters": [
+          {
+            "description": "The certificate's ID, which starts with cert_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebCertificateUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a certificate",
+        "tags": [
+          "Web hosting"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "web.certificate",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "web.certificate.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/web/certificates/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the certificate's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getWebCertificateHistory",
+        "parameters": [
+          {
+            "description": "The certificate's ID, which starts with cert_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a certificate's history",
+        "tags": [
+          "Web hosting"
+        ],
+        "x-racksail-kind": "web.certificate",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "web.certificate.read",
+        "x-racksail-risk": "read"
       }
     },
     "/api/v1/web/presets": {

@@ -472,6 +472,17 @@ func siteRoutes(c *siteConfig) ([]edge.Route, error) {
 	}
 	var routes []edge.Route
 	add := func(id string, hosts []string, ask bool, route edge.Route) {
+		// Names an uploaded certificate is for are served with it, in a
+		// route for each certificate, since a route's hosts share its TLS.
+		hosts, uploaded := byCertificate(c.Certificates, hosts)
+		for i, name := range slices.Sorted(maps.Keys(uploaded)) {
+			r := route
+			r.ID, r.Hosts, r.TLS = fmt.Sprintf("%s-cert-%d", id, i+1), uploaded[name], uploadedTLS(name)
+			if ask {
+				r.ID = fmt.Sprintf("%s-ask-cert-%d", id, i+1)
+			}
+			routes = append(routes, r)
+		}
 		if len(hosts) == 0 {
 			return
 		}

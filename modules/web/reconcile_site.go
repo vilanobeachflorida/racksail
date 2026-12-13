@@ -48,6 +48,9 @@ func (r *siteReconciler) gather(ctx context.Context, obj *store.Object[SiteSpec,
 	}
 	in.Account = acct.Spec.Slug
 	in.Theme, in.Brand = hostTheme(ctx, req.Read, acct.Spec.Reseller)
+	if in.Certificates, err = accountCertificates(ctx, req.Read, obj.Scope, in.Now); err != nil {
+		return in, fmt.Errorf("the account's certificates: %w", err)
+	}
 	refs := []string{}
 	if buildsRuntime(obj.Spec) {
 		rt, err := r.m.builtRuntime(ctx, req.Read, obj)

@@ -1,5 +1,6 @@
 {
   "error.web.name_taken": "The account already has a site called {value}.",
+  "error.web.certificate_name_taken": "The account already has a certificate called {value}.",
   "error.web.domain_taken": "{value} is already a domain of another site on this server.",
   "error.web.bundle_missing": "The builder hasn't finished the build {build} yet. Sites that use it start once it has.",
   "error.web.port_taken": "Port {value} is already another site's.",
