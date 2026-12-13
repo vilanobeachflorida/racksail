@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 3.0.0
+version 3.1.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -589,10 +589,14 @@ POST /v1/ops/files.Trash in ?Racksail-Owner ?check by path
 POST /v1/ops/files.Trash out deletedAt! deletedBy id! path! size! type!
 POST /v1/ops/files.Unpack in ?Racksail-Owner ?check archive! dest! merge
 POST /v1/ops/files.Unpack out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! entry! entry.group entry.link entry.modTime! entry.mode! entry.name! entry.owner entry.path! entry.readable! entry.size! entry.type! entry.writable! stats! stats.bytes! stats.dirs! stats.files! stats.links! stats.skipped
+POST /v1/ops/files.UploadRoom in ?Racksail-Owner ?check measure
+POST /v1/ops/files.UploadRoom out quotaBytes roomBytes! roomKnown! uploads! uploads[].account! uploads[].activeAt! uploads[].bytes! uploads[].createdAt! uploads[].id! uploads[].size! usedBytes usedPartial
 POST /v1/ops/files.Versions in ?Racksail-Owner ?check path
 POST /v1/ops/files.Versions out versions! versions[].id! versions[].modTime! versions[].size! versions[].taken!
 POST /v1/ops/files.Write in ?Racksail-Owner ?check content! create expect mode path
 POST /v1/ops/files.Write out group link modTime! mode! name! owner path! readable! size! type! writable!
+POST /v1/ops/files.WriteUploadManifest in ?Racksail-Owner ?check manifest! upload!
+POST /v1/ops/files.WriteUploadManifest out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/home.ApproveMeshRoutes in ?Racksail-Owner ?check id! routes
 POST /v1/ops/home.ApproveMeshRoutes out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/home.ConfigureHeadscale in ?Racksail-Owner ?check config! config.baseDomain! config.embeddedRelay config.expiryDays config.host! config.magicDns config.nameservers config.prefix4! config.prefix6!
