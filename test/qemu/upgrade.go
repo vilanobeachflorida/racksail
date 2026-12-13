@@ -33,8 +33,11 @@ func packageScript(url string) string {
 		// cloud-init exits with 2 when it finished with warnings.
 		"cloud-init status --wait >/dev/null || [ $? -eq 2 ]",
 		"curl --fail --silent --show-error --retry 5 --output " + file + " " + url,
-		// The packages Racksail recommends come from Debian's mirrors;
-		// leaving them out keeps the test to Racksail's own package.
+		// What Racksail depends on comes from Debian's mirrors when the
+		// server lacks it, and a cloud image has no package lists until
+		// something fetches them. Leaving out what it only recommends
+		// keeps the test to what it needs.
+		"sudo DEBIAN_FRONTEND=noninteractive apt-get update -o DPkg::Lock::Timeout=600",
 		"sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends -o DPkg::Lock::Timeout=600 " + file,
 		"dpkg-query --show --showformat='${Package} ${Version} ${Status}\\n' racksail",
 	}, "\n")

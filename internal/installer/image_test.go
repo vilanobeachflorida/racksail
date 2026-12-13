@@ -145,6 +145,36 @@ func TestFindAnswersOnAUSBStick(t *testing.T) {
 	}
 }
 
+// A virtual machine started from the installer's CD image can be given its
+// answers as a second CD.
+func TestFindAnswersOnACD(t *testing.T) {
+	ctx := context.Background()
+	m := installerMachine(t)
+	b := m.Backend()
+	if err := m.AddDisc(system.Disk{Name: "sr0", Model: "SIM DVD-ROM", Serial: "SIMCD1", SizeBytes: 400 << 20, FSType: "iso9660", Label: "RACKSAIL_AMD64"}); err != nil {
+		t.Fatal(err)
+	}
+	if data, _, err := FindAnswers(ctx, b, ""); err != nil || data != nil {
+		t.Fatalf("only the installer's own CD: %q, %v", data, err)
+	}
+	if err := m.AddDisc(system.Disk{Name: "sr1", Model: "SIM DVD-ROM", Serial: "SIMCD2", SizeBytes: 1 << 20, FSType: "iso9660", Label: "RACKSAIL"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := simWrite(ctx, b.Files, answersMount+"/"+AnswersFile, []byte(answersYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data, source, err := FindAnswers(ctx, b, "boot=live")
+	if err != nil || string(data) != answersYAML || source != "/dev/sr1" {
+		t.Fatalf("FindAnswers = %q, %q, %v", data, source, err)
+	}
+	mounts, _ := b.Mounts.List(ctx)
+	for _, mt := range mounts {
+		if mt.Target == answersMount {
+			t.Error("the CD is still mounted")
+		}
+	}
+}
+
 func TestKernelConsoles(t *testing.T) {
 	cases := map[string][]string{
 		"BOOT_IMAGE=/live/vmlinuz boot=live quiet splash console=ttyS0,115200n8 console=tty0": {"ttyS0,115200n8", "tty0"},

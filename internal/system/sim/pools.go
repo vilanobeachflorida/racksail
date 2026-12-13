@@ -1850,6 +1850,44 @@ func (m *Machine) AddDisk(d system.Disk) error {
 	return nil
 }
 
+// AddDisc puts a disc in an optical drive of the simulated server, such as
+// the CD image a virtual machine is given. Optical lists it with the
+// filesystem it holds and it can be mounted, but as on Linux, List leaves
+// it out and no disk operation reaches it.
+func (m *Machine) AddDisc(d system.Disk) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d.Name == "" {
+		return invalid("a disc needs the name of its drive")
+	}
+	if d.Path == "" {
+		d.Path = "/dev/" + d.Name
+	}
+	if other, _ := m.findDevice(d.Path); other != nil || m.findDisc(d.Path) != nil {
+		return fmt.Errorf("drive %s: %w", d.Name, system.ErrExists)
+	}
+	if d.ByID == "" && d.Serial != "" {
+		d.ByID = system.DiskByIDDir + "/ata-" + strings.ReplaceAll(d.Model, " ", "_") + "_" + d.Serial
+	}
+	d.Removable, d.System, d.MountPoints, d.Partitions, d.Holders = true, false, nil, nil, nil
+	disc := d
+	m.discs = append(m.discs, &disc)
+	m.changed()
+	return nil
+}
+
+// findDisc finds the disc in an optical drive by the drive's kernel name,
+// path or link. The caller holds m.mu.
+func (m *Machine) findDisc(dev string) *system.Disk {
+	name := strings.TrimPrefix(dev, "/dev/")
+	for _, d := range m.discs {
+		if d.Name == name || d.Path == dev || (d.ByID != "" && d.ByID == dev) {
+			return d
+		}
+	}
+	return nil
+}
+
 // AddForeignArray puts the superblocks of an array made on another server
 // on disks of this one, as moving its disks in does. The disks must be in
 // the server already.
