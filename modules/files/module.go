@@ -39,6 +39,8 @@ type Module struct {
 	// started is when this run of the panel began: a terminal the log
 	// has open from before then was cut off.
 	started time.Time
+	// uploadsMu is held while an upload is checked and started.
+	uploadsMu sync.Mutex
 }
 
 // New returns the module.

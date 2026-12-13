@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -743,6 +744,129 @@ var FinishUpload = agent.Register(agent.Def[FinishUploadInput, Entry]{
 		if err := pieces.RemoveAll(ctx, UploadDir(in.Upload)); err != nil {
 			return Entry{}, err
 		}
+		// The upload's manifest was written with agent.WriteFile, which the
+		// drift ledger remembers, and would be reported missing otherwise.
+		env.Forget(ctx, UploadDir(in.Upload))
 		return statEntry(ctx, a, in.Path)
 	},
 })
+
+// UploadRoomInput names the account an upload goes to.
+type UploadRoomInput struct {
+	accountInput
+}
+
+// Validate implements agent.Input.
+func (in UploadRoomInput) Validate() error { return in.check() }
+
+// UploadsRoom is the room an upload into an account has on the server the
+// account's files are on, and the uploads under way there.
+type UploadsRoom struct {
+	// RoomBytes is what the filesystem the pieces wait on takes before it
+	// cuts into what agent.KeptFree keeps free; RoomKnown is false when the
+	// server can't tell.
+	RoomBytes int64 `json:"roomBytes" doc:"What the filesystem uploads wait on takes before it cuts into what the server keeps free, in bytes"`
+	RoomKnown bool  `json:"roomKnown" doc:"Whether the server says how much room that filesystem has"`
+	// QuotaBytes is the quota of the account's files, a Btrfs subvolume of
+	// their own, and UsedBytes what they take of it; both are zero without
+	// one.
+	QuotaBytes int64 `json:"quotaBytes,omitempty" doc:"The limit on the space the account's files take, in bytes, when they have one"`
+	UsedBytes  int64 `json:"usedBytes,omitempty" doc:"The space the account's files take of that limit, in bytes"`
+	// Uploads are every account's on the server, as their manifests say.
+	Uploads []PendingUpload `json:"uploads" doc:"The uploads the server has pieces of, of every account"`
+}
+
+// PendingUpload is an upload the server has pieces of.
+type PendingUpload struct {
+	ID        string    `json:"id" doc:"The upload"`
+	Account   string    `json:"account" doc:"The ID of the account it goes to"`
+	Size      int64     `json:"size" doc:"The file's size, in bytes"`
+	Bytes     int64     `json:"bytes" doc:"What its pieces hold so far, in bytes"`
+	CreatedAt time.Time `json:"createdAt" doc:"When it started"`
+}
+
+// UploadRoom says what room an upload into an account has.
+var UploadRoom = agent.Register(agent.Def[UploadRoomInput, UploadsRoom]{
+	Name:     "files.UploadRoom",
+	Summary:  "Say what room an upload has",
+	ReadOnly: true,
+	Description: "Reports the room the filesystem uploads wait on has beyond what the server keeps free, the quota of an account's files and what " +
+		"they take of it, and the uploads the server has pieces of, so an upload is refused before its pieces fill the server.",
+	Run: func(ctx context.Context, env *agent.Env, in UploadRoomInput) (UploadsRoom, error) {
+		out := UploadsRoom{Uploads: []PendingUpload{}}
+		out.RoomBytes, out.RoomKnown = roomUnder(ctx, env, UploadsDir)
+		dir := system.AccountDir(in.Account)
+		if subs, err := env.System.Btrfs.Subvolumes(ctx, path.Dir(dir)); err == nil &&
+			slices.ContainsFunc(subs, func(sv system.Subvolume) bool { return sv.Path == dir }) {
+			if q, err := env.System.Btrfs.Quota(ctx, dir); err == nil && q.LimitBytes > 0 {
+				out.QuotaBytes, out.UsedBytes = q.LimitBytes, q.ReferencedBytes
+			}
+		}
+		files := env.System.Files.Beneath(UploadsDir)
+		list, err := files.ReadDir(ctx, UploadsDir)
+		if errors.Is(err, system.ErrNotFound) {
+			return out, nil
+		}
+		if err != nil {
+			return out, err
+		}
+		for _, e := range list {
+			id := path.Base(e.Path)
+			if !e.IsDir() || !uploadIDPattern.MatchString(id) {
+				continue
+			}
+			u, err := readManifest(ctx, files, id)
+			if err != nil {
+				continue
+			}
+			p := PendingUpload{ID: id, Account: string(u.Account), Size: u.Size, CreatedAt: u.CreatedAt}
+			pieces, err := files.ReadDir(ctx, UploadDir(id))
+			if err != nil {
+				continue
+			}
+			for _, piece := range pieces {
+				if piece.Mode.IsRegular() && strings.HasSuffix(piece.Path, ".part") {
+					p.Bytes += piece.Size
+				}
+			}
+			out.Uploads = append(out.Uploads, p)
+		}
+		return out, nil
+	},
+})
+
+// readManifest reads what the panel keeps of an upload beside its pieces.
+func readManifest(ctx context.Context, files system.Files, id string) (uploadManifest, error) {
+	raw, err := files.ReadFile(ctx, uploadManifestPath(id), 64<<10)
+	if err != nil {
+		return uploadManifest{}, err
+	}
+	var u uploadManifest
+	if err := json.Unmarshal(raw, &u); err != nil {
+		return uploadManifest{}, err
+	}
+	if u.ID != id {
+		return uploadManifest{}, fmt.Errorf("upload %s: its manifest names %s", id, u.ID)
+	}
+	return u, nil
+}
+
+// roomUnder is how much may still be written under dir before its
+// filesystem cuts into what agent.KeptFree keeps, and false when the
+// server can't tell.
+func roomUnder(ctx context.Context, env *agent.Env, dir string) (int64, bool) {
+	m, err := env.System.Metrics.System(ctx)
+	if err != nil {
+		return 0, false
+	}
+	var fs *system.FSUsage
+	for i, f := range m.Filesystems {
+		if (f.Mount == "/" || dir == f.Mount || strings.HasPrefix(dir, f.Mount+"/")) && (fs == nil || len(f.Mount) > len(fs.Mount)) {
+			fs = &m.Filesystems[i]
+		}
+	}
+	if fs == nil {
+		return 0, false
+	}
+	return fs.FreeBytes - agent.KeptFree(fs.SizeBytes), true
+}

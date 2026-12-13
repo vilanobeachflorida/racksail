@@ -25,18 +25,38 @@ import (
 // written to the server as it arrives, so a dropped connection loses one
 // piece at most and the upload carries on where it was. Finishing it puts
 // the pieces together into the account's files as the account's user.
-// Pieces wait outside the account's reach, and an upload left unfinished
-// is removed after a day.
+// Pieces wait outside the account's reach, and outside its quota, so an
+// upload is held to the room the account and the server have when it
+// starts, and one left unfinished is removed a day after it started.
 
 // uploadPieceBytes is the size of every piece but the last.
 const uploadPieceBytes = 8 << 20
 
-// uploadMaxAge is how long an unfinished upload is kept.
+// uploadMaxAge is how long an unfinished upload is kept, from when it
+// started: sending pieces doesn't make it last longer.
 const uploadMaxAge = 24 * time.Hour
 
-// ErrUploadPiece refuses a piece of the wrong size.
-var ErrUploadPiece = i18n.Define("files.upload_piece", http.StatusUnprocessableEntity,
-	"Piece {index} of the upload has {size, number} bytes, but it takes {want, number}.")
+// maxAccountUploads is how many unfinished uploads an account may have at
+// once. The file manager sends one file at a time, and cancels an upload
+// that fails.
+const maxAccountUploads = 4
+
+var (
+	// ErrUploadPiece refuses a piece of the wrong size.
+	ErrUploadPiece = i18n.Define("files.upload_piece", http.StatusUnprocessableEntity,
+		"Piece {index} of the upload has {size, number} bytes, but it takes {want, number}.")
+	// ErrTooManyUploads refuses an upload of an account that has as many
+	// under way as it may.
+	ErrTooManyUploads = i18n.Define("files.too_many_uploads", http.StatusConflict,
+		"The account has {count} uploads under way, as many as it may have at once. Let one finish first; one left unfinished is removed a day after it started.")
+	// ErrUploadQuota refuses an upload the account's quota has no room
+	// for.
+	ErrUploadQuota = i18n.Define("files.upload_quota", http.StatusInsufficientStorage,
+		"{path} takes {size}, and the account's files have only {room} of their disk space left, with what its uploads under way bring.")
+	// ErrUploadRoom refuses an upload the server has no room for.
+	ErrUploadRoom = i18n.Define("files.upload_room", http.StatusInsufficientStorage,
+		"Uploading {path} takes {need} until its pieces are put together, and the server has only {room} to spare beyond what it keeps free for itself.")
+)
 
 // Upload is an upload as the server has it.
 type Upload struct {
@@ -120,10 +140,60 @@ func (m *Module) readUploadManifest(ctx context.Context, f fileOp, id string) (u
 		return uploadManifest{}, store.ErrNotFound.New("what", id)
 	}
 	var u uploadManifest
-	if json.Unmarshal(raw.Content, &u) != nil || u.ID != id || u.Account != f.acct.ID {
+	// An upload past its day is as good as removed: it takes no more
+	// pieces, so nothing keeps it longer.
+	if json.Unmarshal(raw.Content, &u) != nil || u.ID != id || u.Account != f.acct.ID || time.Since(u.CreatedAt) >= uploadMaxAge {
 		return uploadManifest{}, store.ErrNotFound.New("what", id)
 	}
 	return u, nil
+}
+
+// checkUploadRoom refuses an upload the account has too many of under way,
+// one its files' quota has no room for beside what its other uploads under
+// way bring once finished, and one the server has no room for: its pieces
+// and the file they are put together into take twice its size until the
+// pieces go, beside what the other uploads under way still take. Uploads
+// past their day are left out, as they take no more pieces.
+func checkUploadRoom(ctx context.Context, f fileOp, p string, size int64) error {
+	room, err := UploadRoom.Call(ctx, f.client, UploadRoomInput{accountInput: f.input()}, agent.CallOptions{})
+	if err != nil {
+		return err
+	}
+	var mine int
+	var promised, coming int64
+	for _, u := range room.Uploads {
+		if time.Since(u.CreatedAt) >= uploadMaxAge {
+			continue
+		}
+		if u.Account == string(f.acct.ID) {
+			mine++
+			promised += u.Size
+		}
+		coming += max(2*u.Size-u.Bytes, 0)
+	}
+	if mine >= maxAccountUploads {
+		return ErrTooManyUploads.New("count", mine)
+	}
+	if left := room.QuotaBytes - room.UsedBytes - promised; room.QuotaBytes > 0 && size > left {
+		return ErrUploadQuota.New("path", p, "size", sizeText(size), "room", sizeText(max(left, 0)))
+	}
+	if left := room.RoomBytes - coming; room.RoomKnown && 2*size > left {
+		return ErrUploadRoom.New("path", p, "need", sizeText(2*size), "room", sizeText(max(left, 0)))
+	}
+	return nil
+}
+
+// sizeText writes a size as people read it.
+func sizeText(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%d MiB", n>>20)
+	case n >= 1<<10:
+		return fmt.Sprintf("%d KiB", n>>10)
+	}
+	return fmt.Sprintf("%d bytes", n)
 }
 
 // uploadStatus says which of an upload's pieces the server has.
@@ -158,7 +228,8 @@ func (m *Module) registerUploads(a huma.API) {
 
 	huma.Register(a, op("startFilesUpload", http.MethodPost, "/files/accounts/{account}/uploads", "Start uploading a file to an account",
 		"Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with "+
-			"finishFilesUpload. An upload left unfinished is removed after a day.", "upload file", store.RiskLow),
+			"finishFilesUpload. An account has at most four uploads under way, and each has to fit in what its files' quota leaves "+
+			"and in the room the server has to spare. An upload left unfinished is removed a day after it started.", "upload file", store.RiskLow),
 		func(ctx context.Context, in *filesStartUploadInput) (*uploadOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermWrite)
 			if err != nil {
@@ -182,6 +253,13 @@ func (m *Module) registerUploads(a huma.API) {
 				}
 			}
 			return api.Keyed(ctx, "startFilesUpload", in.KeyedParams, func() (*uploadOutput, error) {
+				// One upload is checked and started at a time, so two at once
+				// can't both take the last of the room.
+				m.uploadsMu.Lock()
+				defer m.uploadsMu.Unlock()
+				if err := checkUploadRoom(ctx, f, p, in.Body.Size); err != nil {
+					return nil, err
+				}
 				u := uploadManifest{ID: randomHex(16), Account: f.acct.ID, Path: p, Size: in.Body.Size, Replace: in.Body.Replace, Actor: f.actor.String(), CreatedAt: time.Now().UTC()}
 				if in.DryRun {
 					return &uploadOutput{Body: &Upload{ID: u.ID, Path: p, Size: u.Size, Replace: u.Replace, PieceBytes: uploadPieceBytes, Pieces: u.pieces(), Received: []int{}, CreatedAt: u.CreatedAt}}, nil
@@ -323,8 +401,10 @@ func (m *Module) registerUploads(a huma.API) {
 		})
 }
 
-// forgetUploads removes uploads left unfinished for a day, on every server
-// accounts' files are on.
+// forgetUploads removes uploads left unfinished a day after they started,
+// on every server accounts' files are on. An upload is aged by when its
+// manifest says it started, as every piece written changes its folder's
+// time, and by its folder's time only when it has no manifest to read.
 func (m *Module) forgetUploads(ctx context.Context) {
 	svc := m.services()
 	if svc == nil {
@@ -336,7 +416,18 @@ func (m *Module) forgetUploads(ctx context.Context) {
 			continue
 		}
 		for _, e := range list.Entries {
-			if !e.IsDir() || !uploadIDPattern.MatchString(path.Base(e.Path)) || time.Since(e.ModTime) < uploadMaxAge {
+			id := path.Base(e.Path)
+			if !e.IsDir() || !uploadIDPattern.MatchString(id) {
+				continue
+			}
+			started := e.ModTime
+			if raw, err := agent.ReadFile.Call(ctx, c, agent.ReadFileInput{Path: uploadManifestPath(id), MaxBytes: 64 << 10}, agent.CallOptions{}); err == nil {
+				var u uploadManifest
+				if json.Unmarshal(raw.Content, &u) == nil && u.ID == id && !u.CreatedAt.IsZero() {
+					started = u.CreatedAt
+				}
+			}
+			if time.Since(started) < uploadMaxAge {
 				continue
 			}
 			if _, err := agent.RemovePath.Call(ctx, c, agent.RemovePathInput{Path: e.Path, Recursive: true}, agent.CallOptions{}); err != nil {

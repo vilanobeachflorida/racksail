@@ -8079,7 +8079,7 @@ export interface paths {
         put?: never;
         /**
          * Start uploading a file to an account
-         * @description Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An upload left unfinished is removed after a day.
+         * @description Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An account has at most four uploads under way, and each has to fit in what its files' quota leaves and in the room the server has to spare. An upload left unfinished is removed a day after it started.
          */
         post: operations["startFilesUpload"];
         delete?: never;
