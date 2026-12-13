@@ -2,7 +2,7 @@ import { Globe, House, Server, Settings } from "lucide-react";
 import { useId, useInsertionEffect, useMemo } from "react";
 import { type MessageDescriptor, useIntl } from "react-intl";
 import { Sparkline } from "@/design/components/charts/sparkline";
-import { Mark } from "@/design/components/mark";
+import { Logo } from "@/design/components/mark";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Checkbox, Switch } from "@/design/components/ui/choice";
@@ -60,8 +60,7 @@ export function ThemePreview({
     >
       <div inert>
         <div className="flex h-12 items-center gap-2 border-border border-b bg-card px-3">
-          <Mark className="h-6" />
-          <span className="font-semibold">{t(messages.name)}</span>
+          <Logo className="h-8" />
           <span className="ms-auto text-muted-foreground text-xs">{t(tm.themePreviewSample)}</span>
         </div>
         <div className="flex">
