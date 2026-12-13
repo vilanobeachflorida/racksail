@@ -1085,9 +1085,10 @@ func (r *siteReconciler) verifyDomains(ctx context.Context, obj *store.Object[Si
 		}
 		if zoneHere(ctx, dns, req.Read, obj, d.Name) {
 			// The zone's records say where the domain points without
-			// asking anyone, so they are read at every reconcile.
+			// asking anyone, so they are read at every reconcile; only a
+			// name they lead to outside the zones here is looked up.
 			before := ds
-			pointedByZone(ctx, dns, req.Read, d.Name, own, &ds)
+			pointedByZone(ctx, dns, req.Read, d.Name, own, &ds, r.m.checker)
 			if !ds.Verified {
 				at := now.UTC()
 				ds.Verified, ds.Method, ds.VerifiedAt = true, "zone", &at

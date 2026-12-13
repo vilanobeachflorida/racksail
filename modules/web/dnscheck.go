@@ -89,16 +89,26 @@ func pointedAt(ds *DomainStatus, own []netip.Addr, answers []string) {
 const zoneHops = 8
 
 // pointedByZone fills in where a domain whose zone is served here points:
-// to the addresses the zones here answer for it, following its CNAME and
-// ALIAS records through them. The zone's own records say this without
-// asking anyone, and whether the zone is delegated here is the zone's own
-// check.
-func pointedByZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, domain string, own []netip.Addr, ds *DomainStatus) {
+// to the addresses the zones here answer with for it, as their name
+// servers do, wildcards included, following its CNAME and ALIAS records
+// through them. Their own records say this without asking anyone, and
+// whether the zone is delegated here is the zone's own check. Records that
+// lead to a name no zone here answers for, such as a CNAME to a host name
+// elsewhere, leave the rest to the world's DNS: world is asked where that
+// name points, and without it the domain points nowhere.
+func pointedByZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, domain string, own []netip.Addr, ds *DomainStatus, world domainChecker) {
 	var answers []string
 	name := domain
 	for range zoneHops {
-		list, err := dns.Records(ctx, rd, name, capabilities.DNSA, capabilities.DNSAAAA, capabilities.DNSCNAME, capabilities.DNSALIAS)
+		list, ok, err := dns.Answer(ctx, rd, name, capabilities.DNSA, capabilities.DNSAAAA, capabilities.DNSCNAME, capabilities.DNSALIAS)
 		if err != nil {
+			break
+		}
+		if !ok {
+			if world != nil {
+				world.point(ctx, name, own, ds)
+				return
+			}
 			break
 		}
 		next := ""

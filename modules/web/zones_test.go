@@ -22,18 +22,51 @@ func domainsByName(s *store.Object[SiteSpec, SiteStatus]) map[string]DomainStatu
 	return out
 }
 
+// worldChecker is the world's DNS for names outside the zones the DNS
+// fake serves: point answers with the addresses it has for a name, and
+// keeps the names it was asked about.
+type worldChecker struct {
+	fakeChecker
+	names map[string][]string
+	asked *[]string
+}
+
+func (c worldChecker) point(_ context.Context, domain string, own []netip.Addr, ds *DomainStatus) {
+	*c.asked = append(*c.asked, domain)
+	pointedAt(ds, own, c.names[domain])
+}
+
 // A domain in a zone of the account's here points wherever the zone's
 // records send it, which the site's reconcile reads from the zone itself:
 // here when the site's own records are there, or a CNAME leads to them,
-// and elsewhere when a record a person made sends it away. A name in a
-// zone of someone else's isn't verified by it.
+// or to a name a wildcard covers that answers with them, and nowhere when
+// that wildcard isn't the closest name's. A CNAME to a name outside the
+// zones here points where the world's DNS says that name does, which is
+// all it is asked about. A name in a zone of someone else's isn't
+// verified by it.
 func TestZoneDomainsPointWhereTheirRecordsSay(t *testing.T) {
 	e := newTestEnvZones(t, []string{"example.org"})
+	var asked []string
+	e.mod.checker = worldChecker{names: map[string][]string{
+		"shops.example.net":           {"198.51.100.7"},
+		"server1.hosting.example.net": {serverIP.String()},
+	}, asked: &asked}
 	e.dns.AddZone("example.com", e.scope)
-	e.dns.AddRecord(capabilities.DNSRecord{Name: "away.example.com", Type: capabilities.DNSCNAME, Value: "shops.example.net"})
-	e.dns.AddRecord(capabilities.DNSRecord{Name: "alias.example.com", Type: capabilities.DNSCNAME, Value: "shop.example.com"})
+	for _, r := range []capabilities.DNSRecord{
+		{Name: "away.example.com", Type: capabilities.DNSCNAME, Value: "shops.example.net"},
+		{Name: "alias.example.com", Type: capabilities.DNSCNAME, Value: "shop.example.com"},
+		{Name: "host.example.com", Type: capabilities.DNSCNAME, Value: "server1.hosting.example.net"},
+		{Name: "*.example.com", Type: capabilities.DNSA, Value: "198.51.100.9"},
+		{Name: "*.apps.example.com", Type: capabilities.DNSA, Value: serverIP.String()},
+		{Name: "wild.example.com", Type: capabilities.DNSCNAME, Value: "x.apps.example.com"},
+		{Name: "y.empty.example.com", Type: capabilities.DNSTXT, Value: "kept"},
+		{Name: "gone.example.com", Type: capabilities.DNSCNAME, Value: "x.empty.example.com"},
+	} {
+		e.dns.AddRecord(r)
+	}
 	s := e.create(t, SiteSpec{Name: "shop", WWW: WWWOff, Stack: StackStatic, Domains: []SiteDomain{
-		{Name: "shop.example.com"}, {Name: "away.example.com"}, {Name: "alias.example.com"}, {Name: "shop.example.org"},
+		{Name: "shop.example.com"}, {Name: "away.example.com"}, {Name: "alias.example.com"}, {Name: "host.example.com"},
+		{Name: "wild.example.com"}, {Name: "gone.example.com"}, {Name: "shop.example.org"},
 	}}, nil)
 	ds := domainsByName(s)
 	here := []string{serverIP.String()}
@@ -43,11 +76,25 @@ func TestZoneDomainsPointWhereTheirRecordsSay(t *testing.T) {
 	if d := ds["alias.example.com"]; !d.Verified || !d.Pointing || !slices.Equal(d.Addresses, here) {
 		t.Errorf("a domain a CNAME leads here: %+v", d)
 	}
-	if d := ds["away.example.com"]; !d.Verified || d.Method != "zone" || d.Pointing || len(d.Addresses) != 0 {
+	if d := ds["wild.example.com"]; !d.Verified || !d.Pointing || !slices.Equal(d.Addresses, here) {
+		t.Errorf("a domain a CNAME leads to a wildcard's name: %+v", d)
+	}
+	if d := ds["gone.example.com"]; !d.Verified || d.Pointing || len(d.Addresses) != 0 {
+		t.Errorf("a domain a CNAME leads to a name the closest wildcard doesn't cover: %+v", d)
+	}
+	if d := ds["host.example.com"]; !d.Verified || d.Method != "zone" || !d.Pointing || !slices.Equal(d.Addresses, here) {
+		t.Errorf("a domain a CNAME leads to a host name elsewhere that points here: %+v", d)
+	}
+	if d := ds["away.example.com"]; !d.Verified || d.Method != "zone" || d.Pointing || !slices.Equal(d.Addresses, []string{"198.51.100.7"}) {
 		t.Errorf("a domain a person's CNAME sends elsewhere: %+v", d)
 	}
 	if d := ds["shop.example.org"]; d.Verified || d.Pointing {
 		t.Errorf("a domain in a zone of someone else's: %+v", d)
+	}
+	for _, name := range asked {
+		if name != "shops.example.net" && name != "server1.hosting.example.net" {
+			t.Errorf("the world's DNS was asked about %s", name)
+		}
 	}
 }
 
@@ -193,5 +240,23 @@ func TestSiteDNSSaysWhatTheZoneHas(t *testing.T) {
 	}
 	if !slices.Equal(view.Zones, []string{"example.com"}) {
 		t.Errorf("the zones where records are made for the site: %q", view.Zones)
+	}
+
+	// When someone looks, the world's DNS says where a CNAME that leads
+	// out of the zones here goes, and one that goes here keeps the record
+	// here after all.
+	var asked []string
+	e.mod.checker = worldChecker{names: map[string][]string{"shops.example.net": {serverIP.String()}}, asked: &asked}
+	view, err = e.mod.siteDNS(ctx, e.Services, e.site(t, s.ID), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range view.Records {
+		if r.Name == "away.example.com" && r.Type == capabilities.DNSA && (!r.Hosted || len(r.Conflicts) != 0) {
+			t.Errorf("the record a CNAME elsewhere leads back to: %+v", r)
+		}
+	}
+	if !slices.Equal(asked, []string{"shops.example.net"}) {
+		t.Errorf("the world's DNS was asked about %q", asked)
 	}
 }

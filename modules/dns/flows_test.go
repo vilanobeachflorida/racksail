@@ -171,6 +171,81 @@ func TestRecordsCapability(t *testing.T) {
 	}
 }
 
+// A zone answers for a name as its name server does: with the records at
+// it; for a name it has nothing at or below, with the wildcard of the
+// closest name above it that it has, named as the name, or with nothing
+// when that one has no wildcard; and not at all for a name in a part it
+// delegates to other name servers.
+func TestRecordsAnswerAsTheNameServer(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	ctx := context.Background()
+	scope := e.Account(t)
+	zc := zoneChange(t, scope, ZoneSpec{Name: "example.com"})
+	add := func(name string, typ RecordType, value string) changeset.Change {
+		return recordChange(t, scope, RecordSpec{Zone: zc.ID, Name: name, Type: typ, Value: value})
+	}
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{
+		zc,
+		add("@", TypeA, "203.0.113.10"),
+		add("*", TypeA, "203.0.113.80"),
+		add("www", TypeCNAME, "example.com"),
+		add("mail", TypeMX, "10 mx.example.com"),
+		add("_acme.shop", TypeTXT, "token"),
+		add("*.apps", TypeCNAME, "lb.example.net"),
+		add("dev", TypeNS, "ns1.devhost.example.net"),
+	}})
+	dns, err := capabilities.DNS.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addresses := []capabilities.DNSRecordType{capabilities.DNSA, capabilities.DNSAAAA, capabilities.DNSCNAME}
+	answer := func(name string) string {
+		t.Helper()
+		list, ok, err := dns.Answer(ctx, e.Store, name, addresses...)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !ok {
+			return "elsewhere"
+		}
+		var out []string
+		for _, r := range list {
+			if r.Name != name {
+				t.Errorf("%s answered for %s: %+v", name, r.Name, r)
+			}
+			out = append(out, string(r.Type)+" "+r.Value)
+		}
+		return strings.Join(out, ", ")
+	}
+	for name, want := range map[string]string{
+		"example.com":     "A 203.0.113.10",
+		"www.example.com": "CNAME example.com",
+		// Covered by the wildcard.
+		"blog.example.com":      "A 203.0.113.80",
+		"deep.blog.example.com": "A 203.0.113.80",
+		"x.apps.example.com":    "CNAME lb.example.net",
+		// Names the zone has, which the wildcard doesn't answer for: one
+		// with other records, and one with records only below it.
+		"mail.example.com": "",
+		"shop.example.com": "",
+		// The closest name above it the zone has is shop, which has no
+		// wildcard.
+		"x.shop.example.com": "",
+		// Delegated to other name servers, and a name no zone here serves.
+		"dev.example.com":     "elsewhere",
+		"app.dev.example.com": "elsewhere",
+		"example.net":         "elsewhere",
+	} {
+		if got := answer(name); got != want {
+			t.Errorf("%s answers %q, want %q", name, got, want)
+		}
+	}
+	// Records lists only what is at the name.
+	if recs, err := dns.Records(ctx, e.Store, "blog.example.com"); err != nil || len(recs) != 0 {
+		t.Errorf("the records at blog.example.com: %+v %v", recs, err)
+	}
+}
+
 func TestZoneKeysRollOver(t *testing.T) {
 	e, m := newEnv(t, nil)
 	ctx := context.Background()

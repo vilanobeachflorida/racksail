@@ -117,7 +117,11 @@ func (m *Module) siteDNS(ctx context.Context, svc *modules.Services, site *store
 				if !slices.Contains(out.Zones, zone.Name) {
 					out.Zones = append(out.Zones, zone.Name)
 				}
-				view.Hosted, view.Conflicts = inZone(ctx, dns, svc.Store, r)
+				var world domainChecker
+				if check {
+					world = m.checker
+				}
+				view.Hosted, view.Conflicts = inZone(ctx, dns, svc.Store, r, world)
 			}
 		}
 		out.Records = append(out.Records, view)
@@ -170,14 +174,16 @@ func ownZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, 
 
 // inZone says whether the zones here answer for an address record's name
 // with its address, and otherwise which records at the name keep it out:
-// a CNAME or ALIAS can't share a name with addresses.
-func inZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, r capabilities.DNSRecord) (bool, []capabilities.DNSRecord) {
+// a CNAME or ALIAS can't share a name with addresses. A CNAME or ALIAS
+// that leads out of the zones here leads to the address when world, the
+// world's DNS, answers with it for the name it leads to.
+func inZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, r capabilities.DNSRecord, world domainChecker) (bool, []capabilities.DNSRecord) {
 	want, err := netip.ParseAddr(r.Value)
 	if err != nil {
 		return false, nil
 	}
 	var answers DomainStatus
-	pointedByZone(ctx, dns, rd, r.Name, []netip.Addr{want}, &answers)
+	pointedByZone(ctx, dns, rd, r.Name, []netip.Addr{want}, &answers, world)
 	if answers.Pointing {
 		return true, nil
 	}

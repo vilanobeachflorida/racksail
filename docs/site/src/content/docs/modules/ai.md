@@ -175,7 +175,7 @@ Modules of the panel ask the same way, by sending a `racksail:assistant-ask` eve
 | A site is slow | The same, the answers in its access log that took 2 seconds or more, and the memory its processes use next to their limit |
 | Mail isn't delivered | The mail domain an address or host name is under, with each of its deliverability checks: its DNS records, reverse DNS, port 25, blocklists, SPF, DKIM, DMARC and its certificate |
 | DNS | The zone a name is in: whether the parent zone delegates it to its name servers, they answer for it, the glue and DS records match, and the world's resolvers see the name's records, three of its types at most, its addresses first. A name the zone has no records of isn't asked about anywhere |
-| Certificates | Whether the domains of every site, or of the one you name, point here and are verified, which their certificates need, and when the certificates of the server's own services, such as mail's, expire. A domain whose zone is on this server points where the zone's records send it |
+| Certificates | Whether the domains of every site, or of the one you name, point here and are verified, which their certificates need, and when the certificates of the server's own services, such as mail's, expire. A domain whose zone is on this server points where the zone's records send it, and where the world's DNS sends a name elsewhere they lead to |
 | Disk space | How full the server's pools and its other filesystems are, with a warning from 85% and a problem from 95%, the health of its disks and pools, and the panel's own health checks |
 | A migration | Every migration, or the one you name: its state, the stage it's at and why its last job failed |
 

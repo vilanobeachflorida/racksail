@@ -41,6 +41,14 @@ type DNSRecords interface {
 	// Records lists the records at a name in the zone that serves it, of
 	// every owner and those people added, optionally only of some types.
 	Records(ctx context.Context, rd store.Reader, name string, types ...DNSRecordType) ([]DNSRecord, error)
+	// Answer lists the records the zone that serves a name answers with
+	// for it, as its name server does, optionally only of some types:
+	// those at the name or, when the zone has nothing at or below it, those
+	// of the wildcard that covers it (RFC 4592), named as the name. ok is
+	// false when no zone here answers for the name: none serves it, or the
+	// one that does delegates the part the name is in to other name
+	// servers.
+	Answer(ctx context.Context, rd store.Reader, name string, types ...DNSRecordType) (records []DNSRecord, ok bool, err error)
 	// Check asks the name servers the world uses whether they answer with
 	// the records, as for records made at another DNS host. It queries
 	// outside servers, so consumers call it when a person asks.

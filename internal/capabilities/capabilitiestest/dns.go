@@ -218,6 +218,74 @@ func (d *DNS) Records(ctx context.Context, rd store.Reader, name string, types .
 	return out, nil
 }
 
+// Answer implements capabilities.DNSRecords as a zone's name server
+// answers: a name the zone has nothing at or below takes the wildcard of
+// the closest name above it that it has, and NS records below a zone's
+// name hand the names at and below them to other name servers.
+func (d *DNS) Answer(ctx context.Context, rd store.Reader, name string, types ...capabilities.DNSRecordType) ([]capabilities.DNSRecord, bool, error) {
+	if d.Err != nil {
+		return nil, false, d.Err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	z, ok := d.zoneOf(name)
+	if !ok {
+		return nil, false, nil
+	}
+	// The zone's records: those whose names it serves, rather than a zone
+	// below it.
+	var all []capabilities.DNSRecord
+	for _, records := range d.owned {
+		all = append(all, records...)
+	}
+	all = slices.DeleteFunc(append(all, d.added...), func(r capabilities.DNSRecord) bool {
+		in, ok := d.zoneOf(r.Name)
+		return !ok || in.ID != z.ID
+	})
+	at := func(n string) []capabilities.DNSRecord {
+		var out []capabilities.DNSRecord
+		for _, r := range all {
+			if r.Name == n {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	has := func(n string) bool {
+		return n == z.Name || slices.ContainsFunc(all, func(r capabilities.DNSRecord) bool {
+			return r.Name == n || strings.HasSuffix(r.Name, "."+n)
+		})
+	}
+	up := func(n string) string {
+		_, parent, _ := strings.Cut(n, ".")
+		return parent
+	}
+	for n := name; n != z.Name; n = up(n) {
+		if slices.ContainsFunc(at(n), func(r capabilities.DNSRecord) bool { return r.Type == capabilities.DNSNS }) {
+			return nil, false, nil
+		}
+	}
+	source := name
+	for !has(source) {
+		source = up(source)
+		if has(source) {
+			source = "*." + source
+			break
+		}
+	}
+	var out []capabilities.DNSRecord
+	for _, r := range at(source) {
+		if len(types) == 0 || slices.Contains(types, r.Type) {
+			r.Name = name
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(a, b capabilities.DNSRecord) int {
+		return strings.Compare(string(a.Type)+a.Value, string(b.Type)+b.Value)
+	})
+	return out, true, nil
+}
+
 // Check implements capabilities.DNSRecords: records of served zones and
 // those Publish made are found.
 func (d *DNS) Check(ctx context.Context, records []capabilities.DNSRecord) ([]capabilities.DNSRecordCheck, error) {

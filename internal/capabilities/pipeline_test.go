@@ -138,6 +138,16 @@ func (r records) Records(ctx context.Context, rd store.Reader, name string, type
 	return out, nil
 }
 
+// Answer is Records for the names of the zone, which has no wildcards or
+// delegations.
+func (r records) Answer(ctx context.Context, rd store.Reader, name string, types ...capabilities.DNSRecordType) ([]capabilities.DNSRecord, bool, error) {
+	if !r.served(name) {
+		return nil, false, nil
+	}
+	list, err := r.Records(ctx, rd, name, types...)
+	return list, err == nil, err
+}
+
 func (records) Check(ctx context.Context, list []capabilities.DNSRecord) ([]capabilities.DNSRecordCheck, error) {
 	out := make([]capabilities.DNSRecordCheck, len(list))
 	for i, rec := range list {
