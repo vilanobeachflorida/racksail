@@ -1263,6 +1263,42 @@ describe("a module that is off", () => {
     );
   });
 
+  it("says so on the screens of its own, not only on the generic ones", async () => {
+    const cluster: ModuleUI = {
+      id: "cluster",
+      name: { id: "cluster.name" },
+      description: { id: "cluster.description" },
+      icon: Globe,
+      routes: [
+        {
+          path: "/servers/new",
+          title: { id: "cluster.add" },
+          screen: async () => ({ default: () => <h1>Add a server</h1> }),
+        },
+      ],
+    };
+    const messages = {
+      ...shellMessages,
+      "cluster.name": "Multi-server",
+      "cluster.description": "Servers that share the work.",
+      "cluster.add": "Add a server",
+    };
+    for (const [state, heading] of [
+      ["off", "Multi-server is off"],
+      ["on", "Add a server"],
+    ] as const) {
+      const { unmount } = renderShell({
+        modules: [cluster],
+        messages,
+        path: "/cluster/servers/new",
+        api: panel({ "GET /api/v1/kinds": () => json({ kinds: [webhookKind] }) }).api,
+        states: { cluster: state },
+      });
+      expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
+      unmount();
+    }
+  });
+
   it("offers turning it on only to those who may", async () => {
     show((permission) => permission !== "core.module.turn_on");
     expect(

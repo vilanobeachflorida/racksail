@@ -5,16 +5,19 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  Outlet,
   type RouterHistory,
   RouterProvider,
 } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 import type { MessageDescriptor } from "react-intl";
+import { isModuleId } from "@/modules/registry";
 import type { ModuleEntry, SettingsPage, ShellModule } from "@/modules/types";
 import { NotFound, RouteError } from "./errors";
 import { Home } from "./home";
 import { messages } from "./messages";
-import { type ModuleLoading, useModuleLoading } from "./modules";
-import { ScreenOutlet, screen } from "./screens/catalog";
+import { isOn, type ModuleLoading, useModuleLoading, useModuleStates } from "./modules";
+import { ScreenMessages, ScreenOutlet, ScreenSkeleton, screen } from "./screens/catalog";
 import { Shell } from "./shell";
 
 declare module "@tanstack/react-router" {
@@ -49,6 +52,30 @@ export function findSettingsPage(
 
 // A module's settings page, with the sections other modules add to it.
 const moduleSettingsPage = () => import("./settings/module-page");
+
+// It loads only once a screen of a module that is off opens.
+const ModuleOff = lazy(() =>
+  import("./screens/resources/layout").then((l) => ({ default: l.ModuleOff })),
+);
+
+/**
+ * A module's own screens, or, while it's off, the screen that says so and
+ * offers to turn it on: they mount whatever the module's state, and would
+ * otherwise offer what only fails at the preview.
+ */
+function ModuleGate({ module }: { module: string }) {
+  const states = useModuleStates();
+  if (isModuleId(module) && !isOn(states, module)) {
+    return (
+      <ScreenMessages>
+        <Suspense fallback={<ScreenSkeleton />}>
+          <ModuleOff module={module} />
+        </Suspense>
+      </ScreenMessages>
+    );
+  }
+  return <Outlet />;
+}
 
 /** Waits for the rests of the modules that are on, and of the route's own module when it has one. */
 function waitForRests(module?: (params: Readonly<Record<string, string>>) => string) {
@@ -403,9 +430,11 @@ export function createAppRouter(
   ];
   for (const module of modules) {
     if (module.routes?.length) {
+      const gate = () => <ModuleGate module={module.id} />;
       const base = createRoute({
         getParentRoute: () => root,
         path: module.id,
+        component: gate,
         loader: waitForRests(() => module.id),
         staticData: { title: module.name },
       });
