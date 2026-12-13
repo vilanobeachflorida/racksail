@@ -174,7 +174,8 @@ var rtlLanguages = []string{"ar", "fa", "he", "ur"}
 
 // varPage holds the ID of the page the edge answered a request with, for
 // the access log. The router sets it empty for requests the access log
-// keeps, so only pages someone can find again get an ID.
+// keeps, so only pages someone can find again get an ID, and only those
+// that show it.
 const varPage = "racksail.page"
 
 var pageIDs = base32.StdEncoding.WithPadding(base32.NoPadding)
@@ -229,7 +230,7 @@ func writePage(w http.ResponseWriter, r *http.Request, look string, status int, 
 		look = defaultLook()
 	}
 	id := ""
-	if _, logged := caddyhttp.GetVar(r.Context(), varPage).(string); logged {
+	if _, logged := caddyhttp.GetVar(r.Context(), varPage).(string); logged && strings.Contains(look, MarkRequestID) {
 		id = newPageID()
 		caddyhttp.SetVar(r.Context(), varPage, id)
 	}

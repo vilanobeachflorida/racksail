@@ -78,6 +78,10 @@ func TestPagesInTheVisitorsLanguageAndTheRoutesLook(t *testing.T) {
 	if _, body := ask("http://down.test/", "fr"); !strings.Contains(body, "<h1>Back soon</h1>") || !strings.Contains(body, `lang="en"`) {
 		t.Errorf("a language without words falls back to English:\n%s", body)
 	}
+	// A page that shows no ID keeps none in the access log either.
+	if visits := logged(t, te, owner, "down.test", 2); slices.ContainsFunc(visits, func(e AccessEntry) bool { return e.Page != "" }) {
+		t.Errorf("the maintenance page's visits: %+v", visits)
+	}
 
 	resp, body = ask("http://files.test/missing", "de")
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "Nicht gefunden") || !strings.Contains(body, "Acme Hosting") ||
@@ -89,14 +93,7 @@ func TestPagesInTheVisitorsLanguageAndTheRoutesLook(t *testing.T) {
 	if id == nil {
 		t.Fatalf("the page shows no ID:\n%s", body)
 	}
-	// The edge logs a request once it has answered it.
-	var entries []AccessEntry
-	for deadline := time.Now().Add(5 * time.Second); len(entries) == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if entries, err = te.AccessLog(owner, AccessQuery{Grep: id[1]}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(entries) != 1 || entries[0].Path != "/missing" || entries[0].Page != id[1] {
+	if entries := logged(t, te, owner, id[1], 1); len(entries) != 1 || entries[0].Path != "/missing" || entries[0].Page != id[1] {
 		t.Errorf("the access log for the page %s: %+v", id[1], entries)
 	}
 
@@ -114,6 +111,20 @@ func TestPagesInTheVisitorsLanguageAndTheRoutesLook(t *testing.T) {
 
 // pageIDIn finds the ID in a page of Racksail's error template.
 var pageIDIn = regexp.MustCompile(`<code>([a-z2-7]{10})</code>`)
+
+// logged waits for at least n entries of an owner's access log that grep
+// finds, as the edge logs a request once it has answered it.
+func logged(t *testing.T, te *testEdge, owner store.ID, grep string, n int) []AccessEntry {
+	t.Helper()
+	var entries []AccessEntry
+	for deadline := time.Now().Add(5 * time.Second); len(entries) < n && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		var err error
+		if entries, err = te.AccessLog(owner, AccessQuery{Grep: grep}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return entries
+}
 
 func mustRead(t *testing.T, name string) []byte {
 	t.Helper()
