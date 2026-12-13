@@ -162,7 +162,9 @@ func TestSimulatedAgent(t *testing.T) {
 	defer os.RemoveAll(dir)
 	sock := filepath.Join(dir, "agent.sock")
 	root := newRootCommand()
-	root.SetArgs([]string{"agent", "--sim", "--socket", sock, "--config", filepath.Join(dir, "missing.toml")})
+	// Its own cluster file too: on a Racksail server only root reads the
+	// real one.
+	root.SetArgs([]string{"agent", "--sim", "--socket", sock, "--config", filepath.Join(dir, "missing.toml"), "--cluster-file", filepath.Join(dir, "cluster.json")})
 	root.SetOut(io.Discard)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
