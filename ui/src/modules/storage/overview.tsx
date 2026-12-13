@@ -102,6 +102,15 @@ function useAttention(pools: readonly Pool[], disks: readonly Disk[], unwatched:
         open,
       });
     }
+    if (s?.draining?.length) {
+      out.push({
+        key: `pool-draining-${p.id}`,
+        tone: "info",
+        title: intl.formatMessage(m("storage.overview.poolDraining"), { pool: p.spec.name }),
+        to,
+        open,
+      });
+    }
     if (p.spec.readOnly) {
       out.push({
         key: `pool-readonly-${p.id}`,

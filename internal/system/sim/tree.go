@@ -334,6 +334,7 @@ func (t *simTree) SetModTime(name string, mtime time.Time) error {
 		return notFound(full)
 	}
 	n.modTime = mtime.UTC()
+	n.touched = m.now()
 	m.changed()
 	return nil
 }
@@ -373,6 +374,7 @@ func (t *simTree) SetOwnerIDs(name string, uid, gid int) error {
 			n.mode &^= fs.ModeSetuid | fs.ModeSetgid
 		}
 	}
+	n.touched = m.now()
 	return nil
 }
 
@@ -402,6 +404,7 @@ func (t *simTree) SetMode(name string, perm fs.FileMode) error {
 		return err
 	}
 	n.mode = n.mode.Type() | perm.Perm() | perm&fs.ModeSticky
+	n.touched = m.now()
 	return nil
 }
 

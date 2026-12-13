@@ -196,7 +196,7 @@ function StacksTable({ kind, account }: TableProps) {
   if (list.isError) {
     return (
       <ErrorState
-        title={intl.formatMessage(m.appsFailed)}
+        title={intl.formatMessage(m.appsStacksFailed)}
         error={list.error}
         onRetry={() => void list.refetch()}
       />

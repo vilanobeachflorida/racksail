@@ -409,7 +409,9 @@ type EngineSpec struct {
 	DefaultSubnet   string   `json:"defaultSubnet,omitempty" doc:"The default network's IPv4 range; the engine picks one when left out" example:"172.30.0.0/16"`
 	RegistryMirrors []string `json:"registryMirrors,omitempty" maxItems:"8" doc:"Mirrors Docker Hub images are pulled through" example:"https://mirror.gcr.io"`
 	// DataPool is the storage pool the server's apps keep their data in.
-	DataPool store.ID `json:"dataPool,omitempty" doc:"The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out"`
+	// The volume stays on the pool it was made on, so another pool is
+	// chosen only after clearing it.
+	DataPool store.ID `json:"dataPool,omitempty" doc:"The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out. The volume stays on that pool: to use another, clear it once no app or stack keeps its data there, then choose the new one."`
 	// DataPath is where that is, filled in when the pool's volume is made.
 	DataPath string `json:"dataPath,omitempty" doc:"Where the server's apps keep their data; filled in from the pool's volume"`
 	// DataQuotaGB caps the app data volume.

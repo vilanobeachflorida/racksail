@@ -26,6 +26,7 @@ import {
   kindNames,
   ownerLabel,
   useOne,
+  useOwnerKeeps,
   usePools,
   type VolumeSpec,
   type VolumeStatus,
@@ -85,6 +86,10 @@ function VolumeDetail() {
   const change = useStorageChange();
   const volume = one.item;
   const kind = one.kind;
+  const owner = volume?.resource.labels?.[ownerLabel];
+  // What the volume was made for lets it go when it is deleted; until then
+  // the volume isn't deleted from under it.
+  const held = useOwnerKeeps(owner) === true;
   if (!volume || !kind) {
     return (
       <Gate
@@ -101,7 +106,6 @@ function VolumeDetail() {
   const s = volume.status;
   const pool = pools.items.find((p) => p.id === spec.pool);
   const snapshots = pool ? pool.spec.type === "zfs" || pool.spec.type === "btrfs" : false;
-  const owner = volume.resource.labels?.[ownerLabel];
   const canAct = allowed("storage.volume.update");
   const act =
     (action: string, input: unknown): Sender =>
@@ -136,12 +140,13 @@ function VolumeDetail() {
       send: act("delete_snapshot", { name }),
       confirmText: name,
     });
+  const deleteHelp = spec.existing
+    ? m("storage.volume.deleteExistingHelp")
+    : m("storage.volume.deleteHelp");
   const remove = () =>
     change.launch({
       title: intl.formatMessage(m("storage.volume.deleteTitle"), { volume: spec.name }),
-      description: intl.formatMessage(
-        spec.existing ? m("storage.volume.deleteExistingHelp") : m("storage.volume.deleteHelp"),
-      ),
+      description: intl.formatMessage(deleteHelp),
       send: (options) => deleteResource(api, kind, volume.id, volume.resource.revision, options),
       confirmText: spec.name,
       onApplied: () => void navigate({ to: `${base}/volumes` }),
@@ -279,17 +284,15 @@ function VolumeDetail() {
             <div className="flex max-w-xl flex-col gap-0.5">
               <p className="font-medium">{intl.formatMessage(m("storage.volume.delete"))}</p>
               <p className="text-muted-foreground text-sm">
-                {intl.formatMessage(
-                  spec.existing
-                    ? m("storage.volume.deleteExistingHelp")
-                    : m("storage.volume.deleteHelp"),
-                )}
+                {intl.formatMessage(held ? m("storage.volume.deleteOwnedHelp") : deleteHelp)}
               </p>
             </div>
-            <Button variant="critical" onClick={remove}>
-              <Trash2 aria-hidden="true" />
-              {intl.formatMessage(m("storage.volume.delete"))}
-            </Button>
+            {held ? null : (
+              <Button variant="critical" onClick={remove}>
+                <Trash2 aria-hidden="true" />
+                {intl.formatMessage(m("storage.volume.delete"))}
+              </Button>
+            )}
           </div>
         </Section>
       ) : null}

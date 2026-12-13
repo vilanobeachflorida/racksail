@@ -469,7 +469,7 @@ func (t *targets) Targets(ctx context.Context, rd store.Reader) ([]capabilities.
 		switch {
 		case s.Type == TypeParity && !s.ReadOnly:
 			units = append(units, system.SnapraidUnitName(s.Name, "sync", "timer"), system.SnapraidUnitName(s.Name, "scrub", "timer"))
-			if s.Cache != nil {
+			if s.Cache != nil || len(p.Status.Draining) > 0 {
 				units = append(units, system.MoverUnitName(s.Name, "timer"))
 			}
 		case !s.ReadOnly:
@@ -478,6 +478,15 @@ func (t *targets) Targets(ctx context.Context, rd store.Reader) ([]capabilities.
 		var deps []store.ID
 		if s.Cache != nil {
 			deps = append(deps, s.Cache.Pool)
+		}
+		// The pool shows what caches it no longer uses still hold, so it
+		// depends on their pools too until the mover has emptied them.
+		for _, c := range pools {
+			if c.ID != p.ID && c.Server == p.Server && !slices.Contains(deps, c.ID) && slices.ContainsFunc(p.Status.Draining, func(dir string) bool {
+				return strings.HasPrefix(dir, poolMount(c.Spec.Name)+"/")
+			}) {
+				deps = append(deps, c.ID)
+			}
 		}
 		out = append(out, capabilities.MonitoringTarget{
 			Name: "Pool " + s.Name, Resource: p.ID, Kind: Pool.Name(), Scope: store.ServerScope(),

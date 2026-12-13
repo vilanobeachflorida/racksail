@@ -6193,7 +6193,7 @@
       },
       "BackupsKey": {
         "additionalProperties": false,
-        "description": "Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
+        "description": "Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. The panel keeps the keys it replaced, so a destination that was away moves from the one it still opens with, and the secrets in older backups and archives still open.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -6283,7 +6283,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, previous",
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, older, previous",
             "type": "object"
           },
           "server": {
@@ -6341,6 +6341,16 @@
             "description": "A reference to the backup key",
             "type": "string"
           },
+          "older": {
+            "description": "References to the other keys it replaced, which a destination that was away moves from and which open the secrets in older backups and archives",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "previous": {
             "description": "A reference to the key this one replaced, which opens the repositories until they move to the new one",
             "type": "string"
@@ -6397,7 +6407,7 @@
             "type": "string"
           },
           "pending": {
-            "description": "The destinations still opening with the key it replaced",
+            "description": "The destinations still opening with a key it replaced",
             "items": {
               "type": "string"
             },
@@ -6406,12 +6416,19 @@
               "null"
             ]
           },
+          "pendingKeys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The fingerprint of the replaced key each pending destination's repository still opens with, by destination; one whose repository isn't made yet has none",
+            "type": "object"
+          },
           "recipient": {
             "description": "The age recipient made from the key, which archives' secrets can be encrypted to",
             "type": "string"
           },
           "replacing": {
-            "description": "Whether destinations are still moving from the key it replaced",
+            "description": "Whether destinations are still moving from a key it replaced",
             "type": "boolean"
           },
           "rotationDue": {
@@ -6466,7 +6483,7 @@
             "type": "object"
           },
           "pending": {
-            "description": "The destinations still opening with the key this one replaced",
+            "description": "The destinations still opening with a key this one replaced",
             "items": {
               "type": "string"
             },
@@ -6510,7 +6527,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, previous",
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, older, previous",
             "type": "object"
           },
           "spec": {
@@ -14458,7 +14475,7 @@
             "type": "string"
           },
           "dataPool": {
-            "description": "The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out",
+            "description": "The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out. The volume stays on that pool: to use another, clear it once no app or stack keeps its data there, then choose the new one.",
             "type": "string"
           },
           "dataQuotaGB": {
@@ -65637,6 +65654,10 @@
             "description": "An mdadm pool's array's UUID",
             "type": "string"
           },
+          "cache": {
+            "description": "Where the cache in front of a parity pool keeps its new files",
+            "type": "string"
+          },
           "code": {
             "description": "The error code that translates the message, when it has one",
             "type": "string"
@@ -65655,6 +65676,16 @@
             "description": "Its disks",
             "items": {
               "$ref": "#/components/schemas/StoragePoolDeviceStatus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "draining": {
+            "description": "Where caches the parity pool no longer uses still hold its files, which it keeps showing, never giving them new files, until the mover has moved them onto its disks",
+            "items": {
+              "type": "string"
             },
             "type": [
               "array",
@@ -83100,7 +83131,7 @@
     },
     "/api/v1/backups/keys": {
       "get": {
-        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. The panel keeps the keys it replaced, so a destination that was away moves from the one it still opens with, and the secrets in older backups and archives still open. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listBackupsKeys",
         "parameters": [
           {
@@ -83234,7 +83265,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. The panel keeps the keys it replaced, so a destination that was away moves from the one it still opens with, and the secrets in older backups and archives still open. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createBackupsKey",
         "parameters": [
           {
@@ -83412,7 +83443,7 @@
         "x-racksail-step-up": true
       },
       "get": {
-        "description": "Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
+        "description": "Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. The panel keeps the keys it replaced, so a destination that was away moves from the one it still opens with, and the secrets in older backups and archives still open.",
         "operationId": "getBackupsKey",
         "parameters": [
           {

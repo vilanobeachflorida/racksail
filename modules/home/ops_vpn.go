@@ -20,6 +20,13 @@ const (
 	progWG         = "/usr/bin/wg"
 )
 
+func init() {
+	// The server's private keys are made here and read by networkd: the
+	// panel's file operations can neither read them nor put a key of its
+	// own in their place, and only these operations and backups reach them.
+	agent.KeepPrivate(wireGuardDir)
+}
+
 // InterfaceInput names a WireGuard interface.
 type InterfaceInput struct {
 	Interface string `json:"interface" doc:"The interface's name, such as wg0"`
@@ -67,7 +74,7 @@ var EnsureWireGuardKey = agent.Register(agent.Def[InterfaceInput, KeyOutput]{
 	Name:    "home.EnsureWireGuardKey",
 	Summary: "Make the VPN server's key",
 	Description: "Makes the private key of a WireGuard interface on the server the first time, readable only by root and systemd-networkd, and answers with its public key, " +
-		"which peers' configurations carry. The private key never leaves the server.",
+		"which peers' configurations carry. The private key never leaves the server but in its backups: the agent's file operations can neither read nor replace it.",
 	Effects: func(in InterfaceInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: ServerKeyPath(in.Interface), Detail: "a new private key"}}
 	},
