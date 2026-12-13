@@ -34,6 +34,10 @@
             "description": "The request's method",
             "type": "string"
           },
+          "page": {
+            "description": "The ID of the page the edge answered with itself, such as a missing page's, which the page shows",
+            "type": "string"
+          },
           "path": {
             "description": "The path asked for, without the query",
             "type": "string"

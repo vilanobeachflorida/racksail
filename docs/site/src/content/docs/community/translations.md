@@ -27,6 +27,7 @@ The catalogs are JSON files, one per part of the panel, each in a directory call
 | `ui/src/modules/builder/options/messages/en.json` | The builder's words for every PHP extension and build option, which its build form loads |
 | `ui/src/modules/containers/messages/card/en.json` | The words of the containers module's card on the home screen, which load with it, beside the module's catalogs that load with the shell |
 | `internal/notify/messages/en.json` | What emails and channel messages add to what they tell: how urgent it is, when it happened and what it's about, the link back to the panel and the footer |
+| `internal/edge/messages/en.json` | The pages the edge answers sites' visitors with itself, such as a missing page, the firewall's refusal or a site in maintenance |
 | `internal/edge/publishing/messages/en.json` | The pages people see while the panel signs them in to an app's or a VM's web interface, such as a refusal or a sign-in that expired |
 | `internal/installer/messages/en.json` | The installer's screens, the page of its browser mode, what an unattended install writes and what `racksail install` says, and the server's own screen: its status, the menu for its admins, and the status SSH logins show |
 | `modules/hosting/messages/en.json` | What the hosting business module sends customers: its emails and the pages of suspended sites |

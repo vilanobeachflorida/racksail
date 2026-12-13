@@ -41,6 +41,11 @@ type Rules struct {
 	Rewrites  []RewriteRule   `json:"rewrites,omitempty"`
 	// ErrorPages replace the bodies of error answers.
 	ErrorPages []ErrorPage `json:"errorPages,omitempty"`
+	// ErrorTemplate is the page the edge's own answers for the route are
+	// written in, such as a missing page or the firewall's refusal, with
+	// the marks it fills in for each visitor, as ErrorTemplate renders a
+	// theme's; the edge's own look when empty.
+	ErrorTemplate string `json:"errorTemplate,omitempty"`
 }
 
 // WAFMode is what the web application firewall does with what it finds.
@@ -91,8 +96,10 @@ type AccessRule struct {
 // MaintenanceRule answers every request with a page and 503, except from
 // the addresses allowed through.
 type MaintenanceRule struct {
-	// Body is the page, as HTML.
-	Body       string   `json:"body"`
+	// Body is the page, as HTML, with any marks the edge fills in.
+	Body string `json:"body"`
+	// Page names the words its marks take: maintenance, or suspended.
+	Page       string   `json:"page,omitempty" enum:",maintenance,suspended"`
 	AllowFrom  []string `json:"allowFrom,omitempty"`
 	RetryAfter int      `json:"retryAfter,omitempty"`
 }
@@ -287,9 +294,15 @@ func (r *Rules) Validate() error {
 	default:
 		return fmt.Errorf("firewall mode %q", r.WAF)
 	}
+	if len(r.ErrorTemplate) > maxRuleBody {
+		return fmt.Errorf("the error template is larger than %d bytes", maxRuleBody)
+	}
 	if m := r.Maintenance; m != nil {
 		if len(m.Body) > maxRuleBody {
 			return fmt.Errorf("the maintenance page is larger than %d bytes", maxRuleBody)
+		}
+		if m.Page != "" && m.Page != PageMaintenance && m.Page != PageSuspended {
+			return fmt.Errorf("the maintenance page's words %q", m.Page)
 		}
 		if err := checkAddresses("addresses let through maintenance", m.AllowFrom); err != nil {
 			return err
@@ -464,12 +477,9 @@ func replaceRuleTarget(to string) string {
 	return out
 }
 
-func forbidden(body string) json.RawMessage {
-	return module("static_response", obj{
-		"status_code": strconv.Itoa(http.StatusForbidden),
-		"headers":     http.Header{"Content-Type": {"text/plain; charset=utf-8"}, "Cache-Control": {"no-store"}},
-		"body":        body,
-	})
+// forbidden refuses a request with a page in the route's look.
+func forbidden(page, look string) json.RawMessage {
+	return pageModule(http.StatusForbidden, page, look, 0)
 }
 
 func addressRanges(list []string) obj {
@@ -489,7 +499,7 @@ func (e *Edge) compileRules(r Route) caddyhttp.RouteList {
 	}
 	if p := rules.Bots; p != nil {
 		add(nil, module("racksail_bots", obj{
-			"search": p.Search, "ai": p.AI, "other": p.Other, "limit": p.Limit, "userAgents": p.UserAgents,
+			"search": p.Search, "ai": p.AI, "other": p.Other, "limit": p.Limit, "userAgents": p.UserAgents, "look": rules.ErrorTemplate,
 		}))
 	}
 	for _, a := range rules.Access {
@@ -503,7 +513,7 @@ func (e *Edge) compileRules(r Route) caddyhttp.RouteList {
 				m[k] = v
 			}
 			m["remote_ip"] = obj{"ranges": a.Deny}
-			add([]caddy0{m}, forbidden("Your address can't open this page."))
+			add([]caddy0{m}, forbidden(PageAddress, rules.ErrorTemplate))
 		}
 		if len(a.Allow) > 0 {
 			m := obj{}
@@ -511,26 +521,22 @@ func (e *Edge) compileRules(r Route) caddyhttp.RouteList {
 				m[k] = v
 			}
 			m["not"] = []obj{addressRanges(a.Allow)}
-			add([]caddy0{m}, forbidden("Your address can't open this page."))
+			add([]caddy0{m}, forbidden(PageAddress, rules.ErrorTemplate))
 		}
 	}
 	if rules.WAF != WAFOff {
-		add(nil, module("racksail_waf", obj{"instance": e.id, "mode": rules.WAF, "owner": r.Owner}))
+		add(nil, module("racksail_waf", obj{"instance": e.id, "mode": rules.WAF, "owner": r.Owner, "look": rules.ErrorTemplate}))
 	}
 	if m := rules.Maintenance; m != nil {
-		headers := http.Header{
-			"Content-Type": {"text/html; charset=utf-8"}, "Cache-Control": {"no-store"},
-		}
-		if m.RetryAfter > 0 {
-			headers.Set("Retry-After", strconv.Itoa(m.RetryAfter))
-		}
 		var match []caddy0
 		if len(m.AllowFrom) > 0 {
 			match = []caddy0{{"not": []obj{addressRanges(m.AllowFrom)}}}
 		}
-		add(match, module("static_response", obj{
-			"status_code": strconv.Itoa(http.StatusServiceUnavailable), "headers": headers, "body": escapePlaceholders(m.Body),
-		}))
+		page := m.Page
+		if page == "" {
+			page = PageMaintenance
+		}
+		add(match, pageModule(http.StatusServiceUnavailable, page, m.Body, m.RetryAfter))
 	}
 	for _, a := range rules.Answers {
 		ct := a.ContentType
@@ -583,7 +589,7 @@ func (e *Edge) compileRules(r Route) caddyhttp.RouteList {
 		if len(allowed) > 0 {
 			match["not"] = []obj{{"header": http.Header{"Referer": allowed}}}
 		}
-		add([]caddy0{match}, forbidden("This file can't be shown on other sites."))
+		add([]caddy0{match}, forbidden(PageHotlink, rules.ErrorTemplate))
 	}
 	if c := rules.CORS; c != nil {
 		out = append(out, corsRoutes(c)...)

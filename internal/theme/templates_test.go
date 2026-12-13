@@ -69,6 +69,14 @@ func TestRenderTemplate(t *testing.T) {
 	if !strings.Contains(out, `href="https://panel.example.com/sites?a=1&amp;b=2"`) {
 		t.Error("web links are kept, escaped")
 	}
+	// A direction known only later stays for whoever fills it in; any
+	// other but right to left is left to right.
+	if out, _ = pkg.Render(TemplateError, map[string]string{"dir": DirMark}); !strings.Contains(out, `dir="`+DirMark+`"`) {
+		t.Errorf("the direction's mark didn't pass through: %s", out)
+	}
+	if out, _ = pkg.Render(TemplateError, map[string]string{"dir": `" onload="x`}); !strings.Contains(out, `dir="ltr"`) {
+		t.Errorf("an unknown direction isn't left to right: %s", out)
+	}
 }
 
 // Values are escaped for where they stand, so one in an unquoted attribute

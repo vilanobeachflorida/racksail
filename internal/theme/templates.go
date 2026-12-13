@@ -356,13 +356,17 @@ func templateData(kind string, vars map[string]string, css, logo string) map[str
 	if data["lang"] == "" {
 		data["lang"] = "en"
 	}
-	if data["dir"] != "rtl" {
+	if data["dir"] != "rtl" && data["dir"] != DirMark {
 		data["dir"] = "ltr"
 	}
 	data["style"] = template.CSS(css)
 	data["logo"] = template.HTML(logo)
 	return data
 }
+
+// DirMark stands for a page's direction where it is only known later, as
+// the edge knows it for each visitor, so it passes through as it is.
+const DirMark = "@@racksail.dir@@"
 
 // urlVars are the variables templates put in links.
 var urlVars = map[string]bool{"actionUrl": true}

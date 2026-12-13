@@ -18693,6 +18693,8 @@ export interface components {
             ip: string;
             /** @description The request's method */
             method: string;
+            /** @description The ID of the page the edge answered with itself, such as a missing page's, which the page shows */
+            page?: string;
             /** @description The path asked for, without the query */
             path: string;
             /** @description The page that linked to it */

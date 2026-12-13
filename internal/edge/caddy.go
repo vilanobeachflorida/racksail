@@ -41,6 +41,7 @@ func init() {
 	caddy.RegisterModule(new(botsHandler))
 	caddy.RegisterModule(new(cacheHandler))
 	caddy.RegisterModule(new(wafHandler))
+	caddy.RegisterModule(new(pageHandler))
 }
 
 // obj is a JSON object of Caddy's configuration.

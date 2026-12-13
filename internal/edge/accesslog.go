@@ -42,6 +42,9 @@ type AccessEntry struct {
 	Bot   string `json:"bot,omitempty" doc:"The class of client: human, search, ai or other"`
 	Cache string `json:"cache,omitempty" doc:"What the page cache did: hit, miss or bypass"`
 	WAF   string `json:"waf,omitempty" doc:"What the firewall did: detected or blocked"`
+	// Page is the ID of a page the edge answered with itself, which the
+	// page shows.
+	Page string `json:"page,omitempty" doc:"The ID of the page the edge answered with itself, such as a missing page's, which the page shows"`
 }
 
 // AccessQuery selects entries of an owner's access log.
@@ -49,8 +52,8 @@ type AccessQuery struct {
 	// Since and Before bound when the requests arrived.
 	Since  time.Time `json:"since,omitzero"`
 	Before time.Time `json:"before,omitzero"`
-	// Grep keeps entries whose path, host, address or user agent contain
-	// the text, ignoring case.
+	// Grep keeps entries whose path, host, address, user agent or page ID
+	// contain the text, ignoring case.
 	Grep string `json:"grep,omitempty"`
 	// Errors keeps answers with a status of 400 or more.
 	Errors bool `json:"errors,omitempty"`
@@ -205,7 +208,7 @@ func (a *accessLog) read(owner store.ID, q AccessQuery) ([]AccessEntry, error) {
 				continue
 			case q.Errors && e.Status < 400:
 				continue
-			case grep != "" && !strings.Contains(strings.ToLower(e.Path+" "+e.Host+" "+e.IP+" "+e.UserAgent), grep):
+			case grep != "" && !strings.Contains(strings.ToLower(e.Path+" "+e.Host+" "+e.IP+" "+e.UserAgent+" "+e.Page), grep):
 				continue
 			}
 			out = append(out, e)

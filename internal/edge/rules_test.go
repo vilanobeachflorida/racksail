@@ -19,18 +19,19 @@ import (
 func TestRulesValidation(t *testing.T) {
 	hash, _ := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
 	good := Rules{
-		Bots:        &BotPolicy{AI: BotBlock, Other: BotLimit, Limit: 30, UserAgents: BotUserAgents{AI: []string{"Helper-User", "kangaroo bot", "Fetcher/2"}, Search: []string{"FindItBot"}}},
-		Access:      []AccessRule{{Path: "/admin", Allow: []string{"10.0.0.0/8", "2001:db8::1"}}},
-		WAF:         WAFBlock,
-		Maintenance: &MaintenanceRule{Body: "<p>Back soon</p>", AllowFrom: []string{"203.0.113.7"}, RetryAfter: 600},
-		Answers:     []FixedAnswer{{Path: "/robots.txt", Body: "User-agent: *\nDisallow:"}},
-		Redirects:   []RedirectRule{{From: "/old/*", To: "https://example.com{uri}", Code: 302}},
-		Rewrites:    []RewriteRule{{From: "/blog/*", To: "/index.php?{query}"}},
-		Protected:   []ProtectedPath{{Path: "/staff", Users: []BasicUser{{Username: "jo", Hash: string(hash)}}}},
-		Hotlink:     &HotlinkRule{Extensions: []string{"jpg", "png"}, Allow: []string{"*.example.com"}},
-		CORS:        &CORSRule{Origins: []string{"https://app.example.com"}, Methods: []string{"GET"}, Credentials: true, MaxAge: 600},
-		Cache:       &CacheRule{TTL: time.Minute, BypassCookies: []string{"wordpress_logged_in_"}, Exclude: []string{"/wp-admin"}},
-		ErrorPages:  []ErrorPage{{Status: 404, Body: "<h1>Gone</h1>"}},
+		Bots:          &BotPolicy{AI: BotBlock, Other: BotLimit, Limit: 30, UserAgents: BotUserAgents{AI: []string{"Helper-User", "kangaroo bot", "Fetcher/2"}, Search: []string{"FindItBot"}}},
+		Access:        []AccessRule{{Path: "/admin", Allow: []string{"10.0.0.0/8", "2001:db8::1"}}},
+		WAF:           WAFBlock,
+		Maintenance:   &MaintenanceRule{Body: "<p>Back soon</p>", Page: PageSuspended, AllowFrom: []string{"203.0.113.7"}, RetryAfter: 600},
+		Answers:       []FixedAnswer{{Path: "/robots.txt", Body: "User-agent: *\nDisallow:"}},
+		Redirects:     []RedirectRule{{From: "/old/*", To: "https://example.com{uri}", Code: 302}},
+		Rewrites:      []RewriteRule{{From: "/blog/*", To: "/index.php?{query}"}},
+		Protected:     []ProtectedPath{{Path: "/staff", Users: []BasicUser{{Username: "jo", Hash: string(hash)}}}},
+		Hotlink:       &HotlinkRule{Extensions: []string{"jpg", "png"}, Allow: []string{"*.example.com"}},
+		CORS:          &CORSRule{Origins: []string{"https://app.example.com"}, Methods: []string{"GET"}, Credentials: true, MaxAge: 600},
+		Cache:         &CacheRule{TTL: time.Minute, BypassCookies: []string{"wordpress_logged_in_"}, Exclude: []string{"/wp-admin"}},
+		ErrorPages:    []ErrorPage{{Status: 404, Body: "<h1>Gone</h1>"}},
+		ErrorTemplate: "<h1>" + MarkTitle + "</h1>",
 	}
 	if err := good.Validate(); err != nil {
 		t.Fatalf("valid rules refused: %v", err)
@@ -56,6 +57,8 @@ func TestRulesValidation(t *testing.T) {
 		"cache forever":     {Cache: &CacheRule{TTL: 30 * 24 * time.Hour}},
 		"error status":      {ErrorPages: []ErrorPage{{Status: 302, Body: "x"}}},
 		"climbing path":     {Access: []AccessRule{{Path: "/a/../b", Deny: []string{"10.0.0.1"}}}},
+		"page's words":      {Maintenance: &MaintenanceRule{Body: "x", Page: "holiday"}},
+		"large template":    {ErrorTemplate: strings.Repeat("x", maxRuleBody+1)},
 	}
 	for name, r := range bad {
 		if err := r.Validate(); err == nil {
