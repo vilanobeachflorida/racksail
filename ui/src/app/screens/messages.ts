@@ -567,6 +567,22 @@ export const notifySettingsMessages = {
   notifyState: m("app.notifications.state"),
 };
 
+/** The edge's certificates. */
+export const certificateMessages = {
+  description: m("app.certificates.description"),
+  loadFailed: m("app.certificates.loadFailed"),
+  none: m("app.certificates.none"),
+  noneHelp: m("app.certificates.noneHelp"),
+  source: m("app.certificates.source"),
+  status: m("app.certificates.status"),
+  renew: m("app.certificates.renew"),
+  renewing: m("app.certificates.renewing"),
+  expires: m("app.certificates.expires"),
+  issuer: m("app.certificates.issuer"),
+  usedBy: m("app.certificates.usedBy"),
+  uploadedAs: m("app.certificates.uploadedAs"),
+};
+
 /** The update settings: Racksail's releases and Debian's packages. */
 export const updateSettingsMessages = {
   updatesDescription: m("app.updates.description"),
@@ -855,6 +871,7 @@ export const panelMessages = {
   rulesTeaser: m("app.rules.teaser"),
   notifyTeaser: m("app.notifications.teaser"),
   updatesTeaser: m("app.updates.teaser"),
+  certificatesTeaser: m("app.certificates.teaser"),
   settingsServer: m("app.settings.server"),
   shortcutsDescription: m("app.shortcuts.description"),
   shortcutCommandBar: m("app.shortcuts.commandBar"),

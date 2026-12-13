@@ -193,6 +193,12 @@ export function createAppRouter(
       component: screen(() => import("./settings/updates")),
       staticData: { title: messages.updatesTitle },
     }),
+    createRoute({
+      getParentRoute: () => settings,
+      path: "certificates",
+      component: screen(() => import("./settings/certificates")),
+      staticData: { title: messages.certificatesTitle },
+    }),
     // Modules' settings pages, which their rests declare.
     createRoute({
       getParentRoute: () => settings,

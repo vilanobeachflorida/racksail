@@ -3,6 +3,7 @@ import {
   Bell,
   Blocks,
   ChevronRight,
+  FileKey,
   KeyRound,
   Laptop,
   LogIn,
@@ -215,6 +216,14 @@ export default function SettingsIndex() {
               icon={<RefreshCw aria-hidden="true" />}
               title={intl.formatMessage(messages.updatesTitle)}
               description={intl.formatMessage(panelMessages.updatesTeaser)}
+            />
+          ) : null}
+          {allowed("core.certificate.read") ? (
+            <Entry
+              to="/settings/certificates"
+              icon={<FileKey aria-hidden="true" />}
+              title={intl.formatMessage(messages.certificatesTitle)}
+              description={intl.formatMessage(panelMessages.certificatesTeaser)}
             />
           ) : null}
         </ul>

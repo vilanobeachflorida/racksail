@@ -128,6 +128,7 @@ export const messages = {
   rulesTitle: m("app.rules.title"),
   notifyTitle: m("app.notifications.title"),
   updatesTitle: m("app.updates.title"),
+  certificatesTitle: m("app.certificates.title"),
   addonsFrom: m("app.addons.from"),
   addonsPage: m("app.addons.page"),
 };

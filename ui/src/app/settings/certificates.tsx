@@ -1,0 +1,187 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { useIntl } from "react-intl";
+import { Button } from "@/design/components/ui/button";
+import { Badge } from "@/design/components/ui/display";
+import { Skeleton } from "@/design/components/ui/skeleton";
+import { EmptyState, ErrorState, type Status, StatusDot } from "@/design/components/ui/states";
+import { toast } from "@/design/components/ui/toaster";
+import { type Schemas, unwrap } from "@/lib/api/client";
+import { useApi } from "@/lib/api/context";
+import { errorMessage } from "@/lib/errors";
+import { messages } from "../messages";
+import { usePermission } from "../modules";
+import { certificateMessages as m } from "../screens/messages";
+import { useKinds } from "../screens/resources/kinds";
+import { ResourceLink, When } from "../screens/resources/values";
+
+type Certificate = Schemas["EdgeCertificate"];
+
+const certificatesKey = ["edge", "certificates"];
+
+// A certificate that expires within this long needs a look, as the inbox
+// says too.
+const soon = 14 * 24 * 60 * 60 * 1000;
+
+const statusDots: Record<Certificate["status"], Status> = {
+  valid: "ok",
+  obtaining: "pending",
+  failed: "error",
+  missing: "warning",
+  expired: "error",
+};
+
+/** The names a certificate is for, as the list shows and sorts them. */
+function namesOf(c: Certificate): string[] {
+  return c.names?.length ? c.names : [c.subject];
+}
+
+/** Whether a certificate needs a look: it isn't there, or expires soon. */
+function attention(c: Certificate, now: number): boolean {
+  if (c.status !== "valid") {
+    return c.status !== "obtaining";
+  }
+  return c.source !== "local" && !!c.notAfter && Date.parse(c.notAfter) - now < soon;
+}
+
+function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
+  const intl = useIntl();
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const kinds = useKinds();
+  const [renewing, setRenewing] = useState(false);
+  const renew = async () => {
+    setRenewing(true);
+    try {
+      await unwrap(
+        api.POST("/api/v1/edge/certificates/{subject}/renew", {
+          params: { path: { subject: cert.subject } },
+        }),
+      );
+      toast.success(intl.formatMessage(m.renewing, { subject: cert.subject }));
+      await queryClient.invalidateQueries({ queryKey: certificatesKey });
+    } catch (error) {
+      toast.error(errorMessage(intl, error));
+    } finally {
+      setRenewing(false);
+    }
+  };
+  const names = namesOf(cert);
+  return (
+    <li className="flex flex-col gap-2 p-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="min-w-0 flex-1 break-all font-medium text-sm" translate="no">
+          {names.join(", ")}
+        </span>
+        <Badge variant="neutral">{intl.formatMessage(m.source, { source: cert.source })}</Badge>
+        <StatusDot
+          status={statusDots[cert.status]}
+          label={intl.formatMessage(m.status, { status: cert.status })}
+        />
+        {canRenew && cert.renewable ? (
+          <Button size="sm" variant="outline" disabled={renewing} onClick={() => void renew()}>
+            <RefreshCw aria-hidden="true" />
+            {intl.formatMessage(m.renew)}
+          </Button>
+        ) : null}
+      </div>
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-muted-foreground text-xs">
+        {cert.notAfter ? (
+          <div className="flex gap-1">
+            <dt>{intl.formatMessage(m.expires)}</dt>
+            <dd>
+              <When time={cert.notAfter} />
+            </dd>
+          </div>
+        ) : null}
+        {cert.issuer ? (
+          <div className="flex gap-1">
+            <dt>{intl.formatMessage(m.issuer)}</dt>
+            <dd translate="no">{cert.issuer}</dd>
+          </div>
+        ) : null}
+        {cert.source === "uploaded" ? (
+          // Uploaded certificates are known by the resource that holds them.
+          <div className="flex gap-1">
+            <dt>{intl.formatMessage(m.uploadedAs)}</dt>
+            <dd>
+              <ResourceLink id={cert.subject} kinds={kinds.data ?? []} />
+            </dd>
+          </div>
+        ) : null}
+        {cert.owners?.length ? (
+          <div className="flex flex-wrap gap-1">
+            <dt>{intl.formatMessage(m.usedBy)}</dt>
+            {cert.owners.map((id) => (
+              <dd key={id}>
+                <ResourceLink id={id} kinds={kinds.data ?? []} />
+              </dd>
+            ))}
+          </div>
+        ) : null}
+      </dl>
+      {cert.error ? <p className="text-danger text-xs">{cert.error}</p> : null}
+    </li>
+  );
+}
+
+/**
+ * The certificates the edge serves: those it obtains for sites, apps and
+ * the panel, those obtained at a visit, uploaded ones and those it shares
+ * with services, with when each expires and whether the edge has it. Those
+ * the edge keeps itself can be renewed ahead of their schedule.
+ */
+export default function CertificateSettings() {
+  const intl = useIntl();
+  const api = useApi();
+  const allowed = usePermission();
+  const list = useQuery({
+    queryKey: certificatesKey,
+    queryFn: () => unwrap(api.GET("/api/v1/edge/certificates")),
+    refetchInterval: 30_000,
+  });
+  const now = Date.now();
+  // What needs a look comes first, then by name, as uploaded certificates'
+  // subjects are their IDs.
+  const certs = [...(list.data?.certificates ?? [])].sort(
+    (a, b) =>
+      Number(attention(b, now)) - Number(attention(a, now)) ||
+      (namesOf(a)[0] ?? "").localeCompare(namesOf(b)[0] ?? ""),
+  );
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        <h1 className="font-semibold text-2xl">{intl.formatMessage(messages.certificatesTitle)}</h1>
+        <p className="text-muted-foreground">{intl.formatMessage(m.description)}</p>
+      </div>
+      {list.isPending ? (
+        <Skeleton className="h-48" aria-busy="true" />
+      ) : list.isError ? (
+        <ErrorState
+          title={intl.formatMessage(m.loadFailed)}
+          error={list.error}
+          onRetry={() => void list.refetch()}
+        />
+      ) : certs.length === 0 ? (
+        <EmptyState
+          title={intl.formatMessage(m.none)}
+          description={intl.formatMessage(m.noneHelp)}
+        />
+      ) : (
+        <ul
+          className="flex flex-col divide-y divide-border rounded-lg border border-border"
+          aria-label={intl.formatMessage(messages.certificatesTitle)}
+        >
+          {certs.map((c) => (
+            <Row
+              key={`${c.subject} ${c.bundle ?? ""}`}
+              cert={c}
+              canRenew={allowed("core.certificate.renew")}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
