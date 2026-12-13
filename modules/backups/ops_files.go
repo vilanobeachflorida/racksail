@@ -53,7 +53,8 @@ func (in PlaceInput) Validate() error {
 	if underAny(in.To, []string{WorkDir}) {
 		return fmt.Errorf("restored data doesn't go back into the backups' own directories")
 	}
-	if err := agent.CheckWrite(in.To); err != nil {
+	// A restore puts back what backups keep, private directories too.
+	if err := agent.CheckWritePrivate(in.To); err != nil {
 		return err
 	}
 	if in.Owner.User != "" && !userPattern.MatchString(in.Owner.User) || in.Owner.Group != "" && !userPattern.MatchString(in.Owner.Group) {

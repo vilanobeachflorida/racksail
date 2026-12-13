@@ -59441,7 +59441,7 @@
     },
     "/v1/ops/home.EnsureWireGuardKey": {
       "post": {
-        "description": "Makes the private key of a WireGuard interface on the server the first time, readable only by root and systemd-networkd, and answers with its public key, which peers' configurations carry. The private key never leaves the server.",
+        "description": "Makes the private key of a WireGuard interface on the server the first time, readable only by root and systemd-networkd, and answers with its public key, which peers' configurations carry. The private key never leaves the server but in its backups: the agent's file operations can neither read nor replace it.",
         "operationId": "home.EnsureWireGuardKey",
         "parameters": [
           {
