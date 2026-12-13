@@ -287,6 +287,7 @@ func TestPackageScript(t *testing.T) {
 	script := packageScript("http://10.0.2.2:8080/racksail-earlier.deb")
 	for _, want := range []string{
 		"curl --fail --silent --show-error --retry 5 --output /tmp/racksail-earlier.deb http://10.0.2.2:8080/racksail-earlier.deb\n",
+		"apt-get update -o DPkg::Lock::Timeout=600\n",
 		"apt-get install --yes --no-install-recommends -o DPkg::Lock::Timeout=600 /tmp/racksail-earlier.deb\n",
 	} {
 		if !strings.Contains(script, want) {
