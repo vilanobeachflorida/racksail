@@ -19,7 +19,7 @@ import { SessionProvider } from "./session";
 import { readArrival } from "./sign-in";
 import { readStepUpReturn, StepUpProvider, useStepUp } from "./step-up";
 import { initials } from "./user-menu";
-import { parseScope, parseSize, sizeText } from "./util";
+import { parseSize, sizeText } from "./util";
 
 const problem = (status: number, code: string, detail = "") =>
   json({ type: "about:blank", status, code, detail }, status);
@@ -1130,11 +1130,7 @@ describe("helpers", () => {
     expect(secretHints([])).toEqual({});
   });
 
-  it("read owners, sizes and initials as people write them", () => {
-    expect(parseScope("server")).toEqual({ level: "server" });
-    expect(parseScope("acct_1")).toEqual({ level: "account", id: "acct_1" });
-    expect(parseScope("reseller:user_9")).toEqual({ level: "reseller", id: "user_9" });
-    expect(parseScope("nobody")).toBeNull();
+  it("read sizes and initials as people write them", () => {
     expect(parseSize("2G")).toBe(2 * 1024 ** 3);
     expect(parseSize("512m")).toBe(512 * 1024 ** 2);
     expect(parseSize("1.5GiB")).toBe(1.5 * 1024 ** 3);

@@ -238,6 +238,26 @@ describe("the attention inbox", () => {
     expect(sent.some((s) => s.method === "DELETE")).toBe(true);
   });
 
+  it("takes a dismissed item away at once, and brings it back when the panel refuses", async () => {
+    const user = userEvent.setup();
+    let answer: (response: Response) => void = () => {};
+    const { api } = panel(() => json({ items: [jobFailed], dismissed: 0 }), {
+      "POST /api/v1/inbox/job%3Ajob_1/dismiss": () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const { card } = await home(api);
+    await user.click(
+      await within(card).findByRole("button", { name: "More for Create a site failed" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Dismiss" }));
+    // Gone before the panel answers.
+    expect(await within(card).findByText("Nothing needs your attention")).toBeInTheDocument();
+    answer(json({ type: "about:blank", status: 500, code: "core.internal", detail: "boom" }, 500));
+    expect(await within(card).findByText("Create a site failed")).toBeInTheDocument();
+  });
+
   it("snoozes an item for a day", async () => {
     const user = userEvent.setup();
     const { api, sent } = panel(() => json({ items: [updates], dismissed: 0 }), {

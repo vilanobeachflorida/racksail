@@ -28,11 +28,13 @@ import { retryJob } from "@/lib/api/operations";
 import { errorMessage } from "@/lib/errors";
 import type { Severity } from "@/lib/events";
 import { useFormat } from "@/lib/format";
+import { useOptimistic } from "@/lib/optimistic";
 import { cn } from "@/lib/utils";
 import { ScreenMessages } from "../catalog";
 import {
   dismissItem,
   type InboxAction,
+  type Inbox as InboxData,
   type InboxItem,
   inboxKey,
   restoreItem,
@@ -216,15 +218,28 @@ function useItemActions() {
   return { available, run, busy };
 }
 
-/** Dismisses, snoozes and brings back items, offering to take a dismissal back. */
+/**
+ * Dismisses, snoozes and brings back items, offering to take a dismissal
+ * back. A dismissed item leaves the list at once and comes back if the
+ * panel refuses.
+ */
 function useDismissals() {
   const intl = useIntl();
   const api = useApi();
   const queryClient = useQueryClient();
+  const optimistic = useOptimistic<InboxData>([...inboxKey, false]);
   const reload = () => queryClient.invalidateQueries({ queryKey: inboxKey });
   const dismiss = async (item: InboxItem, title: string, until?: Date) => {
     try {
-      await dismissItem(api, item.id, until);
+      await optimistic(
+        (inbox) =>
+          inbox && {
+            ...inbox,
+            items: inbox.items.filter((i) => i.id !== item.id),
+            dismissed: inbox.dismissed + 1,
+          },
+        () => dismissItem(api, item.id, until),
+      );
     } catch (error) {
       toast.error(intl.formatMessage(m.dismissFailed, { reason: errorMessage(intl, error) }));
       return;

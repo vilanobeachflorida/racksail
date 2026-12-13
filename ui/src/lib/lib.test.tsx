@@ -1,4 +1,4 @@
-import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createIntl } from "react-intl";
@@ -18,7 +18,7 @@ import {
   upsertById,
   useLiveQuery,
 } from "./live";
-import { useOptimisticMutation } from "./optimistic";
+import { useOptimistic } from "./optimistic";
 import { validate } from "./schema";
 import { withKeys } from "./utils";
 
@@ -590,20 +590,20 @@ describe("optimistic updates", () => {
     client.setQueryData(["name"], "old");
     let fail = true;
     function Probe() {
-      useQueryClient();
-      const mutation = useOptimisticMutation<string, string>({
-        queryKey: ["name"],
-        mutationFn: async (next) => {
-          await new Promise((r) => setTimeout(r, 10));
-          if (fail) {
-            throw new Error("refused");
-          }
-          return next;
-        },
-        update: (_current, next) => next,
-      });
+      const optimistic = useOptimistic<string>(["name"]);
+      const change = () =>
+        optimistic(
+          () => "new",
+          async () => {
+            await new Promise((r) => setTimeout(r, 10));
+            if (fail) {
+              throw new Error("refused");
+            }
+            return "new";
+          },
+        ).catch(() => {});
       return (
-        <button type="button" onClick={() => mutation.mutate("new")}>
+        <button type="button" onClick={() => void change()}>
           change
         </button>
       );
