@@ -307,6 +307,19 @@ describe("the apps screen", () => {
     expect(screen.getByText("No compose stacks yet")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Add a compose stack" })).toHaveLength(2);
   });
+
+  it("says it is the stacks that couldn't be loaded when only they fail", async () => {
+    render(
+      "/containers",
+      panel({
+        "GET /api/v1/containers/stacks": () =>
+          json({ type: "about:blank", status: 500, code: "core.internal", detail: "Down." }, 500),
+      }).api,
+    );
+    expect(await screen.findByText("The compose stacks couldn't be loaded")).toBeInTheDocument();
+    expect(screen.queryByText("The apps couldn't be loaded")).toBeNull();
+    expect(await screen.findByRole("table", { name: "Apps" })).toBeInTheDocument();
+  });
 });
 
 describe("installing an app from an image", () => {
