@@ -30,7 +30,7 @@ import {
 } from "./modules";
 import { ModuleOverlays } from "./overlays";
 import { PageTitleProvider, routeTitle, usePageTitles } from "./page-title";
-import { Rail } from "./rail";
+import { Rail, railWidth } from "./rail";
 import { ScreenMessages } from "./screens/catalog";
 import { useShell } from "./shell-state";
 import { type Binding, useShortcuts } from "./shortcuts";
@@ -294,7 +294,12 @@ export function ShellSkeleton() {
         <Skeleton className="h-5 w-24" />
       </div>
       <div className="flex min-h-0 flex-1">
-        <div className="hidden w-20 flex-col items-center gap-3 border-border border-e bg-card p-2 pt-4 md:flex">
+        <div
+          className={cn(
+            "hidden flex-col items-center gap-3 border-border border-e bg-card p-2 pt-4 md:flex",
+            railWidth,
+          )}
+        >
           <Skeleton className="size-8" />
           <Skeleton className="size-8" />
           <Skeleton className="size-8" />

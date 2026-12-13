@@ -7,12 +7,12 @@ package architecture
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -73,7 +73,9 @@ type ReloadZoneInput struct {
 	Serial uint32 `json:"serial" doc:"The serial of the SOA record in the zone's file"`
 }
 
-var zoneName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+// zoneName is compiled the first time it's used, so the processes that never
+// check a zone's name don't keep it.
+var zoneName = lazyregexp.New(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 
 // Validate checks every field before anything runs.
 func (in ReloadZoneInput) Validate() error {

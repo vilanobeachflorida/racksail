@@ -20,7 +20,9 @@ function useSettled<T>(value: T, ms: number): T {
 
 /**
  * Runs the wizard's live checks once what they check has settled, keeping
- * what the last checks found on screen while the next ones run.
+ * what the last checks found while the next ones run, for what hasn't
+ * changed since, such as a name left as it was: each check names what it
+ * looked up, so what one found for a name no longer typed can be left out.
  */
 export function useChecks(input: CheckInput, enabled = true) {
   const api = useApi();

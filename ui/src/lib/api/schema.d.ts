@@ -19019,7 +19019,7 @@ export interface components {
             mode: "ask" | "auto" | "read-only";
             /** @description The model that last answered, as provider/model or local/model */
             model?: string;
-            /** @description Whether the assistant is writing an answer now, which the conversation's stream sends */
+            /** @description Whether the assistant is at work in the conversation now, which the conversation's stream sends: writing an answer, or running a call you decided on before it carries on */
             running: boolean;
             /** @description What it is about, from its first message */
             title: string;

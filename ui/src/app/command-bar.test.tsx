@@ -1,14 +1,18 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, json, renderShell } from "@/test/render";
+import { fakeApi, json, renderApp, renderShell } from "@/test/render";
 import { accountKind, changeSet, webhook, webhookKind } from "@/test/resources";
+import { specApi } from "@/test/spec-api";
 import { recentKey } from "./screens/recent";
 import type { Kind } from "./screens/resources/kinds";
 
 afterEach(() => {
   window.localStorage.clear();
+  delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.contrast;
 });
 
 type Route = (request: Request) => Response;
@@ -288,5 +292,78 @@ describe("the command bar", () => {
     await waitFor(() =>
       expect(sent.some((s) => s.path === "/api/v1/changesets/chg_undo/apply")).toBe(true),
     );
+  });
+});
+
+describe("the command bar with every module on", () => {
+  // Every bundled module adds its pages and commands, as on a server with
+  // the all-in-one profile, whose labels share letters with many others.
+  async function everything() {
+    const history = createMemoryHistory({ initialEntries: ["/"] });
+    renderApp(specApi(), "/", { history });
+    await screen.findByRole("navigation", { name: "Main" }, { timeout: 60_000 });
+    return history;
+  }
+
+  const selected = (bar: HTMLElement) =>
+    within(bar)
+      .getAllByRole("option")
+      .find((option) => option.getAttribute("aria-selected") === "true");
+
+  /** An option's label, without what shows beside it. */
+  const label = (option: Element | undefined) => option?.querySelector("span")?.textContent;
+
+  it("puts what was typed first, for Enter to run, ahead of letters it shares with others", {
+    timeout: 120_000,
+  }, async () => {
+    const user = userEvent.setup();
+    const history = await everything();
+    const run = async (typed: string) => {
+      act(() => history.push("/"));
+      const bar = await openBar(user);
+      await within(bar).findByRole("option", { name: "Settings" }, { timeout: 30_000 });
+      await user.type(within(bar).getByRole("combobox"), typed);
+      await user.keyboard("{Enter}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "Command bar" })).not.toBeInTheDocument(),
+      );
+    };
+    await run("dark");
+    expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+    await run("contrast");
+    expect(document.documentElement).toHaveAttribute("data-contrast", "high");
+    for (const [typed, path] of [
+      ["add site", "/web/sites/new"],
+      ["Add a site", "/web/sites/new"],
+      ["settings", "/settings"],
+      ["appearance", "/settings/appearance"],
+      ["backup", "/backups"],
+    ] as const) {
+      await run(typed);
+      await waitFor(() => expect(history.location.pathname).toBe(path));
+    }
+  });
+
+  it("selects an entry of the very name typed, for every entry it offers", {
+    timeout: 120_000,
+  }, async () => {
+    const user = userEvent.setup();
+    await everything();
+    const bar = await openBar(user);
+    await within(bar).findByRole("option", { name: "Settings" }, { timeout: 30_000 });
+    const labels = [
+      ...new Set(
+        within(bar)
+          .getAllByRole("option")
+          .map((o) => label(o) ?? ""),
+      ),
+    ];
+    expect(labels.length).toBeGreaterThan(150);
+    const input = within(bar).getByRole("combobox");
+    const missed = labels.filter((name) => {
+      fireEvent.change(input, { target: { value: name } });
+      return label(selected(bar)) !== name;
+    });
+    expect(missed).toEqual([]);
   });
 });

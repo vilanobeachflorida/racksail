@@ -47,7 +47,7 @@ func TestRedactorKeepsCredentialsOfAnswers(t *testing.T) {
 				`[Peer]\nPublicKey = ` + public + `\nPresharedKey = ` + preshared + `\nEndpoint = home.example.com:51820\n",` +
 				`"qr":"data:image/png;base64,` + qr + `"}`,
 			secrets: []string{private, preshared, qr},
-			kept:    []string{"PublicKey = " + public, "Endpoint = home.example.com:51820", "PrivateKey=[secret-", "PresharedKey=[secret-"},
+			kept:    []string{"PublicKey = " + public, "Endpoint = home.example.com:51820", "PrivateKey = [secret-", "PresharedKey = [secret-"},
 		},
 		"a link that signs in to Adminer": {
 			answer:  `{"url":"https://adminer-m288nnjg.server.example.com/?racksail-ticket=` + ticket + `","username":"aj53y46rf_app"}`,

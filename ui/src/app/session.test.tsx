@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Globe, Plus, Signpost, Sparkles } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
+import { horizontalLogo } from "@/design/brand";
 import { builtinTheme } from "@/design/theme/spec";
 import type { PanelSession } from "@/lib/api/session";
 import { permits, sessionModuleStates, themeFileURL } from "@/lib/api/session";
@@ -239,6 +240,11 @@ describe("the session", () => {
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
+    // Racksail's logo on every width, drawn rather than the name typed.
+    const logos = document.querySelectorAll(`svg[viewBox="${horizontalLogo.viewBox}"]`);
+    expect(logos).toHaveLength(1);
+    expect(logos[0]).not.toHaveClass("hidden");
+    expect(screen.queryByText("Racksail")).not.toBeInTheDocument();
   });
 
   it("signs in wearing the theme of the address the panel was opened at", async () => {

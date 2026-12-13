@@ -43,7 +43,7 @@ The full set of rules is in [docs/architecture/extensibility.md](../docs/archite
 ```sh
 make catalog-check                   # check every item
 go run ./catalog/tool validate       # the same, from the repository's root
-go run ./catalog/tool pin -write catalog/apps/wordpress   # refresh checksums after changing a download
+go run ./catalog/tool pin -write catalog/apps/wordpress-site   # refresh checksums after changing a download
 ```
 
 `make check` checks the catalog too, as part of the Go tests. The tool reports every problem it finds at once, with the file it's in. For the install test, it checks that `tests.inputs` gives every input the recipe requires a value the recipe accepts. Running the test itself, installing the item and checking its health, is the marketplace module's job, and `make check` does it on a simulated server for every app, stack, runtime, service and theme, as [Testing recipes](https://vilanobeachflorida.github.io/racksail/recipes/testing/#the-install-test) says.
@@ -53,11 +53,11 @@ go run ./catalog/tool pin -write catalog/apps/wordpress   # refresh checksums af
 [maintenance.yaml](maintenance.yaml) lists ids under `featured`, and items under `broken` and `unmaintained` with a reason and the day it started:
 
 ```yaml
-featured: [wordpress, nextcloud]
+featured: [wordpress-site, nextcloud]
 broken:
-  - {id: magento, reason: The install test fails since 2.4.9., since: 2026-11-02}
+  - {id: magento-open-source, reason: The install test fails since 2.4.9., since: 2026-11-02}
 unmaintained:
-  - {id: example-app, reason: Its maintainer stepped down., since: 2026-06-01}
+  - {id: joomla, reason: Its maintainer stepped down., since: 2026-06-01}
 ```
 
 The index carries the flags to every panel. An item unmaintained for more than 180 days is left out of the index until someone takes it on.

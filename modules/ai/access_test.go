@@ -1,8 +1,11 @@
 package ai
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -120,12 +123,139 @@ func useLocalModel(t *testing.T, te *testEnv) {
 
 func setAccess(t *testing.T, te *testEnv, spec AccessSpec) {
 	t.Helper()
-	spec.Account = te.account
+	setAccessOf(t, te, te.account, spec)
+}
+
+// setAccessOf sets an account's rules for the assistant.
+func setAccessOf(t *testing.T, te *testEnv, account store.ID, spec AccessSpec) {
+	t.Helper()
+	spec.Account = account
 	change := changeset.Change{Op: changeset.OpCreate, Kind: Access.Name(), Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec)}
-	if acc, _, err := Access.List(ctx, te.e.Store, store.Query{Kind: Access.Name(), Limit: 1}); err == nil && len(acc) == 1 {
-		change.Op, change.ID = changeset.OpUpdate, acc[0].ID
+	list, _, err := Access.List(ctx, te.e.Store, store.Query{Kind: Access.Name(), Limit: store.MaxLimit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, acc := range list {
+		if acc.Spec.Account == account {
+			change.Op, change.ID = changeset.OpUpdate, acc.ID
+		}
 	}
 	te.e.MustApply(t, changeset.Request{Title: "Access", Changes: []changeset.Change{change}})
+}
+
+// resold says which accounts each reseller resells, as the module that
+// keeps resellers tells the authorizer.
+type resold map[store.ID][]store.ID
+
+func (r resold) ResellerOf(_ context.Context, account store.ID) (store.ID, error) {
+	for reseller, accounts := range r {
+		if slices.Contains(accounts, account) {
+			return reseller, nil
+		}
+	}
+	return "", nil
+}
+
+func (r resold) AccountsOf(_ context.Context, reseller store.ID) ([]store.ID, error) {
+	return r[reseller], nil
+}
+
+// callsOf are the results of a tool's calls in a conversation, in order.
+func callsOf(d ConversationDetail, tool string) []ToolResult {
+	var out []ToolResult
+	for _, msg := range toolResults(d) {
+		if msg.Tool.Name == tool {
+			out = append(out, *msg.Tool)
+		}
+	}
+	return out
+}
+
+// resultText is what the model read of a tool's calls, in order.
+func resultText(d ConversationDetail, tool string) []string {
+	var out []string
+	for _, msg := range toolResults(d) {
+		if msg.Tool.Name == tool {
+			out = append(out, msg.Text)
+		}
+	}
+	return out
+}
+
+// A conversation reaches only the account it is in: one of the people of
+// two accounts who talks as the first can't have the assistant read the
+// other, whose rules weren't checked for the conversation's model, such as
+// being kept to local models while a provider's model answers.
+func TestConversationsReachOnlyTheirAccount(t *testing.T) {
+	te := newTestEnv(t)
+	other := te.e.Account(t).ID
+	te.actors["both"] = &auth.Actor{Type: auth.ActorUser, ID: "usr_both", Name: "Bea", SessionID: "ses_both",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(te.account)}, {Role: auth.RoleOwner, Scope: store.AccountScope(other)}}}
+	setAccessOf(t, te, other, AccessSpec{LocalOnly: true})
+	c, body := te.do("both", http.MethodPost, "/api/v1/ai/conversations", map[string]any{"mode": ModeAsk, "account": te.account})
+	var conv ConversationDetail
+	if err := json.Unmarshal(body, &conv); c != http.StatusCreated || err != nil || conv.Account != te.account {
+		t.Fatalf("starting a conversation in the first account = %d %s", c, body)
+	}
+	te.chat.script(use("getCoreAccount", map[string]any{"id": string(other)}), use("getCoreAccount", map[string]any{"id": string(te.account)}),
+		use("listCoreAccounts", map[string]any{}), say("Only this account."))
+	d := te.ask("both", conv.ID, map[string]any{"text": "What do my accounts hold?", "context": accountsPage})
+	if last := te.chat.models[len(te.chat.models)-1]; last.Local {
+		t.Fatalf("a provider's model was to answer, not %+v", last)
+	}
+	got := callsOf(d, "getCoreAccount")
+	if len(got) != 2 || got[0].State != CallFailed || got[0].Status < 400 || got[1].State != CallDone {
+		t.Errorf("reading the other account, then the conversation's = %+v", got)
+	}
+	listed := resultText(d, "listCoreAccounts")
+	if len(listed) != 1 || !strings.Contains(listed[0], string(te.account)) || strings.Contains(listed[0], string(other)) {
+		t.Errorf("listing the accounts = %q", listed)
+	}
+	if read := resultText(d, "getCoreAccount"); len(read) != 2 || strings.Contains(read[0], "Test account") || !strings.Contains(read[1], "Test account") {
+		t.Errorf("what the model read of the accounts = %q", read)
+	}
+}
+
+// A reseller who talks as themselves reaches their accounts, but for those
+// whose rules keep the conversation's model away, such as one kept to
+// local models while a provider's model answers: while one does, the
+// reseller's grant gives way to grants on the others, and the model is
+// told why some are out of reach.
+func TestResellersReachTheAccountsThatAllowTheModel(t *testing.T) {
+	te := newTestEnv(t)
+	kept := te.e.Account(t).ID
+	te.e.Services.Authorizer.(*auth.RoleAuthorizer).SetOwnership(resold{"rsl_1": {te.account, kept}})
+	te.actors["reseller"] = &auth.Actor{Type: auth.ActorUser, ID: "usr_reseller", Name: "Rei", SessionID: "ses_reseller",
+		Grants: []auth.Grant{{Role: auth.RoleReseller, Scope: store.ResellerScope("rsl_1")}}}
+	conv := te.conversation("reseller", ModeAsk)
+	if conv.Account != "" {
+		t.Fatalf("a reseller's conversation is in %q", conv.Account)
+	}
+	te.chat.script(use("listCoreAccounts", map[string]any{}), say("Two accounts."))
+	d := te.ask("reseller", conv.ID, map[string]any{"text": "Which accounts do I resell?", "context": accountsPage})
+	if listed := resultText(d, "listCoreAccounts"); len(listed) != 1 || !strings.Contains(listed[0], string(te.account)) || !strings.Contains(listed[0], string(kept)) {
+		t.Fatalf("listing the accounts before any rules = %q", listed)
+	}
+	if system := te.chat.seen[0].System; strings.Contains(system, "keep this model away") {
+		t.Errorf("the model was told accounts are out of reach while none is: %s", system)
+	}
+
+	setAccessOf(t, te, kept, AccessSpec{LocalOnly: true})
+	seen := len(te.chat.seen)
+	te.chat.script(use("getCoreAccount", map[string]any{"id": string(kept)}), use("getCoreAccount", map[string]any{"id": string(te.account)}),
+		use("listCoreAccounts", map[string]any{}), say("One of them is kept to local models."))
+	d = te.ask("reseller", conv.ID, map[string]any{"text": "And now?", "context": accountsPage})
+	got := callsOf(d, "getCoreAccount")
+	if len(got) != 2 || got[0].State != CallFailed || got[0].Status < 400 || got[1].State != CallDone {
+		t.Errorf("reading the local-only account, then the other = %+v", got)
+	}
+	listed := resultText(d, "listCoreAccounts")
+	if len(listed) != 2 || !strings.Contains(listed[1], string(te.account)) || strings.Contains(listed[1], string(kept)) {
+		t.Errorf("listing the accounts once one is kept to local models = %q", listed)
+	}
+	if system := te.chat.seen[seen].System; !strings.Contains(system, "keep this model away") {
+		t.Errorf("the model wasn't told why an account is out of reach: %s", system)
+	}
 }
 
 // A route or default model that local-only mode or an account's

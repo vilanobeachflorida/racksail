@@ -17,7 +17,7 @@ Racksail's own catalog lives in [`catalog/`](https://github.com/vilanobeachflori
 
 They are attached to the `catalog` release on GitHub and pushed to the GitHub Container Registry. The panel adds the official catalog the first time it starts, and trusts it through the public keys built into the binary, so a new key always arrives in a Racksail release of its own. A binary built without those keys doesn't add it, says so in its log when it starts, and answers `recipes.no_official_key` when asked for the official catalog's items; catalogs of your own work all the same.
 
-The API names a catalog by its ID or its name, so `GET /api/v1/catalog/items/official/wordpress` describes the official catalog's WordPress.
+The API names a catalog by its ID or its name, so `GET /api/v1/catalog/items/official/wordpress-site` describes the official catalog's WordPress app.
 
 ## How the panel checks a catalog
 

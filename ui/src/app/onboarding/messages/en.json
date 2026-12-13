@@ -102,7 +102,7 @@
   "onboarding.backupsKeyCopy": "Copy",
   "onboarding.backupsKeyCopied": "The key is copied",
   "onboarding.backupsKeySaved": "I saved it",
-  "onboarding.backupsKeyType": "The backup key",
+  "onboarding.backupsKeyType": "The key you saved",
   "onboarding.backupsKeyTypeHelp": "Type or paste it as you saved it; dashes, spaces and case don't matter.",
   "onboarding.backupsKeyShowAgain": "Show it again",
   "onboarding.backupsKeyKeep": "Preview and keep the key",

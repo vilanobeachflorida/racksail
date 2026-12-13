@@ -8,7 +8,7 @@ A recipe is a YAML file, `recipe.yaml`, in the item's directory of a [catalog](.
 ```yaml
 format: 1
 kind: app
-id: wordpress
+id: wordpress-site
 name: WordPress
 version: "6.8.3"
 summary: The blogging platform and content management system.

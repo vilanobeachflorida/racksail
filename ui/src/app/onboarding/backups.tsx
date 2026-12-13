@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, KeyRound } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
@@ -8,7 +8,7 @@ import { Field } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { toast } from "@/design/components/ui/toaster";
-import { type Schemas, unwrap } from "@/lib/api/client";
+import { ApiError, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { kindNames, useKind } from "@/modules/backups/api";
@@ -32,6 +32,15 @@ import { onboardingMessages as m } from "./messages";
 import type { StepProps } from "./step";
 
 type Ceremony = Schemas["BackupsCeremony"];
+
+/** Whether everything the panel found wrong is with fields the destination's form shows. */
+function onlyFields(error: unknown): boolean {
+  const problems = error instanceof ApiError ? (error.problem.errors ?? []) : [];
+  return (
+    problems.length > 0 &&
+    problems.every((p) => /^(?:body\.)?(?:spec|secrets)\./.test(p.location ?? ""))
+  );
+}
 
 /**
  * The first destination, described as the backups screens describe one:
@@ -58,21 +67,21 @@ function DestinationForm() {
     const carriesSecrets = Object.keys(secrets).length > 0;
     setProblems({});
     void flow.preview(
-      async (dryRun) => {
-        try {
-          return await createResource(
-            api,
-            kind,
-            { spec, scope: { level: "server" }, ...(carriesSecrets ? { secrets } : {}) },
-            { dryRun },
-          );
-        } catch (error) {
-          // The fields show what is wrong with them; the flow says the rest.
+      (dryRun) =>
+        createResource(
+          api,
+          kind,
+          { spec, scope: { level: "server" }, ...(carriesSecrets ? { secrets } : {}) },
+          { dryRun },
+        ),
+      {
+        resend: carriesSecrets,
+        // The fields show what is wrong with them; the flow says the rest.
+        showProblem: (error) => {
           setProblems(destinationProblems(intl, error));
-          throw error;
-        }
+          return onlyFields(error);
+        },
       },
-      { resend: carriesSecrets },
     );
   };
   return (
@@ -129,6 +138,9 @@ function Destination() {
   );
 }
 
+/** The steps of the key ceremony, each of which takes the place of the one before. */
+type CeremonyStep = "begin" | "shown" | "typed";
+
 /**
  * The key ceremony: a new backup key shown once, to write down away from
  * the server, then typed back so nobody keeps a key they never saved.
@@ -138,10 +150,30 @@ function KeyCeremony() {
   const api = useApi();
   const queryClient = useQueryClient();
   const { guard } = useStepUp();
+  const id = useId();
   const [ceremony, setCeremony] = useState<Ceremony | null>(null);
   const [saved, setSaved] = useState(false);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
+  // Why the ceremony is back at its start: the key couldn't be made, or
+  // it was shown too long ago to keep.
+  const [problem, setProblem] = useState<string | null>(null);
+  // The panel's reason for not taking the key typed back.
+  const [mismatch, setMismatch] = useState<string | null>(null);
+  // Each step takes the place of the one before, the button just pressed
+  // with it, so what the next one asks of the person takes focus, once it
+  // can: a button that's busy can't take it yet.
+  const [focus, setFocus] = useState<CeremonyStep | null>(null);
+  const beginButton = useRef<HTMLButtonElement>(null);
+  const shownKey = useRef<HTMLFieldSetElement>(null);
+  const typedKey = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const target = focus && { begin: beginButton, shown: shownKey, typed: typedKey }[focus].current;
+    if (target && !target.matches(":disabled")) {
+      target.focus();
+      setFocus(null);
+    }
+  });
   const flow = useChangeFlow({
     onApplied: () => {
       setCeremony(null);
@@ -150,34 +182,84 @@ function KeyCeremony() {
   });
   const begin = async () => {
     setBusy(true);
+    setProblem(null);
     try {
       setCeremony(await guard(() => unwrap(api.POST("/api/v1/backups/key/ceremony"))));
       setSaved(false);
       setTyped("");
+      setMismatch(null);
+      setFocus("shown");
     } catch (error) {
-      toast.error(errorMessage(intl, error));
+      setProblem(errorMessage(intl, error));
+      setFocus("begin");
     } finally {
       setBusy(false);
     }
   };
+  const keep = (shown: Ceremony) =>
+    void flow.preview(
+      (dryRun) =>
+        unwrap(
+          api.POST("/api/v1/backups/key/ceremony/{ceremony}/confirm", {
+            params: { path: { ceremony: shown.ceremony }, query: { dryRun } },
+            body: { key: typed },
+          }),
+        ),
+      {
+        resend: true,
+        showProblem: (error) => {
+          if (!(error instanceof ApiError)) {
+            return false;
+          }
+          if (error.code === "backups.ceremony_mismatch") {
+            setMismatch(errorMessage(intl, error));
+            setFocus("typed");
+            return true;
+          }
+          // The key can't be kept any more: a new one starts again.
+          if (error.code === "backups.ceremony_gone") {
+            setCeremony(null);
+            setProblem(errorMessage(intl, error));
+            setFocus("begin");
+            return true;
+          }
+          return false;
+        },
+      },
+    );
+  let step: ReactNode;
   if (!ceremony) {
-    return (
+    step = (
       <div className="flex flex-col items-start gap-2">
         <p className="text-muted-foreground text-sm">{intl.formatMessage(m.backupsKeyHelp)}</p>
-        <Button busy={busy} onClick={() => void begin()}>
+        {problem ? <Alert tone="danger">{problem}</Alert> : null}
+        <Button ref={beginButton} busy={busy} onClick={() => void begin()}>
           <KeyRound aria-hidden="true" />
           {intl.formatMessage(m.backupsKeyBegin)}
         </Button>
       </div>
     );
-  }
-  if (!saved) {
-    return (
-      <div className="flex flex-col gap-3">
-        <Alert tone="warning" title={intl.formatMessage(m.backupsKeyShown)}>
-          {intl.formatMessage(m.backupsKeyShownHelp)}
+  } else if (!saved) {
+    // Screen readers hear the warning and the key itself as it takes focus.
+    step = (
+      <fieldset
+        ref={shownKey}
+        tabIndex={-1}
+        aria-labelledby={`${id}-shown`}
+        aria-describedby={`${id}-shown-help ${id}-key`}
+        className="flex min-w-0 flex-col gap-3 rounded-md"
+      >
+        <Alert
+          tone="warning"
+          title={<span id={`${id}-shown`}>{intl.formatMessage(m.backupsKeyShown)}</span>}
+        >
+          <span id={`${id}-shown-help`}>{intl.formatMessage(m.backupsKeyShownHelp)}</span>
         </Alert>
-        <code className="break-all rounded-md border bg-muted p-3 font-mono text-sm">
+        <code
+          id={`${id}-key`}
+          translate="no"
+          className="break-all rounded-md border bg-muted p-3 font-mono text-sm"
+        >
           {ceremony.key}
         </code>
         <div className="flex flex-wrap gap-2">
@@ -193,52 +275,83 @@ function KeyCeremony() {
             <Copy aria-hidden="true" />
             {intl.formatMessage(m.backupsKeyCopy)}
           </Button>
-          <Button onClick={() => setSaved(true)}>{intl.formatMessage(m.backupsKeySaved)}</Button>
+          <Button
+            onClick={() => {
+              setSaved(true);
+              setFocus("typed");
+            }}
+          >
+            {intl.formatMessage(m.backupsKeySaved)}
+          </Button>
+        </div>
+      </fieldset>
+    );
+  } else {
+    step = (
+      <div className="flex flex-col gap-3">
+        <Field
+          label={intl.formatMessage(m.backupsKeyType)}
+          description={intl.formatMessage(m.backupsKeyTypeHelp)}
+          error={mismatch ?? undefined}
+        >
+          <Input
+            ref={typedKey}
+            value={typed}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              setMismatch(null);
+            }}
+            autoComplete="off"
+            spellCheck={false}
+            translate="no"
+            className="font-mono"
+          />
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setSaved(false);
+              setFocus("shown");
+            }}
+          >
+            {intl.formatMessage(m.backupsKeyShowAgain)}
+          </Button>
+          <Button
+            aria-haspopup="dialog"
+            disabled={typed.trim() === ""}
+            busy={flow.busy}
+            onClick={() => keep(ceremony)}
+          >
+            {intl.formatMessage(m.backupsKeyKeep)}
+          </Button>
         </div>
       </div>
     );
   }
   return (
-    <div className="flex flex-col gap-3">
-      <Field
-        label={intl.formatMessage(m.backupsKeyType)}
-        description={intl.formatMessage(m.backupsKeyTypeHelp)}
-      >
-        <Input
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-          className="font-mono"
-        />
-      </Field>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setSaved(false)}>
-          {intl.formatMessage(m.backupsKeyShowAgain)}
-        </Button>
-        <Button
-          aria-haspopup="dialog"
-          disabled={typed.trim() === ""}
-          busy={flow.busy}
-          onClick={() =>
-            void flow.preview(
-              (dryRun) =>
-                unwrap(
-                  api.POST("/api/v1/backups/key/ceremony/{ceremony}/confirm", {
-                    params: { path: { ceremony: ceremony.ceremony }, query: { dryRun } },
-                    body: { key: typed },
-                  }),
-                ),
-              { resend: true },
-            )
-          }
-        >
-          {intl.formatMessage(m.backupsKeyKeep)}
-        </Button>
-      </div>
+    <>
+      {step}
       <ChangeDialog flow={flow} />
-    </div>
+    </>
   );
+}
+
+/**
+ * What takes the place of a part of the step once it's done, such as the
+ * key kept, which takes focus then: the part went, with the button that
+ * finished it. What's done already when the step opens leaves focus be.
+ */
+function useFocusOnceDone(done: boolean | undefined) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const before = useRef(done);
+  useEffect(() => {
+    if (done && before.current === false) {
+      ref.current?.focus();
+    }
+    before.current = done;
+  }, [done]);
+  return ref;
 }
 
 /**
@@ -261,6 +374,10 @@ export default function BackupsStep({ onDone }: StepProps) {
     queryFn: () => unwrap(api.GET("/api/v1/backups/key")),
     enabled: on,
   });
+  const keptRef = useFocusOnceDone(key.data ? key.data.exists === true : undefined);
+  const destinationRef = useFocusOnceDone(
+    destinations.data ? (destinations.data.items ?? []).length > 0 : undefined,
+  );
   if (!on) {
     return (
       <div className="flex flex-col items-start gap-2">
@@ -297,7 +414,7 @@ export default function BackupsStep({ onDone }: StepProps) {
           {intl.formatMessage(m.backupsKey)}
         </h3>
         {hasKey ? (
-          <p className="text-sm">
+          <p ref={keptRef} tabIndex={-1} className="text-sm">
             {intl.formatMessage(m.backupsKeySet, { fingerprint: key.data?.fingerprint ?? "" })}
           </p>
         ) : (
@@ -309,7 +426,7 @@ export default function BackupsStep({ onDone }: StepProps) {
           {intl.formatMessage(m.backupsDestination)}
         </h3>
         {first ? (
-          <p className="text-sm">
+          <p ref={destinationRef} tabIndex={-1} className="text-sm">
             {intl.formatMessage(m.backupsDestinationSet, { name: first.spec.name })}
           </p>
         ) : (

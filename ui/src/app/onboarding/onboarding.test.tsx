@@ -1,8 +1,9 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Globe } from "lucide-react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
+import { toast } from "@/design/components/ui/toaster";
 import type { Job } from "@/lib/changes";
 import { shellMessages } from "@/lib/i18n";
 import type { ModuleUI } from "@/modules/types";
@@ -161,6 +162,78 @@ describe("the setup wizard", () => {
     // The next step's title takes focus, as a new page's does.
     expect(screen.getByRole("heading", { name: "Network" })).toHaveFocus();
     expect(saved).toEqual([{ steps: [{ id: "name", state: "skipped" }] }]);
+  });
+
+  it("shows what the checks found only for the names in the fields", async () => {
+    const user = userEvent.setup();
+    // Names whose checks wait until the test lets them answer.
+    const held = new Map<string, Promise<void>>();
+    const hold = (name: string) => {
+      let release = () => {};
+      held.set(
+        name,
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+      return release;
+    };
+    // The panel gives back each name as it looked it up: lowercase, without its final dot.
+    const look = async (typed: string) => {
+      const name = typed.trim().toLowerCase().replace(/\.$/, "");
+      await held.get(name);
+      const here = name === "web1.example.com" || name === "ns1.example.com";
+      return here
+        ? { name, state: "here", addresses: ["203.0.113.10"] }
+        : { name, state: "missing" };
+    };
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(wizard({ profile: "done" })),
+      "GET /api/v1/network/settings": () => json(settings),
+      "GET /api/v1/dns/nameservers": () => json({ items: [] }),
+      "POST /api/v1/setup/checks": async (request) => {
+        const body = (await request.json()) as { name?: string; nameservers?: string[] };
+        return json({
+          addresses: publicAddresses,
+          ...(body.name ? { name: await look(body.name) } : {}),
+          nameservers: await Promise.all((body.nameservers ?? []).map(look)),
+          checkedAt: "2026-11-16T00:00:00Z",
+        });
+      },
+    });
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      path: "/welcome",
+      states: { dns: "on" },
+    });
+    const nameChecks = within(await screen.findByRole("region", { name: "The server's name" }));
+    const serverChecks = within(await screen.findByRole("region", { name: "Name servers" }));
+    expect(
+      await nameChecks.findByText("web1.example.com points at this server"),
+    ).toBeInTheDocument();
+    expect(
+      await serverChecks.findByText("ns2.example.com doesn't resolve yet"),
+    ).toBeInTheDocument();
+
+    // A name typed since is being checked; what the last name had isn't its.
+    const release = hold("shop.example.org");
+    const field = screen.getByRole("textbox", { name: "Fully qualified name" });
+    await user.clear(field);
+    await user.type(field, "Shop.Example.org.");
+    expect(nameChecks.queryByText(/web1\.example\.com/)).not.toBeInTheDocument();
+    expect(nameChecks.getByText("Checking…")).toBeInTheDocument();
+    // The name servers that followed the domain went with it too.
+    expect(serverChecks.queryByText(/example\.com/)).not.toBeInTheDocument();
+    release();
+    expect(await nameChecks.findByText("shop.example.org doesn't resolve yet")).toBeInTheDocument();
+    expect(nameChecks.queryByText("Checking…")).not.toBeInTheDocument();
+
+    // A name that can't be looked up has nothing to show.
+    await user.clear(field);
+    expect(nameChecks.queryByText(/shop\.example\.org/)).not.toBeInTheDocument();
+    expect(nameChecks.queryByText("Checking…")).not.toBeInTheDocument();
   });
 
   it("saves the name, then the name servers that follow its domain, before moving on", async () => {
@@ -562,6 +635,121 @@ describe("the setup wizard", () => {
     expect(screen.getByText(/a destination comes once the key is kept/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview and add" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  describe("the backup key", () => {
+    const shown = {
+      ceremony: "cer_1",
+      expires: "2026-11-16T00:10:00Z",
+      fingerprint: "7f3a-91c2",
+      key: "7G2K-QW9D-4M8T-XR3B",
+    };
+    /** The wizard at its backups step without a key, which a confirmation keeps. */
+    function keyStep(confirm: (request: Request) => Response | Promise<Response>) {
+      let kept = false;
+      renderShell({
+        modules: [],
+        messages: shellMessages,
+        api: fakeApi({
+          "GET /api/v1/setup": () =>
+            json(wizard({ profile: "done", name: "done", network: "done", assistant: "skipped" })),
+          "GET /api/v1/backups/destinations": () => json({ items: [] }),
+          "GET /api/v1/backups/key": () =>
+            json(kept ? { exists: true, fingerprint: shown.fingerprint } : { exists: false }),
+          "POST /api/v1/backups/key/ceremony": () => json(shown),
+          "POST /api/v1/backups/key/ceremony/cer_1/confirm": async (request) => {
+            const response = await confirm(request);
+            kept ||= response.ok && new URL(request.url).searchParams.get("dryRun") !== "true";
+            return response;
+          },
+        }),
+        path: "/welcome",
+        states: { backups: "on" },
+      });
+    }
+    const refused = (status: number, code: string, detail: string) =>
+      json({ type: "about:blank", status, code, detail }, status);
+
+    it("takes focus from step to step, as each takes the place of the button pressed", async () => {
+      const user = userEvent.setup();
+      keyStep(() => json(changeSet({ id: "chg_key", title: "Keep the backup key" })));
+      const begin = await screen.findByRole("button", { name: "Make the backup key" });
+      await user.click(begin);
+      // The key and the warning that it's shown once are what's read out.
+      const key = await screen.findByRole("group", {
+        name: "This is the only time the key is shown",
+      });
+      await waitFor(() => expect(key).toHaveFocus());
+      expect(key).toHaveAccessibleDescription(new RegExp(shown.key));
+      await user.click(screen.getByRole("button", { name: "I saved it" }));
+      // The field is named apart from the section it's in.
+      const typed = await screen.findByRole("textbox", { name: "The key you saved" });
+      expect(screen.getByRole("heading", { name: "The backup key" })).toBeInTheDocument();
+      await waitFor(() => expect(typed).toHaveFocus());
+      await user.click(screen.getByRole("button", { name: "Show it again" }));
+      await waitFor(() =>
+        expect(
+          screen.getByRole("group", { name: "This is the only time the key is shown" }),
+        ).toHaveFocus(),
+      );
+      await user.click(screen.getByRole("button", { name: "I saved it" }));
+      await user.type(
+        await screen.findByRole("textbox", { name: "The key you saved" }),
+        shown.key.toLowerCase(),
+      );
+      await user.click(screen.getByRole("button", { name: "Preview and keep the key" }));
+      const preview = await screen.findByRole("dialog");
+      await user.click(within(preview).getByRole("button", { name: "Apply" }));
+      // What says the key is kept takes the place of the ceremony, and focus.
+      const kept = await screen.findByText(/7f3a-91c2/);
+      await waitFor(() => expect(kept).toHaveFocus());
+    });
+
+    it("says under the field when what was typed isn't the key, and takes focus there", async () => {
+      const user = userEvent.setup();
+      const toasted = vi.spyOn(toast, "error");
+      keyStep(() =>
+        refused(
+          422,
+          "backups.ceremony_mismatch",
+          "What you typed isn't the key that was shown. Paste or type it as you saved it.",
+        ),
+      );
+      await user.click(await screen.findByRole("button", { name: "Make the backup key" }));
+      await user.click(await screen.findByRole("button", { name: "I saved it" }));
+      const typed = await screen.findByRole("textbox", { name: "The key you saved" });
+      await user.type(typed, "7G2K-QW9D-4M8T-XR3C");
+      const keep = screen.getByRole("button", { name: "Preview and keep the key" });
+      await user.click(keep);
+      await waitFor(() => expect(typed).toHaveAttribute("aria-invalid", "true"));
+      expect(typed).toHaveAccessibleDescription(/What you typed isn't the key that was shown/);
+      await waitFor(() => expect(typed).toHaveFocus());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(toasted).not.toHaveBeenCalled();
+      // Typing again takes the reason away until the panel says otherwise.
+      await user.type(typed, "x");
+      expect(typed).not.toHaveAttribute("aria-invalid");
+    });
+
+    it("starts again, saying why, when the key was shown too long ago", async () => {
+      const user = userEvent.setup();
+      keyStep(() =>
+        refused(
+          404,
+          "backups.ceremony_gone",
+          "That key was shown too long ago, or to someone else. Make a new one.",
+        ),
+      );
+      await user.click(await screen.findByRole("button", { name: "Make the backup key" }));
+      await user.click(await screen.findByRole("button", { name: "I saved it" }));
+      await user.type(await screen.findByRole("textbox", { name: "The key you saved" }), shown.key);
+      await user.click(screen.getByRole("button", { name: "Preview and keep the key" }));
+      const begin = await screen.findByRole("button", { name: "Make the backup key" });
+      expect(screen.getByRole("alert")).toHaveTextContent(/shown too long ago/);
+      await waitFor(() => expect(begin).toHaveFocus());
+      expect(screen.queryByRole("textbox", { name: "The key you saved" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 
   it("asks only for what the chosen place needs, and adds storage elsewhere with its secret apart", async () => {
@@ -1025,6 +1213,12 @@ describe("the setup wizard", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     // Without patterns, the server's alerts apply, which it keeps up to date.
     expect(sent[0]?.spec).not.toHaveProperty("events");
+    // The preview the panel couldn't make says so until it's closed.
+    const failed = await screen.findByRole("dialog", { name: "Preview the change" });
+    expect(within(failed).getByRole("alert")).toHaveTextContent("The change couldn't be previewed");
+    const [close] = within(failed).getAllByRole("button", { name: "Close" });
+    await user.click(close as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await user.type(events, "backups.*, *.failed");
     await user.click(screen.getByRole("button", { name: "Preview the change" }));
