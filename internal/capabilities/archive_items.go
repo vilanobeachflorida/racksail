@@ -398,7 +398,9 @@ type DNSZoneItem struct {
 }
 
 // CertificateItem is a certificate, whose chain is its pem data and whose
-// private key travels in the archive's secrets as key.
+// private key travels in the archive's secrets as key. A migration's
+// source that keeps the chain in one file with the key sends the chain as
+// the chain secret instead, so the file is never copied.
 type CertificateItem struct {
 	Hosts    []string  `json:"hosts" doc:"The names it is for"`
 	NotAfter time.Time `json:"notAfter,omitzero" doc:"When it expires"`

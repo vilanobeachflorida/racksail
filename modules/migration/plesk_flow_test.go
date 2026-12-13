@@ -237,4 +237,9 @@ func TestDemoPlesk(t *testing.T) {
 	if k := secrets["certificate:studio.example.com key"]; !strings.Contains(k, "PRIVATE KEY") {
 		t.Errorf("the certificate's key = %q", k)
 	}
+	// Plesk keeps the key in one file with the certificate, so the chain
+	// comes as a secret of its own, which holds no key.
+	if c := secrets["certificate:studio.example.com chain"]; !strings.Contains(c, "BEGIN CERTIFICATE") || strings.Contains(c, "PRIVATE KEY") {
+		t.Errorf("the certificate's chain = %q", c)
+	}
 }
