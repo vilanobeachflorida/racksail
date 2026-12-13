@@ -206,7 +206,10 @@ export function TopBar({ runningJobs }: { runningJobs: number }) {
   const shell = useShell();
   const brandName = useBrandName();
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 border-border border-b bg-card px-3 py-2.5 sm:h-14 sm:flex-nowrap sm:gap-x-2 sm:px-4 sm:py-0">
+    // On phones the bar wraps: the page's name has a row of its own, and on
+    // the narrowest screens the buttons that don't fit go to the end of the
+    // next row, under the others.
+    <header className="flex shrink-0 flex-wrap items-center justify-end gap-x-1 gap-y-1 border-border border-b bg-card px-3 py-2.5 sm:h-14 sm:flex-nowrap sm:gap-x-2 sm:px-4 sm:py-0">
       <Button
         id="menu-button"
         variant="ghost"
