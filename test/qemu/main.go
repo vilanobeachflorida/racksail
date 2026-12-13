@@ -396,9 +396,16 @@ func run(ctx context.Context, c Config) error {
 			log.Print("the server has set itself up")
 		}
 	}
-	// Before the suites, which leave the panel busier than an idle server.
+	// Before the suites, which leave the panel busier than an idle server,
+	// and once the services run nothing but themselves.
 	if sshReady && setUp && c.MemoryBudget > 0 {
-		if err := checkIdleMemory(ctx, ssh, "/sys/fs/cgroup", "/", c.Settle, memorySamples, memoryEvery, c.MemoryBudget, logs); err != nil {
+		wait, cancel := context.WithTimeout(ctx, c.BootTimeout)
+		err := WaitForQuiet(wait, ssh, "/sys/fs/cgroup", 5*time.Second, 3)
+		cancel()
+		if err == nil {
+			err = checkIdleMemory(ctx, ssh, "/sys/fs/cgroup", "/", c.Settle, memorySamples, memoryEvery, c.MemoryBudget, logs)
+		}
+		if err != nil {
 			errs = append(errs, err)
 		}
 	}
