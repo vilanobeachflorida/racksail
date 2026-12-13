@@ -26,6 +26,7 @@ var (
 	ErrNoSiteFiles      = i18n.Define("performance.no_site_files", http.StatusConflict, "{site} hasn't been set up on the server yet, so its files can't be reached. Try again once it is ready.")
 	ErrToolFailed       = i18n.Define("performance.tool_failed", http.StatusBadGateway, "{tool} didn't finish: {reason}.")
 	ErrEdgeNotLocal     = i18n.Define("performance.edge_not_local", http.StatusConflict, "The edge serves HTTPS on {address} only, which capacity tests can't reach from this server. Let it listen on every address, or on the loopback address too.")
+	ErrEdgeNotListening = i18n.Define("performance.edge_not_listening", http.StatusServiceUnavailable, "The edge serves HTTPS on {address}, a port the system picks once it starts listening, and it doesn't say which yet, so capacity tests can't reach it. Try again in a moment.")
 	ErrNotWorse         = i18n.Define("performance.not_worse", http.StatusConflict, "Only a change that measured worse waits for you to keep it.")
 	ErrNotMaker         = i18n.Define("performance.not_maker", http.StatusUnprocessableEntity, "Racksail records who made a change from the change itself, so it can't name someone else.")
 	ErrNotRemovable     = i18n.Define("performance.not_removable", http.StatusUnprocessableEntity, "{what} isn't an object cache or an app preset of {target}, the only things rolling a change of it back removes.")
