@@ -279,6 +279,23 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 		warn(Warning{Code: "no_importer", Severity: SeverityInfo, Params: map[string]string{"type": string(t)},
 			Message: fmt.Sprintf("Nothing on this server imports %s items yet, so they stay behind", t)})
 	}
+	// What the importers would leave out for what the items say, such as
+	// a scheduled job whose command needs a shell, which the import would
+	// otherwise only say once it is done.
+	for _, id := range slices.Sorted(maps.Keys(provs.every)) {
+		checker, ok := provs.every[id].(capabilities.ArchiveItemChecker)
+		if !ok {
+			continue
+		}
+		for _, sk := range checker.CheckItems(c.allItems()) {
+			title, chosen := chosenKeys[sk.Key]
+			if !chosen {
+				continue
+			}
+			warn(Warning{Code: "item_left_out", Item: sk.Key, Account: c.accountOf(sk.Key), Params: map[string]string{"item": title, "reason": sk.Reason},
+				Message: fmt.Sprintf("%s doesn't come over: %s", title, sk.Reason)})
+		}
+	}
 	// What the sites' .htaccess files came to: the sites that read them
 	// run on the Apache-compatible stack, and those whose runtime doesn't
 	// read them lose what only Apache does.

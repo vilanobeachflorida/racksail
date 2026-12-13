@@ -105,6 +105,7 @@ const warningWords = {
   owner_taken: m("migration.warning.owner_taken"),
   module_off: m("migration.warning.module_off"),
   no_importer: m("migration.warning.no_importer"),
+  item_left_out: m("migration.warning.item_left_out"),
   htaccess_apache: m("migration.warning.htaccess_apache"),
   htaccess_unread: m("migration.warning.htaccess_unread"),
   htaccess_passwords: m("migration.warning.htaccess_passwords"),

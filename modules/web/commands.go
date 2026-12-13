@@ -140,6 +140,26 @@ func shellSyntax(s string) bool {
 	return false
 }
 
+// discard is a redirection a command ends with that throws output away or
+// sends one stream along with the other, such as >/dev/null or 2>&1. A
+// stream's number is a word of its own, so a command written up against
+// it, as in cmd2>&1, keeps it.
+var discard = lazyregexp.New(`(?:\s+[12]>>?\s*/dev/null|\s+[12]>&[12]|\s*(?:>>?|&>>?|>&)\s*/dev/null)$`)
+
+// withoutDiscards is a command without the redirections it ends with that
+// throw its output away or send one stream along with the other, which
+// only a shell acts on. Other redirections, such as to a log file, stay.
+func withoutDiscards(s string) string {
+	s = strings.TrimSpace(s)
+	for {
+		loc := discard.FindStringIndex(s)
+		if loc == nil || loc[0] == 0 {
+			return s
+		}
+		s = strings.TrimSpace(s[:loc[0]])
+	}
+}
+
 // expand replaces the placeholders a preset's command uses.
 func expand(words []string, values map[string]string) []string {
 	out := make([]string, len(words))
