@@ -107,7 +107,12 @@ type Item struct {
 	Params  map[string]string `json:"params,omitempty"`
 	Title   string            `json:"title"`
 	Message string            `json:"message,omitempty"`
-	Time    time.Time         `json:"time"`
+	// MessageCode and MessageParams say Message in other languages, as an
+	// error's code and params do, when Message comes from elsewhere, such
+	// as a resource's status.
+	MessageCode   i18n.Code      `json:"messageCode,omitempty"`
+	MessageParams map[string]any `json:"messageParams,omitempty"`
+	Time          time.Time      `json:"time"`
 	// Count is how often an alert happened in the time the inbox looks at.
 	Count     int         `json:"count,omitempty"`
 	Subject   store.ID    `json:"subject,omitempty"`

@@ -23647,6 +23647,12 @@ export interface components {
             consecutiveFailures?: number;
             /** @description Why the last attempt failed */
             lastError?: string;
+            /** @description The error code that says why the last attempt failed in other languages */
+            lastErrorCode?: string;
+            /** @description The values that code's message names */
+            lastErrorParams?: {
+                [key: string]: unknown;
+            };
             /**
              * Format: date-time
              * @description When a notification last got through
@@ -35867,6 +35873,12 @@ export interface components {
             kind?: string;
             /** @description More about it, in English */
             message?: string;
+            /** @description The error code that says the message in the person's language, when it comes from elsewhere, such as a resource's status */
+            messageCode?: string;
+            /** @description The values that code's message names */
+            messageParams?: {
+                [key: string]: unknown;
+            };
             /** @description The values the item's message is filled in with */
             params?: {
                 [key: string]: string;
@@ -43727,6 +43739,12 @@ export interface components {
             id: string;
             /** @description Why the last attempt failed */
             lastError?: string;
+            /** @description The error code that says why the last attempt failed in other languages */
+            lastErrorCode?: string;
+            /** @description The values that code's message names */
+            lastErrorParams?: {
+                [key: string]: unknown;
+            };
             /** @description What is sent; lists leave it out */
             message?: components["schemas"]["Message"];
             /**
@@ -46223,6 +46241,12 @@ export interface components {
             conditions?: components["schemas"]["Condition"][] | null;
             /** @description Why the last email failed */
             lastError?: string;
+            /** @description The error code that says why the last email failed in other languages */
+            lastErrorCode?: string;
+            /** @description The values that code's message names */
+            lastErrorParams?: {
+                [key: string]: unknown;
+            };
             /**
              * Format: date-time
              * @description When an email last got through
@@ -46257,6 +46281,12 @@ export interface components {
         RelayTestOutput: {
             /** @description Why the relay didn't take the email */
             error?: string;
+            /** @description The error code that says why in other languages */
+            errorCode?: string;
+            /** @description The values that code's message names */
+            errorParams?: {
+                [key: string]: unknown;
+            };
             /** @description Whether the relay took the email */
             sent: boolean;
         };

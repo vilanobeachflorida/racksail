@@ -62,6 +62,10 @@ type Notification struct {
 	AttemptCount int        `json:"attemptCount" doc:"How many times sending it was tried"`
 	NextAttempt  *time.Time `json:"nextAttempt,omitempty" doc:"When it is sent, or sent again; for held deliveries, when quiet hours end"`
 	LastError    string     `json:"lastError,omitempty" doc:"Why the last attempt failed"`
+	// LastErrorCode and LastErrorParams say LastError in other languages,
+	// as an error's code and params do.
+	LastErrorCode   i18n.Code      `json:"lastErrorCode,omitempty" doc:"The error code that says why the last attempt failed in other languages"`
+	LastErrorParams map[string]any `json:"lastErrorParams,omitempty" doc:"The values that code's message names"`
 	// Summary is the delivery a held one went out in.
 	Summary    store.ID   `json:"summary,omitempty" doc:"The summary it went out in"`
 	CreatedAt  time.Time  `json:"createdAt" doc:"When it was made"`
@@ -600,18 +604,23 @@ func (s *Service) attempt(ctx context.Context, d *Notification) *Notification {
 		}
 		d = full
 	}
+	// Email goes through the mail relay, whose settings say where to.
+	where := inRelay
 	switch {
 	case d.Channel != "":
 		c, err := ChannelKind.Get(record, s.opts.Store, d.Channel)
 		switch {
 		case store.ErrNotFound.Is(err) || (err == nil && c.Deleted()):
-			sendErr, final = errors.New("the channel was deleted"), true
+			sendErr, final = ErrChannelGone.New(), true
 		case err != nil:
 			sendErr = fmt.Errorf("the channel couldn't be read: %s", i18n.From(err).Message)
 		case c.Spec.Disabled && !d.Test:
-			sendErr, final = errors.New("the channel is disabled"), true
+			sendErr, final = ErrChannelOff.New(), true
 		default:
 			channelID = c.ID
+			if c.Spec.Type != "email" {
+				where = inChannel
+			}
 			ch, err := s.channel(ctx, c)
 			if err != nil {
 				sendErr = err
@@ -629,7 +638,7 @@ func (s *Service) attempt(ctx context.Context, d *Notification) *Notification {
 		case err != nil:
 			sendErr = err
 		case person == nil || person.Email == "":
-			sendErr, final = errors.New("the person has no email address any more"), true
+			sendErr, final = ErrNoEmail.New(), true
 		default:
 			sendErr = SendEmail(ctx, s.Env(), []string{person.Email}, *d.Message)
 		}
@@ -637,15 +646,22 @@ func (s *Service) attempt(ctx context.Context, d *Notification) *Notification {
 		sendErr = SendEmail(ctx, s.Env(), []string{d.Address}, *d.Message)
 	}
 	d.AttemptCount++
-	d.NextAttempt, d.LastError = nil, ""
+	d.NextAttempt = nil
+	d.noteProblem(nil)
+	var problem *i18n.Error
+	if sendErr != nil {
+		problem = problemOf(sendErr, where)
+	}
 	switch {
 	case sendErr == nil:
 		d.State = DeliverySent
 	case final || d.Test || d.AttemptCount > len(s.opts.Schedule) || ErrNoRelay.Is(sendErr) && d.AttemptCount > 2:
-		d.State, d.LastError = DeliveryFailed, reasonOf(sendErr)
+		d.State = DeliveryFailed
+		d.noteProblem(problem)
 	default:
 		next := now.Add(s.opts.Schedule[d.AttemptCount-1])
-		d.State, d.LastError, d.NextAttempt = DeliveryPending, reasonOf(sendErr), &next
+		d.State, d.NextAttempt = DeliveryPending, &next
+		d.noteProblem(problem)
 	}
 	if d.State != DeliveryPending {
 		d.FinishedAt = &now
@@ -654,27 +670,37 @@ func (s *Service) attempt(ctx context.Context, d *Notification) *Notification {
 		s.opts.Logger.Warn("recording a notification delivery", "delivery", d.ID, "error", err)
 	}
 	if channelID != "" {
-		s.noteResult(record, channelID, now, sendErr)
+		s.noteResult(record, channelID, now, problem)
 	}
 	return d
+}
+
+// noteProblem keeps why the last attempt failed, or forgets it with nil.
+func (d *Notification) noteProblem(p *i18n.Error) {
+	if p == nil {
+		d.LastError, d.LastErrorCode, d.LastErrorParams = "", "", nil
+		return
+	}
+	d.LastError, d.LastErrorCode, d.LastErrorParams = p.Message, p.Code, p.Params
 }
 
 // failingAfter is how many attempts in a row have to fail before a channel
 // counts as degraded.
 const failingAfter = 3
 
-// noteResult records how a channel did in its status.
-func (s *Service) noteResult(ctx context.Context, id store.ID, when time.Time, sendErr error) {
+// noteResult records how a channel did in its status: problem is why
+// sending failed, nil when it went out.
+func (s *Service) noteResult(ctx context.Context, id store.ID, when time.Time, problem *i18n.Error) {
 	err := s.opts.Store.Write(ctx, store.WriteMeta{Actor: "system:notifications"}, func(tx store.Tx) error {
 		c, err := ChannelKind.Get(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		st := c.Status
-		if sendErr == nil {
-			st.LastSent, st.LastError, st.ConsecutiveFailures = &when, "", 0
+		if problem == nil {
+			st.LastSent, st.LastError, st.LastErrorCode, st.LastErrorParams, st.ConsecutiveFailures = &when, "", "", nil, 0
 		} else {
-			st.LastError = reasonOf(sendErr)
+			st.LastError, st.LastErrorCode, st.LastErrorParams = problem.Message, problem.Code, problem.Params
 			st.ConsecutiveFailures++
 		}
 		channelHealth(&st, c.Generation, s.opts.Now())
@@ -696,9 +722,12 @@ func channelHealth(st *ChannelStatus, generation int64, now time.Time) {
 		return
 	}
 	if st.ConsecutiveFailures >= failingAfter {
-		message := fmt.Sprintf("The last %d notifications couldn't be sent: %s", st.ConsecutiveFailures, st.LastError)
-		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, message, "", nil
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "SendingFails", Message: message, ObservedGeneration: generation}, now)
+		// The reason keeps its own code, so the UI says all of it in the
+		// person's language.
+		reason := map[string]any{"code": st.LastErrorCode, "message": st.LastError, "params": st.LastErrorParams}
+		failing := ErrSendingFails.New("count", st.ConsecutiveFailures, "reason", st.LastError)
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, failing.Message, failing.Code, map[string]any{"count": st.ConsecutiveFailures, "reason": reason}
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "SendingFails", Message: failing.Message, ObservedGeneration: generation}, now)
 		return
 	}
 	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
@@ -806,15 +835,20 @@ func (s *Service) TestRelay(ctx context.Context, to, locale string) RelayTestOut
 		Title: words(locale, "notify.test_email.title", nil), Severity: events.SeverityInfo, Locale: locale,
 		Body: words(locale, "notify.test_email.body", map[string]any{"brand": s.Env().brand()}),
 	}
-	err := SendEmail(ctx, s.Env(), []string{to}, msg)
-	s.noteRelay(context.WithoutCancel(ctx), err)
-	if err != nil {
-		return RelayTestOutput{Error: reasonOf(err)}
+	var problem *i18n.Error
+	if err := SendEmail(ctx, s.Env(), []string{to}, msg); err != nil {
+		problem = problemOf(err, inRelay)
+	}
+	s.noteRelay(context.WithoutCancel(ctx), problem)
+	if problem != nil {
+		return RelayTestOutput{Error: problem.Message, ErrorCode: problem.Code, ErrorParams: problem.Params}
 	}
 	return RelayTestOutput{Sent: true}
 }
 
-func (s *Service) noteRelay(ctx context.Context, sendErr error) {
+// noteRelay records how the relay did in its status: problem is why
+// sending failed, nil when it went out.
+func (s *Service) noteRelay(ctx context.Context, problem *i18n.Error) {
 	page, _, err := RelayKind.List(ctx, s.opts.Store, store.Query{Limit: 1})
 	if err != nil || len(page) == 0 {
 		return
@@ -827,10 +861,10 @@ func (s *Service) noteRelay(ctx context.Context, sendErr error) {
 		}
 		st := r.Status
 		now := s.opts.Now().UTC()
-		if sendErr == nil {
-			st.LastSent, st.LastError = &now, ""
+		if problem == nil {
+			st.LastSent, st.LastError, st.LastErrorCode, st.LastErrorParams = &now, "", "", nil
 		} else {
-			st.LastError = reasonOf(sendErr)
+			st.LastError, st.LastErrorCode, st.LastErrorParams = problem.Message, problem.Code, problem.Params
 		}
 		raw, err := json.Marshal(st)
 		if err != nil {

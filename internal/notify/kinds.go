@@ -159,9 +159,12 @@ type ChannelSpec struct {
 // ChannelStatus is what the panel last saw of a channel.
 type ChannelStatus struct {
 	store.Status
-	LastSent            *time.Time `json:"lastSent,omitempty" doc:"When a notification last got through"`
-	LastError           string     `json:"lastError,omitempty" doc:"Why the last attempt failed"`
-	ConsecutiveFailures int        `json:"consecutiveFailures,omitempty" doc:"Attempts in a row that failed"`
+	LastSent  *time.Time `json:"lastSent,omitempty" doc:"When a notification last got through"`
+	LastError string     `json:"lastError,omitempty" doc:"Why the last attempt failed"`
+	// LastErrorCode and LastErrorParams say LastError in other languages.
+	LastErrorCode       i18n.Code      `json:"lastErrorCode,omitempty" doc:"The error code that says why the last attempt failed in other languages"`
+	LastErrorParams     map[string]any `json:"lastErrorParams,omitempty" doc:"The values that code's message names"`
+	ConsecutiveFailures int            `json:"consecutiveFailures,omitempty" doc:"Attempts in a row that failed"`
 }
 
 // ChannelTestOutput is what a test notification found.
@@ -215,6 +218,9 @@ type RelayStatus struct {
 	store.Status
 	LastSent  *time.Time `json:"lastSent,omitempty" doc:"When an email last got through"`
 	LastError string     `json:"lastError,omitempty" doc:"Why the last email failed"`
+	// LastErrorCode and LastErrorParams say LastError in other languages.
+	LastErrorCode   i18n.Code      `json:"lastErrorCode,omitempty" doc:"The error code that says why the last email failed in other languages"`
+	LastErrorParams map[string]any `json:"lastErrorParams,omitempty" doc:"The values that code's message names"`
 }
 
 // RelayTestInput names who gets the test email.
@@ -235,6 +241,9 @@ func (in RelayTestInput) Validate() error {
 type RelayTestOutput struct {
 	Sent  bool   `json:"sent" doc:"Whether the relay took the email"`
 	Error string `json:"error,omitempty" doc:"Why the relay didn't take the email"`
+	// ErrorCode and ErrorParams say Error in other languages.
+	ErrorCode   i18n.Code      `json:"errorCode,omitempty" doc:"The error code that says why in other languages"`
+	ErrorParams map[string]any `json:"errorParams,omitempty" doc:"The values that code's message names"`
 }
 
 // RelayKind is core.smtp_relay.

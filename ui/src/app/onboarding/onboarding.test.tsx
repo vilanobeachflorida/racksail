@@ -878,6 +878,59 @@ describe("the setup wizard", () => {
     expect(await screen.findByRole("heading", { name: "Get started" })).toBeInTheDocument();
   });
 
+  it("keeps why a test didn't reach a channel on the step, in words to fix it by", async () => {
+    const user = userEvent.setup();
+    const done = Object.fromEntries(stepIds.slice(0, 5).map((id) => [id, "done"]));
+    let fails = true;
+    const reason =
+      "hooks.example.com doesn't resolve to an address. Check the address in the channel's settings.";
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(wizard(done)),
+      "GET /api/v1/core/notification-channels": () =>
+        json({
+          items: [
+            {
+              id: "nch_1",
+              kind: "core.notification_channel",
+              revision: 1,
+              generation: 1,
+              createdAt: "2026-11-16T00:00:00Z",
+              updatedAt: "2026-11-16T00:00:00Z",
+              scope: { level: "server" },
+              spec: { name: "ops-hook", type: "webhook" },
+            },
+          ],
+        }),
+      "POST /api/v1/core/notification-channels/nch_1/actions/test": () =>
+        json({
+          changes: [
+            {
+              output: {
+                notification: fails
+                  ? {
+                      state: "failed",
+                      lastError: reason,
+                      lastErrorCode: "notify.unresolved",
+                      lastErrorParams: { host: "hooks.example.com", where: "channel" },
+                    }
+                  : { state: "sent" },
+              },
+            },
+          ],
+        }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {} });
+    await user.click(await screen.findByRole("button", { name: "Send a test to ops-hook" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The test didn't reach ops-hook");
+    expect(alert).toHaveTextContent(reason);
+    // A test that gets through clears it.
+    fails = false;
+    await user.click(screen.getByRole("button", { name: "Send a test to ops-hook" }));
+    expect(await screen.findByText("The test reached ops-hook")).toBeInTheDocument();
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+  });
+
   it("adds a channel that gets the panel's alerts unless patterns are typed", async () => {
     const user = userEvent.setup();
     const sent: { spec?: { events?: string[] } }[] = [];

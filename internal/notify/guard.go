@@ -75,7 +75,7 @@ func (g Guard) control(network, address string, _ syscall.RawConn) error {
 		return fmt.Errorf("connecting to %s: %w", address, err)
 	}
 	if !g.Allowed(ap.Addr()) {
-		return fmt.Errorf("%s isn't a public address; list its network under webhooks.allow_networks in racksail.toml to send notifications there", ap.Addr().Unmap())
+		return ErrNotPublic.New("address", ap.Addr().Unmap().String())
 	}
 	return nil
 }

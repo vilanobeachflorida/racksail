@@ -73,11 +73,26 @@ func insertDelivery(ctx context.Context, tx *sql.Tx, d *Notification) error {
 	if d.Test {
 		test = 1
 	}
+	params, err := errorParams(d.LastErrorParams)
+	if err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO notify_deliveries (id, channel, person, address, event, event_type, title, severity, state, test,
-		attempt_count, next_attempt, last_error, summary, created_at, finished_at, message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		attempt_count, next_attempt, last_error, last_error_code, last_error_params, summary, created_at, finished_at, message)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		d.ID, d.Channel, d.Person, d.Address, d.Event, d.EventType, d.Title, d.Severity, d.State, test,
-		d.AttemptCount, optionalTime(d.NextAttempt), d.LastError, d.Summary, store.FormatTime(d.CreatedAt), optionalTime(d.FinishedAt), string(msg))
+		d.AttemptCount, optionalTime(d.NextAttempt), d.LastError, d.LastErrorCode, params, d.Summary, store.FormatTime(d.CreatedAt), optionalTime(d.FinishedAt), string(msg))
 	return err
+}
+
+// errorParams is how the values of a failure's message are kept: JSON,
+// or nothing when there are none.
+func errorParams(params map[string]any) (string, error) {
+	if len(params) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(params)
+	return string(raw), err
 }
 
 func (s *sqlStorage) enqueue(ctx context.Context, deliveries []*Notification, cursor int64) error {
@@ -96,19 +111,24 @@ func (s *sqlStorage) insert(ctx context.Context, d *Notification) error {
 	return s.db.Write(ctx, func(tx *sql.Tx) error { return insertDelivery(ctx, tx, d) })
 }
 
-const deliveryColumns = `id, channel, person, address, event, event_type, title, severity, state, test, attempt_count, next_attempt, last_error, summary, created_at, finished_at`
+const deliveryColumns = `id, channel, person, address, event, event_type, title, severity, state, test, attempt_count, next_attempt, last_error, last_error_code, last_error_params, summary, created_at, finished_at`
 
 func scanDelivery(sc interface{ Scan(...any) error }, withMessage bool) (*Notification, error) {
 	var d Notification
 	var next, finished sql.NullString
-	var created, msg string
+	var created, msg, params string
 	dest := []any{&d.ID, &d.Channel, &d.Person, &d.Address, &d.Event, &d.EventType, &d.Title, &d.Severity, &d.State, &d.Test,
-		&d.AttemptCount, &next, &d.LastError, &d.Summary, &created, &finished}
+		&d.AttemptCount, &next, &d.LastError, &d.LastErrorCode, &params, &d.Summary, &created, &finished}
 	if withMessage {
 		dest = append(dest, &msg)
 	}
 	if err := sc.Scan(dest...); err != nil {
 		return nil, err
+	}
+	if params != "" {
+		if err := json.Unmarshal([]byte(params), &d.LastErrorParams); err != nil {
+			return nil, fmt.Errorf("notify: reading why %s failed: %w", d.ID, err)
+		}
 	}
 	var err error
 	if d.CreatedAt, err = store.ParseTime(created); err != nil {
@@ -176,9 +196,13 @@ func (s *sqlStorage) nextDue(ctx context.Context) (time.Time, bool, error) {
 }
 
 func (s *sqlStorage) record(ctx context.Context, d *Notification) error {
+	params, err := errorParams(d.LastErrorParams)
+	if err != nil {
+		return err
+	}
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE notify_deliveries SET state = ?, attempt_count = ?, next_attempt = ?, last_error = ?, finished_at = ? WHERE id = ?`,
-			d.State, d.AttemptCount, optionalTime(d.NextAttempt), d.LastError, optionalTime(d.FinishedAt), d.ID)
+		res, err := tx.ExecContext(ctx, `UPDATE notify_deliveries SET state = ?, attempt_count = ?, next_attempt = ?, last_error = ?, last_error_code = ?, last_error_params = ?, finished_at = ? WHERE id = ?`,
+			d.State, d.AttemptCount, optionalTime(d.NextAttempt), d.LastError, d.LastErrorCode, params, optionalTime(d.FinishedAt), d.ID)
 		if err != nil {
 			return err
 		}

@@ -300,7 +300,9 @@ func TestRetriesThenGivesUp(t *testing.T) {
 		return len(ds) == 1 && ds[0].State == DeliveryFailed
 	})
 	ds := p.deliveries(t, DeliveryFilter{Channel: id})
-	if ds[0].AttemptCount != 4 || !strings.Contains(ds[0].LastError, "503") {
+	// Why it failed is kept with the code that says it in other languages.
+	reason := "127.0.0.1 turned the notification down with 503 Service Unavailable: try later. Check the channel's settings, such as its address and token."
+	if ds[0].AttemptCount != 4 || ds[0].LastError != reason || ds[0].LastErrorCode != ErrTurnedDown.Code || ds[0].LastErrorParams["answer"] != "try later" {
 		t.Errorf("delivery = %+v", ds[0])
 	}
 	if n := len(r.requests()); n != 4 {
@@ -314,6 +316,13 @@ func TestRetriesThenGivesUp(t *testing.T) {
 	})
 	if c.Status.Phase != store.PhaseDegraded {
 		t.Errorf("a channel that keeps failing is degraded: %+v", c.Status)
+	}
+	// It says why in words, with codes for the reason too.
+	nested, _ := c.Status.Params["reason"].(map[string]any)
+	if c.Status.Message != "The last 4 notifications couldn't be sent: "+reason || c.Status.Code != ErrSendingFails.Code ||
+		c.Status.Params["count"] != float64(4) || nested["code"] != string(ErrTurnedDown.Code) || nested["message"] != reason ||
+		c.Status.LastErrorCode != ErrTurnedDown.Code {
+		t.Errorf("a failing channel's status = %+v", c.Status)
 	}
 	// One that gets through puts it right.
 	r.set(http.StatusOK, "")
@@ -483,7 +492,8 @@ func TestActionsAndProviders(t *testing.T) {
 		t.Errorf("types = %v", names)
 	}
 
-	// The relay's test says what went wrong.
+	// The relay's test says what went wrong and where to look, with a code
+	// that says it in other languages.
 	relay, _ := json.Marshal(RelaySpec{Host: "127.0.0.1", Port: 1, Security: SecurityNone, From: "alerts@acme.example"})
 	if cs := p.submit(t, changeset.Change{Op: changeset.OpCreate, Kind: RelayKind.Name(), Scope: store.ServerScope(), Spec: relay}); cs.State != changeset.StateApplied {
 		t.Fatalf("relay: %s", mustJSON(cs.Error))
@@ -491,8 +501,12 @@ func TestActionsAndProviders(t *testing.T) {
 	page, _, _ := RelayKind.List(context.Background(), p.store, store.Query{})
 	tested := p.submit(t, changeset.Change{Op: changeset.OpAction, Kind: RelayKind.Name(), ID: page[0].ID, Action: "test", Input: json.RawMessage(`{"to":"me@example.com"}`)})
 	var res RelayTestOutput
-	if err := json.Unmarshal(tested.Changes[0].Output, &res); err != nil || res.Sent || !strings.Contains(res.Error, "connecting to the relay") {
+	if err := json.Unmarshal(tested.Changes[0].Output, &res); err != nil || res.Sent || res.ErrorCode != ErrRefused.Code ||
+		res.Error != "127.0.0.1 refused the connection. Check that the service there is running, and the address and port in the mail relay's settings." {
 		t.Errorf("relay test = %s, %v", tested.Changes[0].Output, err)
+	}
+	if r, _ := RelayKind.Get(context.Background(), p.store, page[0].ID); r.Status.LastError != res.Error || r.Status.LastErrorCode != ErrRefused.Code || r.Status.LastErrorParams["host"] != "127.0.0.1" {
+		t.Errorf("the relay's status = %+v", r.Status)
 	}
 }
 

@@ -405,6 +405,28 @@ describe("inbox items' words", () => {
     );
   });
 
+  it("say a resource's status in the person's language by its code", () => {
+    const failing = {
+      ...degraded,
+      message: "The last 3 notifications couldn't be sent: ops.test doesn't resolve.",
+      messageCode: "notify.sending_fails",
+      messageParams: { count: 3, reason: "ops.test doesn't resolve." },
+    };
+    const german = createIntl({
+      locale: "de",
+      messages: {
+        ...inboxCatalog,
+        "error.notify.sending_fails":
+          "Die letzten {count} Benachrichtigungen kamen nicht an: {reason}",
+      },
+    });
+    expect(inboxMessage(german, failing)).toBe(
+      "Die letzten 3 Benachrichtigungen kamen nicht an: ops.test doesn't resolve.",
+    );
+    // English keeps the panel's own words, whose catalog of errors isn't loaded.
+    expect(inboxMessage(intl, failing)).toBe(failing.message);
+  });
+
   it("fall back on the panel's English when a value the message needs is missing", () => {
     expect(inboxTitle(intl, { ...jobFailed, params: {} })).toBe("Create a site failed");
     expect(inboxMessage(intl, { ...jobFailed, message: "" })).toBe("");

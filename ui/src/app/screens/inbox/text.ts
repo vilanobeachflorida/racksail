@@ -104,12 +104,19 @@ export function inboxTitle(intl: IntlShape, item: InboxItem): string {
   return translated(intl, inboxMessageId(item), item) ?? item.title;
 }
 
-/** The line under an item's title, when it has one. */
+/**
+ * The line under an item's title, when it has one: its code's, or the
+ * message it brings from elsewhere, such as a resource's status, in the
+ * person's language by that message's own code.
+ */
 export function inboxMessage(intl: IntlShape, item: InboxItem): string {
   if (!item.message) {
     return "";
   }
-  return translated(intl, inboxMessageId(item, "message"), item) ?? item.message;
+  return (
+    translated(intl, inboxMessageId(item, "message"), item) ??
+    codedText(intl, { code: item.messageCode, message: item.message, params: item.messageParams })
+  );
 }
 
 /**

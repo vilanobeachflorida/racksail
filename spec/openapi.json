@@ -10587,6 +10587,15 @@
             "description": "Why the last attempt failed",
             "type": "string"
           },
+          "lastErrorCode": {
+            "description": "The error code that says why the last attempt failed in other languages",
+            "type": "string"
+          },
+          "lastErrorParams": {
+            "additionalProperties": {},
+            "description": "The values that code's message names",
+            "type": "object"
+          },
           "lastSent": {
             "description": "When a notification last got through",
             "format": "date-time",
@@ -35879,6 +35888,15 @@
             "description": "More about it, in English",
             "type": "string"
           },
+          "messageCode": {
+            "description": "The error code that says the message in the person's language, when it comes from elsewhere, such as a resource's status",
+            "type": "string"
+          },
+          "messageParams": {
+            "additionalProperties": {},
+            "description": "The values that code's message names",
+            "type": "object"
+          },
           "params": {
             "additionalProperties": {
               "type": "string"
@@ -52865,6 +52883,15 @@
             "description": "Why the last attempt failed",
             "type": "string"
           },
+          "lastErrorCode": {
+            "description": "The error code that says why the last attempt failed in other languages",
+            "type": "string"
+          },
+          "lastErrorParams": {
+            "additionalProperties": {},
+            "description": "The values that code's message names",
+            "type": "object"
+          },
           "message": {
             "$ref": "#/components/schemas/Message",
             "description": "What is sent; lists leave it out"
@@ -58114,6 +58141,15 @@
             "description": "Why the last email failed",
             "type": "string"
           },
+          "lastErrorCode": {
+            "description": "The error code that says why the last email failed in other languages",
+            "type": "string"
+          },
+          "lastErrorParams": {
+            "additionalProperties": {},
+            "description": "The values that code's message names",
+            "type": "object"
+          },
           "lastSent": {
             "description": "When an email last got through",
             "format": "date-time",
@@ -58178,6 +58214,15 @@
           "error": {
             "description": "Why the relay didn't take the email",
             "type": "string"
+          },
+          "errorCode": {
+            "description": "The error code that says why in other languages",
+            "type": "string"
+          },
+          "errorParams": {
+            "additionalProperties": {},
+            "description": "The values that code's message names",
+            "type": "object"
           },
           "sent": {
             "description": "Whether the relay took the email",
