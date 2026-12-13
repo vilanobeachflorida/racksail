@@ -684,6 +684,22 @@ func TestActionsAndValidation(t *testing.T) {
 	if _, err := e.engine.Submit(ctx, Request{Actor: reader, Changes: []Change{{Op: OpDelete, Kind: "test.page", ID: id}}}); !errors.Is(err, i18n.ErrForbidden) {
 		t.Errorf("a reader of the account: %v", err)
 	}
+	// The account's owners see what its own people were refused; who from
+	// outside tried, and from where, only the server's admins do.
+	refusalScope := func(actor *auth.Actor) store.Scope {
+		t.Helper()
+		records, _, _ := e.bus.QueryAudit(ctx, events.Query{Actor: actor.ID, Types: []string{"test.page.delete"}, Limit: 1})
+		if len(records) == 0 {
+			t.Fatalf("%s's refusal isn't recorded", actor.ID)
+		}
+		return records[0].Scope
+	}
+	if got := refusalScope(stranger); got != store.ServerScope() {
+		t.Errorf("the stranger's refusal is recorded under %s", got)
+	}
+	if got := refusalScope(reader); got != store.AccountScope(e.acct) {
+		t.Errorf("the reader's refusal is recorded under %s", got)
+	}
 	e.hooks.deny = true
 	if _, err := e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{{Op: OpDelete, Kind: "test.page", ID: id}}, DryRun: true}); !errors.Is(err, i18n.ErrForbidden) {
 		t.Errorf("a validate hook should deny: %v", err)

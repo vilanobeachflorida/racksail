@@ -25,7 +25,7 @@ curl -H "Authorization: Bearer $RACKSAIL_TOKEN" https://panel.example.com:8443/a
 
 A token can do what its permissions and accounts allow, and nothing else. Operations that need no sign-in, such as `GET /api/v1/health` and `GET /api/v1/version`, say so in the reference.
 
-What you're allowed to see shapes every answer. A list only holds what you may read, and a resource of another account answers `404`, as if it didn't exist, whether you read it or try to change it. The audit log keeps every request that was refused, so an account's owner can see who tried.
+What you're allowed to see shapes every answer. A list only holds what you may read, and a resource of another account answers `404`, as if it didn't exist, whether you read it or try to change it. The audit log keeps every request that was refused: an account's owners see what the account's own people were refused, and the server's admins see who from outside an account tried, and from where.
 
 ## Errors
 

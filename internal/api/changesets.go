@@ -128,7 +128,7 @@ func (s *Server) changeSet(ctx context.Context, id store.ID) (*changeset.ChangeS
 		return nil, err
 	}
 	if !s.canSeeChangeSet(ctx, cs) {
-		refused(ctx, PermChangeSetRead, "", cs.ID, cs.Owner(), i18n.ErrForbidden.New("action", string(PermChangeSetRead)))
+		refused(ctx, s.authorizer(), PermChangeSetRead, "", cs.ID, cs.Owner(), i18n.ErrForbidden.New("action", string(PermChangeSetRead)))
 		return nil, i18n.ErrNotFound.New("what", "Change "+string(id))
 	}
 	return cs, nil

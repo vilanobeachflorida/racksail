@@ -34,7 +34,7 @@ func (s *Server) mayUseJob(ctx context.Context, perm auth.Permission, job *jobs.
 func (s *Server) authorizeJob(ctx context.Context, perm auth.Permission, job *jobs.Job) error {
 	err := s.mayUseJob(ctx, perm, job)
 	if i18n.ErrForbidden.Is(err) {
-		refused(ctx, perm, "", job.ID, job.Scope, err)
+		refused(ctx, s.authorizer(), perm, "", job.ID, job.Scope, err)
 	}
 	return err
 }

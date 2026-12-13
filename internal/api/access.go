@@ -36,7 +36,7 @@ func Actor(ctx context.Context) (*auth.Actor, error) {
 func Authorize(ctx context.Context, authz auth.Authorizer, perm auth.Permission, target auth.Target) error {
 	err := allowed(ctx, authz, perm, target)
 	if i18n.ErrForbidden.Is(err) {
-		refused(ctx, perm, "", target.Object, target.Scope, err)
+		refused(ctx, authz, perm, "", target.Object, target.Scope, err)
 	}
 	return err
 }
@@ -69,7 +69,7 @@ func AuthorizeRead(ctx context.Context, authz auth.Authorizer, m store.Meta) err
 	perm := ReadPermission(m.Kind)
 	err := allowed(ctx, authz, perm, auth.Target{Scope: m.Scope, Object: m.ID})
 	if i18n.ErrForbidden.Is(err) {
-		refused(ctx, perm, m.Kind, m.ID, m.Scope, err)
+		refused(ctx, authz, perm, m.Kind, m.ID, m.Scope, err)
 		return store.ErrNotFound.New("what", string(m.ID))
 	}
 	return err
@@ -100,15 +100,16 @@ func withAudit(ctx context.Context, audit events.AuditLog, log *slog.Logger) con
 }
 
 // refused records that the signed-in actor was refused perm, when ctx
-// belongs to an API request that has an audit log.
-func refused(ctx context.Context, perm auth.Permission, kind string, subject store.ID, scope store.Scope, err error) {
+// belongs to an API request that has an audit log. The record goes under
+// scope only when the actor is one of its people (events.RefusalScope).
+func refused(ctx context.Context, authz auth.Authorizer, perm auth.Permission, kind string, subject store.ID, scope store.Scope, err error) {
 	sink, ok := ctx.Value(auditKey{}).(*auditSink)
 	actor, signedIn := auth.ActorFrom(ctx)
 	if !ok || !signedIn {
 		return
 	}
 	rec := events.AuditRecord{
-		Actor: *actor, Action: string(perm), Kind: kind, Subject: subject, Scope: scope,
+		Actor: *actor, Action: string(perm), Kind: kind, Subject: subject, Scope: events.RefusalScope(ctx, authz, actor, scope),
 		Outcome: events.OutcomeDenied, Reason: i18n.From(err).Message,
 	}
 	if recErr := sink.audit.Record(ctx, rec); recErr != nil {
@@ -161,7 +162,7 @@ func list(ctx context.Context, authz auth.Authorizer, st store.Reader, q store.Q
 		objects, ok := authz.(auth.ObjectAuthorizer)
 		if !ok {
 			if record {
-				refused(ctx, perm, q.Kind, "", scope, err)
+				refused(ctx, authz, perm, q.Kind, "", scope, err)
 			}
 			return nil, err
 		}
@@ -171,7 +172,7 @@ func list(ctx context.Context, authz auth.Authorizer, st store.Reader, q store.Q
 		}
 		if len(ids) == 0 {
 			if record {
-				refused(ctx, perm, q.Kind, "", scope, err)
+				refused(ctx, authz, perm, q.Kind, "", scope, err)
 			}
 			return nil, err
 		}

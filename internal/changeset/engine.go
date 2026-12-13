@@ -416,7 +416,7 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 	if e.opts.Authorizer != nil {
 		if err := e.opts.Authorizer.Authorize(ctx, actor, perm, target); err != nil && !e.madeForOwners(ctx, p, actor, kind, RequestSource, next, old) {
 			p.recorded = true
-			e.audit(ctx, actor, string(perm), next, "", events.OutcomeDenied, err, title)
+			e.denied(ctx, actor, perm, next, err, title)
 			if old != nil && i18n.ErrForbidden.Is(err) && e.opts.Authorizer.Authorize(ctx, actor, auth.KindPermission(info.Name, "read"), target) != nil {
 				// As with reads, a resource the actor may not see answers
 				// as if it didn't exist.
@@ -1511,6 +1511,14 @@ func (e *Engine) audit(ctx context.Context, actor *auth.Actor, action string, r 
 	if err := e.auditRecord(ctx, actor, action, r, cs, outcome, cause, summary); err != nil {
 		e.opts.Log.Error("writing an audit record", "action", action, "error", err)
 	}
+}
+
+// denied records that the authorizer refused actor a change of r, under
+// r's scope only when the actor is one of its people (events.RefusalScope).
+func (e *Engine) denied(ctx context.Context, actor *auth.Actor, perm auth.Permission, r *store.Resource, cause error, summary string) {
+	at := &store.Resource{Meta: r.Meta}
+	at.Scope = events.RefusalScope(ctx, e.opts.Authorizer, actor, r.Scope)
+	e.audit(ctx, actor, string(perm), at, "", events.OutcomeDenied, cause, summary)
 }
 
 // refusal records a change that was allowed but didn't go through: denied

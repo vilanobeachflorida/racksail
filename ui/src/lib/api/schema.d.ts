@@ -20245,7 +20245,7 @@ export interface components {
             repeats?: number;
             /** @description The API request it came through, as the access log names it */
             requestId?: string;
-            /** @description Who the resource belongs to, which decides who may see the record */
+            /** @description Who the resource belongs to, which decides who may see the record; the server for a refusal of someone from outside it */
             scope: components["schemas"]["Scope"];
             /** @description The resource acted on */
             subject?: string;

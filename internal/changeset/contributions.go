@@ -11,7 +11,6 @@ import (
 	"slices"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
-	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -338,7 +337,7 @@ func (e *Engine) recheckAccess(ctx context.Context, p *draft, actor *auth.Actor,
 	if e.opts.Authorizer != nil {
 		if err := e.opts.Authorizer.Authorize(ctx, actor, perm, target); err != nil && !e.madeForOwners(ctx, p, actor, kind, c.Source, next, old) {
 			p.recorded = true
-			e.audit(ctx, actor, string(perm), next, "", events.OutcomeDenied, err, "")
+			e.denied(ctx, actor, perm, next, err, "")
 			if c.Source == RequestSource {
 				return err
 			}

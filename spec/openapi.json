@@ -3487,7 +3487,7 @@
           },
           "scope": {
             "$ref": "#/components/schemas/Scope",
-            "description": "Who the resource belongs to, which decides who may see the record"
+            "description": "Who the resource belongs to, which decides who may see the record; the server for a refusal of someone from outside it"
           },
           "subject": {
             "description": "The resource acted on",
