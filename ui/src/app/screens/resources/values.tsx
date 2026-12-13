@@ -13,7 +13,8 @@ import { resourceMessages as m } from "../messages";
 import { type Kind, kindOfId, type Phase, resourcePath } from "./kinds";
 import { specWords, type ValueWords } from "./words";
 
-const phaseStatus: Record<Phase, Status> = {
+/** The dot each phase shows as, wherever a resource's phase shows. */
+export const phaseStatus: Record<Phase, Status> = {
   pending: "pending",
   applying: "pending",
   ready: "ok",

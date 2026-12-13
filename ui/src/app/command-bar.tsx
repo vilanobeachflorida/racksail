@@ -25,27 +25,32 @@ import {
   Undo2,
 } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import {
   Command,
-  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
   CommandSeparator,
   CommandShortcut,
-  useCommandState,
 } from "@/design/components/ui/command";
 import { DialogOverlay } from "@/design/components/ui/dialog";
 import { useTheme } from "@/design/theme/provider";
 import { addonIcon } from "./addon-icons";
 import { addonEntryKey, addonScreenPath, useAddonEntries } from "./addons";
 import { useChangeTracker } from "./changes/tracker";
+import {
+  askRank,
+  type CommandEntry,
+  type CommandSection,
+  foundFloor,
+  rankSections,
+} from "./command-match";
 import { useOnScreen } from "./contributions";
 import { useGeneralPreferences } from "./general";
-import { IdentityCommands, peopleKinds } from "./identity/commands";
+import { peopleKinds, useIdentityCommands } from "./identity/commands";
 import { messages } from "./messages";
 import {
   moduleCommands,
@@ -104,23 +109,29 @@ function useShownResource() {
     : null;
 }
 
-/**
- * Offers to search the documentation for the text when no page or command
- * matches it, below the bar saying so. It shows only then: an offer that
- * is always there would come before the pages that match, as what the bar
- * forces into its list does, and take Enter from them.
- */
-function DocsWhenNothingMatches({ text, onSelect }: { text: string; onSelect: () => void }) {
-  const intl = useIntl();
-  const nothing = useCommandState((state) => state.filtered.count === 0);
-  return nothing ? (
-    <CommandGroup heading={intl.formatMessage(cm.docs)} forceMount>
-      <CommandItem value="search the documentation for the text" forceMount onSelect={onSelect}>
-        <BookOpen aria-hidden="true" />
-        {intl.formatMessage(cm.docsFor, { q: text })}
-      </CommandItem>
-    </CommandGroup>
-  ) : null;
+/** One of the bar's entries: its icon, its label, what shows beside it and its keys. */
+function Entry({ entry }: { entry: CommandEntry }) {
+  return (
+    <CommandItem
+      value={entry.key}
+      onSelect={entry.onSelect}
+      aria-keyshortcuts={entry.shortcut ? ariaKeyShortcuts(entry.shortcut) : undefined}
+    >
+      {entry.icon}
+      <span className={entry.truncate ? "truncate" : "min-w-0"}>{entry.label}</span>
+      {entry.detail ? (
+        <>
+          {" "}
+          <span className="shrink-0 text-muted-foreground text-xs">{entry.detail}</span>
+        </>
+      ) : null}
+      {entry.shortcut ? (
+        <CommandShortcut>
+          <ShortcutKeys keys={entry.shortcut} />
+        </CommandShortcut>
+      ) : null}
+    </CommandItem>
+  );
 }
 
 /**
@@ -130,7 +141,8 @@ function DocsWhenNothingMatches({ text, onSelect }: { text: string; onSelect: ()
  * recently, undo the last change, change the appearance, search the
  * documentation, for what was typed when nothing else matches it, and,
  * with the assistant on, ask a question or run one of its / commands from
- * the same input.
+ * the same input. What matches what was typed comes first, as
+ * command-match ranks it, and the groups follow their best matches.
  */
 export default function CommandBar() {
   const intl = useIntl();
@@ -182,6 +194,7 @@ export default function CommandBar() {
     close();
     shell.searchDocs(q);
   };
+  const identity = useIdentityCommands(close);
   const settingsPages = modules.flatMap((m) =>
     (m.settings ?? [])
       .filter((p) => allowed(p.permission))
@@ -206,6 +219,309 @@ export default function CommandBar() {
   const shownName = shown ? resourceTitle(shown.kind, shown.resource, intl) : "";
   const shownPath = shown ? resourcePath(shown.kind, shown.resource.id) : "";
   const last = tracker.last;
+  const modes = [
+    { mode: "dark", label: panelMessages.commandDark, icon: Moon },
+    { mode: "light", label: panelMessages.commandLight, icon: Sun },
+    { mode: "system", label: panelMessages.commandSystem, icon: Monitor },
+  ] as const;
+  const contrast =
+    preferences.contrast === "high"
+      ? panelMessages.commandStandardContrast
+      : panelMessages.commandHighContrast;
+
+  // Every group in the order the bar shows them before anything is typed.
+  const sections: CommandSection[] = [];
+  if (assistant && text !== "") {
+    sections.push({
+      key: "assistant",
+      heading: intl.formatMessage(panelMessages.commandAssistant),
+      entries: [
+        {
+          key: "ask",
+          label: intl.formatMessage(panelMessages.commandAsk, { question: query }),
+          rank: askRank,
+          icon: <Sparkles aria-hidden="true" />,
+          onSelect: () => ask(query),
+        },
+      ],
+    });
+  }
+  if (results.length > 0) {
+    sections.push({
+      key: "resources",
+      heading: intl.formatMessage(cm.resources),
+      entries: results.flatMap((r) => {
+        const kind = kinds.find((k) => k.name === r.kind);
+        return kind
+          ? [
+              {
+                key: `found.${r.id}`,
+                label: r.title,
+                detail: kindTitle(intl, kind),
+                keywords: [r.subtitle ?? "", r.id],
+                floor: foundFloor,
+                truncate: true,
+                icon: <Search aria-hidden="true" />,
+                onSelect: () => go(resourcePath(kind, r.id)),
+              },
+            ]
+          : [];
+      }),
+      last: {
+        key: "found.all",
+        label: intl.formatMessage(cm.allResults, { q: text }),
+        icon: <FileSearch aria-hidden="true" />,
+        onSelect: () => {
+          close();
+          void navigate({ to: "/search", search: { q: text } });
+        },
+      },
+    });
+  }
+  if (shown) {
+    sections.push({
+      key: "this",
+      heading: intl.formatMessage(cm.thisResource, { name: shownName }),
+      entries: [
+        ...(may("update")
+          ? [
+              {
+                key: "this.edit",
+                label: intl.formatMessage(cm.edit, { name: shownName }),
+                icon: <Pencil aria-hidden="true" />,
+                onSelect: () => go(`${shownPath}/edit`),
+              },
+            ]
+          : []),
+        ...(shown.kind.actions ?? [])
+          .filter((a) => may(a.name))
+          .map((a) => ({
+            key: `this.action.${a.name}`,
+            label: actionTitle(intl, shown.kind, a),
+            keywords: [shownName],
+            icon: <Play aria-hidden="true" />,
+            onSelect: () => {
+              close();
+              void navigate({ to: shownPath, search: { action: a.name } });
+            },
+          })),
+        ...(may("delete")
+          ? [
+              {
+                key: "this.delete",
+                label: intl.formatMessage(cm.delete, { name: shownName }),
+                icon: <Trash2 aria-hidden="true" />,
+                onSelect: () => {
+                  close();
+                  void navigate({ to: shownPath, search: { action: "delete" } });
+                },
+              },
+            ]
+          : []),
+        ...resourceCommands(modules, shown.kind.name, allowed).map((c) => ({
+          key: `this.${c.key}`,
+          label: intl.formatMessage(c.label, { name: shownName }),
+          keywords: c.keywords,
+          icon: c.icon ? <c.icon aria-hidden="true" /> : <Play aria-hidden="true" />,
+          onSelect: () =>
+            runCommand(() =>
+              c.run({
+                navigate: (to) => void navigate({ to }),
+                kind: shown.kind.name,
+                resource: shown.resource,
+              }),
+            ),
+        })),
+      ],
+    });
+  }
+  sections.push(
+    {
+      key: "recent",
+      heading: intl.formatMessage(cm.recent),
+      entries: recent.map((r) => ({
+        key: `recent.${r.path}`,
+        label: r.title,
+        detail: r.what,
+        truncate: true,
+        icon: <Clock aria-hidden="true" />,
+        onSelect: () => go(r.path),
+      })),
+    },
+    {
+      key: "navigation",
+      heading: intl.formatMessage(panelMessages.commandNavigation),
+      entries: [
+        {
+          key: "go./",
+          label: intl.formatMessage(messages.navHome),
+          icon: <House aria-hidden="true" />,
+          onSelect: () => go("/"),
+        },
+        ...navEntries(modules, intl, allowed).map((entry) => ({
+          key: `go.${entry.module.id}.${entry.id}`,
+          label: intl.formatMessage(entry.label),
+          detail: intl.formatMessage(entry.module.name),
+          icon: <entry.icon aria-hidden="true" />,
+          onSelect: () => go(entry.href),
+        })),
+        ...pages.map((p) => ({
+          key: `go.${p.to}`,
+          label: intl.formatMessage(p.label),
+          icon: <p.icon aria-hidden="true" />,
+          onSelect: () => go(p.to),
+        })),
+        ...listable.map((kind) => ({
+          key: `list.${kind.name}`,
+          label: kindPlural(intl, kind),
+          detail: moduleTitle(kind.module),
+          icon: <ListTree aria-hidden="true" />,
+          onSelect: () => go(kindPath(kind)),
+        })),
+      ],
+    },
+    ...identity,
+    {
+      key: "actions",
+      heading: intl.formatMessage(panelMessages.commandActions),
+      entries: [
+        ...(last
+          ? [
+              {
+                key: "undo",
+                label: intl.formatMessage(cm.undoLast, { title: last.title }),
+                icon: <Undo2 aria-hidden="true" />,
+                onSelect: () => {
+                  close();
+                  void tracker.undo(last.id);
+                },
+              },
+            ]
+          : []),
+        ...creatable.map((kind) => ({
+          key: `new.${kind.name}`,
+          label: intl.formatMessage(cm.create, { kind: kindNoun(intl, kind) }),
+          icon: <Plus aria-hidden="true" />,
+          onSelect: () => go(`${kindPath(kind)}/new`),
+        })),
+        ...moduleCommands(modules, allowed).map((c) => ({
+          key: `run.${c.key}`,
+          label: intl.formatMessage(c.label),
+          keywords: c.keywords,
+          shortcut: c.shortcut,
+          icon: c.icon ? <c.icon aria-hidden="true" /> : undefined,
+          onSelect: () => runCommand(() => c.run({ navigate: (to) => void navigate({ to }) })),
+        })),
+      ],
+    },
+    {
+      key: "addons",
+      heading: intl.formatMessage(panelMessages.addonsHeading),
+      entries: addonEntries.map((entry) => {
+        const Icon = addonIcon(entry.ui.icon);
+        return {
+          key: `addon.${addonEntryKey(entry)}`,
+          label: entry.ui.label,
+          detail: entry.label,
+          icon: <Icon aria-hidden="true" />,
+          onSelect: () => go(addonScreenPath(entry)),
+        };
+      }),
+    },
+    {
+      key: "settings",
+      heading: intl.formatMessage(panelMessages.commandSettings),
+      entries: [
+        {
+          key: "settings",
+          label: intl.formatMessage(messages.navSettings),
+          icon: <Settings aria-hidden="true" />,
+          onSelect: () => go("/settings"),
+        },
+        {
+          key: "settings.general",
+          label: intl.formatMessage(messages.generalTitle),
+          icon: <SlidersHorizontal aria-hidden="true" />,
+          onSelect: () => go("/settings/general"),
+        },
+        {
+          key: "settings.appearance",
+          label: intl.formatMessage(messages.appearanceTitle),
+          icon: <Palette aria-hidden="true" />,
+          onSelect: () => go("/settings/appearance"),
+        },
+        ...settingsPages.map((p) => ({
+          key: `settings.${p.key}`,
+          label: intl.formatMessage(p.title),
+          icon: <Settings aria-hidden="true" />,
+          onSelect: () => go(p.to),
+        })),
+        ...modes
+          .filter((m) => m.mode !== preferences.mode)
+          .map((m) => ({
+            key: `mode.${m.mode}`,
+            label: intl.formatMessage(m.label),
+            icon: <m.icon aria-hidden="true" />,
+            onSelect: () => {
+              setPreferences({ mode: m.mode });
+              close();
+            },
+          })),
+        {
+          key: "contrast",
+          label: intl.formatMessage(contrast),
+          icon: <Contrast aria-hidden="true" />,
+          onSelect: () => {
+            setPreferences({ contrast: preferences.contrast === "high" ? "standard" : "high" });
+            close();
+          },
+        },
+        {
+          key: "jobs",
+          label: intl.formatMessage(messages.jobsOpen),
+          shortcut: "mod+j",
+          icon: <ListChecks aria-hidden="true" />,
+          onSelect: () => {
+            close();
+            shell.setJobsOpen(true);
+          },
+        },
+        {
+          key: "shortcuts",
+          label: intl.formatMessage(messages.shortcutsTitle),
+          shortcut: "shift+?",
+          icon: <Keyboard aria-hidden="true" />,
+          onSelect: () => {
+            close();
+            shell.setShortcutsOpen(true);
+          },
+        },
+        {
+          key: "docs",
+          label: intl.formatMessage(messages.helpSearch),
+          icon: <BookOpen aria-hidden="true" />,
+          onSelect: () => searchDocs(),
+        },
+      ],
+    },
+  );
+  const ranked = rankSections(query, sections);
+  // Nothing at all matches what was typed. The documentation's search is
+  // offered then only: an offer that is always there would come before
+  // what matches and take Enter from it.
+  const nothing = text !== "" && ranked.length === 0;
+  const slashCommands =
+    slash && assistant
+      ? [
+          ...(assistant.slashCommands ?? []),
+          ...modules.flatMap((m) => m.slashCommands ?? []),
+        ].filter((c) => `/${c.name}`.startsWith(query.split(" ")[0] ?? ""))
+      : [];
+  const empty = (
+    <div role="presentation" className="py-6 text-center text-muted-foreground text-sm">
+      {intl.formatMessage(panelMessages.commandEmpty)}
+    </div>
+  );
 
   return (
     <DialogPrimitive.Root
@@ -226,10 +542,9 @@ export default function CommandBar() {
           <DialogPrimitive.Title className="sr-only">
             {intl.formatMessage(panelMessages.commandLabel)}
           </DialogPrimitive.Title>
-          <Command
-            label={intl.formatMessage(panelMessages.commandLabel)}
-            shouldFilter={!slash || !assistant}
-          >
+          {/* The bar ranks what matches itself: cmdk's own filter matches
+              letters scattered anywhere and keeps its groups in place. */}
+          <Command label={intl.formatMessage(panelMessages.commandLabel)} shouldFilter={false}>
             <CommandInput
               value={query}
               onValueChange={setQuery}
@@ -240,393 +555,52 @@ export default function CommandBar() {
               )}
             />
             <CommandList label={intl.formatMessage(panelMessages.commandResults)}>
-              <CommandEmpty>{intl.formatMessage(panelMessages.commandEmpty)}</CommandEmpty>
-              {assistant && query.trim() !== "" ? (
-                <CommandGroup
-                  heading={intl.formatMessage(panelMessages.commandAssistant)}
-                  forceMount
-                >
-                  {slash ? (
-                    [
-                      ...(assistant.slashCommands ?? []),
-                      ...modules.flatMap((m) => m.slashCommands ?? []),
-                    ]
-                      .filter((c) => `/${c.name}`.startsWith(query.split(" ")[0] ?? ""))
-                      .map((c) => (
-                        <CommandItem
-                          key={c.name}
-                          value={`/${c.name}`}
-                          onSelect={() =>
-                            ask(query.startsWith(`/${c.name}`) ? query : `/${c.name} `)
-                          }
-                        >
-                          <Sparkles aria-hidden="true" />
-                          <span className="font-mono">/{c.name}</span>{" "}
-                          <span className="text-muted-foreground">
-                            {intl.formatMessage(c.description)}
-                          </span>
-                        </CommandItem>
-                      ))
-                  ) : (
-                    <CommandItem value={`ask ${query}`} onSelect={() => ask(query)} forceMount>
-                      <Sparkles aria-hidden="true" />
-                      {intl.formatMessage(panelMessages.commandAsk, { question: query })}
-                    </CommandItem>
-                  )}
-                </CommandGroup>
-              ) : null}
-              {slash && assistant ? null : (
+              {slash && assistant ? (
+                slashCommands.length > 0 ? (
+                  <CommandGroup heading={intl.formatMessage(panelMessages.commandAssistant)}>
+                    {slashCommands.map((c) => (
+                      <CommandItem
+                        key={c.name}
+                        value={`/${c.name}`}
+                        onSelect={() => ask(query.startsWith(`/${c.name}`) ? query : `/${c.name} `)}
+                      >
+                        <Sparkles aria-hidden="true" />
+                        <span className="font-mono">/{c.name}</span>{" "}
+                        <span className="text-muted-foreground">
+                          {intl.formatMessage(c.description)}
+                        </span>
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                ) : (
+                  empty
+                )
+              ) : (
                 <>
-                  {results.length > 0 ? (
-                    <CommandGroup heading={intl.formatMessage(cm.resources)} forceMount>
-                      {results.map((r) => {
-                        const kind = kinds.find((k) => k.name === r.kind);
-                        return kind ? (
-                          <CommandItem
-                            key={r.id}
-                            value={`resource ${r.id}`}
-                            keywords={[r.title, r.subtitle ?? "", r.id]}
-                            forceMount
-                            onSelect={() => go(resourcePath(kind, r.id))}
-                          >
-                            <Search aria-hidden="true" />
-                            <span className="truncate">{r.title}</span>{" "}
-                            <span className="shrink-0 text-muted-foreground text-xs">
-                              {kindTitle(intl, kind)}
-                            </span>
-                          </CommandItem>
-                        ) : null;
-                      })}
-                      <CommandItem
-                        value="search everything"
-                        forceMount
-                        onSelect={() => {
-                          close();
-                          void navigate({ to: "/search", search: { q: text } });
-                        }}
-                      >
-                        <FileSearch aria-hidden="true" />
-                        {intl.formatMessage(cm.allResults, { q: text })}
-                      </CommandItem>
-                    </CommandGroup>
-                  ) : null}
-                  {searching ? (
-                    <DocsWhenNothingMatches text={text} onSelect={() => searchDocs(text)} />
-                  ) : null}
-                  {shown ? (
-                    <CommandGroup
-                      heading={intl.formatMessage(cm.thisResource, { name: shownName })}
-                    >
-                      {may("update") ? (
-                        <CommandItem
-                          value={intl.formatMessage(cm.edit, { name: shownName })}
-                          onSelect={() => go(`${shownPath}/edit`)}
-                        >
-                          <Pencil aria-hidden="true" />
-                          {intl.formatMessage(cm.edit, { name: shownName })}
-                        </CommandItem>
-                      ) : null}
-                      {(shown.kind.actions ?? [])
-                        .filter((a) => may(a.name))
-                        .map((a) => (
-                          <CommandItem
-                            key={a.name}
-                            value={`${actionTitle(intl, shown.kind, a)} ${shownName}`}
-                            onSelect={() => {
-                              close();
-                              void navigate({ to: shownPath, search: { action: a.name } });
-                            }}
-                          >
-                            <Play aria-hidden="true" />
-                            {actionTitle(intl, shown.kind, a)}
-                          </CommandItem>
+                  {ranked.map((section) => (
+                    <Fragment key={section.key}>
+                      {section.key === "settings" && text === "" ? <CommandSeparator /> : null}
+                      <CommandGroup heading={section.heading}>
+                        {section.entries.map((entry) => (
+                          <Entry key={entry.key} entry={entry} />
                         ))}
-                      {may("delete") ? (
-                        <CommandItem
-                          value={intl.formatMessage(cm.delete, { name: shownName })}
-                          onSelect={() => {
-                            close();
-                            void navigate({ to: shownPath, search: { action: "delete" } });
-                          }}
-                        >
-                          <Trash2 aria-hidden="true" />
-                          {intl.formatMessage(cm.delete, { name: shownName })}
-                        </CommandItem>
-                      ) : null}
-                      {resourceCommands(modules, shown.kind.name, allowed).map((c) => {
-                        const label = intl.formatMessage(c.label, { name: shownName });
-                        return (
-                          <CommandItem
-                            key={c.key}
-                            value={`${label} ${(c.keywords ?? []).join(" ")}`}
-                            onSelect={() =>
-                              runCommand(() =>
-                                c.run({
-                                  navigate: (to) => void navigate({ to }),
-                                  kind: shown.kind.name,
-                                  resource: shown.resource,
-                                }),
-                              )
-                            }
-                          >
-                            {c.icon ? <c.icon aria-hidden="true" /> : <Play aria-hidden="true" />}
-                            {label}
-                          </CommandItem>
-                        );
-                      })}
-                    </CommandGroup>
-                  ) : null}
-                  {recent.length > 0 ? (
-                    <CommandGroup heading={intl.formatMessage(cm.recent)}>
-                      {recent.map((r) => (
-                        <CommandItem
-                          key={r.path}
-                          value={`recent ${r.path}`}
-                          keywords={[r.title, r.what]}
-                          onSelect={() => go(r.path)}
-                        >
-                          <Clock aria-hidden="true" />
-                          <span className="truncate">{r.title}</span>{" "}
-                          <span className="shrink-0 text-muted-foreground text-xs">{r.what}</span>
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  ) : null}
-                  <CommandGroup heading={intl.formatMessage(panelMessages.commandNavigation)}>
-                    <CommandItem
-                      value={intl.formatMessage(messages.navHome)}
-                      onSelect={() => go("/")}
-                    >
-                      <House aria-hidden="true" />
-                      {intl.formatMessage(messages.navHome)}
-                    </CommandItem>
-                    {navEntries(modules, intl, allowed).map((entry) => (
-                      <CommandItem
-                        key={`${entry.module.id}.${entry.id}`}
-                        value={`${intl.formatMessage(entry.label)} ${intl.formatMessage(entry.module.name)}`}
-                        onSelect={() => go(entry.href)}
-                      >
-                        <entry.icon aria-hidden="true" />
-                        {intl.formatMessage(entry.label)}{" "}
-                        <span className="text-muted-foreground text-xs">
-                          {intl.formatMessage(entry.module.name)}
-                        </span>
-                      </CommandItem>
-                    ))}
-                    {pages.map((p) => (
-                      <CommandItem
-                        key={p.to}
-                        value={intl.formatMessage(p.label)}
-                        onSelect={() => go(p.to)}
-                      >
-                        <p.icon aria-hidden="true" />
-                        {intl.formatMessage(p.label)}
-                      </CommandItem>
-                    ))}
-                    {listable.map((kind) => (
-                      <CommandItem
-                        key={kind.name}
-                        value={`list ${kind.name}`}
-                        keywords={[kindPlural(intl, kind), moduleTitle(kind.module)]}
-                        onSelect={() => go(kindPath(kind))}
-                      >
-                        <ListTree aria-hidden="true" />
-                        {kindPlural(intl, kind)}{" "}
-                        <span className="text-muted-foreground text-xs">
-                          {moduleTitle(kind.module)}
-                        </span>
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                  <IdentityCommands close={close} />
-                  {creatable.length > 0 || moduleCommands(modules, allowed).length > 0 || last ? (
-                    <CommandGroup heading={intl.formatMessage(panelMessages.commandActions)}>
-                      {last ? (
-                        <CommandItem
-                          value={intl.formatMessage(cm.undoLast, { title: last.title })}
-                          onSelect={() => {
-                            close();
-                            void tracker.undo(last.id);
-                          }}
-                        >
-                          <Undo2 aria-hidden="true" />
-                          {intl.formatMessage(cm.undoLast, { title: last.title })}
-                        </CommandItem>
-                      ) : null}
-                      {creatable.map((kind) => (
-                        <CommandItem
-                          key={kind.name}
-                          value={`new ${kind.name}`}
-                          keywords={[intl.formatMessage(cm.create, { kind: kindNoun(intl, kind) })]}
-                          onSelect={() => go(`${kindPath(kind)}/new`)}
-                        >
-                          <Plus aria-hidden="true" />
-                          {intl.formatMessage(cm.create, { kind: kindNoun(intl, kind) })}
-                        </CommandItem>
-                      ))}
-                      {moduleCommands(modules, allowed).map((c) => (
-                        <CommandItem
-                          key={c.key}
-                          value={`${intl.formatMessage(c.label)} ${(c.keywords ?? []).join(" ")}`}
-                          aria-keyshortcuts={c.shortcut ? ariaKeyShortcuts(c.shortcut) : undefined}
-                          onSelect={() =>
-                            runCommand(() => c.run({ navigate: (to) => void navigate({ to }) }))
-                          }
-                        >
-                          {c.icon ? <c.icon aria-hidden="true" /> : null}
-                          {intl.formatMessage(c.label)}
-                          {c.shortcut ? (
-                            <CommandShortcut>
-                              <ShortcutKeys keys={c.shortcut} />
-                            </CommandShortcut>
-                          ) : null}
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  ) : null}
-                  {addonEntries.length > 0 ? (
-                    <CommandGroup heading={intl.formatMessage(panelMessages.addonsHeading)}>
-                      {addonEntries.map((entry) => {
-                        const Icon = addonIcon(entry.ui.icon);
-                        return (
-                          <CommandItem
-                            key={addonEntryKey(entry)}
-                            value={`${entry.ui.label} ${entry.label}`}
-                            onSelect={() => go(addonScreenPath(entry))}
-                          >
-                            <Icon aria-hidden="true" />
-                            {entry.ui.label}{" "}
-                            <span className="text-muted-foreground text-xs">{entry.label}</span>
-                          </CommandItem>
-                        );
-                      })}
-                    </CommandGroup>
-                  ) : null}
-                  <CommandSeparator />
-                  <CommandGroup heading={intl.formatMessage(panelMessages.commandSettings)}>
-                    <CommandItem
-                      value={intl.formatMessage(messages.navSettings)}
-                      onSelect={() => go("/settings")}
-                    >
-                      <Settings aria-hidden="true" />
-                      {intl.formatMessage(messages.navSettings)}
-                    </CommandItem>
-                    <CommandItem
-                      value={intl.formatMessage(messages.generalTitle)}
-                      onSelect={() => go("/settings/general")}
-                    >
-                      <SlidersHorizontal aria-hidden="true" />
-                      {intl.formatMessage(messages.generalTitle)}
-                    </CommandItem>
-                    <CommandItem
-                      value={intl.formatMessage(messages.appearanceTitle)}
-                      onSelect={() => go("/settings/appearance")}
-                    >
-                      <Palette aria-hidden="true" />
-                      {intl.formatMessage(messages.appearanceTitle)}
-                    </CommandItem>
-                    {settingsPages.map((p) => (
-                      <CommandItem
-                        key={p.key}
-                        value={intl.formatMessage(p.title)}
-                        onSelect={() => go(p.to)}
-                      >
-                        <Settings aria-hidden="true" />
-                        {intl.formatMessage(p.title)}
-                      </CommandItem>
-                    ))}
-                    {preferences.mode !== "dark" ? (
-                      <CommandItem
-                        value={intl.formatMessage(panelMessages.commandDark)}
-                        onSelect={() => {
-                          setPreferences({ mode: "dark" });
-                          close();
+                        {section.last ? <Entry entry={section.last} /> : null}
+                      </CommandGroup>
+                    </Fragment>
+                  ))}
+                  {nothing ? empty : null}
+                  {nothing && searching ? (
+                    <CommandGroup heading={intl.formatMessage(cm.docs)}>
+                      <Entry
+                        entry={{
+                          key: "docs.search",
+                          label: intl.formatMessage(cm.docsFor, { q: text }),
+                          icon: <BookOpen aria-hidden="true" />,
+                          onSelect: () => searchDocs(text),
                         }}
-                      >
-                        <Moon aria-hidden="true" />
-                        {intl.formatMessage(panelMessages.commandDark)}
-                      </CommandItem>
-                    ) : null}
-                    {preferences.mode !== "light" ? (
-                      <CommandItem
-                        value={intl.formatMessage(panelMessages.commandLight)}
-                        onSelect={() => {
-                          setPreferences({ mode: "light" });
-                          close();
-                        }}
-                      >
-                        <Sun aria-hidden="true" />
-                        {intl.formatMessage(panelMessages.commandLight)}
-                      </CommandItem>
-                    ) : null}
-                    {preferences.mode !== "system" ? (
-                      <CommandItem
-                        value={intl.formatMessage(panelMessages.commandSystem)}
-                        onSelect={() => {
-                          setPreferences({ mode: "system" });
-                          close();
-                        }}
-                      >
-                        <Monitor aria-hidden="true" />
-                        {intl.formatMessage(panelMessages.commandSystem)}
-                      </CommandItem>
-                    ) : null}
-                    <CommandItem
-                      value={intl.formatMessage(
-                        preferences.contrast === "high"
-                          ? panelMessages.commandStandardContrast
-                          : panelMessages.commandHighContrast,
-                      )}
-                      onSelect={() => {
-                        setPreferences({
-                          contrast: preferences.contrast === "high" ? "standard" : "high",
-                        });
-                        close();
-                      }}
-                    >
-                      <Contrast aria-hidden="true" />
-                      {intl.formatMessage(
-                        preferences.contrast === "high"
-                          ? panelMessages.commandStandardContrast
-                          : panelMessages.commandHighContrast,
-                      )}
-                    </CommandItem>
-                    <CommandItem
-                      value={intl.formatMessage(messages.jobsOpen)}
-                      aria-keyshortcuts={ariaKeyShortcuts("mod+j")}
-                      onSelect={() => {
-                        close();
-                        shell.setJobsOpen(true);
-                      }}
-                    >
-                      <ListChecks aria-hidden="true" />
-                      {intl.formatMessage(messages.jobsOpen)}
-                      <CommandShortcut>
-                        <ShortcutKeys keys="mod+j" />
-                      </CommandShortcut>
-                    </CommandItem>
-                    <CommandItem
-                      value={intl.formatMessage(messages.shortcutsTitle)}
-                      aria-keyshortcuts={ariaKeyShortcuts("shift+?")}
-                      onSelect={() => {
-                        close();
-                        shell.setShortcutsOpen(true);
-                      }}
-                    >
-                      <Keyboard aria-hidden="true" />
-                      {intl.formatMessage(messages.shortcutsTitle)}
-                      <CommandShortcut>
-                        <ShortcutKeys keys="shift+?" />
-                      </CommandShortcut>
-                    </CommandItem>
-                    <CommandItem
-                      value={intl.formatMessage(messages.helpSearch)}
-                      onSelect={() => searchDocs()}
-                    >
-                      <BookOpen aria-hidden="true" />
-                      {intl.formatMessage(messages.helpSearch)}
-                    </CommandItem>
-                  </CommandGroup>
+                      />
+                    </CommandGroup>
+                  ) : null}
                 </>
               )}
             </CommandList>

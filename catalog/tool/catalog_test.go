@@ -99,6 +99,18 @@ func TestOfficialCatalog(t *testing.T) {
 	}
 }
 
+// The marketplace's front page leads with the items the official catalog
+// features, and without any it has no Featured row at all.
+func TestOfficialCatalogFeaturesItems(t *testing.T) {
+	c, err := Load("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Maintenance.Featured) == 0 {
+		t.Fatal("maintenance.yaml features nothing, so the marketplace's front page has no Featured row")
+	}
+}
+
 func TestProblems(t *testing.T) {
 	cases := []struct {
 		name   string

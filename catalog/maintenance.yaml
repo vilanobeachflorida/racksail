@@ -2,6 +2,12 @@
 # items that are broken or unmaintained. Broken and unmaintained items say
 # why and since when; items unmaintained for more than 180 days are left out
 # of the index. See README.md.
-featured: []
+featured:
+  - wordpress-site
+  - nextcloud
+  - ghost
+  - jellyfin
+  - vaultwarden
+  - home-assistant
 broken: []
 unmaintained: []

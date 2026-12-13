@@ -22,8 +22,8 @@ export function AuthFrame({
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-10 text-foreground">
       <main className="flex w-full max-w-sm flex-col gap-6">
-        <div className="flex justify-center">
-          <BrandLogo />
+        <div className="flex items-center justify-center gap-2 font-semibold text-lg">
+          <BrandLogo full />
         </div>
         <Card className="gap-6">
           <div className="flex flex-col gap-1">

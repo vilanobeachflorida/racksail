@@ -39,10 +39,11 @@ export function RailLink({
       )}
     >
       <Icon className="size-5 shrink-0" aria-hidden="true" />
-      {/* Labels wrap whole: a word longer than the rail is wide breaks,
-          hyphenated where the language allows, rather than being cut off
-          or widening the rail. */}
-      <span className={cn("min-w-0 wrap-anywhere", !wide && "w-full hyphens-auto")}>{label}</span>
+      {/* Labels wrap between their words, which the rail is wide enough
+          for; only a word longer than the rail is wide, as a translation's
+          may be, breaks, rather than being cut off or widening the rail.
+          Hyphenating would break words that fit on a line of their own. */}
+      <span className={cn("min-w-0 break-words", !wide && "w-full")}>{label}</span>
     </Link>
   );
 }
@@ -167,6 +168,13 @@ export function NavLinks({ wide, onNavigate }: { wide?: boolean; onNavigate?: ()
   );
 }
 
+/**
+ * How wide the rail is: wide enough for the words of the bundled modules'
+ * labels in their active weight, such as "Performance", beside a scroll bar
+ * that takes room, so none breaks.
+ */
+export const railWidth = "w-26";
+
 /** The icon rail on the start side of every screen, from md width up. */
 export function Rail() {
   const intl = useIntl();
@@ -175,7 +183,10 @@ export function Rail() {
       id="navigation"
       tabIndex={-1}
       aria-label={intl.formatMessage(messages.navLabel)}
-      className="hidden w-20 flex-col border-border border-e bg-card p-2 outline-none md:flex"
+      className={cn(
+        "hidden flex-col border-border border-e bg-card px-1 py-2 outline-none md:flex",
+        railWidth,
+      )}
     >
       <NavLinks />
     </nav>
