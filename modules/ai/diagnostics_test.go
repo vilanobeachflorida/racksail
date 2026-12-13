@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -71,10 +72,10 @@ type logsParams struct {
 	Lines  int    `query:"lines"`
 }
 
-type propagationParams struct {
-	ID   string `path:"id"`
-	Name string `query:"name"`
-	Type string `query:"type"`
+type recordsParams struct {
+	Zone  string `query:"zone"`
+	Name  string `query:"name"`
+	Limit int    `query:"limit"`
 }
 
 type anyBody struct{ Body any }
@@ -102,6 +103,7 @@ type fixtures struct {
 	domains     []map[string]any
 	checks      map[string]any
 	zones       []map[string]any
+	records     []map[string]any
 	delegation  map[string]any
 	propagation map[string]any
 	asked       []string
@@ -216,6 +218,14 @@ func newDiagEnvWith(t *testing.T, on bool) (*testEnv, *fixtures) {
 			map[string]any{"id": "blocklists", "title": "Blocklists", "state": "unknown", "detail": "The blocklists couldn't be asked."},
 		}},
 		zones: []map[string]any{object("dnszone_1", map[string]any{"name": "example.com"}, map[string]any{"phase": "ready"})},
+		records: []map[string]any{
+			object("rec_apex", map[string]any{"zone": "dnszone_1", "name": "@", "type": "A", "value": "203.0.113.10"}, map[string]any{"phase": "ready"}),
+			object("rec_www", map[string]any{"zone": "dnszone_1", "name": "www", "type": "A", "value": "203.0.113.10"}, map[string]any{"phase": "ready"}),
+			object("rec_www2", map[string]any{"zone": "dnszone_1", "name": "www", "type": "A", "value": "203.0.113.11"}, map[string]any{"phase": "ready"}),
+			object("rec_www6", map[string]any{"zone": "dnszone_1", "name": "www", "type": "AAAA", "value": "2001:db8::10"}, map[string]any{"phase": "ready"}),
+			object("rec_txt", map[string]any{"zone": "dnszone_1", "name": "www", "type": "TXT", "value": "hello"}, map[string]any{"phase": "ready"}),
+			object("rec_mx", map[string]any{"zone": "dnszone_1", "name": "www", "type": "MX", "value": "10 mail.example.com"}, map[string]any{"phase": "ready"}),
+		},
 		delegation: map[string]any{"zone": "example.com", "parent": "com", "delegated": false, "match": false, "expected": []string{"ns1.example.com", "ns2.example.com"},
 			"servers": []any{map[string]any{"name": "ns2.example.com", "answers": false, "error": "timed out"}}, "checkedAt": now},
 		propagation: map[string]any{"name": "www.example.com", "type": "A", "expected": []string{"203.0.113.10"}, "checkedAt": now, "answers": []any{
@@ -254,9 +264,37 @@ func newDiagEnvWith(t *testing.T, on bool) (*testEnv, *fixtures) {
 		read(a, "listDnsZones", "/dns/zones", "dns.zone", func(in *listParams) (any, error) { return filter(fx.zones, in), nil })
 		read(a, "getDnsZone", "/dns/zones/{id}", "dns.zone", func(in *idParam) (any, error) { return byID(fx.zones, in.ID) })
 		read(a, "checkDnsDelegation", "/dns/zones/{id}/delegation", "dns.zone", func(in *idParam) (any, error) { return fx.delegation, nil })
-		read(a, "checkDnsPropagation", "/dns/zones/{id}/propagation", "dns.zone", func(in *propagationParams) (any, error) {
-			fx.note("propagation name=" + in.Name)
-			return fx.propagation, nil
+		read(a, "listDnsRecords", "/dns/records", "dns.record", func(in *recordsParams) (any, error) {
+			fx.note("records name=" + in.Name)
+			out := []map[string]any{}
+			for _, r := range fx.records {
+				spec := r["spec"].(map[string]any)
+				if (in.Zone == "" || spec["zone"] == in.Zone) && (in.Name == "" || spec["name"] == in.Name) {
+					out = append(out, r)
+				}
+			}
+			return map[string]any{"items": out}, nil
+		})
+		// As the DNS module's, it checks a record the zone has, by its ID
+		// alone, and answers about the record's name and type.
+		read(a, "checkDnsRecordPropagation", "/dns/records/{id}/propagation", "dns.record", func(in *idParam) (any, error) {
+			rec, err := byID(fx.records, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			spec := rec["spec"].(map[string]any)
+			zone, err := byID(fx.zones, spec["zone"].(string))
+			if err != nil {
+				return nil, err
+			}
+			fqdn := zone["spec"].(map[string]any)["name"].(string)
+			if spec["name"] != "@" {
+				fqdn = spec["name"].(string) + "." + fqdn
+			}
+			fx.note("propagation " + fqdn + " " + spec["type"].(string))
+			out := maps.Clone(fx.propagation)
+			out["name"], out["type"] = fqdn, spec["type"]
+			return out, nil
 		})
 	})
 	migration := newFakeModule("migration", func(a huma.API) {
@@ -420,7 +458,10 @@ func TestDiagnoseMailDelivery(t *testing.T) {
 }
 
 // DNS is diagnosed for the zone a name is in: whether the parent zone
-// delegates it, its name servers answer, and the world sees the name.
+// delegates it, its name servers answer, and the world sees the name's
+// records, each type once and its addresses first. A name the zone has no
+// records of is asked about nowhere: the target may be made up, and would
+// carry what the assistant read to that name's own servers.
 func TestDiagnoseDNS(t *testing.T) {
 	te, fx := newDiagEnv(t)
 	rep := runDiagnosis(t, te, CheckDNS, "www.example.com")
@@ -433,12 +474,29 @@ func TestDiagnoseDNS(t *testing.T) {
 	if f, _ := finding(rep, "Name server ns2.example.com"); f.Status != FindingProblem || !strings.Contains(f.Detail, "timed out") {
 		t.Errorf("name server = %+v", f)
 	}
-	if f, _ := finding(rep, "Propagation of www.example.com A"); f.Status != FindingWarning || !strings.Contains(f.Detail, "Google") {
-		t.Errorf("propagation = %+v", f)
+	for _, typ := range []string{"A", "AAAA", "MX"} {
+		if f, _ := finding(rep, "Propagation of www.example.com "+typ); f.Status != FindingWarning || !strings.Contains(f.Detail, "Google") || f.Evidence != "checkDnsRecordPropagation" {
+			t.Errorf("propagation of %s = %+v", typ, f)
+		}
+		if n := slices.Index(fx.asked, "propagation www.example.com "+typ); n < 0 || slices.Contains(fx.asked[n+1:], fx.asked[n]) {
+			t.Errorf("www's %s records weren't checked once: %v", typ, fx.asked)
+		}
 	}
-	if !strings.Contains(strings.Join(fx.asked, " "), "propagation name=www") {
-		t.Errorf("the name in the zone wasn't checked: %v", fx.asked)
+	if slices.Contains(fx.asked, "propagation www.example.com TXT") {
+		t.Errorf("more of www's types were checked than a diagnosis checks: %v", fx.asked)
 	}
+
+	fx.asked = nil
+	made := runDiagnosis(t, te, CheckDNS, "mfrggzdfmztwq2lk.example.com")
+	if f, _ := finding(made, "Propagation"); f.Status != FindingWarning || !strings.Contains(f.Detail, "no records of mfrggzdfmztwq2lk.example.com") {
+		t.Errorf("a name the zone has no records of = %+v", made.Findings)
+	}
+	for _, q := range fx.asked {
+		if strings.HasPrefix(q, "propagation") {
+			t.Errorf("a name the zone has no records of was checked: %v", fx.asked)
+		}
+	}
+
 	fx.delegation["delegated"], fx.delegation["match"], fx.delegation["servers"] = true, true, []any{}
 	fx.propagation["answers"] = []any{map[string]any{"server": "Cloudflare", "status": "match"}}
 	if rep := runDiagnosis(t, te, CheckDNS, "example.com"); rep.Status != "ok" {

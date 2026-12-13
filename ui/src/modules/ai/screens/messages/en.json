@@ -361,6 +361,7 @@
   "ai.report.fact.no_certificates": "There are no certificates to check.",
   "ai.report.fact.no_domain": "The site has no domain, so it answers at its temporary address only.",
   "ai.report.fact.no_id": "Nothing with the ID {target} was found that you may see.",
+  "ai.report.fact.no_records": "The zone has no records of {name}, so there is nothing whose propagation to check.",
   "ai.report.fact.none": "There are none you may see.",
   "ai.report.fact.not_delegated": "The {parent} zone doesn't delegate the zone: set its name servers at the registrar to {expected}.",
   "ai.report.fact.not_found": "Nothing called {target} was found that you may see.",

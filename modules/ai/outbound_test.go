@@ -428,7 +428,7 @@ func TestNoReadReachesAnAddressItsCallNames(t *testing.T) {
 	for _, tool := range tools {
 		offered[tool.Name] = true
 	}
-	for _, id := range []string{"scanBackupsHostKey", "lookUpMigrationHostKeys", "previewDnsImport", "checkSetup"} {
+	for _, id := range []string{"scanBackupsHostKey", "lookUpMigrationHostKeys", "previewDnsImport", "checkSetup", "checkDnsPropagation"} {
 		if offered[id] {
 			t.Errorf("%s is offered as a tool", id)
 		}
@@ -442,8 +442,10 @@ func TestNoReadReachesAnAddressItsCallNames(t *testing.T) {
 		}
 	}
 	// Reads that query outside servers only about what the person has stay
-	// tools: a zone's own records, its delegation and a stored check.
-	for _, id := range []string{"checkDnsPropagation", "checkDnsDelegation", "runMonitoringCheck", "listCoreUsers"} {
+	// tools: a record a zone has, a zone's delegation and a stored check. A
+	// name's propagation is held back, since the name needn't be one the
+	// zone has.
+	for _, id := range []string{"checkDnsRecordPropagation", "checkDnsDelegation", "runMonitoringCheck", "listCoreUsers"} {
 		if !offered[id] {
 			t.Errorf("%s isn't offered: %s", id, held[id])
 		}

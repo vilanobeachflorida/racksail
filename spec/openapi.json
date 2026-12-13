@@ -115704,6 +115704,62 @@
         "x-racksail-risk": "read"
       }
     },
+    "/api/v1/dns/records/{id}/propagation": {
+      "get": {
+        "description": "Asks the name servers of the record's zone and well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for the record's name and type, and compares that with what the zone has for them. It queries servers outside this one, so it only runs when you ask.",
+        "operationId": "checkDnsRecordPropagation",
+        "parameters": [
+          {
+            "description": "The record's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The record's ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsPropagationReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check a record's propagation",
+        "tags": [
+          "DNS"
+        ],
+        "x-racksail-kind": "dns.record",
+        "x-racksail-operation": "propagation",
+        "x-racksail-permission": "dns.record.read",
+        "x-racksail-risk": "read"
+      }
+    },
     "/api/v1/dns/secondaries": {
       "get": {
         "description": "A secondary name server that copies this server's zones and answers for them too: another server of the cluster, which learns the zones from a catalog zone, or an outside service, such as a free secondary DNS, which copies them with transfers signed with a TSIG key. Lists the secondaries you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
@@ -118308,7 +118364,7 @@
             "token": []
           }
         ],
-        "summary": "Check a record's propagation",
+        "summary": "Check a name's propagation",
         "tags": [
           "DNS"
         ],

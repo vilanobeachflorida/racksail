@@ -127,6 +127,12 @@ After a change, resolvers keep the old answer until its TTL runs out. The **Prop
 racksail dns zone propagation zone_01j9… --name www --type A
 ```
 
+A record's own propagation is checked by its ID, which asks about that record's name and type and nothing else. The assistant checks propagation only this way, since a name it could make up would reach whichever servers answer for that name.
+
+```sh
+racksail dns record propagation rec_01j9…
+```
+
 ## Importing a zone
 
 To move a domain to this server, **Import a zone** brings its records from where it's hosted now:

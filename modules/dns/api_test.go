@@ -383,6 +383,88 @@ func TestDelegationAndPropagation(t *testing.T) {
 	}
 }
 
+// A record's propagation asks the zone's name servers and the public
+// resolvers about the record's own name and type and nothing else, so
+// whoever only picks the record can't make up a name for them to be asked
+// about. An ALIAS is asked about as an A record, which its IPv4 addresses
+// answer, and another account's record isn't anyone else's to check.
+func TestRecordPropagationAsksAboutTheRecordAlone(t *testing.T) {
+	n := theInternet(t)
+	n.setAddrs("lb.example.org", "198.51.100.7", "2001:db8:5::7")
+	e, _, a := apiEnv(t, n)
+	ctx := context.Background()
+	scope := e.Account(t)
+	zc := zoneChange(t, scope, ZoneSpec{Name: "example.com"})
+	nc := zoneChange(t, scope, ZoneSpec{Name: "example.net", Empty: true})
+	alias := recordChange(t, scope, RecordSpec{Zone: nc.ID, Name: Apex, Type: TypeALIAS, Value: "lb.example.org"})
+	alias.ID = store.NewID("rec")
+	e.MustApply(t, changeset.Request{Title: "Create the zones", Changes: []changeset.Change{zc, nc, alias}})
+	recs, err := zoneRecords(ctx, e.Store, zc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var www store.ID
+	for _, r := range recs {
+		if r.Spec.Name == "www" && r.Spec.Type == TypeCNAME {
+			www = r.ID
+		}
+	}
+	if www == "" {
+		t.Fatal("the zone has no www CNAME")
+	}
+
+	n.mu.Lock()
+	n.asked = nil
+	n.mu.Unlock()
+	resp := a.Get("/api/v1/dns/records/" + string(www) + "/propagation")
+	var prop PropagationReport
+	if err := json.Unmarshal(resp.Body.Bytes(), &prop); err != nil || resp.Code != http.StatusOK {
+		t.Fatalf("%d %s", resp.Code, resp.Body)
+	}
+	if prop.Name != "www.example.com" || prop.Type != TypeCNAME || strings.Join(prop.Expected, " ") != "example.com" || len(prop.Answers) != 2+len(PublicResolvers) {
+		t.Fatalf("the record's propagation: %s", resp.Body)
+	}
+	for _, ans := range prop.Answers {
+		if ans.Status != "match" {
+			t.Errorf("%s (%s) answered %s: %+v", ans.Server, ans.Address, ans.Status, ans)
+		}
+	}
+	n.mu.Lock()
+	asked := n.asked
+	n.mu.Unlock()
+	for _, q := range asked {
+		name := strings.Fields(q)[1]
+		if name != "www.example.com" && name != "ns1.racksail.test" && name != "ns2.racksail.test" {
+			t.Errorf("checking www's propagation asked %s", q)
+		}
+	}
+
+	waitFor(t, func() bool {
+		r, err := Record.Get(ctx, e.Store, alias.ID)
+		return err == nil && len(r.Status.Addresses) == 2
+	})
+	resp = a.Get("/api/v1/dns/records/" + string(alias.ID) + "/propagation")
+	if err := json.Unmarshal(resp.Body.Bytes(), &prop); err != nil || resp.Code != http.StatusOK {
+		t.Fatalf("%d %s", resp.Code, resp.Body)
+	}
+	if prop.Name != "example.net" || prop.Type != TypeALIAS || strings.Join(prop.Expected, " ") != "198.51.100.7" {
+		t.Errorf("the ALIAS's propagation expects %v for %s %s", prop.Expected, prop.Name, prop.Type)
+	}
+
+	for actor, want := range map[*auth.Actor]int{owner(scope): http.StatusOK, owner(e.Account(t)): http.StatusNotFound} {
+		_, as := humatest.New(t)
+		as.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+			next(huma.WithContext(ctx, auth.WithActor(ctx.Context(), actor)))
+		})
+		m := New()
+		m.UseResolver(n)
+		m.RegisterAPI(as, e.Services)
+		if resp := as.Get("/api/v1/dns/records/" + string(www) + "/propagation"); resp.Code != want {
+			t.Errorf("the owner of %s checking the record: %d %s", actor.Grants[0].Scope, resp.Code, resp.Body)
+		}
+	}
+}
+
 func TestReverseZoneOperation(t *testing.T) {
 	addrs := capabilitiestest.NewAddresses(
 		capabilities.NetworkAddress{ID: store.NewID("ip"), IP: mustAddr("203.0.113.10"), Prefix: 24, Role: capabilities.AddressShared, ReverseName: "server.example.net"},

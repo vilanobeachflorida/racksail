@@ -74,6 +74,7 @@ var deniedTools = map[string]string{
 	"lookUpMigrationHostKeys":     "it connects to a host the call names to read its SSH host keys, which people compare with what the server's owner says in the panel",
 	"previewDnsImport":            "its zone transfers and scans query a server and names the call gives",
 	"checkSetup":                  "it looks up the names the call gives",
+	"checkDnsPropagation":         "it asks the zone's name servers and public resolvers about a name the call gives, which needn't be one the zone has; checkDnsRecordPropagation asks about one of its records",
 	"sendHostingNotice":           "it emails a notice to the customers it is for",
 	"notifyHostingCustomer":       "it emails a customer",
 	"sendTestMailServer":          "it sends a message to an address the call names",

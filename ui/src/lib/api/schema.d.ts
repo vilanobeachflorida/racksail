@@ -7140,6 +7140,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dns/records/{id}/propagation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a record's propagation
+         * @description Asks the name servers of the record's zone and well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for the record's name and type, and compares that with what the zone has for them. It queries servers outside this one, so it only runs when you ask.
+         */
+        get: operations["checkDnsRecordPropagation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dns/secondaries": {
         parameters: {
             query?: never;
@@ -7604,7 +7624,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Check a record's propagation
+         * Check a name's propagation
          * @description Asks the zone's name servers and well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for a name and type, and compares that with what the zone has. It queries servers outside this one, so it only runs when you ask.
          */
         get: operations["checkDnsPropagation"];
@@ -74903,6 +74923,38 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkDnsRecordPropagation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The record's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsPropagationReport"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;
