@@ -20,7 +20,6 @@ import (
 // Errors.
 var (
 	ErrUnknownType = i18n.Define("notify.unknown_type", http.StatusUnprocessableEntity, "There is no notification channel type called {type}.")
-	ErrSendFailed  = i18n.Define("notify.send_failed", http.StatusBadGateway, "The {channel} notification couldn't be sent: {reason}.")
 	ErrSettings    = i18n.Define("notify.settings", http.StatusUnprocessableEntity, "The {channel} channel's settings aren't valid: {reason}.")
 	ErrNoRelay     = i18n.Define("notify.no_relay", http.StatusConflict, "Email can't be sent until an admin sets up the mail relay in the notification settings.")
 )
@@ -162,23 +161,6 @@ func New(typ string, settings json.RawMessage, env Env) (Channel, error) {
 		return nil, ErrUnknownType.New("type", typ)
 	}
 	return t.New(settings, env)
-}
-
-// Notifier sends a message to several channels and reports every failure.
-type Notifier struct {
-	Channels []Channel
-}
-
-// Send delivers msg to every channel. A failing channel doesn't stop the
-// others.
-func (n *Notifier) Send(ctx context.Context, msg Message) error {
-	var errs []error
-	for _, c := range n.Channels {
-		if err := c.Send(ctx, msg); err != nil {
-			errs = append(errs, ErrSendFailed.Wrap(err, "channel", c.Type(), "reason", reasonOf(err)))
-		}
-	}
-	return errors.Join(errs...)
 }
 
 // reasonOf is an error's message for people: its own when it has a code,

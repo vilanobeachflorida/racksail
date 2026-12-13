@@ -198,8 +198,14 @@ func (f *flow) importAll(t *testing.T, id store.ID, names ...string) *changeset.
 		t.Fatal(err)
 	}
 	plan.req.Actor = f.Admin
+	// As the API does with an import applied as it is asked for: kept
+	// pending before its changes go in, then promoted to one of the
+	// migration's imports.
+	if err := f.m.addPending(ctx, id, plan.record); err != nil {
+		t.Fatal(err)
+	}
 	cs := f.MustApply(t, plan.req)
-	if err := f.m.recordImport(ctx, f.get(t, id), cs, plan.record, f.Admin); err != nil {
+	if err := f.m.promote(ctx, id, cs.ID, f.Admin, madeBy(plan.record)); err != nil {
 		t.Fatal(err)
 	}
 	f.Settle(t)

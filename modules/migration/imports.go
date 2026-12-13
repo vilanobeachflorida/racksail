@@ -475,16 +475,6 @@ func (m *Module) dropPending(ctx context.Context, id store.ID, rec ImportRecord)
 	})
 }
 
-// recordImport keeps an import applied as it was asked for, and starts the
-// job that puts its data in place.
-func (m *Module) recordImport(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], cs *changeset.ChangeSet, rec ImportRecord, actor *auth.Actor) error {
-	rec.ChangeSet = cs.ID
-	if err := m.addPending(ctx, mig.ID, rec); err != nil {
-		return err
-	}
-	return m.promote(ctx, mig.ID, cs.ID, actor, madeBy(rec))
-}
-
 // promote makes the pending import that made the accounts or items given
 // one of the migration's imports, recorded under the change set that was
 // applied, and starts the job that puts its data in place. It does

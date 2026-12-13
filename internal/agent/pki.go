@@ -399,26 +399,3 @@ func ServerTLSConfig(creds Credentials) (*tls.Config, error) {
 		NextProtos:       []string{"http/1.1"},
 	}, nil
 }
-
-// ClientTLSConfig is the panel's configuration for calling an agent
-// directly: it presents the panel's certificate and accepts only the agent
-// of server.
-func ClientTLSConfig(creds Credentials, server string) (*tls.Config, error) {
-	cert, err := creds.TLSCertificate()
-	if err != nil {
-		return nil, err
-	}
-	pool, err := creds.Pool()
-	if err != nil {
-		return nil, err
-	}
-	return &tls.Config{
-		MinVersion:   tls.VersionTLS13,
-		Certificates: []tls.Certificate{cert},
-		// The identity in the certificate is checked instead of a host
-		// name, so the agent can be reached at any address.
-		InsecureSkipVerify: true,
-		VerifyConnection:   verifyPeer(pool, RoleAgent, server),
-		NextProtos:         []string{"http/1.1"},
-	}, nil
-}

@@ -13,16 +13,12 @@ import (
 
 type recorder struct {
 	name string
-	fail bool
 	got  []Message
 }
 
 func (r *recorder) Type() string { return r.name }
 
 func (r *recorder) Send(ctx context.Context, msg Message) error {
-	if r.fail {
-		return errors.New("connection refused")
-	}
 	r.got = append(r.got, msg)
 	return nil
 }
@@ -73,18 +69,6 @@ func TestBuiltInTypesRegisterCleanly(t *testing.T) {
 				t.Errorf("%s keeps a secret in %s, which channels don't treat as sensitive", typ.Name, s)
 			}
 		}
-	}
-}
-
-func TestNotifierKeepsGoing(t *testing.T) {
-	ok, broken := &recorder{name: "ok"}, &recorder{name: "broken", fail: true}
-	n := &Notifier{Channels: []Channel{broken, ok}}
-	err := n.Send(context.Background(), Message{Title: "Backup failed", Body: "The nightly backup failed.", Severity: events.SeverityError})
-	if !errors.Is(err, ErrSendFailed) {
-		t.Errorf("err = %v", err)
-	}
-	if len(ok.got) != 1 {
-		t.Error("a failing channel must not stop the others")
 	}
 }
 

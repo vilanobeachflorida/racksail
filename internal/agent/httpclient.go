@@ -39,11 +39,12 @@ func DialUnix(socket string) *HTTPClient {
 		MaxIdleConns:    4,
 		IdleConnTimeout: 90 * time.Second,
 	}
-	return &HTTPClient{base: "http://agent", http: &http.Client{Transport: transport}}
+	return NewHTTPClient("http://agent", &http.Client{Transport: transport})
 }
 
-// NewHTTPClient returns a client for an agent at baseURL using hc, which
-// carries the TLS client certificate for remote servers.
+// NewHTTPClient returns a client for the agent at baseURL, reached through
+// hc, whose transport says how: a Unix socket, the connections an agent
+// opened to the hub, or a test's server.
 func NewHTTPClient(baseURL string, hc *http.Client) *HTTPClient {
 	if hc == nil {
 		hc = http.DefaultClient

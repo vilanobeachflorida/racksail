@@ -29,10 +29,6 @@ type ClientOptions = cli.Options
 // built from its document by addAPICommands.
 var clientCommands = []func(opts *ClientOptions) *cobra.Command{newStatusCommand}
 
-// mutating marks a client command as one that changes something, which
-// gives it --dry-run.
-func mutating(cmd *cobra.Command) *cobra.Command { return cli.Mutating(cmd) }
-
 func addClientFlags(cmd *cobra.Command, opts *ClientOptions) { cli.AddFlags(cmd, opts) }
 
 // addAPICommands adds a command for every operation of the panel's API
