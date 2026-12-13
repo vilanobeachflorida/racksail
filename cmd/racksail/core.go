@@ -354,6 +354,10 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	for _, m := range reg.All() {
 		if hp, ok := m.(modules.HookProvider); ok {
 			for _, h := range hp.Hooks(svc) {
+				// People know a module's hooks by the module's name.
+				if h.Label == "" && h.Owner == "module:"+m.Manifest().ID {
+					h.Label = m.Manifest().Name
+				}
 				if err := hookReg.Register(h); err != nil {
 					return nil, fmt.Errorf("module %s: %w", m.Manifest().ID, err)
 				}

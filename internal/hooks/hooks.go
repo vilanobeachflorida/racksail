@@ -556,6 +556,26 @@ func (r *Registry) For(p Point, kind Kind) []Registration {
 	return out
 }
 
+// labelOf is how people know a hook's owner: the label of one of its
+// registrations, or "" when none has one.
+func (r *Registry) labelOf(owner string) string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, regs := range r.regs {
+		for _, reg := range regs {
+			if reg.Owner == owner && reg.Label != "" {
+				return reg.Label
+			}
+		}
+	}
+	for _, reg := range r.patterns {
+		if reg.Owner == owner && reg.Label != "" {
+			return reg.Label
+		}
+	}
+	return ""
+}
+
 func (r *Registry) isDisabled(reg Registration) bool {
 	b := r.breakers[breakerKey(reg.Owner, reg.Point)]
 	return b != nil && b.disabled != nil
@@ -911,7 +931,7 @@ func (r *Runner) Modify(ctx context.Context, point string, cs *changeset.ChangeS
 			continue
 		}
 		ownerType, ownerName, _ := strings.Cut(reg.Owner, ":")
-		source := changeset.Source{Type: ownerType, Name: ownerName, Hook: point}
+		source := changeset.Source{Type: ownerType, Name: ownerName, Hook: point, Label: reg.Label}
 		contribution := changeset.Contribution{Source: source, Summary: reg.Name() + " changed the plan"}
 		for _, i := range changes {
 			diffs, err := changeset.Diff(cs.Changes[i].After, work.Changes[i].After)

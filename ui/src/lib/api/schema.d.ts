@@ -49006,6 +49006,8 @@ export interface components {
         Source: {
             /** @description The hook point the contribution came through */
             hook?: string;
+            /** @description How people know the contributor, such as an add-on's name and version or a module's name */
+            label?: string;
             /** @description Which contributor it was, such as an add-on's id and version */
             name?: string;
             /**

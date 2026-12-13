@@ -1,7 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity, Globe } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
+import type { ModuleUI } from "@/modules/types";
 import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { changeSet, webhook, webhookKind } from "@/test/resources";
@@ -211,6 +213,81 @@ describe("the changes screens", () => {
     await waitFor(() =>
       expect(sent.some((s) => s.path === "/api/v1/changesets/chg_planned/apply")).toBe(true),
     );
+  });
+
+  it("name modules, add-ons and the panel the way people know them", async () => {
+    const web: ModuleUI = {
+      id: "web",
+      name: { id: "web.name" },
+      description: { id: "web.description" },
+      icon: Globe,
+    };
+    const monitoring: ModuleUI = {
+      id: "monitoring",
+      name: { id: "monitoring.name" },
+      description: { id: "monitoring.description" },
+      icon: Activity,
+    };
+    const messages = {
+      ...shellMessages,
+      "web.name": "Web hosting",
+      "web.description": "Sites.",
+      "monitoring.name": "Monitoring",
+      "monitoring.description": "Checks.",
+    };
+    const hook = "core.webhook.update.plan";
+    const made = changeSet({
+      id: "chg_made",
+      title: "Update webhook",
+      state: "applied",
+      dryRun: false,
+      actor: { type: "system", name: "monitoring", source: "system" },
+      changes: [
+        ...changeSet().changes,
+        {
+          op: "update",
+          kind: "core.webhook",
+          id: "whk_02",
+          scope: { level: "server" },
+          source: { type: "module", name: "web", hook, label: "Web hosting" },
+        },
+      ],
+      effects: [{ type: "process", action: "reload", target: "nginx", contributor: "module:web" }],
+      contributions: [
+        { source: { type: "module", name: "web", hook }, summary: "Points the site at it" },
+        { source: { type: "addon", name: "cdn", hook, label: "CDN 1.2" }, summary: "Caches it" },
+        { source: { type: "core", name: "labels", hook }, summary: "Keeps the labels" },
+      ],
+    });
+    const tuned = changeSet({
+      id: "chg_tuned",
+      title: "Auto-tune: PHP workers",
+      state: "applied",
+      dryRun: false,
+      actor: { type: "system", name: "reconciler", source: "system" },
+    });
+    const { api } = panel({
+      "GET /api/v1/changesets": () => json({ changeSets: [made, tuned] }),
+      "GET /api/v1/changesets/chg_made": () => json(made),
+    });
+    renderShell({ modules: [web, monitoring], messages, path: "/changes", api });
+    const table = await screen.findByRole("table", { name: "Changes" });
+    const row = (name: string) =>
+      within(table).getByRole("link", { name }).closest('[role="row"]') as HTMLElement;
+    await within(table).findByRole("link", { name: "Auto-tune: PHP workers" });
+    expect(within(row("Update webhook")).getByText("Monitoring")).toBeInTheDocument();
+    expect(within(row("Auto-tune: PHP workers")).getByText("Racksail")).toBeInTheDocument();
+
+    await userEvent.click(within(table).getByRole("link", { name: "Update webhook" }));
+    await screen.findByRole("heading", { level: 1, name: "Update webhook" });
+    expect(screen.getByText("Monitoring")).toBeInTheDocument();
+    expect(screen.getAllByText("Added by Web hosting")).toHaveLength(2);
+    const added = screen.getByRole("heading", { name: "Added by hooks and add-ons" });
+    const list = within(added.parentElement as HTMLElement);
+    expect(list.getByText("Web hosting")).toBeInTheDocument();
+    expect(list.getByText("CDN 1.2")).toBeInTheDocument();
+    expect(list.getByText("Racksail")).toBeInTheDocument();
+    expect(screen.queryByText(/module:web|^web$|^labels$/)).not.toBeInTheDocument();
   });
 
   it("show what a kept preview would do now, to apply that instead", async () => {

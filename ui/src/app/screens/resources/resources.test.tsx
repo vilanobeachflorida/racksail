@@ -496,7 +496,9 @@ describe("a resource's page", () => {
     expect(await within(dialog).findByText("Done")).toBeVisible();
     await user.click(within(dialog).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByText("Applied: Undo: Send a test event to a webhook")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Applied: Undo: Send a test event to a webhook"),
+    ).toBeInTheDocument();
     expect(sent.some((s) => s.path === "/api/v1/changesets/chg_undo/apply")).toBe(true);
     expect(screen.queryByText("Applied: Send a test event to a webhook")).not.toBeInTheDocument();
   });

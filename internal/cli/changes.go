@@ -67,15 +67,20 @@ type change struct {
 }
 
 type source struct {
-	Type string `json:"type"`
-	Name string `json:"name"`
-	Hook string `json:"hook"`
+	Type  string `json:"type"`
+	Name  string `json:"name"`
+	Hook  string `json:"hook"`
+	Label string `json:"label"`
 }
 
 func (s source) String() string {
 	name := s.Type
 	if s.Name != "" {
 		name += " " + s.Name
+	}
+	// People know a contributor by its label, such as an add-on's name.
+	if s.Label != "" {
+		name = s.Label
 	}
 	if s.Hook != "" {
 		name = Say("cli.change_set.through", "source", name, "hook", s.Hook)

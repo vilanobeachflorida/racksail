@@ -103,6 +103,20 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 		}
 	})
 
+	t.Run("hook names", func(t *testing.T) {
+		// Previews, events and the hooks list name a module's hooks by
+		// the module's name, which people know it by.
+		names := map[string]string{}
+		for _, m := range d.core.modules.All() {
+			names[hooks.OwnerModule+":"+m.Manifest().ID] = m.Manifest().Name
+		}
+		for _, h := range svc.Hooks.Registry.Hooks() {
+			if name, ok := names[h.Owner]; ok && h.Label == "" {
+				t.Errorf("%s's hook on %s has no name; it would go by %s rather than %s", h.Owner, h.Point, h.Owner, name)
+			}
+		}
+	})
+
 	t.Run("change titles", func(t *testing.T) {
 		for _, k := range kinds {
 			info := k.Info()

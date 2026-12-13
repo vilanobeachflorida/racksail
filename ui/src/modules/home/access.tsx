@@ -167,6 +167,7 @@ function GiveDialog({
             actionLabel={labels.action}
             resourceName={labels.resourceName}
             resourceLabel={labels.resourceLabel}
+            sourceLabel={labels.source}
             onApply={apply}
             onCancel={onClose}
             applying={applying}

@@ -18,7 +18,9 @@ import {
 import { useState } from "react";
 import {
   type ChangeSet,
+  type ChangeSource,
   confirmationTarget,
+  contributorSource,
   type Effect,
   type EffectType,
   type FieldDiff,
@@ -160,11 +162,13 @@ function ChangeItem({
   kindLabel,
   actionLabel,
   resourceLabel,
+  sourceLabel,
 }: {
   change: ResourceChange;
   kindLabel: (kind: string) => string;
   actionLabel: (change: ResourceChange) => string;
   resourceLabel: (change: ResourceChange) => string;
+  sourceLabel: (source: ChangeSource) => string;
 }) {
   const intl = useDesignIntl();
   const name = resourceLabel(change);
@@ -193,7 +197,7 @@ function ChangeItem({
         )}
         {change.source.type !== "request" ? (
           <Badge variant="outline">
-            {intl.formatMessage(m.previewAddedBy, { source: sourceName(change.source) })}
+            {intl.formatMessage(m.previewAddedBy, { source: sourceLabel(change.source) })}
           </Badge>
         ) : null}
       </div>
@@ -208,7 +212,13 @@ function ChangeItem({
   );
 }
 
-function EffectItem({ effect }: { effect: Effect }) {
+function EffectItem({
+  effect,
+  sourceLabel,
+}: {
+  effect: Effect;
+  sourceLabel: (source: ChangeSource) => string;
+}) {
   const intl = useDesignIntl();
   const f = useFormat();
   const Icon = effectIcons[effect.type] ?? Activity;
@@ -281,7 +291,9 @@ function EffectItem({ effect }: { effect: Effect }) {
         ) : null}
         {effect.contributor ? (
           <Badge variant="outline" className="mt-1">
-            {intl.formatMessage(m.previewAddedBy, { source: effect.contributor })}
+            {intl.formatMessage(m.previewAddedBy, {
+              source: sourceLabel(contributorSource(effect.contributor)),
+            })}
           </Badge>
         ) : null}
       </div>
@@ -307,6 +319,11 @@ export interface ChangePreviewProps {
   /** The name the preview shows for a resource; resourceName by default. */
   resourceLabel?: (change: ResourceChange) => string;
   /**
+   * A contributor's name for people, such as "Web hosting" for the web
+   * module's hooks; sourceName by default.
+   */
+  sourceLabel?: (source: ChangeSource) => string;
+  /**
    * Makes the person type this before applying, as destructive actions and
    * deletes of what matters ask, whatever the change set's risk.
    */
@@ -331,6 +348,7 @@ export function ChangePreview({
   actionLabel = (change) => sentence(change.action ?? "action"),
   resourceName = (change) => change.id,
   resourceLabel = resourceName,
+  sourceLabel = sourceName,
   confirmText,
   onApply,
   onCancel,
@@ -441,7 +459,7 @@ export function ChangePreview({
                       </code>
                     ),
                     message: c.message,
-                    sources: intl.formatList((c.sources ?? []).map(sourceName), {
+                    sources: intl.formatList((c.sources ?? []).map(sourceLabel), {
                       type: "conjunction",
                     }),
                   })}
@@ -474,6 +492,7 @@ export function ChangePreview({
                 kindLabel={kindLabel}
                 actionLabel={actionLabel}
                 resourceLabel={resourceLabel}
+                sourceLabel={sourceLabel}
               />
             ))}
           </ul>
@@ -489,7 +508,7 @@ export function ChangePreview({
                 </h4>
                 <ul className="divide-y divide-border px-2">
                   {withKeys(g.effects, (e) => `${e.action}:${e.target}`).map(([key, e]) => (
-                    <EffectItem key={key} effect={e} />
+                    <EffectItem key={key} effect={e} sourceLabel={sourceLabel} />
                   ))}
                 </ul>
               </div>
@@ -504,7 +523,7 @@ export function ChangePreview({
               {withKeys(contributions, (c) => `${sourceName(c.source)}:${c.summary}`).map(
                 ([key, c]) => (
                   <li key={key} className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline">{sourceName(c.source)}</Badge>
+                    <Badge variant="outline">{sourceLabel(c.source)}</Badge>
                     <span>{c.summary}</span>
                   </li>
                 ),

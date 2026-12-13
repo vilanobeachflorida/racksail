@@ -492,6 +492,10 @@ func TestAppliedRecordsContributions(t *testing.T) {
 	ctx := context.Background()
 	audit := events.NewMemory(10)
 	r := newRegistry()
+	if err := r.Register(Registration{Point: "web.site.*.applied", Kind: Observe, Owner: "addon:cdn", Label: "CDN 2.0",
+		OnObserve: func(context.Context, *Context) {}}); err != nil {
+		t.Fatal(err)
+	}
 	runner := &Runner{Registry: r, Audit: audit}
 	cs := testChangeSet()
 	cs.Title = "Create site"
@@ -523,8 +527,9 @@ func TestAppliedRecordsContributions(t *testing.T) {
 	if helper.Actor.Type != auth.ActorAddon || helper.Actor.User != cs.Actor.ID || helper.Subject != zone || helper.ChangeSet != cs.ID || helper.Action != "web.site.create.plan" {
 		t.Errorf("the add-on's contribution = %+v", helper)
 	}
-	if cdn := byActor["cdn"]; cdn.Action != "core.hook.contribute" || !strings.Contains(string(cdn.Details), "caddy.json") {
-		t.Errorf("the configuration patch = %+v", cdn)
+	// The patch's record names the add-on the way people know it.
+	if cdn := byActor["cdn"]; cdn.Action != "core.hook.contribute" || !strings.Contains(string(cdn.Details), "caddy.json") || !strings.Contains(string(cdn.Details), `"label":"CDN 2.0"`) {
+		t.Errorf("the configuration patch = %+v %s", cdn, cdn.Details)
 	}
 }
 

@@ -277,7 +277,7 @@ func TestTurningOnAndOff(t *testing.T) {
 		effects[string(eff.Type)+" "+eff.Action+" "+eff.Target] = eff
 	}
 	for _, want := range []string{
-		"process start module web", "download download_on_first_use Webd", "package install_on_first_use webd",
+		"process start Web", "download download_on_first_use Webd", "package install_on_first_use webd",
 		"service start_when_used webd.service", "port open_when_used tcp/443", "process run_when_used Web",
 	} {
 		if _, ok := effects[want]; !ok {
@@ -1155,5 +1155,9 @@ func TestRemovingKeepsPortsThePanelUses(t *testing.T) {
 	}
 	if got["service stop webd.service"] == "" {
 		t.Errorf("removing web keeps what only it runs: %v", got)
+	}
+	// The panel's part of a module is named the way people know it.
+	if got["process stop Web"] != "in the panel" {
+		t.Errorf("removing web doesn't stop it by its name: %v", got)
 	}
 }

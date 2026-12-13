@@ -152,6 +152,7 @@ function Change({ id: changeSetId }: { id: string }) {
         actionLabel={labels.action}
         resourceName={labels.resourceName}
         resourceLabel={labels.resourceLabel}
+        sourceLabel={labels.source}
         applying={flow.state.step === "applying" && !fresh}
         {...(cs.state === "planned" && cs.dryRun ? { onApply: apply } : {})}
         {...(mayUndo(cs, allowed) ? { onUndo: () => tracker.undo(cs.id) } : {})}
@@ -165,7 +166,10 @@ function Change({ id: changeSetId }: { id: string }) {
             {cs.actor
               ? row(
                   intl.formatMessage(m.madeBy),
-                  intl.formatMessage(m.actor, { name: cs.actor.name, source: cs.actor.source }),
+                  intl.formatMessage(m.actor, {
+                    name: labels.actor(cs.actor),
+                    source: cs.actor.source,
+                  }),
                 )
               : null}
             {row(intl.formatMessage(m.created), <When time={cs.createdAt} />)}

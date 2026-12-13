@@ -1,19 +1,67 @@
 import { useMemo } from "react";
 import { useIntl } from "react-intl";
+import { useBrandName } from "@/app/brand";
 import { useModules } from "@/app/modules";
-import { type ResourceChange, resourceTitle } from "@/lib/changes";
+import {
+  type Actor,
+  type ChangeSource,
+  type ResourceChange,
+  resourceTitle,
+  sourceName,
+} from "@/lib/changes";
 import { sentence } from "@/lib/utils";
 import { actionTitle, kindText, kindTitle, useKinds } from "./kinds";
 
 /**
+ * The names people know who took part in a change by: a module's hooks
+ * and the panel's own work for a module by the module's name, the panel's
+ * other hooks and work by its brand, add-ons and rules by their own names.
+ */
+export function useSourceLabels() {
+  const intl = useIntl();
+  const modules = useModules();
+  const brand = useBrandName();
+  return useMemo(() => {
+    const moduleName = (id: string) => {
+      const module = modules.find((m) => m.id === id);
+      return module ? intl.formatMessage(module.name) : undefined;
+    };
+    return {
+      source: (source: ChangeSource) => {
+        switch (source.type) {
+          case "module":
+            return moduleName(source.name ?? "") ?? sourceName(source);
+          case "core":
+            return brand;
+          default:
+            return sourceName(source);
+        }
+      },
+      actor: (actor: Actor) => {
+        if (actor.type !== "system") {
+          return actor.name;
+        }
+        // The panel acts for a module under the module's id, sometimes
+        // followed by what the module was doing, such as "performance
+        // auto-tune", and as other parts of itself under their own.
+        const first = actor.name.split(" ")[0] ?? "";
+        return moduleName(actor.name) ?? moduleName(first) ?? brand;
+      },
+    };
+  }, [intl, modules, brand]);
+}
+
+/**
  * Names for the change preview, in the person's language: a kind's, an
  * action's, a resource's from its kind's title field, which critical
- * changes ask to be typed, and the one the preview shows for a resource.
+ * changes ask to be typed, the one the preview shows for a resource, and
+ * those of who took part.
  */
 export function useKindLabels() {
   const intl = useIntl();
   const kinds = useKinds().data;
   const modules = useModules();
+  const sources = useSourceLabels();
   return useMemo(() => {
     const find = (name: string) => kinds?.find((k) => k.name === name);
     const resourceName = (change: ResourceChange) =>
@@ -45,6 +93,10 @@ export function useKindLabels() {
         }
         return name(change);
       },
+      /** A contributor's name, such as a module's for its hooks. */
+      source: sources.source,
+      /** Who made a change, such as a module's name for its own work. */
+      actor: sources.actor,
     };
-  }, [intl, kinds, modules]);
+  }, [intl, kinds, modules, sources]);
 }

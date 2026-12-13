@@ -52,6 +52,8 @@ export interface Source {
   name?: string;
   /** The hook point the contribution came through. */
   hook?: string;
+  /** How people know the contributor, such as an add-on's name and version or a module's name. */
+  label?: string;
 }
 
 /** What a change does to one field of a resource's settings. */

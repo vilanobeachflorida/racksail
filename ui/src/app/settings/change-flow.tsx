@@ -145,6 +145,7 @@ export function ChangeDialog({ flow }: { flow: ChangeFlow }) {
             actionLabel={labels.action}
             resourceName={labels.resourceName}
             resourceLabel={labels.resourceLabel}
+            sourceLabel={labels.source}
             {...(confirmText ? { confirmText } : {})}
             applying={flow.busy}
             onApply={flow.apply}

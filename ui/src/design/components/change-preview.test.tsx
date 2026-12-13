@@ -94,6 +94,54 @@ describe("the change preview", () => {
     expect(onApply).toHaveBeenCalled();
   });
 
+  it("names contributors as the screen says, or by their labels", () => {
+    const hook = "web.site.create.plan";
+    const contributed: ChangeSet = {
+      ...base,
+      changes: [
+        base.changes[0] as ChangeSet["changes"][number],
+        {
+          op: "create",
+          kind: "dns.record",
+          id: "rec_1",
+          scope: { level: "account", id: "acct_1" },
+          source: { type: "module", name: "dns", hook },
+        },
+      ],
+      effects: [{ type: "process", action: "reload", target: "nginx", contributor: "addon:cdn" }],
+      contributions: [
+        { source: { type: "addon", name: "cdn", hook, label: "CDN 1.2" }, summary: "Caches it" },
+      ],
+      conflicts: [
+        {
+          resource: "site_01",
+          path: "php.version",
+          message: "Both set the PHP version",
+          sources: [
+            { type: "module", name: "dns", hook },
+            { type: "addon", name: "cdn", hook, label: "CDN 1.2" },
+          ],
+        },
+      ],
+    };
+    const { unmount } = renderWithProviders(<ChangePreview changeSet={contributed} />);
+    // Without names from the screen, labels go before ids.
+    expect(screen.getByText("Caches it").previousSibling).toHaveTextContent("CDN 1.2");
+    unmount();
+
+    const names: Record<string, string> = { "module:dns": "DNS", "addon:cdn": "Content delivery" };
+    renderWithProviders(
+      <ChangePreview
+        changeSet={contributed}
+        sourceLabel={(source) => names[`${source.type}:${source.name}`] ?? "?"}
+      />,
+    );
+    expect(screen.getByText("Added by DNS")).toBeInTheDocument();
+    expect(screen.getByText("Added by Content delivery")).toBeInTheDocument();
+    expect(screen.getByText("Caches it").previousSibling).toHaveTextContent("Content delivery");
+    expect(screen.getByRole("alert")).toHaveTextContent("DNS and Content delivery");
+  });
+
   it("won't apply while contributions conflict", () => {
     renderWithProviders(
       <ChangePreview

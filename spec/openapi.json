@@ -64082,6 +64082,10 @@
             "description": "The hook point the contribution came through",
             "type": "string"
           },
+          "label": {
+            "description": "How people know the contributor, such as an add-on's name and version or a module's name",
+            "type": "string"
+          },
           "name": {
             "description": "Which contributor it was, such as an add-on's id and version",
             "type": "string"

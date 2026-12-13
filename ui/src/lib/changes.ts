@@ -15,10 +15,12 @@ export interface Scope {
 /** Who contributed part of a change set: core is the panel's own hooks. */
 export interface ChangeSource {
   type: "request" | "hook" | "rule" | "addon" | "module" | "core";
-  /** Such as an add-on id and version. */
+  /** Such as an add-on's or a module's id. */
   name?: string;
   /** The hook point the contribution came through. */
   hook?: string;
+  /** How people know the contributor, such as an add-on's name and version. */
+  label?: string;
 }
 
 export interface FieldDiff {
@@ -262,7 +264,21 @@ export function resourceTitle(change: ResourceChange, titleField?: string): stri
   return change.id;
 }
 
-/** A contributor's label, as the preview shows it: "addon:cdn 1.2" or the hook point. */
+/**
+ * A contributor's name when nothing better is known: how people know it,
+ * such as "CDN 1.2" for an add-on, or else its id or hook point.
+ */
 export function sourceName(source: ChangeSource): string {
-  return source.name || source.hook || source.type;
+  return source.label || source.name || source.hook || source.type;
+}
+
+const sourceTypes: ReadonlySet<string> = new Set(["hook", "rule", "addon", "module", "core"]);
+
+/** The contributor an effect names, such as module:web, as a source. */
+export function contributorSource(contributor: string): ChangeSource {
+  const at = contributor.indexOf(":");
+  const type = contributor.slice(0, at);
+  return at > 0 && sourceTypes.has(type)
+    ? { type: type as ChangeSource["type"], name: contributor.slice(at + 1) }
+    : { type: "hook", name: contributor };
 }
