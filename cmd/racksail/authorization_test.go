@@ -282,6 +282,11 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 			"maintainers": []map[string]string{{"name": "Racksail", "github": "racksail"}},
 		}},
 
+		// The edge's certificates name every site's and service's names,
+		// so they are for who holds a grant on the server.
+		"listEdgeCertificates": {},
+		"renewEdgeCertificate": {path: map[string]string{"subject": "shop.example.com"}},
+
 		// The module manager.
 		"listModules":        {},
 		"getModule":          {path: map[string]string{"id": "web"}},

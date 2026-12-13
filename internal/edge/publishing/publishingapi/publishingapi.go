@@ -84,6 +84,7 @@ type certificateList struct {
 }
 
 type renewInput struct {
+	api.KeyedParams
 	Subject string `path:"subject" maxLength:"255" doc:"The certificate's subject, as the list names it" example:"shop.example.com"`
 }
 
@@ -146,7 +147,8 @@ func register(a huma.API, svc *modules.Services) {
 		Summary: "Renew a certificate now",
 		Description: "Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after " +
 			"its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. " +
-			"Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from.",
+			"Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from. " +
+			"A dry run checks that the edge would renew it.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermCertificateRenew), Risk: store.RiskLow})
 	huma.Register(a, op, func(ctx context.Context, in *renewInput) (*renewOutput, error) {
@@ -172,14 +174,19 @@ func register(a huma.API, svc *modules.Services) {
 		case !certs[i].Renewable:
 			return nil, ErrNotRenewable.New("subject", in.Subject)
 		}
-		if err := renewer.RenewCertificate(ctx, in.Subject); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil, ErrNoCertificate.Wrap(err, "subject", in.Subject)
+		return api.Keyed(ctx, "renewEdgeCertificate", in.KeyedParams, func() (*renewOutput, error) {
+			out := &renewOutput{}
+			out.Body.Subject = in.Subject
+			if in.DryRun {
+				return out, nil
 			}
-			return nil, ErrRenewFailed.Wrap(err, "subject", in.Subject, "reason", err.Error())
-		}
-		out := &renewOutput{}
-		out.Body.Subject = in.Subject
-		return out, nil
+			if err := renewer.RenewCertificate(ctx, in.Subject); err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil, ErrNoCertificate.Wrap(err, "subject", in.Subject)
+				}
+				return nil, ErrRenewFailed.Wrap(err, "subject", in.Subject, "reason", err.Error())
+			}
+			return out, nil
+		})
 	})
 }

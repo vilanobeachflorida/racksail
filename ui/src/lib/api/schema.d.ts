@@ -7687,7 +7687,7 @@ export interface paths {
         put?: never;
         /**
          * Renew a certificate now
-         * @description Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from.
+         * @description Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from. A dry run checks that the edge would renew it.
          */
         post: operations["renewEdgeCertificate"];
         delete?: never;
@@ -76680,8 +76680,14 @@ export interface operations {
     };
     renewEdgeCertificate: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The certificate's subject, as the list names it */
                 subject: string;

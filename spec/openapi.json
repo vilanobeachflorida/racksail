@@ -118935,9 +118935,29 @@
     },
     "/api/v1/edge/certificates/{subject}/renew": {
       "post": {
-        "description": "Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from.",
+        "description": "Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from. A dry run checks that the edge would renew it.",
         "operationId": "renewEdgeCertificate",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The certificate's subject, as the list names it",
             "in": "path",

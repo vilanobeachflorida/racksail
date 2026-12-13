@@ -99,6 +99,13 @@ func TestTheEdgesCertificatesAreListedAndRenewed(t *testing.T) {
 		t.Errorf("the service's certificate is listed as %+v", c)
 	}
 
+	// A dry run checks the edge would renew it without asking it to.
+	if code, body := do(t, h, http.MethodPost, "/api/v1/edge/certificates/shop.example.com/renew?dryRun=true"); code != http.StatusOK || len(k.renewed) != 0 {
+		t.Errorf("a dry run = %d %s, and the edge was asked to renew %v", code, body, k.renewed)
+	}
+	if code, body := do(t, h, http.MethodPost, "/api/v1/edge/certificates/cert_01/renew?dryRun=true"); code != http.StatusConflict || !strings.Contains(string(body), "edge.not_renewable") {
+		t.Errorf("a dry run of one the edge doesn't renew = %d %s", code, body)
+	}
 	if code, body := do(t, h, http.MethodPost, "/api/v1/edge/certificates/shop.example.com/renew"); code != http.StatusOK || !strings.Contains(string(body), `"subject":"shop.example.com"`) {
 		t.Errorf("renew = %d %s", code, body)
 	}
