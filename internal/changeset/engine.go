@@ -924,7 +924,19 @@ func (e *Engine) apply(ctx context.Context, cs *ChangeSet, values map[secrets.Re
 		return false, err
 	}
 	var wrote bool
+	var undone *ChangeSet
+	var was State
 	err := e.atomically(context.WithoutCancel(ctx), func(ctx context.Context) error {
+		// An undo goes through only with the change set it undoes marked,
+		// which a retry carrying that one out again meanwhile prevents. It
+		// is marked before anything is written, so a refusal leaves nothing
+		// written, even where each write commits on its own.
+		if cs.UndoOf != "" {
+			var err error
+			if undone, was, err = e.markUndone(ctx, cs.UndoOf); err != nil {
+				return err
+			}
+		}
 		err := e.opts.Store.Write(ctx, writeMeta(cs), func(tx store.Tx) error {
 			return writeChanges(ctx, tx, cs.Changes)
 		})
@@ -932,26 +944,25 @@ func (e *Engine) apply(ctx context.Context, cs *ChangeSet, values map[secrets.Re
 			return err
 		}
 		wrote = true
-		return e.record(ctx, cs, key)
+		return e.record(ctx, cs, key, undone)
 	})
 	switch {
 	case err == nil:
 		return true, nil
 	case wrote && e.opts.DB == nil:
-		// The settings are written and stay; what couldn't be recorded is
-		// logged, and the change set is kept as failed.
+		// The settings are written and stay, and so does the mark on the
+		// change set an undo undoes; what couldn't be recorded is logged,
+		// and the change set is kept as failed.
 		e.opts.Log.Error("recording an applied change set", "changeSet", cs.ID, "error", err)
 		cs.State, cs.Error = StateFailed, i18n.From(err).Message
 		if saveErr := e.save(cleanup, cs, nil); saveErr != nil {
 			e.opts.Log.Error("keeping an applied change set", "changeSet", cs.ID, "error", saveErr)
 		}
 		e.settle(cleanup, key, cs.ID)
-		if cs.UndoOf != "" {
-			if markErr := e.markUndone(cleanup, cs.UndoOf, cs.ID); markErr != nil {
-				e.opts.Log.Warn("marking a change set as undone", "changeSet", cs.UndoOf, "undoneBy", cs.ID, "error", markErr)
-			}
-		}
 		return true, err
+	case undone != nil && e.opts.DB == nil:
+		// Nothing was written, and no transaction takes the mark back.
+		e.unmarkUndone(cleanup, cs.UndoOf, was)
 	}
 	cs.State, cs.Job = StatePlanned, ""
 	e.dropSecrets(cleanup, stored)
@@ -960,15 +971,12 @@ func (e *Engine) apply(ctx context.Context, cs *ChangeSet, values map[secrets.Re
 }
 
 // record keeps a change set whose settings were just written, queues its
-// job, settles the request's idempotency key, marks the change set it
-// undoes and records each change in the audit log.
-func (e *Engine) record(ctx context.Context, cs *ChangeSet, key string) error {
-	// An undo goes through only with the change set it undoes marked, which
-	// a retry carrying that one out again meanwhile prevents.
-	if cs.UndoOf != "" {
-		if err := e.markUndone(ctx, cs.UndoOf, cs.ID); err != nil {
-			return err
-		}
+// job, settles the request's idempotency key, says that the change set it
+// undoes, which apply marked as undone, is undone, and records each change
+// in the audit log.
+func (e *Engine) record(ctx context.Context, cs *ChangeSet, key string, undone *ChangeSet) error {
+	if undone != nil {
+		e.afterCommit(ctx, func() { e.publishSet(ctx, events.ChangeSetUndone, undone, cs.ID) })
 	}
 	// The change set is kept before its job is queued: a queue outside the
 	// panel database may start the job right away, and the job reads it.
@@ -1643,19 +1651,17 @@ func (e *Engine) Undo(ctx context.Context, req UndoRequest) (*ChangeSet, error) 
 	return e.finish(ctx, p, request, key, false)
 }
 
-// markUndone records that a change set was undone by another. Only one that
-// was applied or failed becomes undone; a change set is undone once, and
-// not while a retry carries it out again. The event goes out once the
-// record is committed.
-func (e *Engine) markUndone(ctx context.Context, id, by store.ID) error {
-	ctx = context.WithoutCancel(ctx)
-	var marked bool
-	undone, err := e.storage.Update(ctx, id, func(s *ChangeSet) error {
+// markUndone marks a change set as undone, for an undo about to be
+// written, and returns it as marked and the state it had. Only one that was
+// applied or failed becomes undone, so a change set is undone once, and not
+// while a retry carries it out again. record says so once the undo is
+// written.
+func (e *Engine) markUndone(ctx context.Context, id store.ID) (*ChangeSet, State, error) {
+	var was State
+	undone, err := e.storage.Update(context.WithoutCancel(ctx), id, func(s *ChangeSet) error {
 		switch s.State {
 		case StateApplied, StateFailed:
-			s.State, marked = StateUndone, true
-		case StateUndone:
-			// Marked already, by this undo.
+			was, s.State = s.State, StateUndone
 		case StateApplying:
 			return ErrApplying.New("title", s.Title)
 		default:
@@ -1663,13 +1669,23 @@ func (e *Engine) markUndone(ctx context.Context, id, by store.ID) error {
 		}
 		return nil
 	})
+	return undone, was, err
+}
+
+// unmarkUndone puts back the state of a change set an undo marked as
+// undone and then didn't write, where nothing took the mark back with the
+// writes. The undo still has the change set claimed, so nothing else
+// changed it meanwhile.
+func (e *Engine) unmarkUndone(ctx context.Context, id store.ID, was State) {
+	_, err := e.storage.Update(ctx, id, func(s *ChangeSet) error {
+		if s.State == StateUndone {
+			s.State = was
+		}
+		return nil
+	})
 	if err != nil {
-		return err
+		e.opts.Log.Error("putting back a change set an undo didn't undo", "changeSet", id, "error", err)
 	}
-	if marked {
-		e.afterCommit(ctx, func() { e.publishSet(ctx, events.ChangeSetUndone, undone, by) })
-	}
-	return nil
 }
 
 // claimSet claims a change set for an undo or for applying a preview, and

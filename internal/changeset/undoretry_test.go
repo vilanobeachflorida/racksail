@@ -2,11 +2,13 @@ package changeset
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -102,43 +104,126 @@ func TestUndoKeepsRetriesOff(t *testing.T) {
 	}
 }
 
-// An undo that finds the change set it undoes being carried out again,
-// by a retry that took it before the undo could, doesn't go through: in
-// the panel database nothing of it is written.
-func TestUndoOfAChangeSetBeingRetriedFails(t *testing.T) {
-	ctx := context.Background()
-	e := buildEnv(t, envConfig{db: openDB(t)})
-	open := gate(t, "retried")
-	defer open()
-	cs := failedHalfway(t, e, "retried")
+// storageMode is one of the two ways the engine keeps what it writes: in
+// the panel database, in one transaction, or with each write committing on
+// its own.
+type storageMode struct {
+	name string
+	db   bool
+}
 
-	var once sync.Once
-	e.hooks.during = func(ctx context.Context, point string) {
-		once.Do(func() {
-			// As a retry's job would, past the undo's claim.
-			if _, err := e.engine.storage.Update(context.WithoutCancel(ctx), cs.ID, func(s *ChangeSet) error {
-				s.State, s.Job = StateApplying, store.NewID("job")
-				return nil
-			}); err != nil {
-				t.Error(err)
+var storageModes = []storageMode{{"in the panel database", true}, {"with separate writes", false}}
+
+func (m storageMode) env(t *testing.T) *env {
+	t.Helper()
+	if m.db {
+		return buildEnv(t, envConfig{db: openDB(t)})
+	}
+	return newEnv(t, Retention{}, nil)
+}
+
+// An undo that finds the change set it undoes being carried out again,
+// by a retry that took it before the undo could, doesn't go through:
+// nothing of it is written, in one transaction or not.
+func TestUndoOfAChangeSetBeingRetriedFails(t *testing.T) {
+	for _, mode := range storageModes {
+		t.Run(mode.name, func(t *testing.T) {
+			ctx := context.Background()
+			e := mode.env(t)
+			open := gate(t, "retried")
+			defer open()
+			cs := failedHalfway(t, e, "retried")
+
+			var once sync.Once
+			e.hooks.during = func(ctx context.Context, point string) {
+				once.Do(func() {
+					// As a retry's job would, past the undo's claim.
+					if _, err := e.engine.storage.Update(context.WithoutCancel(ctx), cs.ID, func(s *ChangeSet) error {
+						s.State, s.Job = StateApplying, store.NewID("job")
+						return nil
+					}); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			_, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID})
+			e.hooks.during = nil
+			if !errors.Is(err, ErrApplying) {
+				t.Fatalf("undoing a change set a retry carries out: %v", err)
+			}
+			for _, c := range cs.Changes {
+				if r, err := e.store.Get(ctx, c.ID); err != nil || r.Deleted() {
+					t.Errorf("the undo deleted %s: %v", c.ID, err)
+				}
+			}
+			if got, _ := e.engine.Get(ctx, cs.ID); got.State != StateApplying {
+				t.Errorf("the change set = %+v", got)
+			}
+			// Asked again, the undo says why at once.
+			if _, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID}); !errors.Is(err, ErrApplying) {
+				t.Errorf("undoing a change set being applied: %v", err)
 			}
 		})
 	}
-	_, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID})
-	e.hooks.during = nil
-	if !errors.Is(err, ErrApplying) {
-		t.Fatalf("undoing a change set a retry carries out: %v", err)
-	}
-	for _, c := range cs.Changes {
-		if r, err := e.store.Get(ctx, c.ID); err != nil || r.Deleted() {
-			t.Errorf("the undo deleted %s: %v", c.ID, err)
-		}
-	}
-	if got, _ := e.engine.Get(ctx, cs.ID); got.State != StateApplying {
-		t.Errorf("the change set = %+v", got)
-	}
-	// Asked again, the undo says why at once.
-	if _, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID}); !errors.Is(err, ErrApplying) {
-		t.Errorf("undoing a change set being applied: %v", err)
+}
+
+// An undo whose writes fail, as when what it puts back changed after it
+// was planned, leaves the change set it undoes as it was: applied, with no
+// one told it was undone, so it can still be undone. With separate writes,
+// that takes back the mark the undo made before writing.
+func TestUndoThatIsntWrittenLeavesItsChangeSet(t *testing.T) {
+	for _, mode := range storageModes {
+		t.Run(mode.name, func(t *testing.T) {
+			ctx := context.Background()
+			e := mode.env(t)
+			page := e.submit(t, false, e.createPage(pageSpec{Path: "kept.html", Content: "v1"})).Changes[0].ID
+			raw, _ := json.Marshal(pageSpec{Path: "kept.html", Content: "v2"})
+			update := e.submit(t, false, Change{Op: OpUpdate, Kind: "test.page", ID: page, Spec: raw})
+			sub := e.bus.Subscribe(events.Filter{Types: []string{events.ChangeSetUndone.Name}}, 4)
+			defer sub.Close()
+
+			var once sync.Once
+			e.hooks.during = func(ctx context.Context, point string) {
+				once.Do(func() {
+					// Someone else changes the page while the undo is planned.
+					if err := e.store.Write(context.WithoutCancel(ctx), store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+						r, err := tx.Get(ctx, page)
+						if err != nil {
+							return err
+						}
+						r.Labels = map[string]string{"edited": "meanwhile"}
+						return tx.Update(ctx, r)
+					}); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			_, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: update.ID})
+			e.hooks.during = nil
+			if !errors.Is(err, store.ErrConflict) {
+				t.Fatalf("an undo whose resource changed meanwhile: %v", err)
+			}
+			if got, _ := e.engine.Get(ctx, update.ID); got.State != StateApplied {
+				t.Errorf("the change set = %s", got.State)
+			}
+			if got := e.file(pagesDir + "/kept.html"); got != "v2" {
+				t.Errorf("page = %q", got)
+			}
+			select {
+			case ev := <-sub.C:
+				t.Errorf("an undo that wasn't written said it undid %s", ev.Subject)
+			case <-time.After(50 * time.Millisecond):
+			}
+			undo, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: update.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if undo = e.wait(t, undo); undo.State != StateApplied {
+				t.Fatalf("undoing it again = %+v", undo)
+			}
+			if got, _ := e.engine.Get(ctx, update.ID); got.State != StateUndone {
+				t.Errorf("the change set once undone = %s", got.State)
+			}
+		})
 	}
 }
