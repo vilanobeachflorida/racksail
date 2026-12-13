@@ -26,8 +26,8 @@ import (
 )
 
 // Every operation of the binary that API tokens may use has a command,
-// modules' included, and the ones only people in the panel may use have
-// none.
+// modules' included, or one that does what people mean by it has it in
+// its place, and the ones only people in the panel may use have none.
 func TestEveryOperationHasACommand(t *testing.T) {
 	root := newRootCommand()
 	if root.PersistentPreRunE != nil {
@@ -41,11 +41,27 @@ func TestEveryOperationHasACommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	byID := map[string]*cli.Operation{}
+	for _, op := range doc.Operations {
+		byID[op.ID] = op
+	}
 	for _, op := range doc.Operations {
 		words := cli.CommandPath(op)
 		cmd, rest, err := root.Find(words)
 		found := err == nil && len(rest) == 0 && cmd.Name() == words[len(words)-1]
+		calls := op.ID
+		if by := cli.ReplacedBy(op.ID); by != "" {
+			// What takes the operation's place does the same: it is of the
+			// kind and operation, and asks for the permission, it does.
+			in := byID[by]
+			if in == nil || in.Kind != op.Kind || in.Operation != op.Operation || in.Permission != op.Permission || !slices.Equal(cli.CommandPath(in), words) {
+				t.Errorf("%s's command is %v's, which doesn't do what it does", op.ID, by)
+			}
+			calls = by
+		}
 		switch {
+		case !op.Session && found && cmd.Name() != "whoami" && cmd.Annotations[cli.OperationAnnotation] != calls:
+			t.Errorf("racksail %s calls %s, not %s", strings.Join(words, " "), cmd.Annotations[cli.OperationAnnotation], calls)
 		case op.Session && found && cmd.Name() != "whoami":
 			t.Errorf("%s is only for people in the panel, but racksail %s calls it", op.ID, strings.Join(words, " "))
 		case !op.Session && !found:
@@ -56,6 +72,43 @@ func TestEveryOperationHasACommand(t *testing.T) {
 			t.Errorf("racksail %s sends a file, as %s, but has no --file", strings.Join(words, " "), op.FileType)
 		case !op.Session && !op.DryRun && op.Param("query", "dryRun") != nil && cmd.Flags().Lookup("check") == nil:
 			t.Errorf("the panel can check what racksail %s asks without doing it, but it has no --check", strings.Join(words, " "))
+		}
+	}
+}
+
+// racksail module has one command for each thing it does to a module,
+// which takes the module's name and does what people mean by it: turning
+// a module on turns on the modules it needs, and removing one deletes its
+// resources unless they are kept.
+func TestModulesHaveACommandEach(t *testing.T) {
+	root := newRootCommand()
+	if root.PersistentPreRunE != nil {
+		t.Fatal(root.PersistentPreRunE(root, nil))
+	}
+	group, _, err := root.Find([]string{"module"})
+	if err != nil || group.Name() != "module" {
+		t.Fatalf("racksail module isn't a group: %v", err)
+	}
+	for name, id := range map[string]string{
+		"list": "listModules", "get": "getModule", "turn-on": "turnOnModule", "turn-off": "turnOffModule", "remove": "removeModule",
+	} {
+		c, _, err := group.Find([]string{name})
+		if err != nil || c.Name() != name || c.Annotations[cli.OperationAnnotation] != id {
+			t.Errorf("racksail module %s calls %q, not %s (%v)", name, c.Annotations[cli.OperationAnnotation], id, err)
+		}
+	}
+	summaries := map[string]string{}
+	for _, c := range group.Commands() {
+		if c.Hidden || c.Name() == "help" {
+			continue
+		}
+		if other, ok := summaries[c.Short]; ok {
+			t.Errorf("racksail module %s and %s both say %q", other, c.Name(), c.Short)
+		}
+		summaries[c.Short] = c.Name()
+		switch op := c.Annotations[cli.OperationAnnotation]; op {
+		case "listCoreModules", "getCoreModule", "turnOnCoreModule", "turnOffCoreModule", "removeCoreModule":
+			t.Errorf("racksail module %s calls %s, which knows modules by their resources' IDs alone", c.Name(), op)
 		}
 	}
 }

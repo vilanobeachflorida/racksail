@@ -101,11 +101,6 @@ var coreCommands = map[string]string{
 	"enterSafeMode":      "addon safe-mode-on",
 	"leaveSafeMode":      "addon safe-mode-off",
 
-	"listModules":        "module status",
-	"getModule":          "module describe",
-	"turnOnModule":       "module on",
-	"turnOffModule":      "module off",
-	"removeModule":       "module uninstall",
 	"exportModule":       "module export",
 	"listModuleSoftware": "module software",
 	"listProfiles":       "module profiles",
@@ -129,6 +124,33 @@ var coreCommands = map[string]string{
 	"saveSetupWizard": "setup save",
 	"checkSetup":      "setup check",
 }
+
+// inPlaceOf are operations whose commands are those of a kind's own, which
+// then get none, since they do what people mean by them: the module
+// manager's take a module by its name, turn on the modules it needs with
+// it, delete the resources of one removed and list what each needs and
+// costs, where core.module's own change the one resource a mod_ ID names.
+// So racksail module has one command for each thing it does.
+var inPlaceOf = map[string]string{
+	"listModules":   "listCoreModules",
+	"getModule":     "getCoreModule",
+	"turnOnModule":  "turnOnCoreModule",
+	"turnOffModule": "turnOffCoreModule",
+	"removeModule":  "removeCoreModule",
+}
+
+// replacedBy is inPlaceOf the other way round.
+var replacedBy = func() map[string]string {
+	out := make(map[string]string, len(inPlaceOf))
+	for by, id := range inPlaceOf {
+		out[id] = by
+	}
+	return out
+}()
+
+// ReplacedBy returns the ID of the operation whose command takes the place
+// of the one an operation would have, or "" when it has its own.
+func ReplacedBy(id string) string { return replacedBy[id] }
 
 // handWritten are operations commands of this package cover by hand.
 var handWritten = map[string]string{
