@@ -9,7 +9,7 @@
   "builder.card.ready": "Every build is ready",
   "builder.card.open": "Open the builds",
   "builder.site.tab": "Runtime build",
-  "builder.commands.newBuild": "New runtime build",
+  "builder.commands.newBuild": "Start a runtime build",
   "builder.commands.cache": "Build cache settings",
   "builder.commands.edit": "Change the build of {name}",
   "builder.hints.recipe": "A build recipe is a runtime version with the extensions, options and php.ini defaults you choose; the same recipe is built once and shared.",

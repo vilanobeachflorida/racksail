@@ -4,6 +4,6 @@
   "security.route.quarantine": "Quarantine",
   "security.route.integrity": "File integrity",
   "security.route.scans": "Scans",
-  "security.route.newScan": "New scan",
+  "security.route.newScan": "Start a scan",
   "security.route.editScan": "Edit scan"
 }
