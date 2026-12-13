@@ -221,6 +221,8 @@
   "web.domains.byPointing": "Pointing the domain here verifies it too, unless another account's site has a domain above it.",
   "web.domains.add": "Add a domain",
   "web.domains.invalid": "Use a domain such as example.com that the site doesn't have yet.",
+  "web.domains.certificates": "The edge gets a certificate for each verified domain by itself. A certificate you upload for a domain serves it instead while it is valid.",
+  "web.domains.upload": "Upload a certificate",
   "web.domains.www": "The www address",
   "web.domains.wwwMode": "{mode, select, apex {Send www to the bare domain} www {Send the bare domain to www} both {Answer on both} off {No www address} other {{mode}}}",
   "web.domains.records": "DNS records",

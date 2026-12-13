@@ -1,4 +1,4 @@
-import { Globe, List, Plus, Rocket, ScrollText } from "lucide-react";
+import { Globe, List, Plus, Rocket, ScrollText, ShieldCheck } from "lucide-react";
 import { defineRest } from "../types";
 import { m } from "./messages";
 
@@ -31,6 +31,22 @@ export default defineRest({
       keywords: ["websites", "domains", "hosting"],
       permission: "web.site.read",
       run: ({ navigate }) => navigate("/web"),
+    },
+    {
+      id: "upload-certificate",
+      label: m("web.command.uploadCertificate"),
+      icon: ShieldCheck,
+      keywords: ["ssl", "tls", "https", "certificate", "key"],
+      permission: "web.certificate.create",
+      run: ({ navigate }) => navigate("/web/certificates/new"),
+    },
+    {
+      id: "certificates",
+      label: m("web.command.certificates"),
+      icon: ShieldCheck,
+      keywords: ["ssl", "tls", "https", "expiry"],
+      permission: "web.certificate.read",
+      run: ({ navigate }) => navigate("/web/certificates"),
     },
   ],
   tabs: [

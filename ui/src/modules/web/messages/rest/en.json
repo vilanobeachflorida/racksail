@@ -18,6 +18,8 @@
 
   "web.command.newSite": "Add a site",
   "web.command.sites": "Go to sites",
+  "web.command.uploadCertificate": "Upload a certificate",
+  "web.command.certificates": "Go to uploaded certificates",
   "web.command.deploy": "Deploy {name}",
   "web.command.logs": "Show the logs of {name}",
 

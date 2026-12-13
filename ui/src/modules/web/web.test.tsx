@@ -438,6 +438,11 @@ describe("the web module's screens", () => {
     });
     await userEvent.click(await screen.findByRole("button", { name: /How to verify it/ }));
     expect(screen.getByText("_racksail-verification.www.blog.example.org")).toBeInTheDocument();
+    // A certificate of one's own is uploaded rather than obtained.
+    expect(screen.getByRole("link", { name: "Upload a certificate" })).toHaveAttribute(
+      "href",
+      "/web/certificates/new",
+    );
     expect(
       screen.getByText(
         "http://www.blog.example.org/.well-known/racksail-verification/0123456789abcdef0123456789abcdef",
