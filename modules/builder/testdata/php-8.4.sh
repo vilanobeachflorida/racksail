@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 8.4.26 for linux/amd64; recipe 51d615f4690dc8d97db1f9de93343bb57ba5b7ca800916b119cc320cb04d74f8.
+# Builds PHP 8.4.26 for linux/amd64; recipe 4e898649bbc6d7400a71b0034cd0819d80fb698cd873ffa16b765439d83052e4.
 # Written by Racksail's builder; it runs in a Debian bookworm build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/51d615f4690dc8d97db1f9de93343bb57ba5b7ca800916b119cc320cb04d74f8
+PREFIX=/opt/racksail/runtimes/builds/4e898649bbc6d7400a71b0034cd0819d80fb698cd873ffa16b765439d83052e4
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -80,7 +80,7 @@ EOF
 step 'Making PHP run from wherever the bundle is'
 mkdir -p "$PREFIX/libexec"
 for f in "$PREFIX"/bin/* "$PREFIX"/sbin/*; do
-	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
 	file -b "$f" | grep -q '^ELF' || continue
 	name="${f##*/}"
 	mv "$f" "$PREFIX/libexec/$name"
@@ -104,7 +104,7 @@ while read -r l; do
 done < "$WORK/links"
 step 'Making the scripts run from wherever the bundle is'
 for f in "$PREFIX"/bin/*; do
-	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
 	first="$(head -n 1 "$f" | tr -d '\000')"
 	case "$first" in
 	"#!$PREFIX/bin/php"*)

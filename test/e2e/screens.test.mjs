@@ -53,5 +53,14 @@ test("links that weren't read from the navigation stop the suites rather than le
   // A phone's navigation is in a sheet; read without opening it, only the
   // home screen's link is found.
   assert.throws(() => screenList(["/"], "user_01m52fx5ynftkvem36pntmqk6h"), /navigation wasn't read/);
-  assert.throws(() => screenList([]), /without \/settings/);
+  assert.throws(() => screenList([], "user_01m52fx5ynftkvem36pntmqk6h"), /without \/settings/);
+});
+
+test("a panel without a session, which shows its sign-in everywhere, is checked on its own screens", () => {
+  // An installed server before anyone signs in, which has no navigation.
+  const paths = screenList([]).map((s) => s.path);
+  assert.equal(paths[0], "/");
+  assert.equal(paths.at(-1), "/no-such-page");
+  assert.ok(paths.includes("/settings/general"));
+  assert.ok(!paths.some((p) => p.startsWith("/users/")));
 });

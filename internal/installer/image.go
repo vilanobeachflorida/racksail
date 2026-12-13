@@ -135,7 +135,13 @@ func FindAnswers(ctx context.Context, b *system.Backend, cmdline string) (data [
 	if err != nil {
 		return nil, "", err
 	}
-	dev, fstype := answersVolume(disks)
+	// The volume may be a disc too, such as the CD image a virtual machine
+	// is given.
+	discs, err := b.Disks.Optical(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	dev, fstype := answersVolume(append(disks, discs...))
 	if dev == "" {
 		return nil, "", nil
 	}
