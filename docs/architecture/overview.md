@@ -81,7 +81,7 @@ request → authenticate → authorize → validate → plan → preview → app
 ## Reconcilers and the agent
 
 - Each kind has a reconciler with two halves. **Plan** is pure: desired state plus observed state in, a list of typed operations out. **Apply** sends those operations to the agent and writes status.
-- Agent operations are small and typed: `EnsureUser`, `WriteFile`, `EnsureUnit`, `StartUnit`, `EnsureSubvolume`, `InstallPackages`, `ApplyFirewall` and so on. Each one validates its arguments. None of them builds a shell command from a string; external tools are always run with an argument vector.
+- Agent operations are small and typed: `EnsureUser`, `WriteFile`, `EnsureUnit`, `StartUnit`, `EnsureVolume`, `InstallPackages`, `ApplyFirewall` and so on. Each one validates its arguments. None of them builds a shell command from a string; external tools are always run with an argument vector.
 - System adapters implement the operations. There are two implementations: `linux`, the real one, and `sim`, a simulated server used for development, tests and demos on any operating system.
 - Rendering (config files, unit files, firewall rulesets) is pure and covered by golden tests that run anywhere.
 - Reconcilers run on change, on a timer, and when the agent reports drift.

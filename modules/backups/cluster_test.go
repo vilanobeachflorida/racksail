@@ -139,7 +139,9 @@ func (d *downable) Call(ctx context.Context, op string, input json.RawMessage, o
 
 // unsteady joins a server to the cluster that the test can take down.
 func (te *testEnv) unsteady(name string) (store.ID, *downable) {
-	client := &downable{Client: agent.NewLocal(newMachine().Backend(), quiet)}
+	m := newMachine()
+	client := &downable{Client: agent.NewLocal(m.Backend(), quiet)}
+	te.answers(client, m)
 	return te.join(name, te.nextAddress(), client), client
 }
 

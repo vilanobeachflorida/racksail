@@ -279,6 +279,8 @@ type testEnv struct {
 	uids int
 	// joined counts the servers that joined the cluster.
 	joined int
+	// machines are the simulated servers that joined, by their agents.
+	machines map[agent.Client]*sim.Machine
 }
 
 func newEnv(t *testing.T) *testEnv { return newEnvWith(t, nil) }
@@ -446,7 +448,9 @@ func (te *testEnv) home(t *testing.T, client agent.Client, slug string) {
 	if _, err := agent.EnsureUser.Call(ctx, client, agent.EnsureUserInput{Name: slug, UID: uid, GID: uid, Home: accountHome(slug)}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := agent.EnsureSubvolume.Call(ctx, client, agent.SubvolumeInput{Path: accountHome(slug)}, agent.CallOptions{}); err != nil {
+	// Hosting makes an account's directory a subvolume of its own when it
+	// sets the account's quota; these tests run without hosting.
+	if err := te.machineOf(t, client).Backend().Btrfs.CreateSubvolume(ctx, accountHome(slug)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -626,7 +630,33 @@ func (te *testEnv) standby(t *testing.T, name string) (store.ID, *agent.Local) {
 	// the panel's own server.
 	te.lan.Join(addr.String(), m)
 	client := agent.NewLocal(m.Backend(), quiet)
+	te.answers(client, m)
 	return te.join(name, addr, client), client
+}
+
+// answers records the simulated server an agent answers for.
+func (te *testEnv) answers(client agent.Client, m *sim.Machine) {
+	te.mu.Lock()
+	defer te.mu.Unlock()
+	if te.machines == nil {
+		te.machines = map[agent.Client]*sim.Machine{}
+	}
+	te.machines[client] = m
+}
+
+// machineOf is the simulated server an agent answers for.
+func (te *testEnv) machineOf(t *testing.T, client agent.Client) *sim.Machine {
+	t.Helper()
+	if client == te.Agent {
+		return te.Machine
+	}
+	te.mu.Lock()
+	defer te.mu.Unlock()
+	m, ok := te.machines[client]
+	if !ok {
+		t.Fatal("no simulated server answers to the agent")
+	}
+	return m
 }
 
 // nextAddress is where the next server to join the cluster is reached:

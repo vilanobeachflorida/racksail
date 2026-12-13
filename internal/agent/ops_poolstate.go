@@ -49,7 +49,20 @@ func (in FilesystemInput) Validate() error {
 	if !fsLabelPattern.MatchString(in.Label) {
 		return fmt.Errorf("filesystem label %q", in.Label)
 	}
-	return (BalanceInput{Mount: system.DataDisksDir + "/x", Profiles: in.Profiles}).Validate()
+	return checkBtrfsProfiles(in.Profiles)
+}
+
+// checkBtrfsProfiles accepts the data and metadata profiles a Btrfs pool
+// may have, or none to keep what it has.
+func checkBtrfsProfiles(p system.BtrfsProfiles) error {
+	for _, profile := range []string{p.Data, p.Metadata} {
+		switch profile {
+		case "", "single", "dup", "raid1", "raid1c3", "raid1c4", "raid10":
+		default:
+			return fmt.Errorf("btrfs profile %q", profile)
+		}
+	}
+	return nil
 }
 
 // blockState is what a device holds, found among the disks or the arrays.

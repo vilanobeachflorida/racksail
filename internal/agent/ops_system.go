@@ -105,43 +105,6 @@ var SetSysctl = Register(Def[SysctlInput, Result]{
 	},
 })
 
-// ProcessFilterInput narrows a process list.
-type ProcessFilterInput struct {
-	Filter system.ProcessFilter `json:"filter,omitzero"`
-}
-
-// Validate implements Input.
-func (in ProcessFilterInput) Validate() error {
-	if in.Filter.User != "" {
-		if err := checkAccountName("user", in.Filter.User); err != nil {
-			return err
-		}
-	}
-	if in.Filter.Unit != "" && !system.ValidUnitName(in.Filter.Unit) {
-		return fmt.Errorf("%q is not a unit name", in.Filter.Unit)
-	}
-	return nil
-}
-
-// ProcessList lists processes.
-type ProcessList struct {
-	Processes []system.Process `json:"processes"`
-}
-
-// ListProcesses lists processes, for example those of one account.
-var ListProcesses = Register(Def[ProcessFilterInput, ProcessList]{
-	Name:     "ListProcesses",
-	Summary:  "List processes",
-	ReadOnly: true,
-	Run: func(ctx context.Context, env *Env, in ProcessFilterInput) (ProcessList, error) {
-		procs, err := env.System.Processes.List(ctx, in.Filter)
-		if procs == nil {
-			procs = []system.Process{}
-		}
-		return ProcessList{Processes: procs}, err
-	},
-})
-
 // SignalInput sends a signal to a process.
 type SignalInput struct {
 	PID    int           `json:"pid" doc:"Process ID"`

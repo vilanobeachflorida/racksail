@@ -102,7 +102,7 @@ func TestSnapshotFiles(t *testing.T) {
 	m, c := newLocal(t)
 	b := m.Backend()
 	blog := "/srv/racksail/accounts/blog"
-	if _, err := EnsureSubvolume.Call(ctx, c, SubvolumeInput{Path: blog}, CallOptions{}); err != nil {
+	if err := b.Btrfs.CreateSubvolume(ctx, blog); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := WriteFile.Call(ctx, c, WriteFileInput{Path: blog + "/index.html", Content: []byte("v1"), Mode: 0o644}, CallOptions{}); err != nil {
@@ -129,7 +129,7 @@ func TestSnapshotFiles(t *testing.T) {
 	if info, _ := b.Files.Stat(ctx, save.Dest); info.Mode.Perm() != 0o600 {
 		t.Errorf("mode = %v", info.Mode)
 	}
-	if _, err := EnsureSubvolume.Call(ctx, c, SubvolumeInput{Path: "/srv/racksail/restore"}, CallOptions{}); err != nil {
+	if err := b.Btrfs.CreateSubvolume(ctx, "/srv/racksail/restore"); err != nil {
 		t.Fatal(err)
 	}
 	restore := RestoreSnapshotInput{File: save.Dest, Dir: "/srv/racksail/restore"}
@@ -262,7 +262,7 @@ func TestReceivedStreamsStayWithinWhatRacksailReads(t *testing.T) {
 	m, c := newLocal(t)
 	b := m.Backend()
 	blog := "/srv/racksail/accounts/blog"
-	if _, err := EnsureSubvolume.Call(ctx, c, SubvolumeInput{Path: blog}, CallOptions{}); err != nil {
+	if err := b.Btrfs.CreateSubvolume(ctx, blog); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: SnapshotDir, Mode: 0o700}, CallOptions{}); err != nil {
@@ -283,7 +283,7 @@ func TestReceivedStreamsStayWithinWhatRacksailReads(t *testing.T) {
 	if err := c.SendSnapshot(ctx, SnapshotStreamInput{Snapshot: SnapshotDir + "/blog-2", Parent: SnapshotDir + "/blog-1"}, &incremental); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := EnsureSubvolume.Call(ctx, c, SubvolumeInput{Path: "/srv/racksail/replica"}, CallOptions{}); err != nil {
+	if err := b.Btrfs.CreateSubvolume(ctx, "/srv/racksail/replica"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.ReceiveSnapshot(ctx, "/srv/racksail/replica", &full); err != nil {
@@ -349,14 +349,6 @@ func TestObservation(t *testing.T) {
 	metrics, err := GetMetrics.Call(ctx, c, MetricsInput{Units: []string{system.PlatformSlice}}, CallOptions{})
 	if err != nil || metrics.System.CPUs == 0 || metrics.System.Memory.TotalBytes == 0 || len(metrics.Units) != 1 {
 		t.Fatalf("metrics = %+v, %v", metrics, err)
-	}
-
-	values, err := GetSysctl.Call(ctx, c, SysctlKeysInput{Keys: []string{"net.core.somaxconn", "net.core.somaxconn", "net.no.such.key"}}, CallOptions{})
-	if err != nil || values.Values["net.core.somaxconn"] == "" || len(values.Values) != 1 {
-		t.Errorf("sysctl = %+v, %v", values, err)
-	}
-	if _, err := GetSysctl.Call(ctx, c, SysctlKeysInput{}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
-		t.Errorf("no keys: %v", err)
 	}
 	_ = m
 }

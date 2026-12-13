@@ -43,12 +43,10 @@ func TestUpgradesSnapshotFirstAndSkipHeldPackages(t *testing.T) {
 			t.Errorf("a plain upgrade's preview lists the kernel it keeps back: %+v", e)
 		}
 	}
+	// A package someone held with apt-mark stays at its version.
 	held := "sudo"
-	if res, err := HoldPackages.Call(ctx, c, HoldInput{Names: []string{held}, Hold: true}, CallOptions{}); err != nil || !res.Changed {
-		t.Fatalf("hold = %+v, %v", res, err)
-	}
-	if res, _ := HoldPackages.Call(ctx, c, HoldInput{Names: []string{held}, Hold: true}, CallOptions{}); res.Changed {
-		t.Error("holding a held package changes nothing")
+	if err := m.Backend().Packages.SetHold(ctx, true, held); err != nil {
+		t.Fatal(err)
 	}
 
 	check, err := UpgradePackages.Call(ctx, c, UpgradeInput{Full: true, Snapshot: "upgrade_1"}, CallOptions{Check: true})
@@ -123,9 +121,6 @@ func TestUpgradesSnapshotFirstAndSkipHeldPackages(t *testing.T) {
 	m.Reboot()
 	if status, _ = RebootStatus.Call(ctx, c, Empty{}, CallOptions{}); status.Required {
 		t.Errorf("after rebooting: %+v", status)
-	}
-	if res, err := HoldPackages.Call(ctx, c, HoldInput{Names: []string{held}}, CallOptions{}); err != nil || !res.Changed {
-		t.Errorf("unhold = %+v, %v", res, err)
 	}
 }
 

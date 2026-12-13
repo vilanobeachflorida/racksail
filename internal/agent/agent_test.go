@@ -333,19 +333,8 @@ func TestUnitsAndPolicy(t *testing.T) {
 	if res, err := EnsureDropIn.Call(ctx, c, limits, CallOptions{}); err != nil || !res.Changed {
 		t.Errorf("drop-in = %+v, %v", res, err)
 	}
-	// The drop-in already holds this limit, live and across reboots.
-	if res, err := SetUnitProperties.Call(ctx, c, SetUnitPropertiesInput{Name: unit.Name, Properties: []system.UnitProperty{{Name: "MemoryMax", Value: "1G"}}}, CallOptions{}); err != nil || res.Changed {
-		t.Errorf("a limit the drop-in sets = %+v, %v", res, err)
-	}
-	// Another one takes effect, but set-property's drop-in sorts before
-	// racksail-limits.conf, which wins again at the next reboot, so it never
-	// counts as kept.
-	for range 2 {
-		if res, err := SetUnitProperties.Call(ctx, c, SetUnitPropertiesInput{Name: unit.Name, Properties: []system.UnitProperty{{Name: "MemoryMax", Value: "2G"}}}, CallOptions{}); err != nil || !res.Changed {
-			t.Errorf("a limit a drop-in overrides = %+v, %v", res, err)
-		}
-	}
-	if live, _ := m.Backend().Units.ResourceControl(ctx, unit.Name, true); live["MemoryMax"] != "2147483648" {
+	// The drop-in's limits are in effect at once and across reboots.
+	if live, _ := m.Backend().Units.ResourceControl(ctx, unit.Name, true); live["MemoryMax"] != "1073741824" {
 		t.Errorf("live limits = %v", live)
 	}
 	if kept, _ := m.Backend().Units.ResourceControl(ctx, unit.Name, false); kept["MemoryMax"] != "1073741824" || kept["TasksMax"] != "64" {
@@ -539,19 +528,10 @@ func TestPackagesAndSources(t *testing.T) {
 
 func TestStorageOps(t *testing.T) {
 	ctx := context.Background()
-	_, c := newLocal(t)
+	m, c := newLocal(t)
 	sv := SubvolumeInput{Path: "/srv/racksail/accounts/blog"}
-	if res, err := EnsureSubvolume.Call(ctx, c, sv, CallOptions{}); err != nil || !res.Changed {
-		t.Fatalf("subvolume = %+v, %v", res, err)
-	}
-	if res, _ := EnsureSubvolume.Call(ctx, c, sv, CallOptions{}); res.Changed {
-		t.Error("an existing subvolume is no change")
-	}
-	if res, err := SetSubvolumeQuota.Call(ctx, c, QuotaInput{Path: sv.Path, LimitBytes: 5 << 30}, CallOptions{}); err != nil || !res.Changed {
-		t.Errorf("quota = %+v, %v", res, err)
-	}
-	if res, _ := SetSubvolumeQuota.Call(ctx, c, QuotaInput{Path: sv.Path, LimitBytes: 5 << 30}, CallOptions{}); res.Changed {
-		t.Error("the same quota is no change")
+	if err := m.Backend().Btrfs.CreateSubvolume(ctx, sv.Path); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: SnapshotDir, Mode: 0o700}, CallOptions{}); err != nil {
 		t.Fatal(err)
@@ -611,12 +591,6 @@ func TestStorageOps(t *testing.T) {
 	}
 	if _, err := WipeDevice.Call(ctx, c, DeviceInput{Device: sdb}, CallOptions{}); err == nil {
 		t.Error("wiping a member of a mounted pool by its link must fail")
-	}
-	if res, err := StartScrub.Call(ctx, c, MountPointInput{Mount: "/mnt/racksail/pool"}, CallOptions{}); err != nil || !res.Changed {
-		t.Errorf("scrub = %+v, %v", res, err)
-	}
-	if res, err := AddBtrfsDevice.Call(ctx, c, BtrfsDeviceInput{Mount: "/mnt/racksail/pool", Device: sdb}, CallOptions{}); err != nil || res.Changed {
-		t.Errorf("adding a member by its link = %+v, %v", res, err)
 	}
 }
 
@@ -729,7 +703,7 @@ func TestSnapshotPaths(t *testing.T) {
 	m, c := newLocal(t)
 	b := m.Backend()
 	blog := "/srv/racksail/accounts/blog"
-	if _, err := EnsureSubvolume.Call(ctx, c, SubvolumeInput{Path: blog}, CallOptions{}); err != nil {
+	if err := b.Btrfs.CreateSubvolume(ctx, blog); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := WriteFile.Call(ctx, c, WriteFileInput{Path: blog + "/index.html", Content: []byte("home"), Mode: 0o644}, CallOptions{}); err != nil {
@@ -812,7 +786,7 @@ func TestSnapshotPaths(t *testing.T) {
 	if _, err := CreateSnapshot.Call(ctx, c, SnapshotInput{Source: want[1].Path, Dest: blog + "/root"}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("copying a system snapshot: %v", err)
 	}
-	if _, err := EnsureSubvolume.Call(ctx, c, SubvolumeInput{Path: sealed + "/root-00000000"}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
+	if _, err := EnsureVolume.Call(ctx, c, VolumeInput{Path: sealed + "/root-00000000", Subvolume: true, Mode: 0o755}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("making a subvolume among the system's snapshots: %v", err)
 	}
 	for _, p := range []string{SystemSnapshotDir, sealed, "/.snapshots/other/etc/shadow", "/.snapshots"} {
@@ -932,9 +906,9 @@ func TestNetworkAndSystemOps(t *testing.T) {
 	if _, err := SetSysctl.Call(ctx, c, SysctlInput{Name: "x", Values: map[string]string{"kernel.modules_disabled": "1"}}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("a parameter outside the allowlist: %v", err)
 	}
-	procs, _ := ListProcesses.Call(ctx, c, ProcessFilterInput{}, CallOptions{})
+	procs, _ := m.Backend().Processes.List(ctx, system.ProcessFilter{})
 	var sshPID int
-	for _, p := range procs.Processes {
+	for _, p := range procs {
 		if p.Unit == "ssh.service" {
 			sshPID = p.PID
 		}

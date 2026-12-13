@@ -14,8 +14,8 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// SubvolumeInput names a Btrfs subvolume: one in a location Racksail
-// manages, or for deleting, a snapshot SnapshotPaths took of the system.
+// SubvolumeInput names a Btrfs subvolume to delete: one in a location
+// Racksail manages, or a snapshot SnapshotPaths took of the system.
 type SubvolumeInput struct {
 	Path string `json:"path" doc:"Absolute path of the subvolume"`
 }
@@ -34,14 +34,11 @@ func (in SubvolumeInput) Validate() error {
 	return nil
 }
 
-// subvolumeView returns the view of files a subvolume operation works
-// through. Snapshots of the system are reached below their own directory,
-// which no other operation reaches, and only to be deleted.
-func subvolumeView(env *Env, p string, deleting bool) (system.Files, error) {
+// subvolumeView returns the view of files a subvolume is deleted through.
+// Snapshots of the system are reached below their own directory, which no
+// other operation reaches.
+func subvolumeView(env *Env, p string) (system.Files, error) {
 	if systemSnapshot(p) {
-		if !deleting {
-			return nil, fmt.Errorf("%s is a snapshot of the system: %w", p, system.ErrInvalid)
-		}
 		return env.System.Files.Beneath(SystemSnapshotDir), nil
 	}
 	return beneath(env, p, false)
@@ -60,41 +57,6 @@ func isSubvolume(ctx context.Context, b system.Btrfs, p string) (bool, error) {
 	return false, nil
 }
 
-// EnsureSubvolume creates a Btrfs subvolume, such as an account's data.
-var EnsureSubvolume = Register(Def[SubvolumeInput, Result]{
-	Name:    "EnsureSubvolume",
-	Summary: "Create a Btrfs subvolume",
-	Effects: func(in SubvolumeInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectStorage, Action: "create-subvolume", Target: in.Path}}
-	},
-	Run: func(ctx context.Context, env *Env, in SubvolumeInput) (Result, error) {
-		files, err := subvolumeView(env, in.Path, false)
-		if err != nil {
-			return Result{}, err
-		}
-		if info, err := files.Stat(ctx, in.Path); err == nil {
-			if !info.IsDir() {
-				return Result{}, fmt.Errorf("%s exists and isn't a subvolume: %w", in.Path, system.ErrExists)
-			}
-			ok, err := isSubvolume(ctx, env.System.Btrfs, in.Path)
-			if err != nil {
-				return Result{}, err
-			}
-			if !ok {
-				return Result{}, fmt.Errorf("%s exists and isn't a subvolume: %w", in.Path, system.ErrExists)
-			}
-			return Unchanged(), nil
-		} else if !errors.Is(err, system.ErrNotFound) {
-			return Result{}, err
-		}
-		effect := system.Effect{Type: system.EffectStorage, Action: "create-subvolume", Target: in.Path}
-		if env.Check {
-			return Changed(effect), nil
-		}
-		return Changed(effect), env.System.Btrfs.CreateSubvolume(ctx, in.Path)
-	},
-})
-
 // DeleteSubvolume removes a Btrfs subvolume and everything in it.
 var DeleteSubvolume = Register(Def[SubvolumeInput, Result]{
 	Name:    "DeleteSubvolume",
@@ -105,7 +67,7 @@ var DeleteSubvolume = Register(Def[SubvolumeInput, Result]{
 		return []system.Effect{{Type: system.EffectStorage, Action: "delete-subvolume", Target: in.Path, Destructive: true}}
 	},
 	Run: func(ctx context.Context, env *Env, in SubvolumeInput) (Result, error) {
-		files, err := subvolumeView(env, in.Path, true)
+		files, err := subvolumeView(env, in.Path)
 		if err != nil {
 			return Result{}, err
 		}
@@ -397,43 +359,6 @@ func makeSnapshotDir(ctx context.Context, f system.Files, dir string, systemDisk
 	return nil
 }
 
-// QuotaInput sets a subvolume quota.
-type QuotaInput struct {
-	Path       string `json:"path" doc:"Subvolume"`
-	LimitBytes int64  `json:"limitBytes" doc:"Space limit in bytes; zero removes the limit"`
-}
-
-// Validate implements Input.
-func (in QuotaInput) Validate() error {
-	if in.LimitBytes < 0 {
-		return fmt.Errorf("limit must not be negative")
-	}
-	return checkWrite(in.Path)
-}
-
-// SetSubvolumeQuota limits the space a subvolume may use.
-var SetSubvolumeQuota = Register(Def[QuotaInput, Result]{
-	Name:    "SetSubvolumeQuota",
-	Summary: "Limit the space of a subvolume",
-	Effects: func(in QuotaInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectStorage, Action: "quota", Target: in.Path, DiskBytes: in.LimitBytes}}
-	},
-	Run: func(ctx context.Context, env *Env, in QuotaInput) (Result, error) {
-		if err := checkNoSymlinks(ctx, env, in.Path); err != nil {
-			return Result{}, err
-		}
-		q, err := env.System.Btrfs.Quota(ctx, in.Path)
-		if err == nil && q.LimitBytes == in.LimitBytes {
-			return Unchanged(), nil
-		}
-		effect := system.Effect{Type: system.EffectStorage, Action: "quota", Target: in.Path, DiskBytes: in.LimitBytes}
-		if env.Check {
-			return Changed(effect), nil
-		}
-		return Changed(effect), env.System.Btrfs.SetQuota(ctx, in.Path, in.LimitBytes)
-	},
-})
-
 // MountPointInput names a mounted filesystem.
 type MountPointInput struct {
 	Mount string `json:"mount" doc:"Where the filesystem is mounted"`
@@ -471,12 +396,6 @@ var FilesystemUsage = Register(Def[MountPointInput, system.FilesystemUsage]{
 	},
 })
 
-// BtrfsDeviceInput adds or removes a device of a filesystem.
-type BtrfsDeviceInput struct {
-	Mount  string `json:"mount" doc:"Where the filesystem is mounted"`
-	Device string `json:"device" doc:"Block device, such as /dev/sdb"`
-}
-
 var devicePattern = lazyregexp.New(`^/dev/(disk/by-id/)?[A-Za-z0-9][A-Za-z0-9_.:-]*$`)
 
 func checkDevicePath(dev string) error {
@@ -485,128 +404,6 @@ func checkDevicePath(dev string) error {
 	}
 	return nil
 }
-
-// Validate implements Input.
-func (in BtrfsDeviceInput) Validate() error {
-	if err := checkWrite(in.Mount); err != nil {
-		return err
-	}
-	return checkDevicePath(in.Device)
-}
-
-// AddBtrfsDevice grows a pool with another device.
-var AddBtrfsDevice = Register(Def[BtrfsDeviceInput, Result]{
-	Name:    "AddBtrfsDevice",
-	Summary: "Add a device to a Btrfs pool",
-	Effects: func(in BtrfsDeviceInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectStorage, Action: "add-device", Target: in.Mount, Detail: in.Device, Destructive: true}}
-	},
-	Run: func(ctx context.Context, env *Env, in BtrfsDeviceInput) (Result, error) {
-		usage, err := env.System.Btrfs.Usage(ctx, in.Mount)
-		if err != nil {
-			return Result{}, err
-		}
-		if slices.Contains(usage.Devices, kernelDevice(ctx, env.System, in.Device)) {
-			return Unchanged(), nil
-		}
-		if err := deviceUnused(ctx, env.System, in.Device); err != nil {
-			return Result{}, err
-		}
-		effect := system.Effect{Type: system.EffectStorage, Action: "add-device", Target: in.Mount, Detail: in.Device, Destructive: true}
-		if env.Check {
-			return Changed(effect), nil
-		}
-		return Changed(effect), env.System.Btrfs.AddDevice(ctx, in.Mount, in.Device)
-	},
-})
-
-// RemoveBtrfsDevice moves data off a device and removes it from a pool.
-var RemoveBtrfsDevice = Register(Def[BtrfsDeviceInput, Result]{
-	Name:    "RemoveBtrfsDevice",
-	Summary: "Remove a device from a Btrfs pool",
-	Effects: func(in BtrfsDeviceInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectStorage, Action: "remove-device", Target: in.Mount, Detail: in.Device}}
-	},
-	Run: func(ctx context.Context, env *Env, in BtrfsDeviceInput) (Result, error) {
-		usage, err := env.System.Btrfs.Usage(ctx, in.Mount)
-		if err != nil {
-			return Result{}, err
-		}
-		if !slices.Contains(usage.Devices, kernelDevice(ctx, env.System, in.Device)) {
-			return Unchanged(), nil
-		}
-		effect := system.Effect{Type: system.EffectStorage, Action: "remove-device", Target: in.Mount, Detail: in.Device}
-		if env.Check {
-			return Changed(effect), nil
-		}
-		return Changed(effect), env.System.Btrfs.RemoveDevice(ctx, in.Mount, in.Device)
-	},
-})
-
-// BalanceInput converts a pool's profiles.
-type BalanceInput struct {
-	Mount    string               `json:"mount" doc:"Where the filesystem is mounted"`
-	Profiles system.BtrfsProfiles `json:"profiles" doc:"Target data and metadata profiles"`
-}
-
-// Validate implements Input.
-func (in BalanceInput) Validate() error {
-	if err := checkWrite(in.Mount); err != nil {
-		return err
-	}
-	for _, p := range []string{in.Profiles.Data, in.Profiles.Metadata} {
-		switch p {
-		case "", "single", "dup", "raid1", "raid1c3", "raid1c4", "raid10":
-		default:
-			return fmt.Errorf("btrfs profile %q", p)
-		}
-	}
-	return nil
-}
-
-// BalanceBtrfs converts a pool to other profiles, for example from single to
-// raid1 after adding a disk.
-var BalanceBtrfs = Register(Def[BalanceInput, Result]{
-	Name:    "BalanceBtrfs",
-	Summary: "Convert a Btrfs pool's profiles",
-	Effects: func(in BalanceInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectStorage, Action: "balance", Target: in.Mount, Detail: in.Profiles.Data + "/" + in.Profiles.Metadata}}
-	},
-	Run: func(ctx context.Context, env *Env, in BalanceInput) (Result, error) {
-		usage, err := env.System.Btrfs.Usage(ctx, in.Mount)
-		if err != nil {
-			return Result{}, err
-		}
-		if (in.Profiles.Data == "" || in.Profiles.Data == usage.Data) && (in.Profiles.Metadata == "" || in.Profiles.Metadata == usage.Metadata) {
-			return Unchanged(), nil
-		}
-		effect := system.Effect{Type: system.EffectStorage, Action: "balance", Target: in.Mount, Detail: in.Profiles.Data + "/" + in.Profiles.Metadata}
-		if env.Check {
-			return Changed(effect), nil
-		}
-		return Changed(effect), env.System.Btrfs.Balance(ctx, in.Mount, in.Profiles)
-	},
-})
-
-// StartScrub starts checking a pool's data against its checksums.
-var StartScrub = Register(Def[MountPointInput, Result]{
-	Name:    "StartScrub",
-	Summary: "Start a Btrfs scrub",
-	Effects: func(in MountPointInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectStorage, Action: "scrub", Target: in.Mount}}
-	},
-	Run: func(ctx context.Context, env *Env, in MountPointInput) (Result, error) {
-		st, err := env.System.Btrfs.ScrubStatus(ctx, in.Mount)
-		if err == nil && st.Running {
-			return Unchanged(), nil
-		}
-		effect := system.Effect{Type: system.EffectStorage, Action: "scrub", Target: in.Mount}
-		if env.Check {
-			return Changed(effect), nil
-		}
-		return Changed(effect), env.System.Btrfs.ScrubStart(ctx, in.Mount)
-	},
-})
 
 // ScrubStatus reports the progress of a scrub.
 var ScrubStatus = Register(Def[MountPointInput, system.ScrubStatus]{

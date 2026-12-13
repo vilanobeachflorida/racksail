@@ -61,7 +61,7 @@ func TestDestinationOnAPool(t *testing.T) {
 
 	// The storage module makes the volume, and the destination its
 	// repository in it.
-	if _, err := agent.EnsureSubvolume.Call(ctx, te.Agent, agent.SubvolumeInput{Path: dir}, agent.CallOptions{}); err != nil {
+	if _, err := agent.EnsureVolume.Call(ctx, te.Agent, agent.VolumeInput{Path: dir, Subvolume: true, Mode: 0o700}, agent.CallOptions{}); err != nil {
 		if _, err := agent.EnsureDir.Call(ctx, te.Agent, agent.EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}, agent.CallOptions{}); err != nil {
 			t.Fatal(err)
 		}
