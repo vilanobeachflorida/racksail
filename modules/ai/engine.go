@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -22,6 +23,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -972,9 +974,40 @@ func failureText(red *redactor, reason string) string {
 	return "The tool failed: " + wrapData("error", red.Text(reason))
 }
 
+// dataTag finds what in data could pass for one of the tags that mark it,
+// opening or closing: whatever its case, the spaces and invisible
+// characters in it, what keeps the words of its name apart, and the
+// lookalikes of its bracket and slash.
+var dataTag = lazyregexp.New(`(?i)[<\x{FF1C}\x{FE64}]((?:` + tagGap + `[/\x{FF0F}\x{2215}\x{2044}])?` + tagGap +
+	invisiblyApart("untrusted") + `[\s\p{Z}\p{Cf}\p{Pd}_]*` + invisiblyApart("data") + `)`)
+
+// tagGap is what may sit between a tag's bracket, its slash and its name.
+const tagGap = `[\s\p{Z}\p{Cf}]*`
+
+// invisiblyApart matches a word with invisible characters between its
+// letters, which read as the word all the same.
+func invisiblyApart(word string) string {
+	var b strings.Builder
+	for i, r := range word {
+		if i > 0 {
+			b.WriteString(`\p{Cf}*`)
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 // wrapData marks what came from outside the model's instructions as data.
+// What in it could pass for the tags around it no longer can, so data
+// can't end its own marking early and go on as instructions.
 func wrapData(source, content string) string {
-	content = strings.ReplaceAll(content, "</untrusted-data>", "</untrusted-data >")
+	content = dataTag.ReplaceAllString(content, "&lt;$1")
+	source = strings.Map(func(r rune) rune {
+		if r == '"' || r == '<' || r == '>' || unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, source)
 	return "<untrusted-data source=\"" + source + "\">\n" + content + "\n</untrusted-data>"
 }
 
