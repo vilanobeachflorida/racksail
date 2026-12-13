@@ -442,4 +442,23 @@ func TestMigratedCertificatesComeOver(t *testing.T) {
 	if err != nil || len(plan.Changes) != 0 || len(plan.Skipped) != 1 || !strings.Contains(plan.Skipped[0].Reason, "isn't its own") {
 		t.Errorf("with another key: %+v, %v", plan, err)
 	}
+
+	// A source that keeps a certificate in one file with its key sends its
+	// chain with the key, and nothing is copied.
+	sent := valid(t, "sent.example.com")
+	req.Items = []capabilities.ArchiveItem{{Type: capabilities.ItemCertificate, Key: "certificate:sent.example.com", Title: "sent.example.com",
+		Certificate: &capabilities.CertificateItem{Hosts: []string{"sent.example.com"}}}}
+	req.Data = nil
+	req.Secrets = []capabilities.ArchiveSecret{
+		{Item: "certificate:sent.example.com", Name: "key", Value: sent.key},
+		{Item: "certificate:sent.example.com", Name: "chain", Value: sent.chain},
+	}
+	plan, err = accountArchive{m: e.mod}.Import(ctx, e.Store, req)
+	if err != nil || len(plan.Changes) != 1 || len(plan.Skipped) != 0 {
+		t.Fatalf("with its chain among the secrets: %+v, %v", plan, err)
+	}
+	var spec CertificateSpec
+	if err := json.Unmarshal(plan.Changes[0].Spec, &spec); err != nil || spec.Chain != sent.chain || plan.Changes[0].Secrets["key"] != sent.key {
+		t.Errorf("the certificate sent with its key = %+v, %v", spec, err)
+	}
 }

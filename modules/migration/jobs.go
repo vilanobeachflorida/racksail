@@ -652,8 +652,7 @@ func (m *Module) keepSecrets(ctx context.Context, o *opened, items []capabilitie
 		}
 		found = append(found, capabilities.ArchiveSecret{Item: t.Item, Name: "passwordHash", Value: h})
 	}
-	// The secrets of items no module here imports, such as certificates'
-	// keys, aren't kept.
+	// The secrets of items no module here imports aren't kept.
 	provs := archiveProviders(svc.Capabilities)
 	types := map[string]capabilities.ItemType{}
 	for _, it := range items {

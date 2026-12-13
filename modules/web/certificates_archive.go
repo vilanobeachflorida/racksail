@@ -62,9 +62,9 @@ func (a accountArchive) exportCertificate(ctx context.Context, r *store.Resource
 }
 
 // importCertificate turns a certificate item into an uploaded
-// certificate, its chain from the resource an archive Racksail made kept
-// or the pem data a migration copied here, and its key from the item's
-// secrets. The error says why it doesn't come over.
+// certificate, its chain from the resource an archive Racksail made kept,
+// the item's chain secret or the pem data a migration copied here, and its
+// key from the item's secrets. The error says why it doesn't come over.
 func (a accountArchive) importCertificate(ctx context.Context, it capabilities.ArchiveItem, req capabilities.ArchiveImport, taken map[string]bool) (changeset.Change, error) {
 	key, ok := req.Secret(it.Key, "key")
 	if !ok || strings.TrimSpace(key) == "" {
@@ -81,15 +81,19 @@ func (a accountArchive) importCertificate(ctx context.Context, it capabilities.A
 		labels = store.UnreservedLabels(res.Labels)
 	}
 	if chain == "" {
-		d, ok := req.DataOf(it.Key, "pem")
-		if !ok || d.Unpacked {
+		// A source that keeps the certificate in one file with its key
+		// sends the chain with the key rather than copying the file.
+		if sent, ok := req.Secret(it.Key, "chain"); ok && strings.TrimSpace(sent) != "" {
+			chain = sent
+		} else if d, ok := req.DataOf(it.Key, "pem"); ok && !d.Unpacked {
+			read, err := a.readChain(ctx, d.Path)
+			if err != nil {
+				return changeset.Change{}, err
+			}
+			chain = read
+		} else {
 			return changeset.Change{}, errors.New("its chain didn't come with it; the edge obtains a certificate for its names instead")
 		}
-		read, err := a.readChain(ctx, d.Path)
-		if err != nil {
-			return changeset.Change{}, err
-		}
-		chain = read
 	}
 	certs, err := parseChain(chain)
 	if err != nil {

@@ -48,7 +48,7 @@ func LoadSim(fixture fs.FS) (*remote.SimSource, remote.SimFixture, error) {
 	if listed, err := fs.ReadFile(fixture, "mysql/certificates.tsv"); err == nil {
 		for _, r := range source.ParseTSV(listed, 3) {
 			cert, key := simCertificate(info.HostKeySeed+" certificate "+r[0], strings.Split(r[2], ","))
-			answers["certificates"] = append(answers["certificates"], r[0]+"\t"+tsv(r[1])+"\t"+tsv(string(cert)))
+			answers["certificates"] = append(answers["certificates"], r[0]+"\t"+tsv(r[1])+"\t"+tsv(string(cert))+"\tNULL")
 			answers["certificateKeys"] = append(answers["certificateKeys"], r[0]+"\t"+tsv(string(key)))
 		}
 	}

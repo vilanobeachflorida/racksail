@@ -111,7 +111,7 @@ var Queries = map[string]string{
 		"Event_priv, Trigger_priv FROM mysql.db ORDER BY User, Db",
 	"zones":           "SELECT z.id, z.name, z.ttl, z.ttl_unit, z.type, z.status FROM dns_zone z ORDER BY z.name",
 	"records":         "SELECT r.id, r.dns_zone_id, r.type, r.host, r.val, r.opt FROM dns_recs r WHERE r.id > %d ORDER BY r.id LIMIT %d",
-	"certificates":    "SELECT c.id, c.name, c.cert FROM certificates c WHERE c.id IN (SELECT h.certificate_id FROM hosting h) AND c.id > %d ORDER BY c.id LIMIT %d",
+	"certificates":    "SELECT c.id, c.name, c.cert, c.ca_cert FROM certificates c WHERE c.id IN (SELECT h.certificate_id FROM hosting h) AND c.id > %d ORDER BY c.id LIMIT %d",
 	"certificateKeys": "SELECT c.id, c.pvt_key FROM certificates c WHERE c.id IN (SELECT h.certificate_id FROM hosting h) AND c.id > %d ORDER BY c.id LIMIT %d",
 	"ftpUsers":        "SELECT s.login, s.home, f.dom_id FROM ftp_users f JOIN sys_users s ON s.id = f.sys_user_id ORDER BY s.login",
 }
@@ -121,7 +121,7 @@ var columns = map[string]int{
 	"version": 1, "subscriptions": 8, "plans": 2, "planLimits": 3, "domains": 9, "aliases": 4, "mail": 10, "forwards": 2,
 	"mailAliases": 2, "autoresponders": 4, "autorespondersWithoutEnd": 4, "catchAll": 3, "catchAllService": 3, "databases": 6, "databaseSizes": 2,
 	"databaseUsers": 7, "databaseUsersByDatabase": 7,
-	"mysqlUsers": 3, "grants": 22, "zones": 6, "records": 6, "certificates": 3, "certificateKeys": 2, "ftpUsers": 3,
+	"mysqlUsers": 3, "grants": 22, "zones": 6, "records": 6, "certificates": 4, "certificateKeys": 2, "ftpUsers": 3,
 	"pgVersion": 1, "pgDatabases": 2, "pgPasswords": 2, "pgRoleHashes": 2,
 }
 
@@ -677,8 +677,14 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 		id := num(r[1])
 		srv.records[id] = append(srv.records[id], Record{Type: r[2], Host: r[3], Value: r[4], Opt: r[5]})
 	}
+	// A certificate is kept with the authorities' certificates that sign
+	// it, which serving it needs too.
 	for _, r := range rows["certificates"] {
-		srv.certs[num(r[0])] = []byte(r[2])
+		chain := strings.TrimSpace(r[2])
+		if ca := strings.TrimSpace(r[3]); ca != "" {
+			chain += "\n" + ca
+		}
+		srv.certs[num(r[0])] = []byte(chain + "\n")
 	}
 	for _, r := range rows["ftpUsers"] {
 		srv.ftp = append(srv.ftp, ftpUser{login: r[0], home: cleanAbs(r[1]), domain: num(r[2])})
@@ -1788,7 +1794,7 @@ func (srv *server) sftpItems(sub subscription, items *[]capabilities.ArchiveItem
 // user, which owns them and every directory on the way below its home, so
 // a link the subscription made to something only root reads doesn't bring
 // that along. Certificates have nothing to copy: Plesk keeps each one in a
-// file with its key, which only the secrets carry.
+// file with its key, so the secrets carry the key and the chain.
 func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
 	srv, err := im.transfersRead(ctx)
 	if err != nil {
@@ -1843,7 +1849,8 @@ func sizeOf(it capabilities.ArchiveItem, name string) int64 {
 }
 
 // Secrets implements source.SecretReader: mailboxes', database users' and
-// system and FTP users' passwords, as hashes, and certificates' keys.
+// system and FTP users' passwords, as hashes, and certificates' keys with
+// their chains.
 // Passwords Plesk encrypts are read with its secret key, which is read
 // only when one of them is wanted; those Plesk can read back become hashes
 // here, so no password leaves as it was typed. A wanted secret that can't
@@ -2028,6 +2035,9 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 			k := source.Key(capabilities.ItemCertificate, s.domain)
 			if pem := keys[s.cert]; s.cert != 0 && strings.Contains(pem, "PRIVATE KEY") {
 				add(k, "key", pem)
+				// Plesk keeps the certificate in one file with its key, which
+				// isn't copied, so its chain comes with the key.
+				add(k, "chain", string(srv.certs[s.cert]))
 			}
 			missing(k, "a certificate's key isn't among Plesk's, so the certificate comes over without it")
 		}
