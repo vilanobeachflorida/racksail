@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math/rand/v2"
 	"path"
 	"slices"
 	"strconv"
@@ -1632,14 +1633,7 @@ func (in ParityInput) config() system.SnapraidConfig {
 }
 
 func (in ParityInput) schedule() system.ParitySchedule {
-	var needs []string
-	for _, d := range in.Data {
-		needs = append(needs, d.Dir)
-	}
-	for _, p := range in.Parity {
-		needs = append(needs, path.Dir(p))
-	}
-	return system.ParitySchedule{Pool: in.Pool, Needs: needs, Sync: in.Sync, Scrub: in.Scrub, ScrubPercent: in.ScrubPct, ScrubOlderThanDays: in.ScrubAge}
+	return system.ParitySchedule{Pool: in.Pool, Mounts: in.config().Mounts(), Sync: in.Sync, Scrub: in.Scrub, ScrubPercent: in.ScrubPct, ScrubOlderThanDays: in.ScrubAge}
 }
 
 // Validate implements Input.
@@ -1769,24 +1763,34 @@ func removeSnapraidConfig(ctx context.Context, env *Env, pool string) ([]system.
 // services and timers that sync and scrub it. SnapRAID runs as root and
 // writes the parity and content files its configuration names, so the
 // configuration is the agent's alone to write: it goes in /etc/snapraid,
-// which no general file operation reaches, rendered from input whose every
-// path is on a data disk.
+// which no general file operation reaches, rendered from input whose data
+// disks are mount points directly in /mnt/racksail, with every parity and
+// content file directly in one of them. None of those may be a link, and
+// the runs bind to the disks' mounts and can write nothing else, so a link
+// planted later leads them nowhere either.
 var EnsureParity = Register(Def[ParityInput, Result]{
 	Name:    "EnsureParity",
 	Summary: "Set up a parity pool's SnapRAID",
 	Description: "Writes a parity pool's SnapRAID configuration under /etc/snapraid and the services and timers that bring its parity up to date " +
-		"and check its data against it on schedule, and starts the timers, or keeps them off when asked.",
+		"and check its data against it on schedule, and starts the timers, or keeps them off when asked. Data disks are mount points directly " +
+		"in /mnt/racksail and parity and content files are directly in one, none of them a link; the runs bind to those mounts and write nothing else.",
 	Effects: func(in ParityInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: system.SnapraidConfigPath(in.Pool)}}
 	},
 	Run: func(ctx context.Context, env *Env, in ParityInput) (Result, error) {
-		config, err := in.config().Render()
+		cfg := in.config()
+		config, err := cfg.Render()
 		if err != nil {
 			return Result{}, err
 		}
 		units, err := in.schedule().Units()
 		if err != nil {
 			return Result{}, err
+		}
+		for _, p := range slices.Concat(cfg.Mounts(), cfg.Parity, cfg.Content) {
+			if err := checkNoSymlinks(ctx, env, p); err != nil {
+				return Result{}, err
+			}
 		}
 		if err := needPackage(ctx, env, "EnsureParity", snapraidPackage); err != nil {
 			return Result{}, err
@@ -1972,6 +1976,31 @@ var StartPoolRun = Register(Def[PoolRunInput, Result]{
 	},
 })
 
+// parityMounts reads a parity pool's disks from its configuration, which
+// only the agent writes, and splits their mount points into those mounted
+// now and the others.
+func parityMounts(ctx context.Context, env *Env, pool string) (cfg system.SnapraidConfig, mounted, missing []string, err error) {
+	data, err := env.System.Files.ReadFile(ctx, system.SnapraidConfigPath(pool), 1<<20)
+	if err != nil {
+		return cfg, nil, nil, err
+	}
+	if cfg, err = system.ParseSnapraidConfig(pool, data); err != nil {
+		return cfg, nil, nil, err
+	}
+	mounts, err := env.System.Mounts.List(ctx)
+	if err != nil {
+		return cfg, nil, nil, err
+	}
+	for _, mp := range cfg.Mounts() {
+		if slices.ContainsFunc(mounts, func(m system.Mount) bool { return m.Target == mp }) {
+			mounted = append(mounted, mp)
+		} else {
+			missing = append(missing, mp)
+		}
+	}
+	return cfg, mounted, missing, nil
+}
+
 // ParityReport is what ParityStatus answers.
 type ParityReport struct {
 	// Sync and Scrub are their services' states: idle, running or failed.
@@ -2050,7 +2079,24 @@ var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
 		if err != nil || !ok {
 			return ParityReport{Sync: syncState, Scrub: scrubState}, err
 		}
-		out, err := env.System.Exec.Run(ctx, system.Command{Path: "/usr/bin/snapraid", Args: []string{"--conf", system.SnapraidConfigPath(in.Pool), "status"}})
+		// Status runs as root too, so it is confined to the pool's disks
+		// as its runs are.
+		_, mounted, missing, err := parityMounts(ctx, env, in.Pool)
+		switch {
+		case errors.Is(err, system.ErrNotFound):
+			return ParityReport{Sync: syncState, Scrub: scrubState}, nil
+		case err != nil:
+			return r, err
+		case len(mounted) == 0:
+			// None of its disks is there to report on.
+			return ParityReport{Sync: syncState, Scrub: scrubState}, nil
+		}
+		unit := fmt.Sprintf("racksail-snapraid-%s-status-%08x", in.Pool, rand.Uint32())
+		cmd, err := system.SnapraidStatus(in.Pool, unit, mounted, missing)
+		if err != nil {
+			return r, err
+		}
+		out, err := env.System.Exec.Run(ctx, cmd)
 		r = parseSnapraidStatus(string(out.Stdout) + string(out.Stderr))
 		r.Sync, r.Scrub = syncState, scrubState
 		var exitErr *system.ExitError

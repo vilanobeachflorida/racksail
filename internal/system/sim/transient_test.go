@@ -70,6 +70,20 @@ func TestTransientUnits(t *testing.T) {
 	if got := journalOf(t, b, "greet.service"); got != "hello world" {
 		t.Errorf("the command's output went to %q", got)
 	}
+	// With --pipe, what it prints comes back instead, with its status.
+	out, err = run("--wait", "--pipe", "--quiet", "--unit=greet-piped", "/usr/bin/hello", "again")
+	if err != nil || string(out.Stdout) != "hello again\n" {
+		t.Errorf("a piped command: %q, %v", out.Stdout, err)
+	}
+	if got := journalOf(t, b, "greet-piped.service"); got != "" {
+		t.Errorf("a piped command's output went to the journal too: %q", got)
+	}
+	m.SetProgram("/usr/bin/fail", func(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
+		return system.Output{Stdout: []byte("partly\n"), ExitCode: 2}, nil
+	})
+	if out, err := run("--wait", "--pipe", "--quiet", "--unit=fails", "/usr/bin/fail"); !errors.As(err, &exit) || exit.ExitCode != 2 || string(out.Stdout) != "partly\n" {
+		t.Errorf("a piped command that fails: %q, %v", out.Stdout, err)
+	}
 	if _, err := run("--wait", "--unit=other", "/usr/bin/nothing-here"); !errors.As(err, &exit) {
 		t.Errorf("a command nobody simulates: %v", err)
 	}

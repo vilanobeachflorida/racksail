@@ -159,3 +159,94 @@ func TestPostfixCantBeTakenOverWithGenericOperations(t *testing.T) {
 		}
 	}
 }
+
+// Root's SnapRAID writes the parity and content files its configuration
+// names. A panel that was broken into once planted links below
+// /mnt/racksail, a write root, to restic's guarded release and to NUT's and
+// ClamAV's settings, and set up a parity pool whose files went through
+// them, so that root's next sync would have written into restic's binary.
+// With every module registered, over the agent's socket, no such pool is
+// set up, and no sync of one can start.
+func TestParityCantBeLedIntoWhatRootRuns(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: "guards"})
+	files := m.Backend().Files
+	ts := httptest.NewServer(agent.NewServer(m.Backend(), "test", nil).Handler())
+	defer ts.Close()
+	c := agent.NewHTTPClient(ts.URL, ts.Client())
+	call := func(op string, in any) error {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = c.Call(ctx, op, raw, agent.CallOptions{})
+		return err
+	}
+	restic := system.RuntimesDir + "/restic/0.19.1"
+	if err := call(agent.WriteFile.Name(), agent.WriteFileInput{Path: restic + "/restic", Content: []byte("#!/bin/sh\n"), Mode: 0o755}); !agent.ErrInvalidInput.Is(err) {
+		t.Fatalf("restic's binary was written directly: %v", err)
+	}
+	if err := call(agent.InstallPackages.Name(), agent.InstallPackagesInput{Packages: []system.PackageRequest{{Name: "snapraid"}}}); err != nil {
+		t.Fatal(err)
+	}
+	// Directories and links in a write root are no harm while nothing
+	// root runs follows them.
+	for _, in := range []agent.EnsureDirInput{{Path: "/mnt/racksail/x", Mode: 0o755}, {Path: "/run/racksail/x", Mode: 0o755}} {
+		if err := call(agent.EnsureDir.Name(), in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, in := range []agent.EnsureSymlinkInput{
+		{Path: "/mnt/racksail/x/g", Target: restic}, {Path: "/mnt/racksail/x/n", Target: "/etc/nut"},
+		{Path: "/mnt/racksail/x/cl", Target: "/etc/clamav"}, {Path: "/mnt/racksail/x/t", Target: "/run/racksail/x"},
+	} {
+		if err := call(agent.EnsureSymlink.Name(), in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pool := func(name, parity, content string) agent.ParityInput {
+		return agent.ParityInput{
+			Pool: name, Parity: []string{parity}, Content: []string{content, "/mnt/racksail/x/t/c2"},
+			Data: []system.SnapraidData{{Name: "d1", Dir: "/mnt/racksail/x/t/data"}},
+			Sync: system.Schedule{Every: "daily", At: "02:30"}, Scrub: system.Schedule{Every: "weekly"}, ScrubPct: 8, ScrubAge: 10, Timers: true,
+		}
+	}
+	for name, in := range map[string]agent.ParityInput{
+		"parity on restic's binary":        pool("p", "/mnt/racksail/x/g/restic", "/mnt/racksail/x/c1"),
+		"parity on NUT's settings":         pool("q", "/mnt/racksail/x/n/upsmon.conf", "/mnt/racksail/x/c1"),
+		"a content file on ClamAV's":       pool("r", "/mnt/racksail/x/p", "/mnt/racksail/x/cl/clamd.conf"),
+		"files beside the links, on tmpfs": pool("s", "/mnt/racksail/x/p", "/mnt/racksail/x/c1"),
+	} {
+		if err := call(agent.EnsureParity.Name(), in); !agent.ErrInvalidInput.Is(err) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := files.Stat(ctx, system.SnapraidConfigPath(in.Pool)); !errors.Is(err, system.ErrNotFound) {
+			t.Errorf("%s: the configuration was written: %v", name, err)
+		}
+		if err := call(agent.StartPoolRun.Name(), agent.PoolRunInput{Pool: in.Pool, Run: "sync", Parity: true}); !agent.ErrNotFound.Is(err) {
+			t.Errorf("%s: a sync started: %v", name, err)
+		}
+	}
+	// Nor does a link at a parity file on a disk's own mount point lead
+	// root's sync anywhere.
+	for _, mp := range []string{"/mnt/racksail/media.disk1", "/mnt/racksail/media.parity1"} {
+		if err := files.Mkdir(ctx, mp, 0o755, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := call(agent.EnsureSymlink.Name(), agent.EnsureSymlinkInput{Path: "/mnt/racksail/media.parity1/snapraid.parity", Target: restic + "/restic"}); err != nil {
+		t.Fatal(err)
+	}
+	onDisks := agent.ParityInput{
+		Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity"},
+		Content: []string{"/mnt/racksail/media.disk1/.snapraid.content", "/mnt/racksail/media.parity1/.snapraid.content"},
+		Data:    []system.SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}},
+		Sync:    system.Schedule{Every: "daily"}, Scrub: system.Schedule{Every: "weekly"}, ScrubPct: 8, ScrubAge: 10,
+	}
+	if err := call(agent.EnsureParity.Name(), onDisks); !agent.ErrInvalidInput.Is(err) {
+		t.Errorf("parity through a link on a disk: %v", err)
+	}
+	if err := call(agent.StartPoolRun.Name(), agent.PoolRunInput{Pool: "media", Run: "sync", Parity: true}); !agent.ErrNotFound.Is(err) {
+		t.Errorf("a sync through the link started: %v", err)
+	}
+}

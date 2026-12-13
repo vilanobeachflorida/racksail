@@ -334,8 +334,29 @@ func (in PoolTaskInput) task() system.PoolTask {
 
 // Validate implements Input.
 func (in PoolTaskInput) Validate() error {
-	_, _, err := in.task().Unit()
-	return err
+	return in.task().Validate()
+}
+
+// fixTask gives a fix the disks it binds to and those it can't reach, from
+// the pool's configuration and what is mounted now. The disk it rebuilds
+// must be there.
+func fixTask(ctx context.Context, env *Env, t system.PoolTask) (system.PoolTask, error) {
+	cfg, mounted, missing, err := parityMounts(ctx, env, t.Pool)
+	if errors.Is(err, system.ErrNotFound) {
+		return t, ErrNotFound.New("op", "StartPoolTask", "reason", "the pool "+t.Pool+" has no parity")
+	}
+	if err != nil {
+		return t, err
+	}
+	dir, ok := cfg.DataDir(t.Disk)
+	if !ok {
+		return t, ErrNotFound.New("op", "StartPoolTask", "reason", "the pool "+t.Pool+" has no data disk "+t.Disk)
+	}
+	if !slices.Contains(mounted, dir) {
+		return t, ErrConflict.New("op", "StartPoolTask", "reason", "the disk "+t.Disk+" of the pool "+t.Pool+" isn't mounted at "+dir)
+	}
+	t.Mounts, t.Missing = mounted, missing
+	return t, nil
 }
 
 // StartPoolTask starts a Btrfs pool's balance or the removal of one of its
@@ -349,14 +370,29 @@ var StartPoolTask = Register(Def[PoolTaskInput, Result]{
 		return []system.Effect{{Type: system.EffectService, Action: "start", Target: system.PoolTaskUnit(in.Pool, in.Task, in.Disk)}}
 	},
 	Run: func(ctx context.Context, env *Env, in PoolTaskInput) (Result, error) {
-		name, content, err := in.task().Unit()
-		if err != nil {
-			return Result{}, err
-		}
+		t := in.task()
+		name := system.PoolTaskUnit(t.Pool, t.Kind, t.Disk)
 		if st, err := env.System.Units.Status(ctx, name); err != nil {
 			return Result{}, err
 		} else if st.Active() || st.ActiveState == "activating" {
 			return Unchanged(), nil
+		}
+		if t.Kind == "fix" {
+			fix, err := fixTask(ctx, env, t)
+			switch {
+			case err != nil && env.Check && (errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict)):
+				// An earlier step of a plan may set the parity up or
+				// mount the disk; the fix itself checks again.
+				return Changed(system.Effect{Type: system.EffectFile, Action: "write", Target: system.UnitDir + "/" + name},
+					system.Effect{Type: system.EffectService, Action: "start", Target: name}), nil
+			case err != nil:
+				return Result{}, err
+			}
+			t = fix
+		}
+		_, content, err := t.Unit()
+		if err != nil {
+			return Result{}, err
 		}
 		effects, err := writeAgentUnits(ctx, env, map[string][]byte{name: content})
 		if err != nil {
