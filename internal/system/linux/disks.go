@@ -80,9 +80,17 @@ func mountPoints(ps []*string) []string {
 	return out
 }
 
-// parseLsblk converts lsblk's JSON tree into disks. byID maps kernel names
-// to stable /dev/disk/by-id paths.
-func parseLsblk(data []byte, byID map[string]string) ([]system.Disk, error) {
+// The types of device parseLsblk reads: whole disks, and optical drives
+// such as CD and DVD drives.
+const (
+	lsblkDisk = "disk"
+	lsblkROM  = "rom"
+)
+
+// parseLsblk converts lsblk's JSON tree into the devices of one type, disks
+// or optical drives. byID maps kernel names to stable /dev/disk/by-id
+// paths.
+func parseLsblk(data []byte, byID map[string]string, kind string) ([]system.Disk, error) {
 	var doc struct {
 		BlockDevices []lsblkDevice `json:"blockdevices"`
 	}
@@ -91,7 +99,7 @@ func parseLsblk(data []byte, byID map[string]string) ([]system.Disk, error) {
 	}
 	var out []system.Disk
 	for _, d := range doc.BlockDevices {
-		if d.Type != "disk" {
+		if d.Type != kind {
 			continue
 		}
 		disk := system.Disk{
@@ -172,12 +180,25 @@ func (d *disks) diskIDs() map[string]string {
 }
 
 func (d *disks) List(ctx context.Context) ([]system.Disk, error) {
-	out, err := d.h.exec(ctx, progLsblk, "--json", "--bytes", "--tree",
-		"--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,WWN,ROTA,TRAN,RM,FSTYPE,LABEL,UUID,PARTUUID,PARTN,MOUNTPOINTS")
+	out, err := d.lsblk(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing disks: %w", err)
 	}
-	return parseLsblk(out, d.diskIDs())
+	return parseLsblk(out, d.diskIDs(), lsblkDisk)
+}
+
+func (d *disks) Optical(ctx context.Context) ([]system.Disk, error) {
+	out, err := d.lsblk(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing optical drives: %w", err)
+	}
+	return parseLsblk(out, d.diskIDs(), lsblkROM)
+}
+
+// lsblk prints the block devices as the JSON tree parseLsblk reads.
+func (d *disks) lsblk(ctx context.Context) ([]byte, error) {
+	return d.h.exec(ctx, progLsblk, "--json", "--bytes", "--tree",
+		"--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,WWN,ROTA,TRAN,RM,FSTYPE,LABEL,UUID,PARTUUID,PARTN,MOUNTPOINTS")
 }
 
 var diskNamePattern = lazyregexp.New(`^[a-z][a-z0-9]{1,31}$`)

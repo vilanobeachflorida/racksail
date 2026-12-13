@@ -206,14 +206,21 @@ func TestConsoleOperations(t *testing.T) {
 	}
 
 	// systemctl that the shutdown it asked for terminates has done what it
-	// was asked; one killed for running out of time, or refused, hasn't.
+	// was asked, and so has one refused because that shutdown is already
+	// under way; one killed for running out of time, or refused otherwise,
+	// hasn't.
+	inProgress := func(running string) string {
+		return "Call to Reboot failed: Action " + running + " already in progress, refusing requested reboot operation.\n"
+	}
 	for _, tc := range []struct {
 		err  *system.ExitError
 		done bool
 	}{
 		{&system.ExitError{Program: progSystemctl, ExitCode: -1, Signal: syscall.SIGTERM}, true},
+		{&system.ExitError{Program: progSystemctl, ExitCode: 1, Stderr: inProgress("reboot")}, true},
 		{&system.ExitError{Program: progSystemctl, ExitCode: -1, Signal: syscall.SIGKILL}, false},
 		{&system.ExitError{Program: progSystemctl, ExitCode: 1, Stderr: "Operation inhibited"}, false},
+		{&system.ExitError{Program: progSystemctl, ExitCode: 1, Stderr: inProgress("suspend")}, false},
 	} {
 		m.FailNext("exec.run", progSystemctl, tc.err)
 		res, err := PowerMachine.Call(ctx, c, PowerInput{Action: "reboot"}, CallOptions{})

@@ -1,12 +1,14 @@
 package ai
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/help"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -155,6 +157,12 @@ func TestEvalSmallModels(t *testing.T) {
 
 func TestEvalLargeModels(t *testing.T) {
 	t.Run("several tools at once", func(t *testing.T) {
+		// The first search builds the documentation's index, which the race
+		// detector slows to seconds; it's built before the answer's time
+		// starts.
+		if _, err := help.Docs().Search(context.Background(), "accounts", 1); err != nil {
+			t.Fatal(err)
+		}
 		te := newTestEnv(t)
 		conv := te.conversation("admin", ModeAsk)
 		both := func(ChatRequest) ChatResult {
