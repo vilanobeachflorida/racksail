@@ -25567,7 +25567,7 @@ export interface components {
         ContainersEngineSpec: {
             /** @description Where the server's apps keep their data; filled in from the pool's volume */
             dataPath?: string;
-            /** @description The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out */
+            /** @description The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out. The volume stays on that pool: to use another, clear it once no app or stack keeps its data there, then choose the new one. */
             dataPool?: string;
             /**
              * Format: int64
