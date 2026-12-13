@@ -259,8 +259,9 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 }
 
 // withoutContributions reconciles a resource again without what others
-// contributed to the plan whose checks failed: without each contribution
-// on its own, the last first, and then without any. The first plan whose
+// contributed to the plan that failed to apply or whose checks failed:
+// without each contribution on its own, the last first, and then without
+// any. The first plan whose
 // checks pass names what broke the resource, which is withdrawn: the one
 // left out, or every contribution the plans took when only leaving them
 // all out helped, since one may change nothing until another is left out.
@@ -286,7 +287,7 @@ func (r *Runner) withoutContributions(ctx context.Context, id store.ID, rec Reco
 		}
 	}
 	took(first)
-	r.log().Warn("a resource's checks failed with what others added to its plan; trying it without", "resource", id, "error", broken.err)
+	r.log().Warn("a resource's plan failed with what others added to it; trying it without", "resource", id, "error", broken.err)
 	var err error
 	for n, without := range tries {
 		res, getErr := r.Store.Get(ctx, id)
@@ -318,8 +319,9 @@ func (r *Runner) withoutContributions(ctx context.Context, id store.ID, rec Reco
 
 // reconcileResource plans and applies a resource and checks the result.
 // The plan leaves out the contributions without names. Unless final, a
-// plan whose checks fail returns brokenBy, for the caller to try again
-// without some contributions, when it leaves some out or has some in it.
+// plan that fails to apply or whose checks fail returns brokenBy, for the
+// caller to try again without some contributions, when it leaves some out
+// or has some in it.
 func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec Reconciler, progress Progress, findDrift bool, without map[string]bool, final bool) error {
 	st, err := res.CommonStatus()
 	if err != nil {
@@ -379,6 +381,14 @@ func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec
 		r.notify(record, rec, res, raw)
 	}
 	if applyErr != nil {
+		// A plan with what others added to it that fails to apply, as a
+		// service that won't reload with a patched configuration does, is
+		// tried again without it, as one whose checks fail is; an agent out
+		// of reach or a reconcile that was stopped says nothing about the
+		// plan.
+		if taken := contributed.list(); !final && (without != nil || len(taken) > 0) && ctx.Err() == nil && !agent.ErrUnreachable.Is(applyErr) {
+			return &brokenBy{err: applyErr, contributions: taken}
+		}
 		if status == nil {
 			return r.fail(ctx, res, applyErr, "ReconcileFailed")
 		}

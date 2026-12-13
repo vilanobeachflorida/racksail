@@ -40,7 +40,7 @@ Other hook points:
 - Two hooks changing the same field is a conflict. The preview shows it and the change can't be applied until it's resolved.
 - Every synchronous hook has a deadline (default 2 s, maximum 10 s). Each hook declares its failure mode: `block` (deny on timeout or error; the default for validate hooks marked as security policies) or `allow`.
 - A hook that keeps failing is switched off by a circuit breaker and the admin is notified.
-- Configuration patches go through the service's own configuration check before they're applied, and are rolled back automatically if the check or the health check fails: a patch the check refuses is left out, and when the service's health checks fail with patches in its configuration and pass without one of them, or only without them all, the configuration is written again without them and their hooks are switched off at the point, as a hook that keeps failing is, and the admin is notified.
+- Configuration patches go through the service's own configuration check before they're applied, and are rolled back automatically if the check fails, the service won't take them or the health check fails: a patch the check refuses is left out, and when the service won't take a configuration with patches in it, such as by refusing to reload, or its health checks fail with them, and all goes well without one of them, or only without them all, the configuration is written again without them and their hooks are switched off at the point, as a hook that keeps failing is, and the admin is notified.
 
 ### Invariants
 

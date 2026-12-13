@@ -7,10 +7,10 @@ import (
 
 // A Contribution is what someone other than a resource's reconciler added
 // to its plan, such as a hook's patch to the configuration the plan writes.
-// When the plan's checks fail, the runner plans the resource again without
-// what was contributed; when that plan's checks pass, the contributions
-// broke it, and the runner withdraws them, so a patch that breaks a service
-// never stays.
+// When the plan fails to apply or its checks fail, the runner plans the
+// resource again without what was contributed; when that plan applies and
+// its checks pass, the contributions broke it, and the runner withdraws
+// them, so a patch that breaks a service never stays.
 type Contribution interface {
 	// Key tells contributions apart: the same contributor at the same
 	// point is one contribution, however many documents of the plan it
@@ -78,8 +78,8 @@ func (cs *contributions) list() []Contribution {
 	return append([]Contribution(nil), cs.taken...)
 }
 
-// brokenBy is a plan's checks failing with contributions in it, which the
-// runner tries again without.
+// brokenBy is a plan failing to apply, or its checks failing, with
+// contributions in it, which the runner tries again without.
 type brokenBy struct {
 	err           error
 	contributions []Contribution

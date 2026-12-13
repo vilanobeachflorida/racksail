@@ -2,12 +2,14 @@ package reconcile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
@@ -124,5 +126,83 @@ func TestContributionsThatBreakAResourceAreWithdrawn(t *testing.T) {
 	Contribute(ctx, extra{line: "loose", withdrawn: &withdrawn})
 	if LeftOut(ctx, "extra:bad") {
 		t.Error("a context outside a reconcile leaves contributions out")
+	}
+}
+
+// refusingAgent fails writing a note that holds a line with "bad" in it,
+// as a service that won't reload with a configuration patched wrong does,
+// every write when broken, and every call when out of reach.
+type refusingAgent struct {
+	agent.Client
+	broken, unreachable bool
+}
+
+func (a *refusingAgent) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	if a.unreachable {
+		return nil, agent.ErrUnreachable.New("reason", "the connection was refused")
+	}
+	var in agent.WriteFileInput
+	if op == agent.WriteFile.Name() && !opts.Check && json.Unmarshal(input, &in) == nil && (a.broken || strings.Contains(string(in.Content), "bad")) {
+		return nil, agent.ErrFailed.New("op", op, "reason", "the service refused its configuration")
+	}
+	return a.Client.Call(ctx, op, input, opts)
+}
+
+// A plan that fails to apply with what others added to it is planned again
+// without it, as one whose checks fail is, and what the first plan that
+// applies and passes its checks left out is withdrawn. A plan that fails
+// to apply whatever it holds, or because the agent is out of reach, which
+// says nothing about the plan, fails the reconcile and withdraws nothing.
+func TestContributionsThatKeepAPlanFromApplyingAreWithdrawn(t *testing.T) {
+	ctx := context.Background()
+	reg := store.NewKindRegistry()
+	if err := reg.Register(noteKind); err != nil {
+		t.Fatal(err)
+	}
+	s := store.NewMemory(reg)
+	m := sim.New(sim.Options{})
+	var withdrawn []string
+	x := extrasReconciler{extras: []extra{{line: "fine", withdrawn: &withdrawn}, {line: "bad", withdrawn: &withdrawn}, {line: "also fine", withdrawn: &withdrawn}}}
+	recs := NewRegistry()
+	if err := recs.Register(Typed(noteKind, x)); err != nil {
+		t.Fatal(err)
+	}
+	var id store.ID
+	ag := &refusingAgent{Client: agent.NewLocal(m.Backend(), nil)}
+	r := &Runner{Store: s, Agent: ag, Registry: recs, Checker: &noteChecker{m: m, id: &id}}
+	id = createNote(t, s, "text")
+
+	if err := r.Reconcile(ctx, id, nil); err != nil {
+		t.Fatalf("a note that applies without the bad line: %v", err)
+	}
+	if data, _ := m.Backend().Files.ReadFile(ctx, notePath(id), 0); string(data) != "text\nfine\nalso fine" {
+		t.Errorf("the note = %q", data)
+	}
+	if len(withdrawn) != 1 || !strings.HasPrefix(withdrawn[0], "bad: ") || !strings.Contains(withdrawn[0], "the service refused its configuration") {
+		t.Errorf("withdrawn = %q", withdrawn)
+	}
+	if got, _ := noteKind.Get(ctx, s, id); got.Status.Phase != store.PhaseReady {
+		t.Errorf("status = %+v", got.Status)
+	}
+
+	for _, c := range []struct {
+		name string
+		set  func()
+		want *i18n.Def
+	}{
+		{"applying fails whatever the plan holds", func() { ag.broken = true }, agent.ErrFailed},
+		{"the agent is out of reach", func() { ag.broken, ag.unreachable = false, true }, agent.ErrUnreachable},
+	} {
+		withdrawn = nil
+		c.set()
+		if err := r.Reconcile(ctx, id, nil); !c.want.Is(err) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if len(withdrawn) != 0 {
+			t.Errorf("%s, withdrawn = %q", c.name, withdrawn)
+		}
+		if got, _ := noteKind.Get(ctx, s, id); got.Status.Phase != store.PhaseFailed {
+			t.Errorf("%s, status = %+v", c.name, got.Status)
+		}
 	}
 }

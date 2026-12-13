@@ -31,7 +31,7 @@ var (
 	// doesn't accept.
 	ErrConfigCheck = i18n.Define("hooks.config_check", http.StatusUnprocessableEntity, "The configuration {hook} patched doesn't pass {service}'s own check: {reason}.")
 	// ErrRolledBack reports a patch whose configuration the service didn't
-	// pass its health checks with, which was put back without it.
+	// take or pass its health checks with, which was put back without it.
 	ErrRolledBack = i18n.Define("hooks.rolled_back", http.StatusUnprocessableEntity, "The service {service} didn't work with the new configuration, so the previous one was put back: {reason}.")
 )
 
@@ -292,7 +292,7 @@ func (r *Runner) PatchConfig(ctx context.Context, service, part string, config m
 		contribution := patchContribution{runner: r, reg: reg, service: service}
 		if reconcile.LeftOut(ctx, contribution.Key()) {
 			result.Refused = append(result.Refused, PatchRefusal{Owner: reg.Owner, Label: reg.Label, Code: ErrRolledBack.Code,
-				Reason: "left out while " + service + " is checked without it, since its health checks failed with it"})
+				Reason: "left out while " + service + " is tried without it, since its configuration didn't apply or pass its health checks with it"})
 			continue
 		}
 		patch := &ConfigPatch{Service: service, Config: copyConfig(result.Config)}

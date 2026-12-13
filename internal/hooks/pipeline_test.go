@@ -488,6 +488,66 @@ func TestPatchesThatBreakAServiceAreRolledBack(t *testing.T) {
 	}
 }
 
+// reloadingAgent writes the edge's configuration as the edge reloads it,
+// which refuses one with a setting it can't serve with, after the
+// service's own check passed it.
+type reloadingAgent struct{ agent.Client }
+
+func (a reloadingAgent) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	var in agent.WriteFileInput
+	if op == agent.WriteFile.Name() && !opts.Check && json.Unmarshal(input, &in) == nil && in.Path == edgeFile && strings.Contains(string(in.Content), "broken") {
+		return nil, agent.ErrFailed.New("op", op, "reason", "caddy refused to reload with it")
+	}
+	return a.Client.Call(ctx, op, input, opts)
+}
+
+// A patch the service won't reload with, though its own check passed it,
+// is rolled back as one it fails its health checks with is: the
+// configuration is written without it, and its hook is switched off.
+func TestPatchesAServiceWontReloadWithAreRolledBack(t *testing.T) {
+	ctx := context.Background()
+	kinds := store.NewKindRegistry()
+	if err := kinds.Register(edgeKind); err != nil {
+		t.Fatal(err)
+	}
+	st := store.NewMemory(kinds)
+	m := sim.New(sim.Options{})
+	bus := events.NewMemory(10)
+	reg := newRegistry()
+	var checks atomic.Int32
+	caddyConfig(t, reg, &checks)
+	hooks := &Runner{Registry: reg, Events: bus, Audit: bus}
+	recs := reconcile.NewRegistry()
+	if err := recs.Register(reconcile.Typed(edgeKind, edgeReconciler{hooks: hooks})); err != nil {
+		t.Fatal(err)
+	}
+	runner := &reconcile.Runner{Store: st, Agent: reloadingAgent{agent.NewLocal(m.Backend(), nil)}, Registry: recs, Checker: &edgeChecker{m: m}}
+	for _, setting := range []string{"encode", "broken"} {
+		if err := reg.Register(Registration{Point: "system.caddy.config", Kind: System, Owner: "addon:" + setting,
+			OnConfig: func(ctx context.Context, p *ConfigPatch) error { p.Config[setting] = true; return nil }}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	obj, _ := edgeKind.Encode(edgeKind.New(store.ServerScope(), edgeSpec{Listen: ":443"}))
+	if err := st.Write(ctx, store.WriteMeta{}, func(tx store.Tx) error { return tx.Create(ctx, obj) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Reconcile(ctx, obj.ID, nil); err != nil {
+		t.Fatalf("the patch the edge won't reload with is rolled back, and the edge works: %v", err)
+	}
+	data, _ := m.Backend().Files.ReadFile(ctx, edgeFile, 0)
+	var doc map[string]any
+	_ = json.Unmarshal(data, &doc)
+	if doc["broken"] != nil || doc["encode"] != true {
+		t.Errorf("the configuration after the rollback = %v", doc)
+	}
+	disabled := reg.Disabled()
+	if len(disabled) != 1 || disabled[0].Owner != "addon:broken" ||
+		disabled[0].Reason != "The service caddy didn't work with the new configuration, so the previous one was put back: The WriteFile operation failed: caddy refused to reload with it." {
+		t.Errorf("the hooks switched off = %+v", disabled)
+	}
+}
+
 func TestAppliedRecordsContributions(t *testing.T) {
 	ctx := context.Background()
 	audit := events.NewMemory(10)
