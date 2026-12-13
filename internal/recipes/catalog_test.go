@@ -151,6 +151,7 @@ type panel struct {
 	jobs     *jobs.Manager
 	catalogs *Catalogs
 	recipes  *Engine
+	runner   *reconcile.Runner
 	admin    *auth.Actor
 	cache    string
 	on       map[string]bool
@@ -195,7 +196,9 @@ func newPanel(t *testing.T, configure func(*EngineOptions)) *panel {
 			t.Fatal(err)
 		}
 	}
+	recs.AddGate(p.recipes.Gate)
 	runner := &reconcile.Runner{Store: st, Registry: recs, Secrets: vault, Events: bus, Log: log, Checker: reconcile.AgentChecker{Interval: 10 * time.Millisecond}}
+	p.runner = runner
 	// The engine's own hooks hold every installation to its source, the
 	// engine's requests included.
 	reg := hooks.NewRegistry()

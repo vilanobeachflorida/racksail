@@ -194,6 +194,7 @@
   "error.recipes.no_source": "Name a catalog or a module to install from.",
   "error.recipes.no_upgrade": "{name} {version} is the newest version its catalog offers.",
   "error.recipes.not_addon": "{item} in the {catalog} catalog isn't an add-on.",
+  "error.recipes.not_applied": "{name} {version} isn't in place: its install or upgrade didn't go through. Retry that change or undo it.",
   "error.recipes.not_from_source": "{name} doesn't match what {source} offers: {reason}. Install, upgrade and uninstall it from its catalog or module.",
   "error.recipes.not_synced": "The {catalog} catalog hasn't been fetched yet.",
   "error.recipes.older_index": "The {catalog} catalog served an index older than the one the panel has, so it was refused.",

@@ -1111,3 +1111,87 @@ func TestMergedStatusKeepsWhatOthersWrote(t *testing.T) {
 		t.Errorf("status after a failure = %+v", obj.Status)
 	}
 }
+
+// A gate holds a resource back while what it waits for hasn't caught up:
+// a change set's job that reaches it fails with why, and the queue leaves
+// it as it is, saying why in its status, without retrying it, until it is
+// asked to reconcile it once it may. A gate that can't tell fails the
+// reconcile, which the queue retries.
+func TestGatesHoldResourcesBack(t *testing.T) {
+	ctx := context.Background()
+	r, m, s := setup(t)
+	r.Backoff, r.Log = 10*time.Millisecond, slog.New(slog.DiscardHandler)
+	waiting := i18n.Define("test.waiting", http.StatusConflict, "This waits for {what}.")
+	var open, unreadable atomic.Bool
+	r.Registry.AddGate(func(ctx context.Context, read store.Reader, res *store.Resource) error {
+		obj, err := noteKind.Decode(res)
+		switch {
+		case err != nil:
+			return err
+		case unreadable.Load() && obj.Spec.Text == "unreadable":
+			return errors.New("the gate couldn't read what it waits for")
+		case !open.Load() && strings.HasPrefix(obj.Spec.Text, "wait"):
+			return waiting.New("what", "the other note")
+		}
+		return nil
+	})
+	written := func(id store.ID) bool {
+		_, err := m.Backend().Files.Stat(ctx, notePath(id))
+		return err == nil
+	}
+
+	held := createNote(t, s, "wait for it")
+	if err := r.Reconcile(ctx, held, nil); !waiting.Is(err) {
+		t.Errorf("a job reaching a resource held back = %v", err)
+	}
+	got, _ := noteKind.Get(ctx, s, held)
+	if got.Status.Phase != store.PhasePending || got.Status.Code != waiting.Code || got.Status.Message != "This waits for the other note." || written(held) {
+		t.Errorf("held back = %+v, written %v", got.Status, written(held))
+	}
+
+	// One that failed keeps saying how.
+	failed := createNote(t, s, "x")
+	m.FailNext("files.write", notePath(failed), errors.New("disk full"))
+	if err := r.Reconcile(ctx, failed, nil); err == nil {
+		t.Fatal("the reconcile should fail")
+	}
+	before, _ := noteKind.Get(ctx, s, failed)
+	if err := s.Write(ctx, store.WriteMeta{}, func(tx store.Tx) error {
+		res, err := tx.Get(ctx, failed)
+		if err != nil {
+			return err
+		}
+		res.Spec = json.RawMessage(`{"text":"wait, it failed"}`)
+		return tx.Update(ctx, res)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Reconcile(ctx, failed, nil); !waiting.Is(err) {
+		t.Errorf("a failed resource held back = %v", err)
+	}
+	if after, _ := noteKind.Get(ctx, s, failed); after.Status.Phase != store.PhaseFailed || after.Status.Message != before.Status.Message {
+		t.Errorf("a failed resource held back = %+v, was %+v", after.Status, before.Status)
+	}
+
+	unreadable.Store(true)
+	cant := createNote(t, s, "unreadable")
+	run(t, r, time.Hour)
+	waitFor(t, "retried what the gate couldn't tell about", func() bool { return r.Failures(cant) >= 2 })
+	waitFor(t, "went over every note", func() bool { return r.Stats().Reconciles > 0 })
+	time.Sleep(50 * time.Millisecond)
+	if r.Failures(held) != 0 || written(held) {
+		t.Errorf("the queue retried or wrote what's held back: %d failures, written %v", r.Failures(held), written(held))
+	}
+	if got, _ := noteKind.Get(ctx, s, held); got.Status.Phase != store.PhasePending {
+		t.Errorf("held back by the queue = %+v", got.Status)
+	}
+
+	open.Store(true)
+	unreadable.Store(false)
+	r.Enqueue(held, "test")
+	waitFor(t, "wrote the note once it could", func() bool {
+		got, _ := noteKind.Get(ctx, s, held)
+		return got.Status.Phase == store.PhaseReady && written(held)
+	})
+	waitFor(t, "the gate could tell", func() bool { return r.Failures(cant) == 0 })
+}

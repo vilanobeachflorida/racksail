@@ -220,6 +220,21 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 		}
 		return fmt.Errorf("%s: %w", res.Kind, ErrNoReconciler)
 	}
+	if wait := r.Registry.held(ctx, r.Store, res); wait != nil {
+		// A gate that couldn't tell, such as one that couldn't read what
+		// the resource waits for, fails the reconcile, which the queue
+		// retries. One that holds it back says why in its status; the
+		// queue leaves it be, since what reconciles it is whatever it
+		// waits for catching up, as a retry of its change set does.
+		if i18n.CodeOf(wait) != "" {
+			r.markHeld(context.WithoutCancel(ctx), res, wait)
+			if background {
+				wait = nil
+			}
+		}
+		r.settle(ctx, res, wait, background)
+		return wait
+	}
 	release, err := r.limits.acquire(ctx, res.Kind, r.workers(), r.perKind(rec))
 	if err != nil {
 		return err
@@ -358,6 +373,26 @@ func (r *Runner) markPending(ctx context.Context, res *store.Resource, st store.
 	}
 	if err := r.writeCommon(ctx, res, func(s *store.Status) { s.Phase = phase }); err != nil {
 		r.log().Warn("marking a resource as being applied", "resource", res.ID, "error", err)
+	}
+}
+
+// markHeld says in the status what a gate holds the resource back for, as
+// pending. A resource that failed keeps its status, which says what went
+// wrong, such as an installation's that refused its upstream files.
+func (r *Runner) markHeld(ctx context.Context, res *store.Resource, wait error) {
+	st, err := res.CommonStatus()
+	if err != nil {
+		st = store.Status{}
+	}
+	e := i18n.From(wait)
+	if st.Phase == store.PhaseFailed || (st.Phase == store.PhasePending && st.Code == e.Code && st.Message == e.Message) {
+		return
+	}
+	err = r.writeCommon(ctx, res, func(s *store.Status) {
+		s.Phase, s.Message, s.Code, s.Params = store.PhasePending, e.Message, e.Code, e.Params
+	})
+	if err != nil {
+		r.log().Warn("saying what a resource waits for", "resource", res.ID, "error", err)
 	}
 }
 

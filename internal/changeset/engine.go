@@ -1127,6 +1127,23 @@ func (e *Engine) runApply(ctx context.Context, job *jobs.Job, args json.RawMessa
 	return result, failure
 }
 
+type applyingKey struct{}
+
+// applying is the change a change set's job carries out.
+type applying struct {
+	id store.ID
+	op Op
+}
+
+// Applying returns the resource and the operation of the change a change
+// set's job carries out in ctx, as its reconcile sees it, for work that
+// only the change that asked for it does, whether the change set first
+// applies or a retry carries it on, and never the resync.
+func Applying(ctx context.Context) (store.ID, Op, bool) {
+	a, ok := ctx.Value(applyingKey{}).(applying)
+	return a.id, a.op, ok
+}
+
 // errNotClaimed is the update of a change set a job no longer carries out.
 var errNotClaimed = errors.New("changeset: the change set isn't this job's to carry out")
 
@@ -1268,6 +1285,7 @@ func (e *Engine) applyEnded(ctx context.Context, job *jobs.Job) {
 // It returns the action's output.
 func (e *Engine) applyChange(ctx context.Context, c ResourceChange, r jobs.Reporter) (json.RawMessage, error) {
 	runner := e.opts.Runner
+	ctx = context.WithValue(ctx, applyingKey{}, applying{id: c.ID, op: c.Op})
 	// The change's steps are numbered in the order they run, the action's
 	// own first and then those of every plan the reconcile runs, so steps
 	// with the same title in different plans still read apart in the log.

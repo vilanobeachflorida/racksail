@@ -42,7 +42,7 @@ A recipe's health checks confirm that what it installed works: an `http` check o
 
 ## Downloads
 
-Files a recipe downloads from upstream, such as an app's release archive, are pinned by checksum and size, and many by the upstream's signature too. The installation comes first in an install's change set, and applying it checks them before anything else is applied, so a file that changed since the recipe was written refuses the install while nothing of it is on the server. The preview lists each file checked, with where it comes from and how large it is. See [the recipe format](../format/#downloads).
+Files a recipe downloads from upstream, such as an app's release archive, are pinned by checksum and size, and many by the upstream's signature too. The installation comes first in an install's change set, and applying it checks them before anything else is applied, so a file that changed since the recipe was written refuses the install while nothing of it is on the server. What the install would have made then waits, as does an upgrade's, its snapshots included: the panel doesn't carry it out on its own later, even once the file checks out. Retry the change once upstream is right again, or undo it to free the names it holds. The preview lists each file checked, with where it comes from and how large it is. See [the recipe format](../format/#downloads).
 
 ## Upgrading
 

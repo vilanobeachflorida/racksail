@@ -186,6 +186,9 @@ var (
 	// ErrUpstream refuses an install or an upgrade whose upstream files
 	// can't be fetched, or aren't the ones its recipe pins.
 	ErrUpstream = i18n.Define("recipes.upstream_failed", http.StatusBadGateway, "Nothing of {name} {version} was installed: {reason}.")
+	// ErrNotApplied holds back an installation and what it makes while its
+	// install or upgrade didn't go through (Engine.Gate).
+	ErrNotApplied = i18n.Define("recipes.not_applied", http.StatusConflict, "{name} {version} isn't in place: its install or upgrade didn't go through. Retry that change or undo it.")
 )
 
 // EngineOptions configure the recipe engine.
@@ -1354,6 +1357,76 @@ func (e *Engine) Reconcilers() []reconcile.Reconciler {
 		reconcile.Typed(InstallationKind, installationReconciler{e: e}),
 		reconcile.Typed(ServerInstallationKind, installationReconciler{e: e}),
 	}
+}
+
+// Gate holds back what an install or an upgrade makes, creates and
+// updates as well as what the upgrade drops, until its installation is in
+// place at its latest settings: the recipe's upstream files checked and
+// the snapshots an upgrade takes first taken. The installation waits too,
+// for its own change: carried on by anything else, the resync included,
+// it would check the files again and an install that was refused would go
+// ahead on its own, while its change set says nothing was installed. So
+// once an installation refuses an install or an upgrade, only retrying its
+// change set carries it out, and undoing it takes it back. The panel adds
+// it to its reconcilers' gates.
+func (e *Engine) Gate(ctx context.Context, read store.Reader, res *store.Resource) error {
+	if installationKindName(res.Kind) {
+		if res.Deleted() {
+			return nil
+		}
+		inst, err := installationOf(res)
+		if err != nil {
+			return err
+		}
+		if id, op, ok := changeset.Applying(ctx); inPlace(inst) || (ok && id == res.ID && (op == changeset.OpCreate || op == changeset.OpUpdate)) {
+			return nil
+		}
+		return ErrNotApplied.New("name", inst.Spec.Name, "version", inst.Spec.Version)
+	}
+	id := res.Labels["racksail.com/installation"]
+	if id == "" {
+		return nil
+	}
+	r, err := read.Get(ctx, store.ID(id))
+	if store.ErrNotFound.Is(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if r.Deleted() || !installationKindName(r.Kind) {
+		return nil
+	}
+	inst, err := installationOf(r)
+	if err != nil {
+		return err
+	}
+	// Removing what the installation still lists is no part of its change,
+	// such as someone deleting what a refused install made.
+	listed := slices.ContainsFunc(inst.Spec.Resources, func(x InstalledResource) bool { return x.ID == res.ID })
+	if inPlace(inst) || (res.Deleted() && listed) {
+		return nil
+	}
+	return ErrNotApplied.New("name", inst.Spec.Name, "version", inst.Spec.Version)
+}
+
+func installationKindName(kind string) bool {
+	return kind == InstallationKind.Name() || kind == ServerInstallationKind.Name()
+}
+
+// installationOf decodes a resource of either installation kind.
+func installationOf(r *store.Resource) (*store.Object[InstallationSpec, InstallationStatus], error) {
+	if r.Kind == ServerInstallationKind.Name() {
+		return ServerInstallationKind.Decode(r)
+	}
+	return InstallationKind.Decode(r)
+}
+
+// inPlace reports whether an installation was applied at its latest
+// settings: its version, once its files checked out and the snapshots it
+// takes first were taken.
+func inPlace(inst *store.Object[InstallationSpec, InstallationStatus]) bool {
+	return inst.Status.ObservedGeneration >= inst.Generation && inst.Status.Applied == inst.Spec.Version
 }
 
 type installationReconciler struct {

@@ -282,6 +282,9 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 			return nil, err
 		}
 	}
+	// What an install or an upgrade makes waits for its installation, so
+	// one that was refused isn't carried out by the resync.
+	recs.AddGate(recipeEngine.Gate)
 	// Accounts' add-ons run where the module that keeps accounts says,
 	// once it has said.
 	var accounts addons.Accounts
