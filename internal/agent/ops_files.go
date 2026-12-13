@@ -81,11 +81,11 @@ func writeFileVia(ctx context.Context, env *Env, f system.Files, in WriteFileInp
 	return Changed(effect), nil
 }
 
-// CheckGuardedFile validates a file a module's operation writes inside a
+// checkGuardedFile validates a file a module's operation writes inside a
 // directory it guards, with WriteGuarded: below the write roots, inside a
 // guarded directory and root's alone, so nobody but root can change it
 // once it is written. What the file says is the operation's to check.
-func CheckGuardedFile(in WriteFileInput) error {
+func checkGuardedFile(in WriteFileInput) error {
 	if err := checkManaged(in.Path); err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func CheckGuardedFile(in WriteFileInput) error {
 // file says, as WriteFile writes others: nothing happens when the file is
 // as asked, and the drift ledger keeps what was written.
 func WriteGuarded(ctx context.Context, env *Env, in WriteFileInput) (Result, error) {
-	if err := CheckGuardedFile(in); err != nil {
+	if err := checkGuardedFile(in); err != nil {
 		return Result{}, fmt.Errorf("%w: %w", err, system.ErrInvalid)
 	}
 	f, err := beneathRoot(env.System.Files, in.Path, false)

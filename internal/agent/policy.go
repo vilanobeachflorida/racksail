@@ -314,10 +314,6 @@ func guardOf(p string) guardRelation {
 	return rel
 }
 
-// IsGuarded reports whether p is, is inside or holds a directory Guard
-// keeps from the generic file operations.
-func IsGuarded(p string) bool { return guardOf(p) != unguarded }
-
 func errGuarded(p string) error {
 	return fmt.Errorf("%s is guarded: root runs or reads what is there, so only its module's own operations change it", p)
 }

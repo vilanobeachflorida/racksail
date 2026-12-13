@@ -390,3 +390,34 @@ func TestKeptVendorKeysAreCheckedAgain(t *testing.T) {
 		t.Errorf("the archive with the vendor's key: %v", err)
 	}
 }
+
+// TestVendorKeysAreWrittenAsGuardedFiles has InstallVendorKey keep a key
+// as a module writes any file it checked into a directory it guards: the
+// agent remembers it, so a key changed on the server behind the agent's
+// back is reported as drift, and a key that isn't root's alone is never
+// written.
+func TestVendorKeysAreWrittenAsGuardedFiles(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	if _, err := InstallVendorKey.Call(ctx, te.Agent, VendorKeyInput{Key: "pgdg"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := te.Machine.Backend().Files.Stat(ctx, keyPath("pgdg"))
+	if err != nil || info.Owner != "root" || info.Perm()&0o022 != 0 {
+		t.Fatalf("the key is %+v, %v", info, err)
+	}
+	local, ok := te.Agent.(*agent.Local)
+	if !ok {
+		t.Fatalf("the agent is a %T", te.Agent)
+	}
+	if drift, err := local.Runtime().CheckDrift(ctx); err != nil || len(drift) != 0 {
+		t.Fatalf("drift right after the key was kept = %+v, %v", drift, err)
+	}
+	if err := te.Machine.Backend().Files.WriteFile(ctx, keyPath("pgdg"), newSimVendor().armored, 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	drift, err := local.Runtime().CheckDrift(ctx)
+	if err != nil || !slices.ContainsFunc(drift, func(d agent.Drift) bool { return d.Target == keyPath("pgdg") && d.Reason == "changed" }) {
+		t.Errorf("a key changed behind the agent's back = %+v, %v", drift, err)
+	}
+}
