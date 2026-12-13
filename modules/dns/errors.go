@@ -31,7 +31,6 @@ var (
 	ErrBadZoneFile       = i18n.Define("dns.bad_zone_file", http.StatusUnprocessableEntity, "The zone file can't be read: {reason}.")
 	ErrTransferFailed    = i18n.Define("dns.transfer_failed", http.StatusBadGateway, "{server} didn't hand over {zone}: {reason}.")
 	ErrLookupFailed      = i18n.Define("dns.lookup_failed", http.StatusBadGateway, "Looking up {name} failed: {reason}.")
-	ErrNotServed         = i18n.Define("dns.not_served", http.StatusNotFound, "No zone on this server serves {name}.")
 	ErrBadBlock          = i18n.Define("dns.bad_block", http.StatusUnprocessableEntity, "{block} can't have a reverse zone: {reason}.")
 	ErrNothingToImport   = i18n.Define("dns.nothing_to_import", http.StatusUnprocessableEntity, "There are no records to import.")
 	ErrClusterPlacement  = i18n.Define("dns.cluster_placement", http.StatusUnprocessableEntity, "A cluster secondary is placed on the server of the cluster that serves the zones, not on this one.")

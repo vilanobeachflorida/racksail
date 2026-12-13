@@ -375,6 +375,16 @@ func defaultApp(ctx context.Context, obj *store.Object[AppSpec, AppStatus]) erro
 		}
 	}
 	rd, _ := store.ReaderFrom(ctx)
+	// The local port and the data directory chosen when the app was made
+	// stay when new settings leave them out.
+	if was, ok := store.Previous(ctx, obj); ok {
+		if s.Web != nil && s.Web.LocalPort == 0 && was.Web != nil {
+			s.Web.LocalPort = was.Web.LocalPort
+		}
+		if s.DataDir == "" {
+			s.DataDir = was.DataDir
+		}
+	}
 	if s.Web != nil {
 		if s.Web.Scheme == "" {
 			s.Web.Scheme = "http"
@@ -922,6 +932,20 @@ func defaultStack(ctx context.Context, obj *store.Object[StackSpec, StackStatus]
 	s := &obj.Spec
 	applyUpdateDefaults(&s.Updates)
 	rd, _ := store.ReaderFrom(ctx)
+	// A web interface keeps the local port chosen for it, and the stack its
+	// data directory, when new settings leave them out.
+	if was, ok := store.Previous(ctx, obj); ok {
+		for i := range s.Web {
+			for _, w := range was.Web {
+				if s.Web[i].LocalPort == 0 && w.Service == s.Web[i].Service && w.Port == s.Web[i].Port {
+					s.Web[i].LocalPort = w.LocalPort
+				}
+			}
+		}
+		if s.DataDir == "" {
+			s.DataDir = was.DataDir
+		}
+	}
 	var keep []uint16
 	for i := range s.Web {
 		if s.Web[i].Scheme == "" {

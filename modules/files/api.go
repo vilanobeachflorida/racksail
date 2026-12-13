@@ -621,6 +621,9 @@ func (m *Module) registerChanges(a huma.API) {
 			if err != nil {
 				return nil, err
 			}
+			if !in.DryRun {
+				m.wrote(ctx, f, p+" was saved in "+f.slug()+".", []string{p})
+			}
 			return &entryOutput{Body: out}, nil
 		})
 	})
@@ -672,6 +675,12 @@ func (m *Module) registerChanges(a huma.API) {
 			}
 			return api.Keyed(ctx, "moveFiles", in.KeyedParams, func() (*movedOutput, error) {
 				out := Moved{Entries: []Entry{}}
+				// What moved before one that couldn't is where it went all the same.
+				defer func() {
+					if !in.DryRun {
+						m.wrote(ctx, f, "Files of "+f.slug()+" were moved into "+inSentence(to)+".", entryPaths(out.Entries))
+					}
+				}()
 				for _, p := range paths {
 					e, err := Move.Call(ctx, f.client, MoveInput{accountInput: f.input(), From: p, To: path.Join(to, path.Base(p)), Replace: in.Body.Replace},
 						agent.CallOptions{Check: in.DryRun})
@@ -710,6 +719,9 @@ func (m *Module) registerChanges(a huma.API) {
 				if err != nil {
 					return nil, err
 				}
+				if !in.DryRun {
+					m.wrote(ctx, f, p+" of "+f.slug()+" was renamed to "+in.Body.Name+".", []string{to})
+				}
 				return &entryOutput{Body: e}, nil
 			})
 		})
@@ -732,6 +744,11 @@ func (m *Module) registerChanges(a huma.API) {
 			}
 			return api.Keyed(ctx, "copyFiles", in.KeyedParams, func() (*movedOutput, error) {
 				out := Moved{Entries: []Entry{}}
+				defer func() {
+					if !in.DryRun {
+						m.wrote(ctx, f, "Files of "+f.slug()+" were copied into "+inSentence(to)+".", entryPaths(out.Entries))
+					}
+				}()
 				for _, p := range paths {
 					dest, err := m.freeName(ctx, f, to, path.Base(p))
 					if err != nil {
@@ -813,6 +830,9 @@ func (m *Module) registerChanges(a huma.API) {
 				if err != nil {
 					return nil, err
 				}
+				if !in.DryRun {
+					m.wrote(ctx, f, "Files of "+f.slug()+" were compressed into "+dest+".", []string{dest})
+				}
 				return &archiveOutput{Body: res}, nil
 			})
 		})
@@ -839,6 +859,13 @@ func (m *Module) registerChanges(a huma.API) {
 				res, err := Unpack.Call(ctx, f.client, UnpackInput{accountInput: f.input(), Archive: arc, Dest: dest, Merge: in.Body.Merge}, agent.CallOptions{Check: in.DryRun})
 				if !in.DryRun {
 					m.audit(ctx, f, "files.file.write", "Extracted "+arc+" into "+shown(dest), err)
+					// An archive that fails partway leaves what it unpacked
+					// so far, so the folder is read either way.
+					msg := arc + " of " + f.slug() + " was extracted into " + inSentence(dest) + "."
+					if err != nil {
+						msg = "Extracting " + arc + " of " + f.slug() + " into " + inSentence(dest) + " stopped partway."
+					}
+					m.wrote(ctx, f, msg, []string{dest})
 				}
 				if err != nil {
 					return nil, err
@@ -846,6 +873,23 @@ func (m *Module) registerChanges(a huma.API) {
 				return &archiveOutput{Body: res}, nil
 			})
 		})
+}
+
+// inSentence names a folder within a sentence, as shown does at its start.
+func inSentence(rel string) string {
+	if rel == "" {
+		return "the account's folder"
+	}
+	return rel
+}
+
+// entryPaths are the paths of entries.
+func entryPaths(entries []Entry) []string {
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.Path)
+	}
+	return out
 }
 
 // cleanPaths checks the paths a change names.

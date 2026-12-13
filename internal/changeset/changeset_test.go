@@ -280,7 +280,7 @@ func buildEnv(t *testing.T, cfg envConfig) *env {
 		ctx = context.Background()
 	}
 	kinds := store.NewKindRegistry()
-	for _, k := range []store.Kind{pageKind, menuKind, ticketKind, labelKind, gateKind, probeKind, account.Kind, resellerKind, offerKind, notebookKind} {
+	for _, k := range []store.Kind{pageKind, menuKind, ticketKind, labelKind, gateKind, probeKind, account.Kind, resellerKind, offerKind, notebookKind, releaseKind} {
 		if err := kinds.Register(k); err != nil {
 			t.Fatal(err)
 		}
@@ -588,6 +588,46 @@ func TestUndoSaysWhatChangedSince(t *testing.T) {
 	}
 }
 
+// An undo goes over the change set last change first, but puts back first
+// what the rest waits for: the change of a kind that leads, as the change
+// set made it first.
+func TestUndoPutsWhatLeadsBackFirst(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	acct := store.AccountScope(e.acct)
+	page := e.submit(t, false, e.createPage(pageSpec{Path: "lead.html", Content: "v1"})).Changes[0].ID
+	release := e.submit(t, false, Change{Op: OpCreate, Kind: "test.release", Scope: acct, Spec: json.RawMessage(`{"name":"1.0"}`)}).Changes[0].ID
+	raw, _ := json.Marshal(pageSpec{Path: "lead.html", Content: "v2"})
+	cs := e.submit(t, false,
+		Change{Op: OpUpdate, Kind: "test.release", ID: release, Spec: json.RawMessage(`{"name":"2.0"}`)},
+		Change{Op: OpUpdate, Kind: "test.page", ID: page, Spec: raw},
+		Change{Op: OpCreate, Kind: "test.label", Scope: acct, Spec: json.RawMessage(`{"name":"new"}`)},
+	)
+	if cs.State != StateApplied {
+		t.Fatalf("change set = %+v", cs)
+	}
+	undo, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, c := range undo.Changes {
+		order = append(order, string(c.Op)+" "+c.Kind)
+	}
+	if want := []string{"update test.release", "delete test.label", "update test.page"}; !slices.Equal(order, want) {
+		t.Errorf("the undo goes %v, want %v", order, want)
+	}
+	if undo = e.wait(t, undo); undo.State != StateApplied {
+		t.Fatalf("undo = %+v", undo)
+	}
+	if got := e.file(pagesDir + "/lead.html"); got != "v1" {
+		t.Errorf("page after the undo = %q", got)
+	}
+	if r, _ := e.store.Get(ctx, release); string(r.Spec) != `{"name":"1.0"}` {
+		t.Errorf("release after the undo = %s", r.Spec)
+	}
+}
+
 // Kinds can go while the panel runs, as an add-on's go with it. Undoing
 // what would put back resources of a kind that is gone is refused, with
 // why, before anything is planned.
@@ -684,6 +724,22 @@ func TestActionsAndValidation(t *testing.T) {
 	if _, err := e.engine.Submit(ctx, Request{Actor: reader, Changes: []Change{{Op: OpDelete, Kind: "test.page", ID: id}}}); !errors.Is(err, i18n.ErrForbidden) {
 		t.Errorf("a reader of the account: %v", err)
 	}
+	// The account's owners see what its own people were refused; who from
+	// outside tried, and from where, only the server's admins do.
+	refusalScope := func(actor *auth.Actor) store.Scope {
+		t.Helper()
+		records, _, _ := e.bus.QueryAudit(ctx, events.Query{Actor: actor.ID, Types: []string{"test.page.delete"}, Limit: 1})
+		if len(records) == 0 {
+			t.Fatalf("%s's refusal isn't recorded", actor.ID)
+		}
+		return records[0].Scope
+	}
+	if got := refusalScope(stranger); got != store.ServerScope() {
+		t.Errorf("the stranger's refusal is recorded under %s", got)
+	}
+	if got := refusalScope(reader); got != store.AccountScope(e.acct) {
+		t.Errorf("the reader's refusal is recorded under %s", got)
+	}
 	e.hooks.deny = true
 	if _, err := e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{{Op: OpDelete, Kind: "test.page", ID: id}}, DryRun: true}); !errors.Is(err, i18n.ErrForbidden) {
 		t.Errorf("a validate hook should deny: %v", err)
@@ -705,12 +761,17 @@ var noteKind = store.Define[noteSpec, store.Status](store.KindInfo{
 	if obj.Spec.Title == "" {
 		obj.Spec.Title = "Untitled"
 	}
+	// A stamp, once given, stays when new settings leave it out.
+	if was, ok := store.Previous(ctx, obj); ok && obj.Spec.Stamp == "" {
+		obj.Spec.Stamp = was.Stamp
+	}
 	return nil
 })
 
 type noteSpec struct {
 	Title string   `json:"title,omitempty"`
 	Lines []string `json:"lines,omitempty"`
+	Stamp string   `json:"stamp,omitempty"`
 }
 
 // A new resource whose spec its kind can't fill in the defaults of is
@@ -761,6 +822,29 @@ func TestCreateTheKindCantDefault(t *testing.T) {
 	cs := e.submit(t, false, Change{Op: OpCreate, Kind: "test.note", Scope: store.AccountScope(e.acct), Spec: json.RawMessage(`{"lines":["one line"]}`)})
 	if note, err := noteKind.Get(ctx, e.store, cs.Changes[0].ID); err != nil || note.Spec.Title != "Untitled" {
 		t.Errorf("the note as made: %+v, %v", note, err)
+	}
+
+	// So do the new settings of an update, and what the kind keeps of
+	// the settings before stays.
+	id := cs.Changes[0].ID
+	update := func(spec string) (*ChangeSet, error) {
+		return e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{{Op: OpUpdate, Kind: "test.note", ID: id, Spec: json.RawMessage(spec)}}})
+	}
+	renamed, err := update(`{"title":"Shopping","lines":["eggs"],"stamp":"kept"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, renamed)
+	changed, err := update(`{"lines":["eggs","milk"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, changed)
+	if note, err := noteKind.Get(ctx, e.store, id); err != nil || note.Spec.Title != "Untitled" || note.Spec.Stamp != "kept" || len(note.Spec.Lines) != 2 {
+		t.Errorf("the note as changed: %+v, %v", note, err)
+	}
+	if _, err := update(`{"lines":"one line"}`); !errors.Is(err, i18n.ErrInvalid) {
+		t.Errorf("an update the kind can't default: %v", err)
 	}
 }
 
@@ -1442,10 +1526,24 @@ func TestChangeTitle(t *testing.T) {
 		{OpAction, store.Action{Name: "add_disk", Title: "Add a disk", ChangeTitle: "Add a disk to a pool"}, "Add a disk to a pool"},
 		{OpAction, store.Action{Name: "roll_back", Title: "Roll back"}, "Roll back pool"},
 		{OpAction, store.Action{Name: "sync"}, "Sync pool"},
+		// A title that is more than a verb doesn't take the kind's name
+		// after it, as an add-on's actions have no change titles.
+		{OpAction, store.Action{Name: "scrub", Title: "Scrub now", Summary: "Check the pool's data now."}, "Check the pool's data now"},
 	}
 	for _, c := range cases {
 		if got := changeTitle(info, c.op, c.action); got != c.want {
 			t.Errorf("changeTitle(%s, %+v) = %q, want %q", c.op, c.action, got, c.want)
+		}
+	}
+	for title, want := range map[string]string{
+		"SFTP user":          "Create SFTP user",
+		"UPS":                "Create UPS",
+		"OpenID Connect app": "Create OpenID Connect app",
+		"Dynamic DNS name":   "Create dynamic DNS name",
+		"Élément":            "Create élément",
+	} {
+		if got := changeTitle(&store.KindInfo{Name: "test.thing", Title: title}, OpCreate, store.Action{}); got != want {
+			t.Errorf("creating a %s is titled %q, want %q", title, got, want)
 		}
 	}
 }

@@ -18,7 +18,6 @@ var (
 	ErrNotDeployable   = i18n.Define("web.not_deployable", http.StatusConflict, "{site} keeps its files in place, so there is nothing to deploy. Switch it to Git or uploads first.")
 	ErrNoRelease       = i18n.Define("web.no_release", http.StatusNotFound, "{site} has no release {release} to go back to.")
 	ErrNotStaging      = i18n.Define("web.not_staging", http.StatusConflict, "{site} isn't a staging site, so it has no production site to push to.")
-	ErrUploadMissing   = i18n.Define("web.upload_missing", http.StatusNotFound, "The upload {upload} isn't there any more. Upload the file again.")
 	ErrNoDatabase      = i18n.Define("web.no_database", http.StatusConflict, "{site} has no database to copy.")
 	ErrToolUnavailable = i18n.Define("web.tool_unavailable", http.StatusConflict, "{tool} isn't available for {site}'s stack.")
 	ErrStagingExists   = i18n.Define("web.staging_exists", http.StatusConflict, "{site} already has a staging site, {staging}.")
@@ -26,7 +25,6 @@ var (
 	ErrNoWebhook       = i18n.Define("web.no_webhook", http.StatusNotFound, "This site doesn't deploy from webhooks.")
 	ErrUploadTooLarge  = i18n.Define("web.upload_too_large", http.StatusRequestEntityTooLarge, "The upload is larger than {limit}.")
 	ErrUploadBad       = i18n.Define("web.upload_bad", http.StatusUnprocessableEntity, "The upload isn't a zip or tar archive Racksail can read: {reason}.")
-	ErrEdgeUnavailable = i18n.Define("web.edge_unavailable", http.StatusConflict, "The edge isn't running here, so it can't {what}.")
 	ErrSecretName      = i18n.Define("web.secret_name", http.StatusUnprocessableEntity, "{name} isn't a variable name: use letters, digits and underscores, starting with a letter or underscore.")
 	ErrSecretMissing   = i18n.Define("web.secret_missing", http.StatusNotFound, "{site} has no encrypted variable called {name}.")
 	ErrUserMissing     = i18n.Define("web.user_missing", http.StatusNotFound, "{path} has no user called {user}.")
@@ -158,7 +156,7 @@ var Site = store.Define[SiteSpec, SiteStatus](store.KindInfo{
 				"runs the hooks and switches to the new release at once, restarting the site without dropping requests. " +
 				"Undoing it goes back to the release before.",
 			Risk: store.RiskMedium, Input: DeployInput{}, Output: DeployOutput{}, Long: true, Reversible: true},
-		{Name: actionRollback, Title: "Roll back", Summary: "Make an earlier release live again", Past: "rolled_back",
+		{Name: actionRollback, Title: "Roll back", ChangeTitle: "Roll back a site", Summary: "Make an earlier release live again", Past: "rolled_back",
 			Description: "Switches the site back to a release kept on the server and restarts it.",
 			Risk:        store.RiskMedium, Input: RollbackInput{}, Long: true, Reversible: true},
 		{Name: actionRestart, Title: "Restart", Summary: "Restart the site's processes",
@@ -169,22 +167,22 @@ var Site = store.Define[SiteSpec, SiteStatus](store.KindInfo{
 			Risk:        store.RiskMedium, Input: SuspendInput{}, Reversible: true},
 		{Name: actionUnsuspend, Title: "Unsuspend", Summary: "Bring a suspended site back",
 			Description: "Starts the site again and serves it as before.", Risk: store.RiskLow, Reversible: true},
-		{Name: actionPurgeCache, Title: "Purge the cache", Summary: "Drop pages from the page cache", Past: "cache_purged",
+		{Name: actionPurgeCache, Title: "Purge the cache", ChangeTitle: "Purge a site's cache", Summary: "Drop pages from the page cache", Past: "cache_purged",
 			Description: "Drops the site's cached pages, all of them or those under some paths, so the next visitors get fresh ones.",
 			Risk:        store.RiskLow, Input: PurgeInput{}, Output: PurgeOutput{}},
-		{Name: actionRun, Title: "Run a tool", Summary: "Run WP-CLI, Composer, npm or another tool in the site's sandbox", Past: "ran",
+		{Name: actionRun, Title: "Run a tool", ChangeTitle: "Run a tool for a site", Summary: "Run WP-CLI, Composer, npm or another tool in the site's sandbox", Past: "ran",
 			Description: "Runs a tool of the site's stack in its live release, as the account's user in the site's sandbox, and returns what it printed.",
 			Risk:        store.RiskMedium, Input: RunInput{}, Output: RunOutput{}, Long: true},
-		{Name: actionRunSchedule, Title: "Run a scheduled job now", Summary: "Run one of the site's scheduled jobs now", Past: "schedule_ran",
+		{Name: actionRunSchedule, Title: "Run a scheduled job now", ChangeTitle: "Run a site's scheduled job", Summary: "Run one of the site's scheduled jobs now", Past: "schedule_ran",
 			Description: "Starts one of the site's scheduled jobs at once, as its timer would.", Risk: store.RiskMedium, Input: RunScheduleInput{}},
-		{Name: actionVerifyDomains, Title: "Check domains", Summary: "Check the site's domains now", Past: "domains_verified",
+		{Name: actionVerifyDomains, Title: "Check domains", ChangeTitle: "Check a site's domains", Summary: "Check the site's domains now", Past: "domains_verified",
 			Description: "Checks whether each domain points here and whether its verification record or file is in place.",
 			Risk:        store.RiskLow, Output: VerifyOutput{}},
-		{Name: actionPush, Title: "Push to production", Summary: "Copy a staging site's files or database to production", Past: "pushed",
+		{Name: actionPush, Title: "Push to production", ChangeTitle: "Push a staging site to production", Summary: "Copy a staging site's files or database to production", Past: "pushed",
 			Description: "Takes a snapshot of production, then makes the staging site's files production's live release and copies its " +
 				"database over production's, rewriting the staging address to production's; WordPress databases are rewritten with WP-CLI.",
 			Risk: store.RiskHigh, Input: PushInput{}, Long: true, Destructive: true},
-		{Name: actionRefresh, Title: "Refresh from production", Summary: "Copy production's files and database to a staging site again", Past: "refreshed",
+		{Name: actionRefresh, Title: "Refresh from production", ChangeTitle: "Refresh a staging site from production", Summary: "Copy production's files and database to a staging site again", Past: "refreshed",
 			Description: "Replaces a staging site's files and database with production's as they are now, rewriting production's address to the staging site's.",
 			Risk:        store.RiskHigh, Input: PushInput{}, Long: true, Destructive: true},
 	},

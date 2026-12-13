@@ -127,8 +127,8 @@ func TestMigrationFromDirectAdminBackup(t *testing.T) {
 					}
 				}
 			}
-			if got := read(stagedPath(t, mig, "certificate:example.com", "pem")); !strings.HasPrefix(got, "-----BEGIN CERTIFICATE-----") {
-				t.Errorf("the certificate = %q", got)
+			if f.exists(t, stagedPath(t, mig, "certificate:example.com", "pem")) {
+				t.Error("the certificate was copied, though nothing here imports it")
 			}
 			if f.exists(t, remote.StagingDir(id)+"/.nested") {
 				t.Error("the home's archive stayed once its mailbox was copied")

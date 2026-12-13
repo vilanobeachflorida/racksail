@@ -13439,6 +13439,15 @@
             "description": "Why the last attempt failed",
             "type": "string"
           },
+          "lastErrorCode": {
+            "description": "The error code that says why the last attempt failed in other languages",
+            "type": "string"
+          },
+          "lastErrorParams": {
+            "additionalProperties": {},
+            "description": "The values that code's message names",
+            "type": "object"
+          },
           "lastSent": {
             "description": "When a notification last got through",
             "format": "date-time",
@@ -13705,6 +13714,15 @@
                 "lastError": {
                   "description": "Why the last attempt failed",
                   "type": "string"
+                },
+                "lastErrorCode": {
+                  "description": "The error code that says why the last attempt failed in other languages",
+                  "type": "string"
+                },
+                "lastErrorParams": {
+                  "additionalProperties": {},
+                  "description": "The values that code's message names",
+                  "type": "object"
                 },
                 "message": {
                   "$ref": "#/$defs/Message",
@@ -16407,6 +16425,15 @@
             "description": "Why the last email failed",
             "type": "string"
           },
+          "lastErrorCode": {
+            "description": "The error code that says why the last email failed in other languages",
+            "type": "string"
+          },
+          "lastErrorParams": {
+            "additionalProperties": {},
+            "description": "The values that code's message names",
+            "type": "object"
+          },
           "lastSent": {
             "description": "When an email last got through",
             "format": "date-time",
@@ -16476,6 +16503,15 @@
             "error": {
               "description": "Why the relay didn't take the email",
               "type": "string"
+            },
+            "errorCode": {
+              "description": "The error code that says why in other languages",
+              "type": "string"
+            },
+            "errorParams": {
+              "additionalProperties": {},
+              "description": "The values that code's message names",
+              "type": "object"
             },
             "sent": {
               "description": "Whether the relay took the email",
@@ -43378,7 +43414,7 @@
           },
           "onUpload": {
             "default": true,
-            "description": "Also scan files as they are uploaded through the file manager, and sites' new releases as they are deployed",
+            "description": "Also scan files as they are uploaded, saved, extracted, compressed, copied, moved, renamed or brought back from the trash in the file manager, and sites' new releases as they are deployed",
             "type": "boolean"
           },
           "paths": {

@@ -141,14 +141,14 @@ var Share = store.Define[ShareSpec, ShareStatus](store.KindInfo{
 	},
 	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskCritical},
 	Actions: []store.Action{
-		{Name: actionSnapshot, Title: "Take a snapshot", Summary: "Take a snapshot of the share now", Past: "snapshotted",
+		{Name: actionSnapshot, Title: "Take a snapshot", ChangeTitle: "Take a snapshot of a share", Summary: "Take a snapshot of the share now", Past: "snapshotted",
 			Description: "Takes a read-only snapshot of the share's data now, as its schedule would, and removes the oldest past how " +
 				"many the share keeps. Windows lists it among the previous versions of the share's files and folders.",
 			Risk: store.RiskLow, Output: SnapshotOutput{}},
-		{Name: actionEmptyRecycle, Title: "Empty the recycle bin", Summary: "Remove the files in the share's recycle bin", Past: "recycle_bin_emptied",
+		{Name: actionEmptyRecycle, Title: "Empty the recycle bin", ChangeTitle: "Empty a share's recycle bin", Summary: "Remove the files in the share's recycle bin", Past: "recycle_bin_emptied",
 			Description: "Removes the files deleted over SMB that the share's recycle bin keeps, all of them or those deleted a while ago. They can't be brought back.",
 			Risk:        store.RiskHigh, Input: EmptyRecycleInput{}, Destructive: true},
-		{Name: actionDeleteSnapshots, Title: "Remove snapshots", Summary: "Remove the share's snapshots", Past: "snapshots_deleted",
+		{Name: actionDeleteSnapshots, Title: "Remove snapshots", ChangeTitle: "Remove a share's snapshots", Summary: "Remove the share's snapshots", Past: "snapshots_deleted",
 			Description: "Removes snapshots of the share for good, all of them or those named, and frees the space they take, as once its " +
 				"snapshots are turned off. Windows no longer lists them among previous versions.",
 			Risk: store.RiskHigh, Input: DeleteSnapshotsInput{}, Destructive: true},
@@ -182,7 +182,7 @@ var User = store.Define[UserSpec, UserStatus](store.KindInfo{
 	},
 	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskHigh},
 	Actions: []store.Action{
-		{Name: actionUnlock, Title: "Let them sign in again", Summary: "End the share user's lockout", Past: "unlocked",
+		{Name: actionUnlock, Title: "Let them sign in again", ChangeTitle: "Let a share user sign in again", Summary: "End the share user's lockout", Past: "unlocked",
 			Description: "Lets a share user who was locked out after too many wrong passwords sign in over SMB and WebDAV again at once, " +
 				"rather than when the lockout ends.",
 			Risk: store.RiskLow},

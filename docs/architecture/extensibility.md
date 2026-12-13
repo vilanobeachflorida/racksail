@@ -40,7 +40,7 @@ Other hook points:
 - Two hooks changing the same field is a conflict. The preview shows it and the change can't be applied until it's resolved.
 - Every synchronous hook has a deadline (default 2 s, maximum 10 s). Each hook declares its failure mode: `block` (deny on timeout or error; the default for validate hooks marked as security policies) or `allow`.
 - A hook that keeps failing is switched off by a circuit breaker and the admin is notified.
-- Configuration patches go through the service's own configuration check before they're applied, and are rolled back automatically if the check or the health check fails.
+- Configuration patches go through the service's own configuration check before they're applied, and are rolled back automatically if the check fails, the service won't take them or the health check fails: a patch the check refuses is left out, and when the service won't take a configuration with patches in it, such as by refusing to reload, or its health checks fail with them, and all goes well without one of them, or only without them all, the configuration is written again without them and their hooks are switched off at the point, as a hook that keeps failing is, and the admin is notified.
 
 ### Invariants
 
@@ -111,7 +111,7 @@ A built-in theme editor shows a live preview on real screens with a contrast che
 
 ## Catalogs
 
-- **The official catalog** lives in `catalog/` in this repository. Its index is built and signed in CI and published as a release asset. Panels fetch it daily when the marketplace module is on, and never otherwise.
+- **The official catalog** lives in `catalog/` in this repository. Its index is built and signed in CI and published as a release asset. Panels fetch it daily when the marketplace module is on, and as soon as the module is turned on, and never otherwise.
 - **Third-party catalogs** are added by an admin from a URL. Their index must be signed by the key the admin trusted when adding them.
 - **Item kinds:** `app`, `runtime`, `service`, `stack`, `dns-template`, `automation`, `tuning-preset`, `model`, `theme`, `addon`.
 - **Licensing:** catalogs, including ours, may offer software that isn't open source. Every item shows its license class (open source, free to use, or proprietary). Nothing that isn't open source is ever installed by default, and installing it shows a clear notice first. AI models only need to be free to download and use.

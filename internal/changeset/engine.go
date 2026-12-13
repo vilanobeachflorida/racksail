@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -293,7 +295,7 @@ func (e *Engine) plan(ctx context.Context, req Request, id, undoOf store.ID) (*d
 		cs.Title = p.titles[0]
 		switch n := len(p.titles); {
 		case n == 2:
-			cs.Title += " and " + strings.ToLower(p.titles[1][:1]) + p.titles[1][1:]
+			cs.Title += " and " + midSentence(p.titles[1])
 		case n > 2:
 			cs.Title += fmt.Sprintf(" and %d more changes", n-1)
 		}
@@ -330,10 +332,11 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 	info := kind.Info()
 	var old, next *store.Resource
 	var action store.Action
-	// unfit is why the kind couldn't fill in a new resource's defaults,
-	// such as a spec whose fields have the wrong types. It stops the change
-	// only once the authorizer has answered, so the attempt is recorded,
-	// denied or failed, as one the kind's validation refuses.
+	// unfit is why the kind couldn't fill in the defaults of a new
+	// resource or of new settings, such as a spec whose fields have the
+	// wrong types. It stops the change only once the authorizer has
+	// answered, so the attempt is recorded, denied or failed, as one the
+	// kind's validation refuses.
 	var unfit error
 	risk := info.Risks.Update
 	// A change to a resource no earlier change of the draft touched is
@@ -376,7 +379,11 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 		switch ch.Op {
 		case OpUpdate:
 			if ch.Spec != nil {
+				// New settings get the kind's defaults as a new resource's
+				// do, so a field left out means for an update what its
+				// description says it means.
 				next.Spec = bytes.Clone(ch.Spec)
+				unfit = kind.Default(ctx, next)
 			}
 			if ch.Labels != nil {
 				next.Labels = maps.Clone(ch.Labels)
@@ -414,7 +421,7 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 	if e.opts.Authorizer != nil {
 		if err := e.opts.Authorizer.Authorize(ctx, actor, perm, target); err != nil && !e.madeForOwners(ctx, p, actor, kind, RequestSource, next, old) {
 			p.recorded = true
-			e.audit(ctx, actor, string(perm), next, "", events.OutcomeDenied, err, title)
+			e.denied(ctx, actor, perm, next, err, title)
 			if old != nil && i18n.ErrForbidden.Is(err) && e.opts.Authorizer.Authorize(ctx, actor, auth.KindPermission(info.Name, "read"), target) != nil {
 				// As with reads, a resource the actor may not see answers
 				// as if it didn't exist.
@@ -540,7 +547,7 @@ func confirmCreate(info *store.KindInfo, ch Change, r *store.Resource, plan []sy
 		json.Unmarshal(fields[info.ConfirmCreate], &want)
 	}
 	if ch.Confirm != want || want == "" {
-		return ErrConfirmCreate.New("kind", strings.ToLower(info.Title), "expected", want)
+		return ErrConfirmCreate.New("kind", midSentence(info.Title), "expected", want)
 	}
 	return nil
 }
@@ -602,7 +609,9 @@ func (p planned) List(ctx context.Context, q store.Query) (*store.Page, error) {
 }
 
 // changeTitle describes a change for people, such as "Update site" or
-// "Deploy site".
+// "Deploy site". An action's title of more than a verb, such as "Check now",
+// doesn't take the kind's name after it, so such an action has a change title
+// of its own, or else its summary says what the change does.
 func changeTitle(info *store.KindInfo, op Op, action store.Action) string {
 	verb := map[Op]string{OpCreate: "Create", OpUpdate: "Update", OpDelete: "Delete"}[op]
 	if op == OpAction {
@@ -613,8 +622,22 @@ func changeTitle(info *store.KindInfo, op Op, action store.Action) string {
 		if verb == "" {
 			verb = strings.ToUpper(action.Name[:1]) + strings.ReplaceAll(action.Name[1:], "_", " ")
 		}
+		if strings.Contains(verb, " ") && action.Summary != "" {
+			return strings.TrimSuffix(action.Summary, ".")
+		}
 	}
-	return verb + " " + strings.ToLower(info.Title)
+	return verb + " " + midSentence(info.Title)
+}
+
+// midSentence writes a title as it goes in the middle of a sentence:
+// lowercased, unless its first word is a name or an abbreviation, such as
+// OpenID or DNS.
+func midSentence(title string) string {
+	r, size := utf8.DecodeRuneInString(title)
+	if rest, _, _ := strings.Cut(title[size:], " "); size == 0 || strings.ContainsFunc(rest, unicode.IsUpper) {
+		return title
+	}
+	return string(unicode.ToLower(r)) + title[size:]
 }
 
 // checkReuse refuses a chosen ID that a purged resource had, unless the
@@ -901,7 +924,19 @@ func (e *Engine) apply(ctx context.Context, cs *ChangeSet, values map[secrets.Re
 		return false, err
 	}
 	var wrote bool
+	var undone *ChangeSet
+	var was State
 	err := e.atomically(context.WithoutCancel(ctx), func(ctx context.Context) error {
+		// An undo goes through only with the change set it undoes marked,
+		// which a retry carrying that one out again meanwhile prevents. It
+		// is marked before anything is written, so a refusal leaves nothing
+		// written, even where each write commits on its own.
+		if cs.UndoOf != "" {
+			var err error
+			if undone, was, err = e.markUndone(ctx, cs.UndoOf); err != nil {
+				return err
+			}
+		}
 		err := e.opts.Store.Write(ctx, writeMeta(cs), func(tx store.Tx) error {
 			return writeChanges(ctx, tx, cs.Changes)
 		})
@@ -909,24 +944,25 @@ func (e *Engine) apply(ctx context.Context, cs *ChangeSet, values map[secrets.Re
 			return err
 		}
 		wrote = true
-		return e.record(ctx, cs, key)
+		return e.record(ctx, cs, key, undone)
 	})
 	switch {
 	case err == nil:
 		return true, nil
 	case wrote && e.opts.DB == nil:
-		// The settings are written and stay; what couldn't be recorded is
-		// logged, and the change set is kept as failed.
+		// The settings are written and stay, and so does the mark on the
+		// change set an undo undoes; what couldn't be recorded is logged,
+		// and the change set is kept as failed.
 		e.opts.Log.Error("recording an applied change set", "changeSet", cs.ID, "error", err)
 		cs.State, cs.Error = StateFailed, i18n.From(err).Message
 		if saveErr := e.save(cleanup, cs, nil); saveErr != nil {
 			e.opts.Log.Error("keeping an applied change set", "changeSet", cs.ID, "error", saveErr)
 		}
 		e.settle(cleanup, key, cs.ID)
-		if cs.UndoOf != "" {
-			e.markUndone(cleanup, cs.UndoOf, cs.ID)
-		}
 		return true, err
+	case undone != nil && e.opts.DB == nil:
+		// Nothing was written, and no transaction takes the mark back.
+		e.unmarkUndone(cleanup, cs.UndoOf, was)
 	}
 	cs.State, cs.Job = StatePlanned, ""
 	e.dropSecrets(cleanup, stored)
@@ -935,9 +971,13 @@ func (e *Engine) apply(ctx context.Context, cs *ChangeSet, values map[secrets.Re
 }
 
 // record keeps a change set whose settings were just written, queues its
-// job, settles the request's idempotency key, marks the change set it
-// undoes and records each change in the audit log.
-func (e *Engine) record(ctx context.Context, cs *ChangeSet, key string) error {
+// job, settles the request's idempotency key, says that the change set it
+// undoes, which apply marked as undone, is undone, and records each change
+// in the audit log.
+func (e *Engine) record(ctx context.Context, cs *ChangeSet, key string, undone *ChangeSet) error {
+	if undone != nil {
+		e.afterCommit(ctx, func() { e.publishSet(ctx, events.ChangeSetUndone, undone, cs.ID) })
+	}
 	// The change set is kept before its job is queued: a queue outside the
 	// panel database may start the job right away, and the job reads it.
 	cs.State = StateApplying
@@ -962,9 +1002,6 @@ func (e *Engine) record(ctx context.Context, cs *ChangeSet, key string) error {
 		if err := e.storage.SettleKey(ctx, key, cs.ID, e.opts.Now()); err != nil {
 			return err
 		}
-	}
-	if cs.UndoOf != "" {
-		e.markUndone(ctx, cs.UndoOf, cs.ID)
 	}
 	for _, c := range cs.Changes {
 		r := &store.Resource{Meta: store.Meta{ID: c.ID, Kind: c.Kind, Scope: c.Scope}}
@@ -1127,6 +1164,23 @@ func (e *Engine) runApply(ctx context.Context, job *jobs.Job, args json.RawMessa
 	return result, failure
 }
 
+type applyingKey struct{}
+
+// applying is the change a change set's job carries out.
+type applying struct {
+	id store.ID
+	op Op
+}
+
+// Applying returns the resource and the operation of the change a change
+// set's job carries out in ctx, as its reconcile sees it, for work that
+// only the change that asked for it does, whether the change set first
+// applies or a retry carries it on, and never the resync.
+func Applying(ctx context.Context) (store.ID, Op, bool) {
+	a, ok := ctx.Value(applyingKey{}).(applying)
+	return a.id, a.op, ok
+}
+
 // errNotClaimed is the update of a change set a job no longer carries out.
 var errNotClaimed = errors.New("changeset: the change set isn't this job's to carry out")
 
@@ -1141,6 +1195,9 @@ func (e *Engine) claim(ctx context.Context, id store.ID, job *jobs.Job) (*Change
 			// The job it was queued with, which may start before the change
 			// set records it.
 		case s.State == StateFailed && job.RetryOf != "":
+			if e.claimed(id) {
+				return ErrUndoing.New("title", s.Title)
+			}
 			if err := e.canCarryOn(s); err != nil {
 				return err
 			}
@@ -1221,6 +1278,9 @@ func (e *Engine) retryable(ctx context.Context, job *jobs.Job) error {
 	if cs.State != StateFailed {
 		return ErrNotRetryable.New("title", cs.Title, "state", string(cs.State))
 	}
+	if e.claimed(cs.ID) {
+		return ErrUndoing.New("title", cs.Title)
+	}
 	return e.canCarryOn(cs)
 }
 
@@ -1268,6 +1328,7 @@ func (e *Engine) applyEnded(ctx context.Context, job *jobs.Job) {
 // It returns the action's output.
 func (e *Engine) applyChange(ctx context.Context, c ResourceChange, r jobs.Reporter) (json.RawMessage, error) {
 	runner := e.opts.Runner
+	ctx = context.WithValue(ctx, applyingKey{}, applying{id: c.ID, op: c.Op})
 	// The change's steps are numbered in the order they run, the action's
 	// own first and then those of every plan the reconcile runs, so steps
 	// with the same title in different plans still read apart in the log.
@@ -1477,6 +1538,14 @@ func (e *Engine) audit(ctx context.Context, actor *auth.Actor, action string, r 
 	}
 }
 
+// denied records that the authorizer refused actor a change of r, under
+// r's scope only when the actor is one of its people (events.RefusalScope).
+func (e *Engine) denied(ctx context.Context, actor *auth.Actor, perm auth.Permission, r *store.Resource, cause error, summary string) {
+	at := &store.Resource{Meta: r.Meta}
+	at.Scope = events.RefusalScope(ctx, e.opts.Authorizer, actor, r.Scope)
+	e.audit(ctx, actor, string(perm), at, "", events.OutcomeDenied, cause, summary)
+}
+
 // refusal records a change that was allowed but didn't go through: denied
 // when a policy refused it, as a validate hook does, and failed otherwise,
 // as for settings that aren't valid. A preview that fails changes nothing
@@ -1538,25 +1607,32 @@ func (e *Engine) Undo(ctx context.Context, req UndoRequest) (*ChangeSet, error) 
 	undoable := func(cs *ChangeSet) bool {
 		return !cs.DryRun && (cs.State == StateApplied || cs.State == StateFailed)
 	}
+	notUndoable := func(cs *ChangeSet) error {
+		if cs.State == StateApplying {
+			return ErrApplying.New("title", cs.Title)
+		}
+		return ErrNotApplied.New()
+	}
 	orig, err := e.Get(ctx, req.ChangeSet)
 	if err != nil {
 		return refuse(err)
 	}
 	if !undoable(orig) {
-		return refuse(ErrNotApplied.New())
+		return refuse(notUndoable(orig))
 	}
 	if !req.DryRun {
+		// Claimed, the change set is safe from retries too (claim).
 		if !e.claimSet(orig.ID) {
 			return refuse(ErrUndoing.New("title", orig.Title))
 		}
 		defer e.release(orig.ID)
-		// Another undo may have finished between reading the change set and
-		// claiming it.
+		// Another undo may have finished, or a retry started, between
+		// reading the change set and claiming it.
 		if orig, err = e.Get(ctx, req.ChangeSet); err != nil {
 			return refuse(err)
 		}
 		if !undoable(orig) {
-			return refuse(ErrNotApplied.New())
+			return refuse(notUndoable(orig))
 		}
 	}
 	changes, err := e.undoChanges(ctx, orig)
@@ -1575,29 +1651,40 @@ func (e *Engine) Undo(ctx context.Context, req UndoRequest) (*ChangeSet, error) 
 	return e.finish(ctx, p, request, key, false)
 }
 
-// markUndone records that a change set was undone by another. Only one that
-// was applied or failed becomes undone; a change set is undone once. The
-// event goes out once the record is committed.
-func (e *Engine) markUndone(ctx context.Context, id, by store.ID) {
-	ctx = context.WithoutCancel(ctx)
-	var marked bool
-	undone, err := e.storage.Update(ctx, id, func(s *ChangeSet) error {
+// markUndone marks a change set as undone, for an undo about to be
+// written, and returns it as marked and the state it had. Only one that was
+// applied or failed becomes undone, so a change set is undone once, and not
+// while a retry carries it out again. record says so once the undo is
+// written.
+func (e *Engine) markUndone(ctx context.Context, id store.ID) (*ChangeSet, State, error) {
+	var was State
+	undone, err := e.storage.Update(context.WithoutCancel(ctx), id, func(s *ChangeSet) error {
 		switch s.State {
 		case StateApplied, StateFailed:
-			s.State, marked = StateUndone, true
-		case StateUndone:
-			// Marked already, by this undo.
+			was, s.State = s.State, StateUndone
+		case StateApplying:
+			return ErrApplying.New("title", s.Title)
 		default:
 			return ErrNotApplied.New()
 		}
 		return nil
 	})
+	return undone, was, err
+}
+
+// unmarkUndone puts back the state of a change set an undo marked as
+// undone and then didn't write, where nothing took the mark back with the
+// writes. The undo still has the change set claimed, so nothing else
+// changed it meanwhile.
+func (e *Engine) unmarkUndone(ctx context.Context, id store.ID, was State) {
+	_, err := e.storage.Update(ctx, id, func(s *ChangeSet) error {
+		if s.State == StateUndone {
+			s.State = was
+		}
+		return nil
+	})
 	if err != nil {
-		e.opts.Log.Warn("marking a change set as undone", "changeSet", id, "undoneBy", by, "error", err)
-		return
-	}
-	if marked {
-		e.afterCommit(ctx, func() { e.publishSet(ctx, events.ChangeSetUndone, undone, by) })
+		e.opts.Log.Error("putting back a change set an undo didn't undo", "changeSet", id, "error", err)
 	}
 }
 
@@ -1710,7 +1797,28 @@ func (e *Engine) undoChanges(ctx context.Context, orig *ChangeSet) ([]Change, er
 			out = append(out, Change{Op: OpCreate, Kind: c.Kind, ID: c.ID, Scope: c.Scope, Server: c.Server, Spec: c.Before, Labels: c.Labels})
 		}
 	}
+	// What the change set changed with a resource whose kind leads waits
+	// for that resource, so its reverts go first. The sort is stable, and a
+	// resource's reverts are of one kind, so they keep their order and the
+	// first of them still checks the revision.
+	slices.SortStableFunc(out, func(a, b Change) int {
+		la, lb := e.leads(a.Kind), e.leads(b.Kind)
+		switch {
+		case la && !lb:
+			return -1
+		case lb && !la:
+			return 1
+		}
+		return 0
+	})
 	return out, nil
+}
+
+// leads reports whether what a change set changes with a resource of the
+// kind waits for it (store.KindInfo.Leads).
+func (e *Engine) leads(kind string) bool {
+	k, ok := e.opts.Kinds.Get(kind)
+	return ok && k.Info().Leads
 }
 
 // unchanged reports whether an update or an action left its resource's

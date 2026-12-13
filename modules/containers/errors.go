@@ -51,7 +51,6 @@ var (
 	ErrNoLocalPort         = i18n.Define("containers.no_local_port", http.StatusConflict, "Every port the server keeps for web interfaces is taken. Remove an app's web interface first.")
 	ErrNoSnapshot          = i18n.Define("containers.no_snapshot", http.StatusConflict, "There is no snapshot of {name}'s data from before an update to put back. Roll back without its data.")
 	ErrNoParent            = i18n.Define("containers.no_parent", http.StatusUnprocessableEntity, "The server has no LAN bridge or main interface to put the network on. Name the interface in parent.")
-	ErrCheckFailed         = i18n.Define("containers.check_failed", http.StatusBadGateway, "The registry of {image} couldn't be asked: {reason}.")
 	// ErrSettingsRefused and ErrSettingsRolledBack are settings an engine
 	// didn't take: refused when it read them, before they were written, or
 	// put back after it didn't come back with them.

@@ -1,6 +1,8 @@
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
+import { failOnIntlError } from "@/test/render";
 import { kinds } from "@/test/spec-api";
+import screens from "../messages/en.json";
 import type { Kind, Resource } from "./kinds";
 import { kindColumns } from "./list";
 
@@ -16,9 +18,12 @@ describe("a kind's columns", () => {
       },
     },
   };
+  // The screens' words, with the choices' names in German.
   const intl = createIntl({
     locale: "de",
+    onError: failOnIntlError,
     messages: {
+      ...screens,
       "web.kinds.site.values.protocols.http2": "Zweite Fassung",
       "web.kinds.site.values.protocols.http3": "Dritte Fassung",
     },

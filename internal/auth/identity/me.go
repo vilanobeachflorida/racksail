@@ -156,8 +156,9 @@ type PasswordInput struct {
 }
 
 // ChangePassword sets a new password for the actor. Unless they must
-// choose a new one, the current one has to check out, and a first password
-// takes confirming it's them (recentProof).
+// choose a new one, the current one has to check out, under the same
+// attempt limits and lockouts as signing in, and a first password takes
+// confirming it's them (recentProof).
 func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in PasswordInput) error {
 	if err := requirePerson(actor); err != nil {
 		return err
@@ -169,9 +170,27 @@ func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in Pass
 	if err != nil {
 		return err
 	}
+	// The new password is checked before the current one, so a guess at
+	// the current one can't be tried without changing it.
+	if err := auth.CheckPasswordStrength(in.New, u.Username); err != nil {
+		return i18n.Invalid(i18n.Field("new", auth.ErrWeakPassword, "reason", i18n.From(err).Params["reason"]))
+	}
+	if in.New == in.Current {
+		return i18n.Invalid(i18n.Field("new", i18n.ErrBadValue, "reason", "it's the same as the current one"))
+	}
 	switch {
 	case actor.Pending == PendingPassword:
 	case u.PasswordHash != "":
+		// Checking the current password is a guess like any at signing in,
+		// and a session left open mustn't make guessing faster or get
+		// around a lockout.
+		if err := s.limiter.take(actor.IP); err != nil {
+			return err
+		}
+		if u.Locked(s.now()) {
+			s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeDenied, "locked out", "Change their password")
+			return s.lockedError(u)
+		}
 		ok, _, err := auth.VerifyPassword(ctx, u.PasswordHash, in.Current)
 		if err != nil && !errors.Is(err, auth.ErrHashFormat) {
 			return err
@@ -190,12 +209,6 @@ func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in Pass
 			s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeDenied, "no recent sign-in or confirmation", "Add a password")
 			return err
 		}
-	}
-	if err := auth.CheckPasswordStrength(in.New, u.Username); err != nil {
-		return i18n.Invalid(i18n.Field("new", auth.ErrWeakPassword, "reason", i18n.From(err).Params["reason"]))
-	}
-	if in.New == in.Current {
-		return i18n.Invalid(i18n.Field("new", i18n.ErrBadValue, "reason", "it's the same as the current one"))
 	}
 	hash, err := auth.HashPassword(ctx, in.New)
 	if err != nil {

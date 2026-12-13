@@ -226,79 +226,6 @@ func TestCheckReportsEveryProblem(t *testing.T) {
 	}
 }
 
-func TestOverlayAndLayers(t *testing.T) {
-	base := Default()
-	layer := Theme{Name: "Reseller", Tokens: Tokens{Light: Palette{Brand: "#5B21B6"}}}
-	merged, err := Overlay(base, layer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if merged.Name != "Reseller" || merged.Tokens.Light.Brand != "#5B21B6" || merged.Tokens.Light.Text != base.Tokens.Light.Text || merged.Format != 1 || len(merged.Tokens.Light.Chart) != 8 {
-		t.Errorf("merged = %+v", merged)
-	}
-
-	server := Compact()
-	server.Assets.LogoLight = "logo.svg"
-	reseller := Default()
-	reseller.ID, reseller.Name = "acme", "Acme"
-	reseller.Tokens.Density = ""
-	reseller.Tokens.Light.Accent = "#5B21B6"
-	got, err := Layers{Server: &server, Reseller: &reseller}.Resolve()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Name != "Acme" || got.Tokens.Light.Accent != "#5B21B6" || got.Assets.LogoLight != "logo.svg" || got.Tokens.Density != DensityCompact {
-		t.Errorf("resolved = %+v", got)
-	}
-	if def, err := (Layers{}).Resolve(); err != nil || def.ID != DefaultID {
-		t.Errorf("no layers = %v, %v", def.ID, err)
-	}
-	bad := Default()
-	bad.Tokens.Light.Text = "#FFFFFF"
-	if _, err := (Layers{Reseller: &bad}).Resolve(); err == nil {
-		t.Error("layers that produce unreadable text are refused")
-	}
-}
-
-func TestOverlayKeepsFontsAndBrandFilesTogether(t *testing.T) {
-	server := Default()
-	server.Tokens.Typography.Sans = Font{Family: "Acme Sans", Files: []string{"fonts/acme.woff2"}}
-	server.Tokens.Typography.Mono = Font{Family: "Acme Mono", Files: []string{"fonts/acme-mono.woff2"}}
-	server.Assets = Assets{LogoLight: "server-logo.svg", LogoDark: "server-logo-dark.svg", Favicon: "server.ico", LoginBackground: "sea.jpg"}
-
-	reseller := Default()
-	reseller.Tokens.Typography.Sans = Font{Family: "Inter Variable"}
-	reseller.Tokens.Typography.Mono = Font{}
-	reseller.Assets = Assets{LogoLight: "reseller-logo.svg"}
-
-	got, err := Layers{Server: &server, Reseller: &reseller}.Resolve()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sans := got.Tokens.Typography.Sans; sans.Family != "Inter Variable" || len(sans.Files) != 0 {
-		t.Errorf("a family named by the reseller took the server's files: %+v", sans)
-	}
-	if mono := got.Tokens.Typography.Mono; mono.Family != "Acme Mono" || len(mono.Files) != 1 {
-		t.Errorf("a font the reseller doesn't name lost the server's files: %+v", mono)
-	}
-	want := Assets{LogoLight: "reseller-logo.svg", LoginBackground: "sea.jpg"}
-	if got.Assets.LogoLight != want.LogoLight || got.Assets.LogoDark != "" || got.Assets.Favicon != "" || got.Assets.LoginBackground != want.LoginBackground {
-		t.Errorf("assets = %+v, want the reseller's brand files only, and the server's login background", got.Assets)
-	}
-
-	// A layer without brand files or fonts keeps the ones below.
-	plain := Default()
-	plain.Tokens.Typography = Typography{}
-	plain.Assets = Assets{}
-	got, err = Overlay(server, plain)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Assets.LogoDark != "server-logo-dark.svg" || got.Tokens.Typography.Sans.Files[0] != "fonts/acme.woff2" {
-		t.Errorf("overlay without fonts or brand files = %+v", got)
-	}
-}
-
 func TestPaletteColors(t *testing.T) {
 	c := Default().Tokens.Light.Colors()
 	if c["chart8"] != "#E34948" || c["accentSubtle"] != "#E0ECF9" || c["overlay"] != "#01214F66" {
@@ -386,8 +313,8 @@ func TestConsolePaletteIsChecked(t *testing.T) {
 	if !strings.Contains(problems[0].Error(), "console palette: danger must be red") {
 		t.Errorf("message: %s", problems[0].Error())
 	}
-	if _, err := (Layers{Server: &th}).Resolve(); err == nil {
-		t.Error("a layer with an unreadable console palette is refused")
+	if _, err := Parse(encode(t, th)); err == nil || !strings.Contains(err.Error(), "console palette") {
+		t.Errorf("a theme whose console palette misleads is refused: %v", err)
 	}
 }
 

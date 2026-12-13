@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
+import { useSourceLabels } from "@/app/screens/resources/labels";
 import { ChangePreview } from "@/design/components/change-preview";
 import {
   Dialog,
@@ -58,6 +59,7 @@ export function PreviewDialog<T>({
   onClose: () => void;
 }) {
   const intl = useIntl();
+  const sources = useSourceLabels();
   const { guard } = useStepUp();
   const [changeSet, setChangeSet] = useState<ChangeSet | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -106,6 +108,7 @@ export function PreviewDialog<T>({
             changeSet={changeSet as unknown as Previewed}
             kindLabel={(kind) => (kinds[kind] ? intl.formatMessage(kinds[kind]) : kind)}
             resourceName={resourceName}
+            sourceLabel={sources.source}
             onApply={run}
             onCancel={onClose}
             applying={applying}

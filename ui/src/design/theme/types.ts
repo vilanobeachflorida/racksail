@@ -176,8 +176,12 @@ export interface ThemeSpec {
   translucentTokens: string[];
   /** The font families the panel serves; any other comes with its files. */
   bundledFonts: string[];
-  protected: Record<"light" | "dark" | "highContrastLight" | "highContrastDark", ProtectedPalette>;
-  layerCss: Record<string, string>;
+  protectedPalettes: Record<
+    "light" | "dark" | "highContrastLight" | "highContrastDark",
+    ProtectedPalette
+  >;
+  /** The schema's patterns for the values the stylesheet takes as they are. */
+  patterns: Record<"shadow" | "length" | "duration", string>;
 }
 
 /** Where a problem is: one of the palettes, the console palette or the type tokens. */

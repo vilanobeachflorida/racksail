@@ -13,7 +13,7 @@ import (
 // kind gets.
 var (
 	PanelStarted     = Type{Name: "core.panel.started", Description: "The panel started.", Severity: SeverityNotice}
-	HookDisabled     = Type{Name: "core.hook.disabled", Description: "A hook failed too many times in a row and was switched off.", Severity: SeverityWarning}
+	HookDisabled     = Type{Name: "core.hook.disabled", Description: "A hook was switched off: it failed too many times in a row, or a service stopped working with its configuration patch.", Severity: SeverityWarning}
 	ChangeSetApplied = Type{Name: "core.changeset.applied", Description: "A change set was applied and its result verified.", Severity: SeverityInfo, Data: ChangeSetData{}}
 	ChangeSetFailed  = Type{Name: "core.changeset.failed", Description: "Applying a change set failed; it can be undone.", Severity: SeverityError, Data: ChangeSetData{}}
 	ChangeSetUndone  = Type{Name: "core.changeset.undone", Description: "A change set was undone by a new one.", Severity: SeverityNotice, Data: ChangeSetData{}}

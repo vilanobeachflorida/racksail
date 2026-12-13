@@ -2,7 +2,12 @@ package api
 
 import (
 	"net/http"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 // What a person chooses in the panel follows them to every browser they
@@ -63,5 +68,46 @@ func TestPreferencesFollowThePerson(t *testing.T) {
 	b.do("GET", "/api/v1/session", nil, &kept)
 	if p := kept.Preferences; p == nil || p.Mode != "light" {
 		t.Errorf("preferences after refused changes = %+v", p)
+	}
+}
+
+// Every display preference the panel keeps does what it says through the
+// stylesheet the theme renders, which the browser applies them to as
+// attributes on the root element. The first value of each is the default,
+// which sets no attribute. A value that only overrides the system's
+// setting, standard contrast or all motion, works by turning off the block
+// that follows the system; every other has a block of its own.
+func TestEveryPreferenceHasCSS(t *testing.T) {
+	def := theme.Default()
+	css := def.CSS()
+	attributes := map[string]string{"mode": "data-theme", "contrast": "data-contrast", "density": "data-density", "textSize": "data-text-size", "motion": "data-motion"}
+	overrides := map[string][]string{"contrast": {"standard"}, "motion": {"full"}}
+	found := 0
+	typ := reflect.TypeFor[Preferences]()
+	for i := range typ.NumField() {
+		f := typ.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		attr, ok := attributes[name]
+		if !ok {
+			continue
+		}
+		found++
+		values := strings.Split(f.Tag.Get("enum"), ",")
+		if len(values) < 2 {
+			t.Errorf("%s takes %v, which leaves nothing to choose", name, values)
+			continue
+		}
+		for _, v := range values[1:] {
+			sel := "[" + attr + "=\"" + v + "\"]"
+			if slices.Contains(overrides[name], v) {
+				sel = ":root:not([" + attr + "])"
+			}
+			if !strings.Contains(css, sel) {
+				t.Errorf("%s %q has no CSS: the stylesheet lacks %s", name, v, sel)
+			}
+		}
+	}
+	if found != len(attributes) {
+		t.Errorf("Preferences has %d of the %d display preferences", found, len(attributes))
 	}
 }

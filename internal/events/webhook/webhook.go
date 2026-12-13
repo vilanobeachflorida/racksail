@@ -93,12 +93,12 @@ var Kind = store.Define[WebhookSpec, WebhookStatus](store.KindInfo{
 		"Deliveries that fail are tried again for most of a day, and every attempt is kept in the webhook's delivery log.",
 	Actions: []store.Action{
 		{
-			Name: "test", Title: "Send a test", Summary: "Send a test event to the webhook",
+			Name: "test", Title: "Send a test", ChangeTitle: "Send a test event to a webhook", Summary: "Send a test event to the webhook",
 			Description: "Sends a core.webhook.ping event to the webhook right away and reports how the receiver answered. Test deliveries aren't tried again.",
 			Risk:        store.RiskLow, Output: Delivery{},
 		},
 		{
-			Name: "redeliver", Title: "Send again", Summary: "Send an earlier delivery again",
+			Name: "redeliver", Title: "Send again", ChangeTitle: "Send a webhook delivery again", Summary: "Send an earlier delivery again",
 			Description: "Sends the event of an earlier delivery once more, as a new delivery that is tried again on the usual schedule if it fails.",
 			Risk:        store.RiskLow, Input: RedeliverInput{}, Output: Delivery{},
 		},

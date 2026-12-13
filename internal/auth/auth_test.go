@@ -259,3 +259,37 @@ func TestSourceOf(t *testing.T) {
 		t.Error("HostOf keeps the port or loses the address")
 	}
 }
+
+// Whoever's grants reach a scope, for whatever they permit, is one of its
+// people; everyone else is from outside.
+func TestReaches(t *testing.T) {
+	ctx := context.Background()
+	reseller, customer, other, site := store.NewID("rsl"), store.NewID("acct"), store.NewID("acct"), store.NewID("site")
+	az := NewRoleAuthorizer(owners{customer: reseller})
+	cases := []struct {
+		name   string
+		grants []Grant
+		authz  Authorizer
+		want   bool
+	}{
+		{"an admin", []Grant{{Role: RoleAdmin, Scope: store.ServerScope()}}, az, true},
+		{"the reseller", []Grant{{Role: RoleReseller, Scope: store.ResellerScope(reseller)}}, az, true},
+		{"the account's reader", []Grant{{Role: RoleReadOnly, Scope: store.AccountScope(customer)}}, az, true},
+		{"a collaborator on one of its sites", []Grant{{Role: RoleCollaborator, Scope: store.AccountScope(customer), Object: site}}, az, true},
+		{"another account's owner", []Grant{{Role: RoleOwner, Scope: store.AccountScope(other)}}, az, false},
+		{"a grant of no role", []Grant{{Role: "visitor", Scope: store.AccountScope(customer)}}, az, false},
+		{"nobody", nil, az, false},
+		// Without the authorizer to ask, a reseller's customers aren't known.
+		{"the reseller, asking no one", []Grant{{Role: RoleReseller, Scope: store.ResellerScope(reseller)}}, nil, false},
+		{"the account's reader, asking no one", []Grant{{Role: RoleReadOnly, Scope: store.AccountScope(customer)}}, nil, true},
+	}
+	for _, c := range cases {
+		got, err := Reaches(ctx, c.authz, &Actor{Type: ActorUser, Grants: c.grants}, store.AccountScope(customer))
+		if err != nil || got != c.want {
+			t.Errorf("%s reaches the account: %v, %v; want %v", c.name, got, err, c.want)
+		}
+	}
+	if got, err := Reaches(ctx, az, nil, store.AccountScope(customer)); got || err != nil {
+		t.Errorf("no actor reaches the account: %v, %v", got, err)
+	}
+}

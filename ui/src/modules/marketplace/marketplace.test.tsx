@@ -505,10 +505,14 @@ describe("the marketplace's screens", () => {
     await userEvent.type(screen.getByRole("textbox", { name: /Title/ }), "Beta apps");
     await userEvent.type(screen.getByRole("textbox", { name: /Name/ }), "beta");
     await userEvent.type(screen.getByRole("textbox", { name: /URL/ }), "https://beta.example.com/");
-    await userEvent.type(
-      screen.getByRole("textbox", { name: /Public key/ }),
-      `# beta\n${officialKey}`,
-    );
+    const key = screen.getByRole("textbox", { name: /Public key/ });
+    // Until the key is whole, the form says it isn't one, then shows its fingerprint.
+    await userEvent.type(key, "# beta\nXcuPOUMH");
+    expect(await screen.findByText("This isn't an Ed25519 public key.")).toBeInTheDocument();
+    await userEvent.clear(key);
+    await userEvent.type(key, `# beta\n${officialKey}`);
+    expect(await screen.findAllByText((await fingerprint(officialKey)) ?? "-")).toHaveLength(2);
+    expect(screen.queryByText("This isn't an Ed25519 public key.")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
       expect(sent.some((r) => r.method === "POST" && r.path === "/api/v1/core/catalogs")).toBe(
@@ -554,7 +558,7 @@ describe("the marketplace's helpers", () => {
   it("read a catalog's key and its fingerprint", async () => {
     expect(keyOf("# acme\n\n  XcuPOUMHZ4ZlrTbiQJFYpqUi3eTHGSn+VZ6s0dFRPhc=  \n")).toBe(officialKey);
     expect(await fingerprint(officialKey)).toMatch(/^SHA256:[A-Za-z0-9+/]{43}$/);
-    expect(await fingerprint("not a key")).toBeUndefined();
+    expect(await fingerprint("not a key")).toBeNull();
   });
 
   it("have every message the screens name, in one catalog or the other", () => {

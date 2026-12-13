@@ -30,7 +30,7 @@ func (m *Module) held(ctx context.Context, acctID store.ID, state string) {
 	if err != nil {
 		return
 	}
-	closed := m.terminals.closeAccount(acct.ID, "suspended", "The account was suspended.")
+	closed := m.terminals.closeAccount(acct.ID, reasonSuspended, msgSuspendedShell)
 	var res SessionsEnded
 	client, err := agentFor(ctx, svc, acct)
 	if err == nil {
@@ -81,22 +81,32 @@ func (m *Module) requeuePerson(ctx context.Context, user store.ID) {
 	})
 }
 
-// housekeepEvery is how often old trash, uploads and log entries go.
+// housekeepEvery is how often old trash and log entries go.
 const housekeepEvery = 6 * time.Hour
 
-// housekeep empties old trash and forgets old uploads and log entries,
-// shortly after the module starts and then every few hours.
+// forgetUploadsEvery is how often uploads that were let go are removed: a
+// small part of the hour an upload waits for its next piece, so the pieces
+// of one nobody carries on with don't take the server's room for long.
+const forgetUploadsEvery = 15 * time.Minute
+
+// housekeep empties old trash and forgets old log entries, shortly after
+// the module starts and then every few hours, and removes the uploads that
+// were let go every few minutes.
 func (m *Module) housekeep(ctx context.Context) {
 	timer := time.NewTimer(2 * time.Minute)
 	defer timer.Stop()
+	uploads := time.NewTicker(forgetUploadsEvery)
+	defer uploads.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-uploads.C:
+			m.forgetUploads(ctx)
 		case <-timer.C:
+			m.sweep(ctx)
+			timer.Reset(housekeepEvery)
 		}
-		m.sweep(ctx)
-		timer.Reset(housekeepEvery)
 	}
 }
 

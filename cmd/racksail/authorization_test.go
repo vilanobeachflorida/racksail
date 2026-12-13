@@ -425,6 +425,7 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"restoreFilesTrash":          {path: map[string]string{"account": string(account.ID), "item": "20261026120000-0123abcd"}, body: map[string]any{}},
 		"deleteFilesTrashItem":       {path: map[string]string{"account": string(account.ID), "item": "20261026120000-0123abcd"}},
 		"emptyFilesTrash":            {path: map[string]string{"account": string(account.ID)}},
+		"listFilesUploads":           {path: map[string]string{"account": string(account.ID)}},
 		"startFilesUpload":           {path: map[string]string{"account": string(account.ID)}, body: map[string]any{"path": "a.bin", "size": 10}},
 		"getFilesUpload":             {path: map[string]string{"account": string(account.ID), "upload": strings.Repeat("a", 32)}},
 		"putFilesUploadPiece":        {path: map[string]string{"account": string(account.ID), "upload": strings.Repeat("a", 32), "index": "0"}, body: "a piece"},

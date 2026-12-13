@@ -152,6 +152,24 @@ var reachRules = []reachRule{
 	{on: "containers.app", fields: []string{"command", "entrypoint", "healthCheck.command", "healthCheck.shell"}, reach: reachAsks},
 	{on: "vms.machine", fields: []string{"cloudInit.userData"}, reach: reachAsks},
 	{on: "vms.template", fields: []string{"cloudInit.userData"}, reach: reachAsks},
+	// What the file manager writes into an account's files is code its
+	// sites may run, as a PHP file or a .user.ini that names a script PHP
+	// runs before every request is: saving, unpacking, compressing,
+	// copying, moving or renaming a file, putting an upload in place,
+	// changing permissions, which can make a file run, and bringing one
+	// back from the trash, which could be a web shell someone deleted.
+	// Deleting one can lift what keeps a folder's files from being served,
+	// as an .htaccess file does. None of them is a change set to preview.
+	{on: "saveFilesContent", reach: reachAsks},
+	{on: "extractFiles", reach: reachAsks},
+	{on: "compressFiles", reach: reachAsks},
+	{on: "copyFiles", reach: reachAsks},
+	{on: "moveFiles", reach: reachAsks},
+	{on: "renameFilesEntry", reach: reachAsks},
+	{on: "finishFilesUpload", reach: reachAsks},
+	{on: "changeFilesPermissions", reach: reachAsks},
+	{on: "restoreFilesTrash", reach: reachAsks},
+	{on: "trashFiles", reach: reachAsks},
 
 	// Who may sign in, by what isn't a secret: the public keys that sign
 	// in to an account's files, its shell, a machine or the VPN, the people
@@ -208,6 +226,9 @@ var reachRules = []reachRule{
 	{on: "containers.stack", fields: []string{"web.access"}, keepsOut: true, reach: reachAsks},
 	{on: "vms.machine", fields: []string{"networks.forwards"}, reach: reachAsks},
 	{on: "home.vpn", fields: []string{"from", "reach"}, keepsOut: true, reach: reachAsks},
+	// The networks a mesh device routes for the others, which every device
+	// of the mesh then reaches through it.
+	{on: "approveHomeMeshRoutes", reach: reachAsks},
 	{on: "home.ups", fields: []string{"share"}, keepsOut: true, reach: reachAsks},
 	{on: "home.sso_app", fields: []string{"publicPaths"}, reach: reachAsks},
 	{on: "shares.share", fields: []string{"guest", "access", "nfs.clients", "protocols"}, reach: reachAsks},
@@ -259,6 +280,9 @@ var reachRules = []reachRule{
 	// shell or malware, code that can take commands from or send data to
 	// addresses the call doesn't show.
 	{on: "restoreSecurityQuarantined", reach: reachAsks},
+	// Leaving safe mode lets every add-on run again, whichever had safe
+	// mode turned on.
+	{on: "leaveSafeMode", reach: reachAsks},
 
 	// Add-ons' kinds and actions, whose fields aren't known until the
 	// add-on is installed, so no rule here can say which reach an address.

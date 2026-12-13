@@ -51,6 +51,9 @@ type Source struct {
 	Name string `json:"name,omitempty" doc:"Which contributor it was, such as an add-on's id and version"`
 	// Hook is the hook point the contribution came through.
 	Hook string `json:"hook,omitempty" doc:"The hook point the contribution came through"`
+	// Label is how people know the contributor, such as an add-on's name
+	// and version or a module's name, when it has one.
+	Label string `json:"label,omitempty" doc:"How people know the contributor, such as an add-on's name and version or a module's name"`
 }
 
 // RequestSource is the source of changes the requester asked for.

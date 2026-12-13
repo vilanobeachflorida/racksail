@@ -258,8 +258,7 @@ func (a addonReconciler) Apply(ctx context.Context, obj *store.Object[AddonSpec,
 		st.State, st.Health, st.Hooks = StateStopped, "", 0
 		st.Slice, st.MemoryMB, st.CPUPercent = "", 0, 0
 		if obj.Spec.Enabled {
-			st.State = StateSafeMode
-			st.Message = "Safe mode is on, so the add-on doesn't run."
+			r.heldBySafeMode(&st)
 		}
 		return st, nil
 	}
@@ -889,13 +888,32 @@ func (r *Runtime) markAll(ctx context.Context) {
 				continue
 			}
 			st := obj.Status
-			st.State, st.Health, st.Hooks = StateSafeMode, "", 0
-			st.Message = "Safe mode is on, so the add-on doesn't run."
+			r.heldBySafeMode(&st)
 			if err := store.SetStatus(context.WithoutCancel(ctx), r.opts.Store, obj.ID, st); err != nil {
 				r.opts.Log.Warn("recording safe mode in an add-on's status", "addon", obj.Spec.ID, "error", err)
 			}
 		}
 	}
+}
+
+// heldBySafeMode records in the status of an add-on that is on that safe
+// mode keeps it from running, and why safe mode is on.
+func (r *Runtime) heldBySafeMode(st *AddonStatus) {
+	var reasons []string
+	if r.opts.SafeMode != nil {
+		for _, src := range r.opts.SafeMode.Status().Sources {
+			if reason := strings.TrimSpace(src.Reason); reason != "" {
+				reasons = append(reasons, reason)
+			}
+		}
+	}
+	reason := strings.Join(reasons, " ")
+	if reason == "" {
+		reason = "no reason given"
+	}
+	e := ErrSafeMode.New("reason", reason)
+	st.State, st.Health, st.Hooks = StateSafeMode, "", 0
+	st.Message, st.Code, st.Params = e.Message, e.Code, e.Params
 }
 
 func (r *Runtime) record(ctx context.Context, actor *auth.Actor, action, summary string) {

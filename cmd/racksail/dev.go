@@ -453,6 +453,16 @@ func (r devRouter) Traffic(context.Context) (edge.Traffic, error) {
 	return r.edge.Traffic(), nil
 }
 
+// racksail dev's edge can be given port 0, which only it can resolve.
+var _ edge.Listener = devRouter{}
+
+// Listening says where the edge listens, with the ports it got for those
+// left to the system.
+func (r devRouter) Listening(context.Context) (httpAddr, httpsAddr string, err error) {
+	httpAddr, httpsAddr = r.edge.Addrs()
+	return httpAddr, httpsAddr, nil
+}
+
 // Certificates lists the certificates the edge serves.
 func (r devRouter) Certificates(ctx context.Context) ([]edge.Certificate, error) {
 	return r.edge.Certificates(ctx), nil

@@ -2,16 +2,61 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
+
+// A request made in the panel's own process, as the assistant's tools are,
+// can come with no body at all rather than an empty one. The operations
+// that read their body themselves take it as an empty body, as they do
+// over HTTP, instead of reading from nothing.
+func TestOperationsTakeAMissingBodyAsAnEmptyOne(t *testing.T) {
+	s := newStack(t, RateLimit{})
+	var cs changeset.ChangeSet
+	create := map[string]any{"spec": map[string]any{"domains": []string{"nobody.example.com"}, "content": "v1"}, "scope": store.AccountScope(s.account)}
+	if resp := s.call("owner", "POST", "/api/v1/test/sites", create, &cs); resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("create = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	site := s.finish("owner", &cs).Changes[0].ID
+	actor := s.actors["owner"]
+	call := func(method, path string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(auth.WithActor(context.Background(), actor), method, path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if req.Body != nil {
+			t.Fatal("the request has a body")
+		}
+		rec := httptest.NewRecorder()
+		s.server.API().Adapter().ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	// An action that takes no input reads its body as empty.
+	if code, body := call(http.MethodPost, "/api/v1/test/sites/"+string(site)+"/actions/rebuild?dryRun=true"); code != http.StatusOK || !strings.Contains(body, `"dryRun":true`) {
+		t.Errorf("an action without a body = %d %s", code, body)
+	}
+	// Operations that need a body say it has none.
+	for method, path := range map[string]string{
+		http.MethodPost: "/api/v1/test/sites",
+		http.MethodPut:  "/api/v1/test/sites/" + string(site),
+	} {
+		if code, body := call(method, path+"?dryRun=true"); code != http.StatusBadRequest || !strings.Contains(body, "the request has no body") {
+			t.Errorf("%s %s without a body = %d %s", method, path, code, body)
+		}
+	}
+}
 
 // bodySample has a field of every shape a body decoded with readJSON has.
 type bodySample struct {

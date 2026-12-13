@@ -300,18 +300,18 @@ var Customer = store.Define[CustomerSpec, CustomerStatus](store.KindInfo{
 			Risk:        store.RiskMedium, Reversible: true,
 		},
 		{
-			Name: ActionThrottleAccount, Title: "Slow down", Summary: "Slow the account down",
+			Name: ActionThrottleAccount, Title: "Slow down", ChangeTitle: "Slow a customer down", Summary: "Slow the account down",
 			Description: "Gives the account's processes the CPU time and disk share the plan sets for throttled accounts, until the throttle is lifted. " +
 				"Racksail also does this on its own when an account stays over a limit whose plan says throttle.",
 			Risk: store.RiskMedium, Reversible: true, Past: "throttled", Input: ThrottleInput{},
 		},
 		{
-			Name: ActionUnthrottle, Title: "Stop slowing down", Summary: "Lift the account's throttle",
+			Name: ActionUnthrottle, Title: "Stop slowing down", ChangeTitle: "Stop slowing a customer down", Summary: "Lift the account's throttle",
 			Description: "Gives the account back what its plan allows.",
 			Risk:        store.RiskLow, Reversible: true, Past: "unthrottled",
 		},
 		{
-			Name: ActionNotifyCustomer, Title: "Email the customer", Summary: "Send the customer an email",
+			Name: ActionNotifyCustomer, Title: "Email the customer", ChangeTitle: "Email a customer", Summary: "Send the customer an email",
 			Description: "Sends the welcome email again, or a message, to the account's contact, or its own people when it has none, " +
 				"in their language and signed with the brand of their reseller or the server.",
 			Risk: store.RiskLow, Past: "notified", Input: NotifyInput{}, Output: NotifyOutput{},

@@ -304,8 +304,12 @@ func (r *previewReconciler) PlanAction(ctx context.Context, req reconcile.Action
 	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: steps}}, err
 }
 
-// defaultPreview gives a new preview its port.
+// defaultPreview gives a new preview its port, which stays when new
+// settings leave it out.
 func defaultPreview(ctx context.Context, obj *store.Object[PreviewSpec, PreviewStatus]) error {
+	if was, ok := store.Previous(ctx, obj); ok && obj.Spec.Port == 0 {
+		obj.Spec.Port = was.Port
+	}
 	if obj.Spec.Port != 0 {
 		return nil
 	}

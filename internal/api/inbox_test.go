@@ -77,6 +77,11 @@ func TestInbox(t *testing.T) {
 			if it.Category != "resource" || it.Severity != "error" || it.Subject != site || it.Kind != "test.site" || !strings.Contains(it.Title, "broken.test") {
 				t.Errorf("site item = %+v", it)
 			}
+			// Its status's code comes along, to say the message in the
+			// person's language.
+			if it.Message == "" || it.MessageCode == "" {
+				t.Errorf("the site item's message has no code: %+v", it)
+			}
 		}
 	}
 	// The admin also sees the server's updates; others see nothing of it.

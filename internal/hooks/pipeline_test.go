@@ -314,55 +314,237 @@ func TestConfigChecksInvariantsAndOverride(t *testing.T) {
 	}
 }
 
-type failingChecker struct{ err error }
-
-func (f failingChecker) Check(ctx context.Context, server store.ID, hc reconcile.HealthCheck) error {
-	return f.err
+// edgeSpec and edgeKind are a resource whose reconciler writes Caddy's
+// configuration with its system hooks' patches, for the rollback test.
+type edgeSpec struct {
+	Listen string `json:"listen"`
 }
 
-type simExecutor struct{ client agent.Client }
+var edgeKind = store.Define[edgeSpec, store.Status](store.KindInfo{
+	Name: "test.edge", Prefix: "edge", Scope: store.ScopeServer, Title: "Edge", Plural: "edges",
+	Description: "Caddy's configuration, for testing configuration patches.",
+})
 
-func (e simExecutor) Run(ctx context.Context, steps []agent.Step) ([]agent.StepResult, error) {
-	var out []agent.StepResult
-	for _, s := range steps {
-		raw, err := json.Marshal(s.Input)
-		if err != nil {
-			return out, err
-		}
-		if _, err := e.client.Call(ctx, s.Op, raw, agent.CallOptions{}); err != nil {
-			return out, err
-		}
+const edgeFile = "/etc/racksail/generated/caddy.json"
+
+type edgeReconciler struct{ hooks *Runner }
+
+func (e edgeReconciler) Plan(ctx context.Context, obj *store.Object[edgeSpec, store.Status], req reconcile.Request) (reconcile.Plan, error) {
+	res, err := e.hooks.PatchConfig(ctx, "caddy", "config", map[string]any{"listen": obj.Spec.Listen})
+	if err != nil {
+		return reconcile.Plan{}, err
 	}
-	return out, nil
+	raw, err := json.Marshal(res.Config)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	return reconcile.Plan{Steps: []agent.Step{
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: filepath.Dir(edgeFile), Mode: 0o755}),
+		agent.WriteFile.Step(agent.WriteFileInput{Path: edgeFile, Content: raw, Mode: 0o644}),
+	}, Checks: []reconcile.HealthCheck{{Name: "edge", Type: reconcile.CheckUnit, Target: "racksail-edge.service"}}}, nil
 }
 
-func TestRolloutPutsThePreviousFileBack(t *testing.T) {
+func (edgeReconciler) Apply(ctx context.Context, obj *store.Object[edgeSpec, store.Status], plan reconcile.Plan, ex reconcile.Executor) (store.Status, error) {
+	st := obj.Status
+	return st, reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st, time.Now())
+}
+
+// edgeChecker says the edge works unless the file it reads has a setting
+// it can't serve with, or always fails when down is set.
+type edgeChecker struct {
+	m    *sim.Machine
+	down bool
+}
+
+func (c edgeChecker) Check(ctx context.Context, _ store.ID, hc reconcile.HealthCheck) error {
+	data, _ := c.m.Backend().Files.ReadFile(ctx, edgeFile, 0)
+	if c.down || strings.Contains(string(data), "broken") {
+		return reconcile.ErrCheckFailed.New("check", hc.Name, "reason", "the edge doesn't answer")
+	}
+	return nil
+}
+
+// A patch the service's own check passes, but which the service doesn't
+// come back healthy with, is rolled back: the configuration is written
+// again without it, and its hook is switched off at the point, with an
+// event for admins, who may switch it back on. The patches that work stay,
+// whichever hook's comes first, and so does a patch that wasn't to blame,
+// as when the service fails without it too.
+func TestPatchesThatBreakAServiceAreRolledBack(t *testing.T) {
 	ctx := context.Background()
-	m := sim.New(sim.Options{})
-	ex := simExecutor{client: agent.NewLocal(m.Backend(), nil)}
-	path := "/etc/racksail/generated/caddy.json"
-	write := func(content string) agent.Step {
-		return agent.WriteFile.Step(agent.WriteFileInput{Path: path, Content: []byte(content), Mode: 0o644})
-	}
-	if _, err := ex.Run(ctx, []agent.Step{agent.EnsureDir.Step(agent.EnsureDirInput{Path: "/etc/racksail/generated", Mode: 0o755}), write("old")}); err != nil {
+	kinds := store.NewKindRegistry()
+	if err := kinds.Register(edgeKind); err != nil {
 		t.Fatal(err)
 	}
-	read := func() string {
-		data, _ := m.Backend().Files.ReadFile(ctx, path, 0)
-		return string(data)
+	st := store.NewMemory(kinds)
+	m := sim.New(sim.Options{})
+	bus := events.NewMemory(10)
+	reg := newRegistry()
+	var checks atomic.Int32
+	caddyConfig(t, reg, &checks)
+	hooks := &Runner{Registry: reg, Events: bus, Audit: bus}
+	recs := reconcile.NewRegistry()
+	if err := recs.Register(reconcile.Typed(edgeKind, edgeReconciler{hooks: hooks})); err != nil {
+		t.Fatal(err)
 	}
-	ro := Rollout{Service: "Caddy", Write: write("new"), Restore: write("old"), Checks: []reconcile.HealthCheck{{Name: "caddy", Type: "unit", Target: "racksail-edge.service"}}}
-	if err := ro.Apply(ctx, ex, failingChecker{}, ""); err != nil || read() != "new" {
-		t.Fatalf("a rollout that works keeps the new file: %v, %q", err, read())
+	checker := &edgeChecker{m: m}
+	runner := &reconcile.Runner{Store: st, Agent: agent.NewLocal(m.Backend(), nil), Registry: recs, Checker: checker}
+	patch := func(owner, setting string) Registration {
+		return Registration{Point: "system.caddy.config", Kind: System, Owner: owner,
+			OnConfig: func(ctx context.Context, p *ConfigPatch) error { p.Config[setting] = true; return nil }}
 	}
-	ro.Write = write("broken")
-	ro.Restore = write("new")
-	err := ro.Apply(ctx, ex, failingChecker{err: errors.New("the edge doesn't answer")}, "")
-	if !errors.Is(err, ErrRolledBack) || read() != "new" {
-		t.Errorf("a failed check puts the previous file back: %v, %q", err, read())
+	for _, r := range []Registration{patch("addon:cdn", "encode"), patch("addon:fancy", "broken")} {
+		if err := reg.Register(r); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if len(ro.Steps()) != 1 {
-		t.Errorf("steps = %+v", ro.Steps())
+	obj, _ := edgeKind.Encode(edgeKind.New(store.ServerScope(), edgeSpec{Listen: ":443"}))
+	if err := st.Write(ctx, store.WriteMeta{}, func(tx store.Tx) error { return tx.Create(ctx, obj) }); err != nil {
+		t.Fatal(err)
+	}
+	file := func() map[string]any {
+		data, _ := m.Backend().Files.ReadFile(ctx, edgeFile, 0)
+		var doc map[string]any
+		_ = json.Unmarshal(data, &doc)
+		return doc
+	}
+
+	if err := runner.Reconcile(ctx, obj.ID, nil); err != nil {
+		t.Fatalf("the patches that break the edge are rolled back, and the edge works: %v", err)
+	}
+	if doc := file(); doc["broken"] != nil || doc["encode"] != true || doc["listen"] != ":443" {
+		t.Errorf("the configuration after the rollback = %v", doc)
+	}
+	got, _ := edgeKind.Get(ctx, st, obj.ID)
+	if got.Status.Phase != store.PhaseReady {
+		t.Errorf("the edge is %s: %s", got.Status.Phase, got.Status.Message)
+	}
+	disabled := reg.Disabled()
+	if len(disabled) != 1 || disabled[0].Owner != "addon:fancy" || disabled[0].Failures != 1 ||
+		disabled[0].Reason != "The service caddy didn't work with the new configuration, so the previous one was put back: The edge health check didn't pass: the edge doesn't answer." {
+		t.Fatalf("the hooks switched off = %+v", disabled)
+	}
+	evs, _, _ := bus.QueryEvents(ctx, events.Query{Types: []string{events.HookDisabled.Name}})
+	if len(evs) != 1 || !strings.HasPrefix(evs[0].Message, "addon:fancy was switched off on system.caddy.config: The service caddy didn't work") {
+		t.Errorf("events = %+v", evs)
+	}
+
+	// A broken patch whose hook comes before one that works goes, and
+	// the one that works stays.
+	if err := reg.Register(patch("addon:alpha", "broken")); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Reconcile(ctx, obj.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if doc := file(); doc["encode"] != true || doc["broken"] != nil {
+		t.Errorf("the configuration = %v", doc)
+	}
+	if disabled := reg.Disabled(); len(disabled) != 2 || disabled[0].Owner != "addon:fancy" || disabled[1].Owner != "addon:alpha" {
+		t.Errorf("the hooks switched off = %+v", disabled)
+	}
+
+	// When no patch alone is to blame, they all go.
+	if err := reg.Enable(ctx, "addon:fancy", "system.caddy.config"); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Enable(ctx, "addon:alpha", "system.caddy.config"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Reconcile(ctx, obj.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if doc := file(); doc["encode"] != nil || doc["broken"] != nil {
+		t.Errorf("the configuration = %v", doc)
+	}
+	if disabled := reg.Disabled(); len(disabled) != 3 {
+		t.Errorf("the hooks switched off = %+v", disabled)
+	}
+	if err := reg.Enable(ctx, "addon:cdn", "system.caddy.config"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Reconcile(ctx, obj.ID, nil); err != nil || file()["encode"] != true {
+		t.Errorf("a patch that works, switched back on, stays: %v, %v", file(), err)
+	}
+
+	// When the edge fails without the patch too, the patch wasn't to
+	// blame: the reconcile fails and the hook stays on.
+	checker.down = true
+	if err := runner.Reconcile(ctx, obj.ID, nil); !errors.Is(err, reconcile.ErrCheckFailed) {
+		t.Errorf("an edge that's down: %v", err)
+	}
+	if len(reg.For("system.caddy.config", System)) != 1 {
+		t.Errorf("a hook that wasn't to blame was switched off: %+v", reg.Disabled())
+	}
+	checker.down = false
+	if err := runner.Reconcile(ctx, obj.ID, nil); err != nil || file()["encode"] != true {
+		t.Errorf("once the edge is back, the patch is in its configuration again: %v, %v", file(), err)
+	}
+
+	// A preview, outside any reconcile, keeps every patch.
+	res, err := hooks.PatchConfig(ctx, "caddy", "config", map[string]any{"listen": ":443"})
+	if err != nil || len(res.Applied) != 1 {
+		t.Errorf("a preview = %+v, %v", res, err)
+	}
+}
+
+// reloadingAgent writes the edge's configuration as the edge reloads it,
+// which refuses one with a setting it can't serve with, after the
+// service's own check passed it.
+type reloadingAgent struct{ agent.Client }
+
+func (a reloadingAgent) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	var in agent.WriteFileInput
+	if op == agent.WriteFile.Name() && !opts.Check && json.Unmarshal(input, &in) == nil && in.Path == edgeFile && strings.Contains(string(in.Content), "broken") {
+		return nil, agent.ErrFailed.New("op", op, "reason", "caddy refused to reload with it")
+	}
+	return a.Client.Call(ctx, op, input, opts)
+}
+
+// A patch the service won't reload with, though its own check passed it,
+// is rolled back as one it fails its health checks with is: the
+// configuration is written without it, and its hook is switched off.
+func TestPatchesAServiceWontReloadWithAreRolledBack(t *testing.T) {
+	ctx := context.Background()
+	kinds := store.NewKindRegistry()
+	if err := kinds.Register(edgeKind); err != nil {
+		t.Fatal(err)
+	}
+	st := store.NewMemory(kinds)
+	m := sim.New(sim.Options{})
+	bus := events.NewMemory(10)
+	reg := newRegistry()
+	var checks atomic.Int32
+	caddyConfig(t, reg, &checks)
+	hooks := &Runner{Registry: reg, Events: bus, Audit: bus}
+	recs := reconcile.NewRegistry()
+	if err := recs.Register(reconcile.Typed(edgeKind, edgeReconciler{hooks: hooks})); err != nil {
+		t.Fatal(err)
+	}
+	runner := &reconcile.Runner{Store: st, Agent: reloadingAgent{agent.NewLocal(m.Backend(), nil)}, Registry: recs, Checker: &edgeChecker{m: m}}
+	for _, setting := range []string{"encode", "broken"} {
+		if err := reg.Register(Registration{Point: "system.caddy.config", Kind: System, Owner: "addon:" + setting,
+			OnConfig: func(ctx context.Context, p *ConfigPatch) error { p.Config[setting] = true; return nil }}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	obj, _ := edgeKind.Encode(edgeKind.New(store.ServerScope(), edgeSpec{Listen: ":443"}))
+	if err := st.Write(ctx, store.WriteMeta{}, func(tx store.Tx) error { return tx.Create(ctx, obj) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Reconcile(ctx, obj.ID, nil); err != nil {
+		t.Fatalf("the patch the edge won't reload with is rolled back, and the edge works: %v", err)
+	}
+	data, _ := m.Backend().Files.ReadFile(ctx, edgeFile, 0)
+	var doc map[string]any
+	_ = json.Unmarshal(data, &doc)
+	if doc["broken"] != nil || doc["encode"] != true {
+		t.Errorf("the configuration after the rollback = %v", doc)
+	}
+	disabled := reg.Disabled()
+	if len(disabled) != 1 || disabled[0].Owner != "addon:broken" ||
+		disabled[0].Reason != "The service caddy didn't work with the new configuration, so the previous one was put back: The WriteFile operation failed: caddy refused to reload with it." {
+		t.Errorf("the hooks switched off = %+v", disabled)
 	}
 }
 
@@ -370,6 +552,10 @@ func TestAppliedRecordsContributions(t *testing.T) {
 	ctx := context.Background()
 	audit := events.NewMemory(10)
 	r := newRegistry()
+	if err := r.Register(Registration{Point: "web.site.*.applied", Kind: Observe, Owner: "addon:cdn", Label: "CDN 2.0",
+		OnObserve: func(context.Context, *Context) {}}); err != nil {
+		t.Fatal(err)
+	}
 	runner := &Runner{Registry: r, Audit: audit}
 	cs := testChangeSet()
 	cs.Title = "Create site"
@@ -401,8 +587,9 @@ func TestAppliedRecordsContributions(t *testing.T) {
 	if helper.Actor.Type != auth.ActorAddon || helper.Actor.User != cs.Actor.ID || helper.Subject != zone || helper.ChangeSet != cs.ID || helper.Action != "web.site.create.plan" {
 		t.Errorf("the add-on's contribution = %+v", helper)
 	}
-	if cdn := byActor["cdn"]; cdn.Action != "core.hook.contribute" || !strings.Contains(string(cdn.Details), "caddy.json") {
-		t.Errorf("the configuration patch = %+v", cdn)
+	// The patch's record names the add-on the way people know it.
+	if cdn := byActor["cdn"]; cdn.Action != "core.hook.contribute" || !strings.Contains(string(cdn.Details), "caddy.json") || !strings.Contains(string(cdn.Details), `"label":"CDN 2.0"`) {
+		t.Errorf("the configuration patch = %+v %s", cdn, cdn.Details)
 	}
 }
 

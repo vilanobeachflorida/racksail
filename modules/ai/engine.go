@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -311,6 +312,15 @@ type turn struct {
 func (e *engine) answer(h *hold, t *turn) {
 	go func() {
 		defer h.release()
+		// Nothing above this goroutine would recover a panic, which would
+		// end the whole panel with every job under way: the answer fails
+		// instead.
+		defer func() {
+			if p := recover(); p != nil {
+				e.m.logger().Error("writing an assistant's answer panicked", "conversation", t.conv.ID, "panic", p, "stack", string(debug.Stack()))
+				h.st.publish(StreamEvent{Type: "state", State: "failed", Model: t.model.Ref, Error: streamError(i18n.ErrInternal.New())})
+			}
+		}()
 		e.run(h.ctx, t, h.st)
 	}()
 }
@@ -1161,7 +1171,16 @@ const maxBody = 1 << 20
 // dispatch calls an API operation as the assistant, through the panel's
 // own API, so it is authorized, validated, previewed and recorded as any
 // request is.
-func (e *engine) dispatch(ctx context.Context, tool Tool, args map[string]json.RawMessage, dryRun bool) (int, []byte, error) {
+func (e *engine) dispatch(ctx context.Context, tool Tool, args map[string]json.RawMessage, dryRun bool) (status int, out []byte, err error) {
+	// The operation runs in this goroutine rather than behind the API's
+	// own middleware, so a handler that panics is answered here as the
+	// middleware would, rather than take the panel down.
+	defer func() {
+		if p := recover(); p != nil {
+			e.m.logger().Error("an assistant's tool call panicked", "tool", tool.Name, "panic", p, "stack", string(debug.Stack()))
+			status, out, err = 0, nil, i18n.ErrInternal.New()
+		}
+	}()
 	a := e.m.humaAPI()
 	if a == nil {
 		return 0, nil, errors.New("the API isn't ready")
@@ -1196,16 +1215,19 @@ func (e *engine) dispatch(ctx context.Context, tool Tool, args map[string]json.R
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
-	var body io.Reader
+	// A call without a body has an empty one, as a request over HTTP does,
+	// since operations read what they're sent whether or not it's there.
+	var body io.Reader = http.NoBody
+	hasBody := false
 	if raw, ok := args["body"]; ok && len(raw) > 0 && string(raw) != "null" {
-		body = bytes.NewReader(raw)
+		body, hasBody = bytes.NewReader(raw), true
 	}
 	req, err := http.NewRequestWithContext(ctx, tool.Method, target, body)
 	if err != nil {
 		return 0, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	if body != nil {
+	if hasBody {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if tool.Mutating {

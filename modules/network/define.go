@@ -36,7 +36,7 @@ var Settings = store.Define[SettingsSpec, SettingsStatus](store.KindInfo{
 		"the outbound mail check connects to. Changes to interfaces, addresses, routes and bridges are applied on probation: unless someone keeps " +
 		"them from the panel within 60 seconds, the server goes back to the configuration before.",
 	Actions: []store.Action{{
-		Name: ActionApplyAgain, Title: "Apply again", Summary: "Apply the network configuration again after it was rolled back",
+		Name: ActionApplyAgain, Title: "Apply again", ChangeTitle: "Apply the network settings again", Summary: "Apply the network configuration again after it was rolled back",
 		Description: "Applies the network configuration the interfaces, addresses, routes and bridges describe again, after a change was rolled back " +
 			"because nobody kept it in time. It is on probation again: keep it from the panel within 60 seconds, or it is rolled back once more.",
 		Risk: store.RiskHigh, Past: "applied_again",
@@ -126,7 +126,7 @@ var Address = store.Define[AddressSpec, AddressStatus](store.KindInfo{
 		{Name: "interface", Path: "interface"},
 	},
 	Actions: []store.Action{{
-		Name: ActionTakeOver, Title: "Move here", Summary: "Route a failover address to this server",
+		Name: ActionTakeOver, Title: "Move here", ChangeTitle: "Move an IP address to this server", Summary: "Route a failover address to this server",
 		Description: "Asks the address's failover provider to route it to this server, as when the server it was on failed. " +
 			"The provider moves it within a few seconds to a minute.",
 		Risk: store.RiskMedium, Past: "taken_over",
@@ -203,17 +203,17 @@ var Firewall = store.Define[FirewallSpec, FirewallStatus](store.KindInfo{
 		"addresses that keep failing to sign in to SSH, SFTP, the panel, mail, WordPress or file shares over SMB and WebDAV.",
 	Actions: []store.Action{
 		{
-			Name: ActionBan, Title: "Ban an address", Summary: "Ban an address for a while",
+			Name: ActionBan, Title: "Ban an address", ChangeTitle: "Ban an address", Summary: "Ban an address for a while",
 			Description: "Drops everything from an address or network for a while, a day unless said otherwise. Addresses on the allow list can't be banned.",
 			Risk:        store.RiskMedium, Input: BanInput{}, Past: "banned",
 		},
 		{
-			Name: ActionUnban, Title: "Lift a ban", Summary: "Lift an address's ban",
+			Name: ActionUnban, Title: "Lift a ban", ChangeTitle: "Lift a ban", Summary: "Lift an address's ban",
 			Description: "Lets a banned address in again, whichever watcher banned it.",
 			Risk:        store.RiskLow, Input: UnbanInput{}, Past: "unbanned",
 		},
 		{
-			Name: ActionRefreshCountries, Title: "Refresh country lists", Summary: "Download the countries' address lists again",
+			Name: ActionRefreshCountries, Title: "Refresh country lists", ChangeTitle: "Refresh the firewall's country lists", Summary: "Download the countries' address lists again",
 			Description: "Downloads the regional internet registries' lists of which addresses are whose again, and blocks the blocked countries' new ones. " +
 				"Racksail does this every day while countries are blocked.",
 			Risk: store.RiskLow, Long: true, Past: "countries_refreshed",

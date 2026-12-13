@@ -20,13 +20,13 @@ var Destination = store.Define[DestinationSpec, DestinationStatus](store.KindInf
 	Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskMedium, Delete: store.RiskHigh},
 	Actions: []store.Action{
 		{
-			Name: "check", Title: "Check now", Summary: "Check the repository's integrity and test a restore",
+			Name: "check", Title: "Check now", ChangeTitle: "Check a backup destination", Summary: "Check the repository's integrity and test a restore",
 			Description: "Checks the repository's structure and reads part of its data back, then restores a sample of the newest backup into a scratch directory " +
 				"and compares it, as the monthly check does. The result is kept with the destination's restore tests.",
 			Risk: store.RiskLow, Output: RunOutput{}, Long: true, Past: "checked",
 		},
 		{
-			Name: "prune", Title: "Give back space", Summary: "Forget the backups no policy keeps and give back their space",
+			Name: "prune", Title: "Give back space", ChangeTitle: "Give back space on a backup destination", Summary: "Forget the backups no policy keeps and give back their space",
 			Description: "Forgets every backup older than its policy keeps, then removes the data no backup left uses. This runs on its own every few days.",
 			Risk:        store.RiskMedium, Output: RunOutput{}, Long: true, Destructive: true, Past: "pruned",
 		},
@@ -85,7 +85,7 @@ var Policy = store.Define[PolicySpec, PolicyStatus](store.KindInfo{
 		{Name: "resource", Path: "target.resources"},
 	},
 	Actions: []store.Action{{
-		Name: "run", Title: "Back up now", Summary: "Back up what the policy takes now",
+		Name: "run", Title: "Back up now", ChangeTitle: "Run a backup policy", Summary: "Back up what the policy takes now",
 		Description: "Starts a backup of everything the policy takes, to each of its destinations, and answers with the job that does it. " +
 			"Scheduled backups go on as before.",
 		Risk: store.RiskLow, Output: RunOutput{}, Long: true, Past: "ran",
@@ -119,7 +119,7 @@ var Schedule = store.Define[ScheduleSpec, ScheduleStatus](store.KindInfo{
 		"changed since, and keeps as many as it says. Files, folders and resources can be restored from any of them in the time browser.",
 	Indexes: []store.Index{{Name: "name", Path: "name", Unique: true, Conflict: ErrSchedTaken}},
 	Actions: []store.Action{{
-		Name: "snapshot", Title: "Snapshot now", Summary: "Take a snapshot now",
+		Name: "snapshot", Title: "Snapshot now", ChangeTitle: "Take a snapshot of what a schedule targets", Summary: "Take a snapshot now",
 		Description: "Takes a snapshot of what the schedule targets now, beside the scheduled ones, and keeps it as they are kept.",
 		Risk:        store.RiskLow, Output: RunOutput{}, Past: "snapshotted",
 	}},
@@ -208,7 +208,7 @@ var Replication = store.Define[ReplicationSpec, ReplicationStatus](store.KindInf
 	Indexes: []store.Index{{Name: "name", Path: "name", Unique: true, Conflict: ErrReplTaken}, {Name: "to", Path: "to"}},
 	Risks:   store.Risks{Create: store.RiskMedium},
 	Actions: []store.Action{{
-		Name: "replicate", Title: "Copy now", Summary: "Copy to the standby now",
+		Name: "replicate", Title: "Copy now", ChangeTitle: "Run a replication", Summary: "Copy to the standby now",
 		Description: "Sends what changed since the last copy to the standby server now, beside the scheduled copies.",
 		Risk:        store.RiskLow, Output: RunOutput{}, Long: true, Past: "replicated",
 	}},

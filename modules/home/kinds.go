@@ -832,6 +832,10 @@ func validateVPN(ctx context.Context, obj, old *store.Object[VPNSpec, VPNStatus]
 
 // defaultPeer gives a new peer the next free address of its VPN.
 func defaultPeer(ctx context.Context, obj *store.Object[VPNPeerSpec, VPNPeerStatus]) error {
+	// The address a peer was given stays when new settings leave it out.
+	if was, ok := store.Previous(ctx, obj); ok && obj.Spec.Address == "" && was.VPN == obj.Spec.VPN {
+		obj.Spec.Address = was.Address
+	}
 	if obj.Spec.Address != "" || obj.Spec.VPN == "" {
 		return nil
 	}
@@ -1090,7 +1094,12 @@ func validateSSOApp(_ context.Context, obj, _ *store.Object[SSOAppSpec, SSOAppSt
 	return f.err()
 }
 
-func defaultOIDCClient(_ context.Context, obj *store.Object[OIDCClientSpec, OIDCClientStatus]) error {
+func defaultOIDCClient(ctx context.Context, obj *store.Object[OIDCClientSpec, OIDCClientStatus]) error {
+	// The app's client ID stays when new settings leave it out, even when
+	// its name changes, since the app is set up with it.
+	if was, ok := store.Previous(ctx, obj); ok && obj.Spec.ClientID == "" {
+		obj.Spec.ClientID = was.ClientID
+	}
 	if obj.Spec.ClientID == "" {
 		obj.Spec.ClientID = clientIDFrom(obj.Spec.Name)
 	}

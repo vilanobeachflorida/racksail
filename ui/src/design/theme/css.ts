@@ -1,5 +1,5 @@
 import { maxChartColors } from "../tokens";
-import { paletteColors } from "./check";
+import { paletteColors } from "./palette";
 import { themeSpec } from "./spec";
 import type { Font, Palette, ProtectedPalette, Theme } from "./types";
 import { paletteKeys } from "./types";
@@ -93,9 +93,7 @@ export const densityVars: Record<"comfortable" | "compact", Vars> = {
 // with a brace, or leave a parenthesis open and swallow the rest of its
 // layer; shadows' color functions take numbers only for that reason.
 function schemaPattern(def: "shadow" | "length" | "duration"): RegExp {
-  const defs = (themeSpec as unknown as { schema: { $defs: Record<string, { pattern?: string }> } })
-    .schema.$defs;
-  const pattern = defs[def]?.pattern;
+  const pattern = themeSpec.patterns[def];
   if (!pattern) {
     throw new Error(`the theme schema has no pattern for ${def}`);
   }
@@ -285,7 +283,7 @@ export function renderScopedCSS(
     selector,
     paletteVars(theme.tokens[mode]),
     sharedVars(theme),
-    protectedVars(themeSpec.protected[key]),
+    protectedVars(themeSpec.protectedPalettes[key]),
   );
   return w.toString();
 }

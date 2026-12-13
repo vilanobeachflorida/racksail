@@ -195,7 +195,7 @@ func register(a huma.API, svc *modules.Services) {
 	op = huma.Operation{
 		OperationID: "enableHook", Method: http.MethodPost, Path: api.Prefix + "/hooks/enable", Tags: tags, Security: api.Protected,
 		Summary: "Switch a hook back on",
-		Description: "Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did. " +
+		Description: "Switches a hook the circuit breaker turned off back on, after it failed too many times in a row or a service stopped working with its configuration patch. The audit log records who did. " +
 			"With dryRun=true it only checks that the hook is switched off and that you may switch it on.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermHookEnable), Risk: store.RiskMedium})

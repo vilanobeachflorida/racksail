@@ -6,8 +6,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// The same merge as internal/theme's Overlay: a layer's empty strings,
-// zeros, empty lists and missing fields keep the value below.
+// A layer's empty strings, zeros, empty lists and missing fields keep the
+// value below.
 function mergeInto(dst: Record<string, unknown>, src: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(src)) {
     if (isRecord(value) && isRecord(dst[key])) {
@@ -28,10 +28,11 @@ function mergeInto(dst: Record<string, unknown>, src: Record<string, unknown>): 
 }
 
 /**
- * A theme with every token a layer sets replacing the base's. As in
- * internal/theme, two groups go as one: a font, so a family never gets
- * another layer's font files, and the brand files, so a reseller's
- * customers never see the server's logo beside the reseller's.
+ * A theme with every token a layer sets replacing the base's. Two groups
+ * go as one: a font, so a family never gets another layer's font files,
+ * and the brand files, so a reseller's customers never see the server's
+ * logo beside the reseller's. Every theme sets both palettes whole, so the
+ * colors in effect are always those of one theme the panel checked.
  */
 export function overlay(base: Theme, layer: Partial<Theme>): Theme {
   const merged = structuredClone(base) as unknown as Record<string, unknown>;

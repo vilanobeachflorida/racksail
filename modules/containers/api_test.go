@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -19,6 +20,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/gorilla/websocket"
 
+	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -358,6 +360,84 @@ func TestAPIOpensAShell(t *testing.T) {
 	if !errors.As(err, &closed) || closed.Code != websocket.CloseInternalServerErr || !strings.Contains(closed.Text, "running") {
 		t.Errorf("the shell of a stopped container ended with %v", err)
 	}
+}
+
+// shellAnswers has a shell echo something and waits for it, so the shell
+// is open.
+func shellAnswers(t *testing.T, ws *websocket.Conn) {
+	t.Helper()
+	if err := ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"input","data":"echo ready\r"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	var out strings.Builder
+	for !strings.Contains(out.String(), "ready\r\n") {
+		_, payload, err := ws.ReadMessage()
+		if err != nil {
+			t.Fatalf("the shell closed: %v; it showed %q", err, out.String())
+		}
+		out.Write(payload)
+	}
+}
+
+// shellClosesWith waits for a shell's WebSocket to close with why.
+func shellClosesWith(t *testing.T, ws *websocket.Conn, why string) {
+	t.Helper()
+	_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+	for {
+		_, _, err := ws.ReadMessage()
+		if err == nil {
+			continue
+		}
+		var closed *websocket.CloseError
+		if !errors.As(err, &closed) || closed.Code != websocket.CloseGoingAway || closed.Text != why {
+			t.Errorf("the shell closed with %v, want %q", err, why)
+		}
+		return
+	}
+}
+
+// A shell acts for whoever opened it, as a live stream does: once they
+// couldn't open it again, as when they signed out or their grants changed,
+// it closes and tells them why. It closes when the panel stops too, as the
+// API's streams end then.
+func TestShellsFollowTheirSignIn(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "web", Image: "nginx:1.27"}, nil)
+	path := "/api/v1/containers/apps/" + string(id) + "/exec?shell=sh"
+
+	// What api.Following returns ends with its request, which ends here as
+	// the panel's sign-in check ends a stream.
+	mux := http.NewServeMux()
+	moduleOf(t, e).RegisterAPI(humago.New(mux, huma.DefaultConfig("Racksail", "test")), e.Services)
+	signedOut := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rctx, end := context.WithCancelCause(auth.WithActor(r.Context(), e.Admin))
+		defer end(nil)
+		go func() {
+			select {
+			case <-signedOut:
+				end(api.ErrSignInEnded)
+			case <-rctx.Done():
+			}
+		}()
+		mux.ServeHTTP(w, r.WithContext(rctx))
+	}))
+	defer srv.Close()
+	ws := dialShell(t, srv.URL+path)
+	shellAnswers(t, ws)
+	close(signedOut)
+	shellClosesWith(t, ws, signInEnded)
+
+	panel := api.New(api.Options{Auth: auth.DevAuthenticator{}, Log: slog.New(slog.DiscardHandler)})
+	moduleOf(t, e).RegisterAPI(panel.API(), e.Services)
+	served := httptest.NewServer(panel.Handler())
+	defer served.Close()
+	open := dialShell(t, served.URL+path)
+	shellAnswers(t, open)
+	panel.Close()
+	shellClosesWith(t, open, "The panel is stopping.")
 }
 
 func TestAPIFollowsWhatAnAppUses(t *testing.T) {

@@ -107,7 +107,12 @@ type Item struct {
 	Params  map[string]string `json:"params,omitempty"`
 	Title   string            `json:"title"`
 	Message string            `json:"message,omitempty"`
-	Time    time.Time         `json:"time"`
+	// MessageCode and MessageParams say Message in other languages, as an
+	// error's code and params do, when Message comes from elsewhere, such
+	// as a resource's status.
+	MessageCode   i18n.Code      `json:"messageCode,omitempty"`
+	MessageParams map[string]any `json:"messageParams,omitempty"`
+	Time          time.Time      `json:"time"`
 	// Count is how often an alert happened in the time the inbox looks at.
 	Count     int         `json:"count,omitempty"`
 	Subject   store.ID    `json:"subject,omitempty"`
@@ -168,6 +173,12 @@ type Registration struct {
 	// Active reports whether the source applies now, such as a module's
 	// while the module is on; nil means always.
 	Active func() bool
+	// Covers are the types of events the source's own items stand for,
+	// such as what a scan found, which the source keeps while it matters:
+	// while the source applies, the alerts of other sources about those
+	// events are left out, so the same thing doesn't show twice and an
+	// alert doesn't outlast what it was about.
+	Covers []string
 }
 
 // SourceProblem says why a source couldn't be read.
@@ -284,6 +295,14 @@ func (s *Service) List(ctx context.Context, q Query, visible func(Item) bool, wi
 	}
 	var res Result
 	seen := map[string]bool{}
+	covered := map[string]*shared{}
+	for _, src := range s.sources {
+		if src.active() {
+			for _, t := range src.reg.Covers {
+				covered[t] = src
+			}
+		}
+	}
 	for _, src := range s.sources {
 		if !src.active() {
 			continue
@@ -310,6 +329,9 @@ func (s *Service) List(ctx context.Context, q Query, visible func(Item) bool, wi
 		}
 		for _, it := range items {
 			if seen[it.ID] || (visible != nil && !visible(it)) {
+				continue
+			}
+			if it.Event != nil && covered[it.Event.Type] != nil && covered[it.Event.Type] != src {
 				continue
 			}
 			seen[it.ID] = true

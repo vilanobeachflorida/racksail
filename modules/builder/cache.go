@@ -91,7 +91,7 @@ var Cache = store.Define[CacheSpec, CacheStatus](store.KindInfo{
 		"prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and " +
 		"build roots 30.",
 	Actions: []store.Action{{
-		Name: "clean", Title: "Clean up", Summary: "Remove builds nothing uses",
+		Name: "clean", Title: "Clean up", ChangeTitle: "Clean up a build cache", Summary: "Remove builds nothing uses",
 		Description: "Removes the builds no recipe uses and the build roots and downloaded sources no build used, whose days are up, or with all every one of them now, " +
 			"leaving alone what a running build uses and the builds services run from. They are downloaded or built again when a recipe needs them. " +
 			"The preview lists what the cache held when it was last read.",

@@ -19,7 +19,6 @@
   "error.dns.bad_zone_file": "The zone file can't be read: {reason}.",
   "error.dns.transfer_failed": "{server} didn't hand over {zone}: {reason}.",
   "error.dns.lookup_failed": "Looking up {name} failed: {reason}.",
-  "error.dns.not_served": "No zone on this server serves {name}.",
   "error.dns.bad_block": "{block} can't have a reverse zone: {reason}.",
   "error.dns.nothing_to_import": "There are no records to import.",
   "error.dns.cluster_placement": "A cluster secondary is placed on the server of the cluster that serves the zones, not on this one.",

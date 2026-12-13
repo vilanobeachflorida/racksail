@@ -2,7 +2,6 @@ package theme
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 )
@@ -314,9 +313,4 @@ func MarkWidth(size MarkSize) int {
 		return 0
 	}
 	return len(markGrids[size][0])
-}
-
-// MarkLines is how many lines a terminal mark takes.
-func MarkLines(size MarkSize) int {
-	return int(math.Ceil(float64(len(markGrids[size])) / 2))
 }

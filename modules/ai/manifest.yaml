@@ -6,12 +6,13 @@ version: 0.1.0
 license: AGPL-3.0-or-later
 category: assistant
 dependencies:
-  uses: [hosting, web, mail, dns, databases, monitoring]
+  uses: [hosting, web, mail, dns, databases, monitoring, marketplace]
   note: >-
     The assistant works through the API with the permissions of whoever talks to it, so it can use
     every module that is on. Accounts on a hosting plan get it only when their plan turns it on, within
     the plan's assistant budget. Diagnostics look at sites, mail, DNS and certificates through the
-    modules that keep them, and leave out what isn't on.
+    modules that keep them, and leave out what isn't on. Local models come from the catalogs, which
+    are only fetched while the marketplace is on.
 profiles: []
 hardware:
   arch: [amd64, arm64]

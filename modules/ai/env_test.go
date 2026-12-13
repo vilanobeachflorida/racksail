@@ -83,6 +83,7 @@ func standIns(plans *capabilitiestest.Plans) []modules.Module {
 		modulestest.StandIn("hosting", capabilities.Plans.Provide(plans)),
 		modulestest.StandIn("web"), modulestest.StandIn("mail"), modulestest.StandIn("dns"),
 		modulestest.StandIn("databases"), modulestest.StandIn("monitoring"),
+		modulestest.StandIn("marketplace"),
 	}
 }
 

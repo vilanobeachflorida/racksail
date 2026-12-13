@@ -50,7 +50,9 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		_, ok := svc.Kinds.Get(kind)
 		return ok
 	}
-	var regs []hooks.Registration
+	// Catalogs added while the module was off are fetched as soon as it is
+	// on, rather than at the next hourly look.
+	regs := []hooks.Registration{{Point: hooks.ModuleOn(ID), Kind: hooks.Observe, Owner: owner, Label: "Marketplace", OnObserve: m.fetchCatalogs}}
 	for _, k := range installationKinds {
 		if !has(k.Name()) {
 			continue
@@ -69,6 +71,14 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		)
 	}
 	return regs
+}
+
+// fetchCatalogs has the catalogs that are due fetched once the module is
+// on, when they may be.
+func (m *Module) fetchCatalogs(context.Context, *hooks.Context) {
+	if svc := m.services(); svc != nil && svc.Catalogs != nil {
+		svc.Catalogs.FetchDue()
+	}
 }
 
 // installationChange reads the installation a hook's change is about.

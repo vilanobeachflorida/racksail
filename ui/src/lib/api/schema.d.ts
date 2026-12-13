@@ -82,7 +82,7 @@ export interface paths {
         get: operations["getAiAccess"];
         /**
          * Change an assistant access
-         * @description Replaces the assistant access's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the assistant access's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateAiAccess"];
         post?: never;
@@ -350,7 +350,7 @@ export interface paths {
         get: operations["getAiLocal"];
         /**
          * Change a local model service
-         * @description Replaces the local model service's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the local model service's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateAiLocal"];
         post?: never;
@@ -395,7 +395,7 @@ export interface paths {
         put?: never;
         /**
          * Talk to the MCP server
-         * @description The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, run a command, let in a key, a person or an address they name, change who may reach the server or what it serves, set a secret, or bring back what the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link that signs in, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.
+         * @description The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools whose changes are change sets take dryRun, to preview the change first, and a tool without it doesn't run when asked for a preview; those that route mail or reach an address they name, run a command, let in a key, a person or an address they name, change who may reach the server or what it serves, write an account's files, set a secret, or bring back what the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link that signs in and those that write files, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.
          */
         post: operations["callAiMcp"];
         delete?: never;
@@ -442,7 +442,7 @@ export interface paths {
         get: operations["getAiModel"];
         /**
          * Change a local model
-         * @description Replaces the local model's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the local model's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateAiModel"];
         post?: never;
@@ -594,7 +594,7 @@ export interface paths {
         get: operations["getAiProvider"];
         /**
          * Change a model provider
-         * @description Replaces the model provider's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the model provider's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateAiProvider"];
         post?: never;
@@ -1150,7 +1150,7 @@ export interface paths {
         get: operations["getAutomationsWorkflow"];
         /**
          * Change an automation
-         * @description Replaces the automation's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the automation's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateAutomationsWorkflow"];
         post?: never;
@@ -1382,7 +1382,7 @@ export interface paths {
         get: operations["getBackupsArchive"];
         /**
          * Change an account archive
-         * @description Replaces the account archive's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the account archive's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateBackupsArchive"];
         post?: never;
@@ -1474,7 +1474,7 @@ export interface paths {
         get: operations["getBackupsDestination"];
         /**
          * Change a backup destination
-         * @description Replaces the backup destination's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the backup destination's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateBackupsDestination"];
         post?: never;
@@ -1706,7 +1706,7 @@ export interface paths {
         get: operations["getBackupsKey"];
         /**
          * Change a backup key
-         * @description Replaces the backup key's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the backup key's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateBackupsKey"];
         post?: never;
@@ -1858,7 +1858,7 @@ export interface paths {
         get: operations["getBackupsPolicy"];
         /**
          * Change a backup policy
-         * @description Replaces the backup policy's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the backup policy's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateBackupsPolicy"];
         post?: never;
@@ -1970,7 +1970,7 @@ export interface paths {
         get: operations["getBackupsReplication"];
         /**
          * Change a replication
-         * @description Replaces the replication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the replication's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateBackupsReplication"];
         post?: never;
@@ -2062,7 +2062,7 @@ export interface paths {
         get: operations["getBackupsRestore"];
         /**
          * Change a restore
-         * @description Replaces the restore's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the restore's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateBackupsRestore"];
         post?: never;
@@ -2174,7 +2174,7 @@ export interface paths {
         get: operations["getBackupsSchedule"];
         /**
          * Change a snapshot schedule
-         * @description Replaces the snapshot schedule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the snapshot schedule's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateBackupsSchedule"];
         post?: never;
@@ -2366,7 +2366,7 @@ export interface paths {
         get: operations["getBuilderCache"];
         /**
          * Change a build cache
-         * @description Replaces the build cache's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the build cache's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateBuilderCache"];
         post?: never;
@@ -2478,7 +2478,7 @@ export interface paths {
         get: operations["getBuilderRecipe"];
         /**
          * Change a build recipe
-         * @description Replaces the build recipe's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the build recipe's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateBuilderRecipe"];
         post?: never;
@@ -2814,7 +2814,7 @@ export interface paths {
         get: operations["getClusterMove"];
         /**
          * Change an account move
-         * @description Replaces the account move's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the account move's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateClusterMove"];
         post?: never;
@@ -2966,7 +2966,7 @@ export interface paths {
         get: operations["getClusterPlacement"];
         /**
          * Change a placement
-         * @description Replaces the placement's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the placement's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateClusterPlacement"];
         post?: never;
@@ -3058,7 +3058,7 @@ export interface paths {
         get: operations["getClusterServer"];
         /**
          * Change a server
-         * @description Replaces the server's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the server's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateClusterServer"];
         post?: never;
@@ -3190,7 +3190,7 @@ export interface paths {
         get: operations["getClusterStandby"];
         /**
          * Change a standby pair
-         * @description Replaces the standby pair's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the standby pair's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateClusterStandby"];
         post?: never;
@@ -3322,7 +3322,7 @@ export interface paths {
         get: operations["getClusterPanelStandby"];
         /**
          * Change a standby panel
-         * @description Replaces the standby panel's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the standby panel's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateClusterPanelStandby"];
         post?: never;
@@ -3434,7 +3434,7 @@ export interface paths {
         get: operations["getContainersApp"];
         /**
          * Change an app
-         * @description Replaces the app's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the app's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateContainersApp"];
         post?: never;
@@ -3557,7 +3557,7 @@ export interface paths {
         };
         /**
          * Open a shell in an app
-         * @description Opens a shell in a running container of an app over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
+         * @description Opens a shell in a running container of an app over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
          */
         get: operations["execContainersApp"];
         put?: never;
@@ -3746,7 +3746,7 @@ export interface paths {
         get: operations["getContainersEngine"];
         /**
          * Change a container engine
-         * @description Replaces the container engine's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the container engine's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateContainersEngine"];
         post?: never;
@@ -3858,7 +3858,7 @@ export interface paths {
         get: operations["getContainersNetwork"];
         /**
          * Change a container network
-         * @description Replaces the container network's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the container network's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateContainersNetwork"];
         post?: never;
@@ -3950,7 +3950,7 @@ export interface paths {
         get: operations["getContainersStack"];
         /**
          * Change a compose stack
-         * @description Replaces the compose stack's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the compose stack's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateContainersStack"];
         post?: never;
@@ -4073,7 +4073,7 @@ export interface paths {
         };
         /**
          * Open a shell in a stack
-         * @description Opens a shell in a running container of a stack over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
+         * @description Opens a shell in a running container of a stack over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
          */
         get: operations["execContainersStack"];
         put?: never;
@@ -4262,7 +4262,7 @@ export interface paths {
         get: operations["getCoreAccountAddon"];
         /**
          * Change an account add-on
-         * @description Replaces the account add-on's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the account add-on's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreAccountAddon"];
         post?: never;
@@ -4334,7 +4334,7 @@ export interface paths {
         get: operations["getCoreAccountPolicy"];
         /**
          * Change an account rule
-         * @description Replaces the account rule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the account rule's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreAccountPolicy"];
         post?: never;
@@ -4426,7 +4426,7 @@ export interface paths {
         get: operations["getCoreAccount"];
         /**
          * Change an account
-         * @description Replaces the account's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the account's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreAccount"];
         post?: never;
@@ -4498,7 +4498,7 @@ export interface paths {
         get: operations["getCoreAddon"];
         /**
          * Change an add-on
-         * @description Replaces the add-on's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the add-on's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreAddon"];
         post?: never;
@@ -4570,7 +4570,7 @@ export interface paths {
         get: operations["getCoreCatalog"];
         /**
          * Change a catalog
-         * @description Replaces the catalog's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the catalog's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreCatalog"];
         post?: never;
@@ -4662,7 +4662,7 @@ export interface paths {
         get: operations["getCoreInstallation"];
         /**
          * Change an installed app
-         * @description Replaces the installed app's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the installed app's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreInstallation"];
         post?: never;
@@ -4754,7 +4754,7 @@ export interface paths {
         get: operations["getCoreSmtpRelay"];
         /**
          * Change a mail relay
-         * @description Replaces the mail relay's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the mail relay's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreSmtpRelay"];
         post?: never;
@@ -4846,7 +4846,7 @@ export interface paths {
         get: operations["getCoreModule"];
         /**
          * Change a module
-         * @description Replaces the module's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the module's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreModule"];
         post?: never;
@@ -4978,7 +4978,7 @@ export interface paths {
         get: operations["getCoreNotificationChannel"];
         /**
          * Change a notification channel
-         * @description Replaces the notification channel's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the notification channel's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreNotificationChannel"];
         post?: never;
@@ -5070,7 +5070,7 @@ export interface paths {
         get: operations["getCoreNotificationPreferences"];
         /**
          * Change a notification preferences
-         * @description Replaces the notification preferences's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the notification preferences's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreNotificationPreferences"];
         post?: never;
@@ -5142,7 +5142,7 @@ export interface paths {
         get: operations["getCorePolicy"];
         /**
          * Change a rule
-         * @description Replaces the rule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the rule's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCorePolicy"];
         post?: never;
@@ -5214,7 +5214,7 @@ export interface paths {
         get: operations["getCorePublication"];
         /**
          * Change a publication
-         * @description Replaces the publication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the publication's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCorePublication"];
         post?: never;
@@ -5286,7 +5286,7 @@ export interface paths {
         get: operations["getCoreResellerPolicy"];
         /**
          * Change a reseller rule
-         * @description Replaces the reseller rule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the reseller rule's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreResellerPolicy"];
         post?: never;
@@ -5358,7 +5358,7 @@ export interface paths {
         get: operations["getCoreServerInstallation"];
         /**
          * Change an installed item
-         * @description Replaces the installed item's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the installed item's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreServerInstallation"];
         post?: never;
@@ -5450,7 +5450,7 @@ export interface paths {
         get: operations["getCoreServiceCertificate"];
         /**
          * Change a service certificate
-         * @description Replaces the service certificate's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the service certificate's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreServiceCertificate"];
         post?: never;
@@ -5522,7 +5522,7 @@ export interface paths {
         get: operations["getCoreSigninPolicy"];
         /**
          * Change a sign-in policy
-         * @description Replaces the sign-in policy's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the sign-in policy's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreSigninPolicy"];
         post?: never;
@@ -5594,7 +5594,7 @@ export interface paths {
         get: operations["getCoreSigninProvider"];
         /**
          * Change a sign-in provider
-         * @description Replaces the sign-in provider's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the sign-in provider's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreSigninProvider"];
         post?: never;
@@ -5666,7 +5666,7 @@ export interface paths {
         get: operations["getCoreTheme"];
         /**
          * Change a theme
-         * @description Replaces the theme's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the theme's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreTheme"];
         post?: never;
@@ -5738,7 +5738,7 @@ export interface paths {
         get: operations["getCoreUpdateSettings"];
         /**
          * Change an update settings
-         * @description Replaces the update settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the update settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreUpdateSettings"];
         post?: never;
@@ -5910,7 +5910,7 @@ export interface paths {
         get: operations["getCoreUser"];
         /**
          * Change a user
-         * @description Replaces the user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the user's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreUser"];
         post?: never;
@@ -6202,7 +6202,7 @@ export interface paths {
         get: operations["getCoreWebhook"];
         /**
          * Change a webhook
-         * @description Replaces the webhook's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the webhook's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateCoreWebhook"];
         post?: never;
@@ -6354,7 +6354,7 @@ export interface paths {
         get: operations["getDatabasesAdminer"];
         /**
          * Change an adminer
-         * @description Replaces the adminer's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the adminer's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateDatabasesAdminer"];
         post?: never;
@@ -6426,7 +6426,7 @@ export interface paths {
         get: operations["getDatabasesDatabase"];
         /**
          * Change a database
-         * @description Replaces the database's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the database's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateDatabasesDatabase"];
         post?: never;
@@ -6698,7 +6698,7 @@ export interface paths {
         get: operations["getDatabasesServer"];
         /**
          * Change a database server
-         * @description Replaces the database server's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the database server's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateDatabasesServer"];
         post?: never;
@@ -6830,7 +6830,7 @@ export interface paths {
         get: operations["getDatabasesUser"];
         /**
          * Change a database user
-         * @description Replaces the database user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the database user's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateDatabasesUser"];
         post?: never;
@@ -6922,7 +6922,7 @@ export interface paths {
         get: operations["getDnsConnection"];
         /**
          * Change a DNS connection
-         * @description Replaces the DNS connection's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the DNS connection's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateDnsConnection"];
         post?: never;
@@ -7034,7 +7034,7 @@ export interface paths {
         get: operations["getDnsNameservers"];
         /**
          * Change a name servers
-         * @description Replaces the name servers's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the name servers's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateDnsNameservers"];
         post?: never;
@@ -7106,7 +7106,7 @@ export interface paths {
         get: operations["getDnsRecord"];
         /**
          * Change a record
-         * @description Replaces the record's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the record's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateDnsRecord"];
         post?: never;
@@ -7178,7 +7178,7 @@ export interface paths {
         get: operations["getDnsSecondary"];
         /**
          * Change a secondary
-         * @description Replaces the secondary's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the secondary's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateDnsSecondary"];
         post?: never;
@@ -7250,7 +7250,7 @@ export interface paths {
         get: operations["getDnsSettings"];
         /**
          * Change a DNS settings
-         * @description Replaces the DNS settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the DNS settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateDnsSettings"];
         post?: never;
@@ -7362,7 +7362,7 @@ export interface paths {
         get: operations["getDnsZone"];
         /**
          * Change a zone
-         * @description Replaces the zone's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the zone's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateDnsZone"];
         post?: never;
@@ -8115,11 +8115,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List an account's uploads under way
+         * @description Lists the uploads of an account's files that were started and not yet finished, cancelled or let go, with the pieces the server has of each, so one left behind, as when its page was closed, can be carried on with or cancelled.
+         */
+        get: operations["listFilesUploads"];
         put?: never;
         /**
          * Start uploading a file to an account
-         * @description Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An upload left unfinished is removed after a day.
+         * @description Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An account has at most four uploads under way, and each has to fit in what its files' quota or its plan's limit on their space leaves and in the room the server has to spare. An upload is let go an hour after its last piece arrived, or after it started while it has none, and a day after it started at the latest, unless it is finished first.
          */
         post: operations["startFilesUpload"];
         delete?: never;
@@ -8250,7 +8254,7 @@ export interface paths {
         get: operations["getFilesSftpUser"];
         /**
          * Change an SFTP user
-         * @description Replaces the SFTP user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the SFTP user's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateFilesSftpUser"];
         post?: never;
@@ -8342,7 +8346,7 @@ export interface paths {
         get: operations["getFilesShell"];
         /**
          * Change a shell access
-         * @description Replaces the shell access's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the shell access's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateFilesShell"];
         post?: never;
@@ -8614,7 +8618,7 @@ export interface paths {
         get: operations["getHomeDynamicDns"];
         /**
          * Change a dynamic DNS name
-         * @description Replaces the dynamic DNS name's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the dynamic DNS name's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHomeDynamicDns"];
         post?: never;
@@ -8706,7 +8710,7 @@ export interface paths {
         get: operations["getHomeMeshUser"];
         /**
          * Change a mesh user
-         * @description Replaces the mesh user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the mesh user's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHomeMeshUser"];
         post?: never;
@@ -8882,7 +8886,7 @@ export interface paths {
         get: operations["getHomeMesh"];
         /**
          * Change a mesh network
-         * @description Replaces the mesh network's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the mesh network's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHomeMesh"];
         post?: never;
@@ -8974,7 +8978,7 @@ export interface paths {
         get: operations["getHomeOidcClient"];
         /**
          * Change an openID Connect app
-         * @description Replaces the openID Connect app's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the openID Connect app's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHomeOidcClient"];
         post?: never;
@@ -9106,7 +9110,7 @@ export interface paths {
         get: operations["getHomeSensors"];
         /**
          * Change a sensor settings
-         * @description Replaces the sensor settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the sensor settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHomeSensors"];
         post?: never;
@@ -9178,7 +9182,7 @@ export interface paths {
         get: operations["getHomeSsoApp"];
         /**
          * Change an app behind sign-in
-         * @description Replaces the app behind sign-in's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the app behind sign-in's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHomeSsoApp"];
         post?: never;
@@ -9250,7 +9254,7 @@ export interface paths {
         get: operations["getHomeUps"];
         /**
          * Change a UPS
-         * @description Replaces the UPS's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the UPS's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHomeUps"];
         post?: never;
@@ -9362,7 +9366,7 @@ export interface paths {
         get: operations["getHomeVpnPeer"];
         /**
          * Change a VPN peer
-         * @description Replaces the VPN peer's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the VPN peer's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHomeVpnPeer"];
         post?: never;
@@ -9474,7 +9478,7 @@ export interface paths {
         get: operations["getHomeVpn"];
         /**
          * Change a VPN
-         * @description Replaces the VPN's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the VPN's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHomeVpn"];
         post?: never;
@@ -9566,7 +9570,7 @@ export interface paths {
         get: operations["getHomeWakeDevice"];
         /**
          * Change a wake-on-LAN device
-         * @description Replaces the wake-on-LAN device's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the wake-on-LAN device's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHomeWakeDevice"];
         post?: never;
@@ -9651,7 +9655,7 @@ export interface paths {
         put?: never;
         /**
          * Switch a hook back on
-         * @description Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did. With dryRun=true it only checks that the hook is switched off and that you may switch it on.
+         * @description Switches a hook the circuit breaker turned off back on, after it failed too many times in a row or a service stopped working with its configuration patch. The audit log records who did. With dryRun=true it only checks that the hook is switched off and that you may switch it on.
          */
         post: operations["enableHook"];
         delete?: never;
@@ -9738,7 +9742,7 @@ export interface paths {
         get: operations["getHostingBilling"];
         /**
          * Change a billing connection
-         * @description Replaces the billing connection's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the billing connection's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHostingBilling"];
         post?: never;
@@ -9810,7 +9814,7 @@ export interface paths {
         get: operations["getHostingCustomer"];
         /**
          * Change a customer
-         * @description Replaces the customer's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the customer's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHostingCustomer"];
         post?: never;
@@ -10022,7 +10026,7 @@ export interface paths {
         get: operations["getHostingEmailTemplate"];
         /**
          * Change a customer email
-         * @description Replaces the customer email's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the customer email's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHostingEmailTemplate"];
         post?: never;
@@ -10134,7 +10138,7 @@ export interface paths {
         get: operations["getHostingNotice"];
         /**
          * Change a customer notice
-         * @description Replaces the customer notice's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the customer notice's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHostingNotice"];
         post?: never;
@@ -10246,7 +10250,7 @@ export interface paths {
         get: operations["getHostingPlan"];
         /**
          * Change a plan
-         * @description Replaces the plan's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the plan's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHostingPlan"];
         post?: never;
@@ -10362,7 +10366,7 @@ export interface paths {
         get: operations["getHostingReseller"];
         /**
          * Change a reseller
-         * @description Replaces the reseller's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the reseller's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateHostingReseller"];
         post?: never;
@@ -10770,7 +10774,7 @@ export interface paths {
         get: operations["getMailAlias"];
         /**
          * Change an alias
-         * @description Replaces the alias's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the alias's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMailAlias"];
         post?: never;
@@ -10842,7 +10846,7 @@ export interface paths {
         get: operations["getMailAppPassword"];
         /**
          * Change an app password
-         * @description Replaces the app password's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the app password's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMailAppPassword"];
         post?: never;
@@ -10914,7 +10918,7 @@ export interface paths {
         get: operations["getMailAutoresponder"];
         /**
          * Change an automatic reply
-         * @description Replaces the automatic reply's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the automatic reply's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMailAutoresponder"];
         post?: never;
@@ -10986,7 +10990,7 @@ export interface paths {
         get: operations["getMailDomain"];
         /**
          * Change a mail domain
-         * @description Replaces the mail domain's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the mail domain's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMailDomain"];
         post?: never;
@@ -11238,7 +11242,7 @@ export interface paths {
         get: operations["getMailFilter"];
         /**
          * Change a mail filter
-         * @description Replaces the mail filter's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the mail filter's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMailFilter"];
         post?: never;
@@ -11310,7 +11314,7 @@ export interface paths {
         get: operations["getMailImport"];
         /**
          * Change a mail import
-         * @description Replaces the mail import's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the mail import's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMailImport"];
         post?: never;
@@ -11402,7 +11406,7 @@ export interface paths {
         get: operations["getMailMailbox"];
         /**
          * Change a mailbox
-         * @description Replaces the mailbox's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the mailbox's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMailMailbox"];
         post?: never;
@@ -11734,7 +11738,7 @@ export interface paths {
         get: operations["getMailServer"];
         /**
          * Change a mail server
-         * @description Replaces the mail server's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the mail server's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMailServer"];
         post?: never;
@@ -11946,7 +11950,7 @@ export interface paths {
         get: operations["getMailWebmail"];
         /**
          * Change a webmail
-         * @description Replaces the webmail's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the webmail's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMailWebmail"];
         post?: never;
@@ -12698,7 +12702,7 @@ export interface paths {
         get: operations["getMigrationMigration"];
         /**
          * Change a migration
-         * @description Replaces the migration's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the migration's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMigrationMigration"];
         post?: never;
@@ -13170,7 +13174,7 @@ export interface paths {
         get: operations["getMonitoringAlertRule"];
         /**
          * Change an alert rule
-         * @description Replaces the alert rule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the alert rule's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMonitoringAlertRule"];
         post?: never;
@@ -13282,7 +13286,7 @@ export interface paths {
         get: operations["getMonitoringCheck"];
         /**
          * Change a check
-         * @description Replaces the check's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the check's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMonitoringCheck"];
         post?: never;
@@ -13574,7 +13578,7 @@ export interface paths {
         get: operations["getMonitoringSettings"];
         /**
          * Change a monitoring settings
-         * @description Replaces the monitoring settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the monitoring settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMonitoringSettings"];
         post?: never;
@@ -13646,7 +13650,7 @@ export interface paths {
         get: operations["getMonitoringSiteAnalytics"];
         /**
          * Change a site analytics
-         * @description Replaces the site analytics's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the site analytics's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateMonitoringSiteAnalytics"];
         post?: never;
@@ -13822,7 +13826,7 @@ export interface paths {
         get: operations["getNetworkAddress"];
         /**
          * Change an IP address
-         * @description Replaces the IP address's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the IP address's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateNetworkAddress"];
         post?: never;
@@ -13954,7 +13958,7 @@ export interface paths {
         get: operations["getNetworkBridge"];
         /**
          * Change a bridge
-         * @description Replaces the bridge's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the bridge's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateNetworkBridge"];
         post?: never;
@@ -14086,7 +14090,7 @@ export interface paths {
         get: operations["getNetworkFailoverProvider"];
         /**
          * Change a failover provider
-         * @description Replaces the failover provider's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the failover provider's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateNetworkFailoverProvider"];
         post?: never;
@@ -14178,7 +14182,7 @@ export interface paths {
         get: operations["getNetworkFirewall"];
         /**
          * Change a firewall
-         * @description Replaces the firewall's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the firewall's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateNetworkFirewall"];
         post?: never;
@@ -14310,7 +14314,7 @@ export interface paths {
         get: operations["getNetworkInterface"];
         /**
          * Change a network interface
-         * @description Replaces the network interface's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the network interface's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateNetworkInterface"];
         post?: never;
@@ -14422,7 +14426,7 @@ export interface paths {
         get: operations["getNetworkOpening"];
         /**
          * Change a firewall opening
-         * @description Replaces the firewall opening's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the firewall opening's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateNetworkOpening"];
         post?: never;
@@ -14494,7 +14498,7 @@ export interface paths {
         get: operations["getNetworkRoute"];
         /**
          * Change a route
-         * @description Replaces the route's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the route's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateNetworkRoute"];
         post?: never;
@@ -14566,7 +14570,7 @@ export interface paths {
         get: operations["getNetworkSettings"];
         /**
          * Change a network settings
-         * @description Replaces the network settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the network settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateNetworkSettings"];
         post?: never;
@@ -14802,7 +14806,7 @@ export interface paths {
         get: operations["getPerformanceCapacityTest"];
         /**
          * Change a capacity test
-         * @description Replaces the capacity test's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the capacity test's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updatePerformanceCapacityTest"];
         post?: never;
@@ -14894,7 +14898,7 @@ export interface paths {
         get: operations["getPerformanceComparison"];
         /**
          * Change a before-and-after comparison
-         * @description Replaces the before-and-after comparison's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the before-and-after comparison's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updatePerformanceComparison"];
         post?: never;
@@ -15026,7 +15030,7 @@ export interface paths {
         get: operations["getPerformanceImageOptimization"];
         /**
          * Change an image optimization
-         * @description Replaces the image optimization's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the image optimization's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updatePerformanceImageOptimization"];
         post?: never;
@@ -15118,7 +15122,7 @@ export interface paths {
         get: operations["getPerformanceObjectCache"];
         /**
          * Change an object cache
-         * @description Replaces the object cache's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the object cache's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updatePerformanceObjectCache"];
         post?: never;
@@ -15190,7 +15194,7 @@ export interface paths {
         get: operations["getPerformancePreset"];
         /**
          * Change an app preset
-         * @description Replaces the app preset's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the app preset's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updatePerformancePreset"];
         post?: never;
@@ -15262,7 +15266,7 @@ export interface paths {
         get: operations["getPerformanceProfile"];
         /**
          * Change a performance profile
-         * @description Replaces the performance profile's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the performance profile's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updatePerformanceProfile"];
         post?: never;
@@ -15722,7 +15726,7 @@ export interface paths {
         get: operations["getSecurityIntegrity"];
         /**
          * Change a file integrity
-         * @description Replaces the file integrity's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the file integrity's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateSecurityIntegrity"];
         post?: never;
@@ -15914,7 +15918,7 @@ export interface paths {
         get: operations["getSecurityScan"];
         /**
          * Change a scan
-         * @description Replaces the scan's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the scan's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateSecurityScan"];
         post?: never;
@@ -16210,7 +16214,7 @@ export interface paths {
         get: operations["getSharesGroup"];
         /**
          * Change a share group
-         * @description Replaces the share group's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the share group's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateSharesGroup"];
         post?: never;
@@ -16302,7 +16306,7 @@ export interface paths {
         get: operations["getSharesShare"];
         /**
          * Change a share
-         * @description Replaces the share's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the share's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateSharesShare"];
         post?: never;
@@ -16434,7 +16438,7 @@ export interface paths {
         get: operations["getSharesUser"];
         /**
          * Change a share user
-         * @description Replaces the share user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the share user's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateSharesUser"];
         post?: never;
@@ -16526,7 +16530,7 @@ export interface paths {
         get: operations["getStorageDisk"];
         /**
          * Change a disk
-         * @description Replaces the disk's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the disk's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateStorageDisk"];
         post?: never;
@@ -16738,7 +16742,7 @@ export interface paths {
         get: operations["getStoragePool"];
         /**
          * Change a pool
-         * @description Replaces the pool's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the pool's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateStoragePool"];
         post?: never;
@@ -16970,7 +16974,7 @@ export interface paths {
         get: operations["getStorageSettings"];
         /**
          * Change a storage settings
-         * @description Replaces the storage settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the storage settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateStorageSettings"];
         post?: never;
@@ -17042,7 +17046,7 @@ export interface paths {
         get: operations["getStorageVolume"];
         /**
          * Change a volume
-         * @description Replaces the volume's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the volume's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateStorageVolume"];
         post?: never;
@@ -17334,7 +17338,7 @@ export interface paths {
         get: operations["getVmsIso"];
         /**
          * Change an ISO image
-         * @description Replaces the ISO image's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the ISO image's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateVmsIso"];
         post?: never;
@@ -17406,7 +17410,7 @@ export interface paths {
         get: operations["getVmsMachine"];
         /**
          * Change a machine
-         * @description Replaces the machine's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the machine's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateVmsMachine"];
         post?: never;
@@ -17609,7 +17613,7 @@ export interface paths {
         };
         /**
          * Open a machine's console
-         * @description Upgrades the request to a WebSocket connected to a running machine's console: its serial console, where binary frames carry what it shows and JSON messages what is typed and the terminal's size, or a virtual machine's screen, speaking SPICE with the subprotocol binary, one connection per SPICE channel. Opening a console is recorded in the audit log.
+         * @description Upgrades the request to a WebSocket connected to a running machine's console: its serial console, where binary frames carry what it shows and JSON messages what is typed and the terminal's size, or a virtual machine's screen, speaking SPICE with the subprotocol binary, one connection per SPICE channel. Opening a console is recorded in the audit log, and it closes once the sign-in it was opened with stops working, as its close message says.
          */
         get: operations["openVmsMachineConsole"];
         put?: never;
@@ -17698,7 +17702,7 @@ export interface paths {
         get: operations["getVmsTemplate"];
         /**
          * Change a machine template
-         * @description Replaces the machine template's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the machine template's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateVmsTemplate"];
         post?: never;
@@ -17854,7 +17858,7 @@ export interface paths {
         get: operations["getWebCertificate"];
         /**
          * Change a certificate
-         * @description Replaces the certificate's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the certificate's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateWebCertificate"];
         post?: never;
@@ -17946,7 +17950,7 @@ export interface paths {
         get: operations["getWebPreview"];
         /**
          * Change a preview
-         * @description Replaces the preview's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the preview's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateWebPreview"];
         post?: never;
@@ -18058,7 +18062,7 @@ export interface paths {
         get: operations["getWebRuntime"];
         /**
          * Change a runtime
-         * @description Replaces the runtime's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the runtime's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateWebRuntime"];
         post?: never;
@@ -18130,7 +18134,7 @@ export interface paths {
         get: operations["getWebSite"];
         /**
          * Change a site
-         * @description Replaces the site's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         * @description Replaces the site's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
          */
         put: operations["updateWebSite"];
         post?: never;
@@ -20359,7 +20363,7 @@ export interface components {
             repeats?: number;
             /** @description The API request it came through, as the access log names it */
             requestId?: string;
-            /** @description Who the resource belongs to, which decides who may see the record */
+            /** @description Who the resource belongs to, which decides who may see the record; the server for a refusal of someone from outside it */
             scope: components["schemas"]["Scope"];
             /** @description The resource acted on */
             subject?: string;
@@ -23771,6 +23775,12 @@ export interface components {
             consecutiveFailures?: number;
             /** @description Why the last attempt failed */
             lastError?: string;
+            /** @description The error code that says why the last attempt failed in other languages */
+            lastErrorCode?: string;
+            /** @description The values that code's message names */
+            lastErrorParams?: {
+                [key: string]: unknown;
+            };
             /**
              * Format: date-time
              * @description When a notification last got through
@@ -31964,10 +31974,10 @@ export interface components {
              */
             out: number;
             /**
-             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error
+             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, an error, the sign-in it was opened with ended, its person lost the permission, the root terminal was turned off, or the account's shell access went
              * @enum {string}
              */
-            reason?: "closed" | "idle" | "exited" | "suspended" | "stopped" | "interrupted" | "error" | "";
+            reason?: "closed" | "idle" | "exited" | "suspended" | "stopped" | "interrupted" | "error" | "signed_out" | "denied" | "root_off" | "no_shell" | "";
             /** @description The account's short name */
             slug?: string;
             /**
@@ -32074,6 +32084,11 @@ export interface components {
              * @description When the upload started
              */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the upload is let go unless it is finished first: an hour after its last piece arrived, or after it started while it has none, and a day after it started at the latest
+             */
+            expiresAt: string;
             /** @description The upload */
             id: string;
             /** @description Where the file goes, within the account's files */
@@ -32097,6 +32112,10 @@ export interface components {
              * @description The file's size, in bytes
              */
             size: number;
+        };
+        FilesUploads: {
+            /** @description The account's uploads under way, the oldest first */
+            items: components["schemas"]["FilesUpload"][] | null;
         };
         FilesVersion: {
             /** @description The snapshot, as reading the file from it names it */
@@ -36027,6 +36046,12 @@ export interface components {
             kind?: string;
             /** @description More about it, in English */
             message?: string;
+            /** @description The error code that says the message in the person's language, when it comes from elsewhere, such as a resource's status */
+            messageCode?: string;
+            /** @description The values that code's message names */
+            messageParams?: {
+                [key: string]: unknown;
+            };
             /** @description The values the item's message is filled in with */
             params?: {
                 [key: string]: string;
@@ -43887,6 +43912,12 @@ export interface components {
             id: string;
             /** @description Why the last attempt failed */
             lastError?: string;
+            /** @description The error code that says why the last attempt failed in other languages */
+            lastErrorCode?: string;
+            /** @description The values that code's message names */
+            lastErrorParams?: {
+                [key: string]: unknown;
+            };
             /** @description What is sent; lists leave it out */
             message?: components["schemas"]["Message"];
             /**
@@ -46383,6 +46414,12 @@ export interface components {
             conditions?: components["schemas"]["Condition"][] | null;
             /** @description Why the last email failed */
             lastError?: string;
+            /** @description The error code that says why the last email failed in other languages */
+            lastErrorCode?: string;
+            /** @description The values that code's message names */
+            lastErrorParams?: {
+                [key: string]: unknown;
+            };
             /**
              * Format: date-time
              * @description When an email last got through
@@ -46417,6 +46454,12 @@ export interface components {
         RelayTestOutput: {
             /** @description Why the relay didn't take the email */
             error?: string;
+            /** @description The error code that says why in other languages */
+            errorCode?: string;
+            /** @description The values that code's message names */
+            errorParams?: {
+                [key: string]: unknown;
+            };
             /** @description Whether the relay took the email */
             sent: boolean;
         };
@@ -47472,10 +47515,10 @@ export interface components {
              */
             started: string;
             /**
-             * @description What started it
+             * @description What started it: its schedule, someone, an upload, a site's release going live, or the file manager putting files in place
              * @enum {string}
              */
-            trigger: "schedule" | "manual" | "upload" | "deploy";
+            trigger: "schedule" | "manual" | "upload" | "deploy" | "files";
         };
         SecurityRunList: {
             /** @description The runs, newest first */
@@ -47620,7 +47663,7 @@ export interface components {
              */
             name: string;
             /**
-             * @description Also scan files as they are uploaded through the file manager, and sites' new releases as they are deployed
+             * @description Also scan files as they are uploaded, saved, extracted, compressed, copied, moved, renamed or brought back from the trash in the file manager, and sites' new releases as they are deployed
              * @default true
              */
             onUpload: boolean;
@@ -49170,6 +49213,8 @@ export interface components {
         Source: {
             /** @description The hook point the contribution came through */
             hook?: string;
+            /** @description How people know the contributor, such as an add-on's name and version or a module's name */
+            label?: string;
             /** @description Which contributor it was, such as an add-on's id and version */
             name?: string;
             /**
@@ -77639,6 +77684,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesUploads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesUploads"];
                 };
             };
             /** @description Error */

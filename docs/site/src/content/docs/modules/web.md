@@ -91,7 +91,7 @@ Such a site deploys the release as soon as it is made, and again whenever its se
 
 On the **Deploys** tab, **Set up the webhook** gives the address and the secret to add to the repository's webhooks. GitHub, GitLab, Gitea, Forgejo and other hosts that sign their webhooks the same way work. A push to the production branch deploys the site when it deploys automatically. With previews on, every other branch pushed gets a preview of its own at an address of its own, redeployed on each push and removed when the branch is deleted or hasn't had a push for 14 days.
 
-The **Deploys** tab lists the previews with their branch, the commit they run and when it was deployed. **Open** goes to a preview, **Redeploy** builds its branch again, and the remove button next to it takes it away. A preview runs only the site's web process, sleeps after five minutes without visits and never gets the site's database.
+The **Deploys** tab lists the previews with their branch, the commit they run and when it was deployed. **Open** goes to a preview, **Redeploy** builds its branch again, and the remove button next to it takes it away. A preview runs only the site's web process, sleeps after five minutes without visits and never gets the site's database. A preview made through the API or the CLI is for a site with previews on: one for a site without them is refused with `web.previews_off`, since its branch's next push would remove it.
 
 ## Domains
 

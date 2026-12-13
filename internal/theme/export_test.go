@@ -5,8 +5,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 	"testing/fstest"
+
+	"github.com/vilanobeachflorida/racksail/spec"
 )
 
 // The web UI and the official catalog carry copies of the built-in themes,
@@ -24,9 +27,49 @@ func TestUISpecMatchesTheUI(t *testing.T) {
 		t.Error("ui/src/design/themes.json is out of date; run make gen")
 	}
 	var spec Spec
-	if err := json.Unmarshal(got, &spec); err != nil || len(spec.Themes) != 3 || len(spec.LayerCSS) != 3 || len(spec.Protected) != 4 {
+	if err := json.Unmarshal(got, &spec); err != nil || len(spec.Themes) != 3 || len(spec.LayerCSS) != 3 || len(spec.Protected) != 4 || len(spec.Patterns) != 3 {
 		t.Errorf("spec = %d themes, %v", len(spec.Themes), err)
 	}
+	// The UI imports every part by name, which a reserved word, such as
+	// protected, can't be.
+	var parts map[string]json.RawMessage
+	if err := json.Unmarshal(got, &parts); err != nil {
+		t.Fatal(err)
+	}
+	for name := range parts {
+		if !importable.MatchString(name) || reservedWords[name] {
+			t.Errorf("the UI can't import the spec's %s by name", name)
+		}
+	}
+}
+
+// The theme editor checks theme files against its copy of the schema the
+// server checks them against.
+func TestUISchemaMatchesTheSpec(t *testing.T) {
+	want, err := spec.SchemaJSON(spec.Theme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join("..", "..", "ui", "src", "design", "theme.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Error("ui/src/design/theme.schema.json is out of date; run make gen")
+	}
+}
+
+// importable matches the names an ES module can export as bindings.
+var importable = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
+
+// reservedWords are the names an ES module's bindings can't have.
+var reservedWords = map[string]bool{
+	"await": true, "break": true, "case": true, "catch": true, "class": true, "const": true, "continue": true, "debugger": true,
+	"default": true, "delete": true, "do": true, "else": true, "enum": true, "export": true, "extends": true, "false": true,
+	"finally": true, "for": true, "function": true, "if": true, "implements": true, "import": true, "in": true, "instanceof": true,
+	"interface": true, "let": true, "new": true, "null": true, "package": true, "private": true, "protected": true, "public": true,
+	"return": true, "static": true, "super": true, "switch": true, "this": true, "throw": true, "true": true, "try": true,
+	"typeof": true, "var": true, "void": true, "while": true, "with": true, "yield": true,
 }
 
 func TestCatalogThemesMatchTheBuiltins(t *testing.T) {

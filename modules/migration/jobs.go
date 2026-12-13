@@ -719,6 +719,13 @@ func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 		return nil, 0, err
 	}
 	data := withData(items)
+	// Certificates stay behind while no module here imports them, as
+	// Racksail issues its own, and keepSecrets leaves their keys, so their
+	// chains aren't copied for nothing. Items of other types nothing
+	// imports may still come over otherwise, as pools are adopted.
+	if id, _ := archiveProviders(m.services().Capabilities).moduleFor(capabilities.ItemCertificate); id == "" {
+		data = slices.DeleteFunc(data, func(it capabilities.ArchiveItem) bool { return it.Type == capabilities.ItemCertificate })
+	}
 	var transfers []hooks.ImportTransfer
 	if len(data) > 0 {
 		if transfers, err = o.importer.Transfers(ctx, data); err != nil {

@@ -77,19 +77,19 @@ const ActionUpdateProfile = "update_profile"
 // Everyone may take them on their own user.
 var userActions = []store.Action{
 	{
-		Name: ActionUpdateProfile, Title: "Change profile", Summary: "Change a user's name, email address and language",
+		Name: ActionUpdateProfile, Title: "Change profile", ChangeTitle: "Change a user's profile", Summary: "Change a user's name, email address and language",
 		Description: "Changes the name the panel shows, where notifications go and the panel's language. Everyone may change their own. " +
 			"A new email address takes confirming it's you in the panel, since outside sign-in may match people by it.",
 		Risk: store.RiskLow, Input: ProfileInput{}, Reversible: true, Past: "profile_updated",
 	},
 	{
-		Name: "add_ssh_key", Title: "Add SSH key", Summary: "Add an SSH public key to a user",
+		Name: "add_ssh_key", Title: "Add SSH key", ChangeTitle: "Add an SSH key to a user", Summary: "Add an SSH public key to a user",
 		Description: "Adds an SSH public key, as in a .pub file: Ed25519, ECDSA or RSA of 2048 bits or more, without options. " +
 			"The person gets an alert. Everyone may add keys to their own user.",
 		Risk: store.RiskMedium, Input: SSHKeyInput{}, Reversible: true, Past: "ssh_key_added",
 	},
 	{
-		Name: "remove_ssh_key", Title: "Remove SSH key", Summary: "Remove one of a user's SSH keys",
+		Name: "remove_ssh_key", Title: "Remove SSH key", ChangeTitle: "Remove a user's SSH key", Summary: "Remove one of a user's SSH keys",
 		Description: "Removes an SSH key, as when the laptop it was on is lost. Everyone may remove keys from their own user.",
 		Risk:        store.RiskMedium, Input: SSHKeyRef{}, Reversible: true, Past: "ssh_key_removed",
 	},
@@ -411,20 +411,14 @@ func adminsLeft(ctx context.Context, r store.Reader, except store.ID) (bool, err
 // way round.
 func diffGrants(prev, next []auth.Grant) (added, removed []auth.Grant) {
 	for _, g := range next {
-		if !slices.ContainsFunc(prev, func(p auth.Grant) bool { return sameGrant(p, g) }) {
+		if !slices.ContainsFunc(prev, g.Equal) {
 			added = append(added, g)
 		}
 	}
 	for _, g := range prev {
-		if !slices.ContainsFunc(next, func(n auth.Grant) bool { return sameGrant(n, g) }) {
+		if !slices.ContainsFunc(next, g.Equal) {
 			removed = append(removed, g)
 		}
 	}
 	return added, removed
-}
-
-// sameGrant reports whether two grants are the same in every part.
-func sameGrant(a, b auth.Grant) bool {
-	return a.Role == b.Role && a.Scope == b.Scope && a.Object == b.Object &&
-		slices.Equal(a.Permissions, b.Permissions) && slices.Equal(a.Limit, b.Limit)
 }

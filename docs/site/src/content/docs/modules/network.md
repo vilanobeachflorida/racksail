@@ -151,12 +151,15 @@ Each watcher can be turned off or given other numbers in the firewall's settings
 
 ## Settings
 
-**Settings → Network** holds:
+**Settings → Network** shows the server's name and checks, which **Change** edits, and the failover providers:
 
-- the **host name** and **domain**, which make the server's fully qualified name. Changing them sets the host name and the server's own lines in `/etc/hosts`;
-- the **blocklists** addresses are checked against;
-- the mail server the **port 25 check** connects to;
-- the **failover providers**.
+| Setting | What it does |
+|---|---|
+| Host name | The server's name, which with the domain makes its fully qualified name. Changing either sets the host name and the server's own lines in `/etc/hosts`. |
+| Domain | The domain the server's fully qualified name ends in. |
+| Blocklists | The DNS blocklists the server's addresses are checked against. |
+| Mail check server | The mail server the port 25 check connects to. |
+| Failover providers | The cloud accounts whose floating or failover addresses can be moved to this server, below. |
 
 ### Failover providers
 

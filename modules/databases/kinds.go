@@ -151,7 +151,7 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 			Risk:        store.RiskMedium,
 		},
 		{
-			Name: "switch_engine", Title: "Switch engine", Summary: "Move the server to another engine or a newer version",
+			Name: "switch_engine", Title: "Switch engine", ChangeTitle: "Switch a database server's engine", Summary: "Move the server to another engine or a newer version",
 			Description: "Dumps every database, keeps the old data aside, starts the new engine and loads the dumps into it with the same databases, users and grants. " +
 				"MariaDB, MySQL and Percona Server switch between each other; PostgreSQL moves to a newer version. The compatibility check runs first and stops the switch when something can't move.",
 			Risk: store.RiskHigh, Past: "engine_switched", Input: SwitchEngineInput{}, Long: true,
@@ -273,12 +273,12 @@ var Database = store.Define[DatabaseSpec, DatabaseStatus](store.KindInfo{
 	Indexes: []store.Index{{Name: "onServer", Path: "server"}, {Name: "name", Path: "name"}},
 	Actions: []store.Action{
 		{
-			Name: "import", Title: "Import SQL", Summary: "Load an SQL file into the database",
+			Name: "import", Title: "Import SQL", ChangeTitle: "Import SQL into a database", Summary: "Load an SQL file into the database",
 			Description: "Loads an SQL file from the account's directory into the database, plain or gzip-compressed, emptying the database first when asked.",
 			Risk:        store.RiskHigh, Input: ImportInput{}, Long: true, Destructive: true, Past: "imported",
 		},
 		{
-			Name: "export", Title: "Export SQL", Summary: "Write the database out as an SQL file",
+			Name: "export", Title: "Export SQL", ChangeTitle: "Export a database as SQL", Summary: "Write the database out as an SQL file",
 			Description: "Dumps the database as a gzip-compressed SQL file into the account's directory.",
 			Risk:        store.RiskLow, Input: ExportInput{}, Output: DumpOutput{}, Long: true, Past: "exported",
 		},
@@ -423,6 +423,17 @@ func defaultServer(ctx context.Context, obj *store.Object[ServerSpec, ServerStat
 	e, ok := engineByID(s.Engine)
 	if !ok {
 		return nil
+	}
+	// The version and port the server was made with stay when new settings
+	// leave them out, rather than the version that is the default now and
+	// whichever port is free.
+	if was, ok := store.Previous(ctx, obj); ok && was.Engine == s.Engine {
+		if s.Version == "" {
+			s.Version = was.Version
+		}
+		if s.Port == 0 {
+			s.Port = was.Port
+		}
 	}
 	if s.Version == "" {
 		s.Version = e.defaultVersion().Version

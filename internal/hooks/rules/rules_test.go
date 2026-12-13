@@ -318,7 +318,8 @@ func TestDefaultRules(t *testing.T) {
 	if got.Spec.Headers["xFrameOptions"] != "SAMEORIGIN" || got.Spec.Workers != 3 {
 		t.Errorf("site = %+v", got.Spec)
 	}
-	if len(cs.Contributions) != 1 || cs.Contributions[0].Source != (changeset.Source{Type: "rule", Name: string(ruleID), Hook: "web.site.create.plan"}) {
+	// The contribution names the rule by its name as well as its id.
+	if len(cs.Contributions) != 1 || cs.Contributions[0].Source != (changeset.Source{Type: "rule", Name: string(ruleID), Hook: "web.site.create.plan", Label: "Security headers and plan limits"}) {
 		t.Errorf("contributions = %+v", cs.Contributions)
 	}
 	cs, err = e.submit(t, e.admin, site(acct, siteSpec{Domains: []string{"blog.example"}}))

@@ -151,7 +151,8 @@ const api = fakeApi({
       lines: [{ seq: 1, time: "2026-10-15T12:00:02Z", level: "ERROR", message: "Αποτυχία" }],
     }),
   "GET /api/v1/events": () => json({ events: [event] }),
-  "GET /api/v1/events/types": () => json({ types: ["δοκιμή.συνέβη"] }),
+  "GET /api/v1/events/types": () =>
+    json({ types: [{ name: "δοκιμή.συνέβη", description: "Συνέβη κάτι", severity: "info" }] }),
   "GET /api/v1/search": () =>
     json({
       results: [

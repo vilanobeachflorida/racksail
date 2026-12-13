@@ -6,8 +6,6 @@ import (
 	"fmt"
 
 	"go.yaml.in/yaml/v3"
-
-	"github.com/vilanobeachflorida/racksail/spec"
 )
 
 // YAML writes a theme as a theme.yaml file.
@@ -36,7 +34,10 @@ func (t *Theme) JSON() ([]byte, error) {
 // Spec is what the web UI needs to know about themes: the built-in themes,
 // the rules every theme is checked against and the protected palettes. The
 // panel's theme editor checks themes as people edit them with the same
-// rules the server applies when they are saved.
+// rules the server applies when they are saved, and theme files against
+// the UI's copy of spec/schemas/theme.schema.json. The UI imports each part
+// by name, so its fields are named as JavaScript names can be, and what
+// only its tests read stays out of what the panel loads to apply a theme.
 type Spec struct {
 	Themes      []Theme      `json:"themes"`
 	Pairs       []Pair       `json:"pairs"`
@@ -50,13 +51,13 @@ type Spec struct {
 	// BundledFonts are the families the panel serves; any other comes with
 	// its files.
 	BundledFonts []string                    `json:"bundledFonts"`
-	Protected    map[string]ProtectedPalette `json:"protected"`
+	Protected    map[string]ProtectedPalette `json:"protectedPalettes"`
+	// Patterns are the schema's patterns for the values the stylesheet
+	// takes as they are, by definition, so the renderer needs no schema.
+	Patterns map[string]string `json:"patterns"`
 	// LayerCSS is each built-in theme rendered by LayerCSS, so the UI's own
 	// renderer can be checked against it.
 	LayerCSS map[string]string `json:"layerCss"`
-	// Schema is spec/schemas/theme.schema.json, which the editor checks
-	// imported themes against.
-	Schema json.RawMessage `json:"schema"`
 }
 
 // UISpec builds the spec of the built-in themes.
@@ -68,16 +69,15 @@ func UISpec() Spec {
 			"light": ProtectedLight, "dark": ProtectedDark,
 			"highContrastLight": ProtectedHighContrastLight, "highContrastDark": ProtectedHighContrastDark,
 		},
+		Patterns: map[string]string{},
 		LayerCSS: map[string]string{},
+	}
+	for _, def := range []string{"shadow", "length", "duration"} {
+		s.Patterns[def] = schemaPattern(def)
 	}
 	for _, t := range s.Themes {
 		s.LayerCSS[t.ID] = t.LayerCSS(nil)
 	}
-	schema, err := spec.SchemaJSON(spec.Theme)
-	if err != nil {
-		panic(err)
-	}
-	s.Schema = schema
 	return s
 }
 

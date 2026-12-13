@@ -50,7 +50,6 @@ var (
 	ErrDependency      = i18n.Define("modules.dependency", http.StatusConflict, "{module} needs {needs} to be on first.")
 	ErrRequired        = i18n.Define("modules.required", http.StatusConflict, "{module} is required and can't be turned off.")
 	ErrInUse           = i18n.Define("modules.in_use", http.StatusConflict, "{module} can't be turned off while {dependents} need it.")
-	ErrBusy            = i18n.Define("modules.busy", http.StatusConflict, "{module} is already being turned on or off. Try again when that has finished.")
 	ErrStartFailed     = i18n.Define("modules.start_failed", http.StatusInternalServerError, "{module} couldn't start. {reason}")
 	ErrStopFailed      = i18n.Define("modules.stop_failed", http.StatusInternalServerError, "{module} couldn't stop. {reason}")
 	ErrOff             = i18n.Define("modules.off", http.StatusConflict, "{module} is off. Turn it on first.")

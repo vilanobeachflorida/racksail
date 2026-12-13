@@ -48,7 +48,7 @@ How the internet sees the server:
 
 The assistant is a module of its own: turn it on here, or skip the step. The wizard says which size of local model the server's memory suits, as the assistant's [model picker](../../modules/ai/#the-model-picker) recommends it, and lists the local models the catalogs offer, with how much memory each needs, and picks to begin with the largest one that needs at most half the server's memory. Models that need more memory than the server has can't be chosen. Accept the model's license, and the wizard downloads it.
 
-A server with too little memory for any local model can connect a provider in the assistant's settings instead, and when no catalog that is on offers local models, the wizard leads to those settings and to the catalogs. Once a provider is connected, **Continue** goes on without a local model.
+A server with too little memory for any local model can connect a provider in the assistant's settings instead, and when no catalog that is on offers local models, the wizard leads to those settings and to the catalogs. Catalogs are only fetched while the marketplace is on, so with it off the wizard says so and offers to turn it on instead of leading to the catalogs, and lists the models as soon as their catalogs are fetched. Once a provider is connected, **Continue** goes on without a local model.
 
 ## Backups
 

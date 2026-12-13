@@ -205,3 +205,35 @@ func TestLifecycle(t *testing.T) {
 }
 
 var _ modules.Module = New()
+
+// New settings that leave fields out get what their descriptions say,
+// as a new site's do, except what was chosen when the site was made: an
+// update without a source is edited in place, while the runtime's line and
+// the port stay, rather than the line that is the default now and the
+// first port that is free.
+func TestUpdatesGetTheDefaults(t *testing.T) {
+	e := newTestEnv(t)
+	node := func(name string) SiteSpec {
+		return SiteSpec{Name: name, Domains: []SiteDomain{{Name: name + ".example.com"}}, Stack: StackNode, Runtime: RuntimeRef{Version: "22"},
+			Source: SiteSource{Type: SourceDirect}, Processes: []Process{{Name: "web", Command: "node server.js"}}}
+	}
+	first := e.create(t, node("first"), nil)
+	second := e.create(t, node("second"), nil)
+	if first.Spec.Port == 0 || second.Spec.Port == first.Spec.Port {
+		t.Fatalf("ports = %d, %d", first.Spec.Port, second.Spec.Port)
+	}
+	e.MustApply(t, changeset.Request{Title: "Delete first", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Site.Name(), ID: first.ID}}})
+
+	got := e.update(t, second.ID, func(s *SiteSpec) {
+		s.Source.Type, s.Runtime.Version, s.Port = "", "", 0
+	})
+	if got.Spec.Source.Type != SourceDirect {
+		t.Errorf("the source = %q", got.Spec.Source.Type)
+	}
+	if got.Spec.Runtime.Version != "22" || got.Spec.Port != second.Spec.Port {
+		t.Errorf("the update moved the site to Node %s on port %d, from Node 22 on %d", got.Spec.Runtime.Version, got.Spec.Port, second.Spec.Port)
+	}
+	if got.Status.Phase != store.PhaseReady {
+		t.Errorf("the site is %s: %s", got.Status.Phase, got.Status.Message)
+	}
+}

@@ -193,6 +193,19 @@ func TestResources(t *testing.T) {
 	if items, _ := src.Items(t.Context(), Query{Actor: bob}); len(items) != 0 {
 		t.Errorf("without grants = %v", ids(items))
 	}
+	// A status that has a code brings it along, so the message is said in
+	// the person's language.
+	coded := store.Status{Phase: store.PhaseDegraded, Message: "The last 3 notifications couldn't be sent: a.test doesn't resolve.", ObservedGeneration: 1,
+		Code: "notify.sending_fails", Params: map[string]any{"count": 3}}
+	if err := store.SetStatus(t.Context(), st, degraded, coded); err != nil {
+		t.Fatal(err)
+	}
+	items, _ = src.Items(t.Context(), Query{Scopes: []store.Scope{acct}, Now: time.Now()})
+	for _, it := range items {
+		if it.ID == "resource:"+string(degraded) && (it.Message != coded.Message || it.MessageCode != coded.Code || it.MessageParams["count"] != float64(3)) {
+			t.Errorf("a coded status = %+v", it)
+		}
+	}
 	// The version changes with what is wrong.
 	before := f.Version
 	if err := store.SetStatus(t.Context(), st, failed, store.Status{Phase: store.PhaseFailed, Message: "The disk is still full.", ObservedGeneration: 1}); err != nil {

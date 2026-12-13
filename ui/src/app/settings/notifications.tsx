@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 import { type FormEvent, useEffect, useId, useState } from "react";
-import { useIntl } from "react-intl";
+import { type IntlShape, useIntl } from "react-intl";
 import { SchemaForm } from "@/design/components/schema-form";
 import { Button } from "@/design/components/ui/button";
 import {
@@ -35,6 +35,7 @@ import {
 import { toast } from "@/design/components/ui/toaster";
 import { ApiError, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
 import type { UIHints } from "@/lib/forms/model";
@@ -46,6 +47,18 @@ import { notifySettingsMessages as m } from "../screens/messages";
 import { channelTypeWord, channelTypeWords } from "../screens/resources/words";
 import { ChangeDialog, useChangeFlow } from "./change-flow";
 import { useRefreshAt, useResourceUpdates, useTimelineUpdates } from "./live";
+
+/** Why sending last failed, as the panel keeps it, in the person's language. */
+export function sendingFailure(
+  intl: IntlShape,
+  from: { lastError?: string; lastErrorCode?: string; lastErrorParams?: Record<string, unknown> },
+): string {
+  return codedText(intl, {
+    code: from.lastErrorCode,
+    message: from.lastError,
+    params: from.lastErrorParams,
+  });
+}
 
 type Severity = "info" | "notice" | "warning" | "error" | "critical";
 const severities: Severity[] = ["info", "notice", "warning", "error", "critical"];
@@ -526,7 +539,9 @@ function Channels() {
         toast.success(intl.formatMessage(m.notifyTestSent));
       } else {
         toast.error(
-          intl.formatMessage(m.notifyTestFailed, { reason: out.notification?.lastError ?? "" }),
+          intl.formatMessage(m.notifyTestFailed, {
+            reason: out.notification ? sendingFailure(intl, out.notification) : "",
+          }),
         );
       }
     } catch (error) {
@@ -588,7 +603,7 @@ function Channels() {
                     </Badge>
                   ) : null}
                   {c.status?.lastError ? (
-                    <p className="text-danger text-xs">{c.status.lastError}</p>
+                    <p className="text-danger text-xs">{sendingFailure(intl, c.status)}</p>
                   ) : null}
                 </TableCell>
                 <TableCell>{typeTitle(c.spec.type)}</TableCell>
@@ -699,7 +714,15 @@ function Relay() {
       if (out.sent) {
         toast.success(intl.formatMessage(m.notifyRelaySent, { to }));
       } else {
-        toast.error(intl.formatMessage(m.notifyTestFailed, { reason: out.error ?? "" }));
+        toast.error(
+          intl.formatMessage(m.notifyTestFailed, {
+            reason: codedText(intl, {
+              code: out.errorCode,
+              message: out.error,
+              params: out.errorParams,
+            }),
+          }),
+        );
       }
     } catch (error) {
       toast.error(errorMessage(intl, error));
@@ -724,7 +747,7 @@ function Relay() {
           <>
             {current?.status?.lastError ? (
               <Alert tone="warning" title={intl.formatMessage(m.notifyRelayLastError)}>
-                {current.status.lastError}
+                {sendingFailure(intl, current.status)}
               </Alert>
             ) : current?.status?.lastSent ? (
               <p className="text-muted-foreground text-sm">
@@ -933,7 +956,9 @@ function Log() {
               <TableCell>{f.relative(new Date(n.createdAt))}</TableCell>
               <TableCell>
                 {n.title}
-                {n.lastError ? <p className="text-danger text-xs">{n.lastError}</p> : null}
+                {n.lastError ? (
+                  <p className="text-danger text-xs">{sendingFailure(intl, n)}</p>
+                ) : null}
               </TableCell>
               <TableCell>
                 <Badge

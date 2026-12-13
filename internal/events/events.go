@@ -208,7 +208,7 @@ type AuditRecord struct {
 	Action    string      `json:"action" doc:"What was done, named like the permission it needs, such as web.site.update"`
 	Kind      string      `json:"kind,omitempty" doc:"The kind of the resource acted on"`
 	Subject   store.ID    `json:"subject,omitempty" doc:"The resource acted on"`
-	Scope     store.Scope `json:"scope" doc:"Who the resource belongs to, which decides who may see the record"`
+	Scope     store.Scope `json:"scope" doc:"Who the resource belongs to, which decides who may see the record; the server for a refusal of someone from outside it"`
 	ChangeSet store.ID    `json:"changeSet,omitempty" doc:"The change set it was part of"`
 	Outcome   Outcome     `json:"outcome" enum:"success,denied,failed" doc:"How it went: it was done, it was refused, or it was allowed but failed"`
 	// Reason explains a denial or failure.
@@ -225,6 +225,21 @@ type AuditRecord struct {
 	// LastTime is when the last of them happened.
 	Repeats  int        `json:"repeats,omitempty" doc:"How many more times the same refusal or failed attempt happened within the hour, counted here instead of on records of their own; on a core.refusals or core.failures record, how many more of the actor's refusals or failed attempts there were beyond the ones recorded one by one"`
 	LastTime *time.Time `json:"lastTime,omitempty" doc:"When the last of the repeats happened"`
+}
+
+// RefusalScope is the scope a record of the actor being refused something of
+// target's goes under, which decides who sees it: target itself when the
+// actor is one of its people (auth.Reaches), so an account's owners see
+// what their own people were refused, and the server otherwise. A refusal
+// from outside says who tried and from where, which isn't the target's
+// people's to see, and filed where the actor's own people look it would
+// tell them what exists in accounts they can't see, when the answer to the
+// request itself was that nothing does.
+func RefusalScope(ctx context.Context, authz auth.Authorizer, actor *auth.Actor, target store.Scope) store.Scope {
+	if ok, err := auth.Reaches(ctx, authz, actor, target); ok && err == nil {
+		return target
+	}
+	return store.ServerScope()
 }
 
 // AuditLog stores audit records. Hooks can't turn it off.

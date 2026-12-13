@@ -1,11 +1,20 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // makeCatalog runs a catalog target of the repository's Makefile with its
@@ -41,6 +50,74 @@ func makeCatalog(t *testing.T, target, out, public string, env ...string) (strin
 	return string(output), err
 }
 
+// panelReadsTheRelease serves what the catalog workflow attaches to the
+// catalog release, from what make catalog-publish wrote in out, as a
+// release serves files: by their names alone, and nothing else. A panel
+// that trusts key must find every item there, its recipe, icon and, for an
+// add-on, its manifest, as it does for the official catalog.
+func panelReadsTheRelease(t *testing.T, out, key string) {
+	t.Helper()
+	assets := map[string]string{
+		recipes.IndexName:     filepath.Join(out, "catalog", recipes.IndexName),
+		recipes.SignatureName: filepath.Join(out, "catalog", recipes.SignatureName),
+		recipes.ArchiveName:   filepath.Join(out, recipes.ArchiveName),
+	}
+	var mu sync.Mutex
+	archives := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/releases/download/catalog/")
+		file, ok := assets[name]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if name == recipes.ArchiveName {
+			mu.Lock()
+			archives++
+			mu.Unlock()
+		}
+		http.ServeFile(w, r, file)
+	}))
+	t.Cleanup(srv.Close)
+
+	ctx := context.Background()
+	kinds := store.NewKindRegistry()
+	if err := kinds.Register(recipes.CatalogKind); err != nil {
+		t.Fatal(err)
+	}
+	st := store.NewMemory(kinds)
+	id := store.NewID(recipes.CatalogKind.Info().Prefix)
+	spec, _ := json.Marshal(recipes.CatalogSpec{Name: "official", Title: "Racksail", URL: srv.URL + "/releases/download/catalog", Keys: []string{key}})
+	if err := st.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: id, Kind: recipes.CatalogKind.Name(), Scope: store.ServerScope()}, Spec: spec})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cats := recipes.NewCatalogs(recipes.CatalogOptions{Store: st, Cache: t.TempDir(), Logger: slog.New(slog.DiscardHandler)})
+	idx, err := cats.Sync(ctx, id)
+	if err != nil {
+		t.Fatalf("fetching the release's index: %v", err)
+	}
+	for _, it := range idx.Items {
+		if _, _, _, err := cats.Recipe(ctx, id, it.ID); err != nil {
+			t.Errorf("%s's recipe: %v", it.ID, err)
+		}
+		if it.Icon != "" {
+			if _, err := cats.File(ctx, id, it.ID, it.Icon); err != nil {
+				t.Errorf("%s's icon: %v", it.ID, err)
+			}
+		}
+		if it.Kind == recipes.KindAddon {
+			if _, err := cats.AddonItem(ctx, string(id), it.ID); err != nil {
+				t.Errorf("the add-on %s: %v", it.ID, err)
+			}
+		}
+	}
+	if archives != 1 {
+		t.Errorf("the archive was fetched %d times for %d items", archives, len(idx.Items))
+	}
+}
+
 // CI keeps the signing key as the whole key file keygen writes, comment line
 // included, so the secret make gets from the environment holds newlines.
 func TestMakeCatalogPublish(t *testing.T) {
@@ -73,6 +150,7 @@ func TestMakeCatalogPublish(t *testing.T) {
 			t.Error(err)
 		}
 	}
+	panelReadsTheRelease(t, out, mustRead(t, public))
 
 	output, err = makeCatalog(t, "catalog-publish", t.TempDir(), public)
 	if err == nil || !strings.Contains(output, "CATALOG_SIGNING_KEY, which isn't set") {

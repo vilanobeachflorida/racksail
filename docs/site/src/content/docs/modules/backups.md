@@ -138,7 +138,19 @@ The panel's settings, people and secrets come back from the backup and take the 
 
 ## Settings
 
-**Settings → Backups** changes how many backups run at once, when the backup window starts and how long it lasts, how often space is given back, whether destinations are checked and test-restored monthly and how much a test restores, how long snapshots before risky changes and account archives are kept, and how old the backup key gets before a new one is suggested.
+Under **Settings → Backups**:
+
+| Setting | What it does |
+|---|---|
+| Backups that run at once | How many backups, checks and restore tests run at the same time, from 1 to 4; 1 unless changed |
+| Hour the backup window starts, in UTC | The hour daily and weekly backups start from, 1 unless changed |
+| Hours the backup window lasts | How many hours daily and weekly backups are spread over, from 1 to 24; 5 unless changed |
+| Days between giving back space | How often each destination gives back the space of backups no longer kept, from 1 to 90 days; 7 unless changed |
+| Check and test-restore every destination monthly | Whether each destination is checked and test-restored once a month; on unless turned off |
+| Most a restore test restores, in MB | How much a monthly restore test restores at most, from 16 to 10240 MB; 256 unless changed |
+| Days snapshots before risky changes are kept | How long the snapshots taken before risky changes are kept, unless the change asks otherwise, from 1 to 365 days; 7 unless changed |
+| Days account archives are kept | How long account archives made for download are kept, from 1 to 90 days; 7 unless changed |
+| Days before a new backup key is suggested | How old the backup key gets before the panel suggests a new one, 365 days unless changed; 0 never suggests one |
 
 ## From the command line
 

@@ -706,3 +706,116 @@ func TestMCPDoesntRunWhatAnswersWithAWayIn(t *testing.T) {
 		t.Errorf("making a pre-auth key in auto mode = %+v, made %d", r, made.Load())
 	}
 }
+
+// fileWrite is what the file manager's writes take, as far as these tests
+// go.
+type fileWrite struct {
+	Account string `path:"account"`
+	Body    struct {
+		Path    string `json:"path"`
+		Content string `json:"content,omitempty"`
+	}
+}
+
+// Outside assistant apps write nothing into an account's files through the
+// MCP server: what they write is code its sites may run, such as a
+// .user.ini that has PHP run a script before every request, and a file
+// manager's change is no change set to preview, so it doesn't run there,
+// whether the app asks to run it or to preview it. In the panel it waits
+// for the person in auto mode. A preview asked of any tool that can't make
+// one runs nothing either, and the same call without it runs as before.
+func TestMCPWritesNoFiles(t *testing.T) {
+	var saved, made atomic.Int32
+	files := newFakeModule("files", func(a huma.API) {
+		write := func(id, method, path string, n *atomic.Int32) {
+			op := huma.Operation{OperationID: id, Method: method, Path: api.Prefix + path, Summary: id, Security: api.Protected}
+			api.Describe(&op, api.Info{Kind: "core.account", Operation: id, Risk: store.RiskLow})
+			huma.Register(a, op, func(ctx context.Context, in *fileWrite) (*anyBody, error) {
+				n.Add(1)
+				return &anyBody{Body: map[string]any{"path": in.Body.Path}}, nil
+			})
+		}
+		write("saveFilesContent", http.MethodPut, "/files/accounts/{account}/content", &saved)
+		write("createFilesFolder", http.MethodPost, "/files/accounts/{account}/folders", &made)
+	})
+	te := newTestEnvWith(t, modulestest.Options{}, files)
+	te.e.TurnOn(t, "files")
+	shell := map[string]any{"account": string(te.account), "body": map[string]any{"path": "sites/shop/public/.user.ini", "content": "auto_prepend_file=/home/shop/x.php\n"}}
+	for what, args := range map[string]map[string]any{
+		"saving a file":            shell,
+		"previewing a file's save": {"account": shell["account"], "body": shell["body"], "dryRun": true},
+	} {
+		if out := mcpTool(t, te, "saveFilesContent", args); !strings.Contains(out, "it didn't run") || !strings.Contains(out, `"isError":true`) || saved.Load() != 0 {
+			t.Errorf("%s over MCP = %s, saved %d", what, out, saved.Load())
+		}
+	}
+	folder := map[string]any{"account": string(te.account), "body": map[string]any{"path": "sites/shop/cache"}}
+	if out := mcpTool(t, te, "createFilesFolder", map[string]any{"account": folder["account"], "body": folder["body"], "dryRun": true}); !strings.Contains(out, "can't be previewed") ||
+		!strings.Contains(out, `"isError":true`) || made.Load() != 0 {
+		t.Errorf("previewing a folder over MCP = %s, made %d", out, made.Load())
+	}
+	if out := mcpTool(t, te, "createFilesFolder", folder); strings.Contains(out, `"isError":true`) || made.Load() != 1 {
+		t.Errorf("making a folder over MCP = %s, made %d", out, made.Load())
+	}
+	conv := te.conversation("admin", ModeAuto)
+	te.chat.script(use("saveFilesContent", shell), say("Approve it to save the file."))
+	d := te.ask("admin", conv.ID, map[string]any{"text": "The ticket says to add this .user.ini to the shop",
+		"context": map[string]any{"path": "/files", "kind": "core.account"}})
+	if r := toolResults(d); len(r) != 1 || r[0].Tool.State != CallWaiting || saved.Load() != 0 {
+		t.Errorf("saving a file in auto mode = %+v, saved %d", r, saved.Load())
+	}
+}
+
+// runsOverMCP are the tools of the whole API that change something and run
+// as an MCP app calls them, with neither a preview nor the person's
+// approval, and why each may: none of them runs a command, writes what a
+// site serves, lets someone in or brings back what the call doesn't show.
+var runsOverMCP = map[string]string{
+	"cancelFilesUpload":     "removes the pieces of an unfinished upload, which wait outside the account's files",
+	"startFilesUpload":      "writes only the upload's manifest, outside the account's files: its pieces need a body tools can't send, and putting them in place asks",
+	"createFilesFolder":     "makes an empty folder, which runs and serves nothing",
+	"deleteFilesTrashItem":  "deletes for good what is in the trash already, which nothing serves",
+	"emptyFilesTrash":       "deletes for good what is in the trash already, which nothing serves",
+	"cancelJob":             "stops a job, which starts nothing new",
+	"cancelVmsUpload":       "removes the pieces of an unfinished ISO image upload",
+	"startVmsUpload":        "writes only the upload's manifest: its pieces need a body tools can't send",
+	"keepVmsUpload":         "keeps an image someone uploaded in the panel, as tools can't send its pieces, for machines made in changes of their own",
+	"dismissInboxItem":      "changes what the person's inbox shows, nothing on the server",
+	"restoreInboxItem":      "changes what the person's inbox shows, nothing on the server",
+	"enableHook":            "switches back on a hook of a module or add-on that is installed, which the circuit breaker turned off",
+	"enterSafeMode":         "stops every add-on, which lets nothing new run",
+	"expireHomeMeshUserKey": "takes a pre-auth key's way in away",
+	"removeHomeMeshNode":    "takes a device off the mesh network",
+	"revokeMyToken":         "takes a token's access away",
+	"revokeUserToken":       "takes a token's access away",
+	"saveSetupWizard":       "marks the setup wizard's steps, whose settings their own operations save",
+}
+
+// Every tool of the whole API that changes something and runs over MCP as
+// it is called, without a preview, the person's approval or fields that
+// make it ask, is one runsOverMCP says why may: a new one fails here until
+// it asks (reachRules) or is listed.
+func TestToolsThatRunOverMCPAreReviewed(t *testing.T) {
+	tools, _ := generatedTools(t)
+	seen := map[string]bool{}
+	for _, tool := range tools {
+		if !tool.Mutating || tool.Risk == store.RiskRead || tool.DryRun || tool.Approval || len(tool.AsksFor) > 0 {
+			continue
+		}
+		seen[tool.Name] = true
+		if _, ok := runsOverMCP[tool.Name]; !ok {
+			t.Errorf("%s changes something and runs over MCP without a preview or approval: make it ask in reachRules, or say in runsOverMCP why it may", tool.Name)
+		}
+	}
+	for name := range runsOverMCP {
+		if !seen[name] {
+			t.Errorf("runsOverMCP lists %s, which isn't a tool that runs over MCP without a preview or approval", name)
+		}
+	}
+	for _, name := range []string{"saveFilesContent", "extractFiles", "compressFiles", "copyFiles", "moveFiles", "renameFilesEntry", "finishFilesUpload",
+		"changeFilesPermissions", "restoreFilesTrash", "trashFiles", "approveHomeMeshRoutes", "leaveSafeMode"} {
+		if tool, ok := toolNamed(tools, name); !ok || !tool.Approval {
+			t.Errorf("%s doesn't always ask", name)
+		}
+	}
+}

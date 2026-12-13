@@ -159,9 +159,12 @@ type ChannelSpec struct {
 // ChannelStatus is what the panel last saw of a channel.
 type ChannelStatus struct {
 	store.Status
-	LastSent            *time.Time `json:"lastSent,omitempty" doc:"When a notification last got through"`
-	LastError           string     `json:"lastError,omitempty" doc:"Why the last attempt failed"`
-	ConsecutiveFailures int        `json:"consecutiveFailures,omitempty" doc:"Attempts in a row that failed"`
+	LastSent  *time.Time `json:"lastSent,omitempty" doc:"When a notification last got through"`
+	LastError string     `json:"lastError,omitempty" doc:"Why the last attempt failed"`
+	// LastErrorCode and LastErrorParams say LastError in other languages.
+	LastErrorCode       i18n.Code      `json:"lastErrorCode,omitempty" doc:"The error code that says why the last attempt failed in other languages"`
+	LastErrorParams     map[string]any `json:"lastErrorParams,omitempty" doc:"The values that code's message names"`
+	ConsecutiveFailures int            `json:"consecutiveFailures,omitempty" doc:"Attempts in a row that failed"`
 }
 
 // ChannelTestOutput is what a test notification found.
@@ -176,7 +179,7 @@ var ChannelKind = store.Define[ChannelSpec, ChannelStatus](store.KindInfo{
 	Description: "Sends alerts to email, a webhook, Matrix, ntfy, Telegram, Discord or Slack as events happen. " +
 		"Each channel picks the events it wants and how urgent they have to be, and can hold back what can wait during quiet hours.",
 	Actions: []store.Action{{
-		Name: "test", Title: "Send a test", Summary: "Send a test notification",
+		Name: "test", Title: "Send a test", ChangeTitle: "Send a test notification", Summary: "Send a test notification",
 		Description: "Sends a test notification through the channel right away and reports what happened. Test notifications ignore quiet hours and aren't tried again.",
 		Risk:        store.RiskLow, Output: ChannelTestOutput{},
 	}},
@@ -215,6 +218,9 @@ type RelayStatus struct {
 	store.Status
 	LastSent  *time.Time `json:"lastSent,omitempty" doc:"When an email last got through"`
 	LastError string     `json:"lastError,omitempty" doc:"Why the last email failed"`
+	// LastErrorCode and LastErrorParams say LastError in other languages.
+	LastErrorCode   i18n.Code      `json:"lastErrorCode,omitempty" doc:"The error code that says why the last email failed in other languages"`
+	LastErrorParams map[string]any `json:"lastErrorParams,omitempty" doc:"The values that code's message names"`
 }
 
 // RelayTestInput names who gets the test email.
@@ -235,6 +241,9 @@ func (in RelayTestInput) Validate() error {
 type RelayTestOutput struct {
 	Sent  bool   `json:"sent" doc:"Whether the relay took the email"`
 	Error string `json:"error,omitempty" doc:"Why the relay didn't take the email"`
+	// ErrorCode and ErrorParams say Error in other languages.
+	ErrorCode   i18n.Code      `json:"errorCode,omitempty" doc:"The error code that says why in other languages"`
+	ErrorParams map[string]any `json:"errorParams,omitempty" doc:"The values that code's message names"`
 }
 
 // RelayKind is core.smtp_relay.
@@ -244,7 +253,7 @@ var RelayKind = store.Define[RelaySpec, RelayStatus](store.KindInfo{
 	Description: "The mail server the panel sends email through: email notifications, sign-in alerts and messages to customers. " +
 		"Use your provider's submission server, or this server's own when the mail module is on.",
 	Actions: []store.Action{{
-		Name: "test", Title: "Send a test email", Summary: "Send a test email through the relay",
+		Name: "test", Title: "Send a test email", ChangeTitle: "Send a test email through a mail relay", Summary: "Send a test email through the relay",
 		Description: "Sends a short email through the relay to the address given and reports what the relay answered.",
 		Risk:        store.RiskLow, Input: RelayTestInput{}, Output: RelayTestOutput{},
 	}},

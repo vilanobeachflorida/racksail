@@ -101,7 +101,7 @@ func writeProblemTo(ctx huma.Context, err error) {
 // wrong comes back as the schema validator's findings do for operations
 // with typed inputs, in the catalog's words (bodyError).
 func readJSON(ctx huma.Context, v any) error {
-	data, err := io.ReadAll(io.LimitReader(ctx.BodyReader(), maxBody+1))
+	data, err := readBody(ctx)
 	if err != nil {
 		return i18n.ErrBadRequest.Wrap(err, "reason", "the body couldn't be read")
 	}
@@ -124,7 +124,7 @@ func readJSON(ctx huma.Context, v any) error {
 
 // readRaw returns the request body as JSON, or nil when there is none.
 func readRaw(ctx huma.Context) (json.RawMessage, error) {
-	data, err := io.ReadAll(io.LimitReader(ctx.BodyReader(), maxBody+1))
+	data, err := readBody(ctx)
 	if err != nil {
 		return nil, i18n.ErrBadRequest.Wrap(err, "reason", "the body couldn't be read")
 	}
@@ -139,6 +139,17 @@ func readRaw(ctx huma.Context) (json.RawMessage, error) {
 		return nil, notJSON()
 	}
 	return data, nil
+}
+
+// readBody reads up to one byte past maxBody of the request body. A request
+// made in the panel's own process, as the assistant's tools are, may have no
+// body at all, which reads as an empty one, as it does over HTTP.
+func readBody(ctx huma.Context) ([]byte, error) {
+	body := ctx.BodyReader()
+	if body == nil {
+		return nil, nil
+	}
+	return io.ReadAll(io.LimitReader(body, maxBody+1))
 }
 
 // notJSON is the answer to a body that isn't JSON at all, the one operations

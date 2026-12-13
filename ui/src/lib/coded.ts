@@ -17,7 +17,8 @@ export interface Coded {
 /**
  * What the panel says in the person's language: the message of its code,
  * error.<code>, with its values, unless the catalogs lack it or the values
- * lack one it names, and the panel's English otherwise.
+ * lack one it names, and the panel's English otherwise. A value that is
+ * itself coded, such as the reason inside a message, is said the same way.
  */
 export function codedText(intl: IntlShape, { code, message, params }: Coded): string {
   const english = message ?? "";
@@ -34,7 +35,9 @@ export function codedText(intl: IntlShape, { code, message, params }: Coded): st
     values[key] =
       typeof value === "string" || typeof value === "number" || typeof value === "boolean"
         ? value
-        : JSON.stringify(value);
+        : typeof (value as Coded | null)?.message === "string"
+          ? codedText(intl, value as Coded)
+          : JSON.stringify(value);
   }
   if (!messageArguments(text).every((name) => Object.hasOwn(values, name))) {
     return english;

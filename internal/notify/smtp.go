@@ -146,7 +146,7 @@ func (r *Relay) Send(ctx context.Context, e Email) error {
 	defer c.Close()
 	if err := r.converse(c, from.Address, to, body); err != nil {
 		if ctx.Err() != nil {
-			return fmt.Errorf("the relay took too long to answer: %w", ctx.Err())
+			return ErrNoAnswer.Wrap(ctx.Err(), "host", r.Host, "where", inRelay)
 		}
 		return err
 	}
@@ -158,15 +158,24 @@ func (r *Relay) dial(ctx context.Context) (net.Conn, error) {
 	if r.security() == SecurityTLS {
 		conn, err := (&tls.Dialer{NetDialer: d, Config: r.tlsConfig()}).DialContext(ctx, "tcp", r.address())
 		if err != nil {
-			return nil, relayError("connecting to the relay with TLS", err)
+			return nil, r.unreached("connecting to the relay with TLS", err)
 		}
 		return conn, nil
 	}
 	conn, err := d.DialContext(ctx, "tcp", r.address())
 	if err != nil {
-		return nil, relayError("connecting to the relay", err)
+		return nil, r.unreached("connecting to the relay", err)
 	}
 	return conn, nil
+}
+
+// unreached says why the relay couldn't be reached in words people can
+// act on, and what the panel was doing otherwise.
+func (r *Relay) unreached(what string, err error) error {
+	if f := failure(err, r.Host, inRelay); f != err {
+		return f
+	}
+	return relayError(what, err)
 }
 
 func (r *Relay) converse(c *smtp.Client, from string, to []string, body []byte) error {
@@ -182,7 +191,7 @@ func (r *Relay) converse(c *smtp.Client, from string, to []string, body []byte) 
 			return errors.New("the relay doesn't offer STARTTLS; choose TLS or no encryption in the relay settings")
 		}
 		if err := c.StartTLS(r.tlsConfig()); err != nil {
-			return relayError("starting TLS", err)
+			return r.unreached("starting TLS", err)
 		}
 	}
 	if r.Username != "" {

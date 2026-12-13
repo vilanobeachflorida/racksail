@@ -25,7 +25,7 @@ const testModules: ModuleUI[] = [
     commands: [
       {
         id: "new-site",
-        label: { id: "web.description" },
+        label: { id: "web.new.title" },
         icon: Plus,
         permission: "web.site.create",
         start: true,
@@ -116,7 +116,7 @@ describe("the session", () => {
     expect(screen.queryByRole("button", { name: /assistant/i })).not.toBeInTheDocument();
     // Reading doesn't allow creating, so the module's command isn't offered.
     const actions = await screen.findByRole("region", { name: "Quick actions" });
-    expect(within(actions).queryByText(/Sites, domains on sites/)).not.toBeInTheDocument();
+    expect(within(actions).queryByRole("button", { name: "Add a site" })).not.toBeInTheDocument();
 
     // The server's theme, logo, name and custom CSS apply.
     const home = screen.getByRole("link", { name: "Acme Hosting" });
@@ -227,6 +227,9 @@ describe("the session", () => {
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "DNS" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Racksail" })).toBeInTheDocument();
+    // Everything is allowed, so the module's command is offered.
+    const actions = await screen.findByRole("region", { name: "Quick actions" });
+    expect(await within(actions).findByRole("button", { name: "Add a site" })).toBeInTheDocument();
   });
 
   it("asks to sign in when the person isn't", async () => {

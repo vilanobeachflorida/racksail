@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { FolderOpen, Globe, RotateCcw, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { createIntl, IntlProvider } from "react-intl";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import { shellMessages } from "@/lib/i18n";
 import type {
@@ -12,6 +12,7 @@ import type {
   ModuleUI,
   ResourceContext,
 } from "@/modules/types";
+import { allowConsole } from "@/test/console";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { webhook, webhookKind } from "@/test/resources";
 import { useDetailTabs } from "./contributions";
@@ -353,6 +354,10 @@ describe("working out what modules add", () => {
 });
 
 describe("what modules add to other screens", () => {
+  // Files puts a part that fails in front of every screen, which React
+  // reports as it shows the part's error in its place.
+  beforeEach(() => allowConsole(/the part broke/));
+
   it("shows what modules put in front of every screen, those who may see it", async () => {
     renderShell({
       modules: [files, web],

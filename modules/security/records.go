@@ -119,7 +119,7 @@ type Run struct {
 	Scan    store.ID    `json:"scan" doc:"The scan"`
 	Scope   store.Scope `json:"scope" doc:"Who the scan belongs to"`
 	Job     store.ID    `json:"job,omitempty" doc:"The job it ran as"`
-	Trigger string      `json:"trigger" enum:"schedule,manual,upload,deploy" doc:"What started it"`
+	Trigger string      `json:"trigger" enum:"schedule,manual,upload,deploy,files" doc:"What started it: its schedule, someone, an upload, a site's release going live, or the file manager putting files in place"`
 }
 
 // Baseline is what integrity monitoring checks the files against.
