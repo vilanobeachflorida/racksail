@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -17,7 +18,9 @@ import (
 // directory of its own, empty but for the mount points made in it, the
 // paths the unit binds there from the machine, empty file systems where it
 // mounts them, and the kernel's own file systems, which these tests don't
-// look into.
+// look into. A bind of a directory the root is in shows the root there
+// again, as systemd was making it: the run's own view once more, which
+// systemd makes read-only only once every mount is made.
 type confinedView struct {
 	files system.Files
 	// binds are where the view shows the machine's files, each from where
@@ -46,8 +49,15 @@ func readConfinedView(t *testing.T, files system.Files, unit []byte) confinedVie
 	if len(values["RootDirectory"]) != 1 || values["RootDirectory"][0] != system.ConfinedRoot {
 		t.Fatalf("the run sees the machine's own root, not one of its own:\n%s", unit)
 	}
-	if len(values["ReadWritePaths"]) > 0 || len(values["ReadOnlyPaths"]) > 0 {
-		t.Fatalf("with a root of its own, those paths are the machine's, outside it:\n%s", unit)
+	for _, key := range []string{"ReadWritePaths", "ReadOnlyPaths"} {
+		for _, value := range values[key] {
+			for _, entry := range strings.Fields(value) {
+				// Without +, the path is the machine's, outside the run's root.
+				if !strings.HasPrefix(strings.TrimPrefix(entry, "-"), "+") {
+					t.Fatalf("%s=%s names the machine's path, outside the run's root:\n%s", key, entry, unit)
+				}
+			}
+		}
 	}
 	for _, key := range []string{"BindPaths", "BindReadOnlyPaths"} {
 		for _, value := range values[key] {
@@ -92,6 +102,9 @@ func readConfinedView(t *testing.T, files system.Files, unit []byte) confinedVie
 	// the outermost ones there from the machine.
 	for _, value := range values["RuntimeDirectory"] {
 		for _, dir := range strings.Fields(value) {
+			if err := files.Mkdir(ctx, "/run/"+dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+				t.Fatal(err)
+			}
 			top, _, _ := strings.Cut(dir, "/")
 			v.binds["/run/"+top] = "/run/" + top
 		}
@@ -188,7 +201,13 @@ func (v confinedView) resolve(ctx context.Context, p string) (string, error) {
 			cur = next
 			continue
 		}
-		info, err := v.files.Stat(ctx, v.binds[at]+strings.TrimPrefix(next, at))
+		machine := v.binds[at] + strings.TrimPrefix(next, at)
+		if inner, ok := strings.CutPrefix(machine, system.ConfinedRoot); ok && (inner == "" || inner[0] == '/') {
+			cur = "/"
+			rest = append(strings.Split(strings.Trim(inner, "/"), "/"), rest...)
+			continue
+		}
+		info, err := v.files.Stat(ctx, machine)
 		if err != nil {
 			return "", err
 		}
@@ -211,19 +230,51 @@ func (v confinedView) resolve(ctx context.Context, p string) (string, error) {
 	return v.binds[at] + strings.TrimPrefix(cur, at), nil
 }
 
+// withoutHidingTheRoot is unit with the root left in sight where the
+// runtime directory systemd binds in holds it.
+func withoutHidingTheRoot(t *testing.T, unit []byte) []byte {
+	t.Helper()
+	hiding := []byte("InaccessiblePaths=+" + system.ConfinedRoot + " ")
+	if !bytes.Contains(unit, hiding) {
+		t.Fatalf("the run's root is in sight in its runtime directory:\n%s", unit)
+	}
+	return bytes.Replace(unit, hiding, []byte("InaccessiblePaths="), 1)
+}
+
+// programIn makes sure the machine has the program name in /usr/bin, and
+// /bin is the link to it that it is on Debian, which a run binds before
+// its runtime directory, so the root shows it there.
+func programIn(t *testing.T, files system.Files, name string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := files.Stat(ctx, "/bin"); errors.Is(err, system.ErrNotFound) {
+		if err := files.Symlink(ctx, "usr/bin", "/bin"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := files.Stat(ctx, "/usr/bin/"+name); err == nil {
+		return
+	}
+	if err := files.WriteFile(ctx, "/usr/bin/"+name, []byte("\x7fELF"), 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The cache mover runs rsync as root on the cache's directory, which the
 // file operations can swap, after EnsureMover checked it, for a link into
 // an account's files, where the account links on wherever it likes: rsync
 // would then move root's files onto the pool's disks, where the panel
 // reads them. The mover's root holds nothing of the machine but its
-// programs and the two disks it binds, so such a link leads nowhere, while
-// the cache's own files are where rsync looks for them, and a link to
+// programs and the two disks it binds, so such a link leads nowhere, nor
+// does one into the root as its runtime directory shows it, while the
+// cache's own files are where rsync looks for them, and a link to
 // elsewhere on those disks still leads there.
 func TestTheMoverFollowsNoLinkSwappedInAfterItsSetUp(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)
 	files := m.Backend().Files
 	install(t, c, "rsync")
+	programIn(t, files, "rsync")
 	mover := MoverInput{Pool: "media", From: "/mnt/racksail/fast/.cache/media", To: "/mnt/racksail/media.array", Schedule: system.Schedule{Every: "daily", At: "03:40"}}
 	for _, dir := range []string{"/mnt/racksail/fast", "/mnt/racksail/fast/.cache", mover.From, "/mnt/racksail/fast/other", mover.To} {
 		if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: dir, Mode: 0o755}, CallOptions{}); err != nil {
@@ -250,8 +301,8 @@ func TestTheMoverFollowsNoLinkSwappedInAfterItsSetUp(t *testing.T) {
 		t.Fatalf("the cache's file is at %q, %v, for the mover", where, err)
 	}
 
-	// The account's link, and the cache's directory swapped for a link
-	// to it, which lies where the file operations may link.
+	// The account's links, and the cache's directory swapped for a link
+	// to one, which lies where the file operations may link.
 	account := system.AccountsDir + "/bob"
 	if err := files.Mkdir(ctx, account, 0o750, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
 		t.Fatal(err)
@@ -259,12 +310,16 @@ func TestTheMoverFollowsNoLinkSwappedInAfterItsSetUp(t *testing.T) {
 	if err := files.Symlink(ctx, "/etc", account+"/x"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RemovePath.Call(ctx, c, RemovePathInput{Path: mover.From, Recursive: true}, CallOptions{}); err != nil {
-		t.Fatal(err)
+	relink := func(target string) {
+		t.Helper()
+		if _, err := RemovePath.Call(ctx, c, RemovePathInput{Path: mover.From, Recursive: true}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := EnsureSymlink.Call(ctx, c, EnsureSymlinkInput{Path: mover.From, Target: target}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := EnsureSymlink.Call(ctx, c, EnsureSymlinkInput{Path: mover.From, Target: account + "/x"}, CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	relink(account + "/x")
 	if where, err := view.onMachine(ctx, mover.From+"/shadow"); err != nil || where != "/etc/shadow" {
 		t.Fatalf("on the machine the cache's directory leads to %q, %v", where, err)
 	}
@@ -272,13 +327,24 @@ func TestTheMoverFollowsNoLinkSwappedInAfterItsSetUp(t *testing.T) {
 		t.Errorf("the mover reaches %q, %v, through the swapped link", where, err)
 	}
 
+	// Its root, where the runtime directory holds it, through a link on
+	// the cache's disk, which whoever writes to the pool can make: in
+	// sight there, that would lead to the machine's programs, writable,
+	// and rsync would move them onto the pool's disks.
+	if err := files.Symlink(ctx, system.ConfinedRoot+"/bin", "/mnt/racksail/fast/z"); err != nil {
+		t.Fatal(err)
+	}
+	relink("/mnt/racksail/fast/z")
+	exposed := readConfinedView(t, files, withoutHidingTheRoot(t, unit))
+	if where, err := exposed.resolve(ctx, mover.From+"/rsync"); err != nil || where != "/usr/bin/rsync" {
+		t.Fatalf("with the root in sight in the runtime directory, the mover reaches %q, %v", where, err)
+	}
+	if where, err := view.resolve(ctx, mover.From+"/rsync"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the mover reaches %q, %v, through its root in the runtime directory", where, err)
+	}
+
 	// A link to elsewhere on the disks it binds.
-	if _, err := RemovePath.Call(ctx, c, RemovePathInput{Path: mover.From}, CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := EnsureSymlink.Call(ctx, c, EnsureSymlinkInput{Path: mover.From, Target: "/mnt/racksail/fast/other"}, CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	relink("/mnt/racksail/fast/other")
 	if where, err := view.resolve(ctx, mover.From+"/film.mkv"); err != nil || where != "/mnt/racksail/fast/other/film.mkv" {
 		t.Errorf("a link on the cache's disk leads the mover to %q, %v", where, err)
 	}

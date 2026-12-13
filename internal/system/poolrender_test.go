@@ -375,8 +375,9 @@ func unitValues(t *testing.T, unit []byte, section, key string) []string {
 // be links while mounted, in a root directory of its own that holds
 // nothing else of the machine but the programs and, for SnapRAID, the
 // pool's configuration, read-only. Only the mounts and its lock are
-// writable. That a link then leads nowhere is the agent's tests' to show,
-// which follow links through what a run sees.
+// writable, and the root doesn't show again where systemd binds the
+// runtime directory it is in. That a link then leads nowhere is the
+// agent's tests' to show, which follow links through what a run sees.
 func TestRootsDiskRunsAreKeptToThePoolsDisks(t *testing.T) {
 	conf := SnapraidConfig{
 		Pool:    "my-media",
@@ -430,12 +431,21 @@ func TestRootsDiskRunsAreKeptToThePoolsDisks(t *testing.T) {
 		}
 		// With a root of its own, these name the machine's paths, outside
 		// the run's view, so nothing else may be opened to it this way.
-		for _, key := range []string{"ReadWritePaths", "ReadOnlyPaths", "ExecPaths"} {
+		for _, key := range []string{"ReadWritePaths", "ExecPaths"} {
 			if got := unitValues(t, c.unit, "Service", key); len(got) > 0 {
 				t.Errorf("%s: %s=%q", name, key, got)
 			}
 		}
-		if got := unitValues(t, c.unit, "Service", "InaccessiblePaths"); len(got) != 1 || !slices.Contains(strings.Fields(got[0]), "-+/dev/shm") {
+		if got := unitValues(t, c.unit, "Service", "ReadOnlyPaths"); !slices.Equal(got, []string{"+/dev"}) {
+			t.Errorf("%s: ReadOnlyPaths=%q, want only its own /dev", name, got)
+		}
+		// The runtime directory systemd binds in holds the root as systemd
+		// was making it, writable.
+		got := unitValues(t, c.unit, "Service", "InaccessiblePaths")
+		if len(got) != 1 || !slices.Contains(strings.Fields(got[0]), "+"+ConfinedRoot) {
+			t.Errorf("%s sees its root again in the runtime directory: InaccessiblePaths=%q", name, got)
+		}
+		if len(got) != 1 || !slices.Contains(strings.Fields(got[0]), "-+/dev/shm") {
 			t.Errorf("%s sees the machine's shared memory: InaccessiblePaths=%q", name, got)
 		}
 		if got := unitValues(t, c.unit, "Service", "DeviceAllow"); !slices.Equal(got, []string{"/dev/null rw", "/dev/zero rw", "/dev/full rw", "/dev/random r", "/dev/urandom r"}) {

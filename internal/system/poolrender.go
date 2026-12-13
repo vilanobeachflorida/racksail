@@ -297,9 +297,9 @@ func checkMounts(mounts []string) error {
 // programs, read-only, its lock and the kernel's own file systems. A link
 // to anywhere else leads nowhere. Its /proc shows its own processes alone,
 // since another process's root, open files and memory lead out of the
-// sandbox; the kernel's settings are read-only to it, it has no network,
-// and it opens no device beyond the harmless ones, nor what other services
-// keep in /dev.
+// sandbox; the kernel's settings and /dev are read-only to it, it has no
+// network, and it opens no device beyond the harmless ones, nor what other
+// services keep in /dev.
 
 // mountUnits names the mount units of mount points.
 func mountUnits(mounts []string) string {
@@ -335,9 +335,13 @@ func diskConfinement(mounts, hidden, read []string) []string {
 		out = append(out, "TemporaryFileSystem="+strings.Join(hidden, " "))
 	}
 	return append(out,
-		// The machine's /dev, which SnapRAID finds disks' UUIDs in, holds
-		// what other services share in memory too.
-		"InaccessiblePaths=-+/dev/shm -+/dev/mqueue -+/dev/hugepages",
+		// systemd binds the runtime directory in with the root in it as
+		// far as it has mounted that, before making any of it read-only,
+		// so the root there would lead to the machine's programs and to
+		// files later runs load, writable. The machine's /dev, which
+		// SnapRAID finds disks' UUIDs in, holds what other services share
+		// in memory too, and stays as it is.
+		"InaccessiblePaths=+"+ConfinedRoot+" -+/dev/shm -+/dev/mqueue -+/dev/hugepages", "ReadOnlyPaths=+/dev",
 		"ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivatePIDs=yes", "ProtectProc=invisible", "ProcSubset=pid", "PrivateNetwork=yes",
 		"DevicePolicy=strict", "DeviceAllow=/dev/null rw", "DeviceAllow=/dev/zero rw", "DeviceAllow=/dev/full rw", "DeviceAllow=/dev/random r", "DeviceAllow=/dev/urandom r",
 		"ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes", "NoNewPrivileges=yes")

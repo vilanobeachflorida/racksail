@@ -144,7 +144,8 @@ RootDirectory=/run/racksail-snapraid/root
 MountAPIVFS=yes
 BindReadOnlyPaths=/usr -/bin -/lib -/lib64
 BindPaths=/mnt/racksail/fast /mnt/racksail/media.array
-InaccessiblePaths=-+/dev/shm -+/dev/mqueue -+/dev/hugepages
+InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
+ReadOnlyPaths=+/dev
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
@@ -280,7 +281,8 @@ MountAPIVFS=yes
 BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf
 BindPaths=/mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2
 TemporaryFileSystem=/mnt/racksail/media.disk1
-InaccessiblePaths=-+/dev/shm -+/dev/mqueue -+/dev/hugepages
+InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
+ReadOnlyPaths=+/dev
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
@@ -317,7 +319,8 @@ RootDirectory=/run/racksail-snapraid/root
 MountAPIVFS=yes
 BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf
 BindPaths=/mnt/racksail/media.disk1 /mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2
-InaccessiblePaths=-+/dev/shm -+/dev/mqueue -+/dev/hugepages
+InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
+ReadOnlyPaths=+/dev
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
@@ -366,7 +369,8 @@ RootDirectory=/run/racksail-snapraid/root
 MountAPIVFS=yes
 BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf
 BindPaths=/mnt/racksail/media.disk1 /mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2
-InaccessiblePaths=-+/dev/shm -+/dev/mqueue -+/dev/hugepages
+InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
+ReadOnlyPaths=+/dev
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
@@ -399,5 +403,5 @@ Persistent=true
 WantedBy=timers.target
 
 ### systemd-run (snapraid status)
-/usr/bin/systemd-run --wait --pipe --collect --quiet --service-type=exec --unit=racksail-snapraid-media-status-0f3c --description=Report the parity of the pool media --property=RequiresMountsFor=/mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2 --property=RuntimeDirectory=racksail-snapraid racksail-snapraid/root --property=RuntimeDirectoryPreserve=yes --property=RootDirectory=/run/racksail-snapraid/root --property=MountAPIVFS=yes --property=BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf --property=BindPaths=/mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2 --property=TemporaryFileSystem=/mnt/racksail/media.disk1 --property=InaccessiblePaths=-+/dev/shm -+/dev/mqueue -+/dev/hugepages --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes --property=PrivatePIDs=yes --property=ProtectProc=invisible --property=ProcSubset=pid --property=PrivateNetwork=yes --property=DevicePolicy=strict --property=DeviceAllow=/dev/null rw --property=DeviceAllow=/dev/zero rw --property=DeviceAllow=/dev/full rw --property=DeviceAllow=/dev/random r --property=DeviceAllow=/dev/urandom r --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes --property=ProtectKernelLogs=yes --property=ProtectControlGroups=yes --property=NoNewPrivileges=yes -- /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf status
+/usr/bin/systemd-run --wait --pipe --collect --quiet --service-type=exec --unit=racksail-snapraid-media-status-0f3c --description=Report the parity of the pool media --property=RequiresMountsFor=/mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2 --property=RuntimeDirectory=racksail-snapraid racksail-snapraid/root --property=RuntimeDirectoryPreserve=yes --property=RootDirectory=/run/racksail-snapraid/root --property=MountAPIVFS=yes --property=BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf --property=BindPaths=/mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2 --property=TemporaryFileSystem=/mnt/racksail/media.disk1 --property=InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages --property=ReadOnlyPaths=+/dev --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes --property=PrivatePIDs=yes --property=ProtectProc=invisible --property=ProcSubset=pid --property=PrivateNetwork=yes --property=DevicePolicy=strict --property=DeviceAllow=/dev/null rw --property=DeviceAllow=/dev/zero rw --property=DeviceAllow=/dev/full rw --property=DeviceAllow=/dev/random r --property=DeviceAllow=/dev/urandom r --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes --property=ProtectKernelLogs=yes --property=ProtectControlGroups=yes --property=NoNewPrivileges=yes -- /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf status
 

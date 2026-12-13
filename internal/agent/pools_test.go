@@ -272,6 +272,7 @@ func TestParityFollowsNoPlantedLink(t *testing.T) {
 	files := m.Backend().Files
 	mountParityDisks(t, c)
 	install(t, c, "snapraid")
+	programIn(t, files, "snapraid")
 	restic := system.RuntimesDir + "/restic/0.19.1"
 
 	// Disks made of directories and links below /mnt/racksail.
@@ -382,6 +383,28 @@ func TestParityFollowsNoPlantedLink(t *testing.T) {
 				t.Errorf("the %s finds %s at %q, %v", run, p, where, err)
 			}
 		}
+	}
+
+	// Nor does one into the run's root where its runtime directory holds
+	// it, writable as systemd was making it, through a link on the disk,
+	// which whoever writes to the pool can make: in sight there, the sync
+	// would write the parity into the machine's own programs.
+	if err := files.Symlink(ctx, system.ConfinedRoot+"/bin/snapraid", "/mnt/racksail/media.parity1/q"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsureSymlink.Call(ctx, c, EnsureSymlinkInput{Path: parity.Parity[0], Target: "q"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := m.Backend().Units.ReadUnit(ctx, system.SnapraidUnitName("media", "sync", "service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exposed := readConfinedView(t, files, withoutHidingTheRoot(t, unit))
+	if where, err := exposed.resolve(ctx, parity.Parity[0]); err != nil || where != "/usr/bin/snapraid" {
+		t.Fatalf("with the root in sight in the runtime directory, the sync reaches %q, %v", where, err)
+	}
+	if where, err := readConfinedView(t, files, unit).resolve(ctx, parity.Parity[0]); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the sync reaches %q, %v, through its root in the runtime directory", where, err)
 	}
 }
 
