@@ -370,7 +370,8 @@ type Kind interface {
 	// SpecType and StatusType are the Go types of the spec and status.
 	SpecType() reflect.Type
 	StatusType() reflect.Type
-	// Default fills defaults into the spec of a new resource.
+	// Default fills defaults into the spec of a new resource, and into the
+	// new settings an update gives one, whose Revision then isn't zero.
 	Default(ctx context.Context, r *Resource) error
 	// Validate checks a resource. old is nil on create.
 	Validate(ctx context.Context, r, old *Resource) error
@@ -479,7 +480,10 @@ func Define[S, T any](info KindInfo) *KindOf[S, T] {
 // kinds whose settings are described by JSON Schema rather than Go types.
 func CheckInfo(info *KindInfo) error { return checkKind(info, reflect.TypeFor[struct{}](), statusType) }
 
-// WithDefaults sets the function that fills defaults on create.
+// WithDefaults sets the function that fills defaults on create, and on
+// updates that give new settings: those find the resource's Revision set,
+// so a default that only suits a new resource, such as where to place it,
+// can leave them be.
 func (k *KindOf[S, T]) WithDefaults(fn func(ctx context.Context, obj *Object[S, T]) error) *KindOf[S, T] {
 	k.defaults = fn
 	return k
@@ -648,6 +652,26 @@ func (k *KindOf[S, T]) Default(ctx context.Context, r *Resource) error {
 	}
 	r.Spec = spec
 	return nil
+}
+
+// Previous returns the settings a resource had before the update whose new
+// settings obj has, as the change is planned against them, for defaults
+// that keep what was chosen once, such as a port or a version, when the new
+// settings leave it out. ok is false for a new resource, and when nothing
+// says what the resource had.
+func Previous[S, T any](ctx context.Context, obj *Object[S, T]) (spec S, ok bool) {
+	if obj.Revision == 0 {
+		return spec, false
+	}
+	rd, found := ReaderFrom(ctx)
+	if !found {
+		return spec, false
+	}
+	r, err := rd.Get(ctx, obj.ID)
+	if err != nil || r.Kind != obj.Kind || json.Unmarshal(r.Spec, &spec) != nil {
+		return spec, false
+	}
+	return spec, true
 }
 
 // Validate implements Kind. It checks the scope and labels, then the spec

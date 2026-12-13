@@ -285,6 +285,9 @@ func (e *Engine) addContribution(ctx context.Context, p *draft, actor *auth.Acto
 		if c.Op == OpUpdate {
 			if c.After != nil {
 				next.Spec = bytes.Clone(c.After)
+				if err := kind.Default(ctx, next); err != nil {
+					return err
+				}
 			}
 			if c.Labels != nil {
 				next.Labels = maps.Clone(c.Labels)

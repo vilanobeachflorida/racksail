@@ -721,12 +721,17 @@ var noteKind = store.Define[noteSpec, store.Status](store.KindInfo{
 	if obj.Spec.Title == "" {
 		obj.Spec.Title = "Untitled"
 	}
+	// A stamp, once given, stays when new settings leave it out.
+	if was, ok := store.Previous(ctx, obj); ok && obj.Spec.Stamp == "" {
+		obj.Spec.Stamp = was.Stamp
+	}
 	return nil
 })
 
 type noteSpec struct {
 	Title string   `json:"title,omitempty"`
 	Lines []string `json:"lines,omitempty"`
+	Stamp string   `json:"stamp,omitempty"`
 }
 
 // A new resource whose spec its kind can't fill in the defaults of is
@@ -777,6 +782,29 @@ func TestCreateTheKindCantDefault(t *testing.T) {
 	cs := e.submit(t, false, Change{Op: OpCreate, Kind: "test.note", Scope: store.AccountScope(e.acct), Spec: json.RawMessage(`{"lines":["one line"]}`)})
 	if note, err := noteKind.Get(ctx, e.store, cs.Changes[0].ID); err != nil || note.Spec.Title != "Untitled" {
 		t.Errorf("the note as made: %+v, %v", note, err)
+	}
+
+	// So do the new settings of an update, and what the kind keeps of
+	// the settings before stays.
+	id := cs.Changes[0].ID
+	update := func(spec string) (*ChangeSet, error) {
+		return e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{{Op: OpUpdate, Kind: "test.note", ID: id, Spec: json.RawMessage(spec)}}})
+	}
+	renamed, err := update(`{"title":"Shopping","lines":["eggs"],"stamp":"kept"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, renamed)
+	changed, err := update(`{"lines":["eggs","milk"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, changed)
+	if note, err := noteKind.Get(ctx, e.store, id); err != nil || note.Spec.Title != "Untitled" || note.Spec.Stamp != "kept" || len(note.Spec.Lines) != 2 {
+		t.Errorf("the note as changed: %+v, %v", note, err)
+	}
+	if _, err := update(`{"lines":"one line"}`); !errors.Is(err, i18n.ErrInvalid) {
+		t.Errorf("an update the kind can't default: %v", err)
 	}
 }
 

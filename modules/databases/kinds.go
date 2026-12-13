@@ -424,6 +424,17 @@ func defaultServer(ctx context.Context, obj *store.Object[ServerSpec, ServerStat
 	if !ok {
 		return nil
 	}
+	// The version and port the server was made with stay when new settings
+	// leave them out, rather than the version that is the default now and
+	// whichever port is free.
+	if was, ok := store.Previous(ctx, obj); ok && was.Engine == s.Engine {
+		if s.Version == "" {
+			s.Version = was.Version
+		}
+		if s.Port == 0 {
+			s.Port = was.Port
+		}
+	}
 	if s.Version == "" {
 		s.Version = e.defaultVersion().Version
 	}

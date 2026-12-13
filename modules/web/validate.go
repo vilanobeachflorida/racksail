@@ -73,6 +73,10 @@ func runtimeNameOf(spec SiteSpec) string {
 	return ""
 }
 
+// defaultSite fills in what a site's settings leave out. The runtime's
+// release line and the port chosen when the site was made stay when new
+// settings leave them out, rather than the line that is the default now and
+// whichever port is free.
 func defaultSite(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus]) error {
 	s := &obj.Spec
 	s.Name = strings.ToLower(strings.TrimSpace(s.Name))
@@ -81,6 +85,14 @@ func defaultSite(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus]) e
 	}
 	if s.Stack == "" {
 		s.Stack = stackOf(*s)
+	}
+	if was, ok := store.Previous(ctx, obj); ok {
+		if name := runtimeNameOf(*s); name != "" && name == runtimeNameOf(was) && s.Runtime.Version == "" && s.Runtime.Build == "" {
+			s.Runtime.Version = was.Runtime.Version
+		}
+		if needsPort(s.Stack) && s.Port == 0 {
+			s.Port = was.Port
+		}
 	}
 	if name := runtimeNameOf(*s); name != "" && s.Runtime.Version == "" && s.Runtime.Build == "" {
 		if info, ok := runtimeInfo(name); ok {

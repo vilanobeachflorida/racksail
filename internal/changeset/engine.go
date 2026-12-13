@@ -332,10 +332,11 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 	info := kind.Info()
 	var old, next *store.Resource
 	var action store.Action
-	// unfit is why the kind couldn't fill in a new resource's defaults,
-	// such as a spec whose fields have the wrong types. It stops the change
-	// only once the authorizer has answered, so the attempt is recorded,
-	// denied or failed, as one the kind's validation refuses.
+	// unfit is why the kind couldn't fill in the defaults of a new
+	// resource or of new settings, such as a spec whose fields have the
+	// wrong types. It stops the change only once the authorizer has
+	// answered, so the attempt is recorded, denied or failed, as one the
+	// kind's validation refuses.
 	var unfit error
 	risk := info.Risks.Update
 	// A change to a resource no earlier change of the draft touched is
@@ -378,7 +379,11 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 		switch ch.Op {
 		case OpUpdate:
 			if ch.Spec != nil {
+				// New settings get the kind's defaults as a new resource's
+				// do, so a field left out means for an update what its
+				// description says it means.
 				next.Spec = bytes.Clone(ch.Spec)
+				unfit = kind.Default(ctx, next)
 			}
 			if ch.Labels != nil {
 				next.Labels = maps.Clone(ch.Labels)
