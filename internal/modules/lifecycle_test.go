@@ -254,6 +254,8 @@ func TestTurningOnAndOff(t *testing.T) {
 	// Nothing of a module that is off can be made.
 	if _, err := e.Submit(t, changeset.Request{Changes: []changeset.Change{page(t, "a.html", "a")}}); !errors.Is(err, hooks.ErrDenied) || !strings.Contains(i18n.From(err).Message, "Web is off") {
 		t.Fatalf("a page while web is off: %v", err)
+	} else if msg := i18n.From(err).Message; !strings.HasPrefix(msg, "Racksail stopped this change") {
+		t.Errorf("the refusal names the hook's owner rather than the panel: %q", msg)
 	}
 
 	// The preview of turning a module on lists what it costs and what it
