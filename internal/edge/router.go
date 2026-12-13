@@ -117,7 +117,7 @@ func (h *caddyRouter) sync() {
 		// A preview has no handlers of its own: it is served by the route
 		// it shows.
 		if h.serves(r) && r.Handler.Type != HandlePreview {
-			want[r.key()] = r
+			want[r.key()] = h.edge.table.served(r)
 		}
 	}
 	h.mu.Lock()
@@ -220,9 +220,10 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	e := h.edge
 	route, ok := e.table.Match(r.Host, r.URL.Path)
 	if !ok || (route.Passive && e.table.Active() == 0) {
-		writePage(w, r, "", http.StatusNotFound, PageNoSite)
+		writePage(w, r, e.table.Look(), http.StatusNotFound, PageNoSite)
 		return nil
 	}
+	route = e.table.served(route)
 	if !h.serves(route) {
 		h.redirect(w, r, route.tlsMode() != TLSOff)
 		return nil
@@ -236,15 +237,15 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	if route.Handler.Type == HandlePreview {
 		target, name, ok := e.previewTarget(route, r)
 		if !ok {
-			writePage(w, r, route.look(), http.StatusNotFound, PageNoPreview)
+			writePage(w, r, e.table.lookOf(route), http.StatusNotFound, PageNoPreview)
 			return nil
 		}
-		served, r = target, previewRequest(r, name, route.Handler.Preview)
+		served, r = e.table.served(target), previewRequest(r, name, route.Handler.Preview)
 	}
 	c, err := h.compiled(served)
 	if err != nil {
 		h.logger.Error("serving a route", zap.String("route", served.key()), zap.Error(err))
-		writePage(w, r, served.look(), http.StatusBadGateway, PageMisconfigured)
+		writePage(w, r, e.table.lookOf(served), http.StatusBadGateway, PageMisconfigured)
 		return nil
 	}
 	e.activity.seen(route)
@@ -294,7 +295,7 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		page = PageUnavailable
 	}
-	writePage(tw, r, served.look(), status, page)
+	writePage(tw, r, e.table.lookOf(served), status, page)
 	return nil
 }
 

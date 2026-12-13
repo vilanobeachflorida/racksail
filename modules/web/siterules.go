@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -122,11 +121,6 @@ func robotsTxt(r *RobotsRule, ai []string) string {
 	return ""
 }
 
-// maxErrorTemplate is how large a site's error template may be with the
-// host's logo: every route of the site carries it, so a larger logo is
-// left out of it.
-const maxErrorTemplate = 32 << 10
-
 // lookOf is the host's look and name, Racksail's when it has none.
 func lookOf(c ruleContext) (*theme.Package, string) {
 	pkg := c.Theme
@@ -138,29 +132,6 @@ func lookOf(c ruleContext) (*theme.Package, string) {
 		brand = "Racksail"
 	}
 	return pkg, brand
-}
-
-// fitPage renders a template of the host's package no larger than limit:
-// with the package's own template and logo, else with its mark in place
-// of a larger logo, else with neither, else in the default template with
-// the theme's colors.
-func fitPage(pkg *theme.Package, kind string, vars map[string]string, limit int) (string, bool) {
-	tries := []*theme.Package{pkg}
-	files := pkg.Files
-	for _, logo := range []string{pkg.Theme.Assets.LogoLight, pkg.Theme.Assets.Mark} {
-		if _, ok := files[logo]; ok {
-			files = maps.Clone(files)
-			delete(files, logo)
-			tries = append(tries, &theme.Package{Theme: pkg.Theme, Files: files})
-		}
-	}
-	tries = append(tries, &theme.Package{Theme: pkg.Theme})
-	for _, p := range tries {
-		if page, err := p.Render(kind, vars); err == nil && len(page) <= limit {
-			return page, true
-		}
-	}
-	return "", false
 }
 
 // renderPage renders a page the edge shows a site's visitors instead of
@@ -181,7 +152,7 @@ func renderPage(c ruleContext, kind, message, extra string) string {
 	case theme.TemplateSuspended:
 		vars["contact"] = extra
 	}
-	if out, ok := fitPage(pkg, kind, vars, edge.MaxPage); ok {
+	if out, ok := pkg.RenderWithin(kind, vars, edge.MaxPage); ok {
 		return out
 	}
 	return "<!doctype html><html lang=\"" + edge.MarkLang + "\"><meta charset=\"utf-8\"><title>" + edge.MarkTitle + "</title><h1>" +
@@ -192,12 +163,7 @@ func renderPage(c ruleContext, kind, message, extra string) string {
 // in, such as a missing file or the firewall's refusal: the host's error
 // template, which the edge fills in for each answer and visitor.
 func errorTemplate(c ruleContext) string {
-	pkg, brand := lookOf(c)
-	vars := map[string]string{
-		"lang": edge.MarkLang, "dir": edge.MarkDir, "brandName": brand, "siteName": edge.MarkSite,
-		"status": edge.MarkStatus, "title": edge.MarkTitle, "message": edge.MarkMessage, "requestId": edge.MarkRequestID,
-	}
-	out, _ := fitPage(pkg, theme.TemplateError, vars, maxErrorTemplate)
+	out, _ := edge.FitErrorTemplate(lookOf(c))
 	return out
 }
 

@@ -152,10 +152,26 @@ const (
 // as a route's Rules.ErrorTemplate: one page for every error, whatever
 // the site and language.
 func ErrorTemplate(pkg *theme.Package, brand string) (string, error) {
-	return pkg.Render(theme.TemplateError, map[string]string{
+	return pkg.Render(theme.TemplateError, errorVars(brand))
+}
+
+// MaxErrorTemplate is how large an error template the panel renders may
+// be with the theme's logo: every route of a site carries its template,
+// so a larger logo is left out of it.
+const MaxErrorTemplate = 32 << 10
+
+// FitErrorTemplate renders a theme's error template as ErrorTemplate
+// does, no larger than MaxErrorTemplate, leaving out a logo that doesn't
+// fit, as theme.Package.RenderWithin does.
+func FitErrorTemplate(pkg *theme.Package, brand string) (string, bool) {
+	return pkg.RenderWithin(theme.TemplateError, errorVars(brand), MaxErrorTemplate)
+}
+
+func errorVars(brand string) map[string]string {
+	return map[string]string{
 		"lang": MarkLang, "dir": MarkDir, "brandName": brand, "siteName": MarkSite,
 		"status": MarkStatus, "title": MarkTitle, "message": MarkMessage, "requestId": MarkRequestID,
-	})
+	}
 }
 
 // defaultLook is the page of routes without an error template of their

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -508,6 +509,12 @@ type Table struct {
 	active  int
 	version uint64
 	watch   []chan struct{}
+	// look is the error template of the routes without one of their own
+	// and of the pages for names no route serves: the server's theme's,
+	// or Racksail's look when empty. lookSet says the panel set it, so a
+	// look kept from an earlier run doesn't replace it.
+	look    string
+	lookSet bool
 	// check refuses routes for reasons only the edge serving the table
 	// knows, such as where its own files are.
 	check func(Route) error
@@ -591,6 +598,97 @@ func (t *Table) Routes(ctx context.Context) ([]Route, error) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return append([]Route(nil), t.sorted...), nil
+}
+
+// LookSetter is a Router whose edge takes the look of its own pages for
+// routes without an error template of their own, such as the panel's and
+// publications', and for names no route serves.
+type LookSetter interface {
+	// SetLook sets that look: an error template with the marks a route's
+	// Rules.ErrorTemplate has, or Racksail's look when empty.
+	SetLook(ctx context.Context, look string) error
+}
+
+var (
+	_ LookSetter = (*Table)(nil)
+	_ LookSetter = (*Link)(nil)
+	_ LookSetter = (*AdminClient)(nil)
+)
+
+// checkLook checks a look as a route's error template is checked.
+func checkLook(look string) error {
+	if len(look) > MaxPage {
+		return fmt.Errorf("the look of the edge's pages is %d bytes, more than %d", len(look), MaxPage)
+	}
+	if !utf8.ValidString(look) {
+		return fmt.Errorf("the look of the edge's pages isn't valid UTF-8")
+	}
+	return nil
+}
+
+// SetLook implements LookSetter. The routes whose rules show it are
+// compiled again with it.
+func (t *Table) SetLook(ctx context.Context, look string) error {
+	return t.setLook(look, true)
+}
+
+// restoreLook sets a look an earlier run kept, unless the panel set one
+// meanwhile.
+func (t *Table) restoreLook(look string) error {
+	return t.setLook(look, false)
+}
+
+func (t *Table) setLook(look string, set bool) error {
+	if err := checkLook(look); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !set && t.lookSet {
+		return nil
+	}
+	t.lookSet = t.lookSet || set
+	if t.look == look {
+		return nil
+	}
+	t.look = look
+	t.rebuild()
+	return nil
+}
+
+// Look returns the look of the routes without one of their own, empty
+// for Racksail's.
+func (t *Table) Look() string {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.look
+}
+
+// lookOf is the look of a route's pages: its own error template, else the
+// table's look.
+func (t *Table) lookOf(r Route) string {
+	if look := r.look(); look != "" {
+		return look
+	}
+	return t.Look()
+}
+
+// served is a route as the edge compiles it: rules without an error
+// template of their own refuse requests in the table's look. A route
+// without rules compiles nothing that shows a page, so it stays as it is
+// and isn't compiled again when the look changes.
+func (t *Table) served(r Route) Route {
+	if r.Rules == nil || r.Rules.ErrorTemplate != "" {
+		return r
+	}
+	look := t.Look()
+	if look == "" {
+		return r
+	}
+	rules := *r.Rules
+	rules.ErrorTemplate = look
+	r.Rules = &rules
+	return r
 }
 
 // Len returns how many routes the table has.

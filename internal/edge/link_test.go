@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -259,6 +260,69 @@ func TestLinkChangesThePanelsRoute(t *testing.T) {
 	}
 	if hosts := panelHosts(); !slices.Equal(hosts, []string{"198.51.100.20"}) {
 		t.Errorf("the panel's route came back at %v", hosts)
+	}
+}
+
+// The look of the edge's pages waits, as routes do, for the first route
+// the edge serves, and reaches the edge before it; then it goes at once,
+// and only when it changes.
+func TestLinkSendsTheLookWhenTheEdgeNeedsIt(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e, err := New(Options{StateDir: t.TempDir(), HTTP: "127.0.0.1:0", HTTPS: "127.0.0.1:0", Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(shortTemp(t), "edge.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var asked []string
+	admin := e.AdminHandler()
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		admin.ServeHTTP(w, r)
+	})}
+	go srv.Serve(ln)
+	defer srv.Close()
+	requests := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(asked)
+	}
+	link := NewLink(ctx, LinkOptions{
+		Client: DialAdmin(sock), Log: slog.New(slog.DiscardHandler),
+		Running: func(context.Context) (bool, error) { return false, nil },
+	})
+	defer link.Close()
+
+	look := "<!doctype html><title>" + MarkTitle + "</title><p>Server Brand</p>"
+	if err := link.SetLook(ctx, look); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.SetLook(ctx, strings.Repeat("x", MaxPage+1)); err == nil {
+		t.Error("a look larger than a page was taken")
+	}
+	if got := requests(); len(got) != 0 || e.table.Look() != "" {
+		t.Fatalf("the look reached a stopped edge: %v", got)
+	}
+	site := store.NewID("site")
+	if err := link.SetRoutes(ctx, site, []Route{{ID: "main", Hosts: []string{"site.test"}, Handler: Handler{Type: HandleRespond}}}); err != nil {
+		t.Fatal(err)
+	}
+	got := requests()
+	if e.table.Look() != look || len(got) < 2 || got[0] != "PUT /look" || got[1] != "PUT /routes/"+string(site) {
+		t.Fatalf("activation sent %v, with the look %q", got, e.table.Look())
+	}
+	if err := link.SetLook(ctx, look); err != nil || len(requests()) != len(got) {
+		t.Errorf("the same look went to the edge again: %v, %v", err, requests()[len(got):])
+	}
+	if err := link.SetLook(ctx, ""); err != nil || e.table.Look() != "" {
+		t.Errorf("an active link sends a new look at once: %v, %q", err, e.table.Look())
 	}
 }
 

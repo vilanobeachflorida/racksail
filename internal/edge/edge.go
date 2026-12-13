@@ -356,8 +356,10 @@ func (e *Edge) ask(ctx context.Context, q Question) error {
 const (
 	settingsFile = "settings.json"
 	routesFile   = "routes.json"
-	caddyDir     = "caddy"
-	accessDir    = "access"
+	// lookFile holds the table's look, kept with the routes.
+	lookFile  = "look.json"
+	caddyDir  = "caddy"
+	accessDir = "access"
 )
 
 func (e *Edge) saveJSON(name string, v any) error {
@@ -396,6 +398,24 @@ func (e *Edge) restore() error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	if data, err := os.ReadFile(filepath.Join(e.opts.StateDir, lookFile)); err == nil {
+		var l Look
+		if err := json.Unmarshal(data, &l); err != nil {
+			return fmt.Errorf("reading the saved look of the edge's pages: %w", err)
+		}
+		if err := e.table.restoreLook(l.ErrorTemplate); err != nil {
+			return fmt.Errorf("the saved look of the edge's pages: %w", err)
+		}
+		// The panel set another look before the edge ran, which the next
+		// run should find.
+		if e.table.Look() != l.ErrorTemplate {
+			if err := e.saveLook(); err != nil {
+				return err
+			}
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	f, err := os.Open(filepath.Join(e.opts.StateDir, routesFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -423,7 +443,21 @@ func (e *Edge) saveRoutes() error {
 	if err := e.table.save(&b); err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(e.opts.StateDir, routesFile), b.Bytes())
+	if err := writeFileAtomic(filepath.Join(e.opts.StateDir, routesFile), b.Bytes()); err != nil {
+		return err
+	}
+	return e.saveLook()
+}
+
+// saveLook keeps the table's look, and no file for Racksail's.
+func (e *Edge) saveLook() error {
+	if l := e.table.Look(); l != "" {
+		return e.saveJSON(lookFile, Look{ErrorTemplate: l})
+	}
+	if err := os.Remove(filepath.Join(e.opts.StateDir, lookFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // One edge at a time runs Caddy, which is global to the process.

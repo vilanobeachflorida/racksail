@@ -343,9 +343,10 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	looks := themes.New(themes.Options{Files: themeFiles, Store: st, Log: log})
 	svc.Themes = looks
+	edgeLooks := newEdgeLook(looks, st, router, log)
 	// The labels Racksail sets itself are kept from what isn't the panel's
 	// own code, whatever the kind.
-	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks(), looks.Hooks(), hooks.ReservedLabelHooks(), publishing.ManagedHooks()) {
+	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks(), looks.Hooks(), edgeLooks.Hooks(), hooks.ReservedLabelHooks(), publishing.ManagedHooks()) {
 		if err := hookReg.Register(h); err != nil {
 			return nil, err
 		}
@@ -477,6 +478,8 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	// The files of themes' packages stay while a theme uses them, and a
 	// while after.
 	c.work.Go(func() { looks.Run(ctx) })
+	// The edge's own pages wear the server's theme.
+	c.work.Go(func() { edgeLooks.run(ctx) })
 	// Modules become active as resources start to use them.
 	c.work.Go(func() { manager.Run(ctx) })
 	// Add-ons are watched for safe mode and crash loops, and reach the

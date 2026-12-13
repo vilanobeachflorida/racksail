@@ -19,12 +19,12 @@ import (
 // edge runs anyway. Until then changes wait, nobody polls for the edge's
 // questions and the edge stays stopped.
 //
-// With the first route that isn't passive, the link sends what waited, the
-// route and the panel's own route, starts answering the edge's questions
-// and has the edge start at boot, so sites come back after a reboot even
-// when the panel doesn't. When the last such route goes, it takes the
-// panel's route away, stops answering and the edge no longer starts at
-// boot.
+// With the first route that isn't passive, the link sends what waited,
+// the look of the edge's pages among it, the route and the panel's own
+// route, starts answering the edge's questions and has the edge start at
+// boot, so sites come back after a reboot even when the panel doesn't.
+// When the last such route goes, it takes the panel's route away, stops
+// answering and the edge no longer starts at boot.
 type Link struct {
 	opts LinkOptions
 	base context.Context
@@ -32,8 +32,12 @@ type Link struct {
 	mu      sync.Mutex
 	active  map[store.ID]bool
 	pending map[store.ID][]Route
-	stop    context.CancelFunc
-	done    chan struct{}
+	// look is the look of the edge's pages the panel last set, and
+	// lookSent says the edge has it.
+	look     string
+	lookSent bool
+	stop     context.CancelFunc
+	done     chan struct{}
 }
 
 // LinkOptions configure a Link.
@@ -167,6 +171,38 @@ func (l *Link) SetPanel(ctx context.Context, route *Route) error {
 	}
 }
 
+// SetLook implements LookSetter. Like a change of routes, it waits for
+// the first route the edge serves while the edge is stopped, and the edge
+// keeps it with its routes.
+func (l *Link) SetLook(ctx context.Context, look string) error {
+	if err := checkLook(look); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if look == l.look && l.lookSent {
+		return nil
+	}
+	l.look, l.lookSent = look, false
+	if len(l.active) == 0 && !l.running(ctx) {
+		return nil
+	}
+	return l.sendLook(ctx)
+}
+
+// sendLook sends the look when the edge doesn't have it yet. The caller
+// holds l.mu.
+func (l *Link) sendLook(ctx context.Context) error {
+	if l.lookSent {
+		return nil
+	}
+	if err := l.opts.Client.SetLook(ctx, l.look); err != nil {
+		return err
+	}
+	l.lookSent = true
+	return nil
+}
+
 // DeleteRoutes implements Router.
 func (l *Link) DeleteRoutes(ctx context.Context, owner store.ID) error {
 	return l.SetRoutes(ctx, owner, nil)
@@ -258,8 +294,13 @@ func (l *Link) RouteCertificate(ctx context.Context, owner store.ID, route strin
 	return l.opts.Client.RouteCertificate(ctx, owner, route)
 }
 
-// flush sends the changes that waited. The caller holds l.mu.
+// flush sends the changes that waited, the look of the edge's pages
+// first, so the routes are served in it from the start. The caller holds
+// l.mu.
 func (l *Link) flush(ctx context.Context) error {
+	if err := l.sendLook(ctx); err != nil {
+		return err
+	}
 	for _, owner := range slices.Sorted(maps.Keys(l.pending)) {
 		if err := l.opts.Client.SetRoutes(ctx, owner, l.pending[owner]); err != nil {
 			return err

@@ -33,7 +33,7 @@ Each route says how it gets its certificate:
 
 ## Pages
 
-The pages the edge answers with itself, such as a missing file, an address a site refuses, its firewall's refusal or a name no site has, are in the language the visitor's browser asks for. A site's pages, its maintenance and suspension pages included, wear the theme of whoever hosts it, with the theme's error, maintenance and suspension templates and its logo; anything else wears Racksail's. A logo too large for a page is left out of it, for the theme's mark if that fits. An error page for a site shows an ID that the site's log of visits keeps, so whoever saw it can say which visit it was, and searching the site's logs for it finds it.
+The pages the edge answers with itself, such as a missing file, an address a site refuses, its firewall's refusal or a name no site has, are in the language the visitor's browser asks for. A site's pages, its maintenance and suspension pages included, wear the theme of whoever hosts it, with the theme's error, maintenance and suspension templates and its logo; anything else, such as a name no site has, the panel's own address and what the panel publishes, wears the server's theme, or Racksail's while the server has none, and follows when it changes. A logo too large for a page is left out of it, for the theme's mark if that fits. An error page for a site shows an ID that the site's log of visits keeps, so whoever saw it can say which visit it was, and searching the site's logs for it finds it.
 
 ## Sleeping sites
 

@@ -2,8 +2,12 @@ package edge
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -165,5 +169,115 @@ func TestPagesHaveTheirWords(t *testing.T) {
 	}
 	if got := c.Locales(); !slices.Equal(got, []i18n.Locale{"de", i18n.English}) {
 		t.Errorf("the catalog has %v, not German and English alone", got)
+	}
+}
+
+// Routes without an error template of their own, such as the panel's and
+// what the panel publishes, and names no route serves, wear the look the
+// panel sets for the server, rules that refuse a request included, and
+// the edge keeps it across a restart. A route with its own template keeps
+// it, the routing table says what the panel sent, and an empty look is
+// Racksail's again.
+func TestTheServersLookForRoutesWithoutTheirOwn(t *testing.T) {
+	ctx := context.Background()
+	server, err := ErrorTemplate(&theme.Package{Theme: theme.Default()}, "Server Brand")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := ErrorTemplate(&theme.Package{Theme: theme.Default()}, "Reseller Brand")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(shortTemp(t), "state")
+	te := startEdge(t, Options{Dev: true, StateDir: state})
+	owner := store.NewID("site")
+	if err := te.Table().SetRoutes(ctx, owner, []Route{
+		{ID: "bare", Hosts: []string{"bare.test"}, TLS: TLS{Mode: TLSOff}, Handler: Handler{Type: HandleStatic, Root: t.TempDir()}},
+		{ID: "ruled", Hosts: []string{"ruled.test"}, TLS: TLS{Mode: TLSOff}, Handler: Handler{Type: HandleRespond, Body: "up"},
+			Rules: &Rules{Access: []AccessRule{{Deny: []string{"127.0.0.0/8", "::1/128"}}}}},
+		{ID: "own", Hosts: []string{"own.test"}, TLS: TLS{Mode: TLSOff}, Handler: Handler{Type: HandleStatic, Root: t.TempDir()},
+			Rules: &Rules{ErrorTemplate: host}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	get := func(te *testEdge, url string) (int, string) {
+		t.Helper()
+		resp, err := te.client(t).Get(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, string(b)
+	}
+	wears := func(te *testEdge, url string, status int, brand string, words ...string) {
+		t.Helper()
+		code, body := get(te, url)
+		if code != status || !strings.Contains(body, brand) || strings.Contains(body, "@@racksail") {
+			t.Errorf("%s = %d in a look other than %s's:\n%s", url, code, brand, body)
+		}
+		for _, w := range words {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s doesn't say %q:\n%s", url, w, body)
+			}
+		}
+		for _, other := range []string{"Server Brand", "Reseller Brand", "Racksail"} {
+			if other != brand && strings.Contains(body, other) {
+				t.Errorf("%s wears %s's look along with %s's:\n%s", url, other, brand, body)
+			}
+		}
+	}
+	wears(te, "http://bare.test/missing", http.StatusNotFound, "Racksail", "Not found")
+	wears(te, "http://ruled.test/", http.StatusForbidden, "Racksail", "Your address can&#39;t open this page.")
+
+	if err := te.admin.SetLook(ctx, server); err != nil {
+		t.Fatal(err)
+	}
+	wears(te, "http://bare.test/missing", http.StatusNotFound, "Server Brand", "Not found")
+	wears(te, "http://nowhere.test/", http.StatusNotFound, "Server Brand", "No site here")
+	wears(te, "http://ruled.test/", http.StatusForbidden, "Server Brand", "Your address can&#39;t open this page.")
+	wears(te, "http://own.test/missing", http.StatusNotFound, "Reseller Brand", "Not found")
+	routes, err := te.admin.Routes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range routes {
+		if (r.ID == "bare" && r.Rules != nil) || (r.ID == "ruled" && r.Rules.ErrorTemplate != "") {
+			t.Errorf("the routing table lists the look in route %s: %+v", r.ID, r.Rules)
+		}
+	}
+	if err := te.admin.SetLook(ctx, strings.Repeat("x", MaxPage+1)); err == nil {
+		t.Error("a look larger than a page was taken")
+	}
+	if err := te.Table().SetLook(ctx, "\xff\xfe"); err == nil {
+		t.Error("a look that isn't UTF-8 was taken")
+	}
+
+	te.stop()
+	again := startEdge(t, Options{Dev: true, StateDir: state})
+	// The edge runs once it has restored its routes, after the look.
+	again.waitRunning(t, true)
+	if again.Table().Look() != server {
+		t.Fatal("the edge lost the server's look across a restart")
+	}
+	wears(again, "http://bare.test/missing", http.StatusNotFound, "Server Brand", "Not found")
+
+	// The panel's look set before the edge ran wins over the one it kept.
+	again.stop()
+	early := startEdge(t, Options{Dev: true, StateDir: state}, func(e *Edge) {
+		if err := e.Table().SetLook(ctx, ""); err != nil {
+			t.Fatal(err)
+		}
+	})
+	early.waitRunning(t, true)
+	wears(early, "http://bare.test/missing", http.StatusNotFound, "Racksail", "Not found")
+	wears(early, "http://ruled.test/", http.StatusForbidden, "Racksail", "Your address can&#39;t open this page.")
+	early.stop()
+	if _, err := os.Stat(filepath.Join(state, lookFile)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Racksail's look leaves no file behind: %v", err)
 	}
 }
