@@ -144,11 +144,13 @@ var Key = store.Define[KeySpec, KeyStatus](store.KindInfo{
 	Title: "Backup key", Plural: "keys",
 	Description: "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. " +
 		"It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, " +
-		"and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
+		"and replaced the same way: the repositories move to the new key, and the old one stops opening them. " +
+		"The panel keeps the keys it replaced, so a destination that was away moves from the one it still opens with, " +
+		"and the secrets in older backups and archives still open.",
 	Risks: store.Risks{Create: store.RiskHigh, Update: store.RiskHigh, Delete: store.RiskCritical},
 	UI: store.UIHints{
 		Icon: "key-round", TitleField: "fingerprint", Hidden: true,
-		Fields: map[string]store.FieldHint{"key": {Sensitive: true}, "previous": {Sensitive: true}},
+		Fields: map[string]store.FieldHint{"key": {Sensitive: true}, "previous": {Sensitive: true}, "older": {Sensitive: true}},
 	},
 	Backup: store.Backup{SettingsOnly: true},
 })

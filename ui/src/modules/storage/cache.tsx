@@ -204,7 +204,9 @@ function CacheScreenBody() {
     const choices = cachePools(pools.items, pool.id);
     change.launch({
       title: intl.formatMessage(m("storage.cache.setTitle"), { pool: pool.spec.name }),
-      description: intl.formatMessage(m("storage.cache.setHelp")),
+      description: intl.formatMessage(
+        pool.spec.cache ? m("storage.cache.changeHelp") : m("storage.cache.setHelp"),
+      ),
       form: (preview, busy) => (
         <CacheForm
           pool={pool}
@@ -309,6 +311,9 @@ function CacheScreenBody() {
                         {intl.formatMessage(m("storage.cache.off"))}
                       </p>
                     )}
+                    {p.status?.draining?.length ? (
+                      <Alert tone="info">{intl.formatMessage(m("storage.cache.draining"))}</Alert>
+                    ) : null}
                     {choices.length === 0 && !cache ? (
                       <Alert tone="info">{intl.formatMessage(m("storage.cache.noFastPool"))}</Alert>
                     ) : null}

@@ -20,6 +20,7 @@
   "containers.apps.noStacks": "No compose stacks yet",
   "containers.apps.noStacksHelp": "Paste a compose file to run several containers together, such as an app and its database.",
   "containers.apps.failed": "The apps couldn't be loaded",
+  "containers.apps.stacksFailed": "The compose stacks couldn't be loaded",
   "containers.apps.servicesRunning": "{running} of {count} running",
   "containers.apps.networks": "Container networks",
   "containers.apps.engine": "Engine and images",

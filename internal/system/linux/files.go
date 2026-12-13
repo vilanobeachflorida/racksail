@@ -48,7 +48,7 @@ func fileIDs(fi fs.FileInfo) (int, int) {
 func (f *files) info(db *accountDB, p string, fi fs.FileInfo) system.FileInfo {
 	uid, gid := fileIDs(fi)
 	info := system.FileInfo{
-		Path: p, Mode: fi.Mode(), UID: uid, GID: gid, Size: fi.Size(), ModTime: fi.ModTime().UTC(),
+		Path: p, Mode: fi.Mode(), UID: uid, GID: gid, Size: fi.Size(), ModTime: fi.ModTime().UTC(), ChangeTime: changeTime(fi),
 		Owner: db.userName(uid), Group: db.groupName(gid),
 	}
 	if fi.Mode()&fs.ModeSymlink != 0 {

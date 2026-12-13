@@ -38,6 +38,7 @@ var (
 	ErrRunFailed      = i18n.Define("storage.run_failed", http.StatusConflict, "{run} failed. The job's log says why.")
 	ErrNoRoom         = i18n.Define("storage.no_room", http.StatusConflict, "The disks {pool} would keep hold {room} of its data, less than the {need} it needs. Free some space or add a disk first.")
 	ErrNotMounted     = i18n.Define("storage.not_mounted", http.StatusConflict, "The pool {pool} isn't mounted, so its disks can't change. Its problems say why.")
+	ErrVolumeOwned    = i18n.Define("storage.volume_owned", http.StatusConflict, "The volume {volume} keeps the data of the {kind} {owner}, which still uses it. Delete the {kind} instead: the volume goes with it, or stays as a kept volume if the {kind} keeps its data.")
 	ErrNoCopy         = i18n.Define("storage.no_copy", http.StatusConflict, "Nothing else in the pool {pool} kept a copy of what was on {serial}, so it can't be rebuilt. Copy what is left elsewhere and restore the rest from a backup.")
 )
 
@@ -322,6 +323,13 @@ type PoolStatus struct {
 	ParityBuilt bool `json:"parityBuilt,omitempty" doc:"Whether a parity pool's parity was built in full at least once"`
 	// Mover is a cache's mover: idle, running or failed.
 	Mover string `json:"mover,omitempty" doc:"Whether a cache's mover runs, or the last run failed"`
+	// Cache is where the cache in front of a parity pool keeps its files,
+	// and Draining where caches it no longer uses still held files the
+	// mover hadn't moved when it was last read: the pool keeps showing
+	// those, but gives them no new files, until the mover has moved them
+	// onto its disks.
+	Cache    string   `json:"cache,omitempty" doc:"Where the cache in front of a parity pool keeps its new files"`
+	Draining []string `json:"draining,omitempty" doc:"Where caches the parity pool no longer uses still hold its files, which it keeps showing, never giving them new files, until the mover has moved them onto its disks"`
 	// Profiles are a Btrfs pool's.
 	Profiles *system.BtrfsProfiles `json:"profiles,omitempty" doc:"A Btrfs pool's data and metadata profiles"`
 	// ArrayUUID is an mdadm pool's array's.

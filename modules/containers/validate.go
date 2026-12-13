@@ -1333,6 +1333,11 @@ func validateEngine(ctx context.Context, obj, old *store.Object[EngineSpec, Engi
 	if s.DataPath != "" && !under(s.DataPath, system.DataDisksDir) && !under(s.DataPath, "/srv/racksail") {
 		fields = append(fields, badValue("spec.dataPath", "it must be on a data disk under /mnt/racksail or below /srv/racksail"))
 	}
+	// The storage module keeps a volume where it was made when it is asked
+	// for again, so another pool would be a setting the data never follows.
+	if old != nil && old.Spec.DataPool != "" && s.DataPool != "" && s.DataPool != old.Spec.DataPool {
+		fields = append(fields, ErrDataPoolSet.New().At("spec.dataPool"))
+	}
 	if len(fields) > 0 {
 		return i18n.Invalid(fields...)
 	}

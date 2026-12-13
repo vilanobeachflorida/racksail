@@ -29,6 +29,7 @@ var (
 	ErrNetworkInUse        = i18n.Define("containers.network_in_use", http.StatusConflict, "The network {network} is used by {users}. Move them to another network first.")
 	ErrRuntimeInUse        = i18n.Define("containers.runtime_in_use", http.StatusConflict, "The server's apps, stacks and networks run in {runtime}, and they can't move to another engine. Remove them first to change the engine.")
 	ErrDataPathInUse       = i18n.Define("containers.data_path_in_use", http.StatusConflict, "Apps keep their data in {path}. Move or remove them before the app data location changes.")
+	ErrDataPoolSet         = i18n.Define("containers.data_pool_set", http.StatusConflict, "The app data volume stays on the storage pool it was made on. To use another pool, clear the storage pool once no app or stack keeps its data there, then choose the new one.")
 	ErrEngineStopped       = i18n.Define("containers.engine_stopped", http.StatusConflict, "{engine} isn't running. Turn the Containers module on, or wait for it to start.")
 	ErrEngineFailed        = i18n.Define("containers.engine_failed", http.StatusBadGateway, "{engine} refused: {reason}.")
 	ErrAccountStopped      = i18n.Define("containers.account_engine_stopped", http.StatusConflict, "The Podman of the account {account} isn't running. Turn the Containers module on, or wait for it to start.")

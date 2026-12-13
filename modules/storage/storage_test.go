@@ -162,6 +162,13 @@ func TestBtrfsPoolMountsByItsUUID(t *testing.T) {
 		cancel()
 		<-done
 	})
+	// The queue works before the pool is made, as in the panel, since what
+	// is asked of it before then is dropped.
+	for deadline := time.Now().Add(30 * time.Second); e.Runner.Stats().Resyncs == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the queue didn't start")
+		}
+	}
 	pool := createPool(t, PoolSpec{Name: "tank", Type: TypeBtrfs, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
 	e.MustApply(t, changeset.Request{Title: "Create tank", Changes: []changeset.Change{pool}})
 	p := getPool(t, e, pool.ID)

@@ -872,7 +872,7 @@ func archiveExt(f system.ArchiveFormat) string {
 }
 
 // importSecrets reads an archive's secrets file, raw: in plain text, or
-// opened with the backup key or the identity given.
+// opened with the identity given, the backup key or a key it replaced.
 func (m *Module) importSecrets(ctx context.Context, svc *modules.Services, manifest *capabilities.ArchiveManifest, raw []byte, identity string) ([]capabilities.ArchiveSecret, error) {
 	s := manifest.Secrets
 	if s == nil {
@@ -893,14 +893,7 @@ func (m *Module) importSecrets(ctx context.Context, svc *modules.Services, manif
 			ids = append(ids, id)
 		}
 		if key, err := currentKey(ctx, svc.Store, svc.Secrets); err == nil {
-			for _, k := range []string{key.Key, key.Previous} {
-				if k == "" {
-					continue
-				}
-				if id, err := keyIdentity(k); err == nil {
-					ids = append(ids, id)
-				}
-			}
+			ids = append(ids, key.identities()...)
 		}
 		if len(ids) == 0 {
 			return nil, ErrSecrets.New("reason", "no key was given to open them")

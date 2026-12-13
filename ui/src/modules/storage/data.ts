@@ -117,6 +117,31 @@ export function useOne<Spec, State>(name: string, id: string | undefined) {
   };
 }
 
+/**
+ * Whether the resource a volume was made for still keeps its data there,
+ * so the volume goes only with it: false once it is gone, true while it
+ * is there or the panel can't tell, and undefined for a volume made for
+ * nothing.
+ */
+export function useOwnerKeeps(owner: string | undefined): boolean | undefined {
+  const api = useApi();
+  const found = useQuery({
+    queryKey: [...resourcesKey(kindNames.volume), "owner", owner],
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/resources/{id}", {
+          params: { path: { id: owner ?? "" }, query: { fields: "deletedAt" } },
+        }),
+      ),
+    enabled: owner !== undefined,
+    retry: false,
+  });
+  if (owner === undefined) {
+    return undefined;
+  }
+  return !(isMissing(found.error) || found.data?.deletedAt);
+}
+
 /*
  * The inventory and ZFS's state load again whenever a pool changes, as
  * their queries sit under the pools' key, which the resource stream

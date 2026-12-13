@@ -138,6 +138,11 @@ func (in SnapshotInput) Validate() error {
 	if err := checkRead(in.Source); err != nil {
 		return err
 	}
+	// A snapshot holds a copy of everything in its subvolume, where the
+	// file operations read it.
+	if holdsPrivate(in.Source) {
+		return errPrivate(in.Source)
+	}
 	return checkWrite(in.Dest)
 }
 
@@ -287,9 +292,10 @@ var SnapshotPaths = Register(Def[SnapshotPathsInput, SnapshotResult]{
 				}
 			}
 			// A subvolume Racksail may read in full is snapshotted where
-			// Racksail reads; the system's own are kept from the panel.
+			// Racksail reads; the system's own, and those that hold a
+			// private directory, are kept from the panel.
 			systemDisk := mt.Source == rootDevice
-			sealed := source != "" && checkRead(source) != nil
+			sealed := source != "" && (checkRead(source) != nil || holdsPrivate(source))
 			dir := path.Join(SnapshotDir, in.Label)
 			switch {
 			case !systemDisk && sealed:
