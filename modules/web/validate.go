@@ -768,6 +768,11 @@ func validatePreview(ctx context.Context, obj, old *store.Object[PreviewSpec, Pr
 	if site.Spec.Source.Type != SourceGit {
 		return i18n.Invalid(i18n.Field("spec.site", i18n.ErrBadValue, "reason", "previews come from sites deployed from Git"))
 	}
+	// A preview made for a site that doesn't deploy them would go at its
+	// branch's next push, so only a site that does gets new ones.
+	if old == nil && !site.Spec.Previews.Enabled {
+		return i18n.Invalid(i18n.Field("spec.site", ErrPreviewsOff, "site", site.Spec.Name))
+	}
 	return nil
 }
 

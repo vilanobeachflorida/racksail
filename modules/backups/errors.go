@@ -18,7 +18,6 @@ var (
 	ErrPolicyTaken   = i18n.Define("backups.policy_taken", http.StatusConflict, "There is already a policy called {value}.")
 	ErrSchedTaken    = i18n.Define("backups.schedule_taken", http.StatusConflict, "There is already a snapshot schedule called {value}.")
 	ErrReplTaken     = i18n.Define("backups.replication_taken", http.StatusConflict, "There is already a replication called {value}.")
-	ErrLocalPath     = i18n.Define("backups.local_path", http.StatusUnprocessableEntity, "{path} can't hold a repository: {reason}.")
 	ErrDestination   = i18n.Define("backups.destination_unknown", http.StatusUnprocessableEntity, "{destination} isn't a destination of this server.")
 	ErrNothing       = i18n.Define("backups.nothing_to_back_up", http.StatusUnprocessableEntity, "The {what} takes nothing. Choose the server, accounts, resources or paths.")
 	ErrTargetPath    = i18n.Define("backups.target_path", http.StatusUnprocessableEntity, "{path} isn't a directory Racksail keeps data in: use one under /srv/racksail or /mnt/racksail.")

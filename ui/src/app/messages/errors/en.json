@@ -139,7 +139,6 @@
   "error.jobs.unknown_type": "There is no job type called {type}.",
   "error.modules.already_off": "{module} is already off.",
   "error.modules.already_on": "{module} is already on.",
-  "error.modules.busy": "{module} is already being turned on or off. Try again when that has finished.",
   "error.modules.confirm": "Type {name} to confirm removing it.",
   "error.modules.created_by_system": "Modules come with Racksail; the panel adds them itself.",
   "error.modules.dependency": "{module} needs {needs} to be on first.",

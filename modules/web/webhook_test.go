@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -97,5 +100,31 @@ func TestWebhookDeploysAndPreviews(t *testing.T) {
 	}
 	if len(e.edge.routesOf(p.ID)) != 0 {
 		t.Error("the removed preview still has its route")
+	}
+}
+
+// Previews are of sites that deploy them: one made by hand for a site that
+// doesn't is refused, saying so, rather than left for the branch's next
+// push to take away.
+func TestPreviewsOnlyOfSitesThatDeployThem(t *testing.T) {
+	e := newTestEnv(t)
+	url := "https://git.example.com/acme/app.git"
+	SimulateRepository(url, map[string]SimCommit{"main": {Author: "Ann", Message: "Launch", Files: map[string]string{"index.html": "<h1>App</h1>"}}})
+	s := e.create(t, SiteSpec{Name: "app", Stack: StackStatic, Source: SiteSource{Type: SourceGit, Git: GitSource{URL: url}}}, nil)
+	preview := changeset.Request{Title: "Preview feature/x", DryRun: true, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Preview.Name(), Scope: e.scope, Spec: modulestest.JSON(t, PreviewSpec{Site: s.ID, Branch: "feature/x"}),
+	}}}
+	_, err := e.Submit(t, preview)
+	if err == nil {
+		t.Fatal("a preview of a site without previews was taken")
+	}
+	if fields := i18n.From(err).Fields; len(fields) != 1 || fields[0].Path != "spec.site" || fields[0].Code != ErrPreviewsOff.Code || fields[0].Message != "app doesn't deploy previews of branches." {
+		t.Fatalf("a preview of a site without previews: %v %+v", err, fields)
+	}
+	spec := s.Spec
+	spec.Previews = PreviewSettings{Enabled: true}
+	e.MustApply(t, changeset.Request{Title: "Turn on previews", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Site.Name(), ID: s.ID, Spec: modulestest.JSON(t, spec)}}})
+	if _, err := e.Submit(t, preview); err != nil {
+		t.Errorf("a preview of a site with previews: %v %+v", err, i18n.From(err).Fields)
 	}
 }

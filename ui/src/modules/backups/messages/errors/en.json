@@ -11,7 +11,6 @@
   "error.backups.import_too_big": "The archive unpacks to {over, select, yes {more than {size}} other {{size}}}, and {limit, select, plan {the account's plan leaves room for {room}} other {the server has room for {room}}}.",
   "error.backups.key_managed": "The backup key is only made and replaced through the key ceremony, which shows it once.",
   "error.backups.local_elsewhere": "{what} runs on {server}, and {destination} keeps its backups on the panel's own server, out of that server's reach. Use a destination that server reaches over the network.",
-  "error.backups.local_path": "{path} can't hold a repository: {reason}.",
   "error.backups.no_key": "Backups need the backup key first. Make it under Backups, Key, and keep it somewhere safe.",
   "error.backups.no_policy": "No backup policy takes this account yet, so it can't be backed up now. Ask whoever runs the server to add it to one.",
   "error.backups.no_repository": "There's no repository at {destination}.",

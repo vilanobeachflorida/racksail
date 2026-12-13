@@ -11,7 +11,6 @@
   "error.mail.tool_failed": "Cyrus IMAP didn't do what was asked: {reason}.",
   "error.mail.no_webmail": "Webmail isn't set up on this server. Set it up in the mail settings first.",
   "error.mail.import_running": "Mail is being copied into this mailbox already.",
-  "error.mail.source_unreachable": "{host} isn't a server mail can be copied from: {reason}.",
   "error.mail.no_fix": "There is nothing for {fix} to fix on {domain}.",
   "error.mail.not_queued": "Message {id} isn't in the mail queue.",
   "error.mail.not_set_up": "This server's mail server isn't set up yet. Add a mail domain, or set up a mail relay in the notification settings.",
