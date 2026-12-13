@@ -4,14 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
@@ -161,4 +165,81 @@ func errorTemplateOf(t *testing.T, e *testEnv, id store.ID) string {
 	}
 	t.Fatal("no route of the site has an error template")
 	return ""
+}
+
+// A theme's change has only the sites whose pages wear it reconciled
+// again: a reseller's those of its customers' accounts, and the server's
+// those of the accounts without a reseller or whose reseller has no theme
+// of its own.
+func TestAThemesChangeReachesTheSitesThatWearItAlone(t *testing.T) {
+	e := newTestEnvWith(t, testEnvOptions{Kinds: []store.Kind{themes.Kind}})
+	ctx := context.Background()
+	write := func(r *store.Resource) {
+		t.Helper()
+		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.Create(ctx, r) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	customer := func(reseller store.ID) store.Scope {
+		id := store.NewID(account.Kind.Info().Prefix)
+		write(&store.Resource{Meta: store.Meta{ID: id, Kind: account.Kind.Name(), Scope: store.AccountScope(id)},
+			Spec: mustJSON(account.AccountSpec{Slug: "a" + strings.ToLower(string(id[len(id)-8:])), Name: "Customer", Reseller: reseller})})
+		return store.AccountScope(id)
+	}
+	site := func(scope store.Scope, name string) store.ID {
+		id := store.NewID(Site.Info().Prefix)
+		write(&store.Resource{Meta: store.Meta{ID: id, Kind: Site.Name(), Scope: scope}, Spec: mustJSON(SiteSpec{Name: name, Stack: StackStatic})})
+		return id
+	}
+	branded, plain := store.NewID("rsl"), store.NewID("rsl")
+	own := site(e.scope, "own")
+	brandedSite := site(customer(branded), "branded")
+	plainSite := site(customer(plain), "plain")
+	data, err := os.ReadFile("../../catalog/themes/compact/theme.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw any
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	write(&store.Resource{Meta: store.Meta{ID: store.NewID(themes.Kind.Info().Prefix), Kind: themes.Kind.Name(), Scope: store.ResellerScope(branded)},
+		Spec: mustJSON(themes.ThemeSpec{Theme: mustJSON(raw), BrandName: "Branded"})})
+
+	var queued []store.ID
+	svc := *e.mod.svc()
+	svc.Modules = modules.NewManager(modules.NewRegistry(), modules.ManagerOptions{Enqueue: func(id store.ID, _ string) { queued = append(queued, id) }})
+	e.mod.setServices(&svc)
+	changed := func(scopes ...store.Scope) []store.ID {
+		t.Helper()
+		queued = nil
+		cs := &changeset.ChangeSet{}
+		c := &hooks.Context{ChangeSet: cs}
+		for i, scope := range scopes {
+			cs.Changes = append(cs.Changes, changeset.ResourceChange{Op: changeset.OpUpdate, Kind: themes.Kind.Name(), Scope: scope})
+			c.Changes = append(c.Changes, i)
+		}
+		e.mod.themeChanged(ctx, c)
+		slices.Sort(queued)
+		return queued
+	}
+	sorted := func(ids ...store.ID) []store.ID {
+		slices.Sort(ids)
+		return ids
+	}
+	for _, c := range []struct {
+		what   string
+		scopes []store.Scope
+		want   []store.ID
+	}{
+		{"a reseller's theme", []store.Scope{store.ResellerScope(branded)}, sorted(brandedSite)},
+		{"the theme of a reseller who had none", []store.Scope{store.ResellerScope(plain)}, sorted(plainSite)},
+		{"the server's theme", []store.Scope{store.ServerScope()}, sorted(own, plainSite)},
+		{"the server's and a reseller's", []store.Scope{store.ServerScope(), store.ResellerScope(branded)}, sorted(own, brandedSite, plainSite)},
+		{"another reseller's theme", []store.Scope{store.ResellerScope(store.NewID("rsl"))}, nil},
+	} {
+		if got := changed(c.scopes...); !slices.Equal(got, c.want) {
+			t.Errorf("%s had %v reconciled again, not %v", c.what, got, c.want)
+		}
+	}
 }

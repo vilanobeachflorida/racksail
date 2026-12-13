@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -74,20 +75,91 @@ func (m *Module) Hooks(svc *servicesT) []hooks.Registration {
 	return regs
 }
 
-// themeChanged has the sites reconciled again, so the pages their
-// visitors see instead of them, and their error pages, wear the theme as
-// it is now.
-func (m *Module) themeChanged(ctx context.Context, _ *hooks.Context) {
+// themeChanged has the sites whose pages wear a theme that changed
+// reconciled again, so the pages their visitors see instead of them, and
+// their error pages, wear it as it is now.
+func (m *Module) themeChanged(ctx context.Context, c *hooks.Context) {
 	svc := m.svc()
-	if svc == nil || svc.Store == nil || svc.Modules == nil {
+	if svc == nil || svc.Store == nil || svc.Modules == nil || c == nil || c.ChangeSet == nil {
+		return
+	}
+	w := themeWearers{rd: svc.Store, resellers: map[store.ID]bool{}, accounts: map[store.ID]bool{}, own: map[store.ID]bool{}}
+	for _, i := range c.Changes {
+		if i < 0 || i >= len(c.ChangeSet.Changes) {
+			continue
+		}
+		switch scope := c.ChangeSet.Changes[i].Scope; scope.Level {
+		case store.ScopeServer:
+			w.server = true
+		case store.ScopeReseller:
+			w.resellers[scope.ID] = true
+		}
+	}
+	if !w.server && len(w.resellers) == 0 {
 		return
 	}
 	err := eachSite(ctx, svc.Store, store.Query{}, func(s *store.Object[SiteSpec, SiteStatus]) {
-		svc.Modules.Enqueue(s.ID, "the theme of its pages changed")
+		wears, err := w.wear(ctx, s.Scope.ID)
+		if err != nil {
+			// A site reconciled for nothing costs less than pages left in
+			// a theme that changed.
+			m.log().Warn("finding the theme a site's pages wear", "site", s.ID, "error", err)
+			w.accounts[s.Scope.ID], wears = true, true
+		}
+		if wears {
+			svc.Modules.Enqueue(s.ID, "the theme of its pages changed")
+		}
 	})
 	if err != nil {
 		m.log().Warn("finding the sites whose pages wear a theme", "error", err)
 	}
+}
+
+// themeWearers works out whose sites wear the themes a change set changed,
+// as hostLook picks a theme: a reseller's dresses its customers' sites
+// alone, and the server's those of the accounts without a reseller or
+// whose reseller has no theme of its own.
+type themeWearers struct {
+	rd store.Reader
+	// server and resellers are whose themes changed.
+	server    bool
+	resellers map[store.ID]bool
+	// accounts are whether each account's sites wear one of them, and own
+	// whether each reseller has a theme of its own, as far as they were
+	// read.
+	accounts map[store.ID]bool
+	own      map[store.ID]bool
+}
+
+// wear reports whether the sites of an account wear one of the themes that
+// changed.
+func (w *themeWearers) wear(ctx context.Context, acct store.ID) (bool, error) {
+	if wears, ok := w.accounts[acct]; ok {
+		return wears, nil
+	}
+	obj, err := account.Kind.Get(ctx, w.rd, acct)
+	if err != nil {
+		return false, err
+	}
+	reseller := obj.Spec.Reseller
+	wears := reseller != "" && w.resellers[reseller]
+	if !wears && w.server {
+		wears = reseller == ""
+		if !wears {
+			own, ok := w.own[reseller]
+			if !ok {
+				t, err := themes.Of(ctx, w.rd, store.ResellerScope(reseller))
+				if err != nil {
+					return false, err
+				}
+				own = t != nil
+				w.own[reseller] = own
+			}
+			wears = !own
+		}
+	}
+	w.accounts[acct] = wears
+	return wears, nil
 }
 
 // sites lists every site as the change set leaves them.
