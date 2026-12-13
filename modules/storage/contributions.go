@@ -2,10 +2,12 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -33,8 +35,9 @@ func auditEnroll(actor *auth.Actor) events.AuditRecord {
 }
 
 // Hooks implements modules.HookProvider: a pool isn't removed while it
-// still has volumes or is another pool's cache, unless those go in the
-// same change; and the configuration the module generates can be patched.
+// still has volumes or is another pool's cache, and a volume isn't while
+// what it was made for still uses it, unless those go in the same change;
+// and the configuration the module generates can be patched.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.bind(svc)
 	if svc != nil && svc.Hooks != nil && svc.Hooks.Registry != nil {
@@ -55,7 +58,70 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			}
 			return nil
 		},
+	}, {
+		Point: hooks.KindPoint(Volume.Name(), "delete", changeset.StagePlan), Kind: hooks.Modify, Owner: "module:storage",
+		Failure: hooks.Block, Deadline: 5 * time.Second,
+		OnModify: func(ctx context.Context, c *hooks.Context) error {
+			rd, ok := store.ReaderFrom(ctx)
+			if !ok {
+				return nil
+			}
+			var kinds *store.KindRegistry
+			if svc != nil {
+				kinds = svc.Kinds
+			}
+			for _, i := range c.Changes {
+				if err := volumeInUse(ctx, rd, kinds, c.ChangeSet, c.ChangeSet.Changes[i]); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 	}}
+}
+
+// volumeInUse refuses deleting a volume made for a resource that still
+// keeps its data there, such as a share's files or an app's data, which
+// would vanish from under it. The resource lets its volumes go itself:
+// deleting it adds the deletes of its volumes, or keeps them, to the same
+// change, which are the module's own and never pass here; and an undo
+// puts back what it undoes. A volume whose owner is gone, goes in the same
+// change or is in another scope, so wasn't made for it, goes as any other.
+func volumeInUse(ctx context.Context, rd store.Reader, kinds *store.KindRegistry, cs *changeset.ChangeSet, ch changeset.ResourceChange) error {
+	owner := store.ID(ch.Labels[capabilities.OwnerLabel])
+	if owner == "" || ch.Op != changeset.OpDelete || ch.Source.Type == hooks.OwnerModule || cs.UndoOf != "" {
+		return nil
+	}
+	if slices.ContainsFunc(cs.Changes, func(c changeset.ResourceChange) bool { return c.ID == owner && c.Op == changeset.OpDelete }) {
+		return nil
+	}
+	o, err := rd.Get(ctx, owner)
+	switch {
+	case store.ErrNotFound.Is(err):
+		return nil
+	case err != nil:
+		return err
+	case o.Deleted() || ch.Scope.Level != store.ScopeServer && o.Scope != ch.Scope:
+		return nil
+	}
+	var volume VolumeSpec
+	if err := json.Unmarshal(ch.Before, &volume); err != nil || volume.Name == "" {
+		volume.Name = string(ch.ID)
+	}
+	kind := o.Kind
+	if kinds != nil {
+		if k, ok := kinds.Get(o.Kind); ok && k.Info().Title != "" {
+			kind = strings.ToLower(k.Info().Title)
+		}
+	}
+	name := string(owner)
+	var named struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(o.Spec, &named) == nil && named.Name != "" {
+		name = named.Name
+	}
+	return ErrVolumeOwned.New("volume", volume.Name, "kind", kind, "owner", name)
 }
 
 // poolInUse refuses removing a pool that volumes or another pool's cache

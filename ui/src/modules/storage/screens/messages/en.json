@@ -473,6 +473,7 @@
   "storage.volume.delete": "Delete the volume",
   "storage.volume.deleteExistingHelp": "Racksail forgets the volume; the files it was made from stay where they are.",
   "storage.volume.deleteHelp": "Deletes the volume and everything in it, with its snapshots.",
+  "storage.volume.deleteOwnedHelp": "It keeps the data of what it was made for, which still uses it, so it goes, or stays as a kept volume, only when that is deleted.",
   "storage.volume.deleteTitle": "Delete the volume {volume}",
   "storage.volume.edit": "Edit",
   "storage.volume.facts": "Details",

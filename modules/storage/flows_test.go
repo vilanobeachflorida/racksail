@@ -420,6 +420,67 @@ func TestAllocation(t *testing.T) {
 	}
 }
 
+// A volume made for something that still keeps its data there is let go
+// by its owner, never deleted from under it; an undo puts back what it
+// undoes, and a kept volume goes as any other.
+func TestOwnedVolumeStaysWithItsOwner(t *testing.T) {
+	e := newEnv(t, modulestest.Options{})
+	ctx := context.Background()
+	alloc, err := capabilities.Storage.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Pool", Changes: []changeset.Change{
+		createPool(t, PoolSpec{Name: "tank", Type: TypeBtrfs, Default: true, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}}),
+	}})
+	// The account stands for what keeps its data in the volume, as a share
+	// or an app would.
+	scope := e.Account(t)
+	owner := capabilities.Owner{ID: scope.ID, Kind: "core.account", Scope: scope}
+	vp, err := alloc.Allocate(ctx, e.Store, capabilities.VolumeRequest{Owner: owner, Name: "files", Purpose: capabilities.VolumeApp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := e.MustApply(t, changeset.Request{Title: "Files", Changes: vp.Changes})
+	remove := changeset.Request{Title: "Delete files", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Volume.Name(), ID: vp.Volume.ID}}}
+	_, err = e.Submit(t, remove)
+	if !ErrVolumeOwned.Is(err) || !strings.Contains(err.Error(), "The volume files keeps the data of the account Test account") {
+		t.Fatalf("deleting a volume its owner uses: %v", err)
+	}
+	if _, err := e.Machine.Backend().Files.Stat(ctx, vp.Volume.Path); err != nil {
+		t.Fatalf("the refused delete took the volume's directory: %v", err)
+	}
+	// Undoing the change that made it takes it back.
+	undo, err := e.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: e.Admin, ChangeSet: made.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Queue.Wait(ctx, undo.Job); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if v, err := Volume.Get(ctx, e.Store, vp.Volume.ID); err == nil && !v.Deleted() {
+		t.Fatalf("the undo left the volume: %+v", v.Spec)
+	}
+	// A volume its owner let go with its data kept is the server's, and
+	// goes when someone deletes it.
+	vp, err = alloc.Allocate(ctx, e.Store, capabilities.VolumeRequest{Owner: owner, Name: "files", Purpose: capabilities.VolumeApp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Files again", Changes: vp.Changes})
+	released, err := alloc.Release(ctx, e.Store, owner.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Keep files", Changes: released})
+	remove.Changes[0].ID = vp.Volume.ID
+	e.MustApply(t, remove)
+	if _, err := e.Machine.Backend().Files.Stat(ctx, vp.Volume.Path); err == nil {
+		t.Fatal("the kept volume's directory is still there")
+	}
+}
+
 func TestMDArrayAndReplacement(t *testing.T) {
 	e := newEnv(t, modulestest.Options{Machine: fastMachine()})
 	addDisks(t, e.Machine, hdd("sdc", "M0003", 4), hdd("sdd", "M0004", 4))

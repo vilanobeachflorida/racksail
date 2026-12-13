@@ -38,6 +38,7 @@ var (
 	ErrRunFailed      = i18n.Define("storage.run_failed", http.StatusConflict, "{run} failed. The job's log says why.")
 	ErrNoRoom         = i18n.Define("storage.no_room", http.StatusConflict, "The disks {pool} would keep hold {room} of its data, less than the {need} it needs. Free some space or add a disk first.")
 	ErrNotMounted     = i18n.Define("storage.not_mounted", http.StatusConflict, "The pool {pool} isn't mounted, so its disks can't change. Its problems say why.")
+	ErrVolumeOwned    = i18n.Define("storage.volume_owned", http.StatusConflict, "The volume {volume} keeps the data of the {kind} {owner}, which still uses it. Delete the {kind} instead: the volume goes with it, or stays as a kept volume if the {kind} keeps its data.")
 	ErrNoCopy         = i18n.Define("storage.no_copy", http.StatusConflict, "Nothing else in the pool {pool} kept a copy of what was on {serial}, so it can't be rebuilt. Copy what is left elsewhere and restore the rest from a backup.")
 )
 

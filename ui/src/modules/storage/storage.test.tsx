@@ -702,6 +702,56 @@ describe("the storage screens", () => {
   });
 });
 
+describe("a volume's page", () => {
+  const owned = () => {
+    const volume = resource(
+      "vol_1",
+      "storage.volume",
+      { name: "data", pool: "pool_1", purpose: "share" },
+      { path: "/mnt/racksail/media/shares/share_1/data" },
+    );
+    volume.labels = { "racksail.com/owner": "share_1" };
+    return volume;
+  };
+
+  it("offers no delete while what it was made for still keeps its data there", async () => {
+    const volume = owned();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/volumes/vol_1",
+      api: api({
+        "GET /api/v1/storage/volumes": () => json({ items: [volume] }),
+        "GET /api/v1/storage/volumes/vol_1": () => json(volume),
+        "GET /api/v1/resources/share_1": () => json({ id: "share_1", kind: "shares.share" }),
+      }),
+    });
+    expect(
+      await screen.findByText(
+        "It keeps the data of what it was made for, which still uses it, so it goes, or stays as a kept volume, only when that is deleted.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete the volume" })).toBeNull();
+  });
+
+  it("can be deleted once what it was made for is gone", async () => {
+    const volume = owned();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/volumes/vol_1",
+      api: api({
+        "GET /api/v1/storage/volumes": () => json({ items: [volume] }),
+        "GET /api/v1/storage/volumes/vol_1": () => json(volume),
+      }),
+    });
+    expect(await screen.findByRole("button", { name: "Delete the volume" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Deletes the volume and everything in it, with its snapshots."),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("the storage tab of a share, an app or a machine", () => {
   it("says, when no volume was made for it, what shows there once one is", async () => {
     const other = resource(
