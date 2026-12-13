@@ -232,6 +232,12 @@ func (in SeedInput) Validate() error {
 	if err := replicates(in.Server); err != nil {
 		return err
 	}
+	// Seeding gives the replica's data to the user it runs as and runs
+	// its initializer as them, which is a system user of the replica's
+	// own, never an account's.
+	if in.Server.dedicated() {
+		return errors.New("a replica runs as a user of its own, not as its account's")
+	}
 	if in.Server.Port <= 0 {
 		return errors.New("a replica listens on its server's port")
 	}
@@ -283,7 +289,7 @@ func clearReplica(ctx context.Context, env *agent.Env, s ServerRef) error {
 			return err
 		}
 	}
-	files := env.System.Files.Beneath(s.Root())
+	files := serverFiles(env)
 	if err := files.Remove(ctx, initializedFile(s)); err != nil && !errors.Is(err, system.ErrNotFound) {
 		return err
 	}
@@ -305,7 +311,7 @@ func clearReplica(ctx context.Context, env *agent.Env, s ServerRef) error {
 // seedReplica empties a replica and copies its server into it.
 func seedReplica(ctx context.Context, env *agent.Env, in SeedInput) error {
 	s := in.Server
-	files := env.System.Files.Beneath(s.Root())
+	files := serverFiles(env)
 	// The mark says a seed runs before anything goes, so data left half
 	// copied never reads as a replica that took over.
 	if err := files.WriteFile(ctx, replicaMark(s), []byte(seedingMark+"\n"), 0o644, system.Owner{}); err != nil {
@@ -329,7 +335,7 @@ func seedReplica(ctx context.Context, env *agent.Env, in SeedInput) error {
 // markInitialized records which engine made a replica's data, as
 // InitServer does, so the server takes the data over once it runs there.
 func markInitialized(ctx context.Context, env *agent.Env, s ServerRef) error {
-	return env.System.Files.Beneath(s.Root()).WriteFile(ctx, initializedFile(s), []byte(engineMark(s)+"\n"), 0o644, system.Owner{})
+	return serverFiles(env).WriteFile(ctx, initializedFile(s), []byte(engineMark(s)+"\n"), 0o644, system.Owner{})
 }
 
 // seedMariaDB makes a MariaDB replica's data directory, loads a dump of
@@ -401,7 +407,7 @@ func seedPostgres(ctx context.Context, env *agent.Env, in SeedInput) error {
 		return fmt.Errorf("copying %s from %s: %w", s.Name, src.Host, sqlError(s, err))
 	}
 	owner := system.Owner{User: s.OSUser(), Group: s.OSUser()}
-	if err := env.System.Files.Beneath(s.Root()).WriteFile(ctx, standbySignal(s), nil, 0o600, owner); err != nil {
+	if err := serverFiles(env).WriteFile(ctx, standbySignal(s), nil, 0o600, owner); err != nil {
 		return err
 	}
 	if err := markInitialized(ctx, env, s); err != nil {
@@ -440,7 +446,7 @@ var ReadReplica = agent.Register(agent.Def[ServerInput, ReplicaOutput]{
 		if mark != engineMark(s) {
 			return ReplicaOutput{State: capabilities.ReplicaMissing}, nil
 		}
-		source, err := env.System.Files.Beneath(s.Root()).ReadFile(ctx, replicaMark(s), 256)
+		source, err := serverFiles(env).ReadFile(ctx, replicaMark(s), 256)
 		if errors.Is(err, system.ErrNotFound) {
 			// The data is the server's own here: it took over, or runs here.
 			return ReplicaOutput{State: capabilities.ReplicaPromoted}, nil
@@ -570,7 +576,7 @@ var Promote = agent.Register(agent.Def[ServerInput, agent.Result]{
 		if err := replicates(s); err != nil {
 			return agent.Result{}, err
 		}
-		files := env.System.Files.Beneath(s.Root())
+		files := serverFiles(env)
 		if _, err := files.Stat(ctx, replicaMark(s)); errors.Is(err, system.ErrNotFound) {
 			return agent.Unchanged(), nil
 		} else if err != nil {
@@ -632,7 +638,7 @@ var HandOver = agent.Register(agent.Def[ServerInput, agent.Result]{
 	},
 	Run: func(ctx context.Context, env *agent.Env, in ServerInput) (agent.Result, error) {
 		s := in.Server
-		files := env.System.Files.Beneath(s.Root())
+		files := serverFiles(env)
 		owner := system.Owner{User: s.OSUser(), Group: s.OSUser()}
 		info, err := files.Stat(ctx, s.DataDir())
 		if errors.Is(err, system.ErrNotFound) {
@@ -641,12 +647,16 @@ var HandOver = agent.Register(agent.Def[ServerInput, agent.Result]{
 		if err != nil {
 			return agent.Result{}, err
 		}
+		if err := notLinked(info); err != nil {
+			return agent.Result{}, err
+		}
 		if info.Owner == owner.User && info.Group == owner.Group {
 			return agent.Unchanged(), nil
 		}
-		// The server stops only once its user is there to take its data.
-		if _, err := env.System.Users.LookupUser(ctx, owner.User); err != nil {
-			return agent.Result{}, fmt.Errorf("the user %s runs as: %w", s.Name, err)
+		// The server stops only once its user is there to take its data,
+		// and is one it may run as.
+		if err := checkServerUser(ctx, env, s); err != nil {
+			return agent.Result{}, err
 		}
 		up, err := running(ctx, env, s)
 		if err != nil {

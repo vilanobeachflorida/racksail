@@ -282,8 +282,9 @@ func dataDirOf(name string) string { return dataRoot + "/" + name + "/data" }
 // simMySQLInit makes a data directory as mariadb-install-db and mysqld
 // --initialize do: their options come from the option file their first
 // argument names, unless it is --no-defaults, then from their command
-// line; and mysqld reads its --init-file once it has become the user it
-// runs as.
+// line. They run as the user they are started as, or, started as root, as
+// the user --user names, and as that user they write the data directory
+// and mysqld reads its --init-file.
 func simMySQLInit(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	var defaults []byte
 	if len(cmd.Args) == 0 || cmd.Args[0] != "--no-defaults" {
@@ -304,8 +305,15 @@ func simMySQLInit(ctx context.Context, m *sim.Machine, cmd system.Command) (syst
 	if dir == "" {
 		return fail(1, "no data directory")
 	}
+	user := cmd.User
+	if user == "" || user == "root" {
+		user = option(cmd.Args, "user")
+	}
+	if err := simWritableDir(ctx, m, user, dir); err != nil {
+		return fail(1, "[ERROR] Can't create/write to the data directory %s: %v", dir, err)
+	}
 	if init := option(cmd.Args, "init-file"); init != "" {
-		if err := simReadAs(ctx, m, option(cmd.Args, "user"), init); err != nil {
+		if err := simReadAs(ctx, m, user, init); err != nil {
 			return fail(1, "[ERROR] [MY-010455] [Server] Failed to open the bootstrap file %s", init)
 		}
 	}
@@ -334,10 +342,34 @@ func simReadAs(ctx context.Context, m *sim.Machine, user, path string) error {
 	return err
 }
 
+// simWritableDir says why a user couldn't write in a directory, as a
+// program run as them would find: it isn't there, isn't a directory or
+// isn't theirs to write in. Root writes anywhere.
+func simWritableDir(ctx context.Context, m *sim.Machine, user, dir string) error {
+	if user == "" || user == "root" {
+		return nil
+	}
+	u, err := m.Backend().Users.LookupUser(ctx, user)
+	if err != nil {
+		return err
+	}
+	info, err := m.Backend().Files.Stat(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.UID != u.UID || info.Perm()&0o200 == 0 {
+		return fmt.Errorf("%s isn't a directory %s may write in", dir, user)
+	}
+	return nil
+}
+
 func simInitdb(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	dir := option(cmd.Args, "pgdata")
 	if dir == "" || cmd.User == "" || cmd.User == "root" {
 		return fail(1, "initdb: cannot be run as root")
+	}
+	if err := simWritableDir(ctx, m, cmd.User, dir); err != nil {
+		return fail(1, "initdb: error: could not access directory %q: %v", dir, err)
 	}
 	_, version := simEngineOf(cmd.Path)
 	st := newState(enginePostgreSQL, version)

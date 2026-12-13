@@ -80,7 +80,7 @@ var CheckSwitch = agent.Register(agent.Def[CheckSwitchInput, Compatibility]{
 		s := in.Server
 		// A switch that dumped its databases passed this check before, as
 		// warnings someone accepted did; carrying it on doesn't ask again.
-		if _, err := env.System.Files.Beneath(s.Root()).Stat(ctx, switchDir(s, in.Generation)+"/dumped"); err == nil {
+		if _, err := serverFiles(env).Stat(ctx, switchDir(s, in.Generation)+"/dumped"); err == nil {
 			return Compatibility{From: engineTitle(s.Engine, s.Version), To: engineTitle(in.Engine, in.Version), Problems: []Problem{}}, nil
 		}
 		up, err := running(ctx, env, s)
@@ -155,7 +155,7 @@ var DumpAll = agent.Register(agent.Def[SwitchInput, agent.Result]{
 	Run: func(ctx context.Context, env *agent.Env, in SwitchInput) (agent.Result, error) {
 		s := in.Server
 		dir := switchDir(s, in.Generation)
-		files := env.System.Files.Beneath(s.Root())
+		files := serverFiles(env)
 		if _, err := files.Stat(ctx, dir+"/dumped"); err == nil {
 			return agent.Unchanged(), nil
 		}
@@ -169,7 +169,7 @@ var DumpAll = agent.Register(agent.Def[SwitchInput, agent.Result]{
 			}
 			return agent.Result{}, err
 		}
-		if err := ensureDirs(ctx, env.System.Files, dataRoot, dir, 0o700); err != nil {
+		if err := ensureDirs(ctx, files, dataRoot, dir, 0o700); err != nil {
 			return agent.Result{}, err
 		}
 		dbs, err := databasesOf(ctx, env, s)
@@ -217,7 +217,7 @@ var RetireData = agent.Register(agent.Def[SwitchInput, agent.Result]{
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		if _, err := env.System.Files.Beneath(s.Root()).Stat(ctx, switchDir(s, in.Generation)+"/dumped"); err != nil {
+		if _, err := serverFiles(env).Stat(ctx, switchDir(s, in.Generation)+"/dumped"); err != nil {
 			return agent.Result{}, fmt.Errorf("the databases of %s weren't dumped for the switch: %w", s.Name, err)
 		}
 		if up, err := running(ctx, env, s); err != nil {
@@ -227,7 +227,7 @@ var RetireData = agent.Register(agent.Def[SwitchInput, agent.Result]{
 				return agent.Result{}, err
 			}
 		}
-		files := env.System.Files.Beneath(s.Root())
+		files := serverFiles(env)
 		aside := s.Root() + "/data-" + s.Engine + "-" + s.Version + "-" + strconv.FormatInt(in.Generation, 10)
 		if err := files.Rename(ctx, s.DataDir(), aside); err != nil && !errors.Is(err, system.ErrNotFound) {
 			return agent.Result{}, err
@@ -249,7 +249,7 @@ var LoadAll = agent.Register(agent.Def[SwitchInput, agent.Result]{
 	Run: func(ctx context.Context, env *agent.Env, in SwitchInput) (agent.Result, error) {
 		s := in.Server
 		dir := switchDir(s, in.Generation)
-		files := env.System.Files.Beneath(s.Root())
+		files := serverFiles(env)
 		list, err := files.ReadFile(ctx, dir+"/dumped", 1<<20)
 		if errors.Is(err, system.ErrNotFound) {
 			return agent.Unchanged(), nil

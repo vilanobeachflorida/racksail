@@ -15,13 +15,18 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
+// serverFiles is the view the servers' files are reached through: below
+// dataRoot, never following a link. A view rooted at a server's own root
+// would take a link planted there to wherever it leads.
+func serverFiles(env *agent.Env) system.Files { return env.System.Files.Beneath(dataRoot) }
+
 // initializedFile records which engine and version made a server's data, in
 // the root that only root writes.
 func initializedFile(s ServerRef) string { return s.Root() + "/initialized" }
 
 // initializedBy returns the engine and version that made a server's data.
 func initializedBy(ctx context.Context, env *agent.Env, s ServerRef) (string, error) {
-	data, err := env.System.Files.Beneath(s.Root()).ReadFile(ctx, initializedFile(s), 256)
+	data, err := serverFiles(env).ReadFile(ctx, initializedFile(s), 256)
 	if errors.Is(err, system.ErrNotFound) {
 		return "", nil
 	}
@@ -65,53 +70,57 @@ var InitServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		bin := binariesOf(s.Engine, s.Version)
-		var cmd *system.Command
+		var cmd system.Command
 		switch e := s.engine(); {
 		case s.Engine == engineMariaDB:
-			c := mariadbInit(s)
-			cmd = &c
+			cmd = mariadbInit(s)
 		case e.mysqlFamily():
+			cmd = mysqlInit(s)
+		case s.Engine == enginePostgreSQL:
+			cmd = postgresInit(s)
+		default:
+			// A cache has nothing to initialize.
+			return agent.Changed(effect), markInitialized(ctx, env, s)
+		}
+		if err := prepareDataDir(ctx, env, s); err != nil {
+			return agent.Result{}, err
+		}
+		if s.Engine != engineMariaDB && s.engine().mysqlFamily() {
 			// root signs in by who runs the client from the start: the
 			// data directory never has an administrator without one.
 			if err := writeInitSQL(ctx, env, s); err != nil {
 				return agent.Result{}, err
 			}
 			defer env.System.Files.Beneath(runRoot).Remove(context.WithoutCancel(ctx), s.initSQL())
-			c := mysqlInit(s)
-			cmd = &c
-		case s.Engine == enginePostgreSQL:
-			cmd = &system.Command{Path: bin.Init, User: s.OSUser(), Args: []string{
-				"--pgdata=" + s.DataDir(), "--username=" + s.Superuser(), "--auth-local=peer", "--auth-host=scram-sha-256",
-				"--encoding=UTF8", "--locale=C.UTF-8", "--data-checksums",
-			}}
 		}
-		if cmd != nil {
-			cmd.Timeout, cmd.Env = 10*time.Minute, bin.env()
-			if _, err := env.System.Exec.Run(ctx, *cmd); err != nil {
-				return agent.Result{}, fmt.Errorf("initializing %s: %w", s.Name, err)
-			}
+		cmd.Timeout, cmd.Env = 10*time.Minute, binariesOf(s.Engine, s.Version).env()
+		if _, err := env.System.Exec.Run(ctx, cmd); err != nil {
+			return agent.Result{}, fmt.Errorf("initializing %s: %w", s.Name, err)
 		}
-		return agent.Changed(effect), env.System.Files.Beneath(s.Root()).WriteFile(ctx, initializedFile(s), []byte(engineMark(s)+"\n"), 0o644, system.Owner{})
+		return agent.Changed(effect), markInitialized(ctx, env, s)
 	},
 })
 
-// The initializers of the MySQL family start as root, and mariadb-install-db
-// runs the server and its tools from the base directory it is given and
-// makes PAM's helper there setuid root. So they read no option file, the
+// The initializers run as the user the server runs as, never as root. As
+// root, mariadb-install-db gives the data directory to the user it is told
+// to with chown, which follows a link planted there, and hands that user
+// PAM's helper directory in the base directory, whose helper it makes
+// setuid root; as the server's user, an initializer reaches nothing that
+// user couldn't, wherever a path leads. They read no option file, the
 // server's my.cnf included, which the agent's file operations write and
-// backups restore: everything they need is on their command line, from the
-// server's reference alone. The server itself reads my.cnf once systemd has
-// started it as its own user.
+// backups restore: everything they need is on their command line, from
+// the server's reference alone.
 
 // mariadbInit makes a MariaDB server's data directory with root signing in
-// by who runs the client over the socket. The base directory is Debian's
-// /usr, or where a version from MariaDB's archives was unpacked.
+// by who runs the client over the socket, and the user the server runs as
+// too, as when mariadb-install-db starts as root and becomes that user.
+// The base directory is Debian's /usr, or where a version from MariaDB's
+// archives was unpacked.
 func mariadbInit(s ServerRef) system.Command {
 	bin := binariesOf(s.Engine, s.Version)
-	return system.Command{Path: bin.Init, Args: []string{
-		"--no-defaults", "--user=" + s.OSUser(), "--basedir=" + bin.Basedir, "--datadir=" + s.DataDir(),
-		"--auth-root-authentication-method=socket", "--skip-test-db",
+	return system.Command{Path: bin.Init, User: s.OSUser(), Args: []string{
+		"--no-defaults", "--basedir=" + bin.Basedir, "--datadir=" + s.DataDir(),
+		"--auth-root-authentication-method=socket", "--auth-root-socket-user=" + s.OSUser(), "--skip-test-db",
 	}}
 }
 
@@ -120,10 +129,73 @@ func mariadbInit(s ServerRef) system.Command {
 // switches root to it.
 func mysqlInit(s ServerRef) system.Command {
 	bin := binariesOf(s.Engine, s.Version)
-	return system.Command{Path: bin.Init, Args: []string{
-		"--no-defaults", "--initialize-insecure", "--user=" + s.OSUser(), "--basedir=" + bin.Basedir, "--datadir=" + s.DataDir(),
+	return system.Command{Path: bin.Init, User: s.OSUser(), Args: []string{
+		"--no-defaults", "--initialize-insecure", "--basedir=" + bin.Basedir, "--datadir=" + s.DataDir(),
 		"--plugin-load-add=auth_socket.so", "--init-file=" + s.initSQL(),
 	}}
+}
+
+// postgresInit makes a PostgreSQL data directory whose superuser signs in
+// by who runs the client over the socket.
+func postgresInit(s ServerRef) system.Command {
+	bin := binariesOf(s.Engine, s.Version)
+	return system.Command{Path: bin.Init, User: s.OSUser(), Args: []string{
+		"--pgdata=" + s.DataDir(), "--username=" + s.Superuser(), "--auth-local=peer", "--auth-host=scram-sha-256",
+		"--encoding=UTF8", "--locale=C.UTF-8", "--data-checksums",
+	}}
+}
+
+// checkServerUser makes sure the user a server runs as is one it may run
+// as, before anything runs as that user or is given to them: a dedicated
+// server's is its account's user, never a user of the system's that has
+// the account's name.
+func checkServerUser(ctx context.Context, env *agent.Env, s ServerRef) error {
+	u, err := env.System.Users.LookupUser(ctx, s.OSUser())
+	if err != nil {
+		return fmt.Errorf("the user %s runs as: %w", s.Name, err)
+	}
+	if s.dedicated() && (u.UID < system.AccountUIDMin || u.UID > system.AccountUIDMax) {
+		return fmt.Errorf("%s isn't an account's user: %w", s.Account, system.ErrInvalid)
+	}
+	return nil
+}
+
+// prepareDataDir makes sure a server's data directory is a directory of
+// the user it runs as, below a root of root's, before its initializer runs
+// in it as that user. A link at the server's root or at the data directory
+// is refused, never followed.
+func prepareDataDir(ctx context.Context, env *agent.Env, s ServerRef) error {
+	if err := checkServerUser(ctx, env, s); err != nil {
+		return err
+	}
+	files := serverFiles(env)
+	if err := ensureDirs(ctx, files, dataRoot, s.Root(), 0o755); err != nil {
+		return err
+	}
+	for _, dir := range []string{s.Root(), s.DataDir()} {
+		if err := agent.CheckNoSymlinks(ctx, env, dir); err != nil {
+			return err
+		}
+	}
+	owner := system.Owner{User: s.OSUser(), Group: s.OSUser()}
+	info, err := files.Stat(ctx, s.DataDir())
+	switch {
+	case errors.Is(err, system.ErrNotFound):
+		return files.Mkdir(ctx, s.DataDir(), 0o700, owner)
+	case err != nil:
+		return err
+	case !info.IsDir():
+		return fmt.Errorf("%s isn't a directory: %w", s.DataDir(), system.ErrInvalid)
+	}
+	if info.Owner != owner.User || info.Group != owner.Group {
+		if err := files.Chown(ctx, s.DataDir(), owner); err != nil {
+			return err
+		}
+	}
+	if info.Perm() != 0o700 {
+		return files.Chmod(ctx, s.DataDir(), 0o700)
+	}
+	return nil
 }
 
 // initStatements are what a MySQL or Percona Server initializer runs once
@@ -131,10 +203,10 @@ func mysqlInit(s ServerRef) system.Command {
 const initStatements = "ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket;\n"
 
 // initSQL is where a MySQL or Percona Server initializer reads
-// initStatements. The server reads the file once it has become the user it
-// runs as, so the file is that user's group's to read; and it runs what the
-// file says with every privilege, so it is outside the roots the agent's
-// file operations write.
+// initStatements. The server reads the file as the user it runs as, so the
+// file is that user's group's to read; and it runs what the file says with
+// every privilege, so it is outside the roots the agent's file operations
+// write.
 func (s ServerRef) initSQL() string { return runRoot + "/" + s.Name + ".init.sql" }
 
 // writeInitSQL writes initStatements where the server's initializer reads
@@ -150,7 +222,7 @@ func writeInitSQL(ctx context.Context, env *agent.Env, s ServerRef) error {
 // they belong to another: a server that comes back after its module was
 // removed keeping the data runs as a new user. It never follows a link.
 func takeOver(ctx context.Context, env *agent.Env, s ServerRef) (agent.Result, error) {
-	files := env.System.Files.Beneath(s.Root())
+	files := serverFiles(env)
 	owner := system.Owner{User: s.OSUser(), Group: s.OSUser()}
 	var effects []system.Effect
 	for _, dir := range []string{s.DataDir(), s.LogDir()} {
@@ -161,12 +233,18 @@ func takeOver(ctx context.Context, env *agent.Env, s ServerRef) (agent.Result, e
 		if err != nil {
 			return agent.Result{}, err
 		}
+		if err := notLinked(info); err != nil {
+			return agent.Result{}, err
+		}
 		if info.Owner == owner.User && info.Group == owner.Group {
 			continue
 		}
 		effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "take over", Target: dir, Detail: "for " + owner.User})
 		if env.Check {
 			continue
+		}
+		if err := checkServerUser(ctx, env, s); err != nil {
+			return agent.Result{}, err
 		}
 		if err := chownTree(ctx, files, dir, owner); err != nil {
 			return agent.Result{}, err
@@ -176,6 +254,15 @@ func takeOver(ctx context.Context, env *agent.Env, s ServerRef) (agent.Result, e
 		return agent.Unchanged(), nil
 	}
 	return agent.Changed(effects...), nil
+}
+
+// notLinked refuses a server's directory that is a symbolic link, which a
+// server's directories never are.
+func notLinked(info system.FileInfo) error {
+	if info.IsSymlink() {
+		return fmt.Errorf("%s is a symbolic link, which isn't followed here: %w", info.Path, system.ErrInvalid)
+	}
+	return nil
 }
 
 // chownTree gives a directory and everything in it to owner, leaving links
@@ -566,7 +653,7 @@ var ReadSlowQueries = agent.Register(agent.Def[SlowReadInput, SlowRead]{
 		if !s.engine().mysqlFamily() {
 			return SlowRead{Entries: []SlowEntry{}}, nil
 		}
-		logs := env.System.Files.Beneath(s.LogDir())
+		logs := serverFiles(env)
 		info, err := logs.Stat(ctx, s.SlowLog())
 		if errors.Is(err, system.ErrNotFound) {
 			return SlowRead{Entries: []SlowEntry{}}, nil
