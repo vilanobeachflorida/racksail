@@ -1098,6 +1098,82 @@ describe("the models screen", () => {
     await waitFor(() => expect(previewed).toBe(true));
     expect(await screen.findByRole("dialog", { name: "Download Qwen3 4B" })).toBeInTheDocument();
   });
+
+  it("leads to the marketplace while it's off, as only it fetches the catalogs", async () => {
+    const user = userEvent.setup();
+    const { live, sources } = fakeLive();
+    const turnedOn: string[] = [];
+    let items: unknown[] = [];
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/ai/models",
+      live,
+      states: { ai: "on", marketplace: "off" },
+      api: api({
+        "GET /api/v1/ai/models": () => json({ items: [] }),
+        "GET /api/v1/ai/local-services": () => json({ items: [] }),
+        "GET /api/v1/catalog/items": () => json({ items }),
+        "POST /api/v1/modules/marketplace/actions/turn_on": (request) => {
+          turnedOn.push(new URL(request.url).search);
+          return json(changeSet({ title: "Turn on Marketplace", changes: [] }));
+        },
+      }),
+    });
+    expect(await screen.findByText(screenCatalog["ai.catalog.marketplaceOff"])).toBeInTheDocument();
+    expect(screen.getByText(screenCatalog["ai.catalog.marketplaceOffHelp"])).toBeInTheDocument();
+    expect(screen.queryByText(screenCatalog["ai.catalog.empty"])).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Turn on the marketplace" }));
+    const dialog = await screen.findByRole("dialog", { name: "Turn on the marketplace" });
+    expect(within(dialog).getByText("Turn on Marketplace")).toBeInTheDocument();
+    expect(turnedOn).toEqual(["?dryRun=true"]);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    // A catalog fetched once the marketplace is on shows its models at once.
+    const stream = await waitFor(() => {
+      const found = sources.find((s) => s.url === "/api/v1/resources/stream");
+      expect(found).toBeDefined();
+      return found;
+    });
+    items = [
+      {
+        id: "qwen3-4b",
+        catalog: "official",
+        catalogName: "official",
+        catalogTitle: "Racksail",
+        kind: "model",
+        name: "Qwen3 4B",
+        summary: "A medium model that writes and calls tools well.",
+        licenseClass: "open-source",
+        official: true,
+        path: "models/qwen3-4b",
+        sha256: "0",
+        version: "1",
+      },
+    ];
+    act(() => {
+      stream?.open();
+      stream?.emit("notice", { op: "status", id: "cat_official", kind: "core.catalog" });
+    });
+    expect(await screen.findByText("Qwen3 4B")).toBeInTheDocument();
+    expect(screen.queryByText(screenCatalog["ai.catalog.marketplaceOff"])).not.toBeInTheDocument();
+  });
+
+  it("says the catalogs offer no models while the marketplace is on", async () => {
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/ai/models",
+      states: { ai: "on", marketplace: "on" },
+      api: api({
+        "GET /api/v1/ai/models": () => json({ items: [] }),
+        "GET /api/v1/ai/local-services": () => json({ items: [] }),
+        "GET /api/v1/catalog/items": () => json({ items: [] }),
+      }),
+    });
+    expect(await screen.findByText(screenCatalog["ai.catalog.empty"])).toBeInTheDocument();
+    expect(screen.queryByText(screenCatalog["ai.catalog.marketplaceOff"])).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on the marketplace" })).toBeNull();
+  });
 });
 
 describe("the local models", () => {

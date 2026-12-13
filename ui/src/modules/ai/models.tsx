@@ -1,7 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { useIntl } from "react-intl";
-import { usePermission } from "@/app/modules";
+import { isOn, useModuleStates, usePermission } from "@/app/modules";
 import { newIdempotencyKey } from "@/app/screens/changes/api";
 import {
   type ChangeOptions,
@@ -10,6 +10,7 @@ import {
   runAction,
   updateResource,
 } from "@/app/screens/resources/api";
+import { useResourceUpdates } from "@/app/settings/live";
 import { Button } from "@/design/components/ui/button";
 import { Checkbox } from "@/design/components/ui/choice";
 import { Alert, Badge, Progress } from "@/design/components/ui/display";
@@ -340,6 +341,10 @@ function Models() {
   const models = useTyped<ModelSpec, ModelStatus>(kindNames.model);
   const locals = useTyped<LocalSpec, LocalStatus>(kindNames.local);
   const [accepted, setAccepted] = useState<Record<string, boolean>>({});
+  // Catalogs are only fetched while the marketplace is on, and the models
+  // are read again as a catalog changes, such as once it's fetched.
+  const marketplaceOn = isOn(useModuleStates(), "marketplace");
+  useResourceUpdates(["core.catalog"], [["ai", "catalog-models"]]);
   const catalog = useQuery({
     queryKey: ["ai", "catalog-models"],
     queryFn: async () =>
@@ -376,6 +381,16 @@ function Models() {
   );
   const have = new Set(models.items.map((x) => x.spec.name));
 
+  const turnOnMarketplace = () =>
+    change.launch({
+      title: intl.formatMessage(m("ai.catalog.turnOnMarketplace")),
+      send: (options) =>
+        unwrap(
+          api.POST("/api/v1/modules/{id}/actions/turn_on", {
+            params: { path: { id: "marketplace" }, ...keyed(options) },
+          }),
+        ) as Promise<ChangeSet>,
+    });
   const download = (item: CatalogItem) =>
     change.launch({
       title: intl.formatMessage(m("ai.models.downloadTitle"), { name: item.name }),
@@ -558,7 +573,21 @@ function Models() {
           {catalog.isError ? (
             <Alert tone="danger" title={intl.formatMessage(m("ai.catalog.failed"))} />
           ) : null}
-          {catalog.isSuccess && catalog.data.length === 0 ? (
+          {catalog.isSuccess && catalog.data.length === 0 && !marketplaceOn ? (
+            <Alert
+              tone="info"
+              title={intl.formatMessage(m("ai.catalog.marketplaceOff"))}
+              actions={
+                allowed("core.module.turn_on") ? (
+                  <Button size="sm" onClick={turnOnMarketplace}>
+                    {intl.formatMessage(m("ai.catalog.turnOnMarketplace"))}
+                  </Button>
+                ) : undefined
+              }
+            >
+              {intl.formatMessage(m("ai.catalog.marketplaceOffHelp"))}
+            </Alert>
+          ) : catalog.isSuccess && catalog.data.length === 0 ? (
             <p className="text-muted-foreground text-sm">
               {intl.formatMessage(m("ai.catalog.empty"))}
             </p>

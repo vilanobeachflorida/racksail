@@ -737,7 +737,10 @@ describe("the setup wizard", () => {
       scope: { level: "server" },
       spec: { name, type: "openai", models: ["gpt-4o-mini"], disabled },
     });
-    const at = (routes: Parameters<typeof fakeApi>[0]) => {
+    const at = (
+      routes: Parameters<typeof fakeApi>[0],
+      shell: Partial<Parameters<typeof renderShell>[0]> = {},
+    ) => {
       let state = wizard({ profile: "done", name: "done", network: "done" });
       const saved: unknown[] = [];
       const api = fakeApi({
@@ -761,6 +764,7 @@ describe("the setup wizard", () => {
         api,
         path: "/welcome",
         states: { ai: "on", marketplace: "on" },
+        ...shell,
       });
       return saved;
     };
@@ -798,6 +802,54 @@ describe("the setup wizard", () => {
         "/marketplace/catalogs",
       );
       expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+    });
+
+    it("leads to the marketplace while it's off, as only it fetches the catalogs", async () => {
+      const user = userEvent.setup();
+      const { live, sources } = fakeLive();
+      const turnedOn: string[] = [];
+      let items: unknown[] = [];
+      at(
+        {
+          "GET /api/v1/catalog/items": () => json({ items }),
+          "GET /api/v1/ai/providers": () => json({ items: [] }),
+          "POST /api/v1/modules/marketplace/actions/turn_on": (request) => {
+            turnedOn.push(new URL(request.url).search);
+            return json(changeSet({ title: "Turn on Marketplace", changes: [] }));
+          },
+        },
+        { states: { ai: "on", marketplace: "off" }, live },
+      );
+      expect(await screen.findByText("The marketplace is off")).toBeInTheDocument();
+      expect(
+        screen.getByText(/Local models come from the catalogs, which are only fetched while/),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText("No catalog that is on offers local models"),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Turn on a catalog" })).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Connect a provider" })).toHaveAttribute(
+        "href",
+        "/ai/providers",
+      );
+      await user.click(screen.getByRole("button", { name: "Turn on the marketplace" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("Turn on Marketplace")).toBeInTheDocument();
+      expect(turnedOn).toEqual(["?dryRun=true"]);
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      // The models show as soon as a catalog is fetched, without waiting
+      // for the step to be opened again.
+      const stream = await waitFor(() => {
+        const found = sources.find((s) => s.url === "/api/v1/resources/stream");
+        expect(found).toBeDefined();
+        return found;
+      });
+      items = [model("small", 4096)];
+      act(() => {
+        stream?.open();
+        stream?.emit("notice", { op: "status", id: "cat_official", kind: "core.catalog" });
+      });
+      expect(await screen.findByRole("radio", { name: /small/ })).toBeInTheDocument();
     });
 
     it("goes on without a local model once a provider is connected", async () => {

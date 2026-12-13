@@ -13,6 +13,7 @@ import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import { isOn, useModuleStates, usePermission } from "../modules";
 import { ChangeDialog, useChangeFlow } from "../settings/change-flow";
+import { useResourceUpdates } from "../settings/live";
 import { suggestModel } from "./api";
 import { onboardingMessages as m } from "./messages";
 import type { StepProps } from "./step";
@@ -22,8 +23,9 @@ type Item = Schemas["ListedItem"];
 /**
  * The assistant: turning its module on, then a local model to download,
  * the one the server's memory suits chosen to begin with. Without a local
- * model, the step leads to the assistant's providers and the catalogs, and
- * goes on once a provider is connected.
+ * model, the step leads to the assistant's providers and the catalogs, or
+ * to the marketplace, without which no catalog is fetched, and goes on
+ * once a provider is connected.
  */
 export default function AssistantStep({ wizard, onDone }: StepProps) {
   const intl = useIntl();
@@ -34,7 +36,12 @@ export default function AssistantStep({ wizard, onDone }: StepProps) {
   const allowed = usePermission();
   const on = isOn(states, "ai");
   const turnOn = useChangeFlow();
+  const turnOnMarketplace = useChangeFlow();
   const download = useChangeFlow({ onApplied: onDone });
+  const marketplaceOn = isOn(states, "marketplace");
+  // Catalogs are fetched once the marketplace is on, so the models are
+  // read again as a catalog changes.
+  useResourceUpdates(["core.catalog"], [["catalog", "items", "model"]]);
   const models = useQuery({
     queryKey: ["catalog", "items", "model"],
     queryFn: () =>
@@ -132,6 +139,35 @@ export default function AssistantStep({ wizard, onDone }: StepProps) {
           error={models.error}
           onRetry={() => void models.refetch()}
         />
+      ) : items.length === 0 && !marketplaceOn ? (
+        <Alert
+          tone="info"
+          title={intl.formatMessage(m.assistantMarketplaceOff)}
+          actions={
+            <>
+              {allowed("core.module.turn_on") ? (
+                <Button
+                  size="sm"
+                  busy={turnOnMarketplace.busy}
+                  onClick={() =>
+                    void turnOnMarketplace.preview((dryRun) =>
+                      unwrap(
+                        api.POST("/api/v1/modules/{id}/actions/turn_on", {
+                          params: { path: { id: "marketplace" }, query: { dryRun } },
+                        }),
+                      ),
+                    )
+                  }
+                >
+                  {intl.formatMessage(m.assistantTurnOnMarketplace)}
+                </Button>
+              ) : null}
+              {providersLink}
+            </>
+          }
+        >
+          {intl.formatMessage(m.assistantMarketplaceOffHelp)}
+        </Alert>
       ) : items.length === 0 ? (
         <Alert
           tone="info"
@@ -213,6 +249,7 @@ export default function AssistantStep({ wizard, onDone }: StepProps) {
         </>
       )}
       <ChangeDialog flow={turnOn} />
+      <ChangeDialog flow={turnOnMarketplace} />
       <ChangeDialog flow={download} />
     </div>
   );
