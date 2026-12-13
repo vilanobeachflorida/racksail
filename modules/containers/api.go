@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -274,10 +275,24 @@ func closeShell(ws *websocket.Conn, code int, reason string) {
 	_ = ws.Close()
 }
 
+// signInEnded is what a shell closed because whoever opened it couldn't
+// open it again tells them.
+const signInEnded = "Your sign-in ended or what you may do changed."
+
 // bridge carries a terminal between a WebSocket and a command in a
-// container, until either ends.
-func bridge(ws *websocket.Conn, stream agent.ExecStream) {
+// container, until either ends, or follow does (api.Following), which
+// closes the WebSocket saying why.
+func bridge(follow context.Context, ws *websocket.Conn, stream agent.ExecStream) {
 	ws.SetReadLimit(shellMaxMessage)
+	unwatch := context.AfterFunc(follow, func() {
+		why := "The panel is stopping."
+		if errors.Is(context.Cause(follow), api.ErrSignInEnded) {
+			why = signInEnded
+		}
+		closeShell(ws, websocket.CloseGoingAway, why)
+		stream.Close()
+	})
+	defer unwatch()
 	go func() {
 		defer stream.Close()
 		for {
@@ -862,7 +877,8 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			Summary: "Open a shell in " + kind.title,
 			Description: "Opens a shell in a running container of " + kind.title + " over a WebSocket, as the panel's console does. " +
 				"Text messages are {\"type\":\"input\",\"data\":...} and {\"type\":\"resize\",\"cols\":...,\"rows\":...}; the shell's output comes back as binary messages, " +
-				"and the connection closes with the shell's exit code as its reason. Everything the shell does in the container is as the container's user, " +
+				"and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. " +
+				"Everything the shell does in the container is as the container's user, " +
 				"so who may open it is held to containers.app.exec.",
 			Tags: apiTags, Security: api.Protected,
 			Responses: map[string]*huma.Response{"101": {Description: "The WebSocket is open and carries the shell"}},
@@ -915,7 +931,12 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				// connection that stays open; writes get deadlines of their
 				// own.
 				_ = ws.NetConn().SetDeadline(time.Time{})
-				run, cancel := context.WithCancel(context.WithoutCancel(hc.Context()))
+				// The shell acts for whoever opened it, as a live stream
+				// does, so it lasts only while they could open it again, and
+				// until the panel stops.
+				follow, unfollow := api.Following(r.Context())
+				defer unfollow()
+				run, cancel := context.WithCancel(context.WithoutCancel(follow))
 				defer cancel()
 				stream, err := execer.ExecContainer(run, agent.ExecContainerInput{
 					Engine: w.engine, Name: container, Command: []string{shell}, User: in.User, Tty: true, Cols: uint16(in.Cols), Rows: uint16(in.Rows),
@@ -930,7 +951,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 						Outcome: events.OutcomeSuccess, Summary: "Opened a shell in " + container,
 					})
 				}
-				bridge(ws, stream)
+				bridge(follow, ws, stream)
 			}}, nil
 		})
 	}

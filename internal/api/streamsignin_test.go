@@ -3,6 +3,7 @@ package api
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -105,6 +106,10 @@ func TestStreamsEndWithTheirSignIn(t *testing.T) {
 		endsSoon(t, paths[i]+" with a revoked token", ended)
 	}
 	endsSoon(t, "a module's stream with a revoked token", module.Done())
+	// It says why, as a terminal tells whoever opened it as it closes.
+	if cause := context.Cause(module); !errors.Is(cause, ErrSignInEnded) {
+		t.Errorf("a module's stream with a revoked token ended with %v", cause)
+	}
 	goesOn(t, "ada's stream in her browser", inBrowser)
 
 	if resp := ada.do("POST", "/api/v1/auth/sign-out", nil, nil); resp.StatusCode != http.StatusNoContent {

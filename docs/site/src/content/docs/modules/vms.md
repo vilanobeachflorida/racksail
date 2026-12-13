@@ -82,7 +82,7 @@ USB devices are passed through by their vendor and product IDs, with the serial 
 
 ## Consoles
 
-The **Console** tab opens the machine's console in the browser: the screen of a virtual machine, with its keyboard and mouse, or the serial console of a virtual machine or a system container, in a terminal. Click the screen to type into it; **Send Ctrl+Alt+Del** and **Full screen** are beside it. Using a console takes the permission to use machines' consoles, and opening one is recorded in the audit log. A console nobody types in or reads for an hour closes.
+The **Console** tab opens the machine's console in the browser: the screen of a virtual machine, with its keyboard and mouse, or the serial console of a virtual machine or a system container, in a terminal. Click the screen to type into it; **Send Ctrl+Alt+Del** and **Full screen** are beside it. Using a console takes the permission to use machines' consoles, and opening one is recorded in the audit log. A console nobody types in or reads for an hour closes, and so does one whose sign-in stops working, as when you sign out, your session ends or what you may do changes.
 
 ## Snapshots, clones and backups
 

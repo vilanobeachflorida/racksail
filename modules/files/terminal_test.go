@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,9 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/gorilla/websocket"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -174,4 +178,116 @@ func TestIdleTerminalsClose(t *testing.T) {
 	if len(log) != 1 || log[0].Reason != "idle" || log[0].In != 1 || log[0].Out == 0 || log[0].Ended.Sub(log[0].Started) != 25*time.Minute+time.Second {
 		t.Errorf("log = %+v", log)
 	}
+}
+
+// openTerminal opens a terminal at target over a WebSocket and returns it
+// once it shows something, with a channel that carries why it closed.
+func openTerminal(t *testing.T, target string) (*websocket.Conn, <-chan error) {
+	t.Helper()
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(target, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	shown := make(chan struct{})
+	closed := make(chan error, 1)
+	go func() {
+		first := true
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				closed <- err
+				return
+			}
+			if first {
+				close(shown)
+				first = false
+			}
+		}
+	}()
+	select {
+	case <-shown:
+	case err := <-closed:
+		t.Fatalf("the terminal closed at once: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the terminal showed nothing")
+	}
+	return conn, closed
+}
+
+// closesWith waits for a terminal to close with why, and for the log to
+// say reason.
+func closesWith(t *testing.T, m *Module, closed <-chan error, why, reason string) {
+	t.Helper()
+	select {
+	case err := <-closed:
+		var ce *websocket.CloseError
+		if !errors.As(err, &ce) || ce.Code != websocket.CloseNormalClosure || ce.Text != why {
+			t.Errorf("the terminal closed with %v, want %q", err, why)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the terminal stayed open, want it closed with %q", why)
+	}
+	var log []TerminalSession
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		var err error
+		if log, err = m.sessionLog().List(ctx, sessionQuery{All: true}); err != nil {
+			t.Fatal(err)
+		}
+		if len(log) == 1 && !log[0].Ended.IsZero() || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(log) != 1 || log[0].Reason != reason {
+		t.Errorf("log = %+v, want it closed as %s", log, reason)
+	}
+}
+
+// A terminal acts for whoever opened it, as a live stream does: once they
+// couldn't open it again, as when they signed out or their token was
+// revoked, it closes and tells them why. It closes when the panel stops
+// too, as the API's streams end then.
+func TestTerminalsFollowTheirSignIn(t *testing.T) {
+	actor := &auth.Actor{Type: auth.ActorUser, ID: "user_ada", Name: "ada", UserName: "ada", SessionID: "s1"}
+	tk := ticket{kind: terminalRoot, cols: 80, rows: 24}
+
+	t.Run("signed out", func(t *testing.T) {
+		m := New()
+		signedOut := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// What api.Following returns ends with its request, which ends
+			// here as the panel's sign-in check ends a stream.
+			rctx, end := context.WithCancelCause(r.Context())
+			defer end(nil)
+			go func() {
+				select {
+				case <-signedOut:
+					end(api.ErrSignInEnded)
+				case <-rctx.Done():
+				}
+			}()
+			m.serveTerminal(w, r.WithContext(rctx), &modules.Services{}, oneConsole{newDrawingConsole()}, tk, actor)
+		}))
+		defer srv.Close()
+		_, closed := openTerminal(t, srv.URL)
+		close(signedOut)
+		closesWith(t, m, closed, signInEnded, "signed_out")
+	})
+
+	t.Run("panel stopping", func(t *testing.T) {
+		m := New()
+		panel := api.New(api.Options{Auth: auth.DevAuthenticator{}, Log: slog.New(slog.DiscardHandler)})
+		huma.Register(panel.API(), huma.Operation{OperationID: "openTestTerminal", Method: http.MethodGet, Path: api.Prefix + "/test/terminal",
+			Summary: "Open a terminal", Description: "Opens a terminal over a WebSocket."}, func(context.Context, *struct{}) (*huma.StreamResponse, error) {
+			return &huma.StreamResponse{Body: func(hc huma.Context) {
+				r, w := humago.Unwrap(hc)
+				m.serveTerminal(w, r, &modules.Services{}, oneConsole{newDrawingConsole()}, tk, actor)
+			}}, nil
+		})
+		srv := httptest.NewServer(panel.Handler())
+		defer srv.Close()
+		_, closed := openTerminal(t, srv.URL+api.Prefix+"/test/terminal")
+		panel.Close()
+		closesWith(t, m, closed, "The panel is stopping.", "stopped")
+	})
 }

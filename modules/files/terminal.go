@@ -317,7 +317,7 @@ func (m *Module) registerTerminals(a huma.API) {
 			Summary: c.summary,
 			Description: "Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON " +
 				"messages what is typed, {\"type\":\"input\",\"data\":\"...\"}, and its size, {\"type\":\"resize\",\"cols\":120,\"rows\":32}. " +
-				"The ticket works once, for the session that asked for it.",
+				"The ticket works once, for the session that asked for it, and the terminal closes once that sign-in stops working, as its close message says.",
 			Responses: map[string]*huma.Response{"101": {Description: "The terminal, on the WebSocket"}},
 		}
 		api.Describe(&op, c.info)
@@ -473,6 +473,10 @@ func closeReason(msg string) string {
 // flushEvery is how often what a root terminal showed is kept, at most.
 const flushEvery = 2 * time.Second
 
+// signInEnded is what a terminal closed because whoever opened it couldn't
+// open it again tells them.
+const signInEnded = "Your sign-in ended or what you may do changed."
+
 func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modules.Services, client agent.Terminals, tk ticket, actor *auth.Actor) {
 	up := websocket.Upgrader{CheckOrigin: sameOrigin, ReadBufferSize: 64 << 10, WriteBufferSize: 64 << 10}
 	ws, err := up.Upgrade(hijacker(w), r, nil)
@@ -480,7 +484,12 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 		return
 	}
 	defer ws.Close()
-	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
+	// The terminal acts for whoever opened it, as a live stream does, so it
+	// lasts only while they could open it again, and until the panel stops.
+	// Its own context ends only once it has said why it closed.
+	follow, unfollow := api.Following(r.Context())
+	defer unfollow()
+	ctx, cancel := context.WithCancel(context.WithoutCancel(follow))
 	defer cancel()
 	con, err := client.Terminal(ctx, agent.TerminalInput{
 		Account: tk.slug, Cols: tk.cols, Rows: tk.rows, Term: "xterm-256color", Dir: tk.dir, From: actor.IP,
@@ -520,6 +529,14 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	}
 	m.terminals.add(&liveTerminal{id: session.ID, kind: tk.kind, account: tk.account, stop: end})
 	defer m.terminals.remove(session.ID)
+	unwatch := context.AfterFunc(follow, func() {
+		if errors.Is(context.Cause(follow), api.ErrSignInEnded) {
+			end("signed_out", signInEnded)
+			return
+		}
+		end("stopped", "The panel is stopping.")
+	})
+	defer unwatch()
 
 	// Close the terminal once nobody has typed in it for the idle time.
 	// What it shows doesn't count, nor does resizing it: a program that

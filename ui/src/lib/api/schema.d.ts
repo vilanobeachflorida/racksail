@@ -3557,7 +3557,7 @@ export interface paths {
         };
         /**
          * Open a shell in an app
-         * @description Opens a shell in a running container of an app over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
+         * @description Opens a shell in a running container of an app over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
          */
         get: operations["execContainersApp"];
         put?: never;
@@ -4073,7 +4073,7 @@ export interface paths {
         };
         /**
          * Open a shell in a stack
-         * @description Opens a shell in a running container of a stack over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
+         * @description Opens a shell in a running container of a stack over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
          */
         get: operations["execContainersStack"];
         put?: never;
@@ -8445,7 +8445,7 @@ export interface paths {
         };
         /**
          * Connect to the server's sign-in prompt
-         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it.
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it, and the terminal closes once that sign-in stops working, as its close message says.
          */
         get: operations["connectFilesRootTerminal"];
         put?: never;
@@ -8465,7 +8465,7 @@ export interface paths {
         };
         /**
          * Connect to a shell in an account's sandbox
-         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it.
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it, and the terminal closes once that sign-in stops working, as its close message says.
          */
         get: operations["connectFilesTerminal"];
         put?: never;
@@ -17569,7 +17569,7 @@ export interface paths {
         };
         /**
          * Open a machine's console
-         * @description Upgrades the request to a WebSocket connected to a running machine's console: its serial console, where binary frames carry what it shows and JSON messages what is typed and the terminal's size, or a virtual machine's screen, speaking SPICE with the subprotocol binary, one connection per SPICE channel. Opening a console is recorded in the audit log.
+         * @description Upgrades the request to a WebSocket connected to a running machine's console: its serial console, where binary frames carry what it shows and JSON messages what is typed and the terminal's size, or a virtual machine's screen, speaking SPICE with the subprotocol binary, one connection per SPICE channel. Opening a console is recorded in the audit log, and it closes once the sign-in it was opened with stops working, as its close message says.
          */
         get: operations["openVmsMachineConsole"];
         put?: never;
@@ -31816,10 +31816,10 @@ export interface components {
              */
             out: number;
             /**
-             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error
+             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the sign-in it was opened with ended or what its person may do changed, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error
              * @enum {string}
              */
-            reason?: "closed" | "idle" | "exited" | "suspended" | "stopped" | "interrupted" | "error" | "";
+            reason?: "closed" | "idle" | "exited" | "suspended" | "signed_out" | "stopped" | "interrupted" | "error" | "";
             /** @description The account's short name */
             slug?: string;
             /**

@@ -2,14 +2,21 @@ package vms
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/gorilla/websocket"
 
+	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/api/httpapi"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -177,4 +184,70 @@ func TestScreenConsole(t *testing.T) {
 	if typ := le.Uint16(mini); typ != 103 {
 		t.Errorf("the main channel's first message is %d, not its init", typ)
 	}
+}
+
+// closesWith waits for a console to close with why.
+func closesWith(t *testing.T, ws *websocket.Conn, why string) {
+	t.Helper()
+	_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+	for {
+		_, _, err := ws.ReadMessage()
+		if err == nil {
+			continue
+		}
+		var closed *websocket.CloseError
+		if !asClose(err, &closed) || closed.Code != websocket.CloseGoingAway || closed.Text != why {
+			t.Errorf("the console closed with %v, want %q", err, why)
+		}
+		return
+	}
+}
+
+// A console acts for whoever opened it, as a live stream does: once they
+// couldn't open it again, as when they signed out or their grants changed,
+// it closes and tells them why. It closes when the panel stops too, as the
+// API's streams end then.
+func TestConsolesFollowTheirSignIn(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	obj := te.create(t, debian("con"))
+
+	// What api.Following returns ends with its request, which ends here as
+	// the panel's sign-in check ends a stream.
+	mux := http.NewServeMux()
+	te.mod.RegisterAPI(humago.New(mux, httpapi.Config("test", "1.0.0")), te.Services)
+	signedOut := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rctx, end := context.WithCancelCause(auth.WithActor(r.Context(), te.Admin))
+		defer end(nil)
+		go func() {
+			select {
+			case <-signedOut:
+				end(api.ErrSignInEnded)
+			case <-rctx.Done():
+			}
+		}()
+		mux.ServeHTTP(w, r.WithContext(rctx))
+	}))
+	defer srv.Close()
+	ws, resp, err := websocket.DefaultDialer.Dial(consoleURL(srv.URL, obj.ID, ""), nil)
+	if err != nil {
+		t.Fatalf("dial: %v %v", err, resp)
+	}
+	defer ws.Close()
+	readUntil(t, ws, "con login: ")
+	close(signedOut)
+	closesWith(t, ws, signInEnded)
+
+	panel := api.New(api.Options{Auth: auth.DevAuthenticator{}, Log: slog.New(slog.DiscardHandler)})
+	te.mod.RegisterAPI(panel.API(), te.Services)
+	served := httptest.NewServer(panel.Handler())
+	defer served.Close()
+	open, resp, err := websocket.DefaultDialer.Dial(consoleURL(served.URL, obj.ID, ""), nil)
+	if err != nil {
+		t.Fatalf("dial: %v %v", err, resp)
+	}
+	defer open.Close()
+	readUntil(t, open, "login: ")
+	panel.Close()
+	closesWith(t, open, "The panel is stopping.")
 }

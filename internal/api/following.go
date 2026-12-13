@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -21,6 +22,12 @@ var (
 	recheckSettle = time.Second
 )
 
+// ErrSignInEnded is the cause (context.Cause) of the end of a context
+// Following returned once whoever opened the stream couldn't open it
+// again, so a connection that says why it closes, as a terminal's
+// WebSocket does, can tell them.
+var ErrSignInEnded = errors.New("the sign-in the stream was opened with ended or its grants changed")
+
 // following is what every stream of a server follows besides what it
 // streams: the server closing, and the sign-in of whoever opened it.
 type following struct {
@@ -29,11 +36,12 @@ type following struct {
 }
 
 // Following returns the context of a stream an operation serves itself,
-// such as a module's own Server-Sent Events. It ends as the API's own
-// streams do: with the request, when the server closes, so shutting down
-// isn't held up by clients that stay connected, and once whoever opened it
-// couldn't open it again. Clients reconnect once the panel is back, or
-// once they're signed in again.
+// such as a module's own Server-Sent Events, or of a connection it takes
+// over, such as a terminal's WebSocket. It ends as the API's own streams
+// do: with the request, when the server closes, so shutting down isn't
+// held up by clients that stay connected, and once whoever opened it
+// couldn't open it again, with ErrSignInEnded as its cause. Clients
+// reconnect once the panel is back, or once they're signed in again.
 func Following(ctx context.Context) (context.Context, context.CancelFunc) {
 	f, _ := ctx.Value(followingKey{}).(*following)
 	return f.follow(ctx)
@@ -48,11 +56,11 @@ func Following(ctx context.Context) (context.Context, context.CancelFunc) {
 // opened. Asking isn't activity, so a stream left open doesn't keep a
 // session from going idle.
 func (f *following) follow(ctx context.Context) (context.Context, context.CancelFunc) {
-	out, cancel := context.WithCancel(ctx)
+	out, cancel := context.WithCancelCause(ctx)
 	if f == nil {
-		return out, cancel
+		return out, func() { cancel(nil) }
 	}
-	stop := context.AfterFunc(f.closing, cancel)
+	stop := context.AfterFunc(f.closing, func() { cancel(nil) })
 	done := make(chan struct{})
 	if actor, ok := auth.ActorFrom(ctx); ok && f.ids != nil && endable(actor) {
 		go f.watch(out, cancel, actor, done)
@@ -61,7 +69,7 @@ func (f *following) follow(ctx context.Context) (context.Context, context.Cancel
 	}
 	return out, func() {
 		stop()
-		cancel()
+		cancel(nil)
 		<-done
 	}
 }
@@ -73,7 +81,7 @@ func endable(actor *auth.Actor) bool {
 	return actor.SessionID != "" || actor.Type == auth.ActorToken
 }
 
-func (f *following) watch(ctx context.Context, cancel context.CancelFunc, actor *auth.Actor, done chan struct{}) {
+func (f *following) watch(ctx context.Context, cancel context.CancelCauseFunc, actor *auth.Actor, done chan struct{}) {
 	defer close(done)
 	ticker := time.NewTicker(recheckEvery)
 	defer ticker.Stop()
@@ -93,7 +101,7 @@ func (f *following) watch(ctx context.Context, cancel context.CancelFunc, actor 
 		// Taken before asking, so a change while asking is seen next.
 		changed = f.ids.Changed()
 		if !f.holds(ctx, actor) {
-			cancel()
+			cancel(ErrSignInEnded)
 			return
 		}
 	}

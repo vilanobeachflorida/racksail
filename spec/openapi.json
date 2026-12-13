@@ -27503,12 +27503,13 @@
             "type": "integer"
           },
           "reason": {
-            "description": "Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error",
+            "description": "Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the sign-in it was opened with ended or what its person may do changed, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error",
             "enum": [
               "closed",
               "idle",
               "exited",
               "suspended",
+              "signed_out",
               "stopped",
               "interrupted",
               "error",
@@ -93922,7 +93923,7 @@
     },
     "/api/v1/containers/apps/{id}/exec": {
       "get": {
-        "description": "Opens a shell in a running container of an app over a WebSocket, as the panel's console does. Text messages are {\"type\":\"input\",\"data\":...} and {\"type\":\"resize\",\"cols\":...,\"rows\":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.",
+        "description": "Opens a shell in a running container of an app over a WebSocket, as the panel's console does. Text messages are {\"type\":\"input\",\"data\":...} and {\"type\":\"resize\",\"cols\":...,\"rows\":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.",
         "operationId": "execContainersApp",
         "parameters": [
           {
@@ -96643,7 +96644,7 @@
     },
     "/api/v1/containers/stacks/{id}/exec": {
       "get": {
-        "description": "Opens a shell in a running container of a stack over a WebSocket, as the panel's console does. Text messages are {\"type\":\"input\",\"data\":...} and {\"type\":\"resize\",\"cols\":...,\"rows\":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.",
+        "description": "Opens a shell in a running container of a stack over a WebSocket, as the panel's console does. Text messages are {\"type\":\"input\",\"data\":...} and {\"type\":\"resize\",\"cols\":...,\"rows\":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.",
         "operationId": "execContainersStack",
         "parameters": [
           {
@@ -122540,7 +122541,7 @@
     },
     "/api/v1/files/terminals/root/{ticket}": {
       "get": {
-        "description": "Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {\"type\":\"input\",\"data\":\"...\"}, and its size, {\"type\":\"resize\",\"cols\":120,\"rows\":32}. The ticket works once, for the session that asked for it.",
+        "description": "Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {\"type\":\"input\",\"data\":\"...\"}, and its size, {\"type\":\"resize\",\"cols\":120,\"rows\":32}. The ticket works once, for the session that asked for it, and the terminal closes once that sign-in stops working, as its close message says.",
         "operationId": "connectFilesRootTerminal",
         "parameters": [
           {
@@ -122583,7 +122584,7 @@
     },
     "/api/v1/files/terminals/{ticket}": {
       "get": {
-        "description": "Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {\"type\":\"input\",\"data\":\"...\"}, and its size, {\"type\":\"resize\",\"cols\":120,\"rows\":32}. The ticket works once, for the session that asked for it.",
+        "description": "Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {\"type\":\"input\",\"data\":\"...\"}, and its size, {\"type\":\"resize\",\"cols\":120,\"rows\":32}. The ticket works once, for the session that asked for it, and the terminal closes once that sign-in stops working, as its close message says.",
         "operationId": "connectFilesTerminal",
         "parameters": [
           {
@@ -172150,7 +172151,7 @@
     },
     "/api/v1/vms/machines/{id}/console": {
       "get": {
-        "description": "Upgrades the request to a WebSocket connected to a running machine's console: its serial console, where binary frames carry what it shows and JSON messages what is typed and the terminal's size, or a virtual machine's screen, speaking SPICE with the subprotocol binary, one connection per SPICE channel. Opening a console is recorded in the audit log.",
+        "description": "Upgrades the request to a WebSocket connected to a running machine's console: its serial console, where binary frames carry what it shows and JSON messages what is typed and the terminal's size, or a virtual machine's screen, speaking SPICE with the subprotocol binary, one connection per SPICE channel. Opening a console is recorded in the audit log, and it closes once the sign-in it was opened with stops working, as its close message says.",
         "operationId": "openVmsMachineConsole",
         "parameters": [
           {
