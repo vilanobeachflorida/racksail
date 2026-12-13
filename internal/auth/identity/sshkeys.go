@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/rsa"
 	"encoding/json"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -23,8 +24,11 @@ const maxSSHKeys = 50
 // reach of attackers.
 const minRSABits = 2048
 
-// acceptedKeyTypes are the SSH key types Racksail accepts. DSA keys are
-// broken, and OpenSSH no longer accepts them either.
+// dsaKeyType names DSA keys, which are broken: OpenSSH no longer accepts
+// them, and the ssh package no longer reads them at all.
+const dsaKeyType = "ssh-dss"
+
+// acceptedKeyTypes are the SSH key types Racksail accepts.
 var acceptedKeyTypes = []string{
 	ssh.KeyAlgoED25519, ssh.KeyAlgoSKED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521,
 	ssh.KeyAlgoSKECDSA256, ssh.KeyAlgoRSA,
@@ -40,6 +44,8 @@ func ParseSSHKey(line string) (*SSHKey, string, error) {
 	}
 	key, comment, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
 	switch {
+	case err != nil && slices.Contains(strings.Fields(line), dsaKeyType):
+		return nil, "", auth.ErrSSHKeyInvalid.New("reason", dsaKeyType+" keys aren't accepted; use an Ed25519 key")
 	case err != nil:
 		return nil, "", auth.ErrSSHKeyInvalid.New("reason", "it doesn't look like an SSH public key")
 	case len(options) > 0:

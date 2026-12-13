@@ -56,6 +56,7 @@ echo package >"$STATE/$(basename "$out")"
 	"sudo": "#!/bin/sh\nexec env \"$@\"\n",
 	"apt-get": `#!/bin/sh
 echo "DEBIAN_FRONTEND=$DEBIAN_FRONTEND apt-get $*" >>"$STATE/apt.log"
+[ "$1" = update ] && exit 0
 touch "$STATE/upgraded"
 echo "Setting up racksail"
 `,
@@ -138,8 +139,10 @@ func TestUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	apt, _ := os.ReadFile(filepath.Join(state, "apt.log"))
-	if string(apt) != "DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends -o DPkg::Lock::Timeout=600 /tmp/racksail.deb\n" {
-		t.Errorf("apt-get ran as %q", apt)
+	want := "DEBIAN_FRONTEND=noninteractive apt-get update -o DPkg::Lock::Timeout=600\n" +
+		"DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends -o DPkg::Lock::Timeout=600 /tmp/racksail.deb\n"
+	if string(apt) != want {
+		t.Errorf("apt-get ran as\n%s\nwant\n%s", apt, want)
 	}
 	if _, err := os.Stat(filepath.Join(state, "racksail.deb")); err != nil {
 		t.Error("the package wasn't downloaded from the harness")

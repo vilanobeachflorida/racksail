@@ -26,6 +26,7 @@ var reinstallStubs = map[string]string{
 	"apt-get": `#!/bin/sh
 echo "DEBIAN_FRONTEND=$DEBIAN_FRONTEND apt-get $*" >>"$STATE/apt.log"
 case " $* " in
+*" update "*) ;;
 *" remove "*)
 	touch "$STATE/removed"
 	echo "Removing racksail"
@@ -107,6 +108,7 @@ func TestReinstall(t *testing.T) {
 	}
 	apt, _ := os.ReadFile(filepath.Join(state, "apt.log"))
 	want := "DEBIAN_FRONTEND=noninteractive apt-get remove --yes -o DPkg::Lock::Timeout=600 racksail\n" +
+		"DEBIAN_FRONTEND=noninteractive apt-get update -o DPkg::Lock::Timeout=600\n" +
 		"DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends -o DPkg::Lock::Timeout=600 /tmp/racksail.deb\n"
 	if string(apt) != want {
 		t.Errorf("apt-get ran as\n%s\nwant\n%s", apt, want)

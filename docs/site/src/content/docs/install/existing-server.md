@@ -100,9 +100,10 @@ Then open `https://<the server's address>:8443` for the [setup wizard](../../get
 
 ## With the Debian package
 
-Every release also has a Debian package for each architecture, `racksail_<version>_amd64.deb` and `racksail_<version>_arm64.deb`. It sets the server up the same way: its units, users and directories come from the same plan the conversion carries out, and its first install applies the same kernel and clock defaults with `racksail install --defaults`, which you can run again yourself.
+Every release also has a Debian package for each architecture, `racksail_<version>_amd64.deb` and `racksail_<version>_arm64.deb`. It sets the server up the same way: its units, users and directories come from the same plan the conversion carries out, and its first install applies the same kernel and clock defaults with `racksail install --defaults`, which you can run again yourself. What it depends on comes from Debian's mirrors, so refresh apt's lists first:
 
 ```sh
+sudo apt update
 sudo apt install ./racksail_1.2.3_amd64.deb
 ```
 

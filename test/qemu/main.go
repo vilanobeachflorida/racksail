@@ -69,7 +69,8 @@ type Config struct {
 	Version    string
 
 	// MemoryBudget is how much memory, in MiB, Racksail's services may hold
-	// once the server has settled for Settle; 0 skips the check.
+	// once the server has set itself up and settled for Settle; 0 skips the
+	// check.
 	MemoryBudget int
 	Settle       time.Duration
 
@@ -127,7 +128,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.StringVar(&suites, "suites", "api,ui", "suites to run against the panel: api, ui, or none")
 	flags.StringVar(&c.Version, "version", "", "version the panel must report; with -upgrade-from, the version -deb holds")
 	flags.IntVar(&c.MemoryBudget, "memory-budget", 100, "MiB Racksail's services may hold once the server has settled, every module off; 0 skips the check")
-	flags.DurationVar(&c.Settle, "settle", time.Minute, "how long the server settles before its idle memory is measured")
+	flags.DurationVar(&c.Settle, "settle", time.Minute, "how long the server settles, once it has set itself up, before its idle memory is measured")
 	flags.DurationVar(&c.InstallTimeout, "install-timeout", time.Hour, "how long the install may take")
 	flags.DurationVar(&c.BootTimeout, "boot-timeout", 20*time.Minute, "how long the installed system may take to serve the panel")
 	flags.BoolVar(&c.Keep, "keep", false, "keep the machine running after the suites, until interrupted")
@@ -381,9 +382,30 @@ func run(ctx context.Context, c Config) error {
 			return errors.Join(append(errs, err)...)
 		}
 	}
-	// Before the suites, which leave the panel busier than an idle server.
-	if sshReady && c.MemoryBudget > 0 {
-		if err := checkIdleMemory(ctx, ssh, "/sys/fs/cgroup", "/", c.Settle, memorySamples, memoryEvery, c.MemoryBudget, logs); err != nil {
+	// The panel answers before a new server has set itself up, which an
+	// idle server and the suites need done.
+	setUp := true
+	if c.MemoryBudget > 0 || len(c.Suites) > 0 {
+		wait, cancel := context.WithTimeout(ctx, c.BootTimeout)
+		err := WaitForSetUp(wait, panel, 5*time.Second)
+		cancel()
+		if err != nil {
+			errs = append(errs, err)
+			setUp = false
+		} else {
+			log.Print("the server has set itself up")
+		}
+	}
+	// Before the suites, which leave the panel busier than an idle server,
+	// and once the services run nothing but themselves.
+	if sshReady && setUp && c.MemoryBudget > 0 {
+		wait, cancel := context.WithTimeout(ctx, c.BootTimeout)
+		err := WaitForQuiet(wait, ssh, "/sys/fs/cgroup", 5*time.Second, 3)
+		cancel()
+		if err == nil {
+			err = checkIdleMemory(ctx, ssh, "/sys/fs/cgroup", "/", c.Settle, memorySamples, memoryEvery, c.MemoryBudget, logs)
+		}
+		if err != nil {
 			errs = append(errs, err)
 		}
 	}
