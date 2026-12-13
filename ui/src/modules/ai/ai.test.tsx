@@ -670,6 +670,70 @@ describe("the assistant dock", () => {
     await waitFor(() => expect(decided).toEqual({ approve: true }));
   });
 
+  it("stops offering a call decided elsewhere", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("racksail.ai.conversation", "aiconv_1");
+    const proposed = [
+      message(1, "user", { text: "Delete the old site" }),
+      message(2, "tool", {
+        tool: { callId: "call_1", name: "deleteWebSite", risk: "high", state: "waiting" },
+        cards: [
+          {
+            type: "approval",
+            id: "call_1",
+            title: "Delete a site",
+            data: { tool: "deleteWebSite", risk: "high", arguments: { id: "site_1" } },
+          },
+        ],
+      }),
+    ];
+    let decided = false;
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({
+        "GET /api/v1/ai/conversations/aiconv_1": () =>
+          json(
+            decided
+              ? detail({
+                  messages: [
+                    ...proposed,
+                    message(3, "tool", {
+                      tool: {
+                        callId: "call_1",
+                        name: "deleteWebSite",
+                        risk: "high",
+                        state: "denied",
+                      },
+                      text: "The person refused this, so it didn't run.",
+                    }),
+                  ],
+                })
+              : detail({ waiting: ["call_1"], messages: proposed }),
+          ),
+        "POST /api/v1/ai/conversations/aiconv_1/approvals/call_1": () => {
+          // Another tab refused it first.
+          decided = true;
+          return json(
+            {
+              code: "ai.approval_not_found",
+              title: "Not Found",
+              status: 404,
+              detail: "Nothing is waiting for your approval with that ID.",
+            },
+            404,
+          );
+        },
+      }),
+    });
+    const dock = await openDock(user);
+    await user.click(await within(dock).findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(within(dock).queryByRole("button", { name: "Approve" })).toBeNull());
+    expect(
+      within(dock).getByText("Nothing is waiting for your approval with that ID."),
+    ).toBeInTheDocument();
+  });
+
   it("explains a line of a log it showed", async () => {
     const user = userEvent.setup();
     sessionStorage.setItem("racksail.ai.conversation", "aiconv_1");

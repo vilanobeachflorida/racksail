@@ -171,3 +171,34 @@ func TestReadOnlyRunsNothingProposedBefore(t *testing.T) {
 		t.Error("a command ran")
 	}
 }
+
+// A dry run of running a command checks it may run as the agent would,
+// which refuses it until root on the server allows the shell tool, and
+// runs nothing either way.
+func TestShellDryRunChecksTheCommandMayRun(t *testing.T) {
+	te := newTestEnv(t)
+	te.settings(map[string]any{"shellTool": true})
+	ran := false
+	te.e.Machine.SetProgram("/bin/sh", func(_ context.Context, _ *sim.Machine, _ system.Command) (system.Output, error) {
+		ran = true
+		return system.Output{}, nil
+	})
+	conv := te.conversation("admin", ModeAsk)
+	te.chat.script(use(toolShell, map[string]string{"command": "uptime", "reason": "to see the load"}))
+	d := te.ask("admin", conv.ID, map[string]any{"text": "How loaded is the server?"})
+	if len(d.Waiting) != 1 {
+		t.Fatalf("waiting = %v", d.Waiting)
+	}
+	path := "/api/v1/ai/conversations/" + string(conv.ID) + "/shell/" + d.Waiting[0] + "?dryRun=true"
+	if c, body := te.do("admin", http.MethodPost, path, nil); c != http.StatusForbidden || code(t, body) != "ai.shell_off" {
+		t.Errorf("a dry run before root allowed the shell tool = %d %s", c, body)
+	}
+	allowShell(t, te)
+	c, body := te.do("admin", http.MethodPost, path, nil)
+	if err := json.Unmarshal(body, &d); c != http.StatusOK || err != nil || len(d.Waiting) != 1 || d.Running {
+		t.Errorf("a dry run once it is allowed = %d %s", c, body)
+	}
+	if ran {
+		t.Error("a dry run ran the command")
+	}
+}

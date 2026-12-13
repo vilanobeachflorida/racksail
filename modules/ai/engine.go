@@ -121,14 +121,70 @@ type engine struct {
 
 	mu      sync.Mutex
 	streams map[store.ID]*convStream
-	turns   map[store.ID]context.CancelFunc
+	// holds are the conversations something is being done in, as hold
+	// says.
+	holds map[store.ID]*hold
 	// redactors keep each conversation's placeholders, so a secret has
 	// the same one in every answer of it.
 	redactors map[store.ID]*redactor
 }
 
 func newEngine(m *Module) *engine {
-	return &engine{m: m, streams: map[store.ID]*convStream{}, turns: map[store.ID]context.CancelFunc{}, redactors: map[store.ID]*redactor{}}
+	return &engine{m: m, streams: map[store.ID]*convStream{}, holds: map[store.ID]*hold{}, redactors: map[store.ID]*redactor{}}
+}
+
+// hold is a conversation's claim on what happens next in it: an answer
+// being written, a call the person decided on running before the
+// assistant carries on, or a message or a change of mode refusing what
+// waits for approval. Whatever writes a call's result holds the
+// conversation, and whatever decides one checks that the call still
+// waits once it holds it, so a call approved twice at once, or approved
+// and refused at once, is decided once and runs at most once.
+type hold struct {
+	e    *engine
+	conv store.ID
+	// call is the call the person decided on, which no longer waits for
+	// them while it runs; empty for an answer.
+	call string
+	st   *convStream
+	// ctx is what the work under the hold runs in, which stop cancels. It
+	// outlives the request that took the hold.
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+// claim holds a conversation for the work of call, if any, or refuses
+// with ErrBusy while something else holds it. Whoever claims it lets go
+// of it with release once done.
+func (e *engine) claim(ctx context.Context, conv store.ID, call string) (*hold, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if _, busy := e.holds[conv]; busy {
+		return nil, ErrBusy.New()
+	}
+	st := e.streams[conv]
+	if st == nil {
+		st = newConvStream()
+		e.streams[conv] = st
+	}
+	hctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	h := &hold{e: e, conv: conv, call: call, st: st, ctx: hctx, cancel: cancel}
+	e.holds[conv] = h
+	// The stream says so under the engine's lock, so a hold let go of
+	// just before can't say it ended after this one began.
+	st.setRunning(true)
+	return h, nil
+}
+
+// release lets go of the conversation.
+func (h *hold) release() {
+	h.e.mu.Lock()
+	defer h.e.mu.Unlock()
+	if h.e.holds[h.conv] == h {
+		delete(h.e.holds, h.conv)
+		h.st.setRunning(false)
+	}
+	h.cancel()
 }
 
 // redactorOf is a conversation's redactor.
@@ -155,38 +211,50 @@ func (e *engine) streamOf(conv store.ID) *convStream {
 }
 
 func (e *engine) busy(conv store.ID) bool {
+	busy, _ := e.holding(conv)
+	return busy
+}
+
+// holding says whether something holds a conversation, and the call the
+// person decided on that runs under the hold, if one does.
+func (e *engine) holding(conv store.ID) (bool, string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	_, ok := e.turns[conv]
-	return ok
+	h, ok := e.holds[conv]
+	if !ok {
+		return false, ""
+	}
+	return true, h.call
 }
 
 func (e *engine) running() int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return len(e.turns)
+	return len(e.holds)
 }
 
-// stop stops the answer being written in a conversation.
+// stop stops the answer being written in a conversation. A call the
+// person decided on runs to its end and its result is kept, but the
+// assistant doesn't carry on after it.
 func (e *engine) stop(conv store.ID) bool {
 	e.mu.Lock()
-	cancel, ok := e.turns[conv]
+	h, ok := e.holds[conv]
 	e.mu.Unlock()
 	if ok {
-		cancel()
+		h.cancel()
 	}
 	return ok
 }
 
 func (e *engine) stopAll() {
 	e.mu.Lock()
-	cancels := make([]context.CancelFunc, 0, len(e.turns))
-	for _, c := range e.turns {
-		cancels = append(cancels, c)
+	holds := make([]*hold, 0, len(e.holds))
+	for _, h := range e.holds {
+		holds = append(holds, h)
 	}
 	e.mu.Unlock()
-	for _, c := range cancels {
-		c()
+	for _, h := range holds {
+		h.cancel()
 	}
 }
 
@@ -194,7 +262,7 @@ func (e *engine) stopAll() {
 func (e *engine) forget(conv store.ID) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if _, running := e.turns[conv]; !running {
+	if _, held := e.holds[conv]; !held {
 		delete(e.streams, conv)
 		delete(e.redactors, conv)
 	}
@@ -233,8 +301,6 @@ type turn struct {
 	language string
 	// page is what the person was looking at when they last wrote.
 	page *PageContext
-	// done is closed once the answer is written.
-	done chan struct{}
 }
 
 // assistantActor is who the assistant acts as: the person, through the
@@ -251,37 +317,18 @@ func assistantActor(person *auth.Actor, conv store.ID) *auth.Actor {
 	return a
 }
 
-// begin starts writing an answer in the background.
-func (e *engine) begin(ctx context.Context, t *turn) error {
-	e.mu.Lock()
-	if _, busy := e.turns[t.conv.ID]; busy {
-		e.mu.Unlock()
-		return ErrBusy.New()
-	}
-	actor := assistantActor(t.person, t.conv.ID)
-	tctx, cancel := context.WithCancel(auth.WithActor(context.WithoutCancel(ctx), actor))
-	e.turns[t.conv.ID] = cancel
-	e.mu.Unlock()
-	st := e.streamOf(t.conv.ID)
-	st.setRunning(true)
-	t.done = make(chan struct{})
+// answer writes an answer in the background under a hold the caller
+// took, and lets go of the hold once the answer is written.
+func (e *engine) answer(h *hold, t *turn) {
 	go func() {
-		defer close(t.done)
-		defer func() {
-			e.mu.Lock()
-			delete(e.turns, t.conv.ID)
-			e.mu.Unlock()
-			cancel()
-			st.setRunning(false)
-		}()
-		e.run(tctx, t, st)
+		defer h.release()
+		e.run(h.ctx, t, h.st)
 	}()
-	return nil
 }
 
 // run writes an answer: rounds of the model's text and the tools it calls,
 // until it answers without calling any, waits for the person's approval,
-// or takes too many rounds.
+// or takes too many rounds. It runs under the conversation's hold.
 func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 	svc, rec := t.svc, e.m.records()
 	set := e.m.settingsOf(ctx)
@@ -292,6 +339,8 @@ func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 		}
 		st.publish(StreamEvent{Type: "state", State: state, Model: t.model.Ref, Error: streamError(err)})
 	}
+	// Everything the answer does, it does as the assistant.
+	ctx = auth.WithActor(ctx, assistantActor(t.person, t.conv.ID))
 	if svc.Hooks != nil {
 		if err := svc.Hooks.Check(ctx, pointTurnBefore, t.person, e.hookData(t, Usage{}, nil)); err != nil {
 			fail(err)
@@ -427,11 +476,16 @@ func (e *engine) hookData(t *turn, u Usage, tools []string) TurnHookData {
 }
 
 // finish keeps the conversation's model and time, and tells hooks and the
-// timeline the answer was written.
+// timeline the answer was written. The conversation is read again, so a
+// title the person changed meanwhile stays, and one deleted meanwhile
+// isn't written back.
 func (e *engine) finish(ctx context.Context, t *turn, used Usage, called []string) {
 	svc := t.svc
-	t.conv.Model, t.conv.Updated = t.model.Ref, e.m.clock()
-	_ = e.m.records().PutConversation(ctx, t.conv)
+	if c, err := e.m.records().Conversation(ctx, t.conv.ID); err == nil {
+		t.conv = c
+		t.conv.Model, t.conv.Updated = t.model.Ref, e.m.clock()
+		_ = e.m.records().PutConversation(ctx, t.conv)
+	}
 	data := e.hookData(t, used, called)
 	if svc.Hooks != nil {
 		svc.Hooks.Notify(ctx, pointTurnAfter, t.person, data)

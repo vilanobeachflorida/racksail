@@ -693,6 +693,9 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
       }
     } catch (err) {
       setFailure(err);
+      // The call may have been decided elsewhere, as in another tab, so
+      // what the conversation shows catches up rather than offering it.
+      void queryClient.invalidateQueries({ queryKey: conversationKey(conversationId) });
     } finally {
       setDeciding(null);
     }
