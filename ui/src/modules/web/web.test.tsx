@@ -512,6 +512,64 @@ describe("the web module's screens", () => {
       inputs: { domain: "news.example.com", adminPassword: "correct horse battery" },
     });
   });
+
+  it("show the ID of a page the edge answered a visit with, and find the visit by it", async () => {
+    const visit = (path: string, status: number, page?: string) => ({
+      source: "access",
+      time: "2026-10-19T10:00:00Z",
+      message: "",
+      access: {
+        time: "2026-10-19T10:00:00Z",
+        route: "main",
+        host: "shop.example.com",
+        method: "GET",
+        path,
+        status,
+        bytes: 512,
+        durationMs: 3.2,
+        ip: "203.0.113.7",
+        ...(page ? { page } : {}),
+      },
+    });
+    const { sent } = show(`/web/sites/${shop.id}/logs`, {
+      [`GET /api/v1/web/sites/${shop.id}/logs`]: (request) => {
+        const query = new URL(request.url).searchParams;
+        if (query.get("source") !== "access") {
+          return json({ lines: [{ source: "app", message: "listening on 3000" }] });
+        }
+        const lines = [visit("/", 200), visit("/missing", 404, "k5x2m7q3za")];
+        const grep = query.get("grep");
+        return json({
+          lines: grep ? lines.filter((l) => l.access.page === grep) : lines,
+        });
+      },
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByText("listening on 3000")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Log" }));
+    await user.click(await screen.findByRole("option", { name: "Visits" }));
+    const log = await screen.findByRole("log", { name: "The site's access log" });
+    expect(
+      await within(log).findByText("GET shop.example.com/missing 404 3.2ms 203.0.113.7 k5x2m7q3za"),
+    ).toBeInTheDocument();
+    // A visit the site itself answered has no page ID after its address.
+    expect(
+      within(log).getByText("GET shop.example.com/ 200 3.2ms 203.0.113.7"),
+    ).toBeInTheDocument();
+
+    // The ID a visitor quotes finds their visit, in the log as read again.
+    await user.type(screen.getByRole("searchbox", { name: "Show lines with" }), "k5x2m7q3za");
+    const found = () => within(screen.getByRole("log", { name: "The site's access log" }));
+    await waitFor(() =>
+      expect(found().queryByText("GET shop.example.com/ 200 3.2ms 203.0.113.7")).toBeNull(),
+    );
+    expect(
+      found().getByText("GET shop.example.com/missing 404 3.2ms 203.0.113.7 k5x2m7q3za"),
+    ).toBeInTheDocument();
+    const searched = sent.filter((r) => r.path.endsWith("/logs") && r.search.includes("grep="));
+    expect(searched.at(-1)?.search).toContain("source=access");
+    expect(searched.at(-1)?.search).toContain("grep=k5x2m7q3za");
+  });
 });
 
 describe("what the web module adds to other screens", () => {
