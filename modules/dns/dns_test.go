@@ -50,7 +50,9 @@ func newEnv(t *testing.T, r Resolver) (*modulestest.Env, *Module) {
 }
 
 // runQueue works the reconcile queue in the background, as the panel
-// does, for what the module asks to be reconciled again.
+// does, for what the module asks to be reconciled again. It returns once
+// the queue's first pass is done, so that pass can't reconcile, and
+// change, what the test makes next.
 func runQueue(t *testing.T, e *modulestest.Env) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -62,6 +64,14 @@ func runQueue(t *testing.T, e *modulestest.Env) {
 		cancel()
 		<-done
 	})
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if st := e.Runner.Stats(); st.Resyncs > 0 && st.Queued == 0 && st.Running == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the reconcile queue didn't finish its first pass")
+		}
+	}
 }
 
 func zoneChange(t testing.TB, scope store.Scope, spec ZoneSpec) changeset.Change {
