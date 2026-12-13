@@ -9,7 +9,7 @@ An answers file answers the installer's questions ahead of time, so a server ins
 
 The installer looks for answers in two places when it starts:
 
-- **A USB stick**, or any volume, labelled `RACKSAIL` with the file `answers.yaml` at its root. FAT and ISO 9660 both work.
+- **A USB stick**, a CD, or any volume, labelled `RACKSAIL` with the file `answers.yaml` at its root. FAT and ISO 9660 both work.
 - **A URL** on the kernel command line: `racksail.answers=https://deploy.example.com/web1.yaml`. To add it, press <kbd>e</kbd> on the boot menu's first entry and append it to the line that starts with `linux`, or set it in your network boot configuration.
 
 A USB stick can take a few seconds to show up after the machine starts, so for the first 20 seconds after boot the installer keeps looking for one, and keeps trying to read one it found, before it shows its questions or why it can't read the stick. The network can take a while too, so the installer tries the URL for two minutes, and says on the screen why it tries again: the network may still be coming up, or a server answered with an error, such as a file it doesn't have or a certificate the installer doesn't trust.
@@ -27,6 +27,12 @@ sudo mkfs.vfat -n RACKSAIL /dev/sdX1
 sudo mount /dev/sdX1 /mnt
 sudo cp answers.yaml /mnt/answers.yaml
 sudo umount /mnt
+```
+
+A virtual machine can take its answers as a second CD image, beside the installer's. To make the image on Linux:
+
+```sh
+genisoimage -V RACKSAIL -r -o answers.iso answers.yaml
 ```
 
 ## The file

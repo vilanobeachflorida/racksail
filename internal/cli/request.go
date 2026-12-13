@@ -16,6 +16,8 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/term"
+
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // request makes the request for an operation from the command's arguments
@@ -102,7 +104,8 @@ func (oc *opCommand) file(cmd *cobra.Command, req *Request) error {
 
 // body makes the request body: what --file holds, or for a change to
 // something that already exists, what it is now; then what the flags and
-// --set say on top.
+// --set say on top, and for a new resource that belongs to itself, its
+// own scope.
 func (oc *opCommand) body(ctx context.Context, c *Client, cmd *cobra.Command, req *Request) (map[string]any, error) {
 	doc := map[string]any{}
 	switch {
@@ -189,7 +192,30 @@ func (oc *opCommand) body(ctx context.Context, c *Client, cmd *cobra.Command, re
 			return nil, fmt.Errorf("--set-file %s: %w", where, err)
 		}
 	}
+	if oc.self {
+		ownScope(doc, oc.kind)
+	}
 	return doc, nil
+}
+
+// ownScope gives a new resource of a kind whose resources own themselves,
+// as an account belongs to itself, its own ID as its scope when the
+// request names none: the ID the request gives, or a new one, as the
+// panel's forms do.
+func ownScope(body map[string]any, kind *store.KindInfo) {
+	if _, named := body["scope"]; named {
+		return
+	}
+	id, ok := body["id"].(string)
+	switch {
+	case body["id"] != nil && !ok:
+		// Not an ID, which the panel says.
+		return
+	case id == "":
+		id = string(store.NewID(kind.Prefix))
+		body["id"] = id
+	}
+	body["scope"] = map[string]any{"level": string(kind.Scope), "id": id}
 }
 
 // maxText bounds what --set-file reads into one field.

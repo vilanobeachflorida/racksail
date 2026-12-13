@@ -42,12 +42,13 @@ const panelScreens = [
  * links to and the ID of the user the suites act as, when the panel has a
  * session: the first screen, every one the navigation offers, the panel's
  * own screens, the page of that user, and the page for addresses that
- * don't exist, each once. The navigation always ends with Settings, so
- * links without it weren't read from the navigation at all, and the suites
- * would check only the panel's own screens.
+ * don't exist, each once. The navigation always ends with Settings, so a
+ * session's links without it weren't read from the navigation at all, and
+ * the suites would check only the panel's own screens. A panel without a
+ * session has no navigation: it shows its sign-in in place of every screen.
  */
 export function screenList(linked: string[], user?: string): Screen[] {
-  if (!linked.includes("/settings")) {
+  if (user !== undefined && !linked.includes("/settings")) {
     throw new Error(`the navigation wasn't read: it linked to ${JSON.stringify(linked)}, without /settings`);
   }
   const named = (path: string): Screen => ({ path, name: path });
@@ -70,6 +71,16 @@ export function screenList(linked: string[], user?: string): Screen[] {
 export async function screens(page: Page): Promise<Screen[]> {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
+  // An installed server answers 401 until someone signs in, and a panel
+  // whose API has no session yet answers 404.
+  const session = await page.request.get("/api/v1/session");
+  if (session.status() === 401 || session.status() === 404) {
+    return screenList([]);
+  }
+  if (!session.ok()) {
+    throw new Error(`the panel's session answered ${session.status()}: ${await session.text()}`);
+  }
+  const user = ((await session.json()) as { user: { id: string } }).user.id;
   const menu = page.locator("#menu-button");
   const phone = await menu.isVisible();
   if (phone) {
@@ -84,8 +95,6 @@ export async function screens(page: Page): Promise<Screen[]> {
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "hidden" });
   }
-  const session = await page.request.get("/api/v1/session");
-  const user = session.ok() ? ((await session.json()) as { user: { id: string } }).user.id : undefined;
   return screenList(linked, user);
 }
 

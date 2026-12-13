@@ -2,10 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // The suites write their reports into the logs, which CI uploads, whatever
@@ -49,5 +54,54 @@ printf '%s\n%s\n%s\n' "$(pwd)" "$RACKSAIL_E2E_REPORT" "$RACKSAIL_E2E_RESULTS" >"
 		if _, err := os.Stat(filepath.Join(logs, suite+".txt")); err != nil {
 			t.Errorf("the %s suite's output isn't in the logs: %v", suite, err)
 		}
+	}
+}
+
+// A new server's panel answers before the network module has loaded the
+// firewall, and then fails its check while nftables is being installed;
+// only a report with the firewall's check passing says it has set itself
+// up.
+func TestWaitForSetUp(t *testing.T) {
+	answering := http.StatusOK
+	starting := `{"status":"ok","checks":[{"name":"agent","status":"ok"}]}`
+	installing := `{"status":"degraded","checks":[{"name":"agent","status":"ok"},{"name":"network.firewall","status":"failing"}]}`
+	set := `{"status":"ok","checks":[{"name":"agent","status":"ok"},{"name":"network.firewall","status":"ok"}]}`
+	type answer struct {
+		status int
+		body   string
+	}
+	// health answers each request with the next answer, then the last.
+	health := func(answers ...answer) (string, *atomic.Int32) {
+		var asked atomic.Int32
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/health" {
+				http.NotFound(w, r)
+				return
+			}
+			a := answers[min(int(asked.Add(1)), len(answers))-1]
+			w.WriteHeader(a.status)
+			_, _ = w.Write([]byte(a.body))
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL, &asked
+	}
+
+	url, asked := health(answer{answering, starting}, answer{http.StatusServiceUnavailable, installing}, answer{answering, set})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := WaitForSetUp(ctx, url, time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if n := asked.Load(); n != 3 {
+		t.Errorf("asked %d times, not until the firewall's check passed", n)
+	}
+
+	// A server that never gets there is reported with its last answer.
+	url, _ = health(answer{answering, starting}, answer{http.StatusServiceUnavailable, installing})
+	ctx, cancel = context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	err := WaitForSetUp(ctx, url, time.Millisecond)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "setting itself up") || !strings.Contains(err.Error(), `"network.firewall","status":"failing"`) {
+		t.Errorf("a server that doesn't set itself up: %v", err)
 	}
 }

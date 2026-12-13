@@ -73,9 +73,10 @@ api=https://panel.example.com:8443/api/v1
 auth="Authorization: Bearer $RACKSAIL_TOKEN"
 curl -H "$auth" "$api/catalog/items?q=wordpress"            # what the catalogs offer
 curl -H "$auth" -X POST "$api/catalog/install?dryRun=true" -d '{
-  "catalog": "cat_...", "item": "wordpress",
+  "catalog": "official", "item": "wordpress-site",
   "scope": {"level": "account", "id": "acct_..."},
-  "inputs": {"domain": "blog.example.com", "adminPassword": "..."}
+  "inputs": {"domain": "blog.example.com", "adminEmail": "admin@example.com", "adminPassword": "...",
+             "databaseServer": "dbserver_...", "databaseName": "acme_blog", "databasePassword": "..."}
 }'                                                           # preview the install
 curl -H "$auth" -X POST "$api/catalog/installations/inst_.../upgrade?dryRun=true" -d '{}'
 curl -H "$auth" -X POST "$api/catalog/installations/inst_.../uninstall?dryRun=true" -d '{"keepData": true}'
