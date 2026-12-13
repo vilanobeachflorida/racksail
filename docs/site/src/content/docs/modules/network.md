@@ -98,7 +98,7 @@ The firewall is nftables, in a table of its own, `inet racksail`. It drops incom
 
 - the panel itself: SSH and the panel's port;
 - the modules that are active, by the ports their manifests name, such as 80 and 443 while the web module is active; they close when the module is no longer active;
-- the edge, which opens 80 and 443, and 443 over UDP for HTTP/3, for each thing it publishes, such as an app, webmail or the panel under its hostname, and 80 and 443 for each certificate it keeps for a service, such as mail's, whatever modules are on; they close when the last of them goes, unless an active module's manifest keeps them open;
+- the edge, which opens 80 and 443, and 443 over UDP for HTTP/3, for each thing it publishes, such as an app or webmail, and 80 and 443 for each certificate it keeps for a service, such as mail's, whatever modules are on; they close when the last of them goes, unless an active module's manifest keeps them open. The panel under its hostname and at the server's addresses opens nothing of its own: the edge serves it only while it serves something else;
 - what resources asked for, such as an app's or a VM's ports, which close when the resource goes. What an account's resource opens to every address is open on the addresses the account is reached at: its own dedicated addresses when it has some, and the shared ones otherwise, never another account's;
 - your own rules and port forwards.
 

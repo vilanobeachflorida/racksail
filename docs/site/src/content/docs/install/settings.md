@@ -51,13 +51,15 @@ The `racksail` command reads the file too, when it runs on the server: without `
 |---|---|---|
 | `listen` | `"[::]:8443"` | The address and port the panel serves HTTPS on. The firewall keeps this port open, and the `racksail` command on the server connects to it |
 | `hostname` | none | The name people reach the panel at, such as `panel.example.com` |
-| `tls_cert` | none | A certificate file for the panel's own port, instead of the one the panel makes for itself |
+| `tls_cert` | none | A certificate file for the panel's own port, instead of the one the panel makes for itself and those the web server gets for it |
 | `tls_key` | none | The certificate's private key. `tls_cert` and `tls_key` go together, and both must be readable by the `racksail` user |
 | `allow_from` | none | The only addresses and networks that may reach the panel, such as `"198.51.100.0/24"`. Empty lets everyone reach the sign-in page |
 
-Without `hostname`, the panel answers on its address and port only, such as `https://203.0.113.10:8443`, with a certificate it made for itself, which browsers warn about. Give it one, pointed at the server in DNS, and:
+The panel starts out with a certificate it made for itself, which browsers warn about. Once the server serves a site or an app, the web server serves the panel at the server's shared addresses on port 443 too, and gets a short-lived certificate from Let's Encrypt for each public one, which it renews every few days. The panel's own port serves those certificates as well, so `https://203.0.113.10:8443` no longer brings a warning. A shared address behind NAT gets a certificate for the [public address](../../modules/network/#ip-addresses) it is mapped to. Private addresses and names other than `hostname` keep the panel's own certificate, and so does every address until the server serves something: the web server doesn't run before then, and Let's Encrypt only checks an address on ports 80 and 443.
 
-- once the server serves a site or an app, the web server serves the panel at that name on port 443 too, with a certificate from Let's Encrypt, so `https://panel.example.com` needs no port and brings no warning;
+Without `hostname`, the panel answers at its addresses only. Give it one, pointed at the server in DNS, and:
+
+- once the server serves a site or an app, the web server serves the panel at that name on port 443 too, with a certificate from Let's Encrypt, which the panel's own port serves as well, so `https://panel.example.com` needs no port and brings no warning;
 - links in notifications, invitations and security alerts lead there; without a name, a panel listening on every address can't tell which of its addresses people use, and its messages go without links;
 - passkeys are made for that name; without one, they're made for the name the browser used, and a panel reached at an address can't have any;
 - authenticator apps show the name beside the username, and the panel's own certificate names it as well.

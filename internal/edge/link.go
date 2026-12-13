@@ -41,8 +41,8 @@ type LinkOptions struct {
 	Client *AdminClient
 	// Responder answers the edge's questions.
 	Responder Responder
-	// Panel is the passive route that serves the panel under its hostname,
-	// or nil.
+	// Panel is the passive route that serves the panel under its hostname
+	// and at the server's addresses, or nil. SetPanel changes it.
 	Panel *Route
 	// Running reports whether the edge runs, so a running edge gets changes
 	// at once and a stopped one isn't started for them.
@@ -136,6 +136,35 @@ func (l *Link) SetRoutes(ctx context.Context, owner store.ID, routes []Route) er
 		l.pending[owner] = routes
 	}
 	return nil
+}
+
+// SetPanel changes the route that serves the panel, as the names and
+// addresses it is reached at change; nil takes it away. The route is
+// passive: an active link sends it at once, otherwise it goes along with
+// the first route the edge serves.
+func (l *Link) SetPanel(ctx context.Context, route *Route) error {
+	if route != nil {
+		if route.Owner != PanelOwner || !route.Passive {
+			return fmt.Errorf("the panel's route is a passive route of %s", PanelOwner)
+		}
+		if err := route.Validate(); err != nil {
+			return err
+		}
+		r := *route
+		r.Hosts = slices.Clone(route.Hosts)
+		route = &r
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.opts.Panel = route
+	switch {
+	case len(l.active) == 0:
+		return nil
+	case route == nil:
+		return l.opts.Client.DeleteRoutes(ctx, PanelOwner)
+	default:
+		return l.opts.Client.SetRoutes(ctx, PanelOwner, []Route{*route})
+	}
 }
 
 // DeleteRoutes implements Router.
@@ -236,7 +265,7 @@ func (l *Link) flush(ctx context.Context) error {
 func (l *Link) activate(ctx context.Context) {
 	if l.opts.Panel != nil {
 		if err := l.opts.Client.SetRoutes(ctx, PanelOwner, []Route{*l.opts.Panel}); err != nil {
-			l.opts.Log.Warn("the edge won't serve the panel under its hostname", "error", err)
+			l.opts.Log.Warn("the edge won't serve the panel at its hostname and addresses", "error", err)
 		}
 	}
 	if l.stop == nil && l.opts.Responder != nil {

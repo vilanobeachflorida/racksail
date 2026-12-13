@@ -18,7 +18,7 @@ Routing a site never reloads the edge: each route is set up on its own while eve
 
 What a route carries from the panel, such as custom headers or an application's environment, reaches the edge as plain text: nothing in it can read files or the environment through Caddy's placeholders. No route can serve the edge's own files, its state or the certificates it reads, even when a site's directory is made a link to them.
 
-The edge doesn't even run until a module routes something through it: systemd holds its socket, and the panel only reaches it once there is a route to serve. From then on the edge starts at boot too, so sites come back after a restart without waiting for the panel. When the last route goes, the edge stops listening, no longer starts at boot and exits after a few idle minutes. The panel keeps its own port; while the edge serves sites, the panel is also reachable on 443 under its hostname.
+The edge doesn't even run until a module routes something through it: systemd holds its socket, and the panel only reaches it once there is a route to serve. From then on the edge starts at boot too, so sites come back after a restart without waiting for the panel. When the last route goes, the edge stops listening, no longer starts at boot and exits after a few idle minutes. The panel keeps its own port; while the edge serves sites, the panel is also reachable on 443 under its hostname and at the server's shared addresses, and its own port serves the certificates the edge keeps for them.
 
 ## Certificates
 

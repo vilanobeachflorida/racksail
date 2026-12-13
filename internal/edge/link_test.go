@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -161,6 +162,93 @@ func TestLinkReachesTheEdgeOnlyWhenItIsNeeded(t *testing.T) {
 	}
 	if !owners[waited] || !owners[passive] {
 		t.Errorf("the edge's table = %+v", served)
+	}
+}
+
+// The panel's route follows the names and addresses the panel is reached
+// at: a stopped edge isn't started for it, an active link sends it at once,
+// and the route that went is the one a later activation sends.
+func TestLinkChangesThePanelsRoute(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e, err := New(Options{StateDir: t.TempDir(), HTTP: "127.0.0.1:0", HTTPS: "127.0.0.1:0", Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, requests := countingAdmin(t, e)
+	link := NewLink(ctx, LinkOptions{
+		Client: client, Log: slog.New(slog.DiscardHandler),
+		Running: func(context.Context) (bool, error) { return false, nil },
+	})
+	defer link.Close()
+	panelHosts := func() []string {
+		t.Helper()
+		served, _ := e.table.Routes(ctx)
+		for _, r := range served {
+			if r.Owner == PanelOwner {
+				return r.Hosts
+			}
+		}
+		return nil
+	}
+	at := func(hosts ...string) *Route {
+		t.Helper()
+		r, err := PanelRouteAt(hosts, "127.0.0.1:8443", "/run/racksail/panel.sock", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &r
+	}
+
+	if err := link.SetPanel(ctx, at("203.0.113.10")); err != nil {
+		t.Fatal(err)
+	}
+	if requests.Load() != 0 {
+		t.Fatal("the panel's route started the edge")
+	}
+	site := store.NewID("site")
+	if err := link.SetRoutes(ctx, site, []Route{{ID: "main", Hosts: []string{"site.test"}, Handler: Handler{Type: HandleRespond}}}); err != nil {
+		t.Fatal(err)
+	}
+	if hosts := panelHosts(); !slices.Equal(hosts, []string{"203.0.113.10"}) {
+		t.Errorf("the panel's route activation sent is at %v", hosts)
+	}
+	if err := link.SetPanel(ctx, at("panel.example.test", "203.0.113.10", "2001:db8::10")); err != nil {
+		t.Fatal(err)
+	}
+	if hosts := panelHosts(); !slices.Equal(hosts, []string{"panel.example.test", "203.0.113.10", "2001:db8::10"}) {
+		t.Errorf("the panel's route is at %v", hosts)
+	}
+	if err := link.SetPanel(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if hosts := panelHosts(); hosts != nil {
+		t.Errorf("the panel's route stays at %v", hosts)
+	}
+	// Only the panel's own passive route is taken for it.
+	for _, bad := range []Route{
+		{ID: "panel", Owner: site, Hosts: []string{"203.0.113.10"}, Passive: true, Handler: Handler{Type: HandleRespond}},
+		{ID: "panel", Owner: PanelOwner, Hosts: []string{"203.0.113.10"}, Handler: Handler{Type: HandleRespond}},
+		{ID: "panel", Owner: PanelOwner, Hosts: []string{"bad host"}, Passive: true, Handler: Handler{Type: HandleRespond}},
+	} {
+		if err := link.SetPanel(ctx, &bad); err == nil {
+			t.Errorf("%+v was taken for the panel's route", bad)
+		}
+	}
+	if err := link.SetPanel(ctx, at("198.51.100.20")); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.DeleteRoutes(ctx, site); err != nil {
+		t.Fatal(err)
+	}
+	if hosts := panelHosts(); hosts != nil {
+		t.Errorf("the panel's route stays without sites, at %v", hosts)
+	}
+	if err := link.SetRoutes(ctx, site, []Route{{ID: "main", Hosts: []string{"site.test"}, Handler: Handler{Type: HandleRespond}}}); err != nil {
+		t.Fatal(err)
+	}
+	if hosts := panelHosts(); !slices.Equal(hosts, []string{"198.51.100.20"}) {
+		t.Errorf("the panel's route came back at %v", hosts)
 	}
 }
 

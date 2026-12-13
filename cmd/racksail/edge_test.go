@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -165,23 +166,35 @@ func TestEdgeCreatesItsOwnSocketWithoutSystemd(t *testing.T) {
 func TestThePanelsRouteFollowsItsSocket(t *testing.T) {
 	cfg := config.Default()
 	cfg.Panel.Hostname = "panel.example.com"
-	route, err := panelRoute(cfg, true)
+	route, err := panelRoute(cfg, true, hostnameOf(cfg))
 	if err != nil || route == nil {
 		t.Fatalf("with the socket: %v, %v", route, err)
 	}
 	if up := route.Handler.Upstreams; len(up) != 1 || up[0].Network != "unix" || up[0].Address != system.PanelSocket {
 		t.Errorf("with the socket the edge proxies to %+v", up)
 	}
-	route, err = panelRoute(cfg, false)
+	if !route.Passive || route.Owner != edge.PanelOwner || !slices.Equal(route.Hosts, []string{"panel.example.com"}) {
+		t.Errorf("the panel's route = %+v", route)
+	}
+	route, err = panelRoute(cfg, false, hostnameOf(cfg))
 	if err != nil || route == nil {
 		t.Fatalf("without the socket: %v, %v", route, err)
 	}
 	if up := route.Handler.Upstreams; len(up) != 1 || up[0].Network != "tcp" || up[0].Address != "127.0.0.1:8443" || !up[0].TLS {
 		t.Errorf("without the socket the edge proxies to %+v", up)
 	}
+	// A panel without a hostname of its own is served at the server's
+	// addresses, and without either it has no route.
 	cfg.Panel.Hostname = "localhost"
-	if route, err := panelRoute(cfg, true); route != nil || err != nil {
-		t.Errorf("a panel without a hostname of its own got a route: %+v, %v", route, err)
+	if hosts := hostnameOf(cfg); hosts != nil {
+		t.Errorf("localhost is a hostname of the panel's own: %v", hosts)
+	}
+	route, err = panelRoute(cfg, true, []string{"203.0.113.10", "2001:db8::10"})
+	if err != nil || route == nil || !slices.Equal(route.Hosts, []string{"203.0.113.10", "2001:db8::10"}) {
+		t.Errorf("the panel's route at the server's addresses = %+v, %v", route, err)
+	}
+	if route, err := panelRoute(cfg, true, nil); route != nil || err != nil {
+		t.Errorf("a panel with no hosts got a route: %+v, %v", route, err)
 	}
 }
 

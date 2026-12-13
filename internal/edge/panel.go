@@ -3,12 +3,14 @@ package edge
 import (
 	"fmt"
 	"net"
+	"slices"
 	"uuid"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
-// PanelOwner owns the route that serves the panel under its hostname.
+// PanelOwner owns the route that serves the panel under its hostname and
+// at the server's addresses.
 var PanelOwner = store.FromUUID("panel", uuid.UUID{})
 
 // PanelEdgePaths are the panel's paths that answer the edge alone: its
@@ -27,12 +29,20 @@ const PanelEdgePaths = "/_racksail/edge/"
 // address; otherwise it proxies to listen, the panel's own address, over
 // HTTPS when secure says so (the in-process edge in development).
 func PanelRoute(hostname, listen, socket string, secure bool) (Route, error) {
+	return PanelRouteAt([]string{hostname}, listen, socket, secure)
+}
+
+// PanelRouteAt is PanelRoute for several hosts: the panel's hostname and
+// the server's addresses. Being served at an address is what has the edge
+// keep a short-lived certificate for it, which the panel's own port serves
+// too.
+func PanelRouteAt(hosts []string, listen, socket string, secure bool) (Route, error) {
 	upstream, err := PanelUpstream(listen, socket, secure)
 	if err != nil {
 		return Route{}, err
 	}
 	r := Route{
-		ID: "panel", Owner: PanelOwner, Hosts: []string{hostname}, Passive: true,
+		ID: "panel", Owner: PanelOwner, Hosts: slices.Clone(hosts), Passive: true,
 		Handler: Handler{Type: HandleProxy, Upstreams: []Upstream{upstream}},
 	}
 	return r, r.Validate()

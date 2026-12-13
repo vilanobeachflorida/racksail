@@ -76,8 +76,10 @@ type core struct {
 	// consoleRequests follows how the panel answers what the server's
 	// console asks of it.
 	consoleRequests installer.RequestStats
-	// cancel ends the background work, which work counts, so stop can wait
-	// for it before closing the database.
+	// base is the background work's context, which cancel ends; work
+	// counts the work, so stop can wait for it before closing the
+	// database.
+	base   context.Context
 	cancel context.CancelFunc
 	work   sync.WaitGroup
 }
@@ -419,8 +421,8 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	c = &core{
 		log: log, agent: agentClient, modules: reg, manager: manager, services: svc, db: db, timeline: timeline, webhooks: dispatcher,
-		queue: queue, runner: runner, inbox: attention, answers: answers, themes: looks, identity: ids, owners: ownership, hosts: hosts, cancel: cancel,
-		publishing: edges,
+		queue: queue, runner: runner, inbox: attention, answers: answers, themes: looks, identity: ids, owners: ownership, hosts: hosts,
+		base: ctx, cancel: cancel, publishing: edges,
 	}
 	// These are what a new release must have working to confirm itself.
 	coreHealth = []api.HealthCheck{
@@ -571,6 +573,25 @@ func panelURL(cfg config.Config) string {
 		return strings.TrimSuffix(link(events.Event{}), "/")
 	}
 	return ""
+}
+
+// background runs f as part of the core's background work, which stop
+// ends and waits for.
+func (c *core) background(f func(ctx context.Context)) {
+	c.work.Go(func() { f(c.base) })
+}
+
+// sharedAddresses lists the server's shared addresses, as the network
+// module keeps them: none while it is off.
+func (c *core) sharedAddresses(ctx context.Context) ([]capabilities.NetworkAddress, error) {
+	addrs, err := capabilities.Addresses.Get(c.services.Capabilities)
+	if capabilities.ErrUnavailable.Is(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return addrs.Addresses(ctx, c.services.Store, capabilities.AddressFilter{Role: capabilities.AddressShared})
 }
 
 // handler serves the API, with what the edge asks the panel about requests
