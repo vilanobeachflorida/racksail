@@ -53,7 +53,7 @@ go run ./catalog/tool pin -write catalog/apps/wordpress   # refresh checksums af
 [maintenance.yaml](maintenance.yaml) lists ids under `featured`, and items under `broken` and `unmaintained` with a reason and the day it started:
 
 ```yaml
-featured: [wordpress, nextcloud]
+featured: [wordpress-site, nextcloud]
 broken:
   - {id: magento, reason: The install test fails since 2.4.9., since: 2026-11-02}
 unmaintained:
