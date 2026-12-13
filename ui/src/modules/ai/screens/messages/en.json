@@ -24,6 +24,7 @@
   "ai.mode.description": "{mode, select, ask {Asks before every change} auto {Applies changes that can be undone, asks for the rest} other {Only looks, never changes anything}}",
   "ai.usage.used": "{used} tokens this month",
   "ai.usage.budget": "{used} of {budget} tokens this month",
+  "ai.account": "Account: {name}",
   "ai.state.thinking": "Writing…",
   "ai.state.tool": "Using {tool}…",
   "ai.state.stopped": "Stopped.",

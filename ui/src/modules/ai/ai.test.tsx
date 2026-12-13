@@ -18,7 +18,7 @@ import { blocks, Markdown, safeHref } from "./markdown";
 import catalog from "./messages/en.json";
 import restCatalog from "./messages/rest/en.json";
 import { recommendedItem } from "./models";
-import { applyEvent } from "./panel";
+import { applyEvent, newConversationAccount } from "./panel";
 import { formatBytes } from "./parts";
 import { parseSettings, providerSpec } from "./providers";
 import screenCatalog from "./screens/messages/en.json";
@@ -732,6 +732,38 @@ describe("the assistant dock", () => {
     expect(
       within(dock).getByText("Nothing is waiting for your approval with that ID."),
     ).toBeInTheDocument();
+  });
+
+  it("starts a conversation in the account of what is on screen", () => {
+    const accounts = [
+      { id: "acct_b", name: "Beta", slug: "beta" },
+      { id: "acct_a", name: "Alpha", slug: "alpha" },
+    ];
+    const person = {
+      user: { id: "usr_1", name: "Bea", home: { level: "account" as const, id: "acct_a" } },
+      permissions: [],
+      modules: {},
+      accounts,
+    };
+    const site = (account: string) => ({
+      kind: "web.site",
+      resource: { id: "site_1", scope: { level: "account", id: account } } as never,
+    });
+    expect(newConversationAccount(person, site("acct_b"))).toBe("acct_b");
+    // Elsewhere, or on what isn't one of theirs, the first of their accounts.
+    expect(newConversationAccount(person, null)).toBe("acct_a");
+    expect(newConversationAccount(person, site("acct_z"))).toBe("acct_a");
+    // One account, or a reseller or the server's people, name none.
+    expect(
+      newConversationAccount({ ...person, accounts: accounts.slice(0, 1) }, site("acct_b")),
+    ).toBeUndefined();
+    expect(
+      newConversationAccount(
+        { ...person, user: { ...person.user, home: { level: "reseller" as const, id: "rsl_1" } } },
+        site("acct_b"),
+      ),
+    ).toBeUndefined();
+    expect(newConversationAccount(null, site("acct_b"))).toBeUndefined();
   });
 
   it("explains a line of a log it showed", async () => {

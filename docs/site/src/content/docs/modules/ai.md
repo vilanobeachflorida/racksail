@@ -135,7 +135,7 @@ Answers are written as they come, and **Stop answering** stops one. Besides text
 - **Logs** and **charts**: log lines and measurements a tool returned, such as a site's response times. Pick a line of a log and **Explain this line** asks about it.
 - **Sources**: links to the pages the answer's evidence comes from, and links in the text to the resources it talks about.
 
-The bar at the top of the dock shows the conversation's model and [permission mode](#permission-modes), each a menu that changes it, and the tokens you or your account used this month, against the budget when there is one.
+The bar at the top of the dock shows the conversation's model and [permission mode](#permission-modes), each a menu that changes it, and the tokens you or your account used this month, against the budget when there is one. Someone who is one of the people of several accounts also sees the account the conversation is in: a new one starts in the account of what you're looking at, as [Privacy and budgets](#privacy-and-budgets) says.
 
 ### Conversations
 
@@ -270,7 +270,9 @@ With hosting, the assistant is a feature of [plans](../hosting/#plans): the peop
 
 **Usage** on the assistant's screen shows the tokens used, by month, account, person and model, to those with `ai.usage.read`: the server's admins see everyone's, and an account's people their own account's.
 
-Resellers use the assistant as themselves, outside their accounts' plans and budgets, or as one of their accounts when they name it. Someone who is one of the people of several accounts talks as the first of them unless they name another: the API's `account` parameter on the status, a new conversation and the MCP server picks it, and a conversation stays in the account it was started in, whose plan and budget it uses.
+Resellers use the assistant as themselves, outside their accounts' plans and budgets, or as one of their accounts when they name it. Someone who is one of the people of several accounts talks as the first of them unless they name another: the API's `account` parameter on the status, a new conversation and the MCP server picks it, and a conversation stays in the account it was started in, whose plan and budget it uses. The dock names the account of what you're looking at when it starts a conversation.
+
+A conversation reaches only what its rules were checked for. One in an account reaches that account alone, with your permissions there and nowhere else, so another of your accounts, whose plan and rules for the assistant weren't checked, such as one kept to local models, never reaches its model. A reseller talking as themselves reaches their accounts but those whose rules keep the conversation's model away, such as an account kept to local models while a provider's model answers, or one with the assistant turned off; while any does, the reseller's own resources, such as its plans and customers, are out of reach too, and the assistant says so.
 
 ```sh
 racksail ai get-ai-usage --months 2

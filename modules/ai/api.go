@@ -901,7 +901,11 @@ func (m *Module) runDecided(ctx context.Context, t *turn, call ToolCall, result 
 	if p := placeholderIn(args); p != "" {
 		return didntRun(placeholderRefusal(p))
 	}
-	assistant := auth.WithActor(ctx, assistantActor(t.person, t.conv.ID))
+	actor, _, err := m.assistantActor(ctx, t.svc, t.person, t.party, t.model, t.conv.ID)
+	if err != nil {
+		return didntRun(err.Error())
+	}
+	assistant := auth.WithActor(ctx, actor)
 	if call.Name == toolShell {
 		return m.runShell(assistant, t.svc, t.conv.ID, call, result)
 	}

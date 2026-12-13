@@ -301,20 +301,9 @@ type turn struct {
 	language string
 	// page is what the person was looking at when they last wrote.
 	page *PageContext
-}
-
-// assistantActor is who the assistant acts as: the person, through the
-// assistant, for one conversation. It never counts as having confirmed
-// who it is, so whatever needs that is left to the person.
-func assistantActor(person *auth.Actor, conv store.ID) *auth.Actor {
-	a := person.Clone()
-	a.Type, a.ID, a.Name, a.Source = auth.ActorAssistant, conv, "assistant", auth.SourceAssistant
-	a.User = person.Person()
-	if person.Type == auth.ActorUser {
-		a.UserName = person.Name
-	}
-	a.SteppedUpAt = time.Time{}
-	return a
+	// narrowed says some of a reseller's accounts keep the model away, so
+	// the assistant reaches only the others.
+	narrowed bool
 }
 
 // answer writes an answer in the background under a hold the caller
@@ -339,8 +328,15 @@ func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 		}
 		st.publish(StreamEvent{Type: "state", State: state, Model: t.model.Ref, Error: streamError(err)})
 	}
-	// Everything the answer does, it does as the assistant.
-	ctx = auth.WithActor(ctx, assistantActor(t.person, t.conv.ID))
+	// Everything the answer does, it does as the assistant, which reaches
+	// only where the conversation is.
+	assistant, narrowed, err := e.m.assistantActor(ctx, svc, t.person, t.party, t.model, t.conv.ID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	t.narrowed = narrowed
+	ctx = auth.WithActor(ctx, assistant)
 	if svc.Hooks != nil {
 		if err := svc.Hooks.Check(ctx, pointTurnBefore, t.person, e.hookData(t, Usage{}, nil)); err != nil {
 			fail(err)
@@ -358,7 +354,9 @@ func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 		return
 	}
 	red := e.redactorOf(t.conv.ID)
-	all := permittedTools(ctx, svc.Authorizer, t.person, e.tools())
+	// The tools offered are those the assistant may use here, not all the
+	// person may use elsewhere.
+	all := permittedTools(ctx, svc.Authorizer, assistant, e.tools())
 	groups := pageGroups(t.page, svc)
 	fit := budgetFor(t.model)
 	var enabled []string
@@ -653,6 +651,10 @@ func (e *engine) systemPrompt(ctx context.Context, t *turn, set settings, offere
 	}
 	b.WriteString("Always reply in the person's language, whose code is " + lang + ", whatever language tools answer in.\n")
 	b.WriteString("You act only through the tools you are given, with exactly the person's permissions. Never say you changed something unless a tool's result says so.\n")
+	if t.narrowed {
+		b.WriteString("Some of the reseller's accounts keep this model away, as their assistant access says: you reach only the accounts that don't, " +
+			"and nothing of the reseller's own, such as its plans and customers. Tell the person when what they ask about is out of reach for that reason.\n")
+	}
 	switch t.conv.Mode {
 	case ModeReadOnly:
 		b.WriteString("This conversation is read-only: you can look things up and explain them, but not change anything. Say what the person could change themselves.\n")
