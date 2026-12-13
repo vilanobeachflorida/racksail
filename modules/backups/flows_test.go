@@ -220,6 +220,149 @@ func TestKeyCountsAMoveItMissed(t *testing.T) {
 	eventually(t, "the key's count of the destination", counted)
 }
 
+// onKey waits until a destination's repository opens with a key.
+func (te *testEnv) onKey(t *testing.T, id store.ID, key, what string) {
+	t.Helper()
+	eventually(t, what, func() bool {
+		d, err := Destination.Get(ctx, te.Store, id)
+		return err == nil && d.Status.Key == keyFingerprint(key)
+	})
+}
+
+// opens reports whether a key opens a destination's repository.
+func (te *testEnv) opens(t *testing.T, id store.ID, key string) bool {
+	t.Helper()
+	repo, err := te.m.repoOf(ctx, te.Services, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.Password = key
+	_, err = ListSnapshots.Call(ctx, te.Agent, SnapshotsInput{Repo: repo}, agent.CallOptions{})
+	if err != nil && !ErrWrongKey.Is(err) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+// A destination that was away through two ceremonies opens with neither
+// key they left: once it is back it moves from the key it still opens
+// with, which the panel kept, and meanwhile the key's state says which
+// key that is, so its saved copy is kept too.
+func TestDestinationAwayThroughTwoKeyCeremonies(t *testing.T) {
+	te := newEnv(t)
+	first := te.key(t)
+	offsite := te.destination(t, "offsite")
+	usb := te.destination(t, "usb")
+	// The disk is away: the repository isn't there, nor can one be made
+	// in its place.
+	files := te.Machine.Backend().Files
+	repo, away := localRepository("usb"), localRepository("usb")+"-unplugged"
+	if err := files.Rename(ctx, repo, away); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, repo, []byte("not a disk"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	second := te.key(t)
+	te.onKey(t, offsite.ID, second, "offsite's move to the second key")
+	third := te.key(t)
+	te.onKey(t, offsite.ID, third, "offsite's move to the third key")
+	eventually(t, "the key's count of the destination away", func() bool {
+		st, err := te.m.keyState(ctx, te.Services)
+		return err == nil && slices.Contains(st.Pending, usb.ID) && slices.Contains(st.Destinations, offsite.ID)
+	})
+	st, err := te.m.keyState(ctx, te.Services)
+	if err != nil || !st.Replacing || st.PendingKeys[usb.ID] != keyFingerprint(first) || len(st.PendingKeys) != 1 {
+		t.Fatalf("the key's state while usb is away = %+v, %v", st, err)
+	}
+	if err := files.Remove(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Rename(ctx, away, repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := te.Runner.Reconcile(ctx, usb.ID, nil); err != nil {
+		t.Fatalf("usb's move once it is back: %v", err)
+	}
+	te.onKey(t, usb.ID, third, "usb's move to the third key")
+	if !te.opens(t, usb.ID, third) {
+		t.Error("the third key doesn't open usb")
+	}
+	for _, old := range []string{first, second} {
+		if te.opens(t, usb.ID, old) {
+			t.Errorf("the key %s still opens usb", keyFingerprint(old))
+		}
+	}
+	eventually(t, "the key's count of every destination", func() bool {
+		st, err := te.m.keyState(ctx, te.Services)
+		return err == nil && !st.Replacing && len(st.PendingKeys) == 0 && slices.Contains(st.Destinations, usb.ID)
+	})
+}
+
+// Undoing a ceremony keeps the key it made, which the destinations that
+// moved to it open with until they move back to the key before.
+func TestUndoingAKeyCeremonyKeepsItsKey(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	second := te.key(t)
+	third, cs := te.keyChange(t)
+	te.onKey(t, dest.ID, third, "the destination's move to the third key")
+	undo, err := te.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: te.Admin, ChangeSet: cs.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := te.Queue.Wait(ctx, undo.Job); err != nil {
+		t.Fatal(err)
+	}
+	te.Settle(t)
+	key, err := currentKey(ctx, te.Store, te.Services.Secrets)
+	if err != nil || key.Key != second || !slices.Contains(key.Retired, third) {
+		t.Fatalf("the key once the ceremony is undone is %s, with %d replaced keys: %v", key.Fingerprint, len(key.Retired), err)
+	}
+	te.onKey(t, dest.ID, second, "the destination's move back to the second key")
+	if !te.opens(t, dest.ID, second) || te.opens(t, dest.ID, third) {
+		t.Error("the destination doesn't open with the second key alone")
+	}
+}
+
+// The secrets a backup kept under a key two ceremonies ago still open:
+// restoring the account from it hands them to the module that makes its
+// resources again.
+func TestSecretsOfABackupTwoKeysAgo(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	scope, _ := te.account(t)
+	site := te.site(t, scope, "shop", map[string]string{"index.php": "v1"})
+	te.archive.Exported(site, capabilities.ArchiveExport{
+		Items: []capabilities.ArchiveItem{{
+			Type: capabilities.ItemSite, Key: "site:shop.example.com", Title: "shop", Resource: site,
+			Site: &capabilities.SiteItem{Domain: "shop.example.com", Runtime: "static"},
+		}},
+		Secrets: []capabilities.ArchiveSecret{{Item: "site:shop.example.com", Name: "spec.password", Value: "correct horse"}},
+	})
+	pol := te.policy(t, PolicySpec{Name: "nightly", Target: Target{AllAccounts: true}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+	if rec := te.run(t, pol); rec.Outcome != OutcomeSucceeded {
+		t.Fatalf("the backup = %+v", rec)
+	}
+	te.key(t)
+	last := te.key(t)
+	te.onKey(t, dest.ID, last, "the destination's move to the last key")
+	points := te.points(t, PointFilter{Scopes: []store.Scope{scope}, Source: SourceBackup})
+	if len(points) != 1 || !points[0].Manifest {
+		t.Fatalf("points = %+v", points)
+	}
+	te.MustApply(t, changeset.Request{Title: "Delete shop", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: siteKind.Name(), ID: site}}})
+	if _, err := te.m.accountRestoreRequest(ctx, te.Services, scope, AccountRestore{Point: points[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	imports := te.archive.Imports()
+	if len(imports) != 1 || !slices.ContainsFunc(imports[0].Secrets, func(s capabilities.ArchiveSecret) bool { return s.Value == "correct horse" }) {
+		t.Errorf("the imports asked for = %+v", imports)
+	}
+}
+
 // The monthly check reads the repository's data back and restores a
 // sample of the newest backup; each result is kept with the destination.
 func TestCheckAndRestoreTest(t *testing.T) {

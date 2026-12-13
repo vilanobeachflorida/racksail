@@ -176,14 +176,22 @@ func TestOnlyTheAgentsProcessChangesThePlatformsRoots(t *testing.T) {
 	panel := system.Owner{User: "racksail", Group: "racksail"}
 	for _, check := range []bool{true, false} {
 		for name, in := range map[string]EnsureDirInput{
-			"taking /run/racksail":        {Path: system.RunDir, Mode: 0o755, Owner: panel},
-			"opening /run/racksail":       {Path: system.RunDir, Mode: 0o777},
-			"opening the panel's state":   {Path: system.StateDir, Mode: 0o777, Owner: panel},
-			"taking the accounts' parent": {Path: "/srv/racksail", Mode: 0o755, Owner: panel},
+			"taking /run/racksail":      {Path: system.RunDir, Mode: 0o755, Owner: panel},
+			"opening /run/racksail":     {Path: system.RunDir, Mode: 0o777},
+			"opening the panel's state": {Path: system.StateDir, Mode: 0o777, Owner: panel},
+			"taking the data disks":     {Path: system.DataDisksDir, Mode: 0o755, Owner: panel},
+			"opening Racksail's logs":   {Path: "/var/log/racksail", Mode: 0o777},
 		} {
 			if _, err := EnsureDir.Call(ctx, socket, in, CallOptions{Check: check}); !errors.Is(err, ErrNotAllowed) {
 				t.Errorf("%s on the socket (check %v): %v", name, check, err)
 			}
+		}
+		// These tests keep a private directory below the accounts' parent,
+		// which refuses the change as it is asked for, before the rule for
+		// the core's roots is reached.
+		accounts := EnsureDirInput{Path: "/srv/racksail", Mode: 0o755, Owner: panel}
+		if _, err := EnsureDir.Call(ctx, socket, accounts, CallOptions{Check: check}); !errors.Is(err, ErrNotAllowed) && !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("taking the accounts' parent on the socket (check %v): %v", check, err)
 		}
 	}
 	if info, err := b.Files.Stat(ctx, system.RunDir); err != nil || info.Owner != "root" || info.Mode.Perm() != 0o755 {

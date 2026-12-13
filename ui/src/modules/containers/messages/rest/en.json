@@ -458,7 +458,7 @@
   "containers.kinds.app.actions.roll_back.help.restoreData": "Whether the app's data also goes back to the snapshot taken before its last update, which the Backups module takes while it is on",
   "containers.kinds.app.actions.roll_back.help.service": "For a stack, the service to roll back; every service that moved when left out",
   "containers.kinds.engine.help.dataPath": "Where the server's apps keep their data; filled in from the pool's volume",
-  "containers.kinds.engine.help.dataPool": "The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out",
+  "containers.kinds.engine.help.dataPool": "The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out. The volume stays on that pool: to use another, clear it once no app or stack keeps its data there, then choose the new one.",
   "containers.kinds.engine.help.dataQuotaGB": "How large the app data volume may grow, in GB; no cap when left out",
   "containers.kinds.engine.help.defaultSubnet": "The default network's IPv4 range; the engine picks one when left out",
   "containers.kinds.engine.help.ipv6": "Whether apps on the default network get IPv6 addresses",

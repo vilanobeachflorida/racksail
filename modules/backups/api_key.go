@@ -20,7 +20,8 @@ import (
 // keeps it somewhere safe, away from the server, and types it back, and
 // only then does the panel keep it. Replacing it is the same ceremony;
 // the destinations then move to the new key, and the old one stops
-// opening them.
+// opening them. The panel keeps the keys it replaced, for a destination
+// that was away and for the secrets in older backups and archives.
 
 // KeyState is the backup key as people may see it, never the key itself.
 type KeyState struct {
@@ -33,11 +34,14 @@ type KeyState struct {
 	AgeDays     int       `json:"ageDays,omitempty" doc:"How old the key is, in days"`
 	// RotationDue says the key is older than the settings keep one.
 	RotationDue bool `json:"rotationDue,omitempty" doc:"Whether the key is older than the module's settings keep one, so a new one is suggested"`
-	// Replacing says destinations are still moving from the key it
+	// Replacing says destinations are still moving from a key it
 	// replaced.
-	Replacing    bool       `json:"replacing,omitempty" doc:"Whether destinations are still moving from the key it replaced"`
+	Replacing    bool       `json:"replacing,omitempty" doc:"Whether destinations are still moving from a key it replaced"`
 	Destinations []store.ID `json:"destinations,omitempty" doc:"The destinations whose repositories open with the key"`
-	Pending      []store.ID `json:"pending,omitempty" doc:"The destinations still opening with the key it replaced"`
+	Pending      []store.ID `json:"pending,omitempty" doc:"The destinations still opening with a key it replaced"`
+	// PendingKeys says which replaced key each pending destination still
+	// opens with, which its saved copy is kept for until it moved.
+	PendingKeys map[store.ID]string `json:"pendingKeys,omitempty" doc:"The fingerprint of the replaced key each pending destination's repository still opens with, by destination; one whose repository isn't made yet has none"`
 }
 
 // keyState describes the backup key.
@@ -52,6 +56,16 @@ func (m *Module) keyState(ctx context.Context, svc *modules.Services) (KeyState,
 		Exists: true, ID: k.ID, Fingerprint: k.Spec.Fingerprint, Recipient: k.Spec.Recipient, Confirmed: k.Spec.Confirmed,
 		AgeDays: int(now.Sub(k.Spec.Confirmed).Hours() / 24), RotationDue: keyRotationDays(k.Spec.Confirmed, now, m.settingsOf(ctx)) >= 0,
 		Destinations: k.Status.Destinations, Pending: k.Status.Pending, Replacing: len(k.Status.Pending) > 0,
+	}
+	for _, id := range k.Status.Pending {
+		d, err := Destination.Get(ctx, svc.Store, id)
+		if err != nil || d.Deleted() || d.Status.Key == "" || d.Status.Key == k.Spec.Fingerprint {
+			continue
+		}
+		if st.PendingKeys == nil {
+			st.PendingKeys = map[store.ID]string{}
+		}
+		st.PendingKeys[id] = d.Status.Key
 	}
 	return st, nil
 }
@@ -171,8 +185,8 @@ func (m *Module) registerKey(a huma.API, svc *modules.Services) {
 }
 
 // keyRequest is the change that keeps a key the ceremony confirmed: the
-// first key, or the one that replaces the key before, which stays as
-// the previous key until the destinations moved from it.
+// first key, or the one that replaces the key before, which becomes the
+// previous key, with every key replaced before it kept as well.
 func (m *Module) keyRequest(ctx context.Context, svc *modules.Services, key string) (changeset.Request, error) {
 	recipient, err := keyRecipient(key)
 	if err != nil {
@@ -194,7 +208,7 @@ func (m *Module) keyRequest(ctx context.Context, svc *modules.Services, key stri
 		}}}, nil
 	}
 	old := keys[0]
-	spec.Previous = old.Spec.Key
+	spec.Previous, spec.Older = old.Spec.Key, old.Spec.retired()
 	raw, err := json.Marshal(spec)
 	if err != nil {
 		return changeset.Request{}, err

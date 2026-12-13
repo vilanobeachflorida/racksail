@@ -40,6 +40,10 @@ var policy = struct {
 	// checked are the guarded directories of files their modules check,
 	// rather than of releases (GuardFiles).
 	checked []string
+	// private are directories of secrets made on the server, which no
+	// operation reaches by path but those that keep the server's data
+	// (KeepPrivate).
+	private []string
 	// pinned are the archives InstallArchive may unpack into a guarded
 	// directory (PinArchive), by pinKey.
 	pinned map[string]bool
@@ -126,6 +130,25 @@ func GuardFiles(dir string) {
 	if cleanAbs(dir) == nil && dir != "/" {
 		allow(&policy.checked, dir)
 	}
+}
+
+// KeepPrivate keeps a directory below the write roots that holds secrets
+// made on the server, such as a VPN's private keys a service reads from
+// there, from every operation's path, so the panel can neither read them
+// nor put its own in their place: nothing reads, writes, removes or links
+// anything at or in it, nothing writes or copies a directory that holds
+// it, and the directories that hold it stay root's. Its module's own
+// operations reach it through env.System.Files, and those that keep the
+// server's data and put it back, as backups do, with CheckReadPrivate and
+// CheckWritePrivate. Call it from an init function.
+func KeepPrivate(dir string) {
+	if err := cleanAbs(dir); err != nil || dir == "/" {
+		registry.Lock()
+		registry.errs = append(registry.errs, fmt.Errorf("agent: private directory %q must be absolute, clean and not /", dir))
+		registry.Unlock()
+		return
+	}
+	allow(&policy.private, dir)
 }
 
 // PinArchive lets InstallArchive unpack an archive into a guarded
@@ -318,6 +341,31 @@ func errGuarded(p string) error {
 	return fmt.Errorf("%s is guarded: root runs or reads what is there, so only its module's own operations change it", p)
 }
 
+// isPrivate reports whether p is or is inside a directory KeepPrivate
+// keeps.
+func isPrivate(p string) bool {
+	policy.RLock()
+	defer policy.RUnlock()
+	return under(p, policy.private)
+}
+
+// holdsPrivate reports whether p is, is inside or holds a directory
+// KeepPrivate keeps, which writing or copying p as a whole would reach.
+func holdsPrivate(p string) bool {
+	policy.RLock()
+	defer policy.RUnlock()
+	for _, d := range policy.private {
+		if p == d || strings.HasPrefix(p, d+"/") || p == "/" || strings.HasPrefix(d, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func errPrivate(p string) error {
+	return fmt.Errorf("%s is or holds a directory of secrets made on the server, which only its module's own operations and backups reach", p)
+}
+
 // rootsOnly reports whether a file or directory with this owner and mode
 // is one only root can change, as everything in a guarded directory is.
 func rootsOnly(mode Mode, owner system.Owner) bool {
@@ -325,13 +373,20 @@ func rootsOnly(mode Mode, owner system.Owner) bool {
 }
 
 // checkManaged validates a path below the write roots that isn't the
-// agent's own.
-func checkManaged(p string) error {
+// agent's own, or at or in a private directory.
+func checkManaged(p string) error { return managed(p, false) }
+
+// managed is checkManaged, which lets private directories through when
+// private is set.
+func managed(p string, private bool) error {
 	if err := cleanAbs(p); err != nil {
 		return err
 	}
 	if reserved(p) {
 		return fmt.Errorf("%s is the agent's own", p)
+	}
+	if !private && isPrivate(p) {
+		return errPrivate(p)
 	}
 	policy.RLock()
 	defer policy.RUnlock()
@@ -342,24 +397,38 @@ func checkManaged(p string) error {
 }
 
 // checkWrite validates a path an operation will change: one it manages,
-// away from the guarded directories.
-func checkWrite(p string) error {
-	if err := checkManaged(p); err != nil {
+// away from the guarded and the private directories.
+func checkWrite(p string) error { return writable(p, false) }
+
+// writable is checkWrite, which lets private directories through when
+// private is set.
+func writable(p string, private bool) error {
+	if err := managed(p, private); err != nil {
 		return err
 	}
 	if guardOf(p) != unguarded {
 		return errGuarded(p)
 	}
+	if !private && holdsPrivate(p) {
+		return errPrivate(p)
+	}
 	return nil
 }
 
 // checkRead validates a path an operation will read.
-func checkRead(p string) error {
+func checkRead(p string) error { return readable(p, false) }
+
+// readable is checkRead, which lets private directories through when
+// private is set.
+func readable(p string, private bool) error {
 	if err := cleanAbs(p); err != nil {
 		return err
 	}
 	if reserved(p) {
 		return fmt.Errorf("%s is the agent's own", p)
+	}
+	if !private && isPrivate(p) {
+		return errPrivate(p)
 	}
 	policy.RLock()
 	defer policy.RUnlock()
@@ -371,11 +440,21 @@ func checkRead(p string) error {
 
 // CheckRead validates a path a module's operation reads, or hands to a
 // program that reads it, as the core's operations do theirs: inside the
-// locations Racksail manages or reads, and never the agent's own.
+// locations Racksail manages or reads, and never the agent's own or a
+// private directory.
 func CheckRead(p string) error { return checkRead(p) }
 
 // CheckWrite validates a path a module's operation changes.
 func CheckWrite(p string) error { return checkWrite(p) }
+
+// CheckReadPrivate is CheckRead for a module's operation that keeps the
+// server's data, as a backup does, which takes the private directories
+// along with the rest.
+func CheckReadPrivate(p string) error { return readable(p, true) }
+
+// CheckWritePrivate is CheckWrite for a module's operation that puts the
+// server's data back, as a restore does, private directories included.
+func CheckWritePrivate(p string) error { return writable(p, true) }
 
 // Beneath returns the view of files a module's operation on p works
 // through: everything below p's managed root, reached without following a
@@ -448,7 +527,8 @@ func beneath(env *Env, p string, read bool) (system.Files, error) {
 // exist is left for the operation to report.
 //
 // Modules' operations check the paths they hand to their programs the same
-// way, with CheckRead, CheckWrite, Beneath and CheckNoSymlinks.
+// way, with CheckRead, CheckWrite, Beneath and CheckNoSymlinks, or
+// CheckReadPrivate and CheckWritePrivate.
 func checkNoSymlinks(ctx context.Context, env *Env, p string) error {
 	files, err := beneath(env, p, true)
 	if err != nil {

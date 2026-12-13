@@ -18,7 +18,7 @@
   "identity.accountPeople": "People",
   "identity.accountPeopleDescription": "The users who belong to this account.",
   "identity.accountPeopleNone": "Nobody belongs to this account yet.",
-  "identity.accountPhase": "{phase, select, ready {Ready} failed {Failed} degraded {Needs attention} pending {Being set up} deleting {Being deleted} other {{phase}}}",
+  "identity.accountPhase": "{phase, select, pending {Pending} applying {Applying} ready {Ready} degraded {Degraded} failed {Failed} deleting {Being removed} other {{phase}}}",
   "identity.accountServer": "On the server",
   "identity.accountServerDescription": "What Racksail made for the account.",
   "identity.accountSettings": "Settings",

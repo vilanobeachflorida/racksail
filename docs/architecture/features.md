@@ -23,7 +23,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - RFC 9457 errors with stable codes; translatable messages
 - Dry-run on every mutation, idempotency keys, cursor pagination, filtering, sorting, field selection
 - Server-Sent Events for jobs, events, logs and metrics; WebSockets for terminals and VM consoles
-- Generated Go and TypeScript clients
+- TypeScript client generated from the OpenAPI document, as the web UI's is (decision U4); Go programs call the API with the standard library, and the CLI builds its commands from the same document (decision T8)
 - `racksail` CLI covering every operation: profiles for multiple servers, JSON and table output, shell completion, `--dry-run`, live job progress
 - Outgoing webhooks for every event type, signed, with retries and delivery logs
 - API reference site generated from the OpenAPI document

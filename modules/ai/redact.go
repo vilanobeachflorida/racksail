@@ -139,6 +139,40 @@ func (r *redactor) spreadOf(secret string) string {
 
 func isPlaceholder(s string) bool { return strings.HasPrefix(s, "[secret-") }
 
+// placeholderShape finds a placeholder as a model writes one back, in
+// any case and with spaces inside its brackets.
+var placeholderShape = lazyregexp.New(`(?i)\[\s*secret-[0-9]+\s*\]`)
+
+// placeholderIn returns the first placeholder in what a call would send,
+// as text or in any string of a JSON document, whose escapes can spell
+// one too, or "" when it holds none. A placeholder stands for a secret
+// the model was never shown, so a call that sends one would write that
+// text where the secret was, as saving a configuration file read with
+// its passwords replaced would.
+func placeholderIn(s string) string {
+	if p := placeholderShape.FindString(s); p != "" {
+		return p
+	}
+	var v any
+	if json.Unmarshal([]byte(s), &v) != nil {
+		return ""
+	}
+	found := ""
+	eachString(v, func(x string) string {
+		if found == "" {
+			found = placeholderShape.FindString(x)
+		}
+		return x
+	})
+	return found
+}
+
+// placeholderRefusal says why a call that sends a placeholder didn't run.
+func placeholderRefusal(p string) string {
+	return p + " is a placeholder for a secret you weren't shown, not the secret itself, so the call would have written " + p +
+		" where the secret was; it didn't run. Make the change without the secret, or tell the person what to change themselves in the panel"
+}
+
 // notSecret says what is never a secret whatever field holds it: a
 // resource's ID and a reference to a secret, which name what they stand
 // for in links, previews and change sets.
@@ -190,14 +224,27 @@ func (r *redactor) shapes(s string) string {
 		return sub[1] + r.spreadOf(sub[3])
 	})
 	return assignment.ReplaceAllStringFunc(s, func(m string) string {
-		sub := assignment.FindStringSubmatch(m)
-		value := strings.Trim(sub[3], `"'`)
-		if value == "" || isPlaceholder(value) {
+		at := assignment.FindStringSubmatchIndex(m)
+		start, end := at[6], at[7]
+		if q := m[start]; (q == '"' || q == '\'') && end-start >= 2 {
+			start, end = start+1, end-1
+		}
+		value := m[start:end]
+		if value == "" || isPlaceholder(value) || holdsNoSecret(value) {
 			return m
 		}
-		return sub[1] + "=" + r.spreadOf(value)
+		// Only the secret goes: the name, the separator and the quotes
+		// stay as they were, so a file reads as it is.
+		return m[:start] + r.spreadOf(value) + m[end:]
 	})
 }
+
+// noSecretValue is what an assignment holds when it gives no secret: no
+// value, or a reference to a variable that holds it, as a compose file's
+// ${DB_PASSWORD} is.
+var noSecretValue = lazyregexp.New(`(?i)^(null|nil|none|~|\$\{[A-Za-z_][A-Za-z0-9_]*\})$`)
+
+func holdsNoSecret(value string) bool { return noSecretValue.MatchString(value) }
 
 // flagNamesWhere says whether a flag names where a secret is, such as
 // --token-file, --passwordfile or --password-stdin, rather than giving

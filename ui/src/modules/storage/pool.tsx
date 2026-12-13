@@ -634,7 +634,7 @@ function PoolDetail() {
                   {intl.formatMessage(m("storage.pool.syncNow"))}
                 </Button>
               ) : null}
-              {spec.cache ? (
+              {spec.cache || (s?.draining?.length ?? 0) > 0 ? (
                 <Button
                   variant="outline"
                   onClick={() =>
@@ -882,6 +882,11 @@ function PoolDetail() {
                 })
               : intl.formatMessage(m("storage.cache.off"))}
           </p>
+          {s?.draining?.length ? (
+            <Alert tone="info" className="mt-3">
+              {intl.formatMessage(m("storage.cache.draining"))}
+            </Alert>
+          ) : null}
         </Section>
       ) : null}
       <Section title={intl.formatMessage(m("storage.pool.volumes"))}>

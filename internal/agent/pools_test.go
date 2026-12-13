@@ -471,3 +471,50 @@ func TestEncryptedDiskOperations(t *testing.T) {
 		}
 	}
 }
+
+// ReadPool says which of the directories caches a parity pool no longer
+// uses kept its files in still hold any: a file or a link anywhere below
+// counts, the directories the mover leaves don't, and one that isn't there
+// holds nothing.
+func TestReadPoolFindsWhatCachesHold(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	files := m.Backend().Files
+	mkdirs := func(dirs ...string) {
+		t.Helper()
+		for _, d := range dirs {
+			if err := files.Mkdir(ctx, d, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, pool := range []string{"fast", "quick", "linked", "slow"} {
+		mkdirs("/mnt/racksail/"+pool, "/mnt/racksail/"+pool+"/.cache")
+	}
+	mkdirs("/mnt/racksail/fast/.cache/media", "/mnt/racksail/fast/.cache/media/films", "/mnt/racksail/fast/.cache/media/films/old")
+	mkdirs("/mnt/racksail/quick/.cache/media", "/mnt/racksail/quick/.cache/media/films", "/mnt/racksail/quick/.cache/media/films/new")
+	if err := files.WriteFile(ctx, "/mnt/racksail/quick/.cache/media/films/new/a.mkv", []byte("frames"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	mkdirs("/mnt/racksail/linked/.cache/media")
+	if err := files.Symlink(ctx, "/etc/hostname", "/mnt/racksail/linked/.cache/media/name"); err != nil {
+		t.Fatal(err)
+	}
+	caches := []string{"/mnt/racksail/fast/.cache/media", "/mnt/racksail/linked/.cache/media", "/mnt/racksail/quick/.cache/media", "/mnt/racksail/slow/.cache/media"}
+	st, err := ReadPool.Call(ctx, c, ReadPoolInput{Name: "media", Type: system.PoolParity, Caches: caches}, CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/mnt/racksail/linked/.cache/media", "/mnt/racksail/quick/.cache/media"}; !slices.Equal(st.Cached, want) {
+		t.Fatalf("cached = %v, not %v", st.Cached, want)
+	}
+	for _, dir := range []string{
+		"/mnt/racksail/fast/.cache/other", "/mnt/racksail/media/.cache/media", "/mnt/racksail/fast/cache/media",
+		"/mnt/racksail/fast/.cache/media/films", "/mnt/racksail/fast/.cache/../.cache/media", "/etc/.cache/media", "mnt/racksail/fast/.cache/media",
+		"/mnt/racksail/Fast/.cache/media",
+	} {
+		if _, err := ReadPool.Call(ctx, c, ReadPoolInput{Name: "media", Type: system.PoolParity, Caches: []string{dir}}, CallOptions{}); err == nil {
+			t.Errorf("ReadPool looked through %s", dir)
+		}
+	}
+}

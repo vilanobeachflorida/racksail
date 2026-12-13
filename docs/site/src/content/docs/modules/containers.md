@@ -65,7 +65,7 @@ Running privileged, the engine's socket, capabilities that give as much, such as
 
 ## Where data lives
 
-The server's apps and stacks keep their data in `/srv/racksail/apps/<name>`, on the system disk, until you choose a storage pool in the engine's settings: app data then gets a volume of its own on that pool, with a quota if you set one. The location can't move while apps keep data in it. An account's apps keep theirs in the account's directory, under `/srv/racksail/accounts/<account>/apps/<name>`.
+The server's apps and stacks keep their data in `/srv/racksail/apps/<name>`, on the system disk, until you choose a storage pool in the engine's settings: app data then gets a volume of its own on that pool, with a quota if you set one. The location can't move while apps keep data in it, and the volume stays on the pool it was made on: to use another pool, clear the storage pool once no app or stack keeps its data there, which deletes the volume, then choose the new one. An account's apps keep theirs in the account's directory, under `/srv/racksail/accounts/<account>/apps/<name>`.
 
 What apps keep is theirs alone. The server's app data location is for root only, which the engines, running as root, mount from all the same, and each app's or stack's data directory is for its owner only: root for the server's, the account's user for an account's. Other users of the server, such as accounts' SSH users and the processes of sites, can't read what an app writes, nor the secrets a stack is given as files. The directories volumes mount are made the first time an app needs them and then left to its containers, which give them the owners and modes they run with, as a database does its data directory.
 

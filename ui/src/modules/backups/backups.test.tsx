@@ -525,6 +525,39 @@ describe("the backups screens", () => {
     expect(new URL(url).searchParams.get("dryRun")).toBe("true");
   });
 
+  it("name the key each destination still moving opens with", async () => {
+    const usb = resource(
+      "bkdest_2",
+      "backups.destination",
+      { name: "usb", type: "local" },
+      { phase: "failed", location: "/srv/racksail/backups/usb" },
+    );
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/key",
+      api: api({
+        "GET /api/v1/backups/destinations": () => json({ items: [offsite, usb] }),
+        // usb was away through two ceremonies, so it opens with the key
+        // before the one offsite still opens with.
+        "GET /api/v1/backups/key": () =>
+          json({
+            exists: true,
+            fingerprint: "1234-abcd",
+            replacing: true,
+            pending: ["bkdest_1", "bkdest_2", "bkdest_3"],
+            pendingKeys: { bkdest_1: "7f3a-91c2", bkdest_2: "0c4e-5d11" },
+          }),
+      }),
+    });
+    expect(await screen.findByText("Destinations are moving to the new key")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Still opening with a key this one replaced: offsite (key 7f3a-91c2), usb (key 0c4e-5d11), and bkdest_3. Keep your saved copy of each of those keys until they have moved.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("add an SFTP destination with the host key read and its private key kept apart", async () => {
     let body: unknown;
     const user = userEvent.setup();

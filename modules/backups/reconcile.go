@@ -51,10 +51,19 @@ func (r *destinationReconciler) Plan(ctx context.Context, obj *store.Object[Dest
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	if obj.Status.Repository != "" && obj.Status.Key != "" && obj.Status.Key != key.Fingerprint && key.Previous != "" {
-		old := repo
-		old.Password = key.Previous
-		steps = append(steps, ChangeKey.Titled("Move "+obj.Spec.Name+" to the new backup key", ChangeKeyInput{Repo: old, NewKey: key.Key}))
+	if obj.Status.Repository != "" && obj.Status.Key != "" && obj.Status.Key != key.Fingerprint {
+		// The repository moves from the key it still opens with, which is
+		// older than the previous one when the destination was away
+		// through more than one ceremony.
+		from, ok := key.replaced(obj.Status.Key)
+		if !ok {
+			from = key.Previous
+		}
+		if from != "" {
+			old := repo
+			old.Password = from
+			steps = append(steps, ChangeKey.Titled("Move "+obj.Spec.Name+" to the new backup key", ChangeKeyInput{Repo: old, NewKey: key.Key}))
+		}
 	}
 	steps = append(steps, InitRepository.Titled("Make the repository of "+obj.Spec.Name, RepoInput{Repo: repo}))
 	return reconcile.Plan{Steps: steps}, nil

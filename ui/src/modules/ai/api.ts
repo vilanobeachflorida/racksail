@@ -126,12 +126,17 @@ export const statusKey = ["ai", "status"] as const;
 export const conversationsKey = ["ai", "conversations"] as const;
 export const conversationKey = (id: string) => ["ai", "conversation", id] as const;
 
-/** The models the person may use, their default permission mode and their account's usage. */
-export function useStatus(enabled = true) {
+/**
+ * The models the person may use, their default permission mode and their
+ * account's usage: the account given, for one of the people of several
+ * accounts, or else the one the panel picks for them.
+ */
+export function useStatus(enabled = true, account?: string) {
   const api = useApi();
   return useQuery({
-    queryKey: statusKey,
-    queryFn: () => unwrap(api.GET("/api/v1/ai/status")),
+    queryKey: account ? [...statusKey, account] : statusKey,
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/ai/status", { params: { query: account ? { account } : {} } })),
     enabled,
     staleTime: 30_000,
   });
@@ -161,11 +166,12 @@ export function useConversation(id: string | null) {
 /** Keys each request so a retried one isn't done twice. */
 const keyed = () => ({ header: { "Idempotency-Key": newIdempotencyKey() } });
 
-export function createConversation(api: ApiClient, mode?: Mode) {
+/** Starts a conversation, in the account given, for one of the people of several accounts. */
+export function createConversation(api: ApiClient, mode?: Mode, account?: string) {
   return unwrap(
     api.POST("/api/v1/ai/conversations", {
       params: keyed(),
-      body: mode ? { mode } : {},
+      body: { ...(mode ? { mode } : {}), ...(account ? { account } : {}) },
     }),
   );
 }

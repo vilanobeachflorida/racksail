@@ -1677,13 +1677,13 @@ export interface paths {
         };
         /**
          * List keys
-         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. The panel keeps the keys it replaced, so a destination that was away moves from the one it still opens with, and the secrets in older backups and archives still open. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listBackupsKeys"];
         put?: never;
         /**
          * Create a backup key
-         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. The panel keeps the keys it replaced, so a destination that was away moves from the one it still opens with, and the secrets in older backups and archives still open. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createBackupsKey"];
         delete?: never;
@@ -1701,7 +1701,7 @@ export interface paths {
         };
         /**
          * Get a backup key
-         * @description Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.
+         * @description Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. The panel keeps the keys it replaced, so a destination that was away moves from the one it still opens with, and the secrets in older backups and archives still open.
          */
         get: operations["getBackupsKey"];
         /**
@@ -19133,7 +19133,7 @@ export interface components {
             mode: "ask" | "auto" | "read-only";
             /** @description The model that last answered, as provider/model or local/model */
             model?: string;
-            /** @description Whether the assistant is writing an answer now, which the conversation's stream sends */
+            /** @description Whether the assistant is at work in the conversation now, which the conversation's stream sends: writing an answer, or running a call you decided on before it carries on */
             running: boolean;
             /** @description What it is about, from its first message */
             title: string;
@@ -21632,7 +21632,7 @@ export interface components {
             /** @description What of the archive wasn't imported, with why */
             skipped?: components["schemas"]["SkippedItem"][] | null;
         };
-        /** @description Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. */
+        /** @description Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. The panel keeps the keys it replaced, so a destination that was away moves from the one it still opens with, and the secrets in older backups and archives still open. */
         BackupsKey: {
             /**
              * Format: date-time
@@ -21684,7 +21684,7 @@ export interface components {
             labels?: {
                 [key: string]: string;
             };
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, previous */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, older, previous */
             secrets?: {
                 [key: string]: string;
             };
@@ -21714,6 +21714,8 @@ export interface components {
             fingerprint: string;
             /** @description A reference to the backup key */
             key: string;
+            /** @description References to the other keys it replaced, which a destination that was away moves from and which open the secrets in older backups and archives */
+            older?: string[] | null;
             /** @description A reference to the key this one replaced, which opens the repositories until they move to the new one */
             previous?: string;
             /** @description The age recipient made from the key, which the secrets in backups and archives are encrypted to */
@@ -21741,11 +21743,15 @@ export interface components {
             fingerprint?: string;
             /** @description The key's resource */
             id?: string;
-            /** @description The destinations still opening with the key it replaced */
+            /** @description The destinations still opening with a key it replaced */
             pending?: string[] | null;
+            /** @description The fingerprint of the replaced key each pending destination's repository still opens with, by destination; one whose repository isn't made yet has none */
+            pendingKeys?: {
+                [key: string]: string;
+            };
             /** @description The age recipient made from the key, which archives' secrets can be encrypted to */
             recipient?: string;
-            /** @description Whether destinations are still moving from the key it replaced */
+            /** @description Whether destinations are still moving from a key it replaced */
             replacing?: boolean;
             /** @description Whether the key is older than the module's settings keep one, so a new one is suggested */
             rotationDue?: boolean;
@@ -21768,7 +21774,7 @@ export interface components {
             params?: {
                 [key: string]: unknown;
             };
-            /** @description The destinations still opening with the key this one replaced */
+            /** @description The destinations still opening with a key this one replaced */
             pending?: string[] | null;
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
@@ -21787,7 +21793,7 @@ export interface components {
              * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
              */
             revision?: number;
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, previous */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, older, previous */
             secrets?: {
                 [key: string]: string;
             };
@@ -25679,7 +25685,7 @@ export interface components {
         ContainersEngineSpec: {
             /** @description Where the server's apps keep their data; filled in from the pool's volume */
             dataPath?: string;
-            /** @description The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out */
+            /** @description The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out. The volume stays on that pool: to use another, clear it once no app or stack keeps its data there, then choose the new one. */
             dataPool?: string;
             /**
              * Format: int64
@@ -49871,12 +49877,16 @@ export interface components {
         StoragePoolStatus: {
             /** @description An mdadm pool's array's UUID */
             arrayUuid?: string;
+            /** @description Where the cache in front of a parity pool keeps its new files */
+            cache?: string;
             /** @description The error code that translates the message, when it has one */
             code?: string;
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
             conditions?: components["schemas"]["Condition"][] | null;
             /** @description Its disks */
             devices?: components["schemas"]["StoragePoolDeviceStatus"][] | null;
+            /** @description Where caches the parity pool no longer uses still hold its files, which it keeps showing, never giving them new files, until the mover has moved them onto its disks */
+            draining?: string[] | null;
             /** @description When the pool fills at the pace it grows */
             forecast?: components["schemas"]["StorageForecast"];
             /**

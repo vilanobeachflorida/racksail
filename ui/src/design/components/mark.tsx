@@ -20,27 +20,31 @@ function Art({ label, className, viewBox, children, ...props }: ArtProps & { vie
   );
 }
 
-export interface MarkProps extends ArtProps {
-  /**
-   * The redrawn 16-pixel mark is clearer at icon sizes up to 24 pixels;
-   * the full drawing suits everything larger.
-   */
-  small?: boolean;
+function MarkArt({ art, ...props }: ArtProps & { art: typeof mark | typeof smallMark }) {
+  return (
+    <Art viewBox={art.viewBox} {...props}>
+      <path className="fill-mark-ink" d={art.ink} />
+      <path className="fill-mark-sea" d={art.sea} />
+    </Art>
+  );
 }
 
 /**
  * The Racksail mark. It's drawn with theme colors rather than the brand
  * files' fixed ones, so it reads on dark surfaces too: the ink takes the
- * brand color in light mode and the text color in dark mode.
+ * brand color in light mode and the text color in dark mode. Drawings are
+ * each a component of their own, so the shell loads only those it shows.
  */
-export function Mark({ small, className, ...props }: MarkProps) {
-  const art = small ? smallMark : mark;
-  return (
-    <Art viewBox={art.viewBox} className={cn("h-6 w-auto", className)} {...props}>
-      <path className="fill-mark-ink" d={art.ink} />
-      <path className="fill-mark-sea" d={art.sea} />
-    </Art>
-  );
+export function Mark({ className, ...props }: ArtProps) {
+  return <MarkArt art={mark} className={cn("h-6 w-auto", className)} {...props} />;
+}
+
+/**
+ * The mark redrawn on a 16-pixel grid, which is clearer at icon sizes up to
+ * 24 pixels; the full drawing suits everything larger.
+ */
+export function SmallMark({ className, ...props }: ArtProps) {
+  return <MarkArt art={smallMark} className={cn("h-6 w-auto", className)} {...props} />;
 }
 
 /** The wordmark alone. */
@@ -52,18 +56,25 @@ export function Wordmark({ className, ...props }: ArtProps) {
   );
 }
 
-/** The logo: the mark with the wordmark beside it, or stacked under it. */
-export function Logo({ stacked, className, ...props }: ArtProps & { stacked?: boolean }) {
-  const art = stacked ? stackedLogo : horizontalLogo;
+function LogoArt({
+  art,
+  ...props
+}: ArtProps & { art: typeof horizontalLogo | typeof stackedLogo }) {
   return (
-    <Art
-      viewBox={art.viewBox}
-      className={cn(stacked ? "h-24 w-auto" : "h-8 w-auto", className)}
-      {...props}
-    >
+    <Art viewBox={art.viewBox} {...props}>
       <path className="fill-mark-ink" d={art.ink} />
       <path className="fill-mark-sea" d={art.sea} />
       <path className="fill-mark-ink" d={art.word} />
     </Art>
   );
+}
+
+/** The logo: the mark with the wordmark beside it. */
+export function Logo({ className, ...props }: ArtProps) {
+  return <LogoArt art={horizontalLogo} className={cn("h-8 w-auto", className)} {...props} />;
+}
+
+/** The logo with the wordmark under the mark, for square and narrow spaces. */
+export function StackedLogo({ className, ...props }: ArtProps) {
+  return <LogoArt art={stackedLogo} className={cn("h-24 w-auto", className)} {...props} />;
 }

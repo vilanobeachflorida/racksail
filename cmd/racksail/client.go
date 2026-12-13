@@ -48,6 +48,13 @@ func addAPICommands(root *cobra.Command, opts *ClientOptions) error {
 			}
 			return k.Info(), true
 		},
+		Owner: func(level store.ScopeLevel) (*store.KindInfo, bool) {
+			k, ok := store.Kinds().OwnerKind(level)
+			if !ok {
+				return nil, false
+			}
+			return k.Info(), true
+		},
 		Module: func(id string) (string, bool) {
 			m, ok := modules.Default().Get(id)
 			if !ok {

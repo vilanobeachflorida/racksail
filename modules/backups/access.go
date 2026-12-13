@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
+
+	"filippo.io/age"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -18,17 +21,56 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
-// backupKey is the backup key as the panel has it: the key and the one it
-// replaced, while repositories move to it.
+// backupKey is the backup key as the panel has it: the key and those it
+// replaced, which repositories move from and older secrets open with.
 type backupKey struct {
-	ID          store.ID
-	Key         string
+	ID  store.ID
+	Key string
+	// Previous is the key this one replaced; Retired are all the keys it
+	// and those before it replaced, Previous first.
 	Previous    string
+	Retired     []string
 	Fingerprint string
 	Recipient   string
 	// Counted are the destinations the key's status counts as opening
 	// with it, once the key was reconciled since it last changed.
 	Counted []store.ID
+}
+
+// retired lists the references to the keys a key replaced, the previous
+// one first, each once.
+func (s KeySpec) retired() []string {
+	out := make([]string, 0, 1+len(s.Older))
+	for _, ref := range append([]string{s.Previous}, s.Older...) {
+		if ref != "" && ref != s.Key && !slices.Contains(out, ref) {
+			out = append(out, ref)
+		}
+	}
+	return out
+}
+
+// replaced returns the replaced key with a fingerprint, which a
+// repository that hasn't moved yet opens with.
+func (k backupKey) replaced(fingerprint string) (string, bool) {
+	for _, r := range k.Retired {
+		if keyFingerprint(r) == fingerprint {
+			return r, true
+		}
+	}
+	return "", false
+}
+
+// identities are the age identities of the key and of every key it
+// replaced: the secrets in a backup or an archive are sealed to the key
+// of the day they were made.
+func (k backupKey) identities() []age.Identity {
+	var ids []age.Identity
+	for _, v := range append([]string{k.Key}, k.Retired...) {
+		if id, err := keyIdentity(v); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // currentKey reads the backup key, answering backups.no_key until the key
@@ -53,10 +95,17 @@ func currentKey(ctx context.Context, rd store.Reader, sec secrets.Reader) (backu
 	if k.Status.ObservedGeneration == k.Generation {
 		out.Counted = k.Status.Destinations
 	}
-	if k.Spec.Previous != "" {
-		if prev, err := sec.Get(ctx, secrets.Ref(k.Spec.Previous)); err == nil {
-			out.Previous = string(prev)
+	// A replaced key that doesn't read is left out; a repository still
+	// on it then fails to move, which its status shows.
+	for _, ref := range k.Spec.retired() {
+		v, err := sec.Get(ctx, secrets.Ref(ref))
+		if err != nil {
+			continue
 		}
+		if ref == k.Spec.Previous {
+			out.Previous = string(v)
+		}
+		out.Retired = append(out.Retired, string(v))
 	}
 	return out, nil
 }

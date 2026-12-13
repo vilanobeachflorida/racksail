@@ -235,9 +235,14 @@ type ScheduleStatus struct {
 // made and replaced only through the key ceremony, which shows it once.
 type KeySpec struct {
 	// Key refers to the key; Previous to the one it replaced, which opens
-	// the repositories not moved to the new one yet.
-	Key      string `json:"key" doc:"A reference to the backup key"`
-	Previous string `json:"previous,omitempty" doc:"A reference to the key this one replaced, which opens the repositories until they move to the new one"`
+	// the repositories not moved to the new one yet, and Older to those
+	// replaced before it. Every replaced key is kept: a destination that
+	// was away through two ceremonies opens only with an older one, and
+	// the secrets in backups and archives made before a ceremony are
+	// sealed to the key of their time.
+	Key      string   `json:"key" doc:"A reference to the backup key"`
+	Previous string   `json:"previous,omitempty" doc:"A reference to the key this one replaced, which opens the repositories until they move to the new one"`
+	Older    []string `json:"older,omitempty" doc:"References to the other keys it replaced, which a destination that was away moves from and which open the secrets in older backups and archives"`
 	// Fingerprint tells keys apart without showing them.
 	Fingerprint string `json:"fingerprint" doc:"What tells the key apart from others without showing it" example:"7f3a-91c2"`
 	// Recipient is the age recipient made from the key, which archives'
@@ -252,8 +257,8 @@ type KeyStatus struct {
 	store.Status
 	// Destinations are those whose repositories open with the key.
 	Destinations []store.ID `json:"destinations,omitempty" doc:"The destinations whose repositories open with this key"`
-	// Pending are those still opening with the previous key.
-	Pending []store.ID `json:"pending,omitempty" doc:"The destinations still opening with the key this one replaced"`
+	// Pending are those still opening with a key this one replaced.
+	Pending []store.ID `json:"pending,omitempty" doc:"The destinations still opening with a key this one replaced"`
 }
 
 // Restore point sources.

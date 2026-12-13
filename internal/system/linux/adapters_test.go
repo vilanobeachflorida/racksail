@@ -223,6 +223,28 @@ func TestSMARTParsing(t *testing.T) {
 	}
 }
 
+// A file whose modification time was set back, as Samba keeps it when it
+// moves a deleted file into a recycle bin, still tells when it changed.
+func TestBeneathTellsWhenAFileChanged(t *testing.T) {
+	ctx := context.Background()
+	b, _, _, root := newTestBackend(t, nil)
+	start := time.Now().Add(-time.Minute)
+	write(t, root, "/srv/racksail/shares/docs/taxes.pdf", "x")
+	old := time.Date(2025, 4, 15, 9, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(filepath.Join(root, "srv/racksail/shares/docs/taxes.pdf"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	view := b.Files.Beneath("/srv/racksail")
+	info, err := view.Stat(ctx, "/srv/racksail/shares/docs/taxes.pdf")
+	if err != nil || !info.ModTime.Equal(old) || info.ChangeTime.Before(start) {
+		t.Fatalf("stat = %+v, %v; want the old modification time and a change since %s", info, err, start)
+	}
+	entries, err := view.ReadDir(ctx, "/srv/racksail/shares/docs")
+	if err != nil || len(entries) != 1 || !entries[0].ModTime.Equal(old) || entries[0].ChangeTime.Before(start) {
+		t.Fatalf("listing = %+v, %v", entries, err)
+	}
+}
+
 func TestTreeStaysInside(t *testing.T) {
 	ctx := context.Background()
 	b, _, _, root := newTestBackend(t, nil)

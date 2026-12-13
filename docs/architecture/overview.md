@@ -109,7 +109,7 @@ Modules are compiled into the binary and are dormant until turned on. Each decla
 
 ## Storage layout
 
-- Btrfs subvolumes on the system disk: `@` (root), `@log` (`/var/log`), `@state` (`/var/lib/racksail`), `@srv` (`/srv/racksail`), `@db` (database files, copy-on-write off) and `@snapshots`.
+- Btrfs subvolumes on the system disk: `@` (root), `@log` (`/var/log`), `@state` (`/var/lib/racksail`), `@srv` (`/srv/racksail`), `@db` (`/var/lib/racksail-db`, database files, copy-on-write off) and `@snapshots` (`/.snapshots`).
 - Paths:
   - `/etc/racksail/racksail.toml`: the small hand-edited settings file (listen addresses, who may reach the panel, update channel); the paths here are fixed
   - `/etc/racksail/generated/`: generated configuration, never edited by hand

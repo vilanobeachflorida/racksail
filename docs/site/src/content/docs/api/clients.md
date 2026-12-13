@@ -1,9 +1,9 @@
 ---
-title: "Go and TypeScript clients"
-description: "Call the API from your own code, with a client generated from its OpenAPI document."
+title: "TypeScript and Go clients"
+description: "Call the API from your own code: from TypeScript with a client generated from its OpenAPI document, or from Go with the standard library."
 ---
 
-The API is described by an OpenAPI 3.1 document, generated from the code that serves it, so a client generated from it knows every operation, parameter and schema of the panel you run. The panel's own web UI is built that way. This page shows how to do the same in TypeScript and in Go; [Using the API](../overview/) covers what every operation has in common.
+The API is described by an OpenAPI 3.1 document, generated from the code that serves it, so a client generated from it knows every operation, parameter and schema of the panel you run. The panel's own web UI is built that way, and the `racksail` command builds its commands from the same document when it runs. This page shows how to generate a client in TypeScript, and how to call the API from Go with the standard library; [Using the API](../overview/) covers what every operation has in common.
 
 ## Get the document
 
