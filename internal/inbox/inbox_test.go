@@ -89,6 +89,48 @@ func TestListOrdersAndFilters(t *testing.T) {
 	}
 }
 
+// A source whose items stand for events of its own, such as what a scan
+// found, covers the alerts of those events while it applies: the same
+// thing doesn't show twice, and the alert doesn't outlast the source's
+// item. Alerts of other events still show, and so do all of them while
+// the source doesn't apply.
+func TestCoveredAlerts(t *testing.T) {
+	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+	alerts := &fixed{items: []Item{
+		{ID: "alert:security.finding.created", Category: CategoryAlert, Severity: events.SeverityWarning, Time: now, Version: "1",
+			Event: &events.Event{Type: "security.finding.created"}},
+		{ID: "alert:security.deploy.refused", Category: CategoryAlert, Severity: events.SeverityWarning, Time: now, Version: "1",
+			Event: &events.Event{Type: "security.deploy.refused"}},
+	}}
+	findings := &fixed{items: []Item{{ID: "security.finding/1", Category: CategoryAlert, Severity: events.SeverityCritical, Time: now, Version: "1"}}}
+	var on atomic.Bool
+	on.Store(true)
+	s := New(t.Context(), Options{Sources: []Registration{
+		{Name: "alerts", Source: alerts},
+		{Name: "security", Source: findings, Owner: "security", Active: on.Load, Covers: []string{"security.finding.created"}},
+	}, Now: func() time.Time { return now }, Log: quiet})
+	list := func() []string {
+		t.Helper()
+		res, err := s.List(t.Context(), Query{Actor: alice, All: true}, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids(res.Items)
+	}
+	if got, want := list(), []string{"security.finding/1", "alert:security.deploy.refused"}; !slices.Equal(got, want) {
+		t.Errorf("with the source on = %v, want %v", got, want)
+	}
+	// Once the finding was quarantined, nothing shows of it.
+	findings.set()
+	if got, want := list(), []string{"alert:security.deploy.refused"}; !slices.Equal(got, want) {
+		t.Errorf("once the source's item went = %v, want %v", got, want)
+	}
+	on.Store(false)
+	if got, want := list(), []string{"alert:security.deploy.refused", "alert:security.finding.created"}; !slices.Equal(got, want) {
+		t.Errorf("with the source off = %v, want %v", got, want)
+	}
+}
+
 func TestDismissals(t *testing.T) {
 	for name, make := range map[string]func(t *testing.T) Dismissals{
 		"memory": func(*testing.T) Dismissals { return NewMemory() },

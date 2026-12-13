@@ -855,6 +855,73 @@ func TestFilesPutInPlaceAreScanned(t *testing.T) {
 	}
 }
 
+// What a scan finds shows once in the attention inbox, as the module's own
+// item, not again as the alert of its event, and goes once the file is
+// quarantined.
+func TestFindingsShowOnceInTheInbox(t *testing.T) {
+	files := capabilitiestest.NewFiles()
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(files), m)...)
+	e.TurnOn(t, "files")
+	e.TurnOn(t, "security")
+	scope := e.Account(t)
+	acct, err := account.Kind.Get(ctx, e.Store, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Scan", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Scan.Name(), Scope: scope, Spec: mustJSON(ScanSpec{Name: "uploads", WebShells: true, OnUpload: true, Schedule: ScheduleOff}),
+	}}})
+	put(t, e, files, scope.ID, acct.Spec.Slug, "sites/blog/cache.php", "<?php system($_GET['c']);")
+	if err := e.Events.Publish(ctx, events.Event{Type: "files.upload.finished", Severity: events.SeverityInfo, Scope: scope,
+		Data: mustJSON(filesEvent{Account: scope.ID, Paths: []string{"sites/blog/cache.php"}})}); err != nil {
+		t.Fatal(err)
+	}
+	var found []Finding
+	for deadline := time.Now().Add(10 * time.Second); len(found) == 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		rows, _ := m.records().list(ctx, recordQuery{Kind: recFinding, All: true})
+		found = decodeRows[Finding](rows)
+	}
+	e.Settle(t)
+	if len(found) != 1 {
+		t.Fatalf("findings = %+v", found)
+	}
+	sources := []inbox.Registration{{Name: "alerts", Source: inbox.Alerts{Events: e.Events}}}
+	for _, r := range m.InboxSources(e.Services) {
+		r.Owner = "security"
+		sources = append(sources, r)
+	}
+	box := inbox.New(t.Context(), inbox.Options{Sources: sources})
+	about := func() []string {
+		t.Helper()
+		res, err := box.List(ctx, inbox.Query{All: true}, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, it := range res.Items {
+			if it.Params["path"] == found[0].Path || (it.Event != nil && it.Event.Type == EventFindingCreated) {
+				out = append(out, it.ID)
+			}
+		}
+		return out
+	}
+	if got := about(); len(got) != 1 || got[0] != "security.finding/"+found[0].ID {
+		t.Errorf("the inbox shows the finding as %v", got)
+	}
+	f := found[0]
+	if _, err := m.quarantine(ctx, &f, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.putFinding(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if got := about(); len(got) != 0 {
+		t.Errorf("the inbox still shows a quarantined finding as %v", got)
+	}
+}
+
 // What a scan reads of files put at a path: all of them below one of its
 // paths, and otherwise its paths below them.
 func TestWithin(t *testing.T) {
