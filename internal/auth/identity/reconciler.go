@@ -63,6 +63,9 @@ func (r userReconciler) Plan(ctx context.Context, obj *store.Object[UserSpec, Us
 
 func (r userReconciler) Apply(ctx context.Context, obj *store.Object[UserSpec, UserStatus], plan reconcile.Plan, ex reconcile.Executor) (UserStatus, error) {
 	s := r.s
+	// Whatever changed, such as their grants, may change what those signed
+	// in as them may do.
+	defer s.changes.announce()
 	st := obj.Status
 	if obj.Deleted() {
 		s.forgetUser(ctx, obj.ID)

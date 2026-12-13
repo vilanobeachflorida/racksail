@@ -411,20 +411,14 @@ func adminsLeft(ctx context.Context, r store.Reader, except store.ID) (bool, err
 // way round.
 func diffGrants(prev, next []auth.Grant) (added, removed []auth.Grant) {
 	for _, g := range next {
-		if !slices.ContainsFunc(prev, func(p auth.Grant) bool { return sameGrant(p, g) }) {
+		if !slices.ContainsFunc(prev, g.Equal) {
 			added = append(added, g)
 		}
 	}
 	for _, g := range prev {
-		if !slices.ContainsFunc(next, func(n auth.Grant) bool { return sameGrant(n, g) }) {
+		if !slices.ContainsFunc(next, g.Equal) {
 			removed = append(removed, g)
 		}
 	}
 	return added, removed
-}
-
-// sameGrant reports whether two grants are the same in every part.
-func sameGrant(a, b auth.Grant) bool {
-	return a.Role == b.Role && a.Scope == b.Scope && a.Object == b.Object &&
-		slices.Equal(a.Permissions, b.Permissions) && slices.Equal(a.Limit, b.Limit)
 }

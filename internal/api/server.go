@@ -170,10 +170,12 @@ type Server struct {
 	noSignIn bool
 	// closing ends when Close is called: live streams and waits for jobs
 	// end with it, so shutting down isn't held up by them.
-	closing  context.Context
-	close    context.CancelFunc
-	streams  atomic.Int64
-	requests atomic.Int64
+	closing context.Context
+	close   context.CancelFunc
+	// following is what streams follow besides what they stream.
+	following *following
+	streams   atomic.Int64
+	requests  atomic.Int64
 	// rawRoutes are the patterns extensions serve outside the OpenAPI
 	// document, each with its extension's name, and routes what the router
 	// serves while kinds' operations are generated, to check them against.
@@ -233,6 +235,7 @@ func New(opts Options) *Server {
 		limiter: newLimiter(opts.RateLimit, opts.Now), noSignIn: noSignIn, closing: closing, close: close,
 		crossOrigin: http.NewCrossOriginProtection(),
 	}
+	s.following = &following{closing: closing, ids: opts.Identity}
 	s.operations = sync.OnceValue(func() []Operation { return Catalog(s.documentation().api.OpenAPI()) })
 	if noSignIn && opts.Services.Store != nil {
 		opts.Log.Error("the panel has no way to sign anyone in, so it refuses every request that needs a signed-in user")
@@ -578,7 +581,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		ctx := withAudit(events.WithRequestID(r.Context(), id), s.services().Audit, s.opts.Log)
 		ctx = withConfirmer(withOrigin(auth.WithClient(ctx, client), r, client), s)
-		ctx = context.WithValue(ctx, closingKey{}, s.closing)
+		ctx = context.WithValue(ctx, followingKey{}, s.following)
 		if strings.HasPrefix(r.URL.Path, providerPath+"/") {
 			ctx = context.WithValue(ctx, queryKey{}, r.URL.Query())
 		}

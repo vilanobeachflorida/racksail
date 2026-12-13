@@ -1,24 +1,107 @@
 package api
 
-import "context"
+import (
+	"context"
+	"slices"
+	"time"
 
-// closingKey carries the server's closing context with every request.
-type closingKey struct{}
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
+)
+
+// followingKey carries what the server's streams follow with every request.
+type followingKey struct{}
+
+// A stream asks whether whoever opened it still could every recheckEvery,
+// for sessions that expire or go idle, which nothing announces, and
+// recheckSettle after the panel's identity announces a change, since those
+// come in bursts, such as when a sweep reconciles every user.
+var (
+	recheckEvery  = heartbeat
+	recheckSettle = time.Second
+)
+
+// following is what every stream of a server follows besides what it
+// streams: the server closing, and the sign-in of whoever opened it.
+type following struct {
+	closing context.Context
+	ids     *identity.Service
+}
 
 // Following returns the context of a stream an operation serves itself,
-// such as a module's own Server-Sent Events: it ends with the request, or
-// when the server closes, so shutting down isn't held up by clients that
-// stay connected. They reconnect once the panel is back, as they do to the
-// API's own streams.
+// such as a module's own Server-Sent Events. It ends as the API's own
+// streams do: with the request, when the server closes, so shutting down
+// isn't held up by clients that stay connected, and once whoever opened it
+// couldn't open it again. Clients reconnect once the panel is back, or
+// once they're signed in again.
 func Following(ctx context.Context) (context.Context, context.CancelFunc) {
+	f, _ := ctx.Value(followingKey{}).(*following)
+	return f.follow(ctx)
+}
+
+// follow returns a context that ends with ctx, when the server closes, and
+// once whoever ctx is signed in as couldn't open the stream again as they
+// did: they signed out, their session ended, expired or went idle, their
+// token was revoked, they were turned off, or they would act with other
+// grants, which reopening the stream applies. A stream acts for them for as
+// long as it lasts, and what it sends was authorized as they were when it
+// opened. Asking isn't activity, so a stream left open doesn't keep a
+// session from going idle.
+func (f *following) follow(ctx context.Context) (context.Context, context.CancelFunc) {
 	out, cancel := context.WithCancel(ctx)
-	closing, ok := ctx.Value(closingKey{}).(context.Context)
-	if !ok {
+	if f == nil {
 		return out, cancel
 	}
-	stop := context.AfterFunc(closing, cancel)
+	stop := context.AfterFunc(f.closing, cancel)
+	done := make(chan struct{})
+	if actor, ok := auth.ActorFrom(ctx); ok && f.ids != nil && endable(actor) {
+		go f.watch(out, cancel, actor, done)
+	} else {
+		close(done)
+	}
 	return out, func() {
 		stop()
 		cancel()
+		<-done
 	}
+}
+
+// endable reports whether an actor signed in with something that can end:
+// a session, or an API token. Others, such as racksail dev's developer,
+// have nothing to sign out of.
+func endable(actor *auth.Actor) bool {
+	return actor.SessionID != "" || actor.Type == auth.ActorToken
+}
+
+func (f *following) watch(ctx context.Context, cancel context.CancelFunc, actor *auth.Actor, done chan struct{}) {
+	defer close(done)
+	ticker := time.NewTicker(recheckEvery)
+	defer ticker.Stop()
+	changed := f.ids.Changed()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-changed:
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(recheckSettle):
+			}
+		}
+		// Taken before asking, so a change while asking is seen next.
+		changed = f.ids.Changed()
+		if !f.holds(ctx, actor) {
+			cancel()
+			return
+		}
+	}
+}
+
+// holds reports whether actor could still sign in as it did, with the same
+// grants.
+func (f *following) holds(ctx context.Context, actor *auth.Actor) bool {
+	now, err := f.ids.Current(ctx, actor)
+	return err == nil && now != nil && slices.EqualFunc(now.Grants, actor.Grants, auth.Grant.Equal)
 }

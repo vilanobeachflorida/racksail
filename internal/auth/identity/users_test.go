@@ -1171,7 +1171,7 @@ func TestCleanupDropsNamesGrantsDontTake(t *testing.T) {
 		{Role: auth.RoleReadOnly, Scope: on, Permissions: []auth.Permission{auth.PermSecretsRead}},
 		{Role: auth.RoleCollaborator, Scope: on, Permissions: []auth.Permission{"web.site.deploy"}},
 	}
-	if got := h.get(bob.ID).Grants; !slices.EqualFunc(got, want, sameGrant) {
+	if got := h.get(bob.ID).Grants; !slices.EqualFunc(got, want, auth.Grant.Equal) {
 		t.Errorf("bob's grants = %+v, want %+v", got, want)
 	}
 	updated := func() (out []events.AuditRecord) {
@@ -1189,7 +1189,7 @@ func TestCleanupDropsNamesGrantsDontTake(t *testing.T) {
 		t.Errorf("changing bob after the cleanup = %v", err)
 	}
 	p, err := ProviderKind.Get(ctx, h.resources, directory)
-	if err != nil || !slices.EqualFunc(p.Spec.NewUserGrants, []auth.Grant{{Role: auth.RoleReadOnly, Scope: on}}, sameGrant) {
+	if err != nil || !slices.EqualFunc(p.Spec.NewUserGrants, []auth.Grant{{Role: auth.RoleReadOnly, Scope: on}}, auth.Grant.Equal) {
 		t.Errorf("the provider's grants = %+v, %v", p, err)
 	}
 	res, err := h.svc.SignIn(ctx, SignInInput{Username: "carol", Password: "directory pass x"}, "", client)
@@ -1227,7 +1227,7 @@ func TestCarriedGrantsKeepOneOfWhatTheyMadeTheSame(t *testing.T) {
 		{"a copy kept as it was", []auth.Grant{owner, owner, named}, []auth.Grant{owner, owner}, true},
 	} {
 		got, changed := carriedGrants(tc.in)
-		if changed != tc.changed || !slices.EqualFunc(got, tc.want, sameGrant) {
+		if changed != tc.changed || !slices.EqualFunc(got, tc.want, auth.Grant.Equal) {
 			t.Errorf("%s: %+v, %v, want %+v, %v", tc.name, got, changed, tc.want, tc.changed)
 		}
 	}

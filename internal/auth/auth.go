@@ -83,6 +83,12 @@ func (g Grant) Clone() Grant {
 	return g
 }
 
+// Equal reports whether two grants are the same in every part.
+func (g Grant) Equal(o Grant) bool {
+	return g.Role == o.Role && g.Scope == o.Scope && g.Object == o.Object &&
+		slices.Equal(g.Permissions, o.Permissions) && slices.Equal(g.Limit, o.Limit)
+}
+
 // ActorType says what kind of thing is acting.
 type ActorType string
 
