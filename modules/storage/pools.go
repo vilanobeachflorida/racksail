@@ -187,6 +187,7 @@ func (r *poolReconciler) Plan(ctx context.Context, obj *store.Object[PoolSpec, P
 		return reconcile.Plan{}, err
 	}
 	var steps []agent.Step
+	var caches cacheView
 	switch obj.Spec.Type {
 	case TypeBtrfs:
 		steps, err = r.planBtrfs(obj, ms)
@@ -195,15 +196,75 @@ func (r *poolReconciler) Plan(ctx context.Context, obj *store.Object[PoolSpec, P
 	case TypeZFS:
 		steps, err = r.planZFS(ctx, req.Read, obj, ms)
 	case TypeParity:
-		steps, err = r.planParity(ctx, req.Read, obj, ms)
+		if caches, err = cachesOf(ctx, req.Read, obj); err == nil {
+			steps, err = r.planParity(ctx, req.Read, obj, ms, caches)
+		}
 	}
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
+	read := readPoolInput(obj, ms)
+	read.Caches = caches.others
 	steps = append(opened, steps...)
 	steps = append(steps, agent.ListDisks.Titled("List the disks", agent.Empty{}),
-		agent.ReadPool.Titled("Read the state of the pool "+obj.Spec.Name, readPoolInput(obj, ms)))
+		agent.ReadPool.Titled("Read the state of the pool "+obj.Spec.Name, read))
 	return reconcile.Plan{Steps: steps}, nil
+}
+
+// cacheView is what a parity pool's plan knows of the caches in front of
+// it.
+type cacheView struct {
+	// dir is where the cache the pool uses keeps its files, on the pool
+	// named pool; both are empty without one.
+	dir, pool string
+	// draining are the directories of caches the pool no longer uses that
+	// may still hold its files, oldest first, and retiring says the cache
+	// it used until now is among them.
+	draining []string
+	retiring bool
+	// others are the directories other pools would keep the pool's files
+	// in as its cache, which ReadPool looks through for what caches it no
+	// longer uses left there.
+	others []string
+}
+
+// cachesOf finds a parity pool's cache and the caches it no longer uses
+// that may still hold its files. Only a mounted pool can be looked through
+// and joined, so a directory on a pool that is gone or isn't mounted is
+// left out, and found again once the pool is back.
+func cachesOf(ctx context.Context, rd store.Reader, obj *store.Object[PoolSpec, PoolStatus]) (cacheView, error) {
+	var v cacheView
+	s := obj.Spec
+	if c := s.Cache; c != nil {
+		cache, err := Pool.Get(ctx, rd, c.Pool)
+		if err != nil {
+			return v, ErrPoolMissing.New("pool", string(c.Pool))
+		}
+		v.dir, v.pool = cacheDir(cache.Spec.Name, s.Name), cache.Spec.Name
+	}
+	pools, err := listAll(ctx, rd, Pool, store.Query{})
+	if err != nil {
+		return v, err
+	}
+	reachable := map[string]bool{}
+	for _, p := range pools {
+		if p.ID == obj.ID || p.Server != obj.Server || p.Spec.Type == TypeParity || p.Spec.ReadOnly || !p.Status.Mounted {
+			continue
+		}
+		dir := cacheDir(p.Spec.Name, s.Name)
+		reachable[dir] = true
+		if dir != v.dir {
+			v.others = append(v.others, dir)
+		}
+	}
+	slices.Sort(v.others)
+	for _, dir := range append(slices.Clone(obj.Status.Draining), obj.Status.Cache) {
+		if dir != "" && dir != v.dir && reachable[dir] && !slices.Contains(v.draining, dir) {
+			v.draining = append(v.draining, dir)
+			v.retiring = v.retiring || dir == obj.Status.Cache
+		}
+	}
+	return v, nil
 }
 
 // readPoolInput says what to read of a pool.
@@ -332,7 +393,7 @@ func zfsCompression(c string) string {
 	return c
 }
 
-func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *store.Object[PoolSpec, PoolStatus], ms []member) ([]agent.Step, error) {
+func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *store.Object[PoolSpec, PoolStatus], ms []member, caches cacheView) ([]agent.Step, error) {
 	s := obj.Spec
 	steps, err := r.m.install(ctx, rd, "mergerfs")
 	if err != nil {
@@ -420,12 +481,18 @@ func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *s
 		}
 	}
 	create := "epmfs"
-	if c := s.Cache; c != nil {
-		cache, err := Pool.Get(ctx, rd, c.Pool)
-		if err != nil {
-			return nil, ErrPoolMissing.New("pool", string(c.Pool))
-		}
-		dir := cacheDir(cache.Spec.Name, s.Name)
+	var front []system.UnionBranch
+	if caches.dir != "" {
+		front = append(front, system.UnionBranch{Path: caches.dir, MinFreeGB: s.Cache.MinFreeGB})
+		create = "ff"
+	}
+	// A cache the pool no longer uses stays in it, never given new files,
+	// until the mover has moved what it still holds onto the disks, so
+	// those files neither leave the pool's folder nor stay behind.
+	for _, dir := range caches.draining {
+		front = append(front, system.UnionBranch{Path: dir, Mode: "NC"})
+	}
+	if len(front) > 0 {
 		rsync, err := r.m.install(ctx, rd, "rsync")
 		if err != nil {
 			return nil, err
@@ -437,16 +504,26 @@ func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *s
 		if err := r.m.patchUnion(ctx, &array); err != nil {
 			return nil, err
 		}
-		mover := agent.MoverInput{Pool: s.Name, From: dir, To: poolMount(arrayMountName(s.Name)), Schedule: c.Move}
+		// The mover empties the caches the pool no longer uses first,
+		// oldest first, and then the one it uses.
+		from, schedule := caches.dir, defaultMove
+		if s.Cache != nil {
+			schedule = s.Cache.Move
+		}
+		if len(caches.draining) > 0 {
+			from = caches.draining[0]
+		}
+		mover := agent.MoverInput{Pool: s.Name, From: from, To: poolMount(arrayMountName(s.Name)), Schedule: schedule}
 		if err := r.m.patchMover(ctx, &mover); err != nil {
 			return nil, err
 		}
+		if caches.dir != "" {
+			steps = append(steps, agent.EnsureDir.Titled("Make the cache's directory on "+caches.pool, agent.EnsureDirInput{Path: caches.dir, Mode: 0o755, Parents: true}))
+		}
 		steps = append(steps,
-			agent.EnsureDir.Titled("Make the cache's directory on "+cache.Spec.Name, agent.EnsureDirInput{Path: dir, Mode: 0o755, Parents: true}),
 			agent.EnsureUnionMount.Titled("Join the disks of "+s.Name+" without the cache", array),
 			agent.EnsureMover.Titled("Schedule the mover of "+s.Name, mover))
-		branches = append([]system.UnionBranch{{Path: dir, MinFreeGB: c.MinFreeGB}}, branches...)
-		create = "ff"
+		branches = append(front, branches...)
 	} else {
 		steps = append(steps,
 			agent.RemoveMover.Titled("Remove the mover of "+s.Name, agent.PoolNameInput{Pool: s.Name}),
@@ -460,6 +537,11 @@ func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *s
 		return nil, err
 	}
 	steps = append(steps, agent.EnsureUnionMount.Titled("Join the disks of "+s.Name, union))
+	if caches.retiring {
+		// What the cache the pool used until now holds starts moving onto
+		// its disks with the change, rather than at the mover's next run.
+		steps = append(steps, agent.StartPoolRun.Titled("Move what the old cache of "+s.Name+" holds onto its disks", agent.PoolRunInput{Pool: s.Name, Run: "move"}))
+	}
 	if hasParity && !s.ReadOnly {
 		in := agent.ParityInput{
 			Pool: s.Name, Parity: parityFiles, Content: content, Data: data, Exclude: s.Exclude, Sync: s.Sync, Scrub: s.Scrub,
@@ -541,7 +623,11 @@ func (r *poolReconciler) Apply(ctx context.Context, obj *store.Object[PoolSpec, 
 	}
 	now := time.Now().UTC()
 	disks, _ := output[agent.DiskList](results, agent.ListDisks.Name())
-	if state, ok := output[agent.PoolState](results, agent.ReadPool.Name()); ok {
+	state, read := output[agent.PoolState](results, agent.ReadPool.Name())
+	if obj.Spec.Type == TypeParity {
+		observeCaches(&st, obj.Spec.Name, plan, state, read)
+	}
+	if read {
 		observePool(&st, obj.Spec, state, disks.Disks, now, r.thresholds(ctx))
 	}
 	outcome(&st.Status, obj.Generation, runErr, now)
@@ -555,20 +641,61 @@ func (r *poolReconciler) Apply(ctx context.Context, obj *store.Object[PoolSpec, 
 	return st, runErr
 }
 
-// Notify has a Btrfs pool reconciled again once its filesystem's UUID is
-// first known, as after the reconcile that made the filesystem: the pool
-// then mounts by the UUID, whichever of its disks are there, rather than
-// by its first disk, and the next resync would take that change for drift.
+// observeCaches records where a parity pool's cache keeps its files, the
+// one its plan makes, and which caches it no longer uses still hold its
+// files, as ReadPool found. When the steps stopped before the pool was
+// read, every cache that may still hold its files stays, the one it used
+// until now included.
+func observeCaches(st *PoolStatus, name string, plan reconcile.Plan, state agent.PoolState, read bool) {
+	current := ""
+	for _, step := range plan.Steps {
+		if in, ok := step.Input.(agent.EnsureDirInput); ok && step.Op == agent.EnsureDir.Name() && strings.HasSuffix(in.Path, "/.cache/"+name) {
+			current = in.Path
+		}
+	}
+	was := append(slices.Clone(st.Draining), st.Cache)
+	st.Cache, st.Draining = current, nil
+	held := func(dir string) bool { return !read || slices.Contains(state.Cached, dir) }
+	for _, dir := range append(was, state.Cached...) {
+		if dir != "" && dir != current && held(dir) && !slices.Contains(st.Draining, dir) {
+			st.Draining = append(st.Draining, dir)
+		}
+	}
+}
+
+// Notify has a pool reconciled again when the reconcile that just ran
+// learned what changes the pool's own mounts, which the next resync would
+// otherwise take for drift: once a Btrfs pool's filesystem's UUID is first
+// known, as after the reconcile that made the filesystem, the pool mounts
+// by the UUID, whichever of its disks are there, rather than by its first
+// disk; and once a cache a parity pool no longer uses holds none of its
+// files, or one is found that still does, the pool leaves it or joins it.
 func (r *poolReconciler) Notify(_ context.Context, before *store.Resource, applied json.RawMessage) []reconcile.Dependent {
 	obj, err := Pool.Decode(before)
-	if err != nil || obj.Deleted() || obj.Spec.Type != TypeBtrfs || obj.Status.FSUUID != "" {
+	if err != nil || obj.Deleted() {
 		return nil
 	}
 	var st PoolStatus
-	if err := json.Unmarshal(applied, &st); err != nil || st.FSUUID == "" {
+	if err := json.Unmarshal(applied, &st); err != nil {
 		return nil
 	}
-	return []reconcile.Dependent{{ID: obj.ID, Reason: "its filesystem's UUID is known"}}
+	switch obj.Spec.Type {
+	case TypeBtrfs:
+		if obj.Status.FSUUID == "" && st.FSUUID != "" {
+			return []reconcile.Dependent{{ID: obj.ID, Reason: "its filesystem's UUID is known"}}
+		}
+	case TypeParity:
+		joined := slices.Clone(obj.Status.Draining)
+		if obj.Status.Cache != "" && obj.Status.Cache != st.Cache {
+			joined = append(joined, obj.Status.Cache)
+		}
+		slices.Sort(joined)
+		now := slices.Sorted(slices.Values(st.Draining))
+		if !slices.Equal(slices.Compact(joined), now) {
+			return []reconcile.Dependent{{ID: obj.ID, Reason: "what caches it no longer uses hold of its files changed"}}
+		}
+	}
+	return nil
 }
 
 func (r *poolReconciler) thresholds(ctx context.Context) SettingsSpec {
@@ -764,6 +891,9 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 	if st.Mover == "failed" {
 		problems = append(problems, "mover_failed")
 	}
+	if len(st.Draining) > 0 {
+		problems = append(problems, "cache_draining")
+	}
 	if st.Scrub.Errors > 0 && !slices.Contains(problems, "parity_errors") {
 		problems = append(problems, "scrub_errors")
 	}
@@ -948,13 +1078,14 @@ var poolProblems = map[string]string{
 	"remove_failed":  "Taking a disk out failed, so it stays in the pool with what it holds.",
 	"mixed_profiles": "Part of the pool's data keeps fewer copies than its layout, as what it wrote while it ran without a disk does, until its layout is converted again.",
 	"mover_failed":   "The cache's mover failed, so new files stay on the cache until it runs again.",
+	"cache_draining": "A cache the pool no longer uses still holds some of its files, which the pool keeps showing until the mover has moved them onto its disks.",
 	"nearly_full":    "The pool is nearly full.",
 	"read_only":      "The pool is read-only until you make it writable.",
 }
 
 func poolProblemMessage(st PoolStatus) string {
 	for _, p := range st.Problems {
-		if p == "read_only" || p == "nearly_full" {
+		if p == "read_only" || p == "nearly_full" || p == "cache_draining" {
 			continue
 		}
 		if msg, ok := poolProblems[p]; ok {
@@ -1017,7 +1148,7 @@ func (r *poolReconciler) PlanAction(ctx context.Context, req reconcile.ActionReq
 		}
 		return steps(agent.StartPoolRun.Titled("Sync the parity of "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true}))
 	case "run_mover":
-		if s.Cache == nil {
+		if s.Cache == nil && len(obj.Status.Draining) == 0 {
 			return reconcile.ActionPlan{}, notFor("the pool has no cache")
 		}
 		return steps(agent.StartPoolRun.Titled("Run the mover of "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "move"}))

@@ -616,6 +616,73 @@ describe("the storage screens", () => {
     );
   });
 
+  it("say what a cache a parity pool no longer uses still holds, and offer to move it", async () => {
+    const draining = resource(
+      "pool_2",
+      "storage.pool",
+      {
+        name: "archive",
+        type: "parity",
+        fileSystem: "xfs",
+        disks: [
+          { serial: "H0003", role: "data", slot: "disk1" },
+          { serial: "P0001", role: "parity", slot: "parity1" },
+        ],
+      },
+      {
+        phase: "ready",
+        health: "healthy",
+        problems: ["cache_draining"],
+        mounted: true,
+        mount: "/mnt/racksail/archive",
+        redundancy: 1,
+        sizeBytes: 4e12,
+        usedBytes: 1e12,
+        freeBytes: 3e12,
+        mover: "running",
+        draining: ["/mnt/racksail/fast/.cache/archive"],
+        devices: [],
+      },
+    );
+    const routes = {
+      "GET /api/v1/storage/pools": () => json({ items: [pool, draining] }),
+      "GET /api/v1/storage/pools/pool_2": () => json(draining),
+    };
+    const overview = renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage",
+      api: api(routes),
+    });
+    expect(
+      await screen.findByText(
+        "The pool archive still has files on a cache it no longer uses, which the mover moves onto its disks",
+      ),
+    ).toBeInTheDocument();
+    overview.unmount();
+    const page = renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_2",
+      api: api(routes),
+    });
+    expect(
+      await screen.findByText(/Some of the pool's files are still on a cache it no longer uses/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("No cache: files go straight to the pool's disks."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run the mover now" })).toBeInTheDocument();
+    page.unmount();
+    renderShell({ modules: [storage], messages, path: "/storage/cache", api: api(routes) });
+    const card = (await screen.findByRole("link", { name: "archive" })).closest(
+      "[data-slot=card]",
+    ) as HTMLElement;
+    expect(
+      within(card).getByText(/Some of the pool's files are still on a cache it no longer uses/),
+    ).toBeInTheDocument();
+  });
+
   it("explain the steps ZFS takes before it can be used, and allow it through a preview", async () => {
     let body: unknown;
     const user = userEvent.setup();

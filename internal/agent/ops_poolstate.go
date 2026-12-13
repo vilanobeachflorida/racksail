@@ -421,6 +421,10 @@ type ReadPoolInput struct {
 	MemberMounts []string `json:"memberMounts,omitempty" doc:"Where a parity pool's disks are mounted"`
 	// Parity says a parity pool has parity disks, whose state is read.
 	Parity bool `json:"parity,omitempty" doc:"Whether the pool has parity"`
+	// Caches are directories on other pools where caches a parity pool no
+	// longer uses may have left its files, of which ReadPool says which
+	// still hold any.
+	Caches []string `json:"caches,omitempty" doc:"Directories on other pools, /mnt/racksail/<pool>/.cache/<name>, where caches the parity pool no longer uses may have left its files, to say which still hold any"`
 }
 
 // Validate implements Input.
@@ -446,7 +450,30 @@ func (in ReadPoolInput) Validate() error {
 			return err
 		}
 	}
+	if len(in.Caches) > 64 {
+		return fmt.Errorf("too many caches")
+	}
+	for _, dir := range in.Caches {
+		if err := checkCacheDir(dir, in.Name); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// checkCacheDir validates the directory a cache in front of the parity
+// pool named keeps its files in: /mnt/racksail/<pool>/.cache/<name> on
+// another pool.
+func checkCacheDir(dir, name string) error {
+	if err := cleanAbs(dir); err != nil {
+		return err
+	}
+	pool := path.Dir(path.Dir(dir))
+	if path.Base(dir) != name || path.Base(path.Dir(dir)) != ".cache" || path.Dir(pool) != system.DataDisksDir ||
+		!renderedPoolPattern.MatchString(path.Base(pool)) || path.Base(pool) == name {
+		return fmt.Errorf("a cache of the pool %s keeps its files in %s/<pool>/.cache/%s on another pool, not in %s", name, system.DataDisksDir, name, dir)
+	}
+	return checkRead(dir)
 }
 
 // MemberState is what a pool's device is now.
@@ -479,6 +506,9 @@ type PoolState struct {
 	// Removing is the device the service that takes a disk out of a Btrfs
 	// pool was last written for.
 	Removing string `json:"removing,omitempty" doc:"The device the last removal from a Btrfs pool takes out, by its link under /dev/disk, or missing"`
+	// Cached are those of the caches' directories asked about that hold
+	// files.
+	Cached []string `json:"cached,omitempty" doc:"Which of the caches' directories asked about still hold files"`
 }
 
 // BtrfsState is a Btrfs pool's devices, profiles and latest scrub.
@@ -499,12 +529,14 @@ func parityReport(ctx context.Context, env *Env, pool string) (ParityReport, err
 }
 
 // ReadPool reads what a pool is now: whether it is mounted, its space, its
-// devices, what its type keeps of it and its services.
+// devices, what its type keeps of it and its services, and for a parity
+// pool which caches it no longer uses still hold its files.
 var ReadPool = Register(Def[ReadPoolInput, PoolState]{
-	Name:        "ReadPool",
-	Summary:     "Read a pool's state",
-	Description: "Reads whether a pool is mounted, its space, which of its devices are here, its Btrfs filesystem, array or ZFS pool, its parity and its services.",
-	ReadOnly:    true,
+	Name:    "ReadPool",
+	Summary: "Read a pool's state",
+	Description: "Reads whether a pool is mounted, its space, which of its devices are here, its Btrfs filesystem, array or ZFS pool, its parity and its services, " +
+		"and which of the directories caches a parity pool no longer uses kept its files in still hold any.",
+	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, in ReadPoolInput) (PoolState, error) {
 		out := PoolState{Members: []MemberState{}, Units: []system.UnitState{}}
 		mount := system.DataDisksDir + "/" + in.Name
@@ -615,9 +647,58 @@ var ReadPool = Register(Def[ReadPoolInput, PoolState]{
 				return out, err
 			}
 		}
+		for _, dir := range in.Caches {
+			files, err := beneath(env, dir, true)
+			if err != nil {
+				return out, err
+			}
+			if holdsFiles(ctx, files, dir) {
+				out.Cached = append(out.Cached, dir)
+			}
+		}
 		return out, nil
 	},
 })
+
+// maxCacheDirs bounds how many directories holdsFiles looks through.
+const maxCacheDirs = 200000
+
+// holdsFiles reports whether a cache's directory holds anything but
+// directories, which are all the mover's rsync leaves of what it moved. A
+// directory that isn't there holds nothing. One that can't be looked
+// through in full, as when more than maxCacheDirs directories are below
+// it, counts as holding files, so what it holds is never left behind.
+func holdsFiles(ctx context.Context, files system.Files, dir string) bool {
+	info, err := files.Stat(ctx, dir)
+	if errors.Is(err, system.ErrNotFound) || err == nil && !info.IsDir() {
+		return false
+	}
+	pending, seen := []string{dir}, 0
+	for len(pending) > 0 {
+		if ctx.Err() != nil {
+			return true
+		}
+		d := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		entries, err := files.ReadDir(ctx, d)
+		if errors.Is(err, system.ErrNotFound) && d != dir {
+			continue
+		}
+		if err != nil {
+			return true
+		}
+		for _, e := range entries {
+			if !e.Mode.IsDir() {
+				return true
+			}
+			if seen++; seen > maxCacheDirs {
+				return true
+			}
+			pending = append(pending, e.Path)
+		}
+	}
+	return false
+}
 
 // ReadVolumeInput says what to read of a volume.
 type ReadVolumeInput struct {

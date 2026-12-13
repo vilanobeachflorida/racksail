@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -152,10 +154,16 @@ func TestParityPoolWithCache(t *testing.T) {
 	if _, err := e.Submit(t, changeset.Request{Title: "Remove fast", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Pool.Name(), ID: cache.ID}}}); err == nil || !strings.Contains(err.Error(), "cache") {
 		t.Fatalf("removing a cache in use: %v", err)
 	}
-	// Without its cache, the pool joins its disks alone.
+	// Without its cache, the pool joins its disks alone once the cache is
+	// found to hold none of its files, which the reconcile that finds it
+	// asks for another reconcile to carry out.
 	spec = getPool(t, e, media.ID).Spec
 	spec.Cache = nil
 	e.MustApply(t, changeset.Request{Title: "No cache", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Pool.Name(), ID: media.ID, Spec: jsonOf(t, spec)}}})
+	if p := getPool(t, e, media.ID); p.Status.Cache != "" || len(p.Status.Draining) > 0 || slices.Contains(p.Status.Problems, "cache_draining") {
+		t.Fatalf("after the empty cache went: cache %q, draining %v, problems %v", p.Status.Cache, p.Status.Draining, p.Status.Problems)
+	}
+	resync(t, e, media.ID)
 	if u, _ := mounted(t, e.Machine, "/mnt/racksail/media"); strings.Contains(u.Source, ".cache") {
 		t.Fatalf("the union still has the cache: %+v", u)
 	}
@@ -164,6 +172,254 @@ func TestParityPoolWithCache(t *testing.T) {
 	}
 	if units, _ := b.Units.List(ctx, system.MoverUnitName("media", "*")); slices.ContainsFunc(units, func(u system.UnitState) bool { return u.LoadState != "not-found" }) {
 		t.Fatalf("the mover is left: %+v", units)
+	}
+}
+
+// moveFiles is the mover's rsync on the simulated server: every file
+// below from moves to the same place below to, and the directories stay,
+// as --remove-source-files leaves them.
+func moveFiles(ctx context.Context, files system.Files, from, to string) error {
+	entries, err := files.ReadDir(ctx, from)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		dest := to + strings.TrimPrefix(e.Path, from)
+		if e.IsDir() {
+			if err := files.Mkdir(ctx, dest, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+				return err
+			}
+			if err := moveFiles(ctx, files, e.Path, dest); err != nil {
+				return err
+			}
+			continue
+		}
+		data, err := files.ReadFile(ctx, e.Path, 0)
+		if err != nil {
+			return err
+		}
+		if err := files.WriteFile(ctx, dest, data, 0o644, system.Owner{}); err != nil {
+			return err
+		}
+		if err := files.Remove(ctx, e.Path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A cache a parity pool no longer uses, switched for another or removed,
+// stays in the pool, never given new files, until the mover has moved what
+// it holds onto the pool's disks, which starts with the change; its pool
+// can't go until then. Files a cache left behind where the pool doesn't
+// show them are found and moved too. None of it is taken for drift.
+func TestParityPoolCacheChangeKeepsItsFiles(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, modulestest.Options{})
+	addDisks(t, e.Machine, hdd("sdc", "P0001", 8),
+		system.Disk{Name: "nvme2n1", Model: "SIM SSD", Serial: "N0002", SizeBytes: 1e12, Transport: "nvme"},
+		system.Disk{Name: "nvme3n1", Model: "SIM SSD", Serial: "N0003", SizeBytes: 1e12, Transport: "nvme"})
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Runner.Run(runCtx, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	// settled waits until the state a step leads to is there and the
+	// queue has nothing left to reconcile, for a few looks in a row, since
+	// a reconcile taken off the queue counts as running only once it
+	// starts. The checks after it say what is wrong when it never is.
+	settled := func(ready func() bool) {
+		t.Helper()
+		e.Settle(t)
+		steady := 0
+		for deadline := time.Now().Add(30 * time.Second); steady < 5 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if st := e.Runner.Stats(); st.Resyncs > 0 && st.Queued == 0 && st.Running == 0 && ready() {
+				steady++
+			} else {
+				steady = 0
+			}
+		}
+	}
+	// The queue's first pass ends before the pools are made, so it doesn't
+	// reconcile them while they are new.
+	settled(func() bool { return true })
+	b := e.Machine.Backend()
+	var moving atomic.Bool
+	e.Machine.SetProgram("/usr/bin/rsync", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		if !moving.Load() {
+			return system.Output{Stderr: []byte("rsync: write failed: No space left on device (28)")}, errors.New("exit status 11")
+		}
+		n := len(cmd.Args)
+		return system.Output{}, moveFiles(ctx, m.Backend().Files, strings.TrimSuffix(cmd.Args[n-2], "/"), strings.TrimSuffix(cmd.Args[n-1], "/"))
+	})
+	write := func(file string) {
+		t.Helper()
+		for dir, missing := path.Dir(file), []string{}; ; dir = path.Dir(dir) {
+			if _, err := b.Files.Stat(ctx, dir); err == nil {
+				for i := len(missing) - 1; i >= 0; i-- {
+					if err := b.Files.Mkdir(ctx, missing[i], 0o755, system.Owner{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				break
+			}
+			missing = append(missing, dir)
+		}
+		if err := b.Files.WriteFile(ctx, file, []byte(path.Base(file)), 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	there := func(file string) bool {
+		_, err := b.Files.Stat(ctx, file)
+		return err == nil
+	}
+	fast := createPool(t, PoolSpec{Name: "fast", Type: TypeBtrfs, Disks: []PoolDisk{{Serial: "S0002"}, {Serial: "N0002"}}})
+	quick := createPool(t, PoolSpec{Name: "quick", Type: TypeBtrfs, Disks: []PoolDisk{{Serial: "N0003"}}})
+	e.MustApply(t, changeset.Request{Title: "Caches", Changes: []changeset.Change{fast, quick}})
+	media := createPool(t, PoolSpec{Name: "media", Type: TypeParity, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}, {Serial: "P0001", Role: RoleParity}},
+		Cache: &PoolCache{Pool: fast.ID, MinFreeGB: 20}})
+	e.MustApply(t, changeset.Request{Title: "Media", Changes: []changeset.Change{media}})
+	onFast, onQuick := "/mnt/racksail/fast/.cache/media", "/mnt/racksail/quick/.cache/media"
+	settled(func() bool { return getPool(t, e, media.ID).Status.Cache == onFast })
+	union := func() string {
+		t.Helper()
+		u, ok := mounted(t, e.Machine, "/mnt/racksail/media")
+		if !ok {
+			t.Fatal("the pool isn't mounted")
+		}
+		return u.Source
+	}
+	// resync has the queue reconcile the pool as the periodic resync does,
+	// and moveNow runs the mover, after which the pool is reconciled
+	// again, as after any of its actions.
+	resync := func(ready func() bool) {
+		t.Helper()
+		e.Runner.Enqueue(media.ID, "resync")
+		settled(ready)
+	}
+	moveNow := func(ready func() bool) {
+		t.Helper()
+		e.MustApply(t, changeset.Request{Title: "Move", Changes: []changeset.Change{action(media.ID, Pool.Name(), "run_mover", nil)}})
+		settled(ready)
+	}
+	setCache := func(c *PoolCache, ready func() bool) {
+		t.Helper()
+		spec := getPool(t, e, media.ID).Spec
+		spec.Cache = c
+		e.MustApply(t, changeset.Request{Title: "Cache", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Pool.Name(), ID: media.ID, Spec: jsonOf(t, spec)}}})
+		settled(ready)
+	}
+	without := func(dir string) func() bool { return func() bool { return !strings.Contains(union(), dir) } }
+	joins := func(prefix string) func() bool { return func() bool { return strings.HasPrefix(union(), prefix) } }
+	moverFrom := func() string {
+		t.Helper()
+		unit, err := b.Units.ReadUnit(ctx, system.MoverUnitName("media", "service"))
+		if err != nil {
+			return ""
+		}
+		_, after, _ := strings.Cut(string(unit), " -- ")
+		from, _, _ := strings.Cut(after, " ")
+		return strings.TrimSuffix(from, "/")
+	}
+	removeFast := changeset.Request{Title: "Remove fast", DryRun: true, Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Pool.Name(), ID: fast.ID}}}
+	write(onFast + "/films/a.mkv")
+	write(onFast + "/b.txt")
+
+	// The cache moves to quick while the disks are full: what fast holds
+	// stays in the pool, behind the new cache and before the disks, and
+	// the mover tries it first, at once.
+	setCache(&PoolCache{Pool: quick.ID, MinFreeGB: 20, Move: system.Schedule{Every: "hourly"}}, joins(onQuick+"=RW,20G:"+onFast+"=NC:"))
+	p := getPool(t, e, media.ID)
+	if p.Status.Cache != onQuick || !slices.Equal(p.Status.Draining, []string{onFast}) || !slices.Contains(p.Status.Problems, "cache_draining") {
+		t.Fatalf("after the switch: cache %q, draining %v, problems %v", p.Status.Cache, p.Status.Draining, p.Status.Problems)
+	}
+	if p.Status.Mover != "failed" {
+		t.Errorf("the mover didn't run with the switch: %q", p.Status.Mover)
+	}
+	if got, want := union(), onQuick+"=RW,20G:"+onFast+"=NC:/mnt/racksail/media.disk1:"; !strings.HasPrefix(got, want) {
+		t.Fatalf("the union is %s, not %s...", got, want)
+	}
+	if from := moverFrom(); from != onFast {
+		t.Fatalf("the mover moves from %q", from)
+	}
+	if !there(onFast+"/films/a.mkv") || !there(onFast+"/b.txt") {
+		t.Fatal("the old cache's files went")
+	}
+	if _, err := e.Submit(t, removeFast); err == nil || !strings.Contains(err.Error(), "still holds files of the pool media") {
+		t.Fatalf("removing the old cache's pool while it holds files: %v", err)
+	}
+	// Once the mover has moved them, the pool leaves the old cache, and the
+	// mover goes back to the new one.
+	moving.Store(true)
+	moveNow(without(onFast))
+	p = getPool(t, e, media.ID)
+	if len(p.Status.Draining) > 0 || slices.Contains(p.Status.Problems, "cache_draining") || p.Status.Health != HealthHealthy {
+		t.Fatalf("after the mover ran: draining %v, problems %v, health %s", p.Status.Draining, p.Status.Problems, p.Status.Health)
+	}
+	if got := union(); strings.Contains(got, onFast) || !strings.HasPrefix(got, onQuick+"=RW,20G:/mnt/racksail/media.disk1:") {
+		t.Fatalf("the union is %s", got)
+	}
+	if from := moverFrom(); from != onQuick {
+		t.Fatalf("the mover moves from %q", from)
+	}
+	if there(onFast+"/films/a.mkv") || !there("/mnt/racksail/media.array/films/a.mkv") || !there("/mnt/racksail/media.array/b.txt") {
+		t.Fatal("the old cache's files weren't moved onto the disks")
+	}
+	if _, err := e.Submit(t, removeFast); err != nil {
+		t.Fatalf("removing the emptied old cache's pool: %v", err)
+	}
+
+	// Without a cache, what the last one holds stays in the pool, and the
+	// mover keeps moving it on its default schedule until it is gone.
+	moving.Store(false)
+	write(onQuick + "/c.txt")
+	setCache(nil, joins(onQuick+"=NC:"))
+	p = getPool(t, e, media.ID)
+	if p.Status.Cache != "" || !slices.Equal(p.Status.Draining, []string{onQuick}) {
+		t.Fatalf("without a cache: cache %q, draining %v", p.Status.Cache, p.Status.Draining)
+	}
+	if got := union(); !strings.HasPrefix(got, onQuick+"=NC:/mnt/racksail/media.disk1:") {
+		t.Fatalf("the union is %s", got)
+	}
+	timer, err := b.Units.ReadUnit(ctx, system.MoverUnitName("media", "timer"))
+	if err != nil || !strings.Contains(string(timer), "OnCalendar="+defaultMove.OnCalendar()+"\n") || moverFrom() != onQuick {
+		t.Fatalf("the mover moves from %q on %s: %v", moverFrom(), timer, err)
+	}
+	moving.Store(true)
+	moveNow(without(".cache"))
+	if got := union(); strings.Contains(got, ".cache") {
+		t.Fatalf("the union is %s", got)
+	}
+	if units, _ := b.Units.List(ctx, system.MoverUnitName("media", "*")); slices.ContainsFunc(units, func(u system.UnitState) bool { return u.LoadState != "not-found" }) {
+		t.Fatalf("the mover is left: %+v", units)
+	}
+	if _, ok := mounted(t, e.Machine, "/mnt/racksail/media.array"); ok {
+		t.Fatal("the mover's target is still mounted")
+	}
+	if !there("/mnt/racksail/media.array/c.txt") {
+		t.Fatal("the last cache's files weren't moved onto the disks")
+	}
+
+	// Files a cache left where the pool doesn't show them are found, shown
+	// and moved too.
+	write(onFast + "/left/d.txt")
+	resync(joins(onFast + "=NC:"))
+	p = getPool(t, e, media.ID)
+	if !slices.Equal(p.Status.Draining, []string{onFast}) || !strings.HasPrefix(union(), onFast+"=NC:") || moverFrom() != onFast {
+		t.Fatalf("files left on fast: draining %v, union %s, mover from %q", p.Status.Draining, union(), moverFrom())
+	}
+	moveNow(without(".cache"))
+	if p := getPool(t, e, media.ID); len(p.Status.Draining) > 0 || strings.Contains(union(), ".cache") || !there("/mnt/racksail/media.array/left/d.txt") {
+		t.Fatalf("after the left files moved: draining %v, union %s", p.Status.Draining, union())
+	}
+	resync(func() bool { return true })
+	if n := e.Runner.Stats().Drift; n != 0 {
+		t.Errorf("%d reconciles were taken for drift", n)
 	}
 }
 

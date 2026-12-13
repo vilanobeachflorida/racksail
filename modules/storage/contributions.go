@@ -125,7 +125,9 @@ func volumeInUse(ctx context.Context, rd store.Reader, kinds *store.KindRegistry
 }
 
 // poolInUse refuses removing a pool that volumes or another pool's cache
-// still use, unless the change set removes them too.
+// still use, unless the change set removes them too. A cache another pool
+// no longer uses keeps its pool until the mover has moved the files it
+// still holds onto that pool's disks.
 func poolInUse(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, id store.ID) error {
 	deleted := func(target store.ID) bool {
 		return slices.ContainsFunc(cs.Changes, func(c changeset.ResourceChange) bool { return c.ID == target && c.Op == changeset.OpDelete })
@@ -151,9 +153,16 @@ func poolInUse(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, id
 	if err != nil {
 		return err
 	}
+	on := func(dir string) bool { return strings.HasPrefix(dir, poolMount(pool.Spec.Name)+"/") }
 	for _, p := range pools {
-		if p.ID != id && p.Spec.Cache != nil && p.Spec.Cache.Pool == id && !deleted(p.ID) {
+		if p.ID == id || deleted(p.ID) {
+			continue
+		}
+		if p.Spec.Cache != nil && p.Spec.Cache.Pool == id || p.Server == pool.Server && on(p.Status.Cache) {
 			return ErrBusy.New("pool", pool.Spec.Name, "reason", "it is the cache of the pool "+p.Spec.Name)
+		}
+		if p.Server == pool.Server && slices.ContainsFunc(p.Status.Draining, on) {
+			return ErrBusy.New("pool", pool.Spec.Name, "reason", "it still holds files of the pool "+p.Spec.Name+" that the mover hasn't moved onto that pool's disks")
 		}
 	}
 	return nil

@@ -46077,6 +46077,10 @@
             "description": "An mdadm pool's array's UUID",
             "type": "string"
           },
+          "cache": {
+            "description": "Where the cache in front of a parity pool keeps its new files",
+            "type": "string"
+          },
           "code": {
             "description": "The error code that translates the message, when it has one",
             "type": "string"
@@ -46095,6 +46099,16 @@
             "description": "Its disks",
             "items": {
               "$ref": "#/$defs/StoragePoolDeviceStatus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "draining": {
+            "description": "Where caches the parity pool no longer uses still hold its files, which it keeps showing, never giving them new files, until the mover has moved them onto its disks",
+            "items": {
+              "type": "string"
             },
             "type": [
               "array",

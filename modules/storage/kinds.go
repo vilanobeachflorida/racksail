@@ -323,6 +323,13 @@ type PoolStatus struct {
 	ParityBuilt bool `json:"parityBuilt,omitempty" doc:"Whether a parity pool's parity was built in full at least once"`
 	// Mover is a cache's mover: idle, running or failed.
 	Mover string `json:"mover,omitempty" doc:"Whether a cache's mover runs, or the last run failed"`
+	// Cache is where the cache in front of a parity pool keeps its files,
+	// and Draining where caches it no longer uses still held files the
+	// mover hadn't moved when it was last read: the pool keeps showing
+	// those, but gives them no new files, until the mover has moved them
+	// onto its disks.
+	Cache    string   `json:"cache,omitempty" doc:"Where the cache in front of a parity pool keeps its new files"`
+	Draining []string `json:"draining,omitempty" doc:"Where caches the parity pool no longer uses still hold its files, which it keeps showing, never giving them new files, until the mover has moved them onto its disks"`
 	// Profiles are a Btrfs pool's.
 	Profiles *system.BtrfsProfiles `json:"profiles,omitempty" doc:"A Btrfs pool's data and metadata profiles"`
 	// ArrayUUID is an mdadm pool's array's.

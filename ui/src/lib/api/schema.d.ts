@@ -49719,12 +49719,16 @@ export interface components {
         StoragePoolStatus: {
             /** @description An mdadm pool's array's UUID */
             arrayUuid?: string;
+            /** @description Where the cache in front of a parity pool keeps its new files */
+            cache?: string;
             /** @description The error code that translates the message, when it has one */
             code?: string;
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
             conditions?: components["schemas"]["Condition"][] | null;
             /** @description Its disks */
             devices?: components["schemas"]["StoragePoolDeviceStatus"][] | null;
+            /** @description Where caches the parity pool no longer uses still hold its files, which it keeps showing, never giving them new files, until the mover has moved them onto its disks */
+            draining?: string[] | null;
             /** @description When the pool fills at the pace it grows */
             forecast?: components["schemas"]["StorageForecast"];
             /**
