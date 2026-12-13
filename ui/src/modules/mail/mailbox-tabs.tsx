@@ -433,8 +433,9 @@ export function MailApps({ mailbox }: { mailbox: MailMailbox }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {servers.map((x) => (
-            <TableRow key={`${x.protocol} ${x.port}`}>
+          {servers.map((x, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the servers are the setup's, in its order, which doesn't change while they show
+            <TableRow key={i}>
               <TableCell>
                 {intl.formatMessage(t("mail.setup.protocolName"), { protocol: x.protocol })}
               </TableCell>

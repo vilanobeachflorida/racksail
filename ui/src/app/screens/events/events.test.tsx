@@ -39,7 +39,16 @@ function panel() {
     "GET /api/v1/kinds": () => json({ kinds: [webhookKind] }),
     "GET /api/v1/jobs": () => json({ jobs: [] }),
     "GET /api/v1/events/types": () =>
-      json({ types: ["core.webhook.updated", "core.webhook.failed"] }),
+      json({
+        types: [
+          {
+            name: "core.webhook.failed",
+            description: "A webhook's deliveries failed",
+            severity: "warning",
+          },
+          { name: "core.webhook.updated", description: "A webhook changed", severity: "info" },
+        ],
+      }),
     "GET /api/v1/events": (request) => {
       const query = new URL(request.url).searchParams;
       asked.push(query);
@@ -81,6 +90,24 @@ describe("the events screen", () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ severity: "warning" }));
     await waitFor(() => expect(asked.at(-1)?.get("minSeverity")).toBe("warning"));
     await waitFor(() => expect(screen.queryByText("Update webhook")).not.toBeInTheDocument());
+  });
+
+  it("suggests the panel's event types, with what each is, for the type filter", async () => {
+    const { api } = panel();
+    renderShell({ modules: [], messages: shellMessages, path: "/events", api });
+    await screen.findByText("Update webhook");
+    const type = screen.getByRole("combobox", { name: /Type/ });
+    const options = () =>
+      [
+        ...(document.getElementById(type.getAttribute("list") ?? "")?.querySelectorAll("option") ??
+          []),
+      ].map((o) => [o.value, o.textContent]);
+    await waitFor(() =>
+      expect(options()).toEqual([
+        ["core.webhook.failed", "A webhook's deliveries failed"],
+        ["core.webhook.updated", "A webhook changed"],
+      ]),
+    );
   });
 
   it("shows only what's about one resource when the address names it", async () => {

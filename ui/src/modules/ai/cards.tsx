@@ -129,8 +129,10 @@ function ReportCard({ report }: { report: Report }) {
         {(report.findings ?? []).map((f) => {
           const detail = words.detail(f);
           return (
+            // What a finding is about tells it apart, as two findings can
+            // have the same English.
             <li
-              key={`${f.name}:${f.evidence ?? ""}:${f.detail ?? ""}`}
+              key={`${f.what}:${JSON.stringify(f.params ?? {})}:${f.name}:${f.evidence ?? ""}:${f.detail ?? ""}`}
               className="flex flex-col gap-0.5"
             >
               <StatusDot
