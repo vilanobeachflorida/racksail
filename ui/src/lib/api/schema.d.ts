@@ -18567,7 +18567,7 @@ export interface paths {
         put?: never;
         /**
          * Receive a push from a Git host
-         * @description Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way. A push to the production branch deploys the site when it deploys automatically; a push to another branch deploys its preview, and deleting a branch removes it. It needs no sign-in: the signature made with the site's webhook secret is the credential.
+         * @description Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way, as JSON or, as GitHub can send it, as a form whose payload field holds the JSON. A push to the production branch deploys the site when it deploys automatically; a push to another branch deploys its preview, and deleting a branch removes it. Other events, such as GitHub's ping, are answered and ignored. It needs no sign-in: the signature made with the site's webhook secret is the credential.
          */
         post: operations["receiveWebSiteWebhook"];
         delete?: never;
@@ -106787,16 +106787,20 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description GitHub's signature of the body */
+                /** @description GitHub's signature of the body, which Gitea and Forgejo send too */
                 "X-Hub-Signature-256"?: string;
                 /** @description Gitea's and Forgejo's signature of the body */
                 "X-Gitea-Signature"?: string;
+                /** @description Forgejo's signature of the body */
+                "X-Forgejo-Signature"?: string;
                 /** @description GitLab's secret token */
                 "X-Gitlab-Token"?: string;
-                /** @description GitHub's event name */
+                /** @description GitHub's event name, which Gitea and Forgejo send too */
                 "X-GitHub-Event"?: string;
-                /** @description Gitea's event name */
+                /** @description Gitea's and Forgejo's event name */
                 "X-Gitea-Event"?: string;
+                /** @description Forgejo's event name */
+                "X-Forgejo-Event"?: string;
                 /** @description GitLab's event name */
                 "X-Gitlab-Event"?: string;
             };
@@ -106809,6 +106813,10 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": string;
+                "application/x-www-form-urlencoded": {
+                    /** @description The push event as JSON */
+                    payload?: string;
+                };
             };
         };
         responses: {

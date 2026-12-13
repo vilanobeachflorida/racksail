@@ -177303,7 +177303,7 @@
     },
     "/api/v1/web/webhooks/{site}": {
       "post": {
-        "description": "Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way. A push to the production branch deploys the site when it deploys automatically; a push to another branch deploys its preview, and deleting a branch removes it. It needs no sign-in: the signature made with the site's webhook secret is the credential.",
+        "description": "Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way, as JSON or, as GitHub can send it, as a form whose payload field holds the JSON. A push to the production branch deploys the site when it deploys automatically; a push to another branch deploys its preview, and deleting a branch removes it. Other events, such as GitHub's ping, are answered and ignored. It needs no sign-in: the signature made with the site's webhook secret is the credential.",
         "operationId": "receiveWebSiteWebhook",
         "parameters": [
           {
@@ -177317,11 +177317,11 @@
             }
           },
           {
-            "description": "GitHub's signature of the body",
+            "description": "GitHub's signature of the body, which Gitea and Forgejo send too",
             "in": "header",
             "name": "X-Hub-Signature-256",
             "schema": {
-              "description": "GitHub's signature of the body",
+              "description": "GitHub's signature of the body, which Gitea and Forgejo send too",
               "type": "string"
             }
           },
@@ -177335,6 +177335,15 @@
             }
           },
           {
+            "description": "Forgejo's signature of the body",
+            "in": "header",
+            "name": "X-Forgejo-Signature",
+            "schema": {
+              "description": "Forgejo's signature of the body",
+              "type": "string"
+            }
+          },
+          {
             "description": "GitLab's secret token",
             "in": "header",
             "name": "X-Gitlab-Token",
@@ -177344,20 +177353,29 @@
             }
           },
           {
-            "description": "GitHub's event name",
+            "description": "GitHub's event name, which Gitea and Forgejo send too",
             "in": "header",
             "name": "X-GitHub-Event",
             "schema": {
-              "description": "GitHub's event name",
+              "description": "GitHub's event name, which Gitea and Forgejo send too",
               "type": "string"
             }
           },
           {
-            "description": "Gitea's event name",
+            "description": "Gitea's and Forgejo's event name",
             "in": "header",
             "name": "X-Gitea-Event",
             "schema": {
-              "description": "Gitea's event name",
+              "description": "Gitea's and Forgejo's event name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Forgejo's event name",
+            "in": "header",
+            "name": "X-Forgejo-Event",
+            "schema": {
+              "description": "Forgejo's event name",
               "type": "string"
             }
           },
@@ -177378,6 +177396,17 @@
                 "contentMediaType": "application/octet-stream",
                 "format": "binary",
                 "type": "string"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "payload": {
+                    "description": "The push event as JSON",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
               }
             }
           },

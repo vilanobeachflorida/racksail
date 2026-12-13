@@ -11,8 +11,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
+	"mime"
 	"net/http"
+	"net/url"
 	"path"
 	"reflect"
 	"slices"
@@ -490,14 +493,28 @@ type webhookSecretOutput struct {
 }
 
 type webhookInput struct {
-	Site       store.ID `path:"site" doc:"The site the webhook is for"`
-	Signature  string   `header:"X-Hub-Signature-256" doc:"GitHub's signature of the body"`
-	GiteaSign  string   `header:"X-Gitea-Signature" doc:"Gitea's and Forgejo's signature of the body"`
-	GitLabTok  string   `header:"X-Gitlab-Token" doc:"GitLab's secret token"`
-	Event      string   `header:"X-GitHub-Event" doc:"GitHub's event name"`
-	GiteaEvent string   `header:"X-Gitea-Event" doc:"Gitea's event name"`
-	GitLabEvt  string   `header:"X-Gitlab-Event" doc:"GitLab's event name"`
-	RawBody    []byte   `contentType:"application/json"`
+	Site         store.ID `path:"site" doc:"The site the webhook is for"`
+	Signature    string   `header:"X-Hub-Signature-256" doc:"GitHub's signature of the body, which Gitea and Forgejo send too"`
+	GiteaSign    string   `header:"X-Gitea-Signature" doc:"Gitea's and Forgejo's signature of the body"`
+	ForgejoSign  string   `header:"X-Forgejo-Signature" doc:"Forgejo's signature of the body"`
+	GitLabTok    string   `header:"X-Gitlab-Token" doc:"GitLab's secret token"`
+	Event        string   `header:"X-GitHub-Event" doc:"GitHub's event name, which Gitea and Forgejo send too"`
+	GiteaEvent   string   `header:"X-Gitea-Event" doc:"Gitea's and Forgejo's event name"`
+	ForgejoEvent string   `header:"X-Forgejo-Event" doc:"Forgejo's event name"`
+	GitLabEvt    string   `header:"X-Gitlab-Event" doc:"GitLab's event name"`
+	// RawBody is the push as the host sent it, which its signature is of:
+	// JSON, or a form whose payload field holds the JSON, as GitHub sends
+	// it unless told otherwise. Its schema is the host's, so the API takes
+	// the body as it is and parsePush reads it.
+	RawBody []byte `contentType:"application/json"`
+	form    bool
+}
+
+// Resolve notes how the body is encoded.
+func (in *webhookInput) Resolve(ctx huma.Context) []error {
+	mt, _, _ := mime.ParseMediaType(ctx.Header("Content-Type"))
+	in.form = mt == "application/x-www-form-urlencoded"
+	return nil
 }
 
 // WebhookResult says what a push did.
@@ -756,12 +773,18 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		return out, nil
 	})
 
+	// The push is the host's JSON, which the API doesn't validate against a
+	// schema of its own; GitHub may also send it as a form.
 	op = huma.Operation{OperationID: "receiveWebSiteWebhook", Method: http.MethodPost, Path: base + "/webhooks/{site}", Tags: []string{tag},
 		Summary: "Receive a push from a Git host",
-		Description: "Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way. A push to the production " +
-			"branch deploys the site when it deploys automatically; a push to another branch deploys its preview, and deleting a branch removes it. " +
-			"It needs no sign-in: the signature made with the site's webhook secret is the credential.",
-		MaxBodyBytes: 4 << 20}
+		Description: "Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way, as JSON or, as GitHub " +
+			"can send it, as a form whose payload field holds the JSON. A push to the production branch deploys the site when it deploys automatically; " +
+			"a push to another branch deploys its preview, and deleting a branch removes it. Other events, such as GitHub's ping, are answered and " +
+			"ignored. It needs no sign-in: the signature made with the site's webhook secret is the credential.",
+		MaxBodyBytes: 4 << 20, SkipValidateBody: true,
+		RequestBody: &huma.RequestBody{Content: map[string]*huma.MediaType{"application/x-www-form-urlencoded": {Schema: &huma.Schema{
+			Type: "object", Properties: map[string]*huma.Schema{"payload": {Type: "string", Description: "The push event as JSON"}},
+		}}}}}
 	api.Describe(&op, api.Info{Kind: Site.Name(), Operation: "webhook", Risk: store.RiskMedium})
 	huma.Register(a, op, func(ctx context.Context, in *webhookInput) (*webhookOutput, error) {
 		return m.receiveWebhook(ctx, m.svc(), in)
@@ -1065,13 +1088,42 @@ func parsePush(body []byte) (push, error) {
 	return out, nil
 }
 
+// pushBody is the push's JSON: the body, or the payload field of a form.
+func pushBody(in *webhookInput) ([]byte, error) {
+	if !in.form {
+		return in.RawBody, nil
+	}
+	form, err := url.ParseQuery(string(in.RawBody))
+	if err != nil {
+		return nil, err
+	}
+	if !form.Has("payload") {
+		return nil, errors.New("the form has no payload")
+	}
+	return []byte(form.Get("payload")), nil
+}
+
+// isPush reports whether a delivery is a push. Gitea and Forgejo name the
+// event in GitHub's header as well as their own, so every header there
+// has to say push; a delivery that names no event is taken for one.
+func isPush(events ...string) bool {
+	for _, e := range events {
+		switch strings.ToLower(strings.TrimSpace(e)) {
+		case "", "push", "push hook":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // verifySignature checks a push against the site's webhook secret: an
 // HMAC-SHA256 of the body, or GitLab's token.
 func verifySignature(secret []byte, in *webhookInput) bool {
 	mac := hmac.New(sha256.New, secret)
 	mac.Write(in.RawBody)
 	want := mac.Sum(nil)
-	for _, sig := range []string{strings.TrimPrefix(in.Signature, "sha256="), in.GiteaSign} {
+	for _, sig := range []string{strings.TrimPrefix(in.Signature, "sha256="), in.GiteaSign, in.ForgejoSign} {
 		if got, err := hex.DecodeString(sig); err == nil && len(got) == len(want) && hmac.Equal(got, want) {
 			return true
 		}
@@ -1089,13 +1141,16 @@ func (m *Module) receiveWebhook(ctx context.Context, svc *modules.Services, in *
 	if err != nil || !verifySignature(secret, in) {
 		return nil, ErrBadWebhook.New()
 	}
-	event := strings.ToLower(in.Event + in.GiteaEvent + in.GitLabEvt)
-	if event != "" && event != "push" && event != "push hook" {
+	if !isPush(in.Event, in.GiteaEvent, in.ForgejoEvent, in.GitLabEvt) {
 		return &webhookOutput{Status: http.StatusOK, Body: WebhookResult{Result: "ignored", Reason: "only pushes deploy"}}, nil
 	}
-	p, err := parsePush(in.RawBody)
+	body, err := pushBody(in)
 	if err != nil {
-		return nil, ErrUploadBad.New("reason", "the push can't be read")
+		return nil, ErrBadPush.New()
+	}
+	p, err := parsePush(body)
+	if err != nil {
+		return nil, ErrBadPush.New()
 	}
 	branch, ok := strings.CutPrefix(p.Ref, "refs/heads/")
 	if !ok || !branchPattern.MatchString(branch) {

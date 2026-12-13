@@ -6,7 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	neturl "net/url"
+	"strings"
 	"testing"
+
+	"github.com/danielgtaylor/huma/v2/humatest"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -97,5 +102,104 @@ func TestWebhookDeploysAndPreviews(t *testing.T) {
 	}
 	if len(e.edge.routesOf(p.ID)) != 0 {
 		t.Error("the removed preview still has its route")
+	}
+}
+
+// Git hosts reach the webhook over HTTP with headers and encodings of
+// their own, and the API takes the push as they send it: JSON, which the
+// host's schema and not the API's describes, or a form whose payload field
+// holds the JSON, as GitHub sends it unless told otherwise. Gitea and
+// Forgejo name the event in GitHub's header as well as their own.
+func TestWebhookOverHTTP(t *testing.T) {
+	e := newTestEnv(t)
+	url := "https://git.example.com/acme/app.git"
+	heads := SimulateRepository(url, map[string]SimCommit{
+		"main":      {Author: "Ann", Message: "Launch", Files: map[string]string{"index.html": "<h1>App</h1>"}},
+		"feature/x": {Author: "Bo", Message: "Try X", Files: map[string]string{"index.html": "<h1>X</h1>"}},
+		"feature/y": {Author: "Cy", Message: "Try Y", Files: map[string]string{"index.html": "<h1>Y</h1>"}},
+		"feature/z": {Author: "Di", Message: "Try Z", Files: map[string]string{"index.html": "<h1>Z</h1>"}},
+	})
+	s := e.create(t, SiteSpec{Name: "app", Domains: []SiteDomain{{Name: "app.example.com"}}, Stack: StackStatic,
+		Source:   SiteSource{Type: SourceGit, Git: GitSource{URL: url, AutoDeploy: true}},
+		Previews: PreviewSettings{Enabled: true}}, map[string]string{"source.git.webhookSecret": "s3cret"})
+	_, a := humatest.New(t)
+	e.mod.RegisterAPI(a, e.Services)
+	path := "/api/v1/web/webhooks/" + string(s.ID)
+	sign := func(secret, body string) string {
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte(body))
+		return hex.EncodeToString(mac.Sum(nil))
+	}
+	push := func(branch string) string {
+		raw, _ := json.Marshal(map[string]any{"ref": "refs/heads/" + branch, "after": heads[branch], "head_commit": map[string]any{"message": "Push"}})
+		return string(raw)
+	}
+	form := func(json string) string { return neturl.Values{"payload": {json}}.Encode() }
+
+	for _, c := range []struct {
+		name    string
+		body    string
+		headers func(body string) []any
+		code    int
+		result  string
+	}{
+		{"a GitHub push", push("main"), func(b string) []any {
+			return []any{"Content-Type: application/json", "X-GitHub-Event: push", "X-Hub-Signature-256: sha256=" + sign("s3cret", b)}
+		}, http.StatusAccepted, "deployed"},
+		{"a GitHub push as a form", form(push("feature/x")), func(b string) []any {
+			return []any{"Content-Type: application/x-www-form-urlencoded", "X-GitHub-Event: push", "X-Hub-Signature-256: sha256=" + sign("s3cret", b)}
+		}, http.StatusAccepted, "previewed"},
+		{"a Gitea push", push("feature/y"), func(b string) []any {
+			return []any{"Content-Type: application/json", "X-GitHub-Event: push", "X-Gitea-Event: push", "X-Gogs-Event: push",
+				"X-Gitea-Signature: " + sign("s3cret", b), "X-Hub-Signature-256: sha256=" + sign("s3cret", b)}
+		}, http.StatusAccepted, "previewed"},
+		{"a Forgejo push", push("feature/z"), func(b string) []any {
+			return []any{"Content-Type: application/json; charset=utf-8", "X-GitHub-Event: push", "X-Gitea-Event: push", "X-Forgejo-Event: push",
+				"X-Forgejo-Signature: " + sign("s3cret", b)}
+		}, http.StatusAccepted, "previewed"},
+		{"a GitLab push", push("main"), func(string) []any {
+			return []any{"Content-Type: application/json", "X-Gitlab-Event: Push Hook", "X-Gitlab-Token: s3cret"}
+		}, http.StatusAccepted, "deployed"},
+		{"GitHub's ping", `{"zen":"Keep it logically awesome.","hook_id":1}`, func(b string) []any {
+			return []any{"Content-Type: application/json", "X-GitHub-Event: ping", "X-Hub-Signature-256: sha256=" + sign("s3cret", b)}
+		}, http.StatusOK, "ignored"},
+		{"a Gitea issue", `{"action":"opened"}`, func(b string) []any {
+			return []any{"Content-Type: application/json", "X-GitHub-Event: issues", "X-Gitea-Event: issues", "X-Gitea-Signature: " + sign("s3cret", b)}
+		}, http.StatusOK, "ignored"},
+		{"a push with a bad signature", push("main"), func(b string) []any {
+			return []any{"Content-Type: application/json", "X-GitHub-Event: push", "X-Hub-Signature-256: sha256=" + sign("wrong", b)}
+		}, http.StatusUnauthorized, ""},
+		{"a form without the push", "zen=hi", func(b string) []any {
+			return []any{"Content-Type: application/x-www-form-urlencoded", "X-GitHub-Event: push", "X-Hub-Signature-256: sha256=" + sign("s3cret", b)}
+		}, http.StatusUnprocessableEntity, ""},
+		{"a body that isn't JSON", "not json", func(b string) []any {
+			return []any{"Content-Type: application/json", "X-GitHub-Event: push", "X-Hub-Signature-256: sha256=" + sign("s3cret", b)}
+		}, http.StatusUnprocessableEntity, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			resp := a.Post(path, append(c.headers(c.body), strings.NewReader(c.body))...)
+			if resp.Code != c.code {
+				t.Fatalf("%d %s", resp.Code, resp.Body)
+			}
+			if c.code == http.StatusUnprocessableEntity && !strings.Contains(resp.Body.String(), "can't be read") {
+				t.Errorf("an unreadable push is answered with %s", resp.Body)
+			}
+			if c.result == "" {
+				return
+			}
+			var res WebhookResult
+			if err := json.Unmarshal(resp.Body.Bytes(), &res); err != nil || res.Result != c.result {
+				t.Errorf("the push did %q (%s): %s", res.Result, res.Reason, resp.Body)
+			}
+			e.Settle(t)
+		})
+	}
+	for _, branch := range []string{"feature/x", "feature/y", "feature/z"} {
+		if p := e.previewOf(t, s.ID, branch); p == nil || p.Status.Commit != heads[branch] {
+			t.Errorf("%s has no preview of its push: %+v", branch, p)
+		}
+	}
+	if s := e.site(t, s.ID); len(s.Status.Releases) == 0 || s.Status.Releases[0].Commit != heads["main"] {
+		t.Errorf("production didn't deploy the pushes: %+v", s.Status.Releases)
 	}
 }
