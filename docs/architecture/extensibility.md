@@ -111,7 +111,7 @@ A built-in theme editor shows a live preview on real screens with a contrast che
 
 ## Catalogs
 
-- **The official catalog** lives in `catalog/` in this repository. Its index is built and signed in CI and published as a release asset. Panels fetch it daily when the marketplace module is on, and never otherwise.
+- **The official catalog** lives in `catalog/` in this repository. Its index is built and signed in CI and published as a release asset. Panels fetch it daily when the marketplace module is on, and as soon as the module is turned on, and never otherwise.
 - **Third-party catalogs** are added by an admin from a URL. Their index must be signed by the key the admin trusted when adding them.
 - **Item kinds:** `app`, `runtime`, `service`, `stack`, `dns-template`, `automation`, `tuning-preset`, `model`, `theme`, `addon`.
 - **Licensing:** catalogs, including ours, may offer software that isn't open source. Every item shows its license class (open source, free to use, or proprietary). Nothing that isn't open source is ever installed by default, and installing it shows a clear notice first. AI models only need to be free to download and use.

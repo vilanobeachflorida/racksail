@@ -212,6 +212,8 @@ type Catalogs struct {
 	// files a screen asks for at once, such as the marketplace's icons,
 	// fetch it once.
 	archives map[store.ID]*sync.Mutex
+	// due has Run fetch what is due without waiting for its next look.
+	due chan struct{}
 }
 
 // NewCatalogs builds the catalog client.
@@ -228,7 +230,7 @@ func NewCatalogs(opts CatalogOptions) *Catalogs {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Catalogs{opts: opts, indexes: map[store.ID]*Index{}, archives: map[store.ID]*sync.Mutex{}}
+	return &Catalogs{opts: opts, indexes: map[store.ID]*Index{}, archives: map[store.ID]*sync.Mutex{}, due: make(chan struct{}, 1)}
 }
 
 func (c *Catalogs) active() bool { return c.opts.Active == nil || c.opts.Active() }
@@ -950,7 +952,8 @@ func (c *Catalogs) Boot(ctx context.Context, submit func(ctx context.Context, re
 const syncEvery = 24 * time.Hour
 
 // Run fetches every catalog that is on once a day while the marketplace
-// module is on, until ctx ends.
+// module is on, until ctx ends. It looks every hour, and at once when
+// FetchDue asks.
 func (c *Catalogs) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
@@ -962,7 +965,21 @@ func (c *Catalogs) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-c.due:
 		}
+	}
+}
+
+// FetchDue has Run fetch the catalogs that are due now rather than at its
+// next look: those never fetched, those not fetched for a day and those
+// whose last fetch failed. The marketplace module asks as it is turned on,
+// since catalogs added while it was off, as the official one is on a new
+// panel, weren't fetched then.
+func (c *Catalogs) FetchDue() {
+	select {
+	case c.due <- struct{}{}:
+	default:
+		// A look is already on its way.
 	}
 }
 
