@@ -43378,7 +43378,7 @@
           },
           "onUpload": {
             "default": true,
-            "description": "Also scan files as they are uploaded through the file manager, and sites' new releases as they are deployed",
+            "description": "Also scan files as they are uploaded, saved, extracted, compressed, copied, moved, renamed or brought back from the trash in the file manager, and sites' new releases as they are deployed",
             "type": "boolean"
           },
           "paths": {

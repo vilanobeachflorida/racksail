@@ -33,6 +33,14 @@ type ActivityReader interface {
 	Activity(ctx context.Context) ([]RouteActivity, error)
 }
 
+// Listener says where the edge listens now, with an address whose port was
+// left to the system, port 0, given with the port it got, as racksail
+// dev's edge can be told to. An address is empty until the edge listens
+// on it.
+type Listener interface {
+	Listening(ctx context.Context) (httpAddr, httpsAddr string, err error)
+}
+
 var (
 	_ CachePurger         = (*Link)(nil)
 	_ AccessLogReader     = (*Link)(nil)

@@ -27494,7 +27494,7 @@
             "type": "integer"
           },
           "reason": {
-            "description": "Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error",
+            "description": "Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, an error, the sign-in it was opened with ended, its person lost the permission, the root terminal was turned off, or the account's shell access went",
             "enum": [
               "closed",
               "idle",
@@ -27503,6 +27503,10 @@
               "stopped",
               "interrupted",
               "error",
+              "signed_out",
+              "denied",
+              "root_off",
+              "no_shell",
               ""
             ],
             "type": "string"
@@ -27750,6 +27754,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "expiresAt": {
+            "description": "When the upload is let go unless it is finished first: an hour after its last piece arrived, or after it started while it has none, and a day after it started at the latest",
+            "format": "date-time",
+            "type": "string"
+          },
           "id": {
             "description": "The upload",
             "type": "string"
@@ -27798,7 +27807,27 @@
           "received",
           "bytes",
           "complete",
-          "createdAt"
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "FilesUploads": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The account's uploads under way, the oldest first",
+            "items": {
+              "$ref": "#/components/schemas/FilesUpload"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -60473,12 +60502,13 @@
             "type": "string"
           },
           "trigger": {
-            "description": "What started it",
+            "description": "What started it: its schedule, someone, an upload, a site's release going live, or the file manager putting files in place",
             "enum": [
               "schedule",
               "manual",
               "upload",
-              "deploy"
+              "deploy",
+              "files"
             ],
             "type": "string"
           }
@@ -60774,7 +60804,7 @@
           },
           "onUpload": {
             "default": true,
-            "description": "Also scan files as they are uploaded through the file manager, and sites' new releases as they are deployed",
+            "description": "Also scan files as they are uploaded, saved, extracted, compressed, copied, moved, renamed or brought back from the trash in the file manager, and sites' new releases as they are deployed",
             "type": "boolean"
           },
           "paths": {
@@ -77054,7 +77084,7 @@
     },
     "/api/v1/ai/mcp": {
       "post": {
-        "description": "The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, run a command, let in a key, a person or an address they name, change who may reach the server or what it serves, set a secret, or bring back what the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link that signs in, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.",
+        "description": "The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools whose changes are change sets take dryRun, to preview the change first, and a tool without it doesn't run when asked for a preview; those that route mail or reach an address they name, run a command, let in a key, a person or an address they name, change who may reach the server or what it serves, write an account's files, set a secret, or bring back what the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link that signs in and those that write files, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.",
         "operationId": "callAiMcp",
         "parameters": [
           {
@@ -120512,8 +120542,62 @@
       }
     },
     "/api/v1/files/accounts/{account}/uploads": {
+      "get": {
+        "description": "Lists the uploads of an account's files that were started and not yet finished, cancelled or let go, with the pieces the server has of each, so one left behind, as when its page was closed, can be carried on with or cancelled.",
+        "operationId": "listFilesUploads",
+        "parameters": [
+          {
+            "description": "The account whose files these are",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "The account whose files these are",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesUploads"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List an account's uploads under way",
+        "tags": [
+          "Files and terminal"
+        ],
+        "x-racksail-kind": "core.account",
+        "x-racksail-operation": "uploads under way",
+        "x-racksail-permission": "files.file.read",
+        "x-racksail-risk": "read"
+      },
       "post": {
-        "description": "Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An upload left unfinished is removed after a day.",
+        "description": "Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An account has at most four uploads under way, and each has to fit in what its files' quota or its plan's limit on their space leaves and in the room the server has to spare. An upload is let go an hour after its last piece arrived, or after it started while it has none, and a day after it started at the latest, unless it is finished first.",
         "operationId": "startFilesUpload",
         "parameters": [
           {

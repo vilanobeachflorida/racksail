@@ -448,14 +448,21 @@ export function specApi({
         return new Response(null, { status: 204 });
       }
       const answer = sample(op.answer, 0, options);
-      // The page a cursor asks for is the last, so reading every page ends.
+      // The page a cursor asks for is the last, so reading every page ends,
+      // and holds nothing more, as the first held the one item there is.
       if (
         new URL(request.url).searchParams.has("cursor") &&
         answer !== null &&
         typeof answer === "object" &&
         "next" in answer
       ) {
-        delete (answer as { next?: unknown }).next;
+        const page = answer as Record<string, unknown>;
+        delete page.next;
+        for (const [key, value] of Object.entries(page)) {
+          if (Array.isArray(value)) {
+            page[key] = [];
+          }
+        }
       }
       const of = request.method === "GET" ? kindAt(pathname) : undefined;
       return json(of ? ofKind(answer, of) : answer);

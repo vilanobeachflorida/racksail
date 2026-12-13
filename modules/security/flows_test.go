@@ -737,7 +737,7 @@ func TestUploadsAreScannedIntoTheInbox(t *testing.T) {
 	put(t, e, files, scope.ID, acct.Spec.Slug, "sites/blog/wp-content/uploads/cache.php", "<?php system($_GET['c']);")
 	if err := e.Events.Publish(ctx, events.Event{
 		Type: "files.upload.finished", Severity: events.SeverityInfo, Scope: scope,
-		Data: mustJSON(uploadEvent{Account: scope.ID, Paths: []string{"sites/blog/wp-content/uploads/cache.php"}}),
+		Data: mustJSON(filesEvent{Account: scope.ID, Paths: []string{"sites/blog/wp-content/uploads/cache.php"}}),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -779,13 +779,178 @@ func TestUploadsAreScannedIntoTheInbox(t *testing.T) {
 	}
 }
 
+// Files the file manager puts in place otherwise than by uploading them,
+// by saving, extracting, copying, moving, renaming or bringing them back
+// from the trash, are scanned as uploads are, by each scan that scans new
+// files: an archive extracted into a folder that holds the paths a scan
+// reads has those paths scanned, and files outside them aren't.
+func TestFilesPutInPlaceAreScanned(t *testing.T) {
+	files := capabilitiestest.NewFiles()
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(files), m)...)
+	e.TurnOn(t, "files")
+	e.TurnOn(t, "security")
+	scope := e.Account(t)
+	acct, err := account.Kind.Get(ctx, e.Store, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Scan", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Scan.Name(), Scope: scope, Spec: mustJSON(ScanSpec{Name: "sites", WebShells: true, OnUpload: true, Schedule: ScheduleOff, Paths: []string{"sites"}}),
+	}}})
+	put(t, e, files, scope.ID, acct.Spec.Slug, "sites/blog/saved.php", "<?php system($_GET['c']);")
+	put(t, e, files, scope.ID, acct.Spec.Slug, "sites/blog/theme/unpacked.php", "<?php eval($_POST['x']);")
+	put(t, e, files, scope.ID, acct.Spec.Slug, "sites/blog/restored.php", "<?php system($_REQUEST['c']);")
+	put(t, e, files, scope.ID, acct.Spec.Slug, "private/kept.php", "<?php system($_GET['c']);")
+	placed := func(typ string, paths ...string) {
+		t.Helper()
+		if err := e.Events.Publish(ctx, events.Event{Type: typ, Severity: events.SeverityInfo, Scope: scope,
+			Data: mustJSON(filesEvent{Account: scope.ID, Paths: paths})}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	findings := func(want int) []Finding {
+		t.Helper()
+		var found []Finding
+		for deadline := time.Now().Add(10 * time.Second); len(found) < want && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+			rows, _ := m.records().list(ctx, recordQuery{Kind: recFinding, All: true})
+			found = decodeRows[Finding](rows)
+		}
+		e.Settle(t)
+		rows, _ := m.records().list(ctx, recordQuery{Kind: recFinding, All: true})
+		return decodeRows[Finding](rows)
+	}
+
+	// Saved, and saved outside what the scan reads.
+	placed("files.file.written", "sites/blog/saved.php", "private/kept.php")
+	if found := findings(1); len(found) != 1 || found[0].Path != "sites/blog/saved.php" {
+		t.Fatalf("findings after saving = %+v", found)
+	}
+	// Extracted into the account's folder, which holds the sites the
+	// scan reads.
+	placed("files.file.written", "")
+	found := findings(3)
+	var paths []string
+	for _, f := range found {
+		paths = append(paths, f.Path)
+	}
+	slices.Sort(paths)
+	if want := []string{"sites/blog/restored.php", "sites/blog/saved.php", "sites/blog/theme/unpacked.php"}; !slices.Equal(paths, want) {
+		t.Fatalf("findings after extracting = %v", paths)
+	}
+	// Brought back from the trash.
+	placed("files.file.restored", "sites/blog/restored.php")
+	findings(3)
+
+	runs, _ := m.records().list(ctx, recordQuery{Kind: recRun, All: true})
+	r := decodeRows[Run](runs)
+	if len(r) != 3 {
+		t.Fatalf("runs = %+v", r)
+	}
+	for _, run := range r {
+		if run.Trigger != "files" {
+			t.Errorf("a run of new files the file manager put in place was started by %q", run.Trigger)
+		}
+	}
+}
+
+// What a scan finds shows once in the attention inbox, as the module's own
+// item, not again as the alert of its event, and goes once the file is
+// quarantined.
+func TestFindingsShowOnceInTheInbox(t *testing.T) {
+	files := capabilitiestest.NewFiles()
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(files), m)...)
+	e.TurnOn(t, "files")
+	e.TurnOn(t, "security")
+	scope := e.Account(t)
+	acct, err := account.Kind.Get(ctx, e.Store, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Scan", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Scan.Name(), Scope: scope, Spec: mustJSON(ScanSpec{Name: "uploads", WebShells: true, OnUpload: true, Schedule: ScheduleOff}),
+	}}})
+	put(t, e, files, scope.ID, acct.Spec.Slug, "sites/blog/cache.php", "<?php system($_GET['c']);")
+	if err := e.Events.Publish(ctx, events.Event{Type: "files.upload.finished", Severity: events.SeverityInfo, Scope: scope,
+		Data: mustJSON(filesEvent{Account: scope.ID, Paths: []string{"sites/blog/cache.php"}})}); err != nil {
+		t.Fatal(err)
+	}
+	var found []Finding
+	for deadline := time.Now().Add(10 * time.Second); len(found) == 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		rows, _ := m.records().list(ctx, recordQuery{Kind: recFinding, All: true})
+		found = decodeRows[Finding](rows)
+	}
+	e.Settle(t)
+	if len(found) != 1 {
+		t.Fatalf("findings = %+v", found)
+	}
+	sources := []inbox.Registration{{Name: "alerts", Source: inbox.Alerts{Events: e.Events}}}
+	for _, r := range m.InboxSources(e.Services) {
+		r.Owner = "security"
+		sources = append(sources, r)
+	}
+	box := inbox.New(t.Context(), inbox.Options{Sources: sources})
+	about := func() []string {
+		t.Helper()
+		res, err := box.List(ctx, inbox.Query{All: true}, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, it := range res.Items {
+			if it.Params["path"] == found[0].Path || (it.Event != nil && it.Event.Type == EventFindingCreated) {
+				out = append(out, it.ID)
+			}
+		}
+		return out
+	}
+	if got := about(); len(got) != 1 || got[0] != "security.finding/"+found[0].ID {
+		t.Errorf("the inbox shows the finding as %v", got)
+	}
+	f := found[0]
+	if _, err := m.quarantine(ctx, &f, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.putFinding(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if got := about(); len(got) != 0 {
+		t.Errorf("the inbox still shows a quarantined finding as %v", got)
+	}
+}
+
+// What a scan reads of files put at a path: all of them below one of its
+// paths, and otherwise its paths below them.
+func TestWithin(t *testing.T) {
+	for _, c := range []struct {
+		p     string
+		roots []string
+		want  []string
+	}{
+		{"sites/blog/a.php", nil, []string{"sites/blog/a.php"}},
+		{"", nil, []string{""}},
+		{"sites/blog/a.php", []string{"sites"}, []string{"sites/blog/a.php"}},
+		{"sites", []string{"sites"}, []string{"sites"}},
+		{"", []string{"sites", "public_html"}, []string{"sites", "public_html"}},
+		{"sites", []string{"sites/blog", "sitesmore", "mail"}, []string{"sites/blog"}},
+		{"private/a.php", []string{"sites"}, nil},
+	} {
+		if got := within(c.p, c.roots); !slices.Equal(got, c.want) {
+			t.Errorf("within(%q, %q) = %q, want %q", c.p, c.roots, got, c.want)
+		}
+	}
+}
+
 // A burst of uploads past what the subscription holds is read back from
 // the timeline, each upload handed over once.
 func TestDroppedUploadsAreCaughtUp(t *testing.T) {
 	m := New()
 	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
 	e.TurnOn(t, "security")
-	feed := m.followUploads(ctx)
+	feed := m.followFiles(ctx)
 	if feed == nil || feed.log == nil {
 		t.Fatal("the uploads aren't followed from the timeline")
 	}
@@ -794,7 +959,7 @@ func TestDroppedUploadsAreCaughtUp(t *testing.T) {
 	for i := range burst {
 		if err := e.Events.Publish(ctx, events.Event{
 			Type: eventUploadFinished, Severity: events.SeverityInfo, Scope: store.ServerScope(),
-			Data: mustJSON(uploadEvent{Paths: []string{fmt.Sprintf("u%d", i)}}),
+			Data: mustJSON(filesEvent{Paths: []string{fmt.Sprintf("u%d", i)}}),
 		}); err != nil {
 			t.Fatal(err)
 		}

@@ -138,7 +138,16 @@ To push metrics instead, give an OpenTelemetry collector's OTLP/HTTP address und
 
 ## Settings
 
-**Settings → Monitoring** sets how long metrics are kept at each resolution, the journals' limits and whether Racksail sets them, how many days of access logs are kept, whether visitors are counted and whose visits aren't, the early warnings' thresholds, whether security updates and vulnerabilities are looked for, and the OpenTelemetry collector. Every change is previewed first.
+**Settings → Monitoring** keeps its settings in groups, and every change is previewed first:
+
+| Setting | What it does |
+|---|---|
+| Metrics | How long metrics are kept at each resolution: per minute, hourly and daily |
+| Logs | Whether Racksail sets the journals' limits, and how large and how old the server's journal and each account's may get; how many days of access logs are kept; and whether the server's logs are passed to syslog too |
+| Visitor analytics | Whether visitors are counted on the sites, and the addresses whose visits aren't |
+| Early warnings | The early warnings to leave out, and when the others warn: how soon a disk may fill, how many failed sign-ins count as an attack, and how many times the usual server errors and outgoing mail count as a spike |
+| Security | Whether Debian's security updates are looked for, and whether osv.dev is asked about the runtimes' vulnerabilities |
+| OpenTelemetry | The OpenTelemetry collector metrics are sent to, the headers sent with them and how often they go |
 
 ## Backups
 

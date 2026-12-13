@@ -1,8 +1,11 @@
 package ai
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 )
@@ -223,6 +226,221 @@ func TestRedactorKeepsWhereSecretsAre(t *testing.T) {
 	} {
 		if out := r.Text(text); strings.Contains(out, secret) || !strings.Contains(out, "[secret-") {
 			t.Errorf("%q became %q", text, out)
+		}
+	}
+}
+
+// The secrets that the settings files of the apps sites run hold stay
+// from the model when a tool reads the file, in whichever form the file
+// gives them, and what isn't secret, the code that reads a secret from
+// elsewhere among it, stays as the file has it.
+func TestRedactorReplacesWhatSettingsFilesHold(t *testing.T) {
+	for file, c := range map[string]struct {
+		content string
+		secrets []string
+		kept    []string
+	}{
+		"wp-config.php": {
+			content: "<?php\ndefine( 'DB_NAME', 'wordpress' );\ndefine( 'DB_PASSWORD', 'wp-Db-Pass-2026' );\n" +
+				"define('AUTH_KEY',         'g;Lr4k YT}p=Xc|2026|Hq9');\ndefine('SECURE_AUTH_KEY',  'Sa-key-2026-7Yh*Lm');\n" +
+				"define('LOGGED_IN_KEY',    'Li-key-2026-Qw8&Er');\ndefine('NONCE_KEY',        'Nc-key-2026-Zx5^Cv');\n" +
+				"define('AUTH_SALT',        'Au-salt-2026-Bn3%Mq');\ndefine('SECURE_AUTH_SALT', 'Sa-salt-2026-Pl0#Ok');\n" +
+				"define('LOGGED_IN_SALT',   'Li-salt-2026-Ij9@Uh');\ndefine('NONCE_SALT',       'Nc-salt-2026-Yg7!Tf');\n" +
+				"define( 'WP_DEBUG', false );\n",
+			secrets: []string{"wp-Db-Pass-2026", "g;Lr4k YT}p=Xc|2026|Hq9", "Sa-key-2026-7Yh*Lm", "Li-key-2026-Qw8&Er", "Nc-key-2026-Zx5^Cv",
+				"Au-salt-2026-Bn3%Mq", "Sa-salt-2026-Pl0#Ok", "Li-salt-2026-Ij9@Uh", "Nc-salt-2026-Yg7!Tf"},
+			kept: []string{"define( 'DB_NAME', 'wordpress' );", "define( 'DB_PASSWORD', '[secret-", "define('NONCE_SALT',       '[secret-",
+				"define( 'WP_DEBUG', false );"},
+		},
+		"sites/default/settings.php": {
+			content: "<?php\n$databases['default']['default'] = [\n  'database' => 'drupal',\n  'username' => 'drupal',\n" +
+				"  'password' => 'drupal-Db-2026',\n  'host' => 'localhost',\n];\n$settings['hash_salt'] = 'drupal-hash-salt-2026-a1b2c3';\n",
+			secrets: []string{"drupal-Db-2026", "drupal-hash-salt-2026-a1b2c3"},
+			kept:    []string{"'username' => 'drupal',", "'host' => 'localhost',", "'password' => '[secret-", "$settings['hash_salt'] = '[secret-"},
+		},
+		"app/etc/env.php": {
+			content: "<?php\nreturn [\n    'crypt' => [\n        'key' => 'f3a9c1e07b5d4a2e9c8b7a6f5e4d3c2b'\n    ],\n" +
+				"    'db' => ['connection' => ['default' => ['host' => 'localhost', 'password' => 'magento-Db-2026']]],\n" +
+				"    'translate' => ['key' => 'checkout.title'],\n];\n",
+			secrets: []string{"f3a9c1e07b5d4a2e9c8b7a6f5e4d3c2b", "magento-Db-2026"},
+			kept:    []string{"'key' => '[secret-", "'host' => 'localhost'", "'key' => 'checkout.title'"},
+		},
+		"config.json": {
+			content: "{\n  \"database\": {\"user\": \"ghost\", \"password\": \"json-Db-2026\"},\n  \"apiKey\": \"json-api-2026-0a1b\",\n" +
+				"  \"secret\": \"json-secret-2026\",\n  \"url\": \"https://blog.example.com\"\n}\n",
+			secrets: []string{"json-Db-2026", "json-api-2026-0a1b", "json-secret-2026"},
+			kept:    []string{`"user": "ghost"`, `"password": "[secret-`, `"apiKey": "[secret-`, `"url": "https://blog.example.com"`},
+		},
+		"mysite/settings.py": {
+			content: "SECRET_KEY = 'django-insecure-2026-q9w8e7r6'\nDATABASES = {\n    'default': {\n        'NAME': 'shop',\n" +
+				"        'PASSWORD': 'django-Db-2026',\n        'HOST': os.environ.get('DB_HOST'),\n    }\n}\n",
+			secrets: []string{"django-insecure-2026-q9w8e7r6", "django-Db-2026"},
+			kept:    []string{"'NAME': 'shop',", "'PASSWORD': '[secret-", "'HOST': os.environ.get('DB_HOST'),"},
+		},
+		".env": {
+			content: "APP_NAME=Shop\nAPP_KEY=base64:2fl+Ktvkfl+Fuz4Qp/A75G2RTiWVA/ZoKZvp6fiiM10=\nDB_PASSWORD=laravel-Db-2026\n" +
+				"MAIL_PASSWORD=${SMTP_PASSWORD}\n",
+			secrets: []string{"2fl+Ktvkfl+Fuz4Qp/A75G2RTiWVA/ZoKZvp6fiiM10=", "laravel-Db-2026"},
+			kept:    []string{"APP_NAME=Shop", "APP_KEY=[secret-", "DB_PASSWORD=[secret-", "MAIL_PASSWORD=${SMTP_PASSWORD}"},
+		},
+		"config/database.php": {
+			content: "<?php\nreturn ['mysql' => [\n    'password' => env('DB_PASSWORD', ''),\n    'username' => $_ENV['DB_USERNAME'],\n" +
+				"    'secret' => $this->secret,\n]];\n",
+			kept: []string{"'password' => env('DB_PASSWORD', ''),", "'username' => $_ENV['DB_USERNAME'],", "'secret' => $this->secret,"},
+		},
+		"config/config.php": {
+			content: "<?php\n$CONFIG = array (\n  'passwordsalt' => 'nc-salt-2026-AbCdEf',\n  'secret' => 'nc-secret-2026-GhIjKl',\n" +
+				"  'dbuser' => 'oc_admin',\n  'dbpassword' => 'nc-Db-2026',\n);\n",
+			secrets: []string{"nc-salt-2026-AbCdEf", "nc-secret-2026-GhIjKl", "nc-Db-2026"},
+			kept:    []string{"'dbuser' => 'oc_admin',", "'dbpassword' => '[secret-"},
+		},
+		"config.yml": {
+			content: "\"password\": yaml-Db-2026\n'api_key': yaml-api-2026\nsmtp_pass: yaml-smtp-2026\nusername: shop\n",
+			secrets: []string{"yaml-Db-2026", "yaml-api-2026", "yaml-smtp-2026"},
+			kept:    []string{"\"password\": [secret-", "'api_key': [secret-", "username: shop"},
+		},
+		"WEB-INF/config.xml": {
+			content: "<datasource>\n  <user>app</user>\n  <password>xml-Db-2026</password>\n  <token><![CDATA[xml-token-2026]]></token>\n</datasource>\n",
+			secrets: []string{"xml-Db-2026", "xml-token-2026"},
+			kept:    []string{"<user>app</user>", "<password>[secret-", "<token><![CDATA[[secret-"},
+		},
+		"config/secrets.rb": {
+			content: "DB = { :password => 'ruby-Db-2026', host => 'localhost' }\nMAIL = { password => ruby-mail-2026 }\n",
+			secrets: []string{"ruby-Db-2026", "ruby-mail-2026"},
+			kept:    []string{":password => '[secret-", "host => 'localhost'", "password => [secret-"},
+		},
+		"Web.config": {
+			content: "<add name=\"Db\" connectionString=\"Server=db;Database=shop;User Id=app;Password=conn-Db-2026;\" />\n" +
+				"Environment=\"DB_PASSWORD=unit-Db-2026\"\n<appSettings>\n  <add key=\"Title\" value=\"Shop\" />\n" +
+				"  <add key=\"ApiSecret\" value=\"net-api-2026-Zq7\" />\n  <add value='net-token-2026-Wx4' key='StripeToken'/>\n" +
+				"  <add key=\"CacheKey\" value=\"home-page\" />\n</appSettings>\n",
+			secrets: []string{"conn-Db-2026", "unit-Db-2026", "net-api-2026-Zq7", "net-token-2026-Wx4"},
+			kept: []string{"Server=db;Database=shop;User Id=app;Password=[secret-", "Environment=\"DB_PASSWORD=[secret-",
+				`<add key="Title" value="Shop" />`, `<add key="ApiSecret" value="[secret-`, `<add value='[secret-`,
+				`<add key="CacheKey" value="home-page" />`},
+		},
+		"App.config": {
+			content: "<applicationSettings>\n  <Shop.Properties.Settings>\n    <setting name=\"ApiKey\" serializeAs=\"String\">\n" +
+				"      <value>net-settings-2026-Rt5</value>\n    </setting>\n    <setting name=\"Endpoint\" serializeAs=\"String\">\n" +
+				"      <value>https://api.example.com</value>\n    </setting>\n  </Shop.Properties.Settings>\n</applicationSettings>\n",
+			secrets: []string{"net-settings-2026-Rt5"},
+			kept:    []string{"<value>[secret-", "<value>https://api.example.com</value>"},
+		},
+		"phpunit.xml": {
+			content: "<php>\n  <env name=\"APP_ENV\" value=\"testing\"/>\n  <env name=\"DB_PASSWORD\" value=\"phpunit-Db-2026\" force=\"true\"/>\n</php>\n",
+			secrets: []string{"phpunit-Db-2026"},
+			kept:    []string{`<env name="APP_ENV" value="testing"/>`, `<env name="DB_PASSWORD" value="[secret-`},
+		},
+		"applicationContext.xml": {
+			content: "<bean id=\"db\" class=\"org.example.DataSource\">\n  <property name=\"username\" value=\"shop\"/>\n" +
+				"  <property name=\"password\"\n            value=\"spring-Db-2026\"/>\n</bean>\n<entry key=\"mail.smtp.password\">java-mail-2026</entry>\n",
+			secrets: []string{"spring-Db-2026", "java-mail-2026"},
+			kept:    []string{`<property name="username" value="shop"/>`, `value="[secret-`, `<entry key="mail.smtp.password">[secret-`},
+		},
+	} {
+		answer, err := json.Marshal(map[string]string{"path": file, "content": c.content})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var read struct {
+			Content string `json:"content"`
+		}
+		if err := json.Unmarshal(newRedactor().JSON(answer), &read); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		text := newRedactor().Text(c.content)
+		for _, out := range []string{read.Content, text} {
+			for _, s := range c.secrets {
+				if strings.Contains(out, s) {
+					t.Errorf("%s: %s reached the model:\n%s", file, s, out)
+				}
+			}
+			for _, k := range c.kept {
+				if !strings.Contains(out, k) {
+					t.Errorf("%s: %q is gone:\n%s", file, k, out)
+				}
+			}
+		}
+		if len(c.secrets) == 0 && text != c.content {
+			t.Errorf("%s changed though it holds no secret:\n%s", file, text)
+		}
+	}
+}
+
+// Redacting takes time in proportion to the text, however its settings and
+// secrets are laid out, so no message, nor any file the assistant reads,
+// such as one a customer planted, keeps a core of the panel busy: a run of
+// settings with no spaces, whose values all go on to its end, in each form
+// settings take; and thousands of passwords, each looked for wherever text
+// goes on and found again there, those that start alike among them, in a
+// file and line by line. Eight times the text takes about eight times as
+// long, not the sixty-four times it would if every setting or secret read
+// the text again.
+func TestRedactingTakesTimeInProportionToTheText(t *testing.T) {
+	file := func(s string) []byte {
+		raw, _ := json.Marshal(map[string]string{"path": "planted.txt", "content": s})
+		return raw
+	}
+	// passwords gives passwords as settings, then each again on its own.
+	passwords := func(n int) string {
+		var given, again strings.Builder
+		for i := 0; given.Len()+again.Len() < n; i++ {
+			fmt.Fprintf(&given, "password=Pw-%08d-2026x\n", i)
+			fmt.Fprintf(&again, "Pw-%08d-2026x\n", i)
+		}
+		return given.String() + again.String()
+	}
+	// Each text is redacted at a size and at eight times that; passwords
+	// are many, so what each costs shows past what the settings cost.
+	type doc struct {
+		size int
+		make func(n int) []byte
+	}
+	docs := map[string]doc{
+		"name=value":     {16 << 10, func(n int) []byte { return file(strings.Repeat("a=", n/2)) }},
+		"name:value":     {16 << 10, func(n int) []byte { return file(strings.Repeat("k:", n/2)) }},
+		"key=value":      {16 << 10, func(n int) []byte { return file(strings.Repeat("key=", n/4)) }},
+		"auth:value":     {16 << 10, func(n int) []byte { return file(strings.Repeat("auth:", n/5)) }},
+		"code":           {16 << 10, func(n int) []byte { return file(strings.Repeat("password=$x->", n/13)) }},
+		"quoted names":   {16 << 10, func(n int) []byte { return file(strings.Repeat(`"a": `, n/5)) }},
+		"escaped quotes": {16 << 10, func(n int) []byte { return file(strings.Repeat(`k="\"`, n/5)) }},
+		"define":         {16 << 10, func(n int) []byte { return file(strings.Repeat(`define('a',`, n/11)) }},
+		"CDATA":          {16 << 10, func(n int) []byte { return file(strings.Repeat("<a><![CDATA[", n/12) + "]]></a>") }},
+		"XML attributes": {16 << 10, func(n int) []byte { return file(strings.Repeat(`<add key="a" value="b"/>`, n/24)) }},
+		"passwords":      {64 << 10, func(n int) []byte { return file(passwords(n)) }},
+		"passwords line by line": {64 << 10, func(n int) []byte {
+			raw, _ := json.Marshal(map[string]any{"lines": strings.Split(passwords(n), "\n")})
+			return raw
+		}},
+		"passwords that start alike": {64 << 10, func(n int) []byte {
+			var b strings.Builder
+			for i := range n / 128 {
+				fmt.Fprintf(&b, "password=%s%d\n", strings.Repeat("A1", 32), i)
+			}
+			return file(b.String() + strings.Repeat("A1", n/4))
+		}},
+	}
+	took := func(doc []byte) time.Duration {
+		start := time.Now()
+		out := newRedactor().JSON(doc)
+		if strings.Contains(string(out), "-2026x") {
+			t.Errorf("a password reached the model: %.200s", out)
+		}
+		return time.Since(start)
+	}
+	for name, d := range docs {
+		small := min(took(d.make(d.size)), took(d.make(d.size)), took(d.make(d.size)))
+		limit := 20*small + 50*time.Millisecond
+		large := d.make(8 * d.size)
+		done := make(chan time.Duration, 1)
+		go func() { done <- took(large) }()
+		select {
+		case took := <-done:
+			if took > limit {
+				t.Errorf("%s: redacting %d KiB took %v, and %d KiB %v", name, 8*d.size>>10, took, d.size>>10, small)
+			}
+		case <-time.After(limit):
+			t.Errorf("%s: redacting %d KiB took longer than %v, and %d KiB %v", name, 8*d.size>>10, limit, d.size>>10, small)
 		}
 	}
 }

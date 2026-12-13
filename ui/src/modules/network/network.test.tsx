@@ -445,6 +445,26 @@ describe("the network screens", () => {
     );
   });
 
+  it("show an address the firewall allows and bans ignore once among those never banned", async () => {
+    render("/network/bans", {
+      "GET /api/v1/network/firewall": () =>
+        json({
+          items: [
+            {
+              ...firewall,
+              spec: {
+                ...(firewall.spec as Record<string, unknown>),
+                allow: ["192.0.2.7"],
+                bans: { ignore: ["192.0.2.7"] },
+              },
+            },
+          ],
+        }),
+    });
+    expect(await screen.findByText("192.0.2.7")).toBeInTheDocument();
+    expect(screen.getAllByText("192.0.2.7")).toHaveLength(1);
+  });
+
   it("say so when the firewall isn't there, rather than wait for it", async () => {
     render("/network/bans", { "GET /api/v1/network/firewall": () => json({ items: [] }) });
     const watchers = await screen.findByRole("region", { name: "Watchers" });

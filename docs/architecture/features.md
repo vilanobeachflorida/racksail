@@ -362,7 +362,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 ## 29. Migration
 
 - Migration wizard and dashboard: source, scan, plan with warnings, select, sync, preview, cutover, mail catch-up, finish or roll back
-- CWP: live, read-only over SSH (accounts, packages as plans, domains, subdomains, aliases, document roots, PHP versions, databases with users and grants, mail domains, mailboxes, aliases, forwarders, autoresponders, password hashes, DNS zones, certificates, cron jobs, FTP users as SFTP users)
+- CWP: live, read-only over SSH (accounts, packages as plans, domains, subdomains, aliases, document roots, PHP versions, databases with users and grants, mail domains, mailboxes, aliases, forwarders, autoresponders, password hashes, DNS zones, cron jobs, FTP users as SFTP users; certificates are listed and stay behind, as Racksail issues its own)
 - cPanel: cpmove archives and live transfer through a WHM API token
 - DirectAdmin and HestiaCP/VestaCP: backup archives
 - Plesk: live import over SSH

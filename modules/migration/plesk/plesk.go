@@ -185,7 +185,7 @@ var ErrNotPlesk = i18n.Define("migration.not_plesk", http.StatusUnprocessableEnt
 func init() {
 	source.Register(source.Source{
 		Name: Name, Title: "Plesk",
-		Description: "Subscriptions, sites, databases, mail, DNS zones, scheduled tasks, certificates and FTP users from a Plesk server, read over SSH as root.",
+		Description: "Subscriptions, sites, databases, mail, DNS zones, scheduled tasks and FTP users from a Plesk server, read over SSH as root.",
 		Reaches:     []source.Reach{source.ReachSSH},
 		Open: func(ctx context.Context, env source.Env) (hooks.Importer, error) {
 			if env.Session == nil || env.Settings.SSH == nil {

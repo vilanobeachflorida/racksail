@@ -9,6 +9,7 @@ import type { TimelineEvent } from "@/lib/events";
 import { shellMessages } from "@/lib/i18n";
 import type { AssistantPanelProps, ModuleUI } from "@/modules/types";
 import { axeTimeout, axeViolations } from "@/test/axe";
+import { allowConsole } from "@/test/console";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { dockQuery } from "./shell-state";
 
@@ -695,6 +696,7 @@ describe("a screen that fails", () => {
 
   it("says what went wrong in the shell, with details, and tries again", async () => {
     const user = userEvent.setup();
+    allowConsole(/sites\.map is not a function/, /Error in route match: \/web\/sites/);
     const { module, state } = failing(new TypeError("sites.map is not a function"));
     await shell({ modules: [module], path: "/web/sites" });
     const failure = await screen.findByRole("alert");
@@ -720,6 +722,7 @@ describe("a screen that fails", () => {
 
   it("gives the code and status of a problem from the panel for a bug report", async () => {
     const user = userEvent.setup();
+    allowConsole(/The panel answered with status 503/, /Error in route match: \/web\/sites/);
     const { module } = failing(
       new ApiError(503, {
         type: "about:blank",

@@ -43,8 +43,9 @@ type TerminalSession struct {
 	Started   time.Time `json:"started" doc:"When it opened"`
 	Ended     time.Time `json:"ended,omitzero" doc:"When it closed; empty while it is open"`
 	// Reason says why it closed: closed, idle, exited, suspended, stopped,
-	// interrupted or error.
-	Reason string `json:"reason,omitempty" enum:"closed,idle,exited,suspended,stopped,interrupted,error," doc:"Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error"`
+	// interrupted or error, or signed_out, denied, root_off or no_shell
+	// once it couldn't be opened any more.
+	Reason string `json:"reason,omitempty" enum:"closed,idle,exited,suspended,stopped,interrupted,error,signed_out,denied,root_off,no_shell," doc:"Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, an error, the sign-in it was opened with ended, its person lost the permission, the root terminal was turned off, or the account's shell access went"`
 	In     int64  `json:"in" doc:"How many bytes were typed"`
 	Out    int64  `json:"out" doc:"How many bytes it showed"`
 	// Logged says what it showed was kept, as it is for root terminals.

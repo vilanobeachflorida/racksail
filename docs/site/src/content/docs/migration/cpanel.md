@@ -39,7 +39,7 @@ The scan keeps each account's settings in the staging directory until the migrat
 
 A scan keeps to its two hours however many accounts the server has: each account is packed, copied and read in one go, four at a time, and the accounts the scan isn't done with when its two hours nearly run out are left out and named in the plan, while those it read come over all the same. Each scan takes first the accounts no scan has read, then those read longest ago, so on a server too large for one scan, scanning again brings the accounts the last scan left out, and scanning until no account is left out has every account read in turn.
 
-Each **Copy the data** has pkgacct make each chosen account's archive anew and copies it, so the last copy before the switch brings what the accounts have then. pkgacct packs the account's home only when a site, a mailbox or a password file of it is chosen, and its databases only when one of them is, so a copy of the mail alone packs no databases. Certificates come over with their keys and chains as the scan read them, from the settings it copied, so of an account whose certificates alone are chosen pkgacct packs nothing, and a certificate renewed since the scan comes over once a scan reads it. pkgacct is given 12 hours for each account. A copy is refused before it starts when the staging directory's disk has no room for the new archive, and the migration's bandwidth cap on the **Copies** tab caps copying the archives too. The data comes out of the archive where pkgacct puts it. The password hashes the migration keeps are read on the server once the copies are done, the mailboxes' from their domains' shadow files, the database users' from MySQL and the FTP accounts' from `/etc/proftpd/<account>`, so a password changed after the scan comes over as it is then.
+Each **Copy the data** has pkgacct make each chosen account's archive anew and copies it, so the last copy before the switch brings what the accounts have then. pkgacct packs the account's home only when a site, a mailbox or a password file of it is chosen, and its databases only when one of them is, so a copy of the mail alone packs no databases. Certificates stay behind, so of an account whose certificates alone are chosen pkgacct packs nothing. pkgacct is given 12 hours for each account. A copy is refused before it starts when the staging directory's disk has no room for the new archive, and the migration's bandwidth cap on the **Copies** tab caps copying the archives too. The data comes out of the archive where pkgacct puts it. The password hashes the migration keeps are read on the server once the copies are done, the mailboxes' from their domains' shadow files, the database users' from MySQL and the FTP accounts' from `/etc/proftpd/<account>`, so a password changed after the scan comes over as it is then.
 
 ## What comes over
 
@@ -55,7 +55,7 @@ Each **Copy the data** has pkgacct make each chosen account's archive anew and c
 | Forwarders and default addresses | Aliases, and a domain's catch-all when its default address forwards to an address |
 | Autoresponders | Automatic replies, with their subjects, text and dates |
 | DNS zones | Zones with their records while the [DNS](../../modules/dns/) module is on, the records that pointed at the old server pointing here; the SOA and the apex's name servers are this server's own |
-| SSL certificates and keys | Certificates with their keys and chains, each matched with its key by its public key; of a certificate renewed beside the one it replaces, the one that lasts longest |
+| SSL certificates and keys | Nothing: the plan lists the certificates, each matched with its key by its public key, and of a certificate renewed beside the one it replaces the one that lasts longest, but they stay behind while no module here imports them, and the plan says so. Racksail issues certificates for the sites itself once their domains point here |
 | Cron jobs | Scheduled jobs, from the account's crontab |
 | FTP accounts | SFTP users with the same password hashes and home directories |
 
@@ -72,7 +72,7 @@ Passwords keep working: mailboxes, database users and FTP accounts come over wit
   - a domain forwarded whole to another domain, and the mail filters of a domain or of a mailbox: set them up again here;
   - the account's own mailbox, `mail/` in its home, and the mail forwarders and default addresses send there: move what should stay into a mailbox that comes over before the switch;
   - automatic replies of addresses that aren't mailboxes.
-- **Certificates.** Certificates without their keys, and expired ones, stay behind; the edge obtains new certificates once the domains point here.
+- **Certificates.** Every certificate stays behind, and the plan says so; it also warns of those without their keys and of expired ones. The edge obtains new certificates once the domains point here.
 - **Cron jobs.** Jobs that name paths under `/home/<account>` run in the account's own directory here, so check their commands. `@reboot` lines and variables such as `MAILTO` don't come over.
 - **FTP accounts.** Racksail doesn't serve FTP, so FTP accounts come over as SFTP users where a module here takes them. An FTP account kept to a directory outside its account's home stays behind.
 - **Suspended accounts** come over active; suspend them here if they should stay so.
@@ -86,11 +86,11 @@ A site whose document root isn't within its account's home comes over without it
 
 ## Where the data comes from
 
-Everything comes from the account's archive. Live, the scan reads the home's mail settings, automatic replies and `.htaccess` files and the databases on the server instead, and the data comes from the archives the copies have pkgacct make, but for certificates and their keys, which come from the settings the scan copied:
+Everything comes from the account's archive. Live, the scan reads the home's mail settings, automatic replies and `.htaccess` files and the databases on the server instead, and the data comes from the archives the copies have pkgacct make:
 
 - Site files and mail from the account's home directory, which `pkgacct` packs in `homedir.tar` within the archive and cPanel's own backups keep under `homedir/`. Mail is in `mail/<domain>/<mailbox>`, as Maildir, and the mailboxes' passwords, quotas and filters in `etc/<domain>/`.
 - Databases from the dumps in `mysql/`, and their users and grants from `mysql.sql`.
-- Zones from `dnszones/`, forwarders from `va/`, certificates and keys from `sslcerts/` and `sslkeys/`, each certificate with the CA bundle cPanel keeps beside it, `<name>.cabundle`, as the rest of its chain, cron jobs from `cron/` and FTP accounts from `proftpdpasswd`. Domain forwarders in `vad/` and domain filters in `vf/` are read for the plan to list.
+- Zones from `dnszones/`, forwarders from `va/`, cron jobs from `cron/` and FTP accounts from `proftpdpasswd`. Certificates in `sslcerts/`, matched with their keys in `sslkeys/`, domain forwarders in `vad/` and domain filters in `vf/` are read for the plan to list.
 - Each site's `.htaccess` files, within four directories of its document root and up to 256 KiB each, and the password files their lines name within the account's home, such as those Directory Privacy keeps in `/home/<account>/.htpasswds`. Each password file is checked to be one, lines of `user:hash`, `user:realm:hash` for digest authentication or `group: members` for a group file, before it goes in the account's `.htpasswds` directory here. The plan lists the others for you to copy and set by hand: files outside the home, files named by a path only the old server's Apache resolves, and those beyond a site's first 20.
 
 ## Switching

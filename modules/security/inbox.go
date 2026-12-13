@@ -24,7 +24,11 @@ const signaturesStale = 3 * 24 * time.Hour
 // since the baseline, and ClamAV signatures gone stale.
 func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
 	m.use(svc)
-	return []inbox.Registration{{Name: "security", Owner: "security", Source: inbox.SourceFunc(m.inboxItems)}}
+	// What scans find and integrity changes are items of their own while
+	// they are open, so the alerts of their events would only repeat them,
+	// and outlast a finding quarantined or a baseline accepted.
+	return []inbox.Registration{{Name: "security", Owner: "security", Source: inbox.SourceFunc(m.inboxItems),
+		Covers: []string{EventFindingCreated, EventIntegrityChanged}}}
 }
 
 // reaches reports whether a query reaches scope.

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
+import { ScreenMessages } from "@/app/screens/catalog";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { useChangeFlow } from "@/app/screens/changes/flow";
 import { createResource, updateResource } from "@/app/screens/resources/api";
@@ -128,10 +129,13 @@ function Settings() {
   );
 }
 
+// The preview of a change has the screens' words, as the module's screens do.
 export default function MonitoringSettings() {
   return (
-    <MonitoringMessages>
-      <Settings />
-    </MonitoringMessages>
+    <ScreenMessages>
+      <MonitoringMessages>
+        <Settings />
+      </MonitoringMessages>
+    </ScreenMessages>
   );
 }

@@ -15,7 +15,9 @@ import { keepArchive, keptArchive } from "./upload";
 
 const messages = { ...shellMessages, ...english, ...rest };
 
-const migrationKind = {
+// The kind as the binary describes it, with its UI hints, which the
+// preview of a change reads its title from.
+const migrationKind: Kind = {
   name: "migration.migration",
   module: "migration",
   title: "Migration",
@@ -34,7 +36,8 @@ const migrationKind = {
   status: { type: "object", properties: { phase: { type: "string" } } },
   inputs: {},
   outputs: {},
-} as unknown as Kind;
+  ui: { icon: "truck", titleField: "name", subtitleField: "source", hidden: true },
+};
 
 const scanned: Migration = {
   id: "mig_01k00000000000000000000001",
@@ -296,6 +299,12 @@ const towerImported: Migration = {
     ],
   },
 } as unknown as Migration;
+
+/** Waits for the preview of a change to say which migration it changes, as it does once it shows. */
+async function previewed(id: string) {
+  const dialog = await screen.findByRole("dialog");
+  expect(await within(dialog).findByText(id)).toBeInTheDocument();
+}
 
 function panel() {
   const sent: { method: string; path: string; body: unknown }[] = [];
@@ -1158,6 +1167,7 @@ describe("the migrations", () => {
     expect(body.secrets).toEqual({
       "settings.mail.passwords": JSON.stringify({ "sales@example.com": "s3cret" }),
     });
+    await previewed(mapped.id);
   });
 
   it("cap how fast copies read from the old server", async () => {
@@ -1189,10 +1199,12 @@ describe("the migrations", () => {
     await user.type(cap, "2048");
     await user.click(screen.getByRole("button", { name: "Save the cap" }));
     await waitFor(() => expect(sent).toHaveLength(1));
+
     const body = sent[0]?.body as { spec: { bandwidthKiB?: number; name: string } };
     expect(sent[0]?.path).toContain("dryRun=true");
     expect(body.spec.bandwidthKiB).toBe(2048);
     expect(body.spec.name).toBe("Old VPS");
+    await previewed(mapped.id);
   });
 
   it("show a home server's plan and import by the server's own items, with no accounts", async () => {
@@ -1261,6 +1273,7 @@ describe("the migrations", () => {
     const body = sent[0]?.body as { spec: { selection: { skip?: string[] } } };
     expect(sent[0]?.path).toContain("dryRun=true");
     expect(body.spec.selection.skip).toEqual(["vm:Debian"]);
+    await previewed(tower.id);
   });
 
   it("say which VMs come over behind NAT, and what the import made otherwise", async () => {

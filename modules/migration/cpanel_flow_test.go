@@ -120,9 +120,10 @@ func TestMigrationFromCPanelArchive(t *testing.T) {
 			if got := read(stagedPath(t, mig, "database:acme_wp", "dump")); !strings.Contains(got, "Hello from cPanel") {
 				t.Errorf("acme_wp's dump = %q", got)
 			}
-			// example.com's certificate comes with the CA bundle beside it.
-			if got := read(stagedPath(t, mig, "certificate:example.com", "pem")); strings.Count(got, "-----BEGIN CERTIFICATE-----") != 2 || strings.Contains(got, "PRIVATE") {
-				t.Errorf("example.com's chain = %q", got)
+			// example.com's certificate stays behind, as nothing here
+			// imports certificates, so its chain isn't written.
+			if f.exists(t, stagedPath(t, mig, "certificate:example.com", "pem")) || slices.ContainsFunc(mig.Status.Transfers, func(tr TransferState) bool { return tr.Item == "certificate:example.com" }) {
+				t.Error("example.com's certificate was copied, though nothing here imports it")
 			}
 			if f.exists(t, remote.StagingDir(id)+"/.nested") {
 				t.Error("homedir.tar stayed once its data was copied")

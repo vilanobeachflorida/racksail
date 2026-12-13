@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,35 +41,38 @@ const (
 	pruneEvery     = time.Hour
 )
 
-// uploadEvent is the part of files.upload.finished the module reads.
-type uploadEvent struct {
+// filesEvent is the part of the events of new files the module reads: the
+// account and the paths within its files, a folder standing for what is in
+// it.
+type filesEvent struct {
 	Account store.ID `json:"account"`
 	Paths   []string `json:"paths"`
 }
 
 // timeline is what the module reads of the events kept, to catch up on
-// uploads its subscription had no room for.
+// new files its subscription had no room for.
 type timeline interface {
 	EventsAfter(ctx context.Context, seq int64, limit int) ([]events.Event, error)
 	LastSeq(ctx context.Context) (int64, error)
 }
 
-// uploadFeed follows the uploads as they finish. A burst can outrun the
-// subscription's buffer; the uploads it drops are read from the timeline,
-// from the last one handled, so none goes unscanned.
-type uploadFeed struct {
+// fileFeed follows the files Files and terminal puts in accounts' files.
+// A burst can outrun the subscription's buffer; the events it drops are
+// read from the timeline, from the last one handled, so no file goes
+// unscanned.
+type fileFeed struct {
 	sub     *events.Subscription
 	log     timeline
 	last    int64
 	dropped int64
 }
 
-func (m *Module) followUploads(ctx context.Context) *uploadFeed {
+func (m *Module) followFiles(ctx context.Context) *fileFeed {
 	svc := m.services()
 	if svc == nil || svc.Events == nil {
 		return nil
 	}
-	f := &uploadFeed{sub: svc.Events.Subscribe(events.Filter{Types: []string{eventUploadFinished}}, 256)}
+	f := &fileFeed{sub: svc.Events.Subscribe(events.Filter{Types: slices.Sorted(maps.Keys(newFileEvents))}, 256)}
 	if log, ok := svc.Events.(timeline); ok {
 		if last, err := log.LastSeq(ctx); err == nil {
 			f.log, f.last = log, last
@@ -76,9 +81,9 @@ func (m *Module) followUploads(ctx context.Context) *uploadFeed {
 	return f
 }
 
-// take reports whether an upload the subscription delivered is still to
-// be handled, which it isn't once the timeline was read past it.
-func (f *uploadFeed) take(e events.Event) bool {
+// take reports whether an event the subscription delivered is still to be
+// handled, which it isn't once the timeline was read past it.
+func (f *fileFeed) take(e events.Event) bool {
 	if f.log == nil || e.Seq == 0 {
 		return true
 	}
@@ -89,9 +94,9 @@ func (f *uploadFeed) take(e events.Event) bool {
 	return true
 }
 
-// catchUp hands over the uploads the subscription dropped, read from the
-// timeline after the last one handled.
-func (f *uploadFeed) catchUp(ctx context.Context, handle func(events.Event)) error {
+// catchUp hands over the events of new files the subscription dropped,
+// read from the timeline after the last one handled.
+func (f *fileFeed) catchUp(ctx context.Context, handle func(events.Event)) error {
 	if f == nil || f.log == nil || f.sub.Dropped() == f.dropped {
 		return nil
 	}
@@ -103,7 +108,7 @@ func (f *uploadFeed) catchUp(ctx context.Context, handle func(events.Event)) err
 		}
 		for _, e := range batch {
 			f.last = max(f.last, e.Seq)
-			if e.Type == eventUploadFinished {
+			if _, ok := newFileEvents[e.Type]; ok {
 				handle(e)
 			}
 		}
@@ -113,15 +118,26 @@ func (f *uploadFeed) catchUp(ctx context.Context, handle func(events.Event)) err
 	}
 }
 
-func (m *Module) catchUpUploads(ctx context.Context, feed *uploadFeed) {
-	if err := feed.catchUp(ctx, func(e events.Event) { m.uploaded(ctx, e) }); err != nil {
-		m.log().Warn("catching up on uploads", "error", err)
+func (m *Module) catchUpFiles(ctx context.Context, feed *fileFeed) {
+	if err := feed.catchUp(ctx, func(e events.Event) { m.placed(ctx, e) }); err != nil {
+		m.log().Warn("catching up on new files", "error", err)
 	}
 }
 
 // eventUploadFinished is the event Files and terminal publishes once an
 // upload is in place.
 const eventUploadFinished = "files.upload.finished"
+
+// newFileEvents are the events Files and terminal publishes once it put
+// files in an account's files, with what started the scans of them: an
+// upload, or the file manager saving, extracting, compressing, copying,
+// moving or renaming files or bringing them back from the trash. Any of
+// them can put a web shell where a site runs it.
+var newFileEvents = map[string]string{
+	eventUploadFinished:   "upload",
+	"files.file.written":  "files",
+	"files.file.restored": "files",
+}
 
 // failedEvents are the failures of changes and reconciles of any kind,
 // after which the module takes what a release check of the resource
@@ -134,11 +150,11 @@ var failedEvents = []string{"*.*.failed"}
 // files as they are uploaded, notes the releases sites make live and takes
 // what a release check refused once its plan fails.
 func (m *Module) schedule(ctx context.Context) {
-	var uploads <-chan events.Event
-	feed := m.followUploads(ctx)
+	var placed <-chan events.Event
+	feed := m.followFiles(ctx)
 	if feed != nil {
 		defer feed.sub.Close()
-		uploads = feed.sub.C
+		placed = feed.sub.C
 	}
 	var failures <-chan events.Event
 	if svc := m.services(); svc != nil && svc.Events != nil {
@@ -159,11 +175,11 @@ func (m *Module) schedule(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case e := <-uploads:
+		case e := <-placed:
 			if feed.take(e) {
-				m.uploaded(ctx, e)
+				m.placed(ctx, e)
 			}
-			m.catchUpUploads(ctx, feed)
+			m.catchUpFiles(ctx, feed)
 		case n, ok := <-written:
 			if !ok {
 				written = nil
@@ -177,7 +193,7 @@ func (m *Module) schedule(ctx context.Context) {
 			}
 			m.refusedPlanned(auth.WithActor(ctx, auth.System("security")), e)
 		case <-tick.C:
-			m.catchUpUploads(ctx, feed)
+			m.catchUpFiles(ctx, feed)
 			m.catchUpSites(ctx, sites)
 			m.checkNoticed(ctx, sites, m.clock())
 			m.tick(ctx)
@@ -393,14 +409,15 @@ func (m *Module) clamAVInfo() *ClamInfo {
 	return m.clamInfo
 }
 
-// uploaded scans files as they are uploaded, with each scan that reads
-// the account's files and scans uploads.
-func (m *Module) uploaded(ctx context.Context, e events.Event) {
-	var up uploadEvent
-	if json.Unmarshal(e.Data, &up) != nil || up.Account == "" || len(up.Paths) == 0 {
+// placed scans files as Files and terminal puts them in an account's
+// files, with each scan that reads the account's files and scans uploads.
+func (m *Module) placed(ctx context.Context, e events.Event) {
+	var up filesEvent
+	trigger, ok := newFileEvents[e.Type]
+	if !ok || json.Unmarshal(e.Data, &up) != nil || up.Account == "" || len(up.Paths) == 0 {
 		return
 	}
-	m.scanNew(auth.WithActor(ctx, auth.System("security")), up.Account, up.Paths, "upload")
+	m.scanNew(auth.WithActor(ctx, auth.System("security")), up.Account, up.Paths, trigger)
 }
 
 // scanNew starts a run of every scan that reads an account's new files.
@@ -419,8 +436,13 @@ func (m *Module) scanNew(ctx context.Context, acct store.ID, paths []string, tri
 		var mine []string
 		for _, p := range paths {
 			clean, ok := cleanScanPath(p)
-			if ok && clean != "" && underAny(clean, s.Spec.Paths) {
-				mine = append(mine, clean)
+			if !ok {
+				continue
+			}
+			for _, r := range within(clean, s.Spec.Paths) {
+				if !slices.Contains(mine, r) {
+					mine = append(mine, r)
+				}
 			}
 		}
 		if len(mine) == 0 {
@@ -450,6 +472,23 @@ func covers(s *store.Object[ScanSpec, ScanStatus], acct store.ID) bool {
 		}
 	}
 	return false
+}
+
+// within is what a scan that reads roots reads of the files at p: all of
+// them when p is below one of the roots, and otherwise the roots below p,
+// as when an archive is extracted into a folder that holds the folder a
+// scan reads. "" is the account's folder.
+func within(p string, roots []string) []string {
+	if underAny(p, roots) {
+		return []string{p}
+	}
+	var out []string
+	for _, r := range roots {
+		if p == "" || strings.HasPrefix(r, p+"/") {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // underAny reports whether p is below one of roots; every path is when

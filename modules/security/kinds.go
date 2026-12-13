@@ -114,8 +114,9 @@ type ScanSpec struct {
 	// Schedule and Hour say when it runs on its own.
 	Schedule Schedule `json:"schedule" enum:"off,hourly,daily,weekly" default:"daily" doc:"How often the scan runs on its own"`
 	Hour     int      `json:"hour,omitempty" minimum:"0" maximum:"23" doc:"The hour, in UTC, daily and weekly scans start at"`
-	// OnUpload scans files as they are uploaded.
-	OnUpload bool `json:"onUpload" default:"true" doc:"Also scan files as they are uploaded through the file manager, and sites' new releases as they are deployed"`
+	// OnUpload scans files as they are uploaded, and as the file manager
+	// puts them in place otherwise.
+	OnUpload bool `json:"onUpload" default:"true" doc:"Also scan files as they are uploaded, saved, extracted, compressed, copied, moved, renamed or brought back from the trash in the file manager, and sites' new releases as they are deployed"`
 	// Quarantine moves what is found out of the account's reach at once.
 	Quarantine bool `json:"quarantine,omitempty" doc:"Move what the scan finds into quarantine at once, out of the account's reach; otherwise it is only reported"`
 }

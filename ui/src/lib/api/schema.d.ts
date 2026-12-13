@@ -395,7 +395,7 @@ export interface paths {
         put?: never;
         /**
          * Talk to the MCP server
-         * @description The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools that change something take dryRun, to preview the change as a change set first; those that route mail or reach an address they name, run a command, let in a key, a person or an address they name, change who may reach the server or what it serves, set a secret, or bring back what the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link that signs in, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.
+         * @description The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools whose changes are change sets take dryRun, to preview the change first, and a tool without it doesn't run when asked for a preview; those that route mail or reach an address they name, run a command, let in a key, a person or an address they name, change who may reach the server or what it serves, write an account's files, set a secret, or bring back what the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link that signs in and those that write files, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.
          */
         post: operations["callAiMcp"];
         delete?: never;
@@ -8075,11 +8075,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List an account's uploads under way
+         * @description Lists the uploads of an account's files that were started and not yet finished, cancelled or let go, with the pieces the server has of each, so one left behind, as when its page was closed, can be carried on with or cancelled.
+         */
+        get: operations["listFilesUploads"];
         put?: never;
         /**
          * Start uploading a file to an account
-         * @description Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An upload left unfinished is removed after a day.
+         * @description Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An account has at most four uploads under way, and each has to fit in what its files' quota or its plan's limit on their space leaves and in the room the server has to spare. An upload is let go an hour after its last piece arrived, or after it started while it has none, and a day after it started at the latest, unless it is finished first.
          */
         post: operations["startFilesUpload"];
         delete?: never;
@@ -31810,10 +31814,10 @@ export interface components {
              */
             out: number;
             /**
-             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error
+             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, an error, the sign-in it was opened with ended, its person lost the permission, the root terminal was turned off, or the account's shell access went
              * @enum {string}
              */
-            reason?: "closed" | "idle" | "exited" | "suspended" | "stopped" | "interrupted" | "error" | "";
+            reason?: "closed" | "idle" | "exited" | "suspended" | "stopped" | "interrupted" | "error" | "signed_out" | "denied" | "root_off" | "no_shell" | "";
             /** @description The account's short name */
             slug?: string;
             /**
@@ -31920,6 +31924,11 @@ export interface components {
              * @description When the upload started
              */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the upload is let go unless it is finished first: an hour after its last piece arrived, or after it started while it has none, and a day after it started at the latest
+             */
+            expiresAt: string;
             /** @description The upload */
             id: string;
             /** @description Where the file goes, within the account's files */
@@ -31943,6 +31952,10 @@ export interface components {
              * @description The file's size, in bytes
              */
             size: number;
+        };
+        FilesUploads: {
+            /** @description The account's uploads under way, the oldest first */
+            items: components["schemas"]["FilesUpload"][] | null;
         };
         FilesVersion: {
             /** @description The snapshot, as reading the file from it names it */
@@ -47314,10 +47327,10 @@ export interface components {
              */
             started: string;
             /**
-             * @description What started it
+             * @description What started it: its schedule, someone, an upload, a site's release going live, or the file manager putting files in place
              * @enum {string}
              */
-            trigger: "schedule" | "manual" | "upload" | "deploy";
+            trigger: "schedule" | "manual" | "upload" | "deploy" | "files";
         };
         SecurityRunList: {
             /** @description The runs, newest first */
@@ -47462,7 +47475,7 @@ export interface components {
              */
             name: string;
             /**
-             * @description Also scan files as they are uploaded through the file manager, and sites' new releases as they are deployed
+             * @description Also scan files as they are uploaded, saved, extracted, compressed, copied, moved, renamed or brought back from the trash in the file manager, and sites' new releases as they are deployed
              * @default true
              */
             onUpload: boolean;
@@ -77272,6 +77285,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesUploads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesUploads"];
                 };
             };
             /** @description Error */
