@@ -7,17 +7,23 @@ How we write code, tests and docs in this repository, and what "done" means.
 ```
 cmd/racksail/            the single binary and its roles
 internal/                the core (not importable from outside the module)
-  api/                   API server, middleware, errors, OpenAPI export, SSE, WebSocket
+  api/                   API server, middleware, errors, OpenAPI export, SSE
   agent/                 agent server and the typed operation allowlist
   auth/                  users, accounts, roles, sessions, passkeys, TOTP, tokens
+  capabilities/          what modules provide each other, and the registry that answers for them
   changeset/             change sets: diff, plan, preview, apply, undo
+  cli/                   client commands built from the API document, profiles, output
   config/                racksail.toml and runtime settings
   edge/                  embedded Caddy and Racksail's Caddy modules
   events/                event bus, timeline, audit log, webhooks
+  help/                  search of the documentation the panel carries
   hooks/                 hook pipeline, permissions, CEL rules, add-on runtime
+  hugepages/             runs the binary without transparent huge pages
   i18n/                  server-side messages and error codes
+  inbox/                 attention inbox: its sources and dismissals
   installer/             install engine, terminal UI, browser mode, answers file
   jobs/                  job queue with progress and logs
+  lazyregexp/            regular expressions compiled the first time they're used
   modules/               module manager, manifests, lifecycle, registry
   notify/                notification channels
   recipes/               recipe engine and catalog client
@@ -39,6 +45,7 @@ ui/                      the web UI (React, TypeScript)
   src/modules/<id>/      each module's screens, messages and registry entry
 sdk/go, sdk/ts, sdk/python   add-on SDKs
 addons/                  the official catalog's add-ons, such as LDAP and OIDC sign-in (a Go module)
+integrations/            what other software installs to work with Racksail, such as FOSSBilling's server manager (PHP)
 spec/                    openapi.json, addon-protocol.json, agent-protocol.json, kinds.json, schemas/
 catalog/                 the official catalog (recipes, templates, models, themes)
 docs/                    the documentation's license, and tests that keep the docs, the community files and the READMEs true to the code
