@@ -11,13 +11,13 @@ import (
 	"io"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -49,8 +49,8 @@ const (
 )
 
 var (
-	releaseIDPattern = regexp.MustCompile(`^r[0-9]{1,9}$`)
-	refusalPattern   = regexp.MustCompile(`^[0-9a-f]{24}$`)
+	releaseIDPattern = lazyregexp.New(`^r[0-9]{1,9}$`)
+	refusalPattern   = lazyregexp.New(`^[0-9a-f]{24}$`)
 )
 
 // CheckReleaseInput names a release a plan built and is about to mark
