@@ -11,7 +11,7 @@ Racksail runs as root on servers connected to the internet and holds other peopl
 |---|---|---|---|
 | The agent, `racksail-agent.service` | root | Run the operations of its allowlist: write files where Racksail keeps them, manage its units, users, packages, disks, the firewall and the network | Run a command it is given. There is no such operation |
 | The panel, `racksail-panel.service` | the `racksail` user, with no capabilities | Serve the API and the web UI, keep the panel's state and secrets, and ask the agent and the edge for what it needs | Change the machine itself, or write anywhere but its own state and cache |
-| The edge, `racksail-edge.service` | the `racksail-edge` user, allowed to bind ports below 1024 and nothing more | Serve websites on ports 80 and 443, obtain their certificates and pass requests on to sites and apps | Reach the agent, or the panel except through the questions the panel answers |
+| The edge, `racksail-edge.service` | the `racksail-edge` user, allowed to bind ports below 1024 and nothing more | Serve websites on ports 80 and 443, obtain their certificates, pass requests on to sites and apps, and pass those for the panel's address on to the panel | Reach the agent, or the panel other than through the panel's socket for the edge |
 | An add-on, `racksail-addon@<id>.service` | a user systemd makes up for it | What its [permissions](../../addons/permissions/) grant, through the panel | Reach the agent, the edge or the panel's state, or the network unless its manifest declares hosts |
 | A site's or app's service | its account's user, in the account's slice | Read and write the account's own files, and listen on its own socket | See other accounts, the panel's files or the agent's socket |
 
@@ -32,7 +32,7 @@ The agent is the only part of Racksail with root's privileges, so it is the part
 
 The panel holds the keys to everything, so it runs with as little as possible:
 
-- as its own user with no capabilities and no way to gain any, a read-only view of the system with only `/var/lib/racksail` writable, no home directories, its own `/tmp`, no devices, and system calls limited to those services need;
+- as its own user with no capabilities and no way to gain any, a read-only view of the system with only its state, `/var/lib/racksail`, and its cache, `/var/cache/racksail`, writable, no home directories, its own `/tmp`, no devices, and system calls limited to those services need;
 - every request is authenticated, and every operation asks the central authorizer, which a test holds to every operation the API has;
 - every change goes through the [change pipeline](../../architecture/change-pipeline/), where it's validated, run past rules and hooks, previewed and recorded in the audit log, whoever makes it;
 - secrets are encrypted at rest, with a key sealed by `systemd-creds`, through the TPM when the server has one, and they never appear in settings, previews, events or logs; see [Secrets](../../architecture/secrets/);
@@ -42,7 +42,7 @@ Its address can be limited to your own networks with `panel.allow_from`; see [Ha
 
 ## The edge
 
-The edge is what the internet talks to, so it can do the least: it runs as its own user, may bind the ports websites use and nothing more, and has the same read-only, unprivileged sandbox as the panel. It never calls the panel. Its admin socket, `/run/racksail/edge.sock`, belongs to the `racksail` group, so the panel reaches it without the edge being in that group, which would let it reach the agent too.
+The edge is what the internet talks to, so it can do the least: it runs as its own user, may bind the ports websites use and nothing more, and has the same read-only, unprivileged sandbox as the panel. It reaches the panel only through the panel's socket for the edge, `/run/racksail/panel.sock`, which belongs to the edge's group: to pass on requests for the panel's own address, to ask whether a visitor may reach a site or app that only signed-in people may, and to bring the browser back from signing in to one. Nothing else the edge does goes to the panel: what it wants to know about certificates, it asks on its own admin socket, `/run/racksail/edge.sock`, where the panel picks the questions up and answers them. That socket belongs to the `racksail` group, so the panel reaches it without the edge being in that group, which would let it reach the agent too.
 
 ## Accounts
 
