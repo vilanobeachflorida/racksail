@@ -27754,6 +27754,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "expiresAt": {
+            "description": "When the upload is let go unless it is finished first: an hour after its last piece arrived, or after it started while it has none, and a day after it started at the latest",
+            "format": "date-time",
+            "type": "string"
+          },
           "id": {
             "description": "The upload",
             "type": "string"
@@ -27802,7 +27807,27 @@
           "received",
           "bytes",
           "complete",
-          "createdAt"
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "FilesUploads": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The account's uploads under way, the oldest first",
+            "items": {
+              "$ref": "#/components/schemas/FilesUpload"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -120517,8 +120542,62 @@
       }
     },
     "/api/v1/files/accounts/{account}/uploads": {
+      "get": {
+        "description": "Lists the uploads of an account's files that were started and not yet finished, cancelled or let go, with the pieces the server has of each, so one left behind, as when its page was closed, can be carried on with or cancelled.",
+        "operationId": "listFilesUploads",
+        "parameters": [
+          {
+            "description": "The account whose files these are",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "The account whose files these are",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesUploads"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List an account's uploads under way",
+        "tags": [
+          "Files and terminal"
+        ],
+        "x-racksail-kind": "core.account",
+        "x-racksail-operation": "uploads under way",
+        "x-racksail-permission": "files.file.read",
+        "x-racksail-risk": "read"
+      },
       "post": {
-        "description": "Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An account has at most four uploads under way, and each has to fit in what its files' quota leaves and in the room the server has to spare. An upload left unfinished is removed a day after it started.",
+        "description": "Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An account has at most four uploads under way, and each has to fit in what its files' quota or its plan's limit on their space leaves and in the room the server has to spare. An upload is let go an hour after its last piece arrived, or after it started while it has none, and a day after it started at the latest, unless it is finished first.",
         "operationId": "startFilesUpload",
         "parameters": [
           {

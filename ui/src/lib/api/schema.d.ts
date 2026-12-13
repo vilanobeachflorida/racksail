@@ -8075,11 +8075,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List an account's uploads under way
+         * @description Lists the uploads of an account's files that were started and not yet finished, cancelled or let go, with the pieces the server has of each, so one left behind, as when its page was closed, can be carried on with or cancelled.
+         */
+        get: operations["listFilesUploads"];
         put?: never;
         /**
          * Start uploading a file to an account
-         * @description Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An account has at most four uploads under way, and each has to fit in what its files' quota leaves and in the room the server has to spare. An upload left unfinished is removed a day after it started.
+         * @description Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An account has at most four uploads under way, and each has to fit in what its files' quota or its plan's limit on their space leaves and in the room the server has to spare. An upload is let go an hour after its last piece arrived, or after it started while it has none, and a day after it started at the latest, unless it is finished first.
          */
         post: operations["startFilesUpload"];
         delete?: never;
@@ -31920,6 +31924,11 @@ export interface components {
              * @description When the upload started
              */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the upload is let go unless it is finished first: an hour after its last piece arrived, or after it started while it has none, and a day after it started at the latest
+             */
+            expiresAt: string;
             /** @description The upload */
             id: string;
             /** @description Where the file goes, within the account's files */
@@ -31943,6 +31952,10 @@ export interface components {
              * @description The file's size, in bytes
              */
             size: number;
+        };
+        FilesUploads: {
+            /** @description The account's uploads under way, the oldest first */
+            items: components["schemas"]["FilesUpload"][] | null;
         };
         FilesVersion: {
             /** @description The snapshot, as reading the file from it names it */
@@ -77272,6 +77285,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesUploads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesUploads"];
                 };
             };
             /** @description Error */

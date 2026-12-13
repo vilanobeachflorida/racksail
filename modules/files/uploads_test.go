@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -261,5 +263,251 @@ func TestUploadsLastADay(t *testing.T) {
 	}
 	if !e.exists(UploadDir(recent)) {
 		t.Error("an upload within its day was removed")
+	}
+}
+
+// leaveUpload leaves an upload of an account on the server as the panel
+// starts one, and its first piece, written at each of pieceAt in turn.
+func (e *testEnv) leaveUpload(t *testing.T, id string, acct store.ID, size int64, started time.Time, pieceAt ...time.Time) {
+	t.Helper()
+	raw, err := json.Marshal(uploadManifest{ID: id, Account: acct, Path: id + ".bin", Size: size, Actor: "user:test", CreatedAt: started})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := []agent.Step{
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: UploadDir(id), Mode: 0o700, Parents: true}),
+		WriteUploadManifest.Step(WriteUploadManifestInput{Upload: id, Manifest: raw}),
+	}
+	if _, err := agent.Execute(ctx, e.Agent, steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range pieceAt {
+		e.putPiece(t, id, 0, make([]byte, min(size, uploadPieceBytes)))
+		if err := e.Machine.SetModTime(UploadPiece(id, 0), at); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// An upload nobody carries on with, as when its page was closed, is let go
+// an hour after its last piece arrived, or after it started while it has
+// none, as one is a day after it started however recently a piece came:
+// it holds no room and no place among the account's four, takes no more
+// pieces and is removed, unless it is being finished. The account's
+// uploads under way are listed, so one left behind can be cancelled.
+func TestUploadsNobodyCarriesOnWithAreLetGo(t *testing.T) {
+	e := newEnv(t)
+	base := e.apiServer(t, e.owner()).URL + "/api/v1/files/accounts/" + string(e.scope.ID)
+	var list Uploads
+	if code := call(t, http.MethodGet, base+"/uploads", nil, &list); code != http.StatusOK || list.Items == nil || len(list.Items) != 0 {
+		t.Fatalf("the uploads of a server that never had one = %d %+v", code, list)
+	}
+	now := time.Now()
+	idle, stale, old := strings.Repeat("1a", 16), strings.Repeat("1b", 16), strings.Repeat("1c", 16)
+	going, fresh, finishing := strings.Repeat("1d", 16), strings.Repeat("1e", 16), strings.Repeat("1f", 16)
+	e.leaveUpload(t, idle, e.scope.ID, 4, now.Add(-2*time.Hour))
+	e.leaveUpload(t, stale, e.scope.ID, 4, now.Add(-3*time.Hour), now.Add(-uploadIdle-time.Minute))
+	e.leaveUpload(t, old, e.scope.ID, 4, now.Add(-uploadMaxAge-time.Hour), now.Add(-time.Minute))
+	e.leaveUpload(t, going, e.scope.ID, 4, now.Add(-2*time.Hour), now.Add(-10*time.Minute))
+	e.leaveUpload(t, fresh, e.scope.ID, 4, now.Add(-10*time.Minute))
+	e.leaveUpload(t, finishing, e.scope.ID, 4, now.Add(-2*time.Hour))
+
+	for _, id := range []string{idle, stale, old, finishing} {
+		if code := call(t, http.MethodGet, base+"/uploads/"+id, nil, nil); code != http.StatusNotFound {
+			t.Errorf("upload %s, let go, = %d", id[:2], code)
+		}
+		if code := sendPiece(t, base, id, 0, []byte("abcd")); code != http.StatusNotFound {
+			t.Errorf("a piece of upload %s, let go, = %d", id[:2], code)
+		}
+	}
+	var up Upload
+	if code := call(t, http.MethodGet, base+"/uploads/"+going, nil, &up); code != http.StatusOK {
+		t.Fatalf("an upload whose last piece came lately = %d", code)
+	}
+	if want := now.Add(-10 * time.Minute).Add(uploadIdle); up.ExpiresAt.Sub(want).Abs() > time.Second {
+		t.Errorf("an upload whose last piece came 10 minutes ago is let go at %v, not %v", up.ExpiresAt, want)
+	}
+	if code := call(t, http.MethodGet, base+"/uploads", nil, &list); code != http.StatusOK {
+		t.Fatalf("list = %d", code)
+	}
+	var ids []string
+	for _, u := range list.Items {
+		ids = append(ids, u.ID)
+	}
+	if want := []string{going, fresh}; !slices.Equal(ids, want) {
+		t.Errorf("the uploads under way are %v, not %v", ids, want)
+	}
+
+	// The two under way and two more make four; those let go hold none of
+	// the places.
+	for i := range 2 {
+		if code := call(t, http.MethodPost, base+"/uploads", map[string]any{"path": "new" + strconv.Itoa(i) + ".txt", "size": 4}, nil); code != http.StatusOK {
+			t.Fatalf("upload %d beside four let go = %d", i, code)
+		}
+	}
+	if code := call(t, http.MethodPost, base+"/uploads", map[string]any{"path": "fifth.txt", "size": 4}, nil); code != http.StatusConflict {
+		t.Errorf("a fifth upload under way = %d", code)
+	}
+	if code := call(t, http.MethodDelete, base+"/uploads/"+fresh, nil, nil); code != http.StatusOK {
+		t.Fatalf("cancelling an upload the list named = %d", code)
+	}
+	if code := call(t, http.MethodPost, base+"/uploads", map[string]any{"path": "fifth.txt", "size": 4}, nil); code != http.StatusOK {
+		t.Errorf("an upload once one was cancelled = %d", code)
+	}
+
+	// One being finished stays, and holds its place, however long ago its
+	// last piece came.
+	e.mod.uploadsMu.Lock()
+	e.mod.finishing[finishing]++
+	e.mod.uploadsMu.Unlock()
+	if code := call(t, http.MethodPost, base+"/uploads", map[string]any{"path": "sixth.txt", "size": 4}, nil); code != http.StatusConflict {
+		t.Errorf("an upload beside four under way, one of them being finished = %d", code)
+	}
+	e.mod.forgetUploads(ctx)
+	for id, kept := range map[string]bool{idle: false, stale: false, old: false, going: true, finishing: true} {
+		if e.exists(UploadDir(id)) != kept {
+			t.Errorf("upload %s: kept %v, want %v", id[:2], !kept, kept)
+		}
+	}
+	e.mod.uploadsMu.Lock()
+	delete(e.mod.finishing, finishing)
+	e.mod.uploadsMu.Unlock()
+	e.mod.forgetUploads(ctx)
+	if e.exists(UploadDir(finishing)) {
+		t.Error("an upload let go stayed once nobody was finishing it")
+	}
+}
+
+// An account whose plan limits its files' space, which the filesystem
+// doesn't enforce, as no quota of their own holds them, uploads only what
+// fits in what the plan leaves, as its files take it now, beside its other
+// uploads under way; where a quota holds them too, the less of the two.
+func TestUploadsKeepToThePlan(t *testing.T) {
+	e := newEnv(t)
+	start := func(base, name string, size int64) (Upload, int) {
+		t.Helper()
+		var up Upload
+		code := call(t, http.MethodPost, base+"/uploads", map[string]any{"path": name, "size": size}, &up)
+		return up, code
+	}
+	base := e.apiServer(t, e.owner()).URL + "/api/v1/files/accounts/" + string(e.scope.ID)
+	plan := func(acct store.ID, limits map[string]int64) {
+		e.plans.Put(acct, capabilities.AccountPlan{ID: store.NewID("plan"), Name: "Small", Limits: limits})
+	}
+	plan(e.scope.ID, map[string]int64{diskMeter: 10 << 20})
+	e.mkdir(t, "kept")
+	e.put(t, "kept/one.bin", strings.Repeat("a", 3<<20))
+	e.put(t, "kept/two.bin", strings.Repeat("b", 1<<20))
+	if _, code := start(base, "large.bin", 7<<20); code != http.StatusInsufficientStorage {
+		t.Errorf("an upload beyond what the plan leaves = %d", code)
+	}
+	fits, code := start(base, "fits.bin", 5<<20)
+	if code != http.StatusOK {
+		t.Fatalf("an upload within what the plan leaves = %d", code)
+	}
+	if _, code := start(base, "after.bin", 2<<20); code != http.StatusInsufficientStorage {
+		t.Errorf("an upload beyond what the plan leaves beside another under way = %d", code)
+	}
+	if code := call(t, http.MethodDelete, base+"/uploads/"+fits.ID, nil, nil); code != http.StatusOK {
+		t.Fatalf("cancel = %d", code)
+	}
+	if _, code := start(base, "after.bin", 2<<20); code != http.StatusOK {
+		t.Errorf("an upload once the other was cancelled = %d", code)
+	}
+	plan(e.scope.ID, map[string]int64{"web.sites": 1})
+	if _, code := start(base, "large.bin", 7<<20); code != http.StatusOK {
+		t.Errorf("an upload of an account whose plan leaves its space alone = %d", code)
+	}
+	e.plans.Remove(e.scope.ID)
+	if _, code := start(base, "larger.bin", 9<<20); code != http.StatusOK {
+		t.Errorf("an upload of an account on no plan = %d", code)
+	}
+
+	// Files with a quota of their own, larger than the plan's limit.
+	scope, slug := e.account(t)
+	dir := system.AccountDir(slug)
+	b := e.Machine.Backend()
+	info, err := b.Files.Stat(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.RemoveAll(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Btrfs.CreateSubvolume(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.Chown(ctx, dir, system.Owner{User: info.Owner, Group: info.Group}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Btrfs.SetQuota(ctx, dir, 100<<20); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.WriteFile(ctx, dir+"/kept.bin", make([]byte, 4<<20), 0o644, system.Owner{User: info.Owner, Group: info.Group}); err != nil {
+		t.Fatal(err)
+	}
+	plan(scope.ID, map[string]int64{diskMeter: 10 << 20})
+	owner := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "other", Source: auth.SourceUI, SessionID: "s5",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: scope}}}
+	other := e.apiServer(t, owner).URL + "/api/v1/files/accounts/" + string(scope.ID)
+	if _, code := start(other, "large.bin", 7<<20); code != http.StatusInsufficientStorage {
+		t.Errorf("an upload within the quota but beyond what the plan leaves = %d", code)
+	}
+	if _, code := start(other, "fits.bin", 6<<20); code != http.StatusOK {
+		t.Errorf("an upload within both = %d", code)
+	}
+}
+
+// Manifests of uploads aren't in what the drift check compares with the
+// machine: those builds before this one left there, of uploads long gone,
+// go when the agent starts, and those of uploads started now never get
+// there, so an upload's folder removed by hand reports nothing.
+func TestUploadManifestsStayOutOfTheDriftCheck(t *testing.T) {
+	e := newEnv(t)
+	drift := func() []agent.Drift {
+		t.Helper()
+		report, err := agent.CheckDrift.Call(ctx, e.Agent, agent.Empty{}, agent.CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report.Drift
+	}
+	gone := strings.Repeat("2a", 16)
+	raw, err := json.Marshal(uploadManifest{ID: gone, Account: e.scope.ID, Path: "gone.bin", Size: 4, Actor: "user:test", CreatedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := []agent.Step{
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: UploadDir(gone), Mode: 0o700, Parents: true}),
+		agent.WriteFile.Step(agent.WriteFileInput{Path: uploadManifestPath(gone), Content: raw, Mode: 0o600}),
+	}
+	if _, err := agent.Execute(ctx, e.Agent, steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b := e.Machine.Backend()
+	if err := b.Files.RemoveAll(ctx, UploadDir(gone)); err != nil {
+		t.Fatal(err)
+	}
+	if got := drift(); len(got) != 1 || got[0].Target != uploadManifestPath(gone) {
+		t.Fatalf("an earlier build's manifest, its upload gone, reports %+v", got)
+	}
+	env := &agent.Env{System: b, Runtime: e.Agent.(*agent.Local).Runtime()}
+	if err := forgetUploadManifests(ctx, env); err != nil {
+		t.Fatal(err)
+	}
+	if got := drift(); len(got) != 0 {
+		t.Errorf("once the agent started, the drift check reports %+v", got)
+	}
+
+	base := e.apiServer(t, e.owner()).URL + "/api/v1/files/accounts/" + string(e.scope.ID)
+	var up Upload
+	if code := call(t, http.MethodPost, base+"/uploads", map[string]any{"path": "new.bin", "size": 4}, &up); code != http.StatusOK {
+		t.Fatalf("start = %d", code)
+	}
+	if err := b.Files.RemoveAll(ctx, UploadDir(up.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if got := drift(); len(got) != 0 {
+		t.Errorf("an upload's folder removed by hand reports %+v", got)
 	}
 }

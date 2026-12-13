@@ -9060,6 +9060,11 @@
             "description": "The ID of the account it goes to",
             "type": "string"
           },
+          "activeAt": {
+            "description": "When its last piece arrived, or when it started while it has none",
+            "format": "date-time",
+            "type": "string"
+          },
           "bytes": {
             "description": "What its pieces hold so far, in bytes",
             "format": "int64",
@@ -9085,7 +9090,8 @@
           "account",
           "size",
           "bytes",
-          "createdAt"
+          "createdAt",
+          "activeAt"
         ],
         "type": "object"
       },
@@ -9403,6 +9409,12 @@
       },
       "FilesUploadRoomInput": {
         "additionalProperties": false,
+        "properties": {
+          "measure": {
+            "description": "Add up what the account's files take when no quota of their own counts it",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "FilesUploadsRoom": {
@@ -9433,9 +9445,13 @@
             ]
           },
           "usedBytes": {
-            "description": "The space the account's files take of that limit, in bytes",
+            "description": "The space the account's files take, in bytes, as their quota counts it or, when asked to measure, as their sizes add up",
             "format": "int64",
             "type": "integer"
+          },
+          "usedPartial": {
+            "description": "Whether there were too many files to add them all up, so they take at least that much",
+            "type": "boolean"
           }
         },
         "required": [
@@ -9524,6 +9540,25 @@
         },
         "required": [
           "content"
+        ],
+        "type": "object"
+      },
+      "FilesWriteUploadManifestInput": {
+        "additionalProperties": false,
+        "properties": {
+          "manifest": {
+            "contentEncoding": "base64",
+            "description": "What the panel keeps of the upload, as JSON",
+            "type": "string"
+          },
+          "upload": {
+            "description": "The upload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload",
+          "manifest"
         ],
         "type": "object"
       },
@@ -58637,7 +58672,7 @@
     },
     "/v1/ops/files.UploadRoom": {
       "post": {
-        "description": "Reports the room the filesystem uploads wait on has beyond what the server keeps free, the quota of an account's files and what they take of it, and the uploads the server has pieces of, so an upload is refused before its pieces fill the server.",
+        "description": "Reports the room the filesystem uploads wait on has beyond what the server keeps free, the quota of an account's files and what they take, added up when asked and no quota counts it, and the uploads the server has pieces of, so an upload is refused before its pieces fill the server or the account's space.",
         "operationId": "files.UploadRoom",
         "parameters": [
           {
@@ -58969,6 +59004,119 @@
           }
         },
         "summary": "Save a file of an account",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.WriteUploadManifest": {
+      "post": {
+        "description": "Writes what the panel keeps of an upload, where its file goes and how large it is, in the folder its pieces wait in.",
+        "operationId": "files.WriteUploadManifest",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesWriteUploadManifestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Keep what an upload is",
         "tags": [
           "files"
         ]
