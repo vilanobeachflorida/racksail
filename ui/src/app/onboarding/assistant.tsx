@@ -140,34 +140,30 @@ export default function AssistantStep({ wizard, onDone }: StepProps) {
           onRetry={() => void models.refetch()}
         />
       ) : items.length === 0 && !marketplaceOn ? (
-        <Alert
-          tone="info"
-          title={intl.formatMessage(m.assistantMarketplaceOff)}
-          actions={
-            <>
-              {allowed("core.module.turn_on") ? (
-                <Button
-                  size="sm"
-                  busy={turnOnMarketplace.busy}
-                  onClick={() =>
-                    void turnOnMarketplace.preview((dryRun) =>
-                      unwrap(
-                        api.POST("/api/v1/modules/{id}/actions/turn_on", {
-                          params: { path: { id: "marketplace" }, query: { dryRun } },
-                        }),
-                      ),
-                    )
-                  }
-                >
-                  {intl.formatMessage(m.assistantTurnOnMarketplace)}
-                </Button>
-              ) : null}
-              {providersLink}
-            </>
-          }
-        >
-          {intl.formatMessage(m.assistantMarketplaceOffHelp)}
-        </Alert>
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-muted-foreground text-sm">
+            {intl.formatMessage(m.assistantMarketplaceOff)}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {allowed("core.module.turn_on") ? (
+              <Button
+                busy={turnOnMarketplace.busy}
+                onClick={() =>
+                  void turnOnMarketplace.preview((dryRun) =>
+                    unwrap(
+                      api.POST("/api/v1/modules/{id}/actions/turn_on", {
+                        params: { path: { id: "marketplace" }, query: { dryRun } },
+                      }),
+                    ),
+                  )
+                }
+              >
+                {intl.formatMessage(m.assistantTurnOnMarketplace)}
+              </Button>
+            ) : null}
+            {providersLink}
+          </div>
+        </div>
       ) : items.length === 0 ? (
         <Alert
           tone="info"

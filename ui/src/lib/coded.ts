@@ -14,15 +14,6 @@ export interface Coded {
   params?: Record<string, unknown> | null | undefined;
 }
 
-/** A value that is itself something said with a code, as a reason given inside a message. */
-function isCoded(value: unknown): value is Coded {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { message?: unknown }).message === "string"
-  );
-}
-
 /**
  * What the panel says in the person's language: the message of its code,
  * error.<code>, with its values, unless the catalogs lack it or the values
@@ -44,8 +35,8 @@ export function codedText(intl: IntlShape, { code, message, params }: Coded): st
     values[key] =
       typeof value === "string" || typeof value === "number" || typeof value === "boolean"
         ? value
-        : isCoded(value)
-          ? codedText(intl, value)
+        : typeof (value as Coded | null)?.message === "string"
+          ? codedText(intl, value as Coded)
           : JSON.stringify(value);
   }
   if (!messageArguments(text).every((name) => Object.hasOwn(values, name))) {

@@ -271,14 +271,3 @@ export function resourceTitle(change: ResourceChange, titleField?: string): stri
 export function sourceName(source: ChangeSource): string {
   return source.label || source.name || source.hook || source.type;
 }
-
-const sourceTypes: ReadonlySet<string> = new Set(["hook", "rule", "addon", "module", "core"]);
-
-/** The contributor an effect names, such as module:web, as a source. */
-export function contributorSource(contributor: string): ChangeSource {
-  const at = contributor.indexOf(":");
-  const type = contributor.slice(0, at);
-  return at > 0 && sourceTypes.has(type)
-    ? { type: type as ChangeSource["type"], name: contributor.slice(at + 1) }
-    : { type: "hook", name: contributor };
-}

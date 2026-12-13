@@ -20,7 +20,6 @@ import {
   type ChangeSet,
   type ChangeSource,
   confirmationTarget,
-  contributorSource,
   type Effect,
   type EffectType,
   type FieldDiff,
@@ -76,6 +75,19 @@ const riskVariants: Record<Risk, "neutral" | "info" | "warning" | "danger"> = {
 };
 
 /** A field's value as the settings hold it, which isn't for translating. */
+const sourceTypes: ReadonlySet<string> = new Set(["hook", "rule", "addon", "module", "core"]);
+
+// Kept here rather than in lib/changes, which the shell loads, since only
+// the preview reads effects' contributors.
+/** The contributor an effect names, such as module:web, as a source. */
+function contributorSource(contributor: string): ChangeSource {
+  const at = contributor.indexOf(":");
+  const type = contributor.slice(0, at);
+  return at > 0 && sourceTypes.has(type)
+    ? { type: type as ChangeSource["type"], name: contributor.slice(at + 1) }
+    : { type: "hook", name: contributor };
+}
+
 function show(value: unknown): string {
   if (value === undefined) {
     return "";

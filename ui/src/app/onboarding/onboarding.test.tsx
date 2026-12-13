@@ -1008,9 +1008,10 @@ describe("the setup wizard", () => {
         },
         { states: { ai: "on", marketplace: "off" }, live },
       );
-      expect(await screen.findByText("The marketplace is off")).toBeInTheDocument();
       expect(
-        screen.getByText(/Local models come from the catalogs, which are only fetched while/),
+        await screen.findByText(
+          /Local models come from the catalogs, which are only fetched while/,
+        ),
       ).toBeInTheDocument();
       expect(
         screen.queryByText("No catalog that is on offers local models"),
@@ -1020,7 +1021,7 @@ describe("the setup wizard", () => {
         "href",
         "/ai/providers",
       );
-      await user.click(screen.getByRole("button", { name: "Turn on the marketplace" }));
+      await user.click(screen.getByRole("button", { name: "Preview and turn on the marketplace" }));
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText("Turn on Marketplace")).toBeInTheDocument();
       expect(turnedOn).toEqual(["?dryRun=true"]);

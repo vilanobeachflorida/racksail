@@ -79,7 +79,6 @@ export const onboardingMessages = {
   assistantNoModels: m("onboarding.assistantNoModels"),
   assistantNoModelsHelp: m("onboarding.assistantNoModelsHelp"),
   assistantMarketplaceOff: m("onboarding.assistantMarketplaceOff"),
-  assistantMarketplaceOffHelp: m("onboarding.assistantMarketplaceOffHelp"),
   assistantTurnOnMarketplace: m("onboarding.assistantTurnOnMarketplace"),
   assistantModelsFailed: m("onboarding.assistantModelsFailed"),
   assistantProviders: m("onboarding.assistantProviders"),
