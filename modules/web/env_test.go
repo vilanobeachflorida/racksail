@@ -197,18 +197,16 @@ func (e *testEnv) exists(name string) bool {
 	return err == nil
 }
 
-// fakeChecker verifies no domain over the network: a domain in a zone the
-// DNS fake serves is verified, and no other.
+// fakeChecker verifies no domain over the network, and finds none
+// pointing anywhere: only a domain in a zone the DNS fake serves for the
+// site's owner is verified, as the reconciler checks those itself.
 type fakeChecker struct{}
 
-func (fakeChecker) verify(ctx context.Context, m *Module, rd store.Reader, site *store.Object[SiteSpec, SiteStatus], domain, token string, own []netip.Addr, ds *DomainStatus) string {
-	if dns, err := capabilities.DNS.Get(m.caps()); err == nil {
-		if _, ok, err := dns.Zone(ctx, rd, domain); err == nil && ok {
-			return "zone"
-		}
-	}
+func (fakeChecker) verify(ctx context.Context, domain, token string, own []netip.Addr, ds *DomainStatus) string {
 	return ""
 }
+
+func (fakeChecker) point(ctx context.Context, domain string, own []netip.Addr, ds *DomainStatus) {}
 
 func (fakeChecker) lookup(ctx context.Context, records []capabilities.DNSRecord) []capabilities.DNSRecordCheck {
 	out := make([]capabilities.DNSRecordCheck, len(records))

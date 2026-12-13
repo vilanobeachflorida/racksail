@@ -41,6 +41,14 @@ type DNSRecords interface {
 	// Records lists the records at a name in the zone that serves it, of
 	// every owner and those people added, optionally only of some types.
 	Records(ctx context.Context, rd store.Reader, name string, types ...DNSRecordType) ([]DNSRecord, error)
+	// Answer lists the records the zone that serves a name answers with
+	// for it, as its name server does, optionally only of some types:
+	// those at the name or, when the zone has nothing at or below it, those
+	// of the wildcard that covers it (RFC 4592), named as the name. ok is
+	// false when no zone here answers for the name: none serves it, or the
+	// one that does delegates the part the name is in to other name
+	// servers.
+	Answer(ctx context.Context, rd store.Reader, name string, types ...DNSRecordType) (records []DNSRecord, ok bool, err error)
 	// Check asks the name servers the world uses whether they answer with
 	// the records, as for records made at another DNS host. It queries
 	// outside servers, so consumers call it when a person asks.
@@ -113,6 +121,11 @@ func ValidDNSName(name string) bool {
 	return len(name) <= 253 && dnsNamePattern.MatchString(name)
 }
 
+// DNSZoneCreated is the event published once a zone is created, its
+// subject the zone. Resources with names in it that asked for records
+// before it was there, which went to nobody, ask again.
+const DNSZoneCreated = "dns.zone.created"
+
 // DNSZone is a zone the server serves.
 type DNSZone struct {
 	ID    store.ID    `json:"id" doc:"The zone's resource"`
@@ -131,6 +144,13 @@ type DNSRecordsRequest struct {
 	Owner Owner
 	// Records are every record the owner needs, in any number of zones.
 	Records []DNSRecord
+	// NewZones asks only for the records of the zones that hold none of
+	// the owner's yet, as a zone created after the owner asked has: the
+	// owner's records in the other zones are left as they are, however
+	// they differ from Records, so changes made to them since, such as a
+	// move's shorter TTLs, stay. Consumers ask this way as they reconcile,
+	// which puts records in a zone whose creation they missed.
+	NewZones bool
 }
 
 // DNSRecordsPlan is what Ensure answers.

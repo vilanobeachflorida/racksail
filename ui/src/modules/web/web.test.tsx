@@ -118,7 +118,13 @@ const blog = {
       "racksail-site-acme-blog-job-cron.timer",
     ],
     domains: [
-      { name: "blog.example.com", verified: true, method: "zone", pointing: true },
+      {
+        name: "blog.example.com",
+        verified: true,
+        method: "zone",
+        pointing: true,
+        checkedAt: "2026-10-10T10:00:00Z",
+      },
       {
         name: "www.blog.example.org",
         token: "racksail-verification=0123456789abcdef0123456789abcdef",
@@ -150,6 +156,7 @@ function usage(at: string, cpuTime: number, requests: number) {
     requests,
     diskBytes: 5 << 20,
     running: 1,
+    sleeping: 1,
     tasks: 4,
     units: 2,
     memoryLimitBytes: 512 << 20,
@@ -273,6 +280,25 @@ describe("the web module's screens", () => {
     }
   });
 
+  it("name a site's runtime, with its patch once it's installed", async () => {
+    for (const [runtime, words] of [
+      [{ name: "node", version: "24", patch: "24.22.0" }, "Node.js 24 (24.22.0)"],
+      [{ name: "php", version: "8.4" }, "PHP 8.4"],
+    ] as const) {
+      const { unmount } = renderShell({
+        modules: [web],
+        messages: { ...shellMessages, ...messages },
+        path: `/web/sites/${shop.id}`,
+        api: panel({
+          [`GET /api/v1/web/sites/${shop.id}`]: () =>
+            json({ ...shop, status: { ...shop.status, runtime } }),
+        }).api,
+      });
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
   it("say what to do when there are no sites", async () => {
     show("/web", { "GET /api/v1/web/sites": () => json({ items: [] }) });
     expect(await screen.findByText("No sites yet")).toBeInTheDocument();
@@ -355,6 +381,52 @@ describe("the web module's screens", () => {
         source: { type: "git", git: { url: "https://git.example.com/acme/blog.git" } },
       },
     });
+  });
+
+  it("lead to opening an account before a site, while there's none", async () => {
+    const user = userEvent.setup();
+    show("/web/sites/new", { "GET /api/v1/core/accounts": () => json({ items: [] }) });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Open an account first" }),
+    ).toBeInTheDocument();
+    const open = screen.getByRole("link", { name: "Open an account" });
+    expect(open).toHaveAttribute("href", "/accounts?new=1");
+    expect(screen.queryByRole("button", { name: /Continue/ })).not.toBeInTheDocument();
+
+    // The accounts' form opens with focus in its first field, and nothing
+    // to fix shows before anything is typed or sent.
+    await user.click(open);
+    const dialog = await screen.findByRole("dialog", { name: "Open an account" });
+    expect(await screen.findByText("Accounts · Racksail")).toHaveAttribute("aria-live", "polite");
+    // The account's name comes first, before its owner's.
+    const [name] = within(dialog).getAllByRole("textbox", { name: "Name" });
+    expect(name).toHaveFocus();
+    expect(name).not.toHaveAttribute("aria-invalid");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("check a new site's fields, say how many need attention and go to the first", async () => {
+    const { sent } = show("/web/sites/new", {
+      "GET /api/v1/core/accounts": () =>
+        json({
+          items: [
+            { id: "acct_01k70000000000000000000001", kind: "core.account", spec: { name: "Acme" } },
+            { id: "acct_01k70000000000000000000002", kind: "core.account", spec: { name: "Beta" } },
+          ],
+        }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /Continue/ }));
+    const domain = screen.getByRole("textbox", { name: /Domain/ });
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
+    expect(await screen.findByText("4 fields need attention.")).toBeInTheDocument();
+    expect(screen.getByText("Choose the account the site belongs to.")).toBeInTheDocument();
+    expect(domain).toHaveFocus();
+    expect(domain).toHaveAttribute("aria-invalid", "true");
+    expect(sent.some((r) => r.method === "POST")).toBe(false);
+
+    await userEvent.type(domain, "blog.example.com");
+    expect(await screen.findByText("2 fields need attention.")).toBeInTheDocument();
+    expect(domain).not.toHaveAttribute("aria-invalid");
   });
 
   it("follow what a site uses over its stream", async () => {
@@ -452,6 +524,61 @@ describe("the web module's screens", () => {
         domains: [{ name: "www.blog.example.org", redirect: false }, { name: "blog.example.com" }],
       },
     });
+  });
+
+  it("say which records the zone keeps, what keeps one out, and where checked domains point", async () => {
+    const record = (name: string, type: string, value: string) => ({ name, type, value });
+    show(`/web/sites/${blog.id}/domains`, {
+      [`GET /api/v1/web/sites/${blog.id}/dns`]: () =>
+        json({
+          addresses: ["203.0.113.10"],
+          zones: ["blog.example.com"],
+          records: [
+            {
+              ...record("blog.example.com", "A", "203.0.113.10"),
+              hosted: true,
+              found: true,
+              purpose: "address",
+            },
+            {
+              ...record("www.blog.example.com", "A", "203.0.113.10"),
+              hosted: false,
+              conflicts: [record("www.blog.example.com", "CNAME", "shops.example.net")],
+              found: false,
+              purpose: "address",
+            },
+            {
+              ...record("www.blog.example.org", "A", "203.0.113.10"),
+              hosted: false,
+              found: true,
+              purpose: "address",
+            },
+            {
+              ...record(
+                "_racksail-verification.www.blog.example.org",
+                "TXT",
+                "racksail-verification=0123456789abcdef0123456789abcdef",
+              ),
+              hosted: false,
+              found: false,
+              purpose: "verification",
+            },
+          ],
+        }),
+    });
+    // Only the domain that was checked says where it points.
+    expect(await screen.findByText("Points here")).toBeInTheDocument();
+    expect(screen.queryByText("Doesn't point here")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Look them up" }));
+    expect(await screen.findByText("Kept here")).toBeInTheDocument();
+    expect(screen.getByText("Kept out")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This server's DNS has CNAME shops.example.net at the name instead. Remove it in the zone to let the record in.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("In place")).toBeInTheDocument();
+    expect(screen.getByText("Missing")).toBeInTheDocument();
   });
 
   it("install an app from the catalog with the values its recipe asks for", async () => {

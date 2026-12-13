@@ -11,8 +11,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
+	"mime"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"path"
 	"reflect"
 	"slices"
@@ -71,8 +75,12 @@ func (m *Module) loadSite(ctx context.Context, svc *modules.Services, id store.I
 // servers answer for it.
 type DNSRecordView struct {
 	capabilities.DNSRecord
-	// Hosted says this server's DNS keeps the record.
-	Hosted bool `json:"hosted" doc:"Whether this server's DNS keeps the record"`
+	// Hosted says this server's DNS answers for the name with the record,
+	// which a zone of the site's owner here has, or leads to through a
+	// CNAME or ALIAS.
+	Hosted bool `json:"hosted" doc:"Whether this server's DNS answers with the record, from a zone of the site's owner: the zone has it, or a CNAME or ALIAS there leads to it"`
+	// Conflicts are what keeps the record out of that zone.
+	Conflicts []capabilities.DNSRecord `json:"conflicts,omitempty" doc:"The records the zone has at the name that keep this one out, such as a CNAME leading elsewhere"`
 	// Found says the world's name servers answer with it.
 	Found   bool     `json:"found" doc:"Whether the name servers the world uses answer with the record"`
 	Answers []string `json:"answers,omitempty" doc:"What they answer for the name and type"`
@@ -83,8 +91,8 @@ type DNSRecordView struct {
 // SiteDNS is what a site's domains need in DNS.
 type SiteDNS struct {
 	Records []DNSRecordView `json:"records" doc:"The records the site's domains need"`
-	// Zones are the domains whose zone this server serves.
-	Zones []string `json:"zones,omitempty" doc:"The domains whose DNS zone this server serves, where records are made for you"`
+	// Zones are the zones of the site's owner that serve its domains.
+	Zones []string `json:"zones,omitempty" doc:"The DNS zones of the site's owner on this server that serve its domains, where records are made for you"`
 	// Addresses are this server's, which the records point at.
 	Addresses []string `json:"addresses" doc:"This server's addresses, which the records point at"`
 }
@@ -102,25 +110,25 @@ func (m *Module) siteDNS(ctx context.Context, svc *modules.Services, site *store
 		}
 	}
 	dns, dnsErr := capabilities.DNS.Get(m.caps())
-	hosted := map[string]bool{}
-	if dnsErr == nil {
-		for _, d := range site.Spec.Domains {
-			if zone, ok, err := dns.Zone(ctx, svc.Store, d.Name); err == nil && ok {
-				hosted[d.Name] = true
-				if alt := alternateName(d.Name); alt != "" {
-					hosted[alt] = true
-				}
+	for _, r := range records {
+		view := DNSRecordView{DNSRecord: r, Purpose: "address"}
+		if dnsErr == nil {
+			if zone, ok := ownZone(ctx, dns, svc.Store, site, r.Name); ok {
 				if !slices.Contains(out.Zones, zone.Name) {
 					out.Zones = append(out.Zones, zone.Name)
 				}
+				var world domainChecker
+				if check {
+					world = m.checker
+				}
+				view.Hosted, view.Conflicts = inZone(ctx, dns, svc.Store, r, world)
 			}
 		}
-	}
-	for _, r := range records {
-		out.Records = append(out.Records, DNSRecordView{DNSRecord: r, Hosted: hosted[r.Name], Purpose: "address"})
+		out.Records = append(out.Records, view)
 	}
 	for _, d := range site.Spec.Domains {
-		if hosted[d.Name] {
+		// A zone of the site's owner here verifies the domain itself.
+		if dnsErr == nil && zoneHere(ctx, dns, svc.Store, site, d.Name) {
 			continue
 		}
 		out.Records = append(out.Records, DNSRecordView{
@@ -152,6 +160,38 @@ func (m *Module) siteDNS(ctx context.Context, svc *modules.Services, site *store
 		}
 	}
 	return out, nil
+}
+
+// ownZone returns the zone here that serves a name when the site's records
+// may go in it: one of its owner's, or any for the server's own sites.
+func ownZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, site *store.Object[SiteSpec, SiteStatus], name string) (capabilities.DNSZone, bool) {
+	zone, ok, err := dns.Zone(ctx, rd, name)
+	if err != nil || !ok || (zone.Scope != site.Scope && site.Scope.Level != store.ScopeServer) {
+		return capabilities.DNSZone{}, false
+	}
+	return zone, true
+}
+
+// inZone says whether the zones here answer for an address record's name
+// with its address, and otherwise which records at the name keep it out:
+// a CNAME or ALIAS can't share a name with addresses. A CNAME or ALIAS
+// that leads out of the zones here leads to the address when world, the
+// world's DNS, answers with it for the name it leads to.
+func inZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, r capabilities.DNSRecord, world domainChecker) (bool, []capabilities.DNSRecord) {
+	want, err := netip.ParseAddr(r.Value)
+	if err != nil {
+		return false, nil
+	}
+	var answers DomainStatus
+	pointedByZone(ctx, dns, rd, r.Name, []netip.Addr{want}, &answers, world)
+	if answers.Pointing {
+		return true, nil
+	}
+	there, err := dns.Records(ctx, rd, r.Name, capabilities.DNSCNAME, capabilities.DNSALIAS)
+	if err != nil {
+		return false, nil
+	}
+	return false, there
 }
 
 // LogSource is where a site's log lines come from.
@@ -279,6 +319,37 @@ func siteServiceUnits(units []string) []string {
 	return out
 }
 
+// processUnits are the services that run a site's processes: not the
+// proxies that wake them, which run only once requests come, nor the
+// scheduled jobs, which run when their timers fire.
+func processUnits(units []string) []string {
+	var out []string
+	for _, u := range units {
+		if strings.HasSuffix(u, ".service") && !strings.HasSuffix(u, "-proxy.service") && !strings.Contains(u, "-job-") {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// wakesOnRequest reports whether a unit that runs a site's processes stops
+// when idle and starts again on the next request: an account's Apache,
+// which always sleeps when idle, and the PHP of the sites it serves, which
+// runs while it does, and the web processes of a site that isn't always
+// on, behind their sockets. Workers run all the time.
+func wakesOnRequest(site *store.Object[SiteSpec, SiteStatus], unit string) bool {
+	if strings.Contains(unit, "-worker-") {
+		return false
+	}
+	apache := slices.ContainsFunc(site.Status.Units, func(u string) bool {
+		return strings.HasPrefix(u, "racksail-apache-") && strings.HasSuffix(u, ".socket")
+	})
+	if apache {
+		return true
+	}
+	return !site.Spec.AlwaysOn && slices.Contains(site.Status.Units, strings.TrimSuffix(unit, ".service")+".socket")
+}
+
 func priorityLevel(p int) string {
 	switch {
 	case p <= system.PriorityError:
@@ -320,8 +391,9 @@ type SiteUsage struct {
 	MemoryBytes int64         `json:"memoryBytes" doc:"The memory its processes use now"`
 	CPUTime     time.Duration `json:"cpuTime" doc:"The CPU time its processes used since they started, in nanoseconds"`
 	Tasks       int           `json:"tasks" doc:"How many processes and threads it runs"`
-	Running     int           `json:"running" doc:"How many of its units run"`
-	Units       int           `json:"units" doc:"How many units it has"`
+	Running     int           `json:"running" doc:"How many of the units that run its processes run now"`
+	Sleeping    int           `json:"sleeping" doc:"How many of the units that run its processes sleep now until the next request wakes them, as a site that isn't always on does when idle"`
+	Units       int           `json:"units" doc:"How many units run its processes: its web processes and workers, not its scheduled jobs"`
 	DiskBytes   int64         `json:"diskBytes" doc:"The space its files take"`
 	Requests    int64         `json:"requests" doc:"Requests the edge answered for it since the edge started"`
 	LastRequest time.Time     `json:"lastRequest,omitzero" doc:"When the last request came"`
@@ -360,9 +432,7 @@ func (m *Module) sitesUsage(ctx context.Context, svc *modules.Services, sites []
 		}
 		l := limits[site.Scope.ID]
 		out[i].AccountMemoryMax, out[i].AccountCPUPercent = l[0], int(l[1])
-		own := siteServiceUnits(site.Status.Units)
-		out[i].Units = len(own)
-		units[site.Server] = append(units[site.Server], own...)
+		units[site.Server] = append(units[site.Server], siteServiceUnits(site.Status.Units)...)
 	}
 	measured := map[store.ID]map[string]system.UnitMetrics{}
 	activity := map[store.ID][]edge.RouteActivity{}
@@ -397,8 +467,14 @@ func (m *Module) sitesUsage(ctx context.Context, svc *modules.Services, sites []
 			u.MemoryBytes += um.MemoryBytes
 			u.CPUTime += um.CPUUsage
 			u.Tasks += um.Tasks
-			if um.Tasks > 0 {
+		}
+		for _, name := range processUnits(site.Status.Units) {
+			u.Units++
+			switch um := measured[site.Server][name]; {
+			case um.Tasks > 0:
 				u.Running++
+			case wakesOnRequest(site, name):
+				u.Sleeping++
 			}
 		}
 		for _, a := range activity[site.Server] {
@@ -490,14 +566,28 @@ type webhookSecretOutput struct {
 }
 
 type webhookInput struct {
-	Site       store.ID `path:"site" doc:"The site the webhook is for"`
-	Signature  string   `header:"X-Hub-Signature-256" doc:"GitHub's signature of the body"`
-	GiteaSign  string   `header:"X-Gitea-Signature" doc:"Gitea's and Forgejo's signature of the body"`
-	GitLabTok  string   `header:"X-Gitlab-Token" doc:"GitLab's secret token"`
-	Event      string   `header:"X-GitHub-Event" doc:"GitHub's event name"`
-	GiteaEvent string   `header:"X-Gitea-Event" doc:"Gitea's event name"`
-	GitLabEvt  string   `header:"X-Gitlab-Event" doc:"GitLab's event name"`
-	RawBody    []byte   `contentType:"application/json"`
+	Site         store.ID `path:"site" doc:"The site the webhook is for"`
+	Signature    string   `header:"X-Hub-Signature-256" doc:"GitHub's signature of the body, which Gitea and Forgejo send too"`
+	GiteaSign    string   `header:"X-Gitea-Signature" doc:"Gitea's and Forgejo's signature of the body"`
+	ForgejoSign  string   `header:"X-Forgejo-Signature" doc:"Forgejo's signature of the body"`
+	GitLabTok    string   `header:"X-Gitlab-Token" doc:"GitLab's secret token"`
+	Event        string   `header:"X-GitHub-Event" doc:"GitHub's event name, which Gitea and Forgejo send too"`
+	GiteaEvent   string   `header:"X-Gitea-Event" doc:"Gitea's and Forgejo's event name"`
+	ForgejoEvent string   `header:"X-Forgejo-Event" doc:"Forgejo's event name"`
+	GitLabEvt    string   `header:"X-Gitlab-Event" doc:"GitLab's event name"`
+	// RawBody is the push as the host sent it, which its signature is of:
+	// JSON, or a form whose payload field holds the JSON, as GitHub sends
+	// it unless told otherwise. Its schema is the host's, so the API takes
+	// the body as it is and parsePush reads it.
+	RawBody []byte `contentType:"application/json"`
+	form    bool
+}
+
+// Resolve notes how the body is encoded.
+func (in *webhookInput) Resolve(ctx huma.Context) []error {
+	mt, _, _ := mime.ParseMediaType(ctx.Header("Content-Type"))
+	in.form = mt == "application/x-www-form-urlencoded"
+	return nil
 }
 
 // WebhookResult says what a push did.
@@ -756,12 +846,18 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		return out, nil
 	})
 
+	// The push is the host's JSON, which the API doesn't validate against a
+	// schema of its own; GitHub may also send it as a form.
 	op = huma.Operation{OperationID: "receiveWebSiteWebhook", Method: http.MethodPost, Path: base + "/webhooks/{site}", Tags: []string{tag},
 		Summary: "Receive a push from a Git host",
-		Description: "Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way. A push to the production " +
-			"branch deploys the site when it deploys automatically; a push to another branch deploys its preview, and deleting a branch removes it. " +
-			"It needs no sign-in: the signature made with the site's webhook secret is the credential.",
-		MaxBodyBytes: 4 << 20}
+		Description: "Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way, as JSON or, as GitHub " +
+			"can send it, as a form whose payload field holds the JSON. A push to the production branch deploys the site when it deploys automatically; " +
+			"a push to another branch deploys its preview, and deleting a branch removes it. Other events, such as GitHub's ping, are answered and " +
+			"ignored. It needs no sign-in: the signature made with the site's webhook secret is the credential.",
+		MaxBodyBytes: 4 << 20, SkipValidateBody: true,
+		RequestBody: &huma.RequestBody{Content: map[string]*huma.MediaType{"application/x-www-form-urlencoded": {Schema: &huma.Schema{
+			Type: "object", Properties: map[string]*huma.Schema{"payload": {Type: "string", Description: "The push event as JSON"}},
+		}}}}}
 	api.Describe(&op, api.Info{Kind: Site.Name(), Operation: "webhook", Risk: store.RiskMedium})
 	huma.Register(a, op, func(ctx context.Context, in *webhookInput) (*webhookOutput, error) {
 		return m.receiveWebhook(ctx, m.svc(), in)
@@ -1065,13 +1161,42 @@ func parsePush(body []byte) (push, error) {
 	return out, nil
 }
 
+// pushBody is the push's JSON: the body, or the payload field of a form.
+func pushBody(in *webhookInput) ([]byte, error) {
+	if !in.form {
+		return in.RawBody, nil
+	}
+	form, err := url.ParseQuery(string(in.RawBody))
+	if err != nil {
+		return nil, err
+	}
+	if !form.Has("payload") {
+		return nil, errors.New("the form has no payload")
+	}
+	return []byte(form.Get("payload")), nil
+}
+
+// isPush reports whether a delivery is a push. Gitea and Forgejo name the
+// event in GitHub's header as well as their own, so every header there
+// has to say push; a delivery that names no event is taken for one.
+func isPush(events ...string) bool {
+	for _, e := range events {
+		switch strings.ToLower(strings.TrimSpace(e)) {
+		case "", "push", "push hook":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // verifySignature checks a push against the site's webhook secret: an
 // HMAC-SHA256 of the body, or GitLab's token.
 func verifySignature(secret []byte, in *webhookInput) bool {
 	mac := hmac.New(sha256.New, secret)
 	mac.Write(in.RawBody)
 	want := mac.Sum(nil)
-	for _, sig := range []string{strings.TrimPrefix(in.Signature, "sha256="), in.GiteaSign} {
+	for _, sig := range []string{strings.TrimPrefix(in.Signature, "sha256="), in.GiteaSign, in.ForgejoSign} {
 		if got, err := hex.DecodeString(sig); err == nil && len(got) == len(want) && hmac.Equal(got, want) {
 			return true
 		}
@@ -1089,13 +1214,16 @@ func (m *Module) receiveWebhook(ctx context.Context, svc *modules.Services, in *
 	if err != nil || !verifySignature(secret, in) {
 		return nil, ErrBadWebhook.New()
 	}
-	event := strings.ToLower(in.Event + in.GiteaEvent + in.GitLabEvt)
-	if event != "" && event != "push" && event != "push hook" {
+	if !isPush(in.Event, in.GiteaEvent, in.ForgejoEvent, in.GitLabEvt) {
 		return &webhookOutput{Status: http.StatusOK, Body: WebhookResult{Result: "ignored", Reason: "only pushes deploy"}}, nil
 	}
-	p, err := parsePush(in.RawBody)
+	body, err := pushBody(in)
 	if err != nil {
-		return nil, ErrUploadBad.New("reason", "the push can't be read")
+		return nil, ErrBadPush.New()
+	}
+	p, err := parsePush(body)
+	if err != nil {
+		return nil, ErrBadPush.New()
 	}
 	branch, ok := strings.CutPrefix(p.Ref, "refs/heads/")
 	if !ok || !branchPattern.MatchString(branch) {

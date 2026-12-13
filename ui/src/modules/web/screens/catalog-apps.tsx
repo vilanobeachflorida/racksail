@@ -8,6 +8,7 @@ import { Button } from "@/design/components/ui/button";
 import { Checkbox } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -319,7 +320,7 @@ function Install({
   };
   const set = (name: string, value: unknown) => setValues((v) => ({ ...v, [name]: value }));
   return (
-    <form className="flex flex-col gap-5" onSubmit={submit} noValidate>
+    <Form className="flex flex-col gap-5" onSubmit={submit}>
       <div className="flex flex-col gap-1">
         <h2 className="font-semibold text-lg">{item.name}</h2>
         <p className="text-muted-foreground text-sm">{item.summary}</p>
@@ -361,7 +362,7 @@ function Install({
         </Button>
       </div>
       <ChangeDialog flow={flow} />
-    </form>
+    </Form>
   );
 }
 

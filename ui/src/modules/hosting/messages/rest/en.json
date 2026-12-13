@@ -1,5 +1,5 @@
 {
-  "hosting.commands.newPlan": "New hosting plan",
+  "hosting.commands.newPlan": "Create a hosting plan",
   "hosting.commands.open": "Open a hosting account",
   "hosting.commands.suspensions": "Show suspended accounts",
   "hosting.commands.usage": "Show hosting usage",

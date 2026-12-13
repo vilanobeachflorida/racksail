@@ -6,6 +6,7 @@ import { Button } from "@/design/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { toast } from "@/design/components/ui/toaster";
@@ -189,7 +190,7 @@ function PanelTheme({ owner }: { owner: string }) {
             <p className="text-muted-foreground text-xs">{t(m.uploadHelp)}</p>
           </div>
           {current ? (
-            <form
+            <Form
               className="flex flex-col gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -211,10 +212,10 @@ function PanelTheme({ owner }: { owner: string }) {
               >
                 {t(m.saveBrandName)}
               </Button>
-            </form>
+            </Form>
           ) : null}
           {current && server ? (
-            <form
+            <Form
               className="flex flex-col gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -239,7 +240,7 @@ function PanelTheme({ owner }: { owner: string }) {
               >
                 {t(m.saveCustomCSS)}
               </Button>
-            </form>
+            </Form>
           ) : null}
         </div>
       )}

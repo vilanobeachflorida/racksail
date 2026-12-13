@@ -23,6 +23,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states";
 import {
@@ -166,7 +167,7 @@ function UserForm({
             </DialogTitle>
             <DialogDescription>{intl.formatMessage(m("files.sftp.formHelp"))}</DialogDescription>
           </DialogHeader>
-          <form id={formId} className="flex flex-col gap-4" onSubmit={submit}>
+          <Form id={formId} className="flex flex-col gap-4" onSubmit={submit}>
             <Field
               label={intl.formatMessage(m("files.sftp.name"))}
               description={intl.formatMessage(m("files.sftp.nameHelp"), {
@@ -263,7 +264,7 @@ function UserForm({
                 </Label>
               </div>
             ) : null}
-          </form>
+          </Form>
           <DialogFooter>
             <Button variant="ghost" onClick={onClose}>
               {intl.formatMessage(m("files.ask.cancel"))}

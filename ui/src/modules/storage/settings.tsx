@@ -18,6 +18,7 @@ import { RadioGroup, RadioGroupItem, Switch } from "@/design/components/ui/choic
 import { ConfirmDialog } from "@/design/components/ui/confirm-dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
@@ -168,7 +169,7 @@ function MonitoringSettings() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-5" onSubmit={submit}>
+        <Form className="flex flex-col gap-5" onSubmit={submit}>
           <div className="flex items-start gap-3">
             <Switch
               id={`${id}-monitoring`}
@@ -243,7 +244,7 @@ function MonitoringSettings() {
               </Button>
             </div>
           ) : null}
-        </form>
+        </Form>
       </CardContent>
       {change.dialog}
     </Card>
@@ -442,7 +443,7 @@ function ZFSSettings() {
                 !st.keyEnrolled &&
                 !st.keyPending &&
                 allowed("storage.pool.create") ? (
-                  <form className="flex flex-col gap-3" onSubmit={check}>
+                  <Form className="flex flex-col gap-3" onSubmit={check}>
                     <Field
                       label={intl.formatMessage(m("storage.zfs.password"))}
                       description={intl.formatMessage(m("storage.zfs.passwordHelp"))}
@@ -489,7 +490,7 @@ function ZFSSettings() {
                       busy={busy}
                       onConfirm={enroll}
                     />
-                  </form>
+                  </Form>
                 ) : null}
               </Step>
               <Step step={step("reboot")} title={intl.formatMessage(m("storage.zfs.stepReboot"))}>

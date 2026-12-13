@@ -19,6 +19,15 @@ const spinners = [
   /import\s*{[^}]*\b(?:Loader|Loader2|LoaderCircle|LoaderPinwheel)\b[^}]*}\s*from\s*"lucide-react"/,
 ];
 
+// Forms check their fields the panel's way (docs/site/src/content/docs/brand/ui-patterns.md):
+// through the design system's Form, which words the browser's checks and
+// sums them up, or, for a form made from a schema, its own checks.
+const rawForm = /<form[\s>]/;
+const formsOfTheirOwn = [
+  "src/design/components/ui/form.tsx",
+  "src/design/components/schema-form.tsx",
+];
+
 /** The UI's sources among the files its tools look at (trackedFiles). */
 function trackedSources(): string[] {
   return trackedFiles(ui).filter((file) =>
@@ -38,6 +47,21 @@ describe("the UI's sources", () => {
       expect(hidden.test(`a${String.fromCodePoint(code)}b`), code.toString(16)).toBe(true);
     }
     expect(hidden.test("Plain text · with punctuation")).toBe(false);
+  });
+
+  it("make forms with the design system's Form", () => {
+    const code = trackedSources().filter(
+      (file) => /^src\/.*\.tsx$/.test(file) && !/\.test\.tsx$/.test(file),
+    );
+    expect(code).toContain("src/modules/web/screens/new-site.tsx");
+    expect(
+      code.filter(
+        (file) =>
+          !formsOfTheirOwn.includes(file) && rawForm.test(readFileSync(join(ui, file), "utf8")),
+      ),
+    ).toEqual([]);
+    expect(rawForm.test(`<form onSubmit={submit}>`)).toBe(true);
+    expect(rawForm.test(`<Form onSubmit={submit}>`)).toBe(false);
   });
 
   it("show loading with skeletons, not spinners", () => {

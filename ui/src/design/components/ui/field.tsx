@@ -4,8 +4,11 @@ import {
   createContext,
   type ReactElement,
   type ReactNode,
+  type SyntheticEvent,
   useContext,
+  useEffect,
   useId,
+  useState,
 } from "react";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +35,24 @@ interface FieldIds {
 }
 
 const FieldContext = createContext<FieldIds | null>(null);
+
+/**
+ * What a Form tells the fields in it. It lives here, not with Form, so a
+ * field doesn't bring the form's words to screens without one.
+ */
+export interface FormChecks {
+  /**
+   * The panel's words for what the browser's checks find wrong with a
+   * control, "" when nothing is, and undefined for what they don't check.
+   */
+  problem: (control: EventTarget) => string | undefined;
+  /** Whether the form was sent, after which every field shows its problem. */
+  tried: boolean;
+  /** Holds the form back while a field's own check finds a problem. */
+  hold: (field: object) => () => void;
+}
+
+export const FormContext = createContext<FormChecks | null>(null);
 
 /**
  * The attributes a control inside a Field needs: its id, and what describes
@@ -63,8 +84,13 @@ export interface FieldProps {
   label: ReactNode;
   /** Help shown under the label, in plain words. */
   description?: ReactNode;
-  /** What's wrong with the value and what to do. */
+  /** What's wrong with the value and what to do, shown at once, as the server's reasons are. */
   error?: ReactNode;
+  /**
+   * What the screen's own check finds wrong with the value, shown once the
+   * field is left or its form is sent, which it holds back meanwhile.
+   */
+  check?: ReactNode;
   /** Marks the field as required next to its label. */
   required?: boolean;
   /** Text marking a required field, translated by the caller. */
@@ -84,6 +110,7 @@ export function Field({
   label,
   description,
   error,
+  check,
   required,
   requiredLabel,
   id,
@@ -91,17 +118,50 @@ export function Field({
   children,
 }: FieldProps) {
   const generated = useId();
+  const form = useContext(FormContext);
+  const [left, setLeft] = useState(false);
+  // What the browser's checks find, in the panel's words: a form's fields
+  // show it under themselves rather than in the browser's bubble.
+  const [own, setOwn] = useState("");
+  const checked = filled(check);
+  useEffect(() => (checked && form ? form.hold({}) : undefined), [checked, form]);
+  const shown = filled(error) ? error : checked && (left || form?.tried) ? check : own;
   const base = id ?? `field-${generated}`;
   const ids: FieldIds = {
     control: base,
     description: `${base}-description`,
     error: `${base}-error`,
-    hasDescription: description !== undefined && description !== null && description !== "",
-    hasError: error !== undefined && error !== null && error !== "" && error !== false,
+    hasDescription: filled(description),
+    hasError: filled(shown),
+  };
+  const recheck = (e: SyntheticEvent) => {
+    const problem = form?.problem(e.target);
+    if (problem !== undefined) {
+      setOwn(problem);
+    }
   };
   return (
     <FieldContext value={ids}>
-      <div data-slot="field" className={cn("flex flex-col gap-1.5", className)}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only listens to its control, which people use as they would without it. */}
+      <div
+        data-slot="field"
+        className={cn("flex flex-col gap-1.5", className)}
+        onBlur={(e) => {
+          setLeft(true);
+          recheck(e);
+        }}
+        onInvalid={(e) => {
+          if (form) {
+            e.preventDefault();
+            recheck(e);
+          }
+        }}
+        onChange={(e) => {
+          if (own || form?.tried) {
+            recheck(e);
+          }
+        }}
+      >
         <Label htmlFor={ids.control}>
           {label}
           {required ? (
@@ -116,7 +176,7 @@ export function Field({
         <FieldControl>{children}</FieldControl>
         {ids.hasError ? (
           <p id={ids.error} className="text-danger text-xs" role="alert">
-            {error}
+            {shown}
           </p>
         ) : null}
       </div>
@@ -127,4 +187,8 @@ export function Field({
 function FieldControl({ children }: { children: FieldProps["children"] }) {
   const control = useFieldControl();
   return typeof children === "function" ? children(control) : children;
+}
+
+function filled(value: ReactNode): boolean {
+  return value !== undefined && value !== null && value !== "" && value !== false;
 }

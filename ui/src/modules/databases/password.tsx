@@ -5,6 +5,7 @@ import { usePermission } from "@/app/modules";
 import { Button } from "@/design/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
@@ -58,7 +59,7 @@ function Password({ resource }: ResourceContext) {
         )}
       </p>
       {allowed("databases.user.update") ? (
-        <form
+        <Form
           className="flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault();
@@ -118,7 +119,7 @@ function Password({ resource }: ResourceContext) {
             <KeyRound aria-hidden="true" />
             {intl.formatMessage(m("databases.password.submit"))}
           </Button>
-        </form>
+        </Form>
       ) : null}
       {change.dialog}
     </div>

@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui
 import { Checkbox, Switch } from "@/design/components/ui/choice";
 import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Table,
@@ -96,7 +97,7 @@ export function SwitchPanel({ mig, kind, change, editable }: PanelProps) {
       <p className="max-w-prose text-muted-foreground">
         {intl.formatMessage(m("migration.switch.description"))}
       </p>
-      <form onSubmit={save} className="flex flex-col gap-4">
+      <Form onSubmit={save} className="flex flex-col gap-4">
         <Field label={intl.formatMessage(m("migration.switch.ttl"))}>
           <Input
             value={ttl}
@@ -126,7 +127,7 @@ export function SwitchPanel({ mig, kind, change, editable }: PanelProps) {
             {intl.formatMessage(m("migration.switch.save"))}
           </Button>
         ) : null}
-      </form>
+      </Form>
       {cutover?.ttlLoweredAt ? (
         <Alert tone="info">
           {intl.formatMessage(m("migration.switch.lowered"), {

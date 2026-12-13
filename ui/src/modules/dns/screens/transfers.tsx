@@ -15,6 +15,7 @@ import {
 } from "@/design/components/ui/card";
 import { Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -216,7 +217,7 @@ function ZoneTransfers({ zone }: { zone: Zone }) {
   };
   return (
     <>
-      <form id={formId} onSubmit={submit} noValidate>
+      <Form id={formId} onSubmit={submit}>
         <Card aria-labelledby={`${formId}-title`}>
           <CardHeader>
             <CardTitle id={`${formId}-title`}>
@@ -342,7 +343,7 @@ function ZoneTransfers({ zone }: { zone: Zone }) {
             </Button>
           </div>
         ) : null}
-      </form>
+      </Form>
       {change.dialog}
     </>
   );

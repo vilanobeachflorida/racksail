@@ -20,6 +20,7 @@ import {
   CollapsibleTrigger,
 } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states";
 import type { ApiClient, Schemas } from "@/lib/api/client";
@@ -240,7 +241,7 @@ function OpenAccount({
     }
   };
   return (
-    <form onSubmit={submit} className="flex flex-col gap-5">
+    <Form onSubmit={submit} className="flex flex-col gap-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           label={intl.formatMessage(t.fieldAccountName)}
@@ -344,7 +345,7 @@ function OpenAccount({
           onClose={() => setPreviewing(false)}
         />
       ) : null}
-    </form>
+    </Form>
   );
 }
 

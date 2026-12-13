@@ -20,9 +20,12 @@ func TestRootServicesConfigurationIsNoWriteRoot(t *testing.T) {
 		"/etc/postfix/main.cf", "/etc/postfix/master.cf", "/etc/postfix/postfix-script", "/etc/postfix/sasl/smtpd.conf",
 		// Cyrus's master runs START and binds its services as root.
 		"/etc/imapd.conf", "/etc/cyrus.conf",
-		// Roundcube's package loads config.inc.php as root on upgrades,
-		// and links its Apache and lighttpd settings into theirs.
+		// Roundcube's package runs its update script as root on upgrades,
+		// which loads config.inc.php and the plugins it turns on, and links
+		// its Apache and lighttpd settings into theirs.
 		"/etc/roundcube/config.inc.php", "/etc/roundcube/apache.conf", "/etc/roundcube/lighttpd.conf",
+		"/usr/share/roundcube/plugins/jqueryui/jqueryui.php", "/usr/share/roundcube/plugins/racksail/racksail.php",
+		"/usr/share/roundcube/plugins/filesystem_attachments/filesystem_attachments.php", "/usr/share/roundcube/program/include/clisetup.php",
 		// Docker Engine and Podman run as root what their settings name.
 		"/etc/docker/daemon.json", "/etc/docker/racksail-runtime",
 		"/etc/containers/containers.conf", "/etc/containers/containers.conf.d/racksail.conf", "/etc/containers/registries.conf.d/racksail.conf",

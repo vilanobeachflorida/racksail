@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui
 import { Checkbox } from "@/design/components/ui/choice";
 import { Alert, Progress } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { toast } from "@/design/components/ui/toaster";
@@ -228,7 +229,7 @@ function Copy({ resource }: { resource: ResourceContext["resource"] }) {
         <CardTitle id="database-copy">{intl.formatMessage(m("databases.copy.title"))}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form
+        <Form
           className="flex max-w-md flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault();
@@ -269,7 +270,7 @@ function Copy({ resource }: { resource: ResourceContext["resource"] }) {
             <CopyPlus aria-hidden="true" />
             {intl.formatMessage(m("databases.copy.submit"))}
           </Button>
-        </form>
+        </Form>
         {change.dialog}
       </CardContent>
     </Card>

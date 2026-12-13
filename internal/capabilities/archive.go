@@ -52,6 +52,18 @@ type AccountArchive interface {
 	Import(ctx context.Context, rd store.Reader, req ArchiveImport) (ArchivePlan, error)
 }
 
+// ArchiveItemChecker is the part of a module's archive that says, before
+// an import plans anything, which of the items it takes it would leave
+// out and why, as Import's Skipped would, such as a scheduled job whose
+// command needs a shell. A migration's plan warns of them. Modules whose
+// importers leave items out for what the items say implement it beside
+// AccountArchive.
+type ArchiveItemChecker interface {
+	// CheckItems returns the items of those an import would bring, of
+	// every type, that Import would leave out for what they say.
+	CheckItems(items []ArchiveItem) []SkippedItem
+}
+
 // ArchiveRestorer is the part of a module's archive that puts the settings
 // of a resource still there back as an archive has them, such as a zone's
 // records, which restoring its data from a backup leaves as they are now.

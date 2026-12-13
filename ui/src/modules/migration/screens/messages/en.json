@@ -138,6 +138,7 @@
   "migration.warning.account_twice": "{other} and {account} would both be called {slug} here.",
   "migration.warning.module_off": "The {module} module is off; turn it on before importing, or its {types} stay behind.",
   "migration.warning.no_importer": "Nothing on this server imports {type} yet, so they stay behind.",
+  "migration.warning.item_left_out": "{item} doesn't come over: {reason}.",
   "migration.warning.htaccess_apache": "{site} runs on the Apache-compatible stack, since its .htaccess files say things only Apache does.",
   "migration.warning.nothing_selected": "Nothing is chosen to come over.",
   "migration.source.cpanel.title": "cPanel",

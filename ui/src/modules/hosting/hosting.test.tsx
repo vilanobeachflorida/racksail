@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createIntl, type MessageDescriptor } from "react-intl";
 import { describe, expect, it } from "vitest";
+import type { Kind } from "@/app/screens/resources/kinds";
 import { loadMessages, shellMessages } from "@/lib/i18n";
 import { pseudoMessage } from "@/lib/pseudo";
 import type { InboxItemView } from "@/modules/types";
@@ -366,6 +367,74 @@ describe("the home screen's card", () => {
       "href",
       "/hosting/open",
     );
+  });
+});
+
+describe("customer notices", () => {
+  const noticeKind: Kind = {
+    ...webhookKind,
+    name: "hosting.notice",
+    module: "hosting",
+    title: "Customer notice",
+    plural: "notices",
+    description: "A notice to customers, such as an incident or planned maintenance.",
+    prefix: "ntc",
+    path: "/api/v1/hosting/notices",
+    actions: [
+      {
+        name: "send",
+        title: "Send",
+        summary: "Email the notice to the customers it is for",
+        description: "Sends the notice by email.",
+        risk: "medium",
+        event: "hosting.notice.sent",
+      },
+    ],
+    indexes: [],
+    events: [],
+    ui: { icon: "megaphone", titleField: "subject", subtitleField: "severity" },
+  };
+  const notice = {
+    id: "ntc_01",
+    kind: "hosting.notice",
+    scope: { level: "server" },
+    revision: 1,
+    createdAt: now,
+    updatedAt: now,
+    spec: { subject: "Planned maintenance on Sunday night", body: "We'll be back by 2am." },
+    status: { phase: "ready" },
+  };
+  const api = () =>
+    panel({
+      "GET /api/v1/kinds": () => json({ kinds: [noticeKind] }),
+      "GET /api/v1/hosting/notices": () => json({ items: [notice] }),
+    });
+
+  it("have a place among the hosting screens, for those who may read them", async () => {
+    const user = userEvent.setup();
+    renderShell({ modules: [hosting], messages: allMessages, path: "/hosting", api: api() });
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const list = within(nav).getByRole("list", { name: "Hosting business" });
+    const link = within(list).getByRole("link", { name: "Notices" });
+    expect(link).toHaveAttribute("href", "/hosting/notices");
+    // The kind's own icon, not the envelope of the Mail module's entry.
+    expect(link.querySelector("svg")).toHaveClass("lucide-megaphone");
+    await user.click(link);
+    expect(await screen.findByText("Planned maintenance on Sunday night")).toBeInTheDocument();
+  });
+
+  it("stay out of the navigation of those who may not", async () => {
+    renderShell({
+      modules: [hosting],
+      messages: allMessages,
+      path: "/hosting",
+      api: api(),
+      can: (permission) => permission !== "hosting.notice.read",
+    });
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const list = within(nav).getByRole("list", { name: "Hosting business" });
+    expect(within(list).getByRole("link", { name: "Customers" })).toBeInTheDocument();
+    expect(within(list).queryByRole("link", { name: "Notices" })).not.toBeInTheDocument();
   });
 });
 

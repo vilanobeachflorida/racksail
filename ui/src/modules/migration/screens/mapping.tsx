@@ -5,6 +5,7 @@ import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Checkbox, Switch } from "@/design/components/ui/choice";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -259,7 +260,7 @@ export function MappingPanel({ mig, kind, change, editable }: PanelProps) {
     );
   };
   return (
-    <form className="mt-4 flex flex-col gap-6" onSubmit={save}>
+    <Form className="mt-4 flex flex-col gap-6" onSubmit={save}>
       <p className="max-w-prose text-muted-foreground">
         {intl.formatMessage(m("migration.mapping.description"))}
       </p>
@@ -631,6 +632,6 @@ export function MappingPanel({ mig, kind, change, editable }: PanelProps) {
           {intl.formatMessage(m("migration.mapping.save"))}
         </Button>
       ) : null}
-    </form>
+    </Form>
   );
 }

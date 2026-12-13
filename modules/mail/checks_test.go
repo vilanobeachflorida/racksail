@@ -274,6 +274,30 @@ func TestCheckDetailsHaveUIWords(t *testing.T) {
 	}
 }
 
+// A second SPF or DMARC policy where the domain's own is voids both, so
+// the check fails though receivers find the domain's own, as when a zone
+// kept the old server's beside it. Other TXT records there don't count.
+func TestSecondPoliciesFailTheirChecks(t *testing.T) {
+	e := newMailEnv(t)
+	e.dns.Publish(capabilities.DNSRecord{Name: "example.com", Type: capabilities.DNSTXT, Value: "site-verification=v=spf1"})
+	if c := e.check(t, "spf"); c.State != statePass {
+		t.Fatalf("the SPF check with the domain's own policy: %+v", c)
+	}
+	if c := e.check(t, "dmarc"); c.Code != "dmarc.none" {
+		t.Fatalf("the DMARC check with the domain's own policy: %+v", c)
+	}
+	e.dns.Publish(
+		capabilities.DNSRecord{Name: "example.com", Type: capabilities.DNSTXT, Value: "v=spf1 +a +mx ~all"},
+		capabilities.DNSRecord{Name: "_dmarc.example.com", Type: capabilities.DNSTXT, Value: "V=DMARC1; p=reject"},
+	)
+	if c := e.check(t, "spf"); c.State != stateFail || c.Code != "spf.multiple" || c.Params["count"] != "2" || !strings.Contains(c.Detail, "find 2 SPF records") {
+		t.Errorf("the SPF check with a second policy: %+v", c)
+	}
+	if c := e.check(t, "dmarc"); c.State != stateFail || c.Code != "dmarc.multiple" || c.Params["count"] != "2" || c.Fix != "" {
+		t.Errorf("the DMARC check with a second policy: %+v", c)
+	}
+}
+
 func TestCheckDetailsCountAndName(t *testing.T) {
 	var c DeliverabilityCheck
 	c.found(stateFail, "records.missing", "count", 1)

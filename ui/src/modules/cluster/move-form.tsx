@@ -3,6 +3,7 @@ import { useIntl } from "react-intl";
 import { createResource } from "@/app/screens/resources/api";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -98,7 +99,7 @@ export function MoveForm({
   }
   return (
     <>
-      <form className="flex flex-col gap-5" onSubmit={submit}>
+      <Form className="flex flex-col gap-5" onSubmit={submit}>
         {fixed === undefined ? (
           <Field label={t(m("cluster.moves.account"))} required>
             {(control) => (
@@ -175,7 +176,7 @@ export function MoveForm({
             {t(m("cluster.moves.submit"))}
           </Button>
         </div>
-      </form>
+      </Form>
       {change.dialog}
     </>
   );

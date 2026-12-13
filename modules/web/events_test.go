@@ -41,10 +41,12 @@ func (e *testEnv) reconcile(t *testing.T, id store.ID) {
 	}
 }
 
-// A domain in a zone this server's DNS serves is verified on the site's
-// first reconcile, which says so once, however often the site changes.
+// A domain in a zone of the account's this server's DNS serves is
+// verified on the site's first reconcile, which says so once, however
+// often the site changes.
 func TestDomainVerifiedOnce(t *testing.T) {
-	e := newTestEnvZones(t, []string{"example.com"})
+	e := newTestEnv(t)
+	e.dns.AddZone("example.com", e.scope)
 	s := e.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackStatic}, nil)
 	if len(s.Status.Domains) != 1 || !s.Status.Domains[0].Verified || s.Status.Domains[0].Method != "zone" {
 		t.Fatalf("the domain: %+v", s.Status.Domains)
@@ -67,9 +69,13 @@ func TestDomainVerifiedOnce(t *testing.T) {
 // by nothing else.
 type pointingChecker struct{}
 
-func (pointingChecker) verify(_ context.Context, _ *Module, _ store.Reader, _ *store.Object[SiteSpec, SiteStatus], _, _ string, own []netip.Addr, ds *DomainStatus) string {
-	ds.Pointing, ds.Addresses = true, []string{own[0].String()}
+func (c pointingChecker) verify(ctx context.Context, domain, _ string, own []netip.Addr, ds *DomainStatus) string {
+	c.point(ctx, domain, own, ds)
 	return "pointing"
+}
+
+func (pointingChecker) point(_ context.Context, _ string, own []netip.Addr, ds *DomainStatus) {
+	ds.Pointing, ds.Addresses = true, []string{own[0].String()}
 }
 
 func (pointingChecker) lookup(_ context.Context, records []capabilities.DNSRecord) []capabilities.DNSRecordCheck {

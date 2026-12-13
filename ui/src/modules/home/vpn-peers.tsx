@@ -9,6 +9,7 @@ import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -170,7 +171,7 @@ function Peers({ resource }: ResourceContext) {
             <CardTitle id="home-add-peer">{intl.formatMessage(m("home.peers.add"))}</CardTitle>
           </CardHeader>
           <CardContent>
-            <form
+            <Form
               className="flex max-w-xl flex-col gap-3"
               onSubmit={(event) => {
                 event.preventDefault();
@@ -264,7 +265,7 @@ function Peers({ resource }: ResourceContext) {
                 <UserPlus aria-hidden="true" />
                 {intl.formatMessage(m("home.peers.submit"))}
               </Button>
-            </form>
+            </Form>
           </CardContent>
         </Card>
       ) : null}

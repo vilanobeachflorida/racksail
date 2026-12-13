@@ -23,6 +23,7 @@ var (
 	ErrStagingExists   = i18n.Define("web.staging_exists", http.StatusConflict, "{site} already has a staging site, {staging}.")
 	ErrBadWebhook      = i18n.Define("web.bad_webhook", http.StatusUnauthorized, "The webhook's signature doesn't match the site's secret.")
 	ErrNoWebhook       = i18n.Define("web.no_webhook", http.StatusNotFound, "This site doesn't deploy from webhooks.")
+	ErrBadPush         = i18n.Define("web.bad_push", http.StatusUnprocessableEntity, "The push can't be read. The Git host has to send it as JSON, or as a form whose payload field holds the JSON.")
 	ErrUploadTooLarge  = i18n.Define("web.upload_too_large", http.StatusRequestEntityTooLarge, "The upload is larger than {limit}.")
 	ErrUploadBad       = i18n.Define("web.upload_bad", http.StatusUnprocessableEntity, "The upload isn't a zip or tar archive Racksail can read: {reason}.")
 	ErrSecretName      = i18n.Define("web.secret_name", http.StatusUnprocessableEntity, "{name} isn't a variable name: use letters, digits and underscores, starting with a letter or underscore.")

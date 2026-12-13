@@ -15,6 +15,7 @@ import {
 } from "@/design/components/ui/card";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -300,7 +301,7 @@ function SensorSettings() {
     );
   };
   return (
-    <form className="flex flex-col gap-6" onSubmit={submit}>
+    <Form className="flex flex-col gap-6" onSubmit={submit}>
       <Card aria-labelledby="home-sensor-settings">
         <CardHeader>
           <CardTitle id="home-sensor-settings">
@@ -430,7 +431,7 @@ function SensorSettings() {
         </div>
       ) : null}
       {change.dialog}
-    </form>
+    </Form>
   );
 }
 

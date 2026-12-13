@@ -14,6 +14,7 @@ import {
 import { Checkbox, RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -137,7 +138,7 @@ function SourceStep({
     }
   };
   return (
-    <form id={formId} onSubmit={submit} className="flex flex-col gap-4" noValidate>
+    <Form id={formId} onSubmit={submit} className="flex flex-col gap-4">
       <Card aria-labelledby={`${formId}-zone`}>
         <CardHeader>
           <CardTitle id={`${formId}-zone`}>{intl.formatMessage(m("dns.import.zone"))}</CardTitle>
@@ -375,7 +376,7 @@ function SourceStep({
           {intl.formatMessage(m("dns.import.read"))}
         </Button>
       </div>
-    </form>
+    </Form>
   );
 }
 

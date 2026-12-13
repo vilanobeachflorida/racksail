@@ -75,6 +75,10 @@ func TestLint(t *testing.T) {
 			{Key: "1", Name: "@", Type: TypeA, TTL: 300, Value: "203.0.113.10"}, {Key: "2", Name: "@", Type: TypeA, TTL: 600, Value: "203.0.113.11"},
 			lr("3", "ns1", TypeA, "192.0.2.1"),
 		}, []string{"1:ttl_mismatch", "2:ttl_mismatch"}},
+		{"a TTL of its own beside the zone's", []LintRecord{
+			{Key: "1", Name: "@", Type: TypeTXT, TTL: 300, Value: "v=spf1 mx -all"}, lr("2", "@", TypeTXT, "site-verification=abc"),
+			lr("3", "ns1", TypeA, "192.0.2.1"),
+		}, []string{"1:ttl_mismatch", "2:ttl_mismatch"}},
 		{"a delegation hides what is below it", []LintRecord{
 			lr("1", "dev", TypeNS, "ns1.dev.example.com"), lr("2", "ns1.dev", TypeA, "203.0.113.60"), lr("3", "www.dev", TypeA, "203.0.113.61"),
 			lr("4", "dev", TypeTXT, "hi"), lr("5", "dev", TypeDS, "1 13 2 ABCDEF"), lr("6", "ns1", TypeA, "192.0.2.1"),
@@ -86,6 +90,30 @@ func TestLint(t *testing.T) {
 		got := codes(Lint(zone, tc.records))
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A record without a TTL of its own is served with the zone's, so it only
+// differs from another of its set whose TTL isn't the zone's, as when a
+// module adds an SPF policy beside the TXT records an imported zone came
+// with.
+func TestLintTTLsAsServed(t *testing.T) {
+	records := []LintRecord{
+		{Key: "1", Name: "@", Type: TypeTXT, TTL: 14400, Value: "site-verification=abc"}, lr("2", "@", TypeTXT, "v=spf1 mx -all"),
+		lr("3", "ns1", TypeA, "192.0.2.1"),
+	}
+	zone := LintZone{Name: "example.com", Nameservers: []string{"ns1.example.com", "ns2.example.net"}}
+	for _, tc := range []struct {
+		ttl  uint32
+		want []string
+	}{
+		{14400, nil},
+		{3600, []string{"1:ttl_mismatch", "2:ttl_mismatch"}},
+	} {
+		zone.TTL = tc.ttl
+		if got := codes(Lint(zone, records)); !slices.Equal(got, tc.want) {
+			t.Errorf("with the zone's TTL %d: got %v, want %v", tc.ttl, got, tc.want)
 		}
 	}
 }

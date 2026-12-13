@@ -7,6 +7,7 @@ import { type Kind, resourcePath } from "@/app/screens/resources/kinds";
 import { CodeEditor } from "@/design/components/code-editor";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { useApi } from "@/lib/api/context";
@@ -206,7 +207,7 @@ export function StackForm({
         ? intl.formatMessage(m.nameInvalid)
         : undefined;
   return (
-    <form className="flex flex-col gap-6" onSubmit={(e) => void submit(e)} noValidate>
+    <Form className="flex flex-col gap-6" onSubmit={(e) => void submit(e)}>
       {error ? <ProblemAlert error={error} /> : null}
       <Field
         label={intl.formatMessage(m.formName)}
@@ -337,6 +338,6 @@ export function StackForm({
         title={intl.formatMessage(m.reviewStack, { name: name.trim() })}
         flow={flow}
       />
-    </form>
+    </Form>
   );
 }

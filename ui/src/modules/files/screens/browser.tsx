@@ -43,6 +43,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Badge, Progress } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   DropdownMenu,
@@ -330,7 +331,7 @@ export function FileBrowser({
 
       {view === "files" ? (
         <search>
-          <form
+          <Form
             className="flex flex-wrap items-end gap-2"
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
@@ -383,7 +384,7 @@ export function FileBrowser({
                 {intl.formatMessage(m("files.browser.clearSearch"))}
               </Button>
             ) : null}
-          </form>
+          </Form>
         </search>
       ) : null}
 
@@ -1216,7 +1217,7 @@ function Ask({
             <DialogDescription>{intl.formatMessage(m("files.ask.modeHelp"))}</DialogDescription>
           ) : null}
         </DialogHeader>
-        <form id={formId} className="flex flex-col gap-4" onSubmit={(e) => void submit(e)}>
+        <Form id={formId} className="flex flex-col gap-4" onSubmit={(e) => void submit(e)}>
           <Field
             label={intl.formatMessage(labels[asking.what])}
             {...(asking.what === "permissions" && !modeValid
@@ -1275,7 +1276,7 @@ function Ask({
               </SelectContent>
             </Select>
           ) : null}
-        </form>
+        </Form>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             {intl.formatMessage(m("files.ask.cancel"))}

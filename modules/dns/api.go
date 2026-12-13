@@ -72,6 +72,10 @@ type propagationOutput struct {
 	Body PropagationReport
 }
 
+type recordPropagationInput struct {
+	ID store.ID `path:"id" doc:"The record's ID"`
+}
+
 type delegationOutput struct {
 	Body DelegationReport
 }
@@ -273,7 +277,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 
 	huma.Register(a, *register(huma.Operation{
 		OperationID: "checkDnsPropagation", Method: http.MethodGet, Path: api.Prefix + "/dns/zones/{id}/propagation",
-		Summary: "Check a record's propagation",
+		Summary: "Check a name's propagation",
 		Description: "Asks the zone's name servers and well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer " +
 			"for a name and type, and compares that with what the zone has. It queries servers outside this one, so it only runs when you ask.",
 	}, read("propagation")), func(ctx context.Context, in *propagationInput) (*propagationOutput, error) {
@@ -296,8 +300,43 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		return &propagationOutput{Body: *m.propagation(ctx, z, absoluteName(rel, z.Spec.Name), in.Type, expected)}, nil
+		return &propagationOutput{Body: *m.propagation(ctx, z, absoluteName(rel, z.Spec.Name), in.Type, expected, true)}, nil
 	})
+
+	// A record's propagation asks the world only about a name and type the
+	// zone has, so the call can't make up a name whose own servers would
+	// get what it carries, as checkDnsPropagation's name could, and only
+	// the public resolvers, so it doesn't tell name servers the zone's
+	// owner named which record it was called for.
+	huma.Register(a, *register(huma.Operation{
+		OperationID: "checkDnsRecordPropagation", Method: http.MethodGet, Path: api.Prefix + "/dns/records/{id}/propagation",
+		Summary: "Check a record's propagation",
+		Description: "Asks well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for the record's name and type, " +
+			"and compares that with what the zone has for them. The zone's own name servers, which whoever edits the zone names, are left to " +
+			"checkDnsPropagation. It queries servers outside this one, so it only runs when you ask.",
+	}, api.Info{Kind: Record.Name(), Operation: "propagation", Permission: string(api.ReadPermission(Record.Name())), Risk: store.RiskRead}),
+		func(ctx context.Context, in *recordPropagationInput) (*propagationOutput, error) {
+			rec, err := Record.Get(ctx, svc.Store, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			if err := api.AuthorizeRead(ctx, svc.Authorizer, rec.Meta); err != nil {
+				return nil, err
+			}
+			z, err := Zone.Get(ctx, svc.Store, rec.Spec.Zone)
+			if err != nil {
+				return nil, err
+			}
+			expected, err := expectedValues(ctx, svc.Store, z, rec.Spec.Name, rec.Spec.Type)
+			if err != nil {
+				return nil, err
+			}
+			ctx, err = m.withRequestReach(ctx, svc)
+			if err != nil {
+				return nil, err
+			}
+			return &propagationOutput{Body: *m.propagation(ctx, z, absoluteName(rec.Spec.Name, z.Spec.Name), rec.Spec.Type, expected, false)}, nil
+		})
 
 	huma.Register(a, *register(huma.Operation{
 		OperationID: "checkDnsDelegation", Method: http.MethodGet, Path: api.Prefix + "/dns/zones/{id}/delegation",
@@ -345,7 +384,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			for i, r := range zone.Records {
 				list[i] = LintRecord{Key: fmt.Sprint(i), Name: r.Name, Type: r.Type, TTL: r.TTL, Value: r.Value}
 			}
-			out.Body.Findings = sortFindings(Lint(LintZone{Name: name}, list))
+			out.Body.Findings = sortFindings(Lint(LintZone{Name: name, TTL: zone.TTL}, list))
 			if existing, err := zoneByName(ctx, svc.Store, name); err == nil && existing != nil && api.AuthorizeRead(ctx, svc.Authorizer, existing.Meta) == nil {
 				out.Body.Existing = existing.ID
 			}
@@ -502,7 +541,10 @@ func (m *Module) lintZone(ctx context.Context, rd store.Reader, z *store.Object[
 			list = append(list, LintRecord{Key: key, Name: cleanName(r.Name), Type: r.Type, TTL: r.TTL, Value: r.Value})
 		}
 	}
-	lz := LintZone{Name: z.Spec.Name, Nameservers: z.Status.Nameservers}
+	lz := LintZone{Name: z.Spec.Name, TTL: z.Status.TTL, Nameservers: z.Status.Nameservers}
+	if lz.TTL == 0 {
+		lz.TTL = z.Spec.TTL
+	}
 	for _, g := range z.Status.Glue {
 		lz.Managed = append(lz.Managed, g.Name)
 	}
@@ -531,19 +573,18 @@ func expectedValues(ctx context.Context, rd store.Reader, z *store.Object[ZoneSp
 		}
 		switch {
 		case r.Spec.Type == t:
-			if v, err := NormalizeValue(r.Spec.Type, r.Spec.Value); err == nil {
-				if t == TypeALIAS {
-					out = append(out, r.Status.Addresses...)
-				} else {
-					out = append(out, v)
-				}
+			v, err := NormalizeValue(r.Spec.Type, r.Spec.Value)
+			switch {
+			case err != nil:
+			case t == TypeALIAS:
+				// An ALIAS is asked for as an A record, which its IPv4
+				// addresses answer.
+				out = append(out, aliasAddresses(r, true)...)
+			default:
+				out = append(out, v)
 			}
 		case r.Spec.Type == TypeALIAS && (t == TypeA || t == TypeAAAA):
-			for _, a := range r.Status.Addresses {
-				if addr, err := netip.ParseAddr(a); err == nil && addr.Is4() == (t == TypeA) {
-					out = append(out, a)
-				}
-			}
+			out = append(out, aliasAddresses(r, t == TypeA)...)
 		}
 	}
 	if rel == Apex && t == TypeNS {
@@ -551,6 +592,18 @@ func expectedValues(ctx context.Context, rd store.Reader, z *store.Object[ZoneSp
 	}
 	sort.Strings(out)
 	return slices.Compact(out), nil
+}
+
+// aliasAddresses are the IPv4 or the IPv6 addresses an ALIAS record was
+// flattened to.
+func aliasAddresses(r *store.Object[RecordSpec, RecordStatus], v4 bool) []string {
+	var out []string
+	for _, a := range r.Status.Addresses {
+		if addr, err := netip.ParseAddr(a); err == nil && addr.Is4() == v4 {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // reachOf is where the queries of the request in ctx may go: the

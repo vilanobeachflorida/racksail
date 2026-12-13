@@ -5,6 +5,7 @@ import { Button } from "@/design/components/ui/button";
 import { Checkbox } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import {
   Select,
@@ -77,7 +78,7 @@ function Details({ me }: { me: Me }) {
       title={intl.formatMessage(t.profileDetails)}
       description={intl.formatMessage(t.profileDetailsDescription)}
     >
-      <form onSubmit={preview} className="flex flex-col gap-4">
+      <Form onSubmit={preview} className="flex flex-col gap-4">
         <Field
           label={intl.formatMessage(t.fieldUsername)}
           description={intl.formatMessage(t.profileUsernameHelp)}
@@ -135,7 +136,7 @@ function Details({ me }: { me: Me }) {
         >
           {intl.formatMessage(t.previewButton)}
         </Button>
-      </form>
+      </Form>
       <PreviewDialog
         open={previewing}
         title={intl.formatMessage(t.profilePreview)}
@@ -204,7 +205,7 @@ function Password({ me }: { me: Me }) {
       title={intl.formatMessage(me.passwordSet ? t.passwordTitle : t.passwordAddTitle)}
       description={description}
     >
-      <form onSubmit={save} className="flex flex-col gap-4">
+      <Form onSubmit={save} className="flex flex-col gap-4">
         <input
           type="text"
           name="username"
@@ -269,7 +270,7 @@ function Password({ me }: { me: Me }) {
         >
           {intl.formatMessage(me.passwordSet ? t.passwordChange : t.passwordAdd)}
         </Button>
-      </form>
+      </Form>
     </Section>
   );
 }

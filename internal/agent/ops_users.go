@@ -267,7 +267,7 @@ var EnsureUser = Register(Def[EnsureUserInput, Result]{
 				return Result{}, fmt.Errorf("account %s's subordinate ids follow from its uid, which isn't chosen yet: %w", in.Name, system.ErrInvalid)
 			}
 			if in.GID != 0 {
-				if err := checkPrimaryGroup(ctx, u, in.GID); err != nil {
+				if err := checkPrimaryGroup(ctx, u, in.Name, in.GID); err != nil {
 					return Result{}, err
 				}
 			}
@@ -353,11 +353,15 @@ func checkSupplementaryGroups(ctx context.Context, u system.Users, names []strin
 	return nil
 }
 
-// checkPrimaryGroup holds a fixed primary group to the same allowlist as the
-// supplementary ones: an account group or a racksail-* group, never a
+// checkPrimaryGroup holds a fixed primary group to the user's own: an
+// account group or a racksail-* group named after the user, never a
 // privileged or an unrelated system group such as ssl-cert, which a fixed GID
-// could otherwise name to give a racksail-* user the right to read keys.
-func checkPrimaryGroup(ctx context.Context, u system.Users, gid int) error {
+// could otherwise name to give a racksail-* user the right to read keys, nor
+// another user's own group. That one's files would be the new user's too,
+// and packages take a group that is one user's primary group for that user:
+// Roundcube's runs its update script as root rather than as webmail's user
+// once a second user has the group config.inc.php is in.
+func checkPrimaryGroup(ctx context.Context, u system.Users, user string, gid int) error {
 	groups, err := u.ListGroups(ctx)
 	if err != nil {
 		return err
@@ -366,6 +370,9 @@ func checkPrimaryGroup(ctx context.Context, u system.Users, gid int) error {
 		if g.GID == gid {
 			if !ownedGroup(g) {
 				return fmt.Errorf("gid %d is group %s, which Racksail doesn't own, so it can't be a primary group: %w", gid, g.Name, system.ErrInvalid)
+			}
+			if g.Name != user {
+				return fmt.Errorf("gid %d is group %s, so it can't be the primary group of %s, which takes a group of its own: %w", gid, g.Name, user, system.ErrInvalid)
 			}
 			return nil
 		}

@@ -19,7 +19,9 @@ import (
 // at where it is reached now, and it is reconciled again, so what it serves
 // listens there too. A site whose account runs on another server of the
 // cluster is reached at that server's public addresses instead, which a
-// move points its records at.
+// move points its records at. A zone created after the sites it serves
+// gets their records too, which had nowhere to go before, and a site's
+// reconcile puts them there when the zone's creation went unheard.
 
 // reachedAt are the addresses the world reaches an owner at: while its
 // account runs on another server of the cluster, that server's, and
@@ -47,14 +49,14 @@ func (m *Module) reachedAt(ctx context.Context, rd store.Reader, owner capabilit
 	return out, nil
 }
 
-// followAddresses follows the network's assignments of addresses while the
-// module runs.
+// followAddresses follows the network's assignments of addresses, and the
+// zones created after the sites they serve, while the module runs.
 func (m *Module) followAddresses(ctx context.Context) {
 	svc := m.svc()
 	if svc == nil || svc.Events == nil {
 		return
 	}
-	sub := svc.Events.Subscribe(events.Filter{Types: []string{capabilities.AddressAssigned}}, 64)
+	sub := svc.Events.Subscribe(events.Filter{Types: []string{capabilities.AddressAssigned, capabilities.DNSZoneCreated}}, 64)
 	defer sub.Close()
 	for {
 		select {
@@ -63,6 +65,12 @@ func (m *Module) followAddresses(ctx context.Context) {
 		case e, ok := <-sub.C:
 			if !ok {
 				return
+			}
+			if e.Type == capabilities.DNSZoneCreated {
+				if err := m.zoneCreated(ctx, e.Subject); err != nil && ctx.Err() == nil {
+					m.log().Warn("adding the records of the sites a new zone serves", "zone", e.Subject, "error", err)
+				}
+				continue
 			}
 			var a capabilities.AddressAssignment
 			if json.Unmarshal(e.Data, &a) != nil {
@@ -112,8 +120,12 @@ func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssi
 	// from its records, so the sites are reconciled again whether or not
 	// their records could be moved; the records are planned afresh when
 	// another change to the zones got in first.
+	title := "Point the sites reached at " + a.Address + " at it"
+	if a.Owner == "" {
+		title = "Point the sites that were reached at " + a.Address + " at their addresses"
+	}
 	for range recordAttempts {
-		if err = m.pointSites(ctx, a, sites); !store.ErrConflict.Is(err) {
+		if err = m.pointSites(ctx, title, sites); !store.ErrConflict.Is(err) {
 			break
 		}
 	}
@@ -130,9 +142,87 @@ func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssi
 // first.
 const recordAttempts = 3
 
+// zoneCreated puts the records of the sites a new zone serves in it, in
+// one change set: they asked for them while no zone here served their
+// names. The zone's owner's sites are reconciled again, which verifies
+// their domains by it.
+func (m *Module) zoneCreated(ctx context.Context, zone store.ID) error {
+	svc := m.svc()
+	if svc == nil || svc.Store == nil {
+		return nil
+	}
+	dns, err := capabilities.DNS.Get(m.caps())
+	if err != nil {
+		return nil
+	}
+	var sites []*store.Object[SiteSpec, SiteStatus]
+	var name string
+	err = eachSite(ctx, svc.Store, store.Query{}, func(s *store.Object[SiteSpec, SiteStatus]) {
+		for _, n := range siteNames(s.Spec) {
+			z, ok, err := dns.Zone(ctx, svc.Store, n)
+			if err != nil || !ok || z.ID != zone {
+				continue
+			}
+			// Records go only in their owner's own zones, besides the
+			// server's own sites', which may use any.
+			if z.Scope == s.Scope || s.Scope.Level == store.ScopeServer {
+				sites, name = append(sites, s), z.Name
+			}
+			return
+		}
+	})
+	if err != nil || len(sites) == 0 {
+		return err
+	}
+	for range recordAttempts {
+		if err = m.pointSites(ctx, "Point the sites in "+name+" at their addresses", sites); !store.ErrConflict.Is(err) {
+			break
+		}
+	}
+	if svc.Modules != nil {
+		for _, s := range sites {
+			svc.Modules.Enqueue(s.ID, "the zone of one of its domains was created")
+		}
+	}
+	return err
+}
+
+// fillRecords puts a site's records in the zones here that serve its names
+// but hold none of them, as a zone created after the site does when the
+// event that adds them went by unheard, while the panel restarted or was
+// too busy to keep up. The site's records in other zones are left to what
+// keeps them: the site's own changes, the addresses it is reached at and
+// moves between servers. The site's reconcile calls it.
+func (m *Module) fillRecords(ctx context.Context, s *store.Object[SiteSpec, SiteStatus]) error {
+	svc := m.svc()
+	if svc == nil || svc.Store == nil || svc.Pipeline == nil {
+		return nil
+	}
+	dns, err := capabilities.DNS.Get(m.caps())
+	if err != nil {
+		return nil
+	}
+	owner := capabilities.Owner{ID: s.ID, Kind: Site.Name(), Scope: s.Scope}
+	plan, err := dns.Ensure(ctx, svc.Store, capabilities.DNSRecordsRequest{
+		Owner: owner, Records: m.addressRecords(ctx, svc.Store, owner, siteNames(s.Spec)), NewZones: true,
+	})
+	if err != nil || len(plan.Changes) == 0 {
+		return err
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: recordsActor(), Title: "Add the records of " + siteTitle(s.Spec) + " to the zones made after it", Changes: plan.Changes})
+	return err
+}
+
+// recordsActor is who changes the zones for the sites as their addresses
+// and zones come and go.
+func recordsActor() *auth.Actor {
+	return &auth.Actor{Type: auth.ActorSystem, Name: "web hosting", Source: auth.SourceSystem,
+		Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+}
+
 // pointSites submits the change set that points the sites' names at where
 // they are reached now.
-func (m *Module) pointSites(ctx context.Context, a capabilities.AddressAssignment, sites []*store.Object[SiteSpec, SiteStatus]) error {
+func (m *Module) pointSites(ctx context.Context, title string, sites []*store.Object[SiteSpec, SiteStatus]) error {
 	svc := m.svc()
 	var changes []changeset.Change
 	for _, s := range sites {
@@ -145,12 +235,6 @@ func (m *Module) pointSites(ctx context.Context, a capabilities.AddressAssignmen
 	if len(changes) == 0 || svc.Pipeline == nil {
 		return nil
 	}
-	actor := &auth.Actor{Type: auth.ActorSystem, Name: "web hosting", Source: auth.SourceSystem,
-		Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
-	title := "Point the sites reached at " + a.Address + " at it"
-	if a.Owner == "" {
-		title = "Point the sites that were reached at " + a.Address + " at their addresses"
-	}
-	_, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: actor, Title: title, Changes: changes})
+	_, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: recordsActor(), Title: title, Changes: changes})
 	return err
 }

@@ -7,6 +7,7 @@ import { updateResource } from "@/app/screens/resources/api";
 import { Button } from "@/design/components/ui/button";
 import { Switch } from "@/design/components/ui/choice";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import {
   Select,
   SelectContent,
@@ -116,7 +117,7 @@ function MailboxSpam({ mailbox }: { mailbox: MailMailbox }) {
       title={intl.formatMessage(t("mail.spam.mailboxSettings"), { address: mailbox.spec.address })}
       description={intl.formatMessage(t("mail.spam.mailboxSettingsHelp"))}
     >
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      <Form onSubmit={submit} className="flex flex-col gap-4">
         <div className="flex items-center gap-2">
           <Switch id="mail-spam-on" checked={on} onCheckedChange={setOn} disabled={!may} />
           <Label htmlFor="mail-spam-on">{intl.formatMessage(t("mail.spam.filterOn"))}</Label>
@@ -151,7 +152,7 @@ function MailboxSpam({ mailbox }: { mailbox: MailMailbox }) {
             {intl.formatMessage(t("mail.form.review"))}
           </Button>
         ) : null}
-      </form>
+      </Form>
       {flow.dialog}
     </Section>
   );
@@ -188,7 +189,7 @@ function DomainSpam({ domain }: { domain: MailDomain }) {
       title={intl.formatMessage(t("mail.spam.domainSettings"), { name: domain.spec.name })}
       description={intl.formatMessage(t("mail.spam.domainSettingsHelp"))}
     >
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      <Form onSubmit={submit} className="flex flex-col gap-4">
         <SenderLists
           allow={allow}
           block={block}
@@ -201,7 +202,7 @@ function DomainSpam({ domain }: { domain: MailDomain }) {
             {intl.formatMessage(t("mail.form.review"))}
           </Button>
         ) : null}
-      </form>
+      </Form>
       {flow.dialog}
     </Section>
   );

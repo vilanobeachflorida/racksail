@@ -3,7 +3,7 @@
   "files.commands.browse": "Browse files",
   "files.commands.terminal": "Open a terminal",
   "files.commands.rootTerminal": "Open a root terminal",
-  "files.commands.newSftpUser": "New SFTP user",
+  "files.commands.newSftpUser": "Add an SFTP user",
   "files.commands.keys": "Show the SSH keys of an account",
   "files.commands.trash": "Show the trash",
   "files.commands.browseResource": "Browse the files of {name}",

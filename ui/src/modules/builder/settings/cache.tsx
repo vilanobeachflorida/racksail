@@ -13,6 +13,7 @@ import {
 } from "@/design/components/ui/card";
 import { Switch } from "@/design/components/ui/choice";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState, StatTile } from "@/design/components/ui/states";
@@ -87,7 +88,7 @@ function SettingsCard({ cache }: { cache: Cache | null }) {
   };
   return (
     <Card aria-labelledby={`${ids}-title`}>
-      <form onSubmit={submit}>
+      <Form onSubmit={submit}>
         <CardHeader>
           <CardTitle id={`${ids}-title`}>{intl.formatMessage(m("builder.cache.title"))}</CardTitle>
           <CardDescription>{intl.formatMessage(m("builder.cache.intro"))}</CardDescription>
@@ -168,7 +169,7 @@ function SettingsCard({ cache }: { cache: Cache | null }) {
             {intl.formatMessage(m("builder.cache.save"))}
           </Button>
         </CardFooter>
-      </form>
+      </Form>
       <ChangeDialog change={change} />
     </Card>
   );

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
 import { selectKey } from "@/lib/i18n";
-import onboarding from "../onboarding/messages/en.json";
+import onboarding from "../onboarding/messages/wizard/en.json";
 import screens from "../screens/messages/en.json";
 
 const document = JSON.parse(

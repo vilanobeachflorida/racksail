@@ -6,6 +6,7 @@ import { Button } from "@/design/components/ui/button";
 import { Card, CardContent } from "@/design/components/ui/card";
 import { Checkbox } from "@/design/components/ui/choice";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
@@ -108,7 +109,7 @@ function AddServer() {
       ) : (
         <Card>
           <CardContent className="pt-6">
-            <form className="flex flex-col gap-5" onSubmit={submit}>
+            <Form className="flex flex-col gap-5" onSubmit={submit}>
               <Field
                 label={t(m("cluster.add.name"))}
                 description={t(m("cluster.add.nameHelp"))}
@@ -187,7 +188,7 @@ function AddServer() {
                   {t(m("cluster.add.submit"))}
                 </Button>
               </div>
-            </form>
+            </Form>
           </CardContent>
         </Card>
       )}

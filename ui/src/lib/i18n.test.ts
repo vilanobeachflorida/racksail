@@ -133,12 +133,21 @@ describe("messages", () => {
     expect(kinds["core.kinds.webhook.title"]).toBe("Webhook");
     expect(screens["core.kinds.webhook.title"]).toBe("Webhook");
     expect(kinds["app.resource.create"]).toBeUndefined();
+    // The home screen's card that offers the setup wizard loads its own few
+    // words, and the wizard's load with the wizard.
+    const card = await loadScreenMessages("en", "onboarding");
+    const wizard = await loadScreenMessages("en", "wizard");
+    expect(card["onboarding.cardTitle"]).toBe("Finish setting up");
+    expect(Object.keys(card).filter((id) => !id.startsWith("onboarding.card"))).toEqual([]);
+    expect(wizard["onboarding.title"]).toBe("Set up your server");
+    expect(Object.keys(wizard).filter((id) => id.startsWith("onboarding.card"))).toEqual([]);
     const files = import.meta.glob<Record<string, string>>(
       [
         "../app/messages/errors/en.json",
         "../app/screens/messages/en.json",
         "../app/screens/kinds/messages/en.json",
         "../app/onboarding/messages/en.json",
+        "../app/onboarding/messages/wizard/en.json",
         "../design/messages/en.json",
         "../modules/*/messages/en.json",
         "../modules/*/messages/errors/en.json",
@@ -182,6 +191,7 @@ describe("messages", () => {
         "../app/screens/inbox/messages/*.json",
         "../app/screens/kinds/messages/*.json",
         "../app/onboarding/messages/*.json",
+        "../app/onboarding/messages/wizard/*.json",
         "../design/messages/*.json",
         "../modules/*/messages/*.json",
         "../modules/*/messages/errors/*.json",

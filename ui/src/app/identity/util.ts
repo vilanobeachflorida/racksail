@@ -92,24 +92,6 @@ export function ownerLabel(
   });
 }
 
-/** Turns an owner typed by people, server, account:ID, reseller:ID or an account's ID, into one. */
-export function parseScope(
-  text: string,
-): { level: "server" | "reseller" | "account"; id?: string } | null {
-  const value = text.trim();
-  if (value === "" || value === "server") {
-    return { level: "server" };
-  }
-  const [level, id] = value.split(":", 2);
-  if ((level === "account" || level === "reseller") && id) {
-    return { level, id };
-  }
-  if (value.startsWith("acct_")) {
-    return { level: "account", id: value };
-  }
-  return null;
-}
-
 /** Copies text to the clipboard; false when the browser wouldn't. */
 export async function copyText(text: string): Promise<boolean> {
   try {

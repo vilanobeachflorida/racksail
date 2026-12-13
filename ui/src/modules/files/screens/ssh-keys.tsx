@@ -16,6 +16,7 @@ import { Button } from "@/design/components/ui/button";
 import { Checkbox, Switch } from "@/design/components/ui/choice";
 import { Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Textarea } from "@/design/components/ui/input";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import {
@@ -196,7 +197,7 @@ function ShellAccess({ kind, account, slug }: { kind: Kind; account: string; slu
         </>
       }
     >
-      <form id={formId} className="flex flex-col gap-4" onSubmit={submit}>
+      <Form id={formId} className="flex flex-col gap-4" onSubmit={submit}>
         <div className="flex items-center gap-3">
           <Switch
             id={`${formId}-ssh`}
@@ -264,7 +265,7 @@ function ShellAccess({ kind, account, slug }: { kind: Kind; account: string; slu
             {intl.formatMessage(m("files.keys.review"))}
           </Button>
         ) : null}
-      </form>
+      </Form>
       {change.dialog}
     </Section>
   );

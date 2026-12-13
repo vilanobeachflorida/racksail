@@ -15,6 +15,7 @@ import {
 } from "@/design/components/ui/dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -201,7 +202,7 @@ function NewToken({
     </div>
   );
   return (
-    <form onSubmit={create} className="flex flex-col gap-5">
+    <Form onSubmit={create} className="flex flex-col gap-5">
       <Field
         label={intl.formatMessage(t.fieldTokenName)}
         description={intl.formatMessage(t.fieldTokenNameHelp)}
@@ -315,7 +316,7 @@ function NewToken({
           {intl.formatMessage(t.tokenCreate)}
         </Button>
       </DialogFooter>
-    </form>
+    </Form>
   );
 }
 

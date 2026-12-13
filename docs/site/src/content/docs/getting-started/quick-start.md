@@ -31,9 +31,13 @@ Open the panel's address. Your browser warns about the certificate the first tim
 
 The [setup wizard](../setup-wizard/) asks which modules to turn on, checks the server's name, its nameservers and how the internet reaches it, offers the assistant, makes the backup key and chooses where backups go, and connects a notification channel. Each step shows what it will change before it does.
 
-## 4. Create a site
+## 4. Open an account
 
-At the end of the wizard, choose **Create a site**, or press <kbd>⌘K</kbd> (<kbd>Ctrl+K</kbd>) anywhere and type "new site".
+Every site belongs to an account, which holds its files and keeps them apart from other accounts'. A new server has none, so open one first: at the end of the wizard, choose **Open an account**, or go to **Accounts** and choose **Open an account**. A name is all it needs; limits and an owner who signs in can follow.
+
+## 5. Create a site
+
+Choose **Create a site** at the end of the wizard, or press <kbd>⌘K</kbd> (<kbd>Ctrl+K</kbd>) anywhere and type "new site". While there's no account yet, the screen offers to open one instead.
 
 1. Enter the domain, such as `blog.example.com`. If the domain doesn't point at the server yet, the site still gets a temporary address under the server's hostname, so you can work on it now.
 2. Choose a stack: static files, PHP, Node.js, Python or another runtime. Racksail installs the runtime the first time a site uses it.

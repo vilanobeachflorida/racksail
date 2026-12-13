@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -394,18 +395,24 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 	if err != nil {
 		return plan, err
 	}
-	jobs := map[string][]Schedule{}
+	jobs := map[string][]importJob{}
 	for _, it := range req.Items {
 		if it.Type == capabilities.ItemCronJob && it.CronJob.Site != "" {
 			words := it.CronJob
-			jobs[words.Site] = append(jobs[words.Site], Schedule{Name: jobName(it.Key, len(jobs[words.Site])), When: words.Schedule, Command: words.Command})
+			jobs[words.Site] = append(jobs[words.Site], importJob{key: it.Key, Schedule: Schedule{Name: jobName(it.Key, len(jobs[words.Site])), When: words.Schedule, Command: words.Command}})
 		}
+	}
+	skipJobs := func(site, reason string) {
+		for _, j := range jobs[site] {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: j.key, Reason: reason})
+		}
+		delete(jobs, site)
 	}
 	for _, it := range req.Items {
 		switch it.Type {
 		case capabilities.ItemCronJob:
 			if it.CronJob.Site == "" {
-				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "a scheduled job comes over with its site, and this one has none"})
+				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: errJobWithoutSite.Error()})
 			}
 			continue
 		case capabilities.ItemSite:
@@ -415,19 +422,18 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 		spec, err := a.siteSpec(it, req, taken)
 		if err != nil {
 			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: err.Error()})
+			skipJobs(it.Key, errJobSiteLeft.Error())
 			continue
 		}
 		for _, j := range jobs[it.Key] {
-			if _, err := checkCommand(j.Command); err != nil {
-				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: "cron:" + j.Name, Reason: err.Error()})
+			s, err := importedJob(j.Schedule)
+			if err != nil {
+				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: j.key, Reason: err.Error()})
 				continue
 			}
-			if _, err := calendarEvents(j.When); err != nil {
-				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: "cron:" + j.Name, Reason: err.Error()})
-				continue
-			}
-			spec.Schedules = append(spec.Schedules, j)
+			spec.Schedules = append(spec.Schedules, s)
 		}
+		delete(jobs, it.Key)
 		id := store.NewID("site")
 		change := changeset.Change{Op: changeset.OpCreate, Kind: Site.Name(), ID: id, Scope: req.Scope, Spec: mustJSON(spec)}
 		if it.Resource != "" {
@@ -454,7 +460,74 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 			}))
 		}
 	}
+	// The jobs of sites the import doesn't bring stay behind with them.
+	for _, site := range slices.Sorted(maps.Keys(jobs)) {
+		skipJobs(site, errJobSiteLeft.Error())
+	}
 	return plan, nil
+}
+
+// CheckItems implements capabilities.ArchiveItemChecker: the scheduled
+// jobs Import would leave out, as it does, so a migration's plan says so
+// before anything is imported.
+func (a accountArchive) CheckItems(items []capabilities.ArchiveItem) []capabilities.SkippedItem {
+	sites := map[string]bool{}
+	for _, it := range items {
+		if it.Type == capabilities.ItemSite {
+			sites[it.Key] = true
+		}
+	}
+	var out []capabilities.SkippedItem
+	for _, it := range items {
+		if it.Type != capabilities.ItemCronJob || it.CronJob == nil {
+			continue
+		}
+		var err error
+		switch {
+		case it.CronJob.Site == "":
+			err = errJobWithoutSite
+		case !sites[it.CronJob.Site]:
+			err = errJobSiteLeft
+		default:
+			_, err = importedJob(Schedule{When: it.CronJob.Schedule, Command: it.CronJob.Command})
+		}
+		if err != nil {
+			out = append(out, capabilities.SkippedItem{Key: it.Key, Reason: err.Error()})
+		}
+	}
+	return out
+}
+
+// importJob is a scheduled job an import brings, with the key of its item.
+type importJob struct {
+	key string
+	Schedule
+}
+
+// Why an imported scheduled job stays behind.
+var (
+	errJobWithoutSite = errors.New("a scheduled job comes over with its site, and this one has none")
+	errJobSiteLeft    = errors.New("its site doesn't come over")
+	errJobShell       = errors.New("scheduled jobs run without a shell, so a command with && | ; > or < doesn't come over; put what it runs in a script and schedule that")
+)
+
+// importedJob is a scheduled job as an archive has it, made one that runs
+// here: without the redirections its command ends with that throw its
+// output away, which crontab lines often end with, as a job runs without a
+// shell and what it prints goes to its account's journal. A job whose
+// command still needs a shell, or whose schedule can't be read, doesn't
+// come over.
+func importedJob(s Schedule) (Schedule, error) {
+	s.Command = withoutDiscards(s.Command)
+	if _, err := checkCommand(s.Command); errors.Is(err, errShellOperator) {
+		return s, errJobShell
+	} else if err != nil {
+		return s, err
+	}
+	if _, err := calendarEvents(s.When); err != nil {
+		return s, err
+	}
+	return s, nil
 }
 
 // jobName names an imported scheduled job.

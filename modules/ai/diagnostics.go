@@ -171,9 +171,11 @@ var (
 		"slow_answers":       "{count, plural, one {# recent answer} other {# recent answers}} took 2 seconds or more.",
 		"usage_unreadable":   "What the site's processes use couldn't be read.",
 		"units_all":          "{count, plural, one {Its unit runs.} other {All # of its units run.}}",
+		"units_asleep":       "It sleeps until the next request wakes it, as a site that isn't always on does when idle.",
+		"units_awake":        "{running} of its {count} units run, and the others sleep until the next request wakes them.",
 		"unit_down":          "Its unit doesn't run.",
 		"units_none":         "None of its units run.",
-		"units_some":         "{running} of its {count} units run.",
+		"units_some":         "{running} of its {count} units run{sleeping, plural, =0 {} one {, and # sleeps until the next request wakes it} other {, and # sleep until the next request wakes them}}.",
 		"memory_use":         "Its processes use {percent}% of the memory they may.",
 		"memory_near":        "Near the limit, they slow down and may be stopped.",
 
@@ -189,6 +191,7 @@ var (
 		"glue_differs":           "The parent zone's addresses for {server} aren't the ones it has here.",
 		"ds_missing":             "The zone is signed, but the parent zone has none of its keys' DS records, so resolvers that check DNSSEC fail.",
 		"propagation_unreadable": "The propagation check couldn't run.",
+		"no_records":             "The zone has no records of {name}, so there is nothing whose propagation to check.",
 		"propagation_match":      "{count, plural, one {The server asked answers with what the zone has.} other {All # servers asked answer with what the zone has.}}",
 		"propagation_nobody":     "No server could be asked.",
 		"propagation_none":       "None of the servers asked answers with what the zone has: {servers}.",
@@ -755,6 +758,7 @@ func (d *diagnosis) siteUsage(id, link string, slow bool) {
 	var u struct {
 		Units            int64 `json:"units"`
 		Running          int64 `json:"running"`
+		Sleeping         int64 `json:"sleeping"`
 		MemoryBytes      int64 `json:"memoryBytes"`
 		MemoryLimitBytes int64 `json:"memoryLimitBytes"`
 	}
@@ -763,17 +767,26 @@ func (d *diagnosis) siteUsage(id, link string, slow bool) {
 		return
 	}
 	if u.Units > 0 {
+		// A site that isn't always on sleeps when idle, which is up as
+		// far as anyone visiting it can tell.
 		f := found("processes", FindingProblem).from("getWebSiteUsage", link)
+		down := u.Units - u.Running - u.Sleeping
 		switch {
-		case u.Units == 1 && u.Running < 1:
-			f = f.says("unit_down")
-		case u.Running < 1:
-			f = f.says("units_none")
-		case u.Running < u.Units:
-			f = f.says("units_some", "running", u.Running, "count", u.Units)
-		default:
+		case down <= 0 && u.Sleeping == 0:
 			f.Status = FindingOK
 			f = f.says("units_all", "count", u.Units)
+		case down <= 0 && u.Running == 0:
+			f.Status = FindingOK
+			f = f.says("units_asleep")
+		case down <= 0:
+			f.Status = FindingOK
+			f = f.says("units_awake", "running", u.Running, "count", u.Units)
+		case u.Units == 1:
+			f = f.says("unit_down")
+		case u.Running == 0 && u.Sleeping == 0:
+			f = f.says("units_none")
+		default:
+			f = f.says("units_some", "running", u.Running, "sleeping", u.Sleeping, "count", u.Units)
 		}
 		d.add(f)
 	}
@@ -856,6 +869,12 @@ func (d *diagnosis) mail() {
 var zoneLookup = lookup{list: "listDnsZones", get: "getDnsZone", prefix: "dnszone", module: "dns", exact: []string{"name"}, parents: true,
 	title: "dns", all: "zones"}
 
+// propagationTypes is the order the types of a name's records are checked
+// in, its addresses first, and propagationChecks how many of them are.
+var propagationTypes = []string{"A", "AAAA", "ALIAS", "CNAME", "MX", "TXT", "SRV", "CAA", "HTTPS", "SVCB", "TLSA", "NS", "PTR", "DS"}
+
+const propagationChecks = 3
+
 func (d *diagnosis) dns() {
 	zone, ok := d.target(zoneLookup)
 	if !ok {
@@ -867,10 +886,42 @@ func (d *diagnosis) dns() {
 	link := "/dns/zones/" + id
 	d.add(found("zone_setup", "").phase(zone).from("", link))
 	d.delegation(id, link)
-	args := map[string]any{"id": id}
+	// What the world sees of the name is checked through the zone's
+	// records of it, never by the name itself: the target may be made up,
+	// and its labels would reach whichever servers answer for them.
+	rel, fqdn := "@", name
 	if t := strings.ToLower(strings.TrimSuffix(d.report.Target, ".")); strings.HasSuffix(t, "."+name) {
-		args["name"] = strings.TrimSuffix(t, "."+name)
+		rel, fqdn = strings.TrimSuffix(t, "."+name), t
 	}
+	var recs page
+	if !d.getJSON("listDnsRecords", map[string]any{"zone": id, "name": rel, "limit": 100}, &recs) {
+		d.add(found("propagation", FindingSkipped).says("propagation_unreadable"))
+		return
+	}
+	byType := map[string]string{}
+	for _, r := range recs.Items {
+		spec, _ := r["spec"].(map[string]any)
+		typ, _ := spec["type"].(string)
+		if rid, _ := r["id"].(string); rid != "" && byType[typ] == "" {
+			byType[typ] = rid
+		}
+	}
+	checked := 0
+	for _, typ := range propagationTypes {
+		if byType[typ] != "" && checked < propagationChecks {
+			d.propagation(byType[typ], link)
+			checked++
+		}
+	}
+	if checked == 0 {
+		d.add(found("propagation", FindingWarning).says("no_records", "name", fqdn).from("listDnsRecords", link))
+	}
+}
+
+// propagation checks what the public resolvers answer for one of the
+// zone's records. The zone's own name servers aren't asked, as whoever
+// edits the zone names them; the delegation check has them answer for it.
+func (d *diagnosis) propagation(record, link string) {
 	var prop struct {
 		Name     string   `json:"name"`
 		Type     string   `json:"type"`
@@ -882,7 +933,7 @@ func (d *diagnosis) dns() {
 			Values []string `json:"values"`
 		} `json:"answers"`
 	}
-	if !d.getJSON("checkDnsPropagation", args, &prop) {
+	if !d.getJSON("checkDnsRecordPropagation", map[string]any{"id": record}, &prop) {
 		d.add(found("propagation", FindingSkipped).says("propagation_unreadable"))
 		return
 	}
@@ -892,7 +943,7 @@ func (d *diagnosis) dns() {
 			differs = append(differs, a.Server)
 		}
 	}
-	f := found("propagation_of", FindingOK, "record", prop.Name, "type", prop.Type).from("checkDnsPropagation", link)
+	f := found("propagation_of", FindingOK, "record", prop.Name, "type", prop.Type).from("checkDnsRecordPropagation", link)
 	switch {
 	case len(prop.Answers) == 0:
 		f.Status = FindingWarning

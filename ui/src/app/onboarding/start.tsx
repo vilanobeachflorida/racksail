@@ -1,8 +1,18 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRightLeft, Globe, Store } from "lucide-react";
+import {
+  ArrowRightLeft,
+  AtSign,
+  Blocks,
+  Globe,
+  Monitor,
+  Network,
+  Store,
+  Users,
+} from "lucide-react";
 import type { ReactNode } from "react";
-import { useIntl } from "react-intl";
+import { type MessageDescriptor, useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
+import type { ModuleId } from "@/modules/registry";
 import { isOn, useModuleStates } from "../modules";
 import { onboardingMessages as m } from "./messages";
 import type { StepProps } from "./step";
@@ -33,40 +43,86 @@ function Choice({
 }
 
 /**
- * Where to go from here: a first site, an app from the catalog or a
- * migration from another panel, each where its module is on. Finishing
- * the wizard stops the panel offering it.
+ * Where to go from here: a first step for each module the profile turned
+ * on that adds something, opening an account first where what's added
+ * belongs to one, and a migration from another panel where it would bring
+ * sites, mail or zones, which says how to turn migration on while it's
+ * off. With none of those on, the step offers the modules. Finishing the
+ * wizard stops the panel offering it.
  */
 export default function StartStep({ onFinish }: StepProps) {
   const intl = useIntl();
   const states = useModuleStates();
+  const on = (id: ModuleId) => isOn(states, id);
+  const choices: { id: string; to: string; icon: ReactNode; title: string; help: string }[] = [];
+  const add = (
+    id: string,
+    to: string,
+    icon: ReactNode,
+    title: MessageDescriptor,
+    help: MessageDescriptor,
+  ) =>
+    choices.push({
+      id,
+      to,
+      icon,
+      title: intl.formatMessage(title),
+      help: intl.formatMessage(help),
+    });
+  if ((["web", "mail", "databases", "marketplace"] as const).some(on)) {
+    add(
+      "account",
+      "/accounts?new=1",
+      <Users aria-hidden="true" />,
+      m.startAccount,
+      m.startAccountHelp,
+    );
+  }
+  if (on("web")) {
+    add("web", "/web/sites/new", <Globe aria-hidden="true" />, m.startSite, m.startSiteHelp);
+  }
+  if (on("mail")) {
+    add("mail", "/mail/domains/new", <AtSign aria-hidden="true" />, m.startMail, m.startMailHelp);
+  }
+  if (on("dns")) {
+    add("dns", "/dns/zones/new", <Network aria-hidden="true" />, m.startZone, m.startZoneHelp);
+  }
+  if (on("vms")) {
+    add(
+      "vms",
+      "/vms/machines/new",
+      <Monitor aria-hidden="true" />,
+      m.startMachine,
+      m.startMachineHelp,
+    );
+  }
+  if (on("marketplace")) {
+    add("marketplace", "/marketplace", <Store aria-hidden="true" />, m.startApp, m.startAppHelp);
+  }
+  if ((["web", "mail", "dns"] as const).some(on)) {
+    add(
+      "migration",
+      on("migration") ? "/migration/new" : "/migration",
+      <ArrowRightLeft aria-hidden="true" />,
+      m.startMigration,
+      on("migration") ? m.startMigrationHelp : m.startMigrationOffHelp,
+    );
+  }
+  if (choices.length === 0) {
+    add(
+      "modules",
+      "/settings/modules",
+      <Blocks aria-hidden="true" />,
+      m.startModules,
+      m.startModulesHelp,
+    );
+  }
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 md:grid-cols-3">
-        {isOn(states, "web") ? (
-          <Choice
-            to="/web/sites/new"
-            icon={<Globe aria-hidden="true" />}
-            title={intl.formatMessage(m.startSite)}
-            description={intl.formatMessage(m.startSiteHelp)}
-          />
-        ) : null}
-        {isOn(states, "marketplace") ? (
-          <Choice
-            to="/marketplace"
-            icon={<Store aria-hidden="true" />}
-            title={intl.formatMessage(m.startApp)}
-            description={intl.formatMessage(m.startAppHelp)}
-          />
-        ) : null}
-        {isOn(states, "migration") ? (
-          <Choice
-            to="/migration/new"
-            icon={<ArrowRightLeft aria-hidden="true" />}
-            title={intl.formatMessage(m.startMigration)}
-            description={intl.formatMessage(m.startMigrationHelp)}
-          />
-        ) : null}
+        {choices.map((c) => (
+          <Choice key={c.id} to={c.to} icon={c.icon} title={c.title} description={c.help} />
+        ))}
       </div>
       <div>
         <Button onClick={onFinish}>{intl.formatMessage(m.finish)}</Button>

@@ -14,6 +14,7 @@
   "error.web.staging_exists": "{site} already has a staging site, {staging}.",
   "error.web.bad_webhook": "The webhook's signature doesn't match the site's secret.",
   "error.web.no_webhook": "This site doesn't deploy from webhooks.",
+  "error.web.bad_push": "The push can't be read. The Git host has to send it as JSON, or as a form whose payload field holds the JSON.",
   "error.web.upload_too_large": "The upload is larger than {limit}.",
   "error.web.upload_bad": "The upload isn't a zip or tar archive Racksail can read: {reason}.",
   "error.web.secret_name": "{name} isn't a variable name: use letters, digits and underscores, starting with a letter or underscore.",

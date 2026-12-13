@@ -37,7 +37,7 @@ func TestPointedHere(t *testing.T) {
 
 	// The apex's addresses and the one the migration reaches the old
 	// server at are the old server's; every record of them points here.
-	got := show(pointedHere(z, reached, []netip.Addr{netip.MustParseAddr("203.0.113.80"), netip.MustParseAddr("2001:db8:1::80")}))
+	got := show(pointedHere(z, reached, []netip.Addr{netip.MustParseAddr("203.0.113.80"), netip.MustParseAddr("2001:db8:1::80")}, nil))
 	want := []string{
 		"elsewhere.example.com A 203.0.113.5 300",
 		"example.com A 203.0.113.80 300",
@@ -55,7 +55,7 @@ func TestPointedHere(t *testing.T) {
 
 	// Without an IPv6 address here, the AAAA records that led to the old
 	// server go rather than keep leading there.
-	got = show(pointedHere(z, nil, []netip.Addr{netip.MustParseAddr("203.0.113.80")}))
+	got = show(pointedHere(z, nil, []netip.Addr{netip.MustParseAddr("203.0.113.80")}, nil))
 	for _, r := range got {
 		if strings.Contains(r, "AAAA") || strings.Contains(r, "198.51.100.24") {
 			t.Errorf("a record still leads to the old server: %s", r)
@@ -69,6 +69,49 @@ func TestPointedHere(t *testing.T) {
 	}
 	if len(z.Records) != 9 || z.Records[0].Value != "198.51.100.24" || !strings.Contains(z.Records[8].Value, "ip4:198.51.100.24") {
 		t.Errorf("the zone it was given changed: %+v", z.Records)
+	}
+}
+
+// A mail domain that comes over with its zone has its mail policies from
+// the mail module, so the source's go rather than stand beside them: a
+// second SPF, DMARC, MTA-STS or TLS reporting policy voids both, and the
+// MX records would mix the old mail host with this one. The rest stays,
+// the mail policies of a name whose mail doesn't come over included.
+func TestPointedHereLeavesMailPoliciesToTheMailModule(t *testing.T) {
+	rec := func(name string, typ capabilities.DNSRecordType, value string) capabilities.DNSRecord {
+		return capabilities.DNSRecord{Name: name, Type: typ, Value: value, TTL: 14400}
+	}
+	z := capabilities.DNSZoneItem{Name: "example.com", Records: []capabilities.DNSRecord{
+		rec("example.com", capabilities.DNSA, "198.51.100.24"),
+		rec("mail.example.com", capabilities.DNSA, "198.51.100.24"),
+		rec("example.com", capabilities.DNSMX, "10 mail.example.com"),
+		rec("example.com", capabilities.DNSMX, "20 backup-mx.example.net"),
+		rec("example.com", capabilities.DNSTXT, "v=spf1 +a +mx ~all"),
+		rec("example.com", capabilities.DNSTXT, "google-site-verification=abc123"),
+		rec("_dmarc.example.com", capabilities.DNSTXT, "v=DMARC1; p=none"),
+		rec("_mta-sts.example.com", capabilities.DNSTXT, "v=STSv1; id=20240101"),
+		rec("_smtp._tls.example.com", capabilities.DNSTXT, "v=TLSRPTv1; rua=mailto:tls@example.com"),
+		rec("default._domainkey.example.com", capabilities.DNSTXT, "v=DKIM1; k=rsa; p=MIGf"),
+		rec("lists.example.com", capabilities.DNSMX, "10 lists.example.net"),
+		rec("lists.example.com", capabilities.DNSTXT, "v=spf1 include:lists.example.net -all"),
+		rec("_dmarc.lists.example.com", capabilities.DNSTXT, "v=DMARC1; p=reject"),
+	}}
+	var got []string
+	for _, r := range pointedHere(z, nil, []netip.Addr{netip.MustParseAddr("203.0.113.80")}, []string{"Example.com"}).Records {
+		got = append(got, fmt.Sprintf("%s %s %s", r.Name, r.Type, r.Value))
+	}
+	slices.Sort(got)
+	want := []string{
+		"_dmarc.lists.example.com TXT v=DMARC1; p=reject",
+		"default._domainkey.example.com TXT v=DKIM1; k=rsa; p=MIGf",
+		"example.com A 203.0.113.80",
+		"example.com TXT google-site-verification=abc123",
+		"lists.example.com MX 10 lists.example.net",
+		"lists.example.com TXT v=spf1 include:lists.example.net -all",
+		"mail.example.com A 203.0.113.80",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the zone with its mail domain coming over:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

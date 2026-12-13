@@ -11,9 +11,20 @@ import {
 } from "@/design/components/ui/card";
 import { Progress } from "@/design/components/ui/display";
 import { useApi } from "@/lib/api/context";
+import { messageIds } from "@/lib/messages";
 import { ScreenMessages } from "../screens/catalog";
 import { getWizard, stateOf, stepIds, wizardKey } from "./api";
-import { onboardingMessages as m } from "./messages";
+import type catalog from "./messages/en.json";
+
+// The card's own catalog holds only its words; the wizard's load with it.
+const id = messageIds<typeof catalog>();
+const m = {
+  cardTitle: id("onboarding.cardTitle"),
+  cardDescription: id("onboarding.cardDescription"),
+  cardProgress: id("onboarding.cardProgress"),
+  cardStart: id("onboarding.cardStart"),
+  cardContinue: id("onboarding.cardContinue"),
+};
 
 function SetupCardBody() {
   const intl = useIntl();

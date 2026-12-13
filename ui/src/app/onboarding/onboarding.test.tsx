@@ -18,7 +18,7 @@ import {
 import { changeSet } from "@/test/resources";
 import { type StepId, splitName, stepIds, suggestModel } from "./api";
 import { Outcome } from "./checks";
-import onboardingEnglish from "./messages/en.json";
+import onboardingEnglish from "./messages/wizard/en.json";
 
 const webModule: ModuleUI = {
   id: "web",
@@ -805,6 +805,26 @@ describe("the setup wizard", () => {
     );
   });
 
+  it("checks the destination's name in the panel's words before anything is sent", async () => {
+    const user = userEvent.setup();
+    let sent = false;
+    backupsStep(() => {
+      sent = true;
+      return json(changeSet({ id: "chg_dest", title: "Add the destination" }));
+    });
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await user.type(name, "My backups");
+    await user.type(screen.getByRole("textbox", { name: "Folder" }), "/srv/backups");
+    await user.click(screen.getByRole("button", { name: "Preview and add" }));
+    expect(await screen.findByText("One field needs attention.")).toBeInTheDocument();
+    expect(name).toHaveAccessibleDescription(/This doesn't have the expected format\./);
+    expect(name).toHaveFocus();
+    expect(sent).toBe(false);
+    await user.clear(name);
+    await user.type(name, "offsite");
+    expect(screen.queryByText("One field needs attention.")).not.toBeInTheDocument();
+  });
+
   it("shows what the panel finds wrong under the field it's about", async () => {
     const user = userEvent.setup();
     const problem = (location: string, reason: string) => ({
@@ -1246,15 +1266,69 @@ describe("the setup wizard", () => {
       states: { web: "on", migration: "off" },
     });
     expect(await screen.findByRole("heading", { name: "Get started" })).toBeInTheDocument();
+    // A site belongs to an account, which comes first.
+    const choices = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(choices.indexOf("/accounts?new=1")).toBeLessThan(choices.indexOf("/web/sites/new"));
     expect(await screen.findByRole("link", { name: /Create a site/ })).toHaveAttribute(
       "href",
       "/web/sites/new",
     );
-    expect(screen.queryByRole("link", { name: /Start a migration/ })).not.toBeInTheDocument();
+    // Migration is off, so its choice leads to the screen that turns it on.
+    expect(screen.getByRole("link", { name: /Start a migration/ })).toHaveAttribute(
+      "href",
+      "/migration",
+    );
     expect(screen.queryByRole("button", { name: "Skip this step" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Finish setup" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
     expect(saved).toEqual([{ finished: true }]);
+  });
+
+  it("offers a first step for what each profile turned on", async () => {
+    const done = Object.fromEntries(stepIds.slice(0, -1).map((id) => [id, "done"]));
+    const api = fakeApi({ "GET /api/v1/setup": () => json(wizard(done)) });
+    const titles = [
+      "Open an account",
+      "Create a site",
+      "Add a mail domain",
+      "Add a DNS zone",
+      "Create a virtual machine",
+      "Install an app",
+      "Start a migration",
+      "Choose modules",
+    ];
+    const choices = async (states: Record<string, "on" | "off">) => {
+      const view = renderShell({
+        modules: [],
+        messages: shellMessages,
+        api,
+        path: "/welcome",
+        states,
+      });
+      await screen.findByRole("heading", { name: "Get started" });
+      const names = screen.getAllByRole("link").flatMap((link) => {
+        const title = titles.find((t) => link.textContent?.startsWith(t));
+        return title ? [`${title} ${link.getAttribute("href")}`] : [];
+      });
+      view.unmount();
+      return names;
+    };
+    // The mail server's profile.
+    expect(await choices({ mail: "on", dns: "on", backups: "on", network: "on" })).toEqual([
+      "Open an account /accounts?new=1",
+      "Add a mail domain /mail/domains/new",
+      "Add a DNS zone /dns/zones/new",
+      "Start a migration /migration",
+    ]);
+    // A virtualization host's.
+    expect(await choices({ vms: "on", containers: "on", storage: "on", network: "on" })).toEqual([
+      "Create a virtual machine /vms/machines/new",
+    ]);
+    // The minimal profile turns on nothing that adds anything.
+    expect(await choices({ network: "on" })).toEqual(["Choose modules /settings/modules"]);
+    expect(await choices({ web: "on", migration: "on" })).toContain(
+      "Start a migration /migration/new",
+    );
   });
 
   it("is offered on the home screen until it's finished", async () => {

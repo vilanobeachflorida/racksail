@@ -319,9 +319,12 @@ func compare(values, expected []string) string {
 	return "differs"
 }
 
-// propagation asks a zone's own name servers and the public resolvers
-// what they answer for a name.
-func (m *Module) propagation(ctx context.Context, z *store.Object[ZoneSpec, ZoneStatus], name string, t RecordType, expected []string) *PropagationReport {
+// propagation asks the public resolvers what they answer for a name, and
+// the zone's own name servers too when authoritative is set, as the check
+// people run for a name does. Whoever edits a zone names its name servers,
+// so a record's check, which the assistant runs, leaves them out: it would
+// tell them which of the zone's records the assistant was led to look at.
+func (m *Module) propagation(ctx context.Context, z *store.Object[ZoneSpec, ZoneStatus], name string, t RecordType, expected []string, authoritative bool) *PropagationReport {
 	r := m.resolver()
 	qtype := queryType(t)
 	sort.Strings(expected)
@@ -331,17 +334,19 @@ func (m *Module) propagation(ctx context.Context, z *store.Object[ZoneSpec, Zone
 		auth            bool
 	}
 	var targets []target
-	glue := map[string][]string{}
-	for _, g := range z.Status.Glue {
-		glue[g.Name] = g.Addresses
-	}
-	for _, ns := range z.Status.Nameservers {
-		addrs := glue[ns]
-		if len(addrs) == 0 {
-			addrs = resolveAddrs(ctx, r, ns)
+	if authoritative {
+		glue := map[string][]string{}
+		for _, g := range z.Status.Glue {
+			glue[g.Name] = g.Addresses
 		}
-		for _, a := range addrs {
-			targets = append(targets, target{server: ns, address: a, auth: true})
+		for _, ns := range z.Status.Nameservers {
+			addrs := glue[ns]
+			if len(addrs) == 0 {
+				addrs = resolveAddrs(ctx, r, ns)
+			}
+			for _, a := range addrs {
+				targets = append(targets, target{server: ns, address: a, auth: true})
+			}
 		}
 	}
 	for _, p := range PublicResolvers {

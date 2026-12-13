@@ -8,6 +8,7 @@ import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { useApi } from "@/lib/api/context";
@@ -207,7 +208,7 @@ export function StackSettings({
     return <Alert tone="info">{intl.formatMessage(m.settingsReadOnly)}</Alert>;
   }
   return (
-    <form className="flex max-w-3xl flex-col gap-6" onSubmit={(e) => void submit(e)} noValidate>
+    <Form className="flex max-w-3xl flex-col gap-6" onSubmit={(e) => void submit(e)}>
       <p className="text-muted-foreground text-sm">{intl.formatMessage(m.stackSettingsHelp)}</p>
       {moved ? (
         <Alert
@@ -317,6 +318,6 @@ export function StackSettings({
         title={intl.formatMessage(m.reviewStackChange, { name: spec.name })}
         flow={flow}
       />
-    </form>
+    </Form>
   );
 }

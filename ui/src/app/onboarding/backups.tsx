@@ -5,6 +5,7 @@ import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { toast } from "@/design/components/ui/toaster";
@@ -86,7 +87,7 @@ function DestinationForm() {
   };
   return (
     <>
-      <form className="flex flex-col gap-4" onSubmit={submit}>
+      <Form className="flex flex-col gap-4" onSubmit={submit}>
         <Field
           label={intl.formatMessage(backupsMessage("backups.dest.name"))}
           description={intl.formatMessage(backupsMessage("backups.form.nameHelp"))}
@@ -123,7 +124,7 @@ function DestinationForm() {
             {intl.formatMessage(m.backupsAddDestination)}
           </Button>
         </div>
-      </form>
+      </Form>
       <ChangeDialog flow={flow} />
     </>
   );

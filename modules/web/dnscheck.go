@@ -16,13 +16,16 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
-// domainChecker checks where domains point and whether their verification
-// is in place. The panel asks the world's name servers and fetches the
-// verification file as any visitor would.
+// domainChecker checks where domains whose zone isn't served here point,
+// and whether their verification is in place. The panel asks the world's
+// name servers and fetches the verification file as any visitor would.
 type domainChecker interface {
 	// verify fills in what a domain resolves to and returns how it is
 	// verified, or "" while it isn't.
-	verify(ctx context.Context, m *Module, rd store.Reader, site *store.Object[SiteSpec, SiteStatus], domain, token string, own []netip.Addr, ds *DomainStatus) string
+	verify(ctx context.Context, domain, token string, own []netip.Addr, ds *DomainStatus) string
+	// point fills in what a domain resolves to, and whether that is one of
+	// the server's addresses.
+	point(ctx context.Context, domain string, own []netip.Addr, ds *DomainStatus)
 	// lookup answers what the world's name servers say about records,
 	// when the DNS module isn't there to ask.
 	lookup(ctx context.Context, records []capabilities.DNSRecord) []capabilities.DNSRecordCheck
@@ -34,35 +37,96 @@ type netChecker struct{}
 // lookupTimeout bounds each lookup and fetch.
 const lookupTimeout = 4 * time.Second
 
-func (netChecker) verify(ctx context.Context, m *Module, rd store.Reader, site *store.Object[SiteSpec, SiteStatus], domain, token string, own []netip.Addr, ds *DomainStatus) string {
-	if dns, err := capabilities.DNS.Get(m.caps()); err == nil {
-		if zone, ok, err := dns.Zone(ctx, rd, domain); err == nil && ok && zone.Scope == site.Scope {
-			return "zone"
-		}
-	}
+func (c netChecker) verify(ctx context.Context, domain, token string, own []netip.Addr, ds *DomainStatus) string {
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
+	c.point(ctx, domain, own, ds)
 	var r net.Resolver
-	addrs, _ := r.LookupNetIP(ctx, "ip", domain)
-	ds.Addresses = ds.Addresses[:0]
-	ds.Pointing = false
-	for _, a := range addrs {
-		a = a.Unmap()
-		ds.Addresses = append(ds.Addresses, a.String())
-		if slices.Contains(own, a) {
-			ds.Pointing = true
-		}
-	}
 	if txt, err := r.LookupTXT(ctx, verificationRecord(domain)); err == nil && slices.Contains(txt, token) {
 		return "dns"
 	}
 	if ds.Pointing {
 		return "pointing"
 	}
-	if len(addrs) > 0 && fetchToken(ctx, domain, token) {
+	if len(ds.Addresses) > 0 && fetchToken(ctx, domain, token) {
 		return "http"
 	}
 	return ""
+}
+
+func (netChecker) point(ctx context.Context, domain string, own []netip.Addr, ds *DomainStatus) {
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	var r net.Resolver
+	addrs, _ := r.LookupNetIP(ctx, "ip", domain)
+	answers := make([]string, 0, len(addrs))
+	for _, a := range addrs {
+		answers = append(answers, a.Unmap().String())
+	}
+	pointedAt(ds, own, answers)
+}
+
+// pointedAt records the addresses a domain resolves to, and whether one of
+// them is the server's.
+func pointedAt(ds *DomainStatus, own []netip.Addr, answers []string) {
+	ds.Addresses, ds.Pointing = nil, false
+	for _, a := range answers {
+		addr, err := netip.ParseAddr(a)
+		if err != nil {
+			continue
+		}
+		addr = addr.Unmap()
+		if !slices.Contains(ds.Addresses, addr.String()) {
+			ds.Addresses = append(ds.Addresses, addr.String())
+		}
+		if slices.Contains(own, addr) {
+			ds.Pointing = true
+		}
+	}
+}
+
+// zoneHops is how many CNAME and ALIAS records pointedByZone follows.
+const zoneHops = 8
+
+// pointedByZone fills in where a domain whose zone is served here points:
+// to the addresses the zones here answer with for it, as their name
+// servers do, wildcards included, following its CNAME and ALIAS records
+// through them. Their own records say this without asking anyone, and
+// whether the zone is delegated here is the zone's own check. Records that
+// lead to a name no zone here answers for, such as a CNAME to a host name
+// elsewhere, leave the rest to the world's DNS: world is asked where that
+// name points, and without it ds is left as it was. outside reports that
+// they lead there.
+func pointedByZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, domain string, own []netip.Addr, ds *DomainStatus, world domainChecker) (outside bool) {
+	var answers []string
+	name := domain
+	for range zoneHops {
+		list, ok, err := dns.Answer(ctx, rd, name, capabilities.DNSA, capabilities.DNSAAAA, capabilities.DNSCNAME, capabilities.DNSALIAS)
+		if err != nil {
+			break
+		}
+		if !ok {
+			if world != nil {
+				world.point(ctx, name, own, ds)
+			}
+			return true
+		}
+		next := ""
+		for _, r := range list {
+			switch r.Type {
+			case capabilities.DNSA, capabilities.DNSAAAA:
+				answers = append(answers, r.Value)
+			default:
+				next = strings.TrimSuffix(r.Value, ".")
+			}
+		}
+		if len(answers) > 0 || next == "" {
+			break
+		}
+		name = next
+	}
+	pointedAt(ds, own, answers)
+	return false
 }
 
 // fetchToken fetches a domain's verification file, as a visitor would. It

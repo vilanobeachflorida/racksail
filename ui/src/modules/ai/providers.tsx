@@ -7,6 +7,7 @@ import { Button } from "@/design/components/ui/button";
 import { Switch } from "@/design/components/ui/choice";
 import { Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
+import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -136,7 +137,7 @@ function ProviderForm({
     onSubmit(draft);
   };
   return (
-    <form
+    <Form
       className="grid gap-3 rounded-md border border-border p-4 sm:grid-cols-2"
       onSubmit={submit}
     >
@@ -242,7 +243,7 @@ function ProviderForm({
         </Button>
         <Button type="submit">{intl.formatMessage(m("ai.providers.save"))}</Button>
       </div>
-    </form>
+    </Form>
   );
 }
 
