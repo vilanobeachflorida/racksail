@@ -102,6 +102,15 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 	for _, o := range owned {
 		ownedIDs[o.ID] = true
 	}
+	// held are the zones that hold records of the owner's already, which a
+	// request for new zones leaves as they are, unread.
+	var held map[store.ID]bool
+	if req.NewZones {
+		held = map[store.ID]bool{}
+		for _, o := range owned {
+			held[o.Spec.Zone] = true
+		}
+	}
 	// The records of each zone, read once.
 	zoneRecs := map[store.ID][]*store.Object[RecordSpec, RecordStatus]{}
 	recordsOf := func(z store.ID) ([]*store.Object[RecordSpec, RecordStatus], error) {
@@ -121,6 +130,9 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 		}
 		if z == nil {
 			plan.Manual = append(plan.Manual, rec)
+			continue
+		}
+		if held[z.ID] {
 			continue
 		}
 		// Records go only in the owner's own zones; the server's own
@@ -182,6 +194,10 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 			}
 		}
 	}
+	if req.NewZones {
+		err := appendCreates(&plan, want, req.Owner)
+		return plan, err
+	}
 	// Deletes come first, so a record that replaces another of the owner's
 	// at the same name passes validation.
 	have := map[string]bool{}
@@ -207,19 +223,23 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 		}
 	}
 	plan.Changes = append(plan.Changes, updates...)
+	err = appendCreates(&plan, slices.DeleteFunc(want, func(w wanted) bool { return have[w.key()] }), req.Owner)
+	return plan, err
+}
+
+// appendCreates adds the creation of wanted records, kept for owner, to a
+// plan.
+func appendCreates(plan *capabilities.DNSRecordsPlan, want []wanted, owner capabilities.Owner) error {
 	for _, w := range want {
-		if have[w.key()] {
-			continue
-		}
 		raw, err := json.Marshal(RecordSpec{Zone: w.zone.ID, Name: w.name, Type: w.typ, TTL: w.ttl, Value: w.value})
 		if err != nil {
-			return plan, err
+			return err
 		}
 		plan.Changes = append(plan.Changes, changeset.Change{
-			Op: changeset.OpCreate, Kind: Record.Name(), Scope: w.zone.Scope, Spec: raw, Labels: req.Owner.Labels(nil),
+			Op: changeset.OpCreate, Kind: Record.Name(), Scope: w.zone.Scope, Spec: raw, Labels: owner.Labels(nil),
 		})
 	}
-	return plan, nil
+	return nil
 }
 
 // zoneOf finds the zone an owner's wanted records place in a zone ID.

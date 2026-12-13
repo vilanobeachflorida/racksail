@@ -171,6 +171,74 @@ func TestRecordsCapability(t *testing.T) {
 	}
 }
 
+// A request for new zones asks only for the records of the zones that
+// hold none of the owner's, as one made after the owner asked for them
+// does, and leaves those it has in the others as they are, a shorter TTL a
+// move gave them included.
+func TestRecordsForNewZonesLeaveTheOwnersOthersAlone(t *testing.T) {
+	e := modulestest.New(t, modulestest.Options{}, network(), New(), &siteModule{Base: modules.NewBase(siteManifest)})
+	e.TurnOn(t, "dns")
+	e.TurnOn(t, "shop")
+	ctx := context.Background()
+	scope := e.Account(t)
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{zoneChange(t, scope, ZoneSpec{Name: "example.com"})}})
+	site := changeset.Change{Op: changeset.OpCreate, Kind: siteKind.Name(), ID: store.NewID("shopsite"), Scope: scope,
+		Spec: modulestest.JSON(t, siteSpec{Domains: []string{"shop.example.com", "shop.example.net"}})}
+	e.MustApply(t, changeset.Request{Title: "Create the shop", Changes: []changeset.Change{site}})
+	owned, err := capabilities.OwnedBy(ctx, e.Store, Record.Name(), site.ID)
+	if err != nil || len(owned) != 1 {
+		t.Fatalf("the shop's records: %d, %v", len(owned), err)
+	}
+	short, err := Record.Decode(owned[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	short.Spec.TTL = 60
+	e.MustApply(t, changeset.Request{Title: "Shorten the shop's TTL", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Record.Name(), ID: short.ID, Scope: scope, Spec: modulestest.JSON(t, short.Spec), Labels: short.Labels,
+	}}})
+	// Nothing tells the shop of the zone example.net.
+	e.MustApply(t, changeset.Request{Title: "Create example.net", Changes: []changeset.Change{zoneChange(t, scope, ZoneSpec{Name: "example.net"})}})
+
+	dns, err := capabilities.DNS.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := capabilities.DNSRecordsRequest{
+		Owner: capabilities.Owner{ID: site.ID, Kind: siteKind.Name(), Scope: scope},
+		Records: []capabilities.DNSRecord{
+			{Name: "shop.example.com", Type: capabilities.DNSA, Value: "203.0.113.80"},
+			{Name: "shop.example.net", Type: capabilities.DNSA, Value: "203.0.113.80"},
+		},
+	}
+	if all, err := dns.Ensure(ctx, e.Store, req); err != nil || len(all.Changes) != 2 {
+		t.Fatalf("asked for all of its records, the shop gets %+v, %v", all.Changes, err)
+	}
+	req.NewZones = true
+	plan, err := dns.Ensure(ctx, e.Store, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Changes) != 1 || plan.Changes[0].Op != changeset.OpCreate || plan.Changes[0].Labels[capabilities.OwnerLabel] != string(site.ID) {
+		t.Fatalf("asked for the new zones' records, the shop gets %+v", plan.Changes)
+	}
+	var spec RecordSpec
+	if err := json.Unmarshal(plan.Changes[0].Spec, &spec); err != nil || spec.Name != "shop" || spec.Value != "203.0.113.80" {
+		t.Fatalf("the record made: %+v, %v", spec, err)
+	}
+	if z, err := Zone.Get(ctx, e.Store, spec.Zone); err != nil || z.Spec.Name != "example.net" {
+		t.Fatalf("the record goes in %+v, %v", z, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Add the shop's records", Changes: plan.Changes})
+	if again, err := dns.Ensure(ctx, e.Store, req); err != nil || len(again.Changes) != 0 {
+		t.Errorf("asked again, the shop gets %+v, %v", again.Changes, err)
+	}
+	kept, err := Record.Get(ctx, e.Store, short.ID)
+	if err != nil || kept.Spec.TTL != 60 {
+		t.Errorf("the shorter TTL became %+v, %v", kept.Spec, err)
+	}
+}
+
 // A zone answers for a name as its name server does: with the records at
 // it; for a name it has nothing at or below, with the wildcard of the
 // closest name above it that it has, named as the name, or with nothing

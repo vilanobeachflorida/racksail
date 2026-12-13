@@ -23,7 +23,8 @@ import (
 // so an account given an address for its outgoing mail sends from it, and
 // from the server's own again once the address is freed. A zone created
 // after the mail domains or the mail hostname it serves gets their records
-// too, which had nowhere to go before.
+// too, which had nowhere to go before, and their reconciles put them there
+// when the zone's creation went unheard.
 
 // subscribeAddresses starts following the network's assignments, and the
 // zones created, before the module's start returns, so none is missed.
@@ -183,6 +184,30 @@ func (m *Module) zoneCreated(ctx context.Context, zone store.ID) error {
 			svc.Modules.Enqueue(d.ID, "the zone of its name was created")
 		}
 	}
+	return err
+}
+
+// fillRecords puts an owner's records in the zones here that serve their
+// names but hold none of them, as a zone created after a mail domain or
+// the mail hostname does when the event that adds them went by unheard,
+// while the panel restarted or was too busy to keep up. The owner's
+// records in other zones are left to what keeps them: the owner's own
+// changes and the addresses mail is reached at and leaves from. The
+// domains' and the mail server's reconciles call it.
+func (m *Module) fillRecords(ctx context.Context, title string, owner capabilities.Owner, records []capabilities.DNSRecord) error {
+	svc := m.services()
+	if svc == nil || svc.Store == nil || svc.Pipeline == nil {
+		return nil
+	}
+	dns, err := capabilities.DNS.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	plan, err := dns.Ensure(ctx, svc.Store, capabilities.DNSRecordsRequest{Owner: owner, Records: records, NewZones: true})
+	if err != nil || len(plan.Changes) == 0 {
+		return err
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("mail"), Title: title, Changes: plan.Changes})
 	return err
 }
 

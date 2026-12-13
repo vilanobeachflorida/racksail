@@ -144,6 +144,13 @@ type DNSRecordsRequest struct {
 	Owner Owner
 	// Records are every record the owner needs, in any number of zones.
 	Records []DNSRecord
+	// NewZones asks only for the records of the zones that hold none of
+	// the owner's yet, as a zone created after the owner asked has: the
+	// owner's records in the other zones are left as they are, however
+	// they differ from Records, so changes made to them since, such as a
+	// move's shorter TTLs, stay. Consumers ask this way as they reconcile,
+	// which puts records in a zone whose creation they missed.
+	NewZones bool
 }
 
 // DNSRecordsPlan is what Ensure answers.

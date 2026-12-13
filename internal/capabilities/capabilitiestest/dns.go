@@ -164,6 +164,22 @@ func (d *DNS) Ensure(ctx context.Context, rd store.Reader, req capabilities.DNSR
 		}
 		kept = append(kept, r)
 	}
+	if req.NewZones {
+		// Only the zones that hold none of the owner's records get them;
+		// its records elsewhere stay as they are.
+		held := map[store.ID]bool{}
+		for _, r := range d.owned[req.Owner.ID] {
+			if z, ok := d.zoneOf(r.Name); ok {
+				held[z.ID] = true
+			}
+		}
+		for _, r := range kept {
+			if z, _ := d.zoneOf(r.Name); !held[z.ID] {
+				d.owned[req.Owner.ID] = append(d.owned[req.Owner.ID], r)
+			}
+		}
+		return plan, nil
+	}
 	if len(kept) == 0 {
 		delete(d.owned, req.Owner.ID)
 	} else {

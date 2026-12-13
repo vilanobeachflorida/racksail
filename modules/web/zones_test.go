@@ -237,6 +237,32 @@ func TestSitesGetRecordsInAZoneCreatedAfterThem(t *testing.T) {
 	}
 }
 
+// A zone created while the module didn't hear of it, as while the panel
+// restarted, gets the records of a site whose names it serves as the site
+// is reconciled, which then verifies the site's domain by it.
+func TestSitesGetRecordsInAZoneTheyDidntHearOf(t *testing.T) {
+	e := newTestEnv(t)
+	s := e.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackStatic}, nil)
+	if got := e.dns.Owned(s.ID); len(got) != 0 {
+		t.Fatalf("records before the zone: %+v", got)
+	}
+	e.dns.AddZone("example.com", e.scope)
+	e.reconcile(t, s.ID)
+	if got := e.dns.Owned(s.ID); !slices.ContainsFunc(got, func(r capabilities.DNSRecord) bool {
+		return r.Name == "shop.example.com" && r.Type == capabilities.DNSA && r.Value == serverIP.String()
+	}) {
+		t.Errorf("the shop's records once it was reconciled: %+v", got)
+	}
+	if d := e.site(t, s.ID).Status.Domains[0]; !d.Verified || d.Method != "zone" || !d.Pointing {
+		t.Errorf("the shop's domain once it was reconciled: %+v", d)
+	}
+	// It asked only for zones that hold none of the site's records, so
+	// those it has elsewhere stay as moves and addresses leave them.
+	if !slices.ContainsFunc(e.dns.Requests(), func(r capabilities.DNSRecordsRequest) bool { return r.NewZones && r.Owner.ID == s.ID }) {
+		t.Error("the reconcile asked for every record of the site's")
+	}
+}
+
 // The site's DNS records say which this server's DNS answers with: one a
 // zone of the site's owner has, or leads to through a CNAME, is kept
 // here; one a record there keeps out says what keeps it out; and one in a

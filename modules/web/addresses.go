@@ -20,7 +20,8 @@ import (
 // listens there too. A site whose account runs on another server of the
 // cluster is reached at that server's public addresses instead, which a
 // move points its records at. A zone created after the sites it serves
-// gets their records too, which had nowhere to go before.
+// gets their records too, which had nowhere to go before, and a site's
+// reconcile puts them there when the zone's creation went unheard.
 
 // reachedAt are the addresses the world reaches an owner at: while its
 // account runs on another server of the cluster, that server's, and
@@ -186,6 +187,39 @@ func (m *Module) zoneCreated(ctx context.Context, zone store.ID) error {
 	return err
 }
 
+// fillRecords puts a site's records in the zones here that serve its names
+// but hold none of them, as a zone created after the site does when the
+// event that adds them went by unheard, while the panel restarted or was
+// too busy to keep up. The site's records in other zones are left to what
+// keeps them: the site's own changes, the addresses it is reached at and
+// moves between servers. The site's reconcile calls it.
+func (m *Module) fillRecords(ctx context.Context, s *store.Object[SiteSpec, SiteStatus]) error {
+	svc := m.svc()
+	if svc == nil || svc.Store == nil || svc.Pipeline == nil {
+		return nil
+	}
+	dns, err := capabilities.DNS.Get(m.caps())
+	if err != nil {
+		return nil
+	}
+	owner := capabilities.Owner{ID: s.ID, Kind: Site.Name(), Scope: s.Scope}
+	plan, err := dns.Ensure(ctx, svc.Store, capabilities.DNSRecordsRequest{
+		Owner: owner, Records: m.addressRecords(ctx, svc.Store, owner, siteNames(s.Spec)), NewZones: true,
+	})
+	if err != nil || len(plan.Changes) == 0 {
+		return err
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: recordsActor(), Title: "Add the records of " + siteTitle(s.Spec) + " to the zones made after it", Changes: plan.Changes})
+	return err
+}
+
+// recordsActor is who changes the zones for the sites as their addresses
+// and zones come and go.
+func recordsActor() *auth.Actor {
+	return &auth.Actor{Type: auth.ActorSystem, Name: "web hosting", Source: auth.SourceSystem,
+		Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+}
+
 // pointSites submits the change set that points the sites' names at where
 // they are reached now.
 func (m *Module) pointSites(ctx context.Context, title string, sites []*store.Object[SiteSpec, SiteStatus]) error {
@@ -201,8 +235,6 @@ func (m *Module) pointSites(ctx context.Context, title string, sites []*store.Ob
 	if len(changes) == 0 || svc.Pipeline == nil {
 		return nil
 	}
-	actor := &auth.Actor{Type: auth.ActorSystem, Name: "web hosting", Source: auth.SourceSystem,
-		Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
-	_, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: actor, Title: title, Changes: changes})
+	_, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: recordsActor(), Title: title, Changes: changes})
 	return err
 }
