@@ -382,7 +382,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			for i, r := range zone.Records {
 				list[i] = LintRecord{Key: fmt.Sprint(i), Name: r.Name, Type: r.Type, TTL: r.TTL, Value: r.Value}
 			}
-			out.Body.Findings = sortFindings(Lint(LintZone{Name: name}, list))
+			out.Body.Findings = sortFindings(Lint(LintZone{Name: name, TTL: zone.TTL}, list))
 			if existing, err := zoneByName(ctx, svc.Store, name); err == nil && existing != nil && api.AuthorizeRead(ctx, svc.Authorizer, existing.Meta) == nil {
 				out.Body.Existing = existing.ID
 			}
@@ -539,7 +539,10 @@ func (m *Module) lintZone(ctx context.Context, rd store.Reader, z *store.Object[
 			list = append(list, LintRecord{Key: key, Name: cleanName(r.Name), Type: r.Type, TTL: r.TTL, Value: r.Value})
 		}
 	}
-	lz := LintZone{Name: z.Spec.Name, Nameservers: z.Status.Nameservers}
+	lz := LintZone{Name: z.Spec.Name, TTL: z.Status.TTL, Nameservers: z.Status.Nameservers}
+	if lz.TTL == 0 {
+		lz.TTL = z.Spec.TTL
+	}
 	for _, g := range z.Status.Glue {
 		lz.Managed = append(lz.Managed, g.Name)
 	}
