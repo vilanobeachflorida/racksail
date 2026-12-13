@@ -1766,14 +1766,16 @@ func removeSnapraidConfig(ctx context.Context, env *Env, pool string) ([]system.
 // which no general file operation reaches, rendered from input whose data
 // disks are mount points directly in /mnt/racksail, with every parity and
 // content file directly in one of them. None of those may be a link, and
-// the runs bind to the disks' mounts and can write nothing else, so a link
-// planted later leads them nowhere either.
+// the runs bind to the disks' mounts and see nothing else of the machine
+// but their programs and configuration, so a link planted later leads them
+// nowhere either.
 var EnsureParity = Register(Def[ParityInput, Result]{
 	Name:    "EnsureParity",
 	Summary: "Set up a parity pool's SnapRAID",
 	Description: "Writes a parity pool's SnapRAID configuration under /etc/snapraid and the services and timers that bring its parity up to date " +
 		"and check its data against it on schedule, and starts the timers, or keeps them off when asked. Data disks are mount points directly " +
-		"in /mnt/racksail and parity and content files are directly in one, none of them a link; the runs bind to those mounts and write nothing else.",
+		"in /mnt/racksail and parity and content files are directly in one, none of them a link; the runs bind to those mounts and see nothing else of the server " +
+		"but their programs and configuration.",
 	Effects: func(in ParityInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: system.SnapraidConfigPath(in.Pool)}}
 	},
@@ -2280,12 +2282,15 @@ func (in MoverInput) Validate() error {
 }
 
 // EnsureMover writes and schedules the mover that moves a cache's files
-// onto the disks of the pool behind it.
+// onto the disks of the pool behind it. rsync runs as root, so it binds to
+// the cache's and the pool's mounts and sees nothing else of the machine
+// but its programs: a link the cache's directory becomes after the check
+// leads it nowhere, rather than to root's files.
 var EnsureMover = Register(Def[MoverInput, Result]{
 	Name:    "EnsureMover",
 	Summary: "Schedule a cache's mover",
 	Description: "Writes the service that moves what a pool's cache holds onto the pool's disks with rsync, and its timer, and starts the timer. " +
-		"Files written meanwhile stay on the cache until the next run.",
+		"Files written meanwhile stay on the cache until the next run. The run sees nothing of the server but the two disks and its programs.",
 	Effects: func(in MoverInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "schedule", Target: system.MoverUnitName(in.Pool, "timer")}}
 	},

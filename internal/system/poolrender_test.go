@@ -370,8 +370,13 @@ func unitValues(t *testing.T, unit []byte, section, key string) []string {
 // SnapRAID, its rebuilds and the mover run as root on paths below
 // /mnt/racksail, where the file operations make links. A link planted
 // after the paths were checked once led root's sync into restic's binary,
-// so every run binds to exactly the mounts of its pool's disks, which
-// can't be links while mounted, and can write nothing else.
+// and one at the mover's cache could have led it to read root's files, so
+// every run binds to exactly the mounts of its pool's disks, which can't
+// be links while mounted, in a root directory of its own that holds
+// nothing else of the machine but the programs and, for SnapRAID, the
+// pool's configuration, read-only. Only the mounts and its lock are
+// writable. That a link then leads nowhere is the agent's tests' to show,
+// which follow links through what a run sees.
 func TestRootsDiskRunsAreKeptToThePoolsDisks(t *testing.T) {
 	conf := SnapraidConfig{
 		Pool:    "my-media",
@@ -395,14 +400,15 @@ func TestRootsDiskRunsAreKeptToThePoolsDisks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	programs := []string{"/usr", "-/bin", "-/lib", "-/lib64"}
 	for name, c := range map[string]struct {
-		unit           []byte
-		mounts, hidden []string
+		unit                 []byte
+		mounts, hidden, read []string
 	}{
-		"sync":  {units[SnapraidUnitName(conf.Pool, "sync", "service")], mounts, nil},
-		"scrub": {units[SnapraidUnitName(conf.Pool, "scrub", "service")], mounts, nil},
-		"fix":   {fix, mounts[1:], mounts[:1]},
-		"mover": {movers[MoverUnitName(conf.Pool, "service")], []string{"/mnt/racksail/fast", "/mnt/racksail/my-media.array"}, nil},
+		"sync":  {units[SnapraidUnitName(conf.Pool, "sync", "service")], mounts, nil, append(slices.Clone(programs), SnapraidConfigPath(conf.Pool))},
+		"scrub": {units[SnapraidUnitName(conf.Pool, "scrub", "service")], mounts, nil, append(slices.Clone(programs), SnapraidConfigPath(conf.Pool))},
+		"fix":   {fix, mounts[1:], mounts[:1], append(slices.Clone(programs), SnapraidConfigPath(conf.Pool))},
+		"mover": {movers[MoverUnitName(conf.Pool, "service")], []string{"/mnt/racksail/fast", "/mnt/racksail/my-media.array"}, nil, programs},
 	} {
 		var mountUnits []string
 		for _, m := range c.mounts {
@@ -413,15 +419,32 @@ func TestRootsDiskRunsAreKeptToThePoolsDisks(t *testing.T) {
 				t.Errorf("%s: %s=%q, want %q", name, key, got, mountUnits)
 			}
 		}
-		if got := unitValues(t, c.unit, "Service", "ReadWritePaths"); len(got) != 1 || !slices.Equal(strings.Fields(got[0]), c.mounts) {
-			t.Errorf("%s writes %q, want only %q", name, got, c.mounts)
+		if got := unitValues(t, c.unit, "Service", "BindPaths"); len(got) != 1 || !slices.Equal(strings.Fields(got[0]), c.mounts) {
+			t.Errorf("%s binds %q, want only %q", name, got, c.mounts)
+		}
+		if got := unitValues(t, c.unit, "Service", "BindReadOnlyPaths"); len(got) != 1 || !slices.Equal(strings.Fields(got[0]), c.read) {
+			t.Errorf("%s reads %q, want only %q", name, got, c.read)
 		}
 		if got := unitValues(t, c.unit, "Service", "TemporaryFileSystem"); !slices.Equal(strings.Fields(strings.Join(got, " ")), c.hidden) {
 			t.Errorf("%s hides %q, want %q", name, got, c.hidden)
 		}
+		// With a root of its own, these name the machine's paths, outside
+		// the run's view, so nothing else may be opened to it this way.
+		for _, key := range []string{"ReadWritePaths", "ReadOnlyPaths", "ExecPaths"} {
+			if got := unitValues(t, c.unit, "Service", key); len(got) > 0 {
+				t.Errorf("%s: %s=%q", name, key, got)
+			}
+		}
+		if got := unitValues(t, c.unit, "Service", "InaccessiblePaths"); len(got) != 1 || !slices.Contains(strings.Fields(got[0]), "-+/dev/shm") {
+			t.Errorf("%s sees the machine's shared memory: InaccessiblePaths=%q", name, got)
+		}
+		if got := unitValues(t, c.unit, "Service", "DeviceAllow"); !slices.Equal(got, []string{"/dev/null rw", "/dev/zero rw", "/dev/full rw", "/dev/random r", "/dev/urandom r"}) {
+			t.Errorf("%s opens the devices %q", name, got)
+		}
 		for key, want := range map[string]string{
-			"ProtectSystem": "strict", "PrivatePIDs": "yes", "DevicePolicy": "closed", "ProtectKernelTunables": "yes",
-			"ProtectHome": "yes", "NoNewPrivileges": "yes", "RuntimeDirectory": "racksail-snapraid", "RuntimeDirectoryPreserve": "yes",
+			"RootDirectory": ConfinedRoot, "MountAPIVFS": "yes", "ProtectSystem": "strict", "PrivatePIDs": "yes", "ProtectProc": "invisible",
+			"ProcSubset": "pid", "PrivateNetwork": "yes", "DevicePolicy": "strict", "ProtectKernelTunables": "yes", "ProtectHome": "yes",
+			"NoNewPrivileges": "yes", "RuntimeDirectory": "racksail-snapraid racksail-snapraid/root", "RuntimeDirectoryPreserve": "yes",
 		} {
 			if got := unitValues(t, c.unit, "Service", key); !slices.Equal(got, []string{want}) {
 				t.Errorf("%s: %s=%q, want %s", name, key, got, want)

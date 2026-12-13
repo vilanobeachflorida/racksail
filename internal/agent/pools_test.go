@@ -265,7 +265,7 @@ func unitDirective(unit []byte, key string) string {
 // links standing in for disks, once led root's sync into restic's binary,
 // which root runs for every backup. Such a configuration is refused, and
 // the runs of one that is set up can reach nothing but the pool's disks,
-// whatever is planted after the check.
+// whatever is planted after the check, to write or to read.
 func TestParityFollowsNoPlantedLink(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)
@@ -334,9 +334,28 @@ func TestParityFollowsNoPlantedLink(t *testing.T) {
 		}
 	}
 
-	// Set up as it should be, the runs bind to the disks' mounts and
-	// write nothing else, so a link planted later leads nowhere.
+	// Set up as it should be, the runs bind to the disks' mounts and see
+	// nothing else of the machine but their programs and configuration, so
+	// a link planted later, here at the parity file through an account's
+	// own link, leads nowhere.
 	if _, err := EnsureParity.Call(ctx, c, parity, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	account := system.AccountsDir + "/bob"
+	if err := files.Mkdir(ctx, account, 0o750, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, "/etc/shadow", []byte("root:$y$secret:20000:0:99999:7:::\n"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Symlink(ctx, "/etc/shadow", account+"/p"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsureSymlink.Call(ctx, c, EnsureSymlinkInput{Path: parity.Parity[0], Target: account + "/p"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	film := "/mnt/racksail/media.disk1/film.mkv"
+	if _, err := WriteFile.Call(ctx, c, WriteFileInput{Path: film, Content: []byte("frames"), Mode: 0o644}, CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	mounts := "/mnt/racksail/media.disk1 /mnt/racksail/media.parity1"
@@ -346,9 +365,21 @@ func TestParityFollowsNoPlantedLink(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for key, want := range map[string]string{"BindsTo": units, "After": units, "ReadWritePaths": mounts, "ProtectSystem": "strict", "PrivatePIDs": "yes"} {
+		for key, want := range map[string]string{
+			"BindsTo": units, "After": units, "BindPaths": mounts, "RootDirectory": system.ConfinedRoot,
+			"BindReadOnlyPaths": "/usr -/bin -/lib -/lib64 " + system.SnapraidConfigPath("media"), "ProtectSystem": "strict", "PrivatePIDs": "yes",
+		} {
 			if got := unitDirective(unit, key); got != want {
 				t.Errorf("the %s service has %s=%q, want %q", run, key, got, want)
+			}
+		}
+		view := readConfinedView(t, files, unit)
+		if where, err := view.resolve(ctx, parity.Parity[0]); !errors.Is(err, system.ErrNotFound) {
+			t.Errorf("the %s reaches %q, %v, through the link at the parity file", run, where, err)
+		}
+		for _, p := range []string{system.SnapraidConfigPath("media"), film} {
+			if where, err := view.resolve(ctx, p); err != nil || where != p {
+				t.Errorf("the %s finds %s at %q, %v", run, p, where, err)
 			}
 		}
 	}
@@ -399,12 +430,15 @@ func TestParityRebuildAndStatusAreKeptToThePoolsDisks(t *testing.T) {
 	}
 	units := "mnt-racksail-media.disk1.mount mnt-racksail-media.parity1.mount"
 	for key, want := range map[string]string{
-		"BindsTo": units, "ReadWritePaths": "/mnt/racksail/media.disk1 /mnt/racksail/media.parity1",
+		"BindsTo": units, "BindPaths": "/mnt/racksail/media.disk1 /mnt/racksail/media.parity1", "RootDirectory": system.ConfinedRoot,
 		"TemporaryFileSystem": "/mnt/racksail/media.disk2", "ProtectSystem": "strict",
 	} {
 		if got := unitDirective(unit, key); got != want {
 			t.Errorf("the fix has %s=%q, want %q", key, got, want)
 		}
+	}
+	if where, err := readConfinedView(t, m.Backend().Files, unit).resolve(ctx, "/mnt/racksail/media.disk2/film.mkv"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the fix finds %q, %v, where the missing disk was", where, err)
 	}
 
 	var seen sim.TransientUnit
@@ -421,12 +455,27 @@ func TestParityRebuildAndStatusAreKeptToThePoolsDisks(t *testing.T) {
 		t.Fatalf("status ran as %+v", seen)
 	}
 	for key, want := range map[string]string{
-		"RequiresMountsFor": "/mnt/racksail/media.disk1 /mnt/racksail/media.parity1", "ReadWritePaths": "/mnt/racksail/media.disk1 /mnt/racksail/media.parity1",
-		"TemporaryFileSystem": "/mnt/racksail/media.disk2", "ProtectSystem": "strict", "PrivatePIDs": "yes", "DevicePolicy": "closed",
+		"RequiresMountsFor": "/mnt/racksail/media.disk1 /mnt/racksail/media.parity1", "BindPaths": "/mnt/racksail/media.disk1 /mnt/racksail/media.parity1",
+		"RootDirectory": system.ConfinedRoot, "RuntimeDirectory": "racksail-snapraid racksail-snapraid/root", "RuntimeDirectoryPreserve": "yes",
+		"BindReadOnlyPaths":   "/usr -/bin -/lib -/lib64 " + system.SnapraidConfigPath("media"),
+		"TemporaryFileSystem": "/mnt/racksail/media.disk2", "ProtectSystem": "strict", "PrivatePIDs": "yes", "DevicePolicy": "strict",
 	} {
 		if got := seen.Property(key); got != want {
 			t.Errorf("status ran with %s=%q, want %q", key, got, want)
 		}
+	}
+	var props []string
+	for key, values := range seen.Properties {
+		for _, v := range values {
+			props = append(props, key+"="+v)
+		}
+	}
+	view := readConfinedView(t, m.Backend().Files, []byte(strings.Join(props, "\n")))
+	if where, err := view.resolve(ctx, system.SnapraidConfigPath("media")); err != nil || where != system.SnapraidConfigPath("media") {
+		t.Errorf("status finds its configuration at %q, %v", where, err)
+	}
+	if where, err := view.resolve(ctx, system.SnapraidConfigDir+"/racksail-other.conf"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("status finds %q, %v, of another pool's configuration", where, err)
 	}
 }
 

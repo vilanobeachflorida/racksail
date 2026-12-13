@@ -28,6 +28,11 @@ const (
 	// SnapraidLockDir holds the locks a parity pool's runs take in turn.
 	// It is root's alone: systemd makes it as a run starts, and keeps it.
 	SnapraidLockDir = "/run/racksail-snapraid"
+	// ConfinedRoot is the root directory SnapRAID's runs and the cache
+	// movers see: empty but for the mount points systemd makes in it for
+	// what each run's unit binds there. systemd makes it beside the locks
+	// as a run starts, and keeps it.
+	ConfinedRoot = SnapraidLockDir + "/root"
 )
 
 // Schedule is when a timer runs: every hour, day, week or month, at a
@@ -284,12 +289,17 @@ func checkMounts(mounts []string) error {
 }
 
 // Root runs SnapRAID and the mover on paths below /mnt/racksail, where the
-// file operations make links, so each run is kept to its pool's disks: it
-// binds to their mounts, which systemd won't mount on a link and which
-// can't become one while mounted, and writes nothing else but its lock.
-// Its /proc shows its own processes alone, since another process's root,
-// open files and memory lead out of the sandbox; the kernel's settings
-// are read-only to it, and it opens no device beyond the harmless ones.
+// file operations make links, so each run is kept to its pool's disks,
+// whether it writes or reads through a link planted after its paths were
+// checked: it binds to their mounts, which systemd won't mount on a link
+// and which can't become one while mounted, and sees them in a root
+// directory of its own, where nothing else of the machine is but its
+// programs, read-only, its lock and the kernel's own file systems. A link
+// to anywhere else leads nowhere. Its /proc shows its own processes alone,
+// since another process's root, open files and memory lead out of the
+// sandbox; the kernel's settings are read-only to it, it has no network,
+// and it opens no device beyond the harmless ones, nor what other services
+// keep in /dev.
 
 // mountUnits names the mount units of mount points.
 func mountUnits(mounts []string) string {
@@ -300,31 +310,51 @@ func mountUnits(mounts []string) string {
 	return strings.Join(names, " ")
 }
 
-// diskConfinement are the settings that keep a run to the mount points it
-// writes. hidden are mount points of the pool whose disks aren't there,
-// where links could be planted: the run finds each an empty directory of
-// its own, as SnapRAID expects a missing disk's, which goes when it ends.
-func diskConfinement(mounts, hidden []string) []string {
-	out := []string{"ProtectSystem=strict", "ReadWritePaths=" + strings.Join(mounts, " ")}
+// confinedSystem is what a confined run sees of the machine's own files,
+// read-only: the programs it runs and the libraries they load, wherever
+// the dynamic loader looks for them on either architecture, and the shell
+// SnapRAID asks about ZFS through.
+var confinedSystem = []string{"/usr", "-/bin", "-/lib", "-/lib64"}
+
+// diskConfinement are the settings that keep a run to its pool's disks.
+// The run's root directory is ConfinedRoot, where the mounts are bound to
+// their own paths, the only places it writes besides its lock, with the
+// system's programs and what read names, the pool's SnapRAID
+// configuration, bound read-only. hidden are mount points of the pool
+// whose disks aren't there: the run finds each an empty directory of its
+// own, as SnapRAID expects a missing disk's, which goes when it ends.
+func diskConfinement(mounts, hidden, read []string) []string {
+	run := strings.TrimPrefix(SnapraidLockDir, "/run/")
+	out := []string{
+		"RuntimeDirectory=" + run + " " + run + "/" + path.Base(ConfinedRoot), "RuntimeDirectoryPreserve=yes",
+		"RootDirectory=" + ConfinedRoot, "MountAPIVFS=yes",
+		"BindReadOnlyPaths=" + strings.Join(append(slices.Clone(confinedSystem), read...), " "),
+		"BindPaths=" + strings.Join(mounts, " "),
+	}
 	if len(hidden) > 0 {
 		out = append(out, "TemporaryFileSystem="+strings.Join(hidden, " "))
 	}
-	return append(out, "ProtectHome=yes", "PrivateTmp=yes", "PrivatePIDs=yes", "DevicePolicy=closed",
+	return append(out,
+		// The machine's /dev, which SnapRAID finds disks' UUIDs in, holds
+		// what other services share in memory too.
+		"InaccessiblePaths=-+/dev/shm -+/dev/mqueue -+/dev/hugepages",
+		"ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivatePIDs=yes", "ProtectProc=invisible", "ProcSubset=pid", "PrivateNetwork=yes",
+		"DevicePolicy=strict", "DeviceAllow=/dev/null rw", "DeviceAllow=/dev/zero rw", "DeviceAllow=/dev/full rw", "DeviceAllow=/dev/random r", "DeviceAllow=/dev/urandom r",
 		"ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes", "NoNewPrivileges=yes")
 }
 
 // confinedService renders a oneshot service that runs commands as root on
 // a pool's disks, bound to their mounts and confined to them, with the
-// directory of the pool's lock.
-func confinedService(title string, mounts, hidden []string, exec ...string) []byte {
+// directory of the pool's lock and what read names.
+func confinedService(title string, mounts, hidden, read []string, exec ...string) []byte {
 	var b bytes.Buffer
 	units := mountUnits(mounts)
 	fmt.Fprintf(&b, "[Unit]\nDescription=%s\nBindsTo=%s\nAfter=%s\n\n[Service]\nType=oneshot\n", title, units, units)
 	for _, e := range exec {
 		fmt.Fprintf(&b, "ExecStart=%s\n", e)
 	}
-	fmt.Fprintf(&b, "Nice=19\nIOSchedulingClass=idle\nRuntimeDirectory=%s\nRuntimeDirectoryPreserve=yes\n", path.Base(SnapraidLockDir))
-	for _, s := range diskConfinement(mounts, hidden) {
+	b.WriteString("Nice=19\nIOSchedulingClass=idle\n")
+	for _, s := range diskConfinement(mounts, hidden, read) {
 		b.WriteString(s + "\n")
 	}
 	return b.Bytes()
@@ -520,7 +550,7 @@ func SnapraidStatus(pool, unit string, mounts, hidden []string) (Command, error)
 	}
 	args := []string{"--wait", "--pipe", "--collect", "--quiet", "--service-type=exec", "--unit=" + unit,
 		"--description=Report the parity of the pool " + pool, "--property=RequiresMountsFor=" + strings.Join(mounts, " ")}
-	for _, p := range diskConfinement(mounts, hidden) {
+	for _, p := range diskConfinement(mounts, hidden, []string{SnapraidConfigPath(pool)}) {
 		args = append(args, "--property="+p)
 	}
 	args = append(args, "--", "/usr/bin/snapraid", "--conf", SnapraidConfigPath(pool), "status")
@@ -575,7 +605,7 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 	for _, r := range runs {
 		// A sync and a scrub of one pool never run at once: one that starts
 		// while the other runs waits for it rather than stopping it.
-		out[SnapraidUnitName(s.Pool, r.run, "service")] = confinedService(r.title, s.Mounts, nil, snapraidCommand(s.Pool, r.args...))
+		out[SnapraidUnitName(s.Pool, r.run, "service")] = confinedService(r.title, s.Mounts, nil, []string{SnapraidConfigPath(s.Pool)}, snapraidCommand(s.Pool, r.args...))
 		var timer bytes.Buffer
 		fmt.Fprintf(&timer, "[Unit]\nDescription=%s on schedule\n\n[Timer]\nOnCalendar=%s\nRandomizedDelaySec=10min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
 			r.title, r.sch.OnCalendar())
@@ -637,7 +667,10 @@ func cacheMount(p string) string {
 }
 
 // Units renders the mover's service and timer. The service binds to the
-// mount the cache is on and to the pool's disks, and writes nothing else.
+// mount the cache is on and to the pool's disks, and sees nothing else of
+// the machine but its programs, so whatever link the cache's directory
+// became since it was checked, rsync reads nothing but what those disks
+// hold.
 func (m Mover) Units() (map[string][]byte, error) {
 	if !snapraidNamePattern.MatchString(m.Pool) {
 		return nil, fmt.Errorf("pool name %q: %w", m.Pool, ErrInvalid)
@@ -658,8 +691,10 @@ func (m Mover) Units() (map[string][]byte, error) {
 	if err := m.Schedule.Validate(); err != nil {
 		return nil, err
 	}
-	exec := fmt.Sprintf("/usr/bin/flock %s /usr/bin/rsync --archive --hard-links --acls --xattrs --remove-source-files -- %s/ %s/", SnapraidLockPath(m.Pool), m.From, m.To)
-	svc := confinedService("Move the files of the pool "+m.Pool+" from its cache to its disks", slices.Sorted(slices.Values([]string{cache, m.To})), nil, exec)
+	// The run's root holds no user database, so files keep their owners
+	// by number, which are the same on both sides.
+	exec := fmt.Sprintf("/usr/bin/flock %s /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- %s/ %s/", SnapraidLockPath(m.Pool), m.From, m.To)
+	svc := confinedService("Move the files of the pool "+m.Pool+" from its cache to its disks", slices.Sorted(slices.Values([]string{cache, m.To})), nil, nil, exec)
 	var timer bytes.Buffer
 	fmt.Fprintf(&timer, "[Unit]\nDescription=Move the files of the pool %s from its cache on schedule\n\n[Timer]\nOnCalendar=%s\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
 		m.Pool, m.Schedule.OnCalendar())
@@ -890,7 +925,7 @@ func (t PoolTask) Unit() (string, []byte, error) {
 				return "", nil, fmt.Errorf("mount point %q is both there and missing: %w", m, ErrInvalid)
 			}
 		}
-		return name, confinedService(cmd.title, t.Mounts, t.Missing, strings.Join(cmd.args, " ")), nil
+		return name, confinedService(cmd.title, t.Mounts, t.Missing, []string{SnapraidConfigPath(t.Pool)}, strings.Join(cmd.args, " ")), nil
 	}
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "[Unit]\nDescription=%s\n", cmd.title)
