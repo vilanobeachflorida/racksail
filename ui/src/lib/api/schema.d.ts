@@ -9611,7 +9611,7 @@ export interface paths {
         put?: never;
         /**
          * Switch a hook back on
-         * @description Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did. With dryRun=true it only checks that the hook is switched off and that you may switch it on.
+         * @description Switches a hook the circuit breaker turned off back on, after it failed too many times in a row or a service stopped working with its configuration patch. The audit log records who did. With dryRun=true it only checks that the hook is switched off and that you may switch it on.
          */
         post: operations["enableHook"];
         delete?: never;

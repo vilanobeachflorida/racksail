@@ -55,11 +55,11 @@ What a modify hook adds is labelled with where it came from in the preview, and 
 
 ### The circuit breaker
 
-A hook that fails five times in a row is switched off. Refusals don't count: a validate hook that denies a change, or a module's modify hook that finds it can't be planned, is doing its job. The panel publishes `core.hook.disabled`, which reaches admins through their notifications, and records it in the audit log. It stays off across restarts until an admin switches it back on, from **Settings → Rules** or with `POST /api/v1/hooks/enable`.
+A hook that fails five times in a row is switched off, as is a system hook at once when a service stops working with its patch (see below). Refusals don't count: a validate hook that denies a change, or a module's modify hook that finds it can't be planned, is doing its job. The panel publishes `core.hook.disabled`, which reaches admins through their notifications, and records it in the audit log. It stays off across restarts until an admin switches it back on, from **Settings → Rules** or with `POST /api/v1/hooks/enable`.
 
 ## Configuration patches and invariants
 
-System hooks patch a copy of a service's configuration. The patched configuration goes through the service's own check, such as `postfix check` or `caddy validate`, before it is written; when the check fails, or the service doesn't come back healthy, the previous configuration is put back.
+System hooks patch a copy of a service's configuration. The patched configuration goes through the service's own check, such as `postfix check` or `caddy validate`, before it is written; when the check fails, the patch is left out. When the service doesn't come back healthy with the patches in its configuration, Racksail writes it again without them, one at a time, the last first, and then all of them: the first configuration the service works with stays, and the hooks whose patches it left out are switched off at the point, with `core.hook.disabled` and an audit record, until an admin switches them back on. When the service doesn't work without any patch either, the patches weren't to blame and stay.
 
 Some settings can't be loosened by any hook: authentication, authorization checks, the audit log, the minimum sandbox of services and the agent's allowlist of operations. Hooks can always make them stricter. Loosening one needs the `core.override` permission, which only a server admin can grant; every time it is used, the panel logs it and records it in the audit log. Rules never hold it. **Settings → Rules** marks the hooks that hold it in red.
 

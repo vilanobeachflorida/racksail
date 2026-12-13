@@ -586,6 +586,32 @@ func (r *Registry) result(ctx context.Context, reg Registration, failure error) 
 		r.mu.Unlock()
 		return nil
 	}
+	return r.disable(ctx, reg, b, failure)
+}
+
+// switchOff switches a hook off at once, as the circuit breaker does after
+// repeated failures, for a failure that can't wait for more, such as a
+// patch a service stopped working with. It returns nil when the hook was
+// off already.
+func (r *Registry) switchOff(ctx context.Context, reg Registration, failure error) *DisabledHook {
+	r.mu.Lock()
+	key := breakerKey(reg.Owner, reg.Point)
+	b := r.breakers[key]
+	if b == nil {
+		b = &breaker{}
+		r.breakers[key] = b
+	}
+	if b.disabled != nil {
+		r.mu.Unlock()
+		return nil
+	}
+	b.failures++
+	return r.disable(ctx, reg, b, failure)
+}
+
+// disable records a hook as switched off for failure. The caller holds
+// r.mu, which disable releases.
+func (r *Registry) disable(ctx context.Context, reg Registration, b *breaker, failure error) *DisabledHook {
 	d := &DisabledHook{Owner: reg.Owner, Point: reg.Point, Failures: b.failures, Reason: i18n.From(failure).Message, At: time.Now().UTC()}
 	if code := i18n.CodeOf(failure); code == "" || code == i18n.ErrInternal.Code {
 		d.Reason = failure.Error()
@@ -740,7 +766,7 @@ func (r *Runner) settle(ctx context.Context, reg Registration, err error, denial
 		failure = err
 	}
 	if d := r.Registry.result(ctx, reg, failure); d != nil {
-		r.switchedOff(ctx, reg, *d)
+		r.switchedOff(ctx, reg, *d, fmt.Sprintf("%s was switched off on %s after failing %d times in a row: %s", reg.Name(), reg.Point, d.Failures, d.Reason))
 	}
 	if failure == nil {
 		return nil
@@ -763,12 +789,12 @@ func refusal(ctx context.Context, err error) bool {
 	return status >= 400 && status < 500
 }
 
-// switchedOff tells admins that the circuit breaker switched a hook off:
-// a warning event, which notifications pass on to them, and an audit record.
-func (r *Runner) switchedOff(ctx context.Context, reg Registration, d DisabledHook) {
+// switchedOff tells admins that a hook was switched off, saying so in
+// message: a warning event, which notifications pass on to them, and an
+// audit record.
+func (r *Runner) switchedOff(ctx context.Context, reg Registration, d DisabledHook, message string) {
 	ctx = context.WithoutCancel(ctx)
-	message := fmt.Sprintf("%s was switched off on %s after failing %d times in a row: %s", reg.Name(), reg.Point, d.Failures, d.Reason)
-	r.log().Warn("hook switched off after repeated failures", "owner", reg.Owner, "point", reg.Point, "reason", d.Reason)
+	r.log().Warn("hook switched off", "owner", reg.Owner, "point", reg.Point, "failures", d.Failures, "reason", d.Reason)
 	if r.Events != nil {
 		data, _ := json.Marshal(HookDisabledData{Owner: d.Owner, Point: d.Point, Failures: d.Failures, Reason: d.Reason})
 		if pubErr := r.Events.Publish(ctx, events.Event{
