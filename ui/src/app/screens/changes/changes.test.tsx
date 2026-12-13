@@ -243,7 +243,7 @@ describe("the changes screens", () => {
       dryRun: false,
       actor: { type: "system", name: "monitoring", source: "system" },
       changes: [
-        ...changeSet().changes,
+        ...(changeSet().changes ?? []),
         {
           op: "update",
           kind: "core.webhook",

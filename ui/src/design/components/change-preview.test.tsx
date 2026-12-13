@@ -99,7 +99,7 @@ describe("the change preview", () => {
     const contributed: ChangeSet = {
       ...base,
       changes: [
-        base.changes[0] as ChangeSet["changes"][number],
+        ...(base.changes ?? []).slice(0, 1),
         {
           op: "create",
           kind: "dns.record",
