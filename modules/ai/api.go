@@ -756,9 +756,15 @@ func (m *Module) decide(ctx context.Context, svc *modules.Services, actor *auth.
 	}
 	assistant := auth.WithActor(ctx, assistantActor(actor, c.ID))
 	result := Message{Role: RoleTool, Created: m.clock(), Tool: &ToolResult{CallID: call.ID, Name: call.Name, Risk: store.RiskRead}}
+	// A call that waited since before placeholders were refused in calls
+	// still mustn't write one.
+	placeholder := placeholderIn(string(call.Arguments))
 	switch {
 	case !approve:
 		result.Tool.State, result.Text = CallDenied, "The person refused this, so it didn't run."
+	case placeholder != "":
+		result.Tool.State, result.Tool.Error = CallFailed, placeholderRefusal(placeholder)
+		result.Text = failureText(m.chat.redactorOf(c.ID), result.Tool.Error)
 	case call.Name == toolShell:
 		result = m.runShell(assistant, svc, c.ID, call, result)
 	default:
