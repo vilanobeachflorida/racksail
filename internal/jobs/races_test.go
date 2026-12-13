@@ -42,45 +42,47 @@ func (t *tally) ended(job *Job) {
 var raced = newTally()
 
 func init() {
-	RegisterType(Type{
-		Name: "test.raced",
-		Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
-			raced.ran(job.ID)
-			return nil, nil
+	testTypes = append(testTypes,
+		Type{
+			Name: "test.raced",
+			Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+				raced.ran(job.ID)
+				return nil, nil
+			},
+			Ended: func(ctx context.Context, job *Job) { raced.ended(job) },
 		},
-		Ended: func(ctx context.Context, job *Job) { raced.ended(job) },
-	})
-	// test.chatty reports progress and writes a line, as many times as its
-	// argument says.
-	RegisterType(Type{Name: "test.chatty", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
-		var n int
-		if err := json.Unmarshal(args, &n); err != nil {
-			return nil, err
-		}
-		for i := 1; i <= n; i++ {
-			r.Progress(int64(i), int64(n), "talking")
-			r.Log(slog.LevelInfo, fmt.Sprintf("line %d", i))
-			r.Progress(int64(i), int64(n), "still talking")
-		}
-		return n, nil
-	}})
-	// test.crowded writes its log from several goroutines at once.
-	RegisterType(Type{Name: "test.crowded", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
-		var wg sync.WaitGroup
-		for g := range 8 {
-			wg.Go(func() {
-				for i := range 50 {
-					r.Log(slog.LevelInfo, fmt.Sprintf("writer %d line %d", g, i))
-				}
-			})
-		}
-		wg.Wait()
-		return nil, nil
-	}})
-	// test.later fails, and is retried on its own an hour later.
-	RegisterType(Type{Name: "test.later", Retries: 1, Backoff: time.Hour, Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
-		return nil, errors.New("not yet")
-	}})
+		// test.chatty reports progress and writes a line, as many times as its
+		// argument says.
+		Type{Name: "test.chatty", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+			var n int
+			if err := json.Unmarshal(args, &n); err != nil {
+				return nil, err
+			}
+			for i := 1; i <= n; i++ {
+				r.Progress(int64(i), int64(n), "talking")
+				r.Log(slog.LevelInfo, fmt.Sprintf("line %d", i))
+				r.Progress(int64(i), int64(n), "still talking")
+			}
+			return n, nil
+		}},
+		// test.crowded writes its log from several goroutines at once.
+		Type{Name: "test.crowded", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+			var wg sync.WaitGroup
+			for g := range 8 {
+				wg.Go(func() {
+					for i := range 50 {
+						r.Log(slog.LevelInfo, fmt.Sprintf("writer %d line %d", g, i))
+					}
+				})
+			}
+			wg.Wait()
+			return nil, nil
+		}},
+		// test.later fails, and is retried on its own an hour later.
+		Type{Name: "test.later", Retries: 1, Backoff: time.Hour, Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+			return nil, errors.New("not yet")
+		}},
+	)
 }
 
 // A cancel racing the dispatcher either keeps a job from starting or stops
@@ -158,7 +160,7 @@ func TestStartAfterACancelStaysHidden(t *testing.T) {
 	defer cancel()
 	p := &pausedStorage{memoryStorage: newMemoryStorage(), read: make(chan struct{}), resume: make(chan struct{}),
 		starting: make(chan struct{}), proceed: make(chan struct{})}
-	q := newManager(ctx, p, ManagerOptions{Workers: 1})
+	q := handleTestTypes(t, newManager(ctx, p, ManagerOptions{Workers: 1}))
 	job, err := q.Enqueue(ctx, "test.raced", nil, Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -457,6 +459,7 @@ func TestJobsQueuedInATransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { q.Stop(context.Background()) })
+	handleTestTypes(t, q)
 	q.Start()
 	var kept *Job
 	err = db.Atomic(ctx, func(ctx context.Context) error {

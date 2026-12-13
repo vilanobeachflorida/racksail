@@ -22,8 +22,9 @@ var attempts atomic.Int32
 // gate holds test.gated jobs until it is closed.
 var gate = make(chan struct{})
 
-func init() {
-	RegisterType(Type{Name: "test.count", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+// testTypes are the job types the tests' queues handle.
+var testTypes = []Type{
+	{Name: "test.count", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
 		var n int
 		if err := json.Unmarshal(args, &n); err != nil {
 			return nil, err
@@ -33,31 +34,31 @@ func init() {
 			r.Log(slog.LevelInfo, "counted", "i", i)
 		}
 		return map[string]int{"counted": n}, nil
-	}})
-	RegisterType(Type{Name: "test.flaky", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+	}},
+	{Name: "test.flaky", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
 		if attempts.Add(1) == 1 {
 			return nil, i18n.ErrUnavailable.New("what", "The mirror")
 		}
 		return "ok", nil
-	}})
-	RegisterType(Type{Name: "test.stubborn", Retries: 2, Backoff: 20 * time.Millisecond, Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+	}},
+	{Name: "test.stubborn", Retries: 2, Backoff: 20 * time.Millisecond, Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
 		if job.Attempt < 3 {
 			return nil, i18n.ErrUnavailable.New("what", "The mirror")
 		}
 		return job.Attempt, nil
-	}})
-	RegisterType(Type{Name: "test.block", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+	}},
+	{Name: "test.block", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
-	}})
-	RegisterType(Type{Name: "test.slow", Timeout: 20 * time.Millisecond, Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+	}},
+	{Name: "test.slow", Timeout: 20 * time.Millisecond, Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
-	}})
-	RegisterType(Type{Name: "test.panic", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+	}},
+	{Name: "test.panic", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
 		panic("boom")
-	}})
-	RegisterType(Type{Name: "test.resumable", Resume: true, Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+	}},
+	{Name: "test.resumable", Resume: true, Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
 		r.Log(slog.LevelInfo, "working")
 		select {
 		case <-gate:
@@ -65,12 +66,12 @@ func init() {
 			return nil, ctx.Err()
 		}
 		return "resumed", nil
-	}})
-	RegisterType(Type{Name: "test.fragile", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+	}},
+	{Name: "test.fragile", Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
-	}})
-	RegisterType(Type{
+	}},
+	{
 		Name: "test.watched", Timeout: time.Second,
 		Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
 			var wait bool
@@ -93,7 +94,7 @@ func init() {
 			}
 			return nil
 		},
-	})
+	},
 }
 
 // ended records what test.watched jobs said when they stopped and how they
@@ -131,7 +132,7 @@ func forEachQueue(t *testing.T, opts ManagerOptions, test func(t *testing.T, q *
 	t.Run("memory", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		q := NewMemory(ctx, opts)
+		q := handleTestTypes(t, NewMemory(ctx, opts))
 		q.Start()
 		test(t, q)
 	})
@@ -142,6 +143,7 @@ func forEachQueue(t *testing.T, opts ManagerOptions, test func(t *testing.T, q *
 		if err != nil {
 			t.Fatal(err)
 		}
+		handleTestTypes(t, q)
 		// The queue stops before its database closes.
 		t.Cleanup(func() { q.Stop(context.Background()) })
 		q.Start()
@@ -170,9 +172,29 @@ func wait(t *testing.T, q Queue, id store.ID) *Job {
 	return job
 }
 
-func TestRegistry(t *testing.T) {
-	if err := Err(); err != nil {
-		t.Fatal(err)
+// handleTestTypes has a queue handle the tests' job types, as the panel's
+// components have it handle theirs before it starts.
+func handleTestTypes(t *testing.T, q *Manager) *Manager {
+	t.Helper()
+	for _, typ := range testTypes {
+		if err := q.Handle(typ); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return q
+}
+
+// A queue takes each type from one handler only, and none without a name
+// or a function to run.
+func TestHandle(t *testing.T) {
+	q := handleTestTypes(t, NewMemory(context.Background(), ManagerOptions{}))
+	if err := q.Handle(testTypes[0]); err == nil {
+		t.Errorf("%s was handled twice", testTypes[0].Name)
+	}
+	for _, bad := range []Type{{Name: "test.nothing"}, {Run: testTypes[0].Run}} {
+		if err := q.Handle(bad); err == nil {
+			t.Errorf("%+v was handled", bad)
+		}
 	}
 }
 
@@ -398,6 +420,7 @@ func TestStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	handleTestTypes(t, q)
 	ctx := context.Background()
 	if err := q.Check(ctx); err == nil {
 		t.Error("a queue that hasn't started isn't healthy")
@@ -439,6 +462,7 @@ func TestStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { q2.Stop(context.Background()) })
+	handleTestTypes(t, q2)
 	q2.Start()
 	if got, _ := ended.get(job.ID); got == nil || got.State != StateFailed || got.Error.Code != ErrInterrupted.Code {
 		t.Errorf("an interrupted job's type learns how it ended: %+v", got)
@@ -581,13 +605,13 @@ func TestRetention(t *testing.T) {
 		return clock
 	}
 	for name, q := range map[string]*Manager{
-		"memory": NewMemory(ctx, ManagerOptions{Workers: 2, Retention: Retention{Finished: time.Hour, MaxFinished: 2}, Now: now}),
+		"memory": handleTestTypes(t, NewMemory(ctx, ManagerOptions{Workers: 2, Retention: Retention{Finished: time.Hour, MaxFinished: 2}, Now: now})),
 		"sqlite": func() *Manager {
 			q, err := NewSQL(ctx, openTestDB(t), ManagerOptions{Workers: 2, Retention: Retention{Finished: time.Hour, MaxFinished: 2}, Now: now})
 			if err != nil {
 				t.Fatal(err)
 			}
-			return q
+			return handleTestTypes(t, q)
 		}(),
 	} {
 		q.Start()
@@ -646,6 +670,7 @@ func TestRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	handleTestTypes(t, q)
 	q.Start()
 	resumable, _ := q.Enqueue(ctx, "test.resumable", nil, Options{})
 	fragile, _ := q.Enqueue(ctx, "test.fragile", nil, Options{})
@@ -676,6 +701,7 @@ func TestRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { q2.Stop(context.Background()) })
+	handleTestTypes(t, q2)
 	q2.Start()
 	close(gate)
 	if got := wait(t, q2, resumable.ID); got.State != StateSucceeded || string(got.Result) != `"resumed"` {

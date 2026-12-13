@@ -3,12 +3,10 @@ package jobs
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -213,42 +211,6 @@ func (t Type) check() error {
 		return fmt.Errorf("jobs: type %s has a negative retry count, timeout or backoff", t.Name)
 	}
 	return nil
-}
-
-var types = struct {
-	sync.RWMutex
-	m    map[string]Type
-	errs []error
-}{m: map[string]Type{}}
-
-// RegisterType adds a job type. It is meant for init functions; problems
-// are reported by Err.
-func RegisterType(t Type) {
-	types.Lock()
-	defer types.Unlock()
-	if err := t.check(); err != nil {
-		types.errs = append(types.errs, err)
-		return
-	}
-	if types.m[t.Name].Run != nil {
-		types.errs = append(types.errs, fmt.Errorf("jobs: type %s is registered twice", t.Name))
-		return
-	}
-	types.m[t.Name] = t
-}
-
-// Err reports problems found while job types were registered.
-func Err() error {
-	types.RLock()
-	defer types.RUnlock()
-	return errors.Join(types.errs...)
-}
-
-func lookupType(name string) (Type, bool) {
-	types.RLock()
-	defer types.RUnlock()
-	t, ok := types.m[name]
-	return t, ok
 }
 
 // Options describe a job when it is queued.
