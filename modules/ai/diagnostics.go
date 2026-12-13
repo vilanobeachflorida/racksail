@@ -171,9 +171,11 @@ var (
 		"slow_answers":       "{count, plural, one {# recent answer} other {# recent answers}} took 2 seconds or more.",
 		"usage_unreadable":   "What the site's processes use couldn't be read.",
 		"units_all":          "{count, plural, one {Its unit runs.} other {All # of its units run.}}",
+		"units_asleep":       "It sleeps until the next request wakes it, as a site that isn't always on does when idle.",
+		"units_awake":        "{running} of its {count} units run, and the others sleep until the next request wakes them.",
 		"unit_down":          "Its unit doesn't run.",
 		"units_none":         "None of its units run.",
-		"units_some":         "{running} of its {count} units run.",
+		"units_some":         "{running} of its {count} units run{sleeping, plural, =0 {} one {, and # sleeps until the next request wakes it} other {, and # sleep until the next request wakes them}}.",
 		"memory_use":         "Its processes use {percent}% of the memory they may.",
 		"memory_near":        "Near the limit, they slow down and may be stopped.",
 
@@ -756,6 +758,7 @@ func (d *diagnosis) siteUsage(id, link string, slow bool) {
 	var u struct {
 		Units            int64 `json:"units"`
 		Running          int64 `json:"running"`
+		Sleeping         int64 `json:"sleeping"`
 		MemoryBytes      int64 `json:"memoryBytes"`
 		MemoryLimitBytes int64 `json:"memoryLimitBytes"`
 	}
@@ -764,17 +767,26 @@ func (d *diagnosis) siteUsage(id, link string, slow bool) {
 		return
 	}
 	if u.Units > 0 {
+		// A site that isn't always on sleeps when idle, which is up as
+		// far as anyone visiting it can tell.
 		f := found("processes", FindingProblem).from("getWebSiteUsage", link)
+		down := u.Units - u.Running - u.Sleeping
 		switch {
-		case u.Units == 1 && u.Running < 1:
-			f = f.says("unit_down")
-		case u.Running < 1:
-			f = f.says("units_none")
-		case u.Running < u.Units:
-			f = f.says("units_some", "running", u.Running, "count", u.Units)
-		default:
+		case down <= 0 && u.Sleeping == 0:
 			f.Status = FindingOK
 			f = f.says("units_all", "count", u.Units)
+		case down <= 0 && u.Running == 0:
+			f.Status = FindingOK
+			f = f.says("units_asleep")
+		case down <= 0:
+			f.Status = FindingOK
+			f = f.says("units_awake", "running", u.Running, "count", u.Units)
+		case u.Units == 1:
+			f = f.says("unit_down")
+		case u.Running == 0 && u.Sleeping == 0:
+			f = f.says("units_none")
+		default:
+			f = f.says("units_some", "running", u.Running, "sleeping", u.Sleeping, "count", u.Units)
 		}
 		d.add(f)
 	}

@@ -171,7 +171,7 @@ Modules of the panel ask the same way, by sending a `racksail:assistant-ask` eve
 
 | Check | Looks at |
 |---|---|
-| A site is down | The site's state and conditions, whether the world sees the DNS records its domains need, the errors in the newest lines of its logs, and whether its units run |
+| A site is down | The site's state and conditions, whether the world sees the DNS records its domains need, the errors in the newest lines of its logs, and whether its units run: a web process that sleeps until the next visit, as a site that isn't always on does when idle, is fine |
 | A site is slow | The same, the answers in its access log that took 2 seconds or more, and the memory its processes use next to their limit |
 | Mail isn't delivered | The mail domain an address or host name is under, with each of its deliverability checks: its DNS records, reverse DNS, port 25, blocklists, SPF, DKIM, DMARC and its certificate |
 | DNS | The zone a name is in: whether the parent zone delegates it to its name servers, they answer for it, the glue and DS records match, and the world's resolvers see the name's records, three of its types at most, its addresses first. A name the zone has no records of isn't asked about anywhere |

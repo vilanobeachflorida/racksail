@@ -74267,7 +74267,12 @@
             "type": "integer"
           },
           "running": {
-            "description": "How many of its units run",
+            "description": "How many of the units that run its processes run now",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sleeping": {
+            "description": "How many of the units that run its processes sleep now until the next request wakes them, as a site that isn't always on does when idle",
             "format": "int64",
             "type": "integer"
           },
@@ -74277,7 +74282,7 @@
             "type": "integer"
           },
           "units": {
-            "description": "How many units it has",
+            "description": "How many units run its processes: its web processes and workers, not its scheduled jobs",
             "format": "int64",
             "type": "integer"
           }
@@ -74288,6 +74293,7 @@
           "cpuTime",
           "tasks",
           "running",
+          "sleeping",
           "units",
           "diskBytes",
           "requests"

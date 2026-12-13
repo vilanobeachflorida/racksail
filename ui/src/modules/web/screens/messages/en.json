@@ -97,7 +97,7 @@
   "web.overview.requestsChart": "Requests a minute over the last minutes, {total} in all",
   "web.overview.running": "Processes",
   "web.overview.nothingRuns": "None",
-  "web.overview.units": "{running} of {units} running",
+  "web.overview.units": "{running} of {units} running{sleeping, plural, =0 {} other {, # asleep}}",
   "web.overview.disk": "Its files take {size}",
   "web.overview.noUsage": "The server hasn't said what the site uses yet.",
   "web.overview.lastRequest": "Last visited {when}",

@@ -393,6 +393,29 @@ func TestDiagnoseSiteDown(t *testing.T) {
 	}
 }
 
+// A site that isn't always on sleeps when idle, which is up as far as
+// anyone visiting it can tell: its processes are a problem only when one
+// that should run doesn't.
+func TestDiagnoseSleepingSite(t *testing.T) {
+	te, fx := newDiagEnv(t)
+	for _, c := range []struct {
+		usage  map[string]any
+		status string
+		detail string
+	}{
+		{map[string]any{"units": 1, "running": 0, "sleeping": 1}, FindingOK, "It sleeps until the next request wakes it, as a site that isn't always on does when idle."},
+		{map[string]any{"units": 2, "running": 1, "sleeping": 1}, FindingOK, "1 of its 2 units run, and the others sleep until the next request wakes them."},
+		{map[string]any{"units": 3, "running": 1, "sleeping": 1}, FindingProblem, "1 of its 3 units run, and 1 sleeps until the next request wakes it."},
+		{map[string]any{"units": 2, "running": 0, "sleeping": 0}, FindingProblem, "None of its units run."},
+	} {
+		fx.usage = c.usage
+		rep := runDiagnosis(t, te, CheckSiteDown, "zulu")
+		if f, _ := finding(rep, "Processes"); f.Status != c.status || f.Detail != c.detail {
+			t.Errorf("with %v, processes = %+v", c.usage, f)
+		}
+	}
+}
+
 // A target that matches nothing, or several, is said so, and no other
 // resource is diagnosed in its place.
 func TestDiagnoseLookup(t *testing.T) {

@@ -53687,9 +53687,14 @@ export interface components {
             requests: number;
             /**
              * Format: int64
-             * @description How many of its units run
+             * @description How many of the units that run its processes run now
              */
             running: number;
+            /**
+             * Format: int64
+             * @description How many of the units that run its processes sleep now until the next request wakes them, as a site that isn't always on does when idle
+             */
+            sleeping: number;
             /**
              * Format: int64
              * @description How many processes and threads it runs
@@ -53697,7 +53702,7 @@ export interface components {
             tasks: number;
             /**
              * Format: int64
-             * @description How many units it has
+             * @description How many units run its processes: its web processes and workers, not its scheduled jobs
              */
             units: number;
         };

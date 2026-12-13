@@ -132,6 +132,7 @@ function AccountSites({ resource }: ResourceContext) {
                     ? intl.formatMessage(m("web.overview.nothingRuns"))
                     : intl.formatMessage(m("web.overview.units"), {
                         running: s.usage.running,
+                        sleeping: s.usage.sleeping,
                         units: s.usage.units,
                       })}
                 </TableCell>

@@ -389,8 +389,10 @@
   "ai.report.fact.suspended": "The site is offline because it is suspended.",
   "ai.report.fact.unit_down": "Its unit doesn't run.",
   "ai.report.fact.units_all": "{count, plural, one {Its unit runs.} other {All # of its units run.}}",
+  "ai.report.fact.units_asleep": "It sleeps until the next request wakes it, as a site that isn't always on does when idle.",
+  "ai.report.fact.units_awake": "{running} of its {count} units run, and the others sleep until the next request wakes them.",
   "ai.report.fact.units_none": "None of its units run.",
-  "ai.report.fact.units_some": "{running} of its {count} units run.",
+  "ai.report.fact.units_some": "{running} of its {count} units run{sleeping, plural, =0 {} one {, and # sleeps until the next request wakes it} other {, and # sleep until the next request wakes them}}.",
   "ai.report.fact.unreadable": "The list couldn't be read.",
   "ai.report.fact.usage_unreadable": "What the site's processes use couldn't be read."
 }

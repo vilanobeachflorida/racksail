@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,5 +57,32 @@ func TestUsageStream(t *testing.T) {
 	other := a.GetCtx(auth.WithActor(context.Background(), stranger), "/api/v1/web/sites/"+string(s.ID)+"/usage/stream")
 	if other.Code != 404 && other.Code != 403 {
 		t.Errorf("a stranger following the site got %d", other.Code)
+	}
+}
+
+// A site that sleeps when idle has its web process asleep until a request
+// wakes it, not down, while its workers run all the time; the proxies that
+// wake it and its scheduled jobs aren't among the processes it runs. An
+// always-on site's web process runs and never sleeps.
+func TestUsageOfASleepingSite(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	spec := SiteSpec{Name: "api", Domains: []SiteDomain{{Name: "api.example.com"}}, Stack: StackNode,
+		Processes: []Process{{Name: "web", Command: "node server.js"}, {Name: "queue", Command: "node queue.js"}},
+		Schedules: []Schedule{{Name: "cleanup", When: "@daily", Command: "node cleanup.js"}}}
+	s := e.create(t, spec, nil)
+	if !slices.ContainsFunc(s.Status.Units, func(u string) bool { return strings.HasSuffix(u, "-proxy.service") }) ||
+		!slices.ContainsFunc(s.Status.Units, func(u string) bool { return strings.Contains(u, "-job-") }) {
+		t.Fatalf("the site's units: %q", s.Status.Units)
+	}
+	u, err := e.mod.siteUsage(ctx, e.Services, s)
+	if err != nil || u.Units != 2 || u.Running != 1 || u.Sleeping != 1 {
+		t.Errorf("the sleeping site's usage = %+v, %v", u, err)
+	}
+	spec.Name, spec.Domains, spec.AlwaysOn = "app", []SiteDomain{{Name: "app.example.com"}}, true
+	always := e.create(t, spec, nil)
+	u, err = e.mod.siteUsage(ctx, e.Services, always)
+	if err != nil || u.Units != 2 || u.Running != 2 || u.Sleeping != 0 {
+		t.Errorf("the always-on site's usage = %+v, %v", u, err)
 	}
 }

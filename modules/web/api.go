@@ -282,6 +282,37 @@ func siteServiceUnits(units []string) []string {
 	return out
 }
 
+// processUnits are the services that run a site's processes: not the
+// proxies that wake them, which run only once requests come, nor the
+// scheduled jobs, which run when their timers fire.
+func processUnits(units []string) []string {
+	var out []string
+	for _, u := range units {
+		if strings.HasSuffix(u, ".service") && !strings.HasSuffix(u, "-proxy.service") && !strings.Contains(u, "-job-") {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// wakesOnRequest reports whether a unit that runs a site's processes stops
+// when idle and starts again on the next request: an account's Apache,
+// which always sleeps when idle, and the PHP of the sites it serves, which
+// runs while it does, and the web processes of a site that isn't always
+// on, behind their sockets. Workers run all the time.
+func wakesOnRequest(site *store.Object[SiteSpec, SiteStatus], unit string) bool {
+	if strings.Contains(unit, "-worker-") {
+		return false
+	}
+	apache := slices.ContainsFunc(site.Status.Units, func(u string) bool {
+		return strings.HasPrefix(u, "racksail-apache-") && strings.HasSuffix(u, ".socket")
+	})
+	if apache {
+		return true
+	}
+	return !site.Spec.AlwaysOn && slices.Contains(site.Status.Units, strings.TrimSuffix(unit, ".service")+".socket")
+}
+
 func priorityLevel(p int) string {
 	switch {
 	case p <= system.PriorityError:
@@ -323,8 +354,9 @@ type SiteUsage struct {
 	MemoryBytes int64         `json:"memoryBytes" doc:"The memory its processes use now"`
 	CPUTime     time.Duration `json:"cpuTime" doc:"The CPU time its processes used since they started, in nanoseconds"`
 	Tasks       int           `json:"tasks" doc:"How many processes and threads it runs"`
-	Running     int           `json:"running" doc:"How many of its units run"`
-	Units       int           `json:"units" doc:"How many units it has"`
+	Running     int           `json:"running" doc:"How many of the units that run its processes run now"`
+	Sleeping    int           `json:"sleeping" doc:"How many of the units that run its processes sleep now until the next request wakes them, as a site that isn't always on does when idle"`
+	Units       int           `json:"units" doc:"How many units run its processes: its web processes and workers, not its scheduled jobs"`
 	DiskBytes   int64         `json:"diskBytes" doc:"The space its files take"`
 	Requests    int64         `json:"requests" doc:"Requests the edge answered for it since the edge started"`
 	LastRequest time.Time     `json:"lastRequest,omitzero" doc:"When the last request came"`
@@ -363,9 +395,7 @@ func (m *Module) sitesUsage(ctx context.Context, svc *modules.Services, sites []
 		}
 		l := limits[site.Scope.ID]
 		out[i].AccountMemoryMax, out[i].AccountCPUPercent = l[0], int(l[1])
-		own := siteServiceUnits(site.Status.Units)
-		out[i].Units = len(own)
-		units[site.Server] = append(units[site.Server], own...)
+		units[site.Server] = append(units[site.Server], siteServiceUnits(site.Status.Units)...)
 	}
 	measured := map[store.ID]map[string]system.UnitMetrics{}
 	activity := map[store.ID][]edge.RouteActivity{}
@@ -400,8 +430,14 @@ func (m *Module) sitesUsage(ctx context.Context, svc *modules.Services, sites []
 			u.MemoryBytes += um.MemoryBytes
 			u.CPUTime += um.CPUUsage
 			u.Tasks += um.Tasks
-			if um.Tasks > 0 {
+		}
+		for _, name := range processUnits(site.Status.Units) {
+			u.Units++
+			switch um := measured[site.Server][name]; {
+			case um.Tasks > 0:
 				u.Running++
+			case wakesOnRequest(site, name):
+				u.Sleeping++
 			}
 		}
 		for _, a := range activity[site.Server] {

@@ -150,6 +150,7 @@ function usage(at: string, cpuTime: number, requests: number) {
     requests,
     diskBytes: 5 << 20,
     running: 1,
+    sleeping: 1,
     tasks: 4,
     units: 2,
     memoryLimitBytes: 512 << 20,

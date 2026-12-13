@@ -217,6 +217,7 @@ function Usage({ site }: { site: Site }) {
                   ? intl.formatMessage(m("web.overview.nothingRuns"))
                   : intl.formatMessage(m("web.overview.units"), {
                       running: u.running,
+                      sleeping: u.sleeping,
                       units: u.units,
                     })
               }
