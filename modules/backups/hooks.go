@@ -3,6 +3,7 @@ package backups
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +49,9 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	regs = append(regs, hooks.Registration{
 		Point: hooks.KindPoint(Restore.Name(), "create", changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner, Label: "Backups",
 		Failure: hooks.Block, Deadline: hooks.MaxDeadline, OnModify: m.restoreSettings,
+	}, hooks.Registration{
+		Point: hooks.KindPoint(Key.Name(), "update", changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner, Label: "Backups",
+		Failure: hooks.Block, Deadline: 5 * time.Second, OnModify: keepReplacedKeys,
 	})
 	regs = append(regs, hooks.Registration{
 		Point: hooks.KindPattern("", "", string(changeset.StageApplied)), Kind: hooks.Observe, Owner: hookOwner, Label: "Backups",
@@ -177,6 +181,41 @@ func (m *Module) volumesMade(ctx context.Context, c *hooks.Context) {
 			m.refresh(store.ID(owner), "its volume on a storage pool was made")
 		}
 	}
+}
+
+// keepReplacedKeys keeps every key the backup key had in a change to it
+// that would drop one, such as undoing a ceremony: the destinations that
+// moved to the key undone open only with it until they move back, and the
+// secrets of the backups made meanwhile are sealed to it.
+func keepReplacedKeys(ctx context.Context, c *hooks.Context) error {
+	if c.ChangeSet == nil {
+		return nil
+	}
+	for _, i := range c.Changes {
+		ch := &c.ChangeSet.Changes[i]
+		var before, after KeySpec
+		if json.Unmarshal(ch.Before, &before) != nil || json.Unmarshal(ch.After, &after) != nil || after.Key == "" {
+			continue
+		}
+		kept := append([]string{after.Key}, after.retired()...)
+		var dropped []string
+		for _, ref := range append([]string{before.Key}, before.retired()...) {
+			if ref != "" && !slices.Contains(kept, ref) && !slices.Contains(dropped, ref) {
+				dropped = append(dropped, ref)
+			}
+		}
+		if len(dropped) == 0 {
+			continue
+		}
+		refs := append(after.retired(), dropped...)
+		after.Previous, after.Older = refs[0], refs[1:]
+		raw, err := json.Marshal(after)
+		if err != nil {
+			return err
+		}
+		ch.After = raw
+	}
+	return nil
 }
 
 // checkKeyCeremony refuses a backup key that doesn't come from the key

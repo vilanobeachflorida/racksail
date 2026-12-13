@@ -9,7 +9,7 @@ import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { isOn, useModuleStates } from "../modules";
 import { ChangeDialog, useChangeFlow } from "../settings/change-flow";
-import { splitName } from "./api";
+import { type NameCheck, splitName } from "./api";
 import { NameOutcome, Outcome, useChecks } from "./checks";
 import { onboardingMessages as m } from "./messages";
 import type { StepProps } from "./step";
@@ -21,6 +21,9 @@ const lookupable = (name: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)+\.?$/i.test(name
 
 /** A name as the name servers keep it, without the dot a fully qualified one may end in. */
 const bare = (name: string) => name.trim().replace(/\.$/, "");
+
+/** A name as the checks give back what they looked up: lowercase, without its final dot. */
+const looked = (name: string) => bare(name).toLowerCase();
 
 /** The name servers a domain starts with, ns1 and ns2 of it. */
 const defaultNameservers = (domain: string) =>
@@ -70,6 +73,24 @@ export default function NameStep({ wizard, onDone }: StepProps) {
   const checks = useChecks(
     { name: lookupable(fqdn) ? fqdn.trim() : undefined, nameservers: dnsOn ? named : undefined },
     lookupable(fqdn) || named.length > 0,
+  );
+  // The checks run once what's typed settles, and the last ones stay
+  // meanwhile, so only what they found for the names in the fields shows,
+  // and those they haven't found anything for yet are being checked.
+  const checking = (names: string[], found: readonly NameCheck[]) => {
+    const outcomes = names.map((n) => found.find((c) => c.name === looked(n)));
+    return {
+      outcomes: outcomes.filter((c) => c !== undefined),
+      pending: !checks.isError && outcomes.includes(undefined),
+    };
+  };
+  const nameChecks = checking(
+    lookupable(fqdn) ? [fqdn] : [],
+    checks.data?.name ? [checks.data.name] : [],
+  );
+  const nameserverChecks = checking(
+    [...new Set(named.map(looked))],
+    checks.data?.nameservers ?? [],
   );
 
   const existing = settings.data?.items?.[0];
@@ -167,10 +188,12 @@ export default function NameStep({ wizard, onDone }: StepProps) {
           />
         </Field>
         <ul className="flex flex-col gap-2" aria-live="polite">
-          {checks.isFetching && !checks.data ? (
+          {nameChecks.pending ? (
             <Outcome tone="checking" title={intl.formatMessage(m.checking)} />
           ) : null}
-          {checks.data?.name ? <NameOutcome check={checks.data.name} ipv4={ipv4} /> : null}
+          {nameChecks.outcomes.map((check) => (
+            <NameOutcome key={check.name} check={check} ipv4={ipv4} />
+          ))}
         </ul>
         {settings.isError ? (
           <ErrorState
@@ -223,9 +246,12 @@ export default function NameStep({ wizard, onDone }: StepProps) {
             </div>
           )}
           <ul className="flex flex-col gap-2" aria-live="polite">
-            {(checks.data?.nameservers ?? []).map((check) => (
+            {nameserverChecks.outcomes.map((check) => (
               <NameOutcome key={check.name} check={check} ipv4={ipv4} />
             ))}
+            {nameserverChecks.pending ? (
+              <Outcome tone="checking" title={intl.formatMessage(m.checking)} />
+            ) : null}
           </ul>
         </section>
       ) : null}

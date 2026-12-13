@@ -41,9 +41,11 @@ type PurgeResult struct {
 	Bytes int64 `json:"bytes" doc:"The space freed, in bytes"`
 }
 
-// PurgeRecycleBin removes files from a share's recycle bin. Samba touches
-// what it moves there, so a file's modification time is when it was
-// deleted. Links people made in the share are removed, never followed.
+// PurgeRecycleBin removes files from a share's recycle bin. Samba moves a
+// deleted file there with a rename and keeps its modification time, so
+// it can come back as it was: the file's ctime, which the rename and
+// Samba's touch set and nobody can set back, is when it was deleted.
+// Links people made in the share are removed, never followed.
 var PurgeRecycleBin = agent.Register(agent.Def[PurgeRecycleInput, PurgeResult]{
 	Name:    "shares.PurgeRecycleBin",
 	Summary: "Empty a share's recycle bin",
@@ -88,7 +90,7 @@ var PurgeRecycleBin = agent.Register(agent.Def[PurgeRecycleInput, PurgeResult]{
 					}
 					continue
 				}
-				if !before.IsZero() && !e.ModTime.Before(before) {
+				if !before.IsZero() && !deletedAt(e).Before(before) {
 					kept++
 					continue
 				}
@@ -117,6 +119,17 @@ var PurgeRecycleBin = agent.Register(agent.Def[PurgeRecycleInput, PurgeResult]{
 		return res, nil
 	},
 })
+
+// deletedAt is when a file in a recycle bin was deleted: when it last
+// changed in any way, its move into the bin included. A file changed
+// later than that, as when someone opened it from the bin and saved it,
+// is kept as long from then.
+func deletedAt(e system.FileInfo) time.Time {
+	if e.ChangeTime.After(e.ModTime) {
+		return e.ChangeTime
+	}
+	return e.ModTime
+}
 
 // machineNow is the time on the server, which names snapshots and says
 // how long the recycle bin kept a file.

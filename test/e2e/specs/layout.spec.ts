@@ -49,3 +49,55 @@ test("scrolling to the end of a long screen keeps the shell in place", async ({ 
   await expect(page.getByRole("banner")).toBeInViewport();
   expect(await content.evaluate((main) => main.scrollTop)).toBeGreaterThan(0);
 });
+
+// The rail is wide enough for each word of its labels, which wrap only
+// between words; a word broken across lines would read as two.
+test("the rail keeps each word of its labels on one line", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "the rail shows on wide screens");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => document.fonts.ready);
+  const broken = await page.locator("#navigation").evaluate((nav) => {
+    const found: string[] = [];
+    for (const label of nav.querySelectorAll("a > span")) {
+      const text = label.firstChild;
+      if (!(text instanceof Text)) {
+        continue;
+      }
+      // A label may break after a hyphen it has, as in Wake-on-LAN.
+      for (const word of text.data.matchAll(/[^\s-]+-?/g)) {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        const lines = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+        if (lines.size > 1) {
+          found.push(`${text.data}: ${word[0]}`);
+        }
+      }
+    }
+    return found;
+  });
+  expect(broken).toEqual([]);
+});
+
+// A phone's top bar has no room beside its buttons for the page's name, so
+// the name takes a row of its own under them rather than being cut short.
+test("the top bar shows a phone the page's whole name", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "phones have the least room");
+  for (const width of [412, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ["/settings", "/settings/appearance"]) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      const name = page.getByRole("banner").locator("li:last-child > [aria-current='page']");
+      await expect(name).toBeVisible();
+      const shown = await name.evaluate((element) => ({
+        cut: element.scrollWidth > element.clientWidth,
+        width: element.getBoundingClientRect().width,
+      }));
+      expect.soft(shown.cut, `${path} at ${width} pixels cuts the name short`).toBe(false);
+      expect.soft(shown.width, `${path} at ${width} pixels`).toBeGreaterThan(40);
+    }
+  }
+});

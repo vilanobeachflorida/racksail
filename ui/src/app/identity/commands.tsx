@@ -18,11 +18,11 @@ import {
 } from "lucide-react";
 import type { MessageDescriptor } from "react-intl";
 import { useIntl } from "react-intl";
-import { CommandGroup, CommandItem } from "@/design/components/ui/command";
 import { toast } from "@/design/components/ui/toaster";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
+import type { CommandEntry, CommandSection } from "../command-match";
 import { messages } from "../messages";
 import { usePermission } from "../modules";
 import { peopleMessages as pm } from "../screens/messages";
@@ -190,7 +190,7 @@ const additions: (Entry & { mine?: boolean })[] = [
  * person may see, and what they may do from there, such as adding a user,
  * signing out or no longer viewing the panel as someone else.
  */
-export function IdentityCommands({ close }: { close: () => void }) {
+export function useIdentityCommands(close: () => void): CommandSection[] {
   const intl = useIntl();
   const api = useApi();
   const navigate = useNavigate();
@@ -210,17 +210,13 @@ export function IdentityCommands({ close }: { close: () => void }) {
       toast.error(failed(errorMessage(intl, error)));
     }
   };
-  const item = (entry: Entry, key: string) => (
-    <CommandItem
-      key={key}
-      value={`${key} ${intl.formatMessage(entry.label)}`}
-      keywords={entry.keywords}
-      onSelect={() => go(entry)}
-    >
-      <entry.icon aria-hidden="true" />
-      {intl.formatMessage(entry.label)}
-    </CommandItem>
-  );
+  const entry = (e: Entry, key: string): CommandEntry => ({
+    key,
+    label: intl.formatMessage(e.label),
+    keywords: e.keywords,
+    icon: <e.icon aria-hidden="true" />,
+    onSelect: () => go(e),
+  });
   // A person changes their own sign-in only in their own session: not with
   // an API token, nor while viewing the panel as someone else.
   const own = Boolean(session && !session.token && !session.impersonation);
@@ -232,52 +228,47 @@ export function IdentityCommands({ close }: { close: () => void }) {
     allowed(e.permission),
   );
   const ownAdditions = own ? additions.filter((e) => e.mine) : [];
-  return (
-    <>
-      {shownPeople.length > 0 ? (
-        <CommandGroup heading={intl.formatMessage(pm.settingsPeople)}>
-          {shownPeople.map((e) => item(e, `people ${e.id}`))}
-        </CommandGroup>
-      ) : null}
-      {session ? (
-        <CommandGroup heading={intl.formatMessage(messages.userMenu)}>
-          {[...yours, ...ownAdditions].map((e) => item(e, `yours ${e.id}`))}
-          {viewing ? (
-            <CommandItem
-              value={`stop viewing ${intl.formatMessage(messages.impersonationStop, { user: session.user.name })}`}
-              keywords={["impersonation", "view as", "back to my account"]}
-              onSelect={() =>
-                void leave(
-                  () => unwrap(api.DELETE("/api/v1/session/impersonation")),
-                  (reason) =>
-                    intl.formatMessage(messages.impersonationStopFailed, {
-                      user: session.user.name,
-                      reason,
-                    }),
-                )
-              }
-            >
-              <Eye aria-hidden="true" />
-              {intl.formatMessage(messages.impersonationStop, { user: session.user.name })}
-            </CommandItem>
-          ) : null}
-          {canSignOut ? (
-            <CommandItem
-              value={`sign out ${intl.formatMessage(messages.userSignOut)}`}
-              keywords={["log out", "leave"]}
-              onSelect={() =>
-                void leave(
-                  () => unwrap(api.POST("/api/v1/auth/sign-out")),
-                  (reason) => intl.formatMessage(messages.userSignOutFailed, { reason }),
-                )
-              }
-            >
-              <LogOut aria-hidden="true" />
-              {intl.formatMessage(messages.userSignOut)}
-            </CommandItem>
-          ) : null}
-        </CommandGroup>
-      ) : null}
-    </>
-  );
+  const sections: CommandSection[] = [];
+  if (shownPeople.length > 0) {
+    sections.push({
+      key: "people",
+      heading: intl.formatMessage(pm.settingsPeople),
+      entries: shownPeople.map((e) => entry(e, `people.${e.id}`)),
+    });
+  }
+  if (session) {
+    const entries = [...yours, ...ownAdditions].map((e) => entry(e, `yours.${e.id}`));
+    if (viewing) {
+      entries.push({
+        key: "yours.stop-viewing",
+        label: intl.formatMessage(messages.impersonationStop, { user: session.user.name }),
+        keywords: ["impersonation", "view as", "back to my account"],
+        icon: <Eye aria-hidden="true" />,
+        onSelect: () =>
+          void leave(
+            () => unwrap(api.DELETE("/api/v1/session/impersonation")),
+            (reason) =>
+              intl.formatMessage(messages.impersonationStopFailed, {
+                user: session.user.name,
+                reason,
+              }),
+          ),
+      });
+    }
+    if (canSignOut) {
+      entries.push({
+        key: "yours.sign-out",
+        label: intl.formatMessage(messages.userSignOut),
+        keywords: ["log out", "leave"],
+        icon: <LogOut aria-hidden="true" />,
+        onSelect: () =>
+          void leave(
+            () => unwrap(api.POST("/api/v1/auth/sign-out")),
+            (reason) => intl.formatMessage(messages.userSignOutFailed, { reason }),
+          ),
+      });
+    }
+    sections.push({ key: "yours", heading: intl.formatMessage(messages.userMenu), entries });
+  }
+  return sections;
 }

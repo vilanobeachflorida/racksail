@@ -373,6 +373,13 @@ func (te *testEnv) advance(d time.Duration) {
 // key makes the backup key through the key ceremony and returns it.
 func (te *testEnv) key(t *testing.T) string {
 	t.Helper()
+	key, _ := te.keyChange(t)
+	return key
+}
+
+// keyChange is key with the change set that kept the key.
+func (te *testEnv) keyChange(t *testing.T) (string, *changeset.ChangeSet) {
+	t.Helper()
 	actor := te.Admin.String()
 	id, cer, err := te.m.ceremonies.begin(actor, te.clock())
 	if err != nil {
@@ -386,8 +393,7 @@ func (te *testEnv) key(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	te.MustApply(t, req)
-	return key
+	return key, te.MustApply(t, req)
 }
 
 // destination makes a local destination in its own directory.

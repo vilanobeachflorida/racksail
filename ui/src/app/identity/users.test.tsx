@@ -2,8 +2,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createIntl } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import screensCatalog from "@/app/screens/messages/en.json";
 import type { PanelSession } from "@/lib/api/session";
 import { fakeApi, json, renderApp } from "@/test/render";
+import { phaseStatus } from "../screens/resources/values";
 import { readLinkReturn } from "./account/security";
 import { type AuditRecord, type UserResource, userView } from "./api";
 import catalog from "./messages/en.json";
@@ -260,6 +262,43 @@ describe("users", () => {
     expect(resourceName({ id: "user_9", before: { username: "bea" } })).toBe("bea");
     expect(resourceName({ id: "acct_1", after: { slug: "acme" } })).toBe("acme");
     expect(resourceName({ id: "x_1" })).toBe("x_1");
+  });
+});
+
+describe("accounts", () => {
+  const account = (phase: string) => ({
+    id: "acct_1",
+    kind: "core.account",
+    scope: { level: "account", id: "acct_1" },
+    revision: 1,
+    generation: 1,
+    createdAt: "2026-10-01T10:00:00Z",
+    updatedAt: "2026-10-01T10:00:00Z",
+    spec: { name: "Review Account", slug: "reviewacct" },
+    status: { phase },
+  });
+
+  it("show an account's phase as every resource's shows, applying among them", async () => {
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/session": () => json(ada),
+      "GET /api/v1/core/accounts/acct_1": () => json(account("applying")),
+      "GET /api/v1/core/accounts": () => json({ items: [account("applying")], next: "" }),
+      "GET /api/v1/core/users": () => json({ items: [], next: "" }),
+    });
+    renderApp(api, "/accounts/acct_1");
+    expect(await screen.findByText("Applying")).toBeInTheDocument();
+    expect(screen.queryByText("applying")).not.toBeInTheDocument();
+  });
+
+  it("name every phase in the words the resource screens name it in", () => {
+    const intl = createIntl({ locale: "en", messages: { ...catalog, ...screensCatalog } });
+    // Every phase a resource can be in has its dot.
+    for (const phase of Object.keys(phaseStatus)) {
+      expect(intl.formatMessage({ id: "identity.accountPhase" }, { phase })).toBe(
+        intl.formatMessage({ id: "app.resource.phase" }, { phase }),
+      );
+    }
   });
 });
 

@@ -35,7 +35,7 @@ A VPN is a WireGuard interface served by systemd-networkd, `wg0` unless you name
 - **What peers reach**: this server and everything it reaches, the home network and the internet included, or this server alone. Peers that reach past the server are routed by the firewall, which lets their traffic through from the VPN's interface and sends it on behind the server's own address, the way it does for virtual machines on a NAT bridge. A VPN therefore takes its addresses from a private range, such as `10.8.0.0/24`, or `fd42:8::/64` for IPv6.
 - **Resolvers** peers use while connected, such as your router, and how often they send a keepalive, every 25 seconds unless set.
 
-The server's private key is made on the server and never reaches the panel; backups keep it with the rest of the server's data.
+The server's private key is made on the server and never reaches the panel: the agent's file operations can neither read it nor put another key in its place. Only the VPN's own operations and backups reach it, and backups keep it with the rest of the server's data.
 
 ### Peers
 

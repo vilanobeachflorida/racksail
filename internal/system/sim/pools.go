@@ -1540,7 +1540,7 @@ func (z simZFS) Snapshot(ctx context.Context, dataset, snapshot string) error {
 	if mp := p.datasetMountpoint(dataset); mp != "" {
 		for fp, n := range m.files {
 			if isUnder(fp, mp) && fp != mp {
-				s.Files[strings.TrimPrefix(fp, mp)] = fileJSON{Mode: n.mode, UID: n.uid, GID: n.gid, Data: n.data, Target: n.target, ModTime: n.modTime}
+				s.Files[strings.TrimPrefix(fp, mp)] = fileJSON{Mode: n.mode, UID: n.uid, GID: n.gid, Data: n.data, Target: n.target, ModTime: n.modTime, Touched: n.touched}
 			}
 		}
 	}
@@ -1583,7 +1583,7 @@ func (z simZFS) Rollback(ctx context.Context, dataset, snapshot string) error {
 		}
 	}
 	for rel, f := range s.Files {
-		m.files[mp+rel] = &node{mode: f.Mode, uid: f.UID, gid: f.GID, data: f.Data, target: f.Target, modTime: f.ModTime}
+		m.files[mp+rel] = &node{mode: f.Mode, uid: f.UID, gid: f.GID, data: f.Data, target: f.Target, modTime: f.ModTime, touched: f.Touched}
 	}
 	return nil
 }

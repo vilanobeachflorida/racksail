@@ -370,11 +370,13 @@ func (in BackupInput) Validate() error {
 	if len(in.Paths) == 0 || len(in.Paths) > 4096 {
 		return fmt.Errorf("give between 1 and 4096 paths")
 	}
+	// Backups keep the server's data whole, the secrets made on the
+	// server in private directories included, encrypted like the rest.
 	for _, p := range in.Paths {
 		if err := checkPlainPath(p); err != nil {
 			return err
 		}
-		if err := agent.CheckRead(p); err != nil {
+		if err := agent.CheckReadPrivate(p); err != nil {
 			return err
 		}
 	}

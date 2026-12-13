@@ -21,5 +21,6 @@
   "error.storage.pool_read_only": "The pool {pool} is read-only. Make it writable first.",
   "error.storage.pool_writable": "The pool {pool} is writable already.",
   "error.storage.run_failed": "{run} failed. The job's log says why.",
+  "error.storage.volume_owned": "The volume {volume} keeps the data of the {kind} {owner}, which still uses it. Delete the {kind} instead: the volume goes with it, or stays as a kept volume if the {kind} keeps its data.",
   "error.storage.zfs_not_allowed": "ZFS isn't allowed yet. Allow it in the storage settings, which explain the Secure Boot step first."
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -325,5 +326,54 @@ func TestArchivesCarryAStacksRegistryLogin(t *testing.T) {
 	}
 	if made.Registry == nil || made.Registry.Password != "" || made.Registry.Username != "me" {
 		t.Errorf("the stack's login is made again as %+v", made.Registry)
+	}
+}
+
+// The app data volume stays on the pool it was made on: choosing another
+// pool is refused rather than kept as a setting the data never follows,
+// and so is clearing it while an app keeps its data there. Once none
+// does, clearing it and choosing the other pool gives that pool a volume
+// of its own.
+func TestAppDataStaysOnItsPool(t *testing.T) {
+	f := newFakes()
+	tank, ssd := store.NewID("pool"), store.NewID("pool")
+	f.storage = capabilitiestest.NewStorage(
+		capabilities.StoragePool{ID: tank, Name: "tank", Type: "btrfs", Mount: "/mnt/racksail/tank", SizeBytes: 4 << 40, FreeBytes: 3 << 40, Default: true, Quotas: true, Healthy: true},
+		capabilities.StoragePool{ID: ssd, Name: "ssd", Type: "btrfs", Mount: "/mnt/racksail/ssd", SizeBytes: 1 << 40, FreeBytes: 1 << 40, Quotas: true, Healthy: true},
+	)
+	e := newEnv(t, f)
+	ctx := context.Background()
+	server := store.ServerScope()
+	engID := create(t, e, EngineKind.Name(), server, EngineSpec{DataPool: tank}, nil)
+	eng, _ := EngineKind.Get(ctx, e.Store, engID)
+	if !strings.HasPrefix(eng.Spec.DataPath, "/mnt/racksail/tank/") {
+		t.Fatalf("the app data is at %q", eng.Spec.DataPath)
+	}
+	update := func(s EngineSpec) changeset.Change {
+		return changeset.Change{Op: changeset.OpUpdate, Kind: EngineKind.Name(), ID: engID, Spec: spec(t, s)}
+	}
+	moved := eng.Spec
+	moved.DataPool = ssd
+	if err := refusal(t, e, update(moved)); !has(err, ErrDataPoolSet) {
+		t.Errorf("moving the app data to another pool: %v", err)
+	}
+	appID := create(t, e, AppKind.Name(), server, AppSpec{Name: "web", Image: "nginx:1.27", Volumes: []AppVolume{{Name: "html", Path: "/usr/share/nginx/html"}}}, nil)
+	cleared := eng.Spec
+	cleared.DataPool = ""
+	if err := refusal(t, e, update(cleared)); !has(err, ErrDataPathInUse) {
+		t.Errorf("clearing the pool while an app keeps its data there: %v", err)
+	}
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: AppKind.Name(), ID: appID}}})
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{update(cleared)}})
+	eng, _ = EngineKind.Get(ctx, e.Store, engID)
+	if eng.Spec.DataPath != "" {
+		t.Errorf("the app data is at %q once the pool is cleared", eng.Spec.DataPath)
+	}
+	moved = eng.Spec
+	moved.DataPool = ssd
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{update(moved)}})
+	eng, _ = EngineKind.Get(ctx, e.Store, engID)
+	if !strings.HasPrefix(eng.Spec.DataPath, "/mnt/racksail/ssd/") {
+		t.Errorf("the app data is at %q on the other pool", eng.Spec.DataPath)
 	}
 }
