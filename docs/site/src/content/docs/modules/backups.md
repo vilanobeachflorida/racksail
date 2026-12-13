@@ -23,7 +23,9 @@ Making the key, and replacing it, asks you to confirm it's you, and the panel ne
 
 ### Replace the key
 
-Replace the key when someone who knew it leaves, or once a year, which the attention inbox suggests (the backups settings change how often). **Make a new key** runs the same ceremony. Once you type the new key back, every destination moves to it: restic adds the new key to each repository and removes the old one, so the backups stay as they are and only the new key opens them. Until every destination has moved, the key's screen lists those still opening with the old key, so keep the old one until then.
+Replace the key when someone who knew it leaves, or once a year, which the attention inbox suggests (the backups settings change how often). **Make a new key** runs the same ceremony. Once you type the new key back, every destination moves to it: restic adds the new key to each repository and removes the old one, so the backups stay as they are and only the new key opens them. Until every destination has moved, the key's screen lists those still opening with an older key, with that key's fingerprint, so keep your saved copy of each until then.
+
+The panel keeps every key it replaced. A destination that is away while you replace the key, such as a USB disk that isn't plugged in, still opens with the key it had, even after a second ceremony; once it is back it moves from that key to the current one. The kept keys also open the passwords and keys in backups and archives made before a ceremony, which were encrypted to the key of their day, when you restore from them on this server. Undoing a ceremony keeps the key it made as well, and the destinations that had moved to it move back.
 
 ## Destinations
 

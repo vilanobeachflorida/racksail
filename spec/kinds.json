@@ -2958,7 +2958,7 @@
       "module": "backups",
       "title": "Backup key",
       "plural": "keys",
-      "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
+      "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. The panel keeps the keys it replaced, so a destination that was away moves from the one it still opens with, and the secrets in older backups and archives still open.",
       "prefix": "bkkey",
       "scope": "server",
       "path": "/api/v1/backups/keys",
@@ -2983,6 +2983,9 @@
         "titleField": "fingerprint",
         "fields": {
           "key": {
+            "sensitive": true
+          },
+          "older": {
             "sensitive": true
           },
           "previous": {
@@ -3014,6 +3017,16 @@
           "key": {
             "description": "A reference to the backup key",
             "type": "string"
+          },
+          "older": {
+            "description": "References to the other keys it replaced, which a destination that was away moves from and which open the secrets in older backups and archives",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "previous": {
             "description": "A reference to the key this one replaced, which opens the repositories until they move to the new one",
@@ -3128,7 +3141,7 @@
             "type": "object"
           },
           "pending": {
-            "description": "The destinations still opening with the key this one replaced",
+            "description": "The destinations still opening with a key this one replaced",
             "items": {
               "type": "string"
             },
