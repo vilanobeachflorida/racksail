@@ -204,6 +204,17 @@ export function Domains({ site, kind }: { site: Site; kind: Kind }) {
                         <Badge variant="neutral">
                           {intl.formatMessage(m("web.domains.hosted"))}
                         </Badge>
+                      ) : r.conflicts?.length ? (
+                        <span className="flex flex-col items-start gap-1">
+                          <Badge variant="warning">
+                            {intl.formatMessage(m("web.domains.conflict"))}
+                          </Badge>
+                          <span className="text-muted-foreground text-xs">
+                            {intl.formatMessage(m("web.domains.conflictWith"), {
+                              records: r.conflicts.map((c) => `${c.type} ${c.value}`).join(", "),
+                            })}
+                          </span>
+                        </span>
                       ) : r.found ? (
                         <Badge variant="success">
                           {intl.formatMessage(m("web.domains.found"))}
@@ -266,7 +277,7 @@ function DomainRow({
         {domain.redirect ? (
           <Badge variant="neutral">{intl.formatMessage(m("web.domains.redirects"))}</Badge>
         ) : null}
-        {status?.pointing ? (
+        {!status?.checkedAt ? null : status.pointing ? (
           <Badge variant="success">{intl.formatMessage(m("web.domains.pointing"))}</Badge>
         ) : (
           <Badge variant="warning">{intl.formatMessage(m("web.domains.notPointing"))}</Badge>

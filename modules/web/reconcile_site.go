@@ -1059,13 +1059,22 @@ func (r *siteReconciler) dropRoutes(ctx context.Context, server, owner store.ID)
 	}
 }
 
+// How long the check of a domain stands: one that isn't verified is
+// checked again soon after, and where a verified one points now and then,
+// since its records can move once it is verified.
+const (
+	recheckUnverified = 10 * time.Minute
+	recheckPointing   = time.Hour
+)
+
 // verifyDomains checks the site's domains that aren't verified yet: a zone
 // of the account's served here, a TXT record or a file proves control, and
-// so does the domain pointing at the server the site runs on. Checks go
-// out from the panel as anyone's would; force checks verified domains
-// again too.
+// so does the domain pointing at the server the site runs on. Verified
+// domains have where they point checked again. Checks go out from the
+// panel as anyone's would; force checks verified domains again in full.
 func (r *siteReconciler) verifyDomains(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, prev []DomainStatus, now time.Time, force bool) []DomainStatus {
 	own := r.ownAddresses(ctx, req.Read, obj.Scope)
+	dns, _ := capabilities.DNS.Get(r.m.caps())
 	var out []DomainStatus
 	for _, d := range obj.Spec.Domains {
 		token := verificationToken(obj.ID, d.Name)
@@ -1074,14 +1083,38 @@ func (r *siteReconciler) verifyDomains(ctx context.Context, obj *store.Object[Si
 			ds = prev[i]
 			ds.Token = token
 		}
-		recent := ds.CheckedAt != nil && now.Sub(*ds.CheckedAt) < 10*time.Minute
-		if (ds.Verified || recent) && !force {
+		if zoneHere(ctx, dns, req.Read, obj, d.Name) {
+			// The zone's records say where the domain points without
+			// asking anyone, so they are read at every reconcile.
+			before := ds
+			pointedByZone(ctx, dns, req.Read, d.Name, own, &ds)
+			if !ds.Verified {
+				at := now.UTC()
+				ds.Verified, ds.Method, ds.VerifiedAt = true, "zone", &at
+			}
+			if force || before.CheckedAt == nil || !before.Verified || before.Pointing != ds.Pointing || !slices.Equal(before.Addresses, ds.Addresses) {
+				checked := now.UTC()
+				ds.CheckedAt = &checked
+			}
+			out = append(out, ds)
+			continue
+		}
+		stands := recheckUnverified
+		if ds.Verified {
+			stands = recheckPointing
+		}
+		if ds.CheckedAt != nil && now.Sub(*ds.CheckedAt) < stands && !force {
 			out = append(out, ds)
 			continue
 		}
 		checked := now.UTC()
 		ds.CheckedAt = &checked
-		method := r.m.checker.verify(ctx, r.m, req.Read, obj, d.Name, token, own, &ds)
+		if ds.Verified && !force {
+			r.m.checker.point(ctx, d.Name, own, &ds)
+			out = append(out, ds)
+			continue
+		}
+		method := r.m.checker.verify(ctx, d.Name, token, own, &ds)
 		if method == "pointing" && claimedAbove(ctx, req.Read, obj, d.Name) {
 			method = ""
 		}
@@ -1093,6 +1126,16 @@ func (r *siteReconciler) verifyDomains(ctx context.Context, obj *store.Object[Si
 		out = append(out, ds)
 	}
 	return out
+}
+
+// zoneHere reports whether a zone of the site's own owner served here
+// holds a domain, which proves control of it.
+func zoneHere(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, site *store.Object[SiteSpec, SiteStatus], domain string) bool {
+	if dns == nil {
+		return false
+	}
+	zone, ok, err := dns.Zone(ctx, rd, domain)
+	return err == nil && ok && zone.Scope == site.Scope
 }
 
 // claimedAbove reports whether another account's site serves a domain

@@ -231,6 +231,8 @@
   "web.domains.recordValue": "Value",
   "web.domains.recordState": "State",
   "web.domains.hosted": "Kept here",
+  "web.domains.conflict": "Kept out",
+  "web.domains.conflictWith": "This server's DNS has {records} at the name instead. Remove it in the zone to let the record in.",
   "web.domains.found": "In place",
   "web.domains.missing": "Missing",
   "web.settings.part": "{part, select, runtime {Runtime and resources} php {PHP} environment {Environment} processes {Processes} schedules {Scheduled jobs} deploys {Deploys and previews} rules {Rules} container {Container} incus {Incus instance} other {{part}}}",

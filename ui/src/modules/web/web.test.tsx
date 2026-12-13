@@ -118,7 +118,13 @@ const blog = {
       "racksail-site-acme-blog-job-cron.timer",
     ],
     domains: [
-      { name: "blog.example.com", verified: true, method: "zone", pointing: true },
+      {
+        name: "blog.example.com",
+        verified: true,
+        method: "zone",
+        pointing: true,
+        checkedAt: "2026-10-10T10:00:00Z",
+      },
       {
         name: "www.blog.example.org",
         token: "racksail-verification=0123456789abcdef0123456789abcdef",
@@ -453,6 +459,61 @@ describe("the web module's screens", () => {
         domains: [{ name: "www.blog.example.org", redirect: false }, { name: "blog.example.com" }],
       },
     });
+  });
+
+  it("say which records the zone keeps, what keeps one out, and where checked domains point", async () => {
+    const record = (name: string, type: string, value: string) => ({ name, type, value });
+    show(`/web/sites/${blog.id}/domains`, {
+      [`GET /api/v1/web/sites/${blog.id}/dns`]: () =>
+        json({
+          addresses: ["203.0.113.10"],
+          zones: ["blog.example.com"],
+          records: [
+            {
+              ...record("blog.example.com", "A", "203.0.113.10"),
+              hosted: true,
+              found: true,
+              purpose: "address",
+            },
+            {
+              ...record("www.blog.example.com", "A", "203.0.113.10"),
+              hosted: false,
+              conflicts: [record("www.blog.example.com", "CNAME", "shops.example.net")],
+              found: false,
+              purpose: "address",
+            },
+            {
+              ...record("www.blog.example.org", "A", "203.0.113.10"),
+              hosted: false,
+              found: true,
+              purpose: "address",
+            },
+            {
+              ...record(
+                "_racksail-verification.www.blog.example.org",
+                "TXT",
+                "racksail-verification=0123456789abcdef0123456789abcdef",
+              ),
+              hosted: false,
+              found: false,
+              purpose: "verification",
+            },
+          ],
+        }),
+    });
+    // Only the domain that was checked says where it points.
+    expect(await screen.findByText("Points here")).toBeInTheDocument();
+    expect(screen.queryByText("Doesn't point here")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Look them up" }));
+    expect(await screen.findByText("Kept here")).toBeInTheDocument();
+    expect(screen.getByText("Kept out")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This server's DNS has CNAME shops.example.net at the name instead. Remove it in the zone to let the record in.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("In place")).toBeInTheDocument();
+    expect(screen.getByText("Missing")).toBeInTheDocument();
   });
 
   it("install an app from the catalog with the values its recipe asks for", async () => {

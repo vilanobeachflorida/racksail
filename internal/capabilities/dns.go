@@ -113,6 +113,11 @@ func ValidDNSName(name string) bool {
 	return len(name) <= 253 && dnsNamePattern.MatchString(name)
 }
 
+// DNSZoneCreated is the event published once a zone is created, its
+// subject the zone. Resources with names in it that asked for records
+// before it was there, which went to nobody, ask again.
+const DNSZoneCreated = "dns.zone.created"
+
 // DNSZone is a zone the server serves.
 type DNSZone struct {
 	ID    store.ID    `json:"id" doc:"The zone's resource"`

@@ -52342,11 +52342,13 @@ export interface components {
         WebDNSRecordView: {
             /** @description What they answer for the name and type */
             answers?: string[] | null;
+            /** @description The records the zone has at the name that keep this one out, such as a CNAME leading elsewhere */
+            conflicts?: components["schemas"]["DNSRecord"][] | null;
             /** @description Why the name couldn't be checked */
             error?: string;
             /** @description Whether the name servers the world uses answer with the record */
             found: boolean;
-            /** @description Whether this server's DNS keeps the record */
+            /** @description Whether this server's DNS answers with the record, from a zone of the site's owner: the zone has it, or a CNAME or ALIAS there leads to it */
             hosted: boolean;
             /**
              * @description The record's fully qualified name, without the final dot
@@ -53357,7 +53359,7 @@ export interface components {
             addresses: string[] | null;
             /** @description The records the site's domains need */
             records: components["schemas"]["WebDNSRecordView"][] | null;
-            /** @description The domains whose DNS zone this server serves, where records are made for you */
+            /** @description The DNS zones of the site's owner on this server that serve its domains, where records are made for you */
             zones?: string[] | null;
         };
         WebSiteDomain: {

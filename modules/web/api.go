@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path"
 	"reflect"
@@ -74,8 +75,12 @@ func (m *Module) loadSite(ctx context.Context, svc *modules.Services, id store.I
 // servers answer for it.
 type DNSRecordView struct {
 	capabilities.DNSRecord
-	// Hosted says this server's DNS keeps the record.
-	Hosted bool `json:"hosted" doc:"Whether this server's DNS keeps the record"`
+	// Hosted says this server's DNS answers for the name with the record,
+	// which a zone of the site's owner here has, or leads to through a
+	// CNAME or ALIAS.
+	Hosted bool `json:"hosted" doc:"Whether this server's DNS answers with the record, from a zone of the site's owner: the zone has it, or a CNAME or ALIAS there leads to it"`
+	// Conflicts are what keeps the record out of that zone.
+	Conflicts []capabilities.DNSRecord `json:"conflicts,omitempty" doc:"The records the zone has at the name that keep this one out, such as a CNAME leading elsewhere"`
 	// Found says the world's name servers answer with it.
 	Found   bool     `json:"found" doc:"Whether the name servers the world uses answer with the record"`
 	Answers []string `json:"answers,omitempty" doc:"What they answer for the name and type"`
@@ -86,8 +91,8 @@ type DNSRecordView struct {
 // SiteDNS is what a site's domains need in DNS.
 type SiteDNS struct {
 	Records []DNSRecordView `json:"records" doc:"The records the site's domains need"`
-	// Zones are the domains whose zone this server serves.
-	Zones []string `json:"zones,omitempty" doc:"The domains whose DNS zone this server serves, where records are made for you"`
+	// Zones are the zones of the site's owner that serve its domains.
+	Zones []string `json:"zones,omitempty" doc:"The DNS zones of the site's owner on this server that serve its domains, where records are made for you"`
 	// Addresses are this server's, which the records point at.
 	Addresses []string `json:"addresses" doc:"This server's addresses, which the records point at"`
 }
@@ -105,25 +110,21 @@ func (m *Module) siteDNS(ctx context.Context, svc *modules.Services, site *store
 		}
 	}
 	dns, dnsErr := capabilities.DNS.Get(m.caps())
-	hosted := map[string]bool{}
-	if dnsErr == nil {
-		for _, d := range site.Spec.Domains {
-			if zone, ok, err := dns.Zone(ctx, svc.Store, d.Name); err == nil && ok {
-				hosted[d.Name] = true
-				if alt := alternateName(d.Name); alt != "" {
-					hosted[alt] = true
-				}
+	for _, r := range records {
+		view := DNSRecordView{DNSRecord: r, Purpose: "address"}
+		if dnsErr == nil {
+			if zone, ok := ownZone(ctx, dns, svc.Store, site, r.Name); ok {
 				if !slices.Contains(out.Zones, zone.Name) {
 					out.Zones = append(out.Zones, zone.Name)
 				}
+				view.Hosted, view.Conflicts = inZone(ctx, dns, svc.Store, r)
 			}
 		}
-	}
-	for _, r := range records {
-		out.Records = append(out.Records, DNSRecordView{DNSRecord: r, Hosted: hosted[r.Name], Purpose: "address"})
+		out.Records = append(out.Records, view)
 	}
 	for _, d := range site.Spec.Domains {
-		if hosted[d.Name] {
+		// A zone of the site's owner here verifies the domain itself.
+		if dnsErr == nil && zoneHere(ctx, dns, svc.Store, site, d.Name) {
 			continue
 		}
 		out.Records = append(out.Records, DNSRecordView{
@@ -155,6 +156,36 @@ func (m *Module) siteDNS(ctx context.Context, svc *modules.Services, site *store
 		}
 	}
 	return out, nil
+}
+
+// ownZone returns the zone here that serves a name when the site's records
+// may go in it: one of its owner's, or any for the server's own sites.
+func ownZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, site *store.Object[SiteSpec, SiteStatus], name string) (capabilities.DNSZone, bool) {
+	zone, ok, err := dns.Zone(ctx, rd, name)
+	if err != nil || !ok || (zone.Scope != site.Scope && site.Scope.Level != store.ScopeServer) {
+		return capabilities.DNSZone{}, false
+	}
+	return zone, true
+}
+
+// inZone says whether the zones here answer for an address record's name
+// with its address, and otherwise which records at the name keep it out:
+// a CNAME or ALIAS can't share a name with addresses.
+func inZone(ctx context.Context, dns capabilities.DNSRecords, rd store.Reader, r capabilities.DNSRecord) (bool, []capabilities.DNSRecord) {
+	want, err := netip.ParseAddr(r.Value)
+	if err != nil {
+		return false, nil
+	}
+	var answers DomainStatus
+	pointedByZone(ctx, dns, rd, r.Name, []netip.Addr{want}, &answers)
+	if answers.Pointing {
+		return true, nil
+	}
+	there, err := dns.Records(ctx, rd, r.Name, capabilities.DNSCNAME, capabilities.DNSALIAS)
+	if err != nil {
+		return false, nil
+	}
+	return false, there
 }
 
 // LogSource is where a site's log lines come from.

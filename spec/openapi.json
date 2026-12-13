@@ -71287,6 +71287,16 @@
               "null"
             ]
           },
+          "conflicts": {
+            "description": "The records the zone has at the name that keep this one out, such as a CNAME leading elsewhere",
+            "items": {
+              "$ref": "#/components/schemas/DNSRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "error": {
             "description": "Why the name couldn't be checked",
             "type": "string"
@@ -71296,7 +71306,7 @@
             "type": "boolean"
           },
           "hosted": {
-            "description": "Whether this server's DNS keeps the record",
+            "description": "Whether this server's DNS answers with the record, from a zone of the site's owner: the zone has it, or a CNAME or ALIAS there leads to it",
             "type": "boolean"
           },
           "name": {
@@ -73546,7 +73556,7 @@
             ]
           },
           "zones": {
-            "description": "The domains whose DNS zone this server serves, where records are made for you",
+            "description": "The DNS zones of the site's owner on this server that serve its domains, where records are made for you",
             "items": {
               "type": "string"
             },
