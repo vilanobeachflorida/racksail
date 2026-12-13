@@ -162,11 +162,11 @@ A site's rules run on the edge before the site answers:
 
 ## Logs
 
-The **Logs** tab shows the application's log, PHP's errors, the edge's log of visits and each release's deploy log, filtered by text and followed as they grow.
+The **Logs** tab shows the application's log, PHP's errors, the edge's log of visits and each release's deploy log, filtered by text and followed as they grow. A visit the edge answered with an error page of its own ends with the ID the page showed, so searching for the ID a visitor quotes finds their visit.
 
 ## Suspending a site
 
-**Suspend** takes a site offline: nothing of it runs, and visitors get a page saying so. **Bring back online** reverses it. That page and the maintenance page wear the theme of whoever hosts the site, its account's reseller or else the server, and follow when it changes.
+**Suspend** takes a site offline: nothing of it runs, and visitors get a page saying so. **Bring back online** reverses it. That page and the maintenance page wear the theme of whoever hosts the site, its account's reseller or else the server, with the theme's own templates and logo, and follow when it changes. So do the pages the edge answers with itself for the site, such as a missing file or the firewall's refusal. Their words are in the language each visitor's browser asks for, except a message the site's owner wrote.
 
 ## On a hosting plan
 

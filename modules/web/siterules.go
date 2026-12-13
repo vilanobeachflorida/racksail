@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -121,34 +122,83 @@ func robotsTxt(r *RobotsRule, ai []string) string {
 	return ""
 }
 
-// renderPage renders a page the edge shows a site's visitors instead of
-// the site, in the theme of whoever hosts it: the account's reseller, the
-// server, or Racksail's own.
-func renderPage(c ruleContext, kind, title, message, extra string) string {
-	t := theme.Default()
-	if c.Theme != nil {
-		t = *c.Theme
+// maxErrorTemplate is how large a site's error template may be with the
+// host's logo: every route of the site carries it, so a larger logo is
+// left out of it.
+const maxErrorTemplate = 32 << 10
+
+// lookOf is the host's look and name, Racksail's when it has none.
+func lookOf(c ruleContext) (*theme.Package, string) {
+	pkg := c.Theme
+	if pkg == nil {
+		pkg = &theme.Package{Theme: theme.Default()}
 	}
 	brand := c.Brand
 	if brand == "" {
 		brand = "Racksail"
 	}
-	src, err := theme.DefaultTemplate(kind)
-	if err != nil {
-		return "<!doctype html><title>" + html.EscapeString(title) + "</title><h1>" + html.EscapeString(title) + "</h1><p>" + html.EscapeString(message) + "</p>"
+	return pkg, brand
+}
+
+// fitPage renders a template of the host's package no larger than limit:
+// with the package's own template and logo, else with its mark in place
+// of a larger logo, else with neither, else in the default template with
+// the theme's colors.
+func fitPage(pkg *theme.Package, kind string, vars map[string]string, limit int) (string, bool) {
+	tries := []*theme.Package{pkg}
+	files := pkg.Files
+	for _, logo := range []string{pkg.Theme.Assets.LogoLight, pkg.Theme.Assets.Mark} {
+		if _, ok := files[logo]; ok {
+			files = maps.Clone(files)
+			delete(files, logo)
+			tries = append(tries, &theme.Package{Theme: pkg.Theme, Files: files})
+		}
 	}
-	vars := map[string]string{"brandName": brand, "siteName": c.SiteName, "title": title, "message": message}
+	tries = append(tries, &theme.Package{Theme: pkg.Theme})
+	for _, p := range tries {
+		if page, err := p.Render(kind, vars); err == nil && len(page) <= limit {
+			return page, true
+		}
+	}
+	return "", false
+}
+
+// renderPage renders a page the edge shows a site's visitors instead of
+// the site, in the look of whoever hosts it: the account's reseller, the
+// server, or Racksail's own. The edge writes in its title, and its message
+// when the site's owner gave none, in each visitor's language, with the
+// words the rule's Page names, and the language itself.
+func renderPage(c ruleContext, kind, message, extra string) string {
+	pkg, brand := lookOf(c)
+	if message == "" {
+		message = edge.MarkMessage
+	}
+	vars := map[string]string{"lang": edge.MarkLang, "dir": edge.MarkDir, "brandName": brand, "siteName": c.SiteName,
+		"title": edge.MarkTitle, "message": message}
 	switch kind {
 	case theme.TemplateMaintenance:
 		vars["until"] = extra
 	case theme.TemplateSuspended:
 		vars["contact"] = extra
 	}
-	page, err := t.RenderTemplate(kind, src, vars, nil)
-	if err != nil {
-		return "<!doctype html><title>" + html.EscapeString(title) + "</title><h1>" + html.EscapeString(title) + "</h1><p>" + html.EscapeString(message) + "</p>"
+	if out, ok := fitPage(pkg, kind, vars, edge.MaxPage); ok {
+		return out
 	}
-	return page
+	return "<!doctype html><html lang=\"" + edge.MarkLang + "\"><meta charset=\"utf-8\"><title>" + edge.MarkTitle + "</title><h1>" +
+		edge.MarkTitle + "</h1><p>" + html.EscapeString(message) + "</p></html>"
+}
+
+// errorTemplate is the page the edge's own answers for a site are written
+// in, such as a missing file or the firewall's refusal: the host's error
+// template, which the edge fills in for each answer and visitor.
+func errorTemplate(c ruleContext) string {
+	pkg, brand := lookOf(c)
+	vars := map[string]string{
+		"lang": edge.MarkLang, "dir": edge.MarkDir, "brandName": brand, "siteName": edge.MarkSite,
+		"status": edge.MarkStatus, "title": edge.MarkTitle, "message": edge.MarkMessage, "requestId": edge.MarkRequestID,
+	}
+	out, _ := fitPage(pkg, theme.TemplateError, vars, maxErrorTemplate)
+	return out
 }
 
 // ruleContext is what turning a site's rules into the edge's needs besides
@@ -157,7 +207,7 @@ type ruleContext struct {
 	SiteName string
 	// Theme and Brand dress the pages visitors see instead of the site;
 	// Racksail's own theme and name when nil and empty.
-	Theme  *theme.Theme
+	Theme  *theme.Package
 	Brand  string
 	Preset *Preset
 	Legacy bool
@@ -171,13 +221,9 @@ type ruleContext struct {
 
 // edgeRules turns a site's rules into its routes' rules.
 func edgeRules(r SiteRules, c ruleContext) (*edge.Rules, error) {
-	out := &edge.Rules{}
+	out := &edge.Rules{ErrorTemplate: errorTemplate(c)}
 	if c.Suspended != nil {
-		msg := c.Suspended.Message
-		if msg == "" {
-			msg = "This site is suspended. If it's yours, get in touch with whoever hosts it."
-		}
-		out.Maintenance = &edge.MaintenanceRule{Body: renderPage(c, theme.TemplateSuspended, "This site is suspended", msg, "")}
+		out.Maintenance = &edge.MaintenanceRule{Body: renderPage(c, theme.TemplateSuspended, c.Suspended.Message, ""), Page: edge.PageSuspended}
 		return out, nil
 	}
 	if b := r.Bots; b != nil {
@@ -207,17 +253,16 @@ func edgeRules(r SiteRules, c ruleContext) (*edge.Rules, error) {
 		out.WAF = edge.WAFBlock
 	}
 	if m := r.Maintenance; m != nil && m.Enabled {
-		msg := m.Message
-		if msg == "" {
-			msg = "We're doing some work on the site. It will be back soon."
-		}
 		until, retry := "", 0
 		if m.Until != nil && m.Until.After(c.Now) {
-			until = m.Until.UTC().Format("2 January 2006, 15:04 UTC")
+			// Every visitor reads the page in their own language, so the
+			// time is written the same in all of them.
+			until = m.Until.UTC().Format("2006-01-02 15:04 UTC")
 			retry = int(m.Until.Sub(c.Now).Seconds())
 		}
 		out.Maintenance = &edge.MaintenanceRule{
-			Body: renderPage(c, theme.TemplateMaintenance, "Back soon", msg, until), AllowFrom: m.AllowFrom, RetryAfter: min(retry, 7*24*3600),
+			Body: renderPage(c, theme.TemplateMaintenance, m.Message, until), Page: edge.PageMaintenance,
+			AllowFrom: m.AllowFrom, RetryAfter: min(retry, 7*24*3600),
 		}
 	}
 	var ai []string

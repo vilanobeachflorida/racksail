@@ -31,6 +31,10 @@ Each route says how it gets its certificate:
 
 **Settings → Certificates** lists every certificate the edge serves with its names, issuer, expiry and status, and what uses it, those that failed or expire within two weeks first. Those the edge obtains and renews itself can be renewed there ahead of their schedule; an uploaded one is renewed where it came from, and uploaded again. `racksail certificate list` and `racksail certificate renew <name>` do the same from a shell, and both need a grant on the whole server: certificates belong to the server, whoever's names they are for. The panel can also hand a certificate to other services that serve the same names, such as mail. Names no public CA certifies, and everything in development, get certificates from a local CA.
 
+## Pages
+
+The pages the edge answers with itself, such as a missing file, an address a site refuses, its firewall's refusal or a name no site has, are in the language the visitor's browser asks for. A site's pages, its maintenance and suspension pages included, wear the theme of whoever hosts it, with the theme's error, maintenance and suspension templates and its logo; anything else wears Racksail's. A logo too large for a page is left out of it, for the theme's mark if that fits. An error page for a site shows an ID that the site's log of visits keeps, so whoever saw it can say which visit it was, and searching the site's logs for it finds it.
+
 ## Sleeping sites
 
 A site can sleep when nobody uses it. systemd holds its socket, so the first request starts it: the edge waits while the site starts, and the visitor gets the page. Once the site has been idle for a while, it stops again.

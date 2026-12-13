@@ -56,8 +56,9 @@ func (m *Module) Hooks(svc *servicesT) []hooks.Registration {
 		},
 	}
 	regs = append(regs, m.runtimeHooks(svc)...)
-	// The pages visitors see instead of a site wear the host's theme, so
-	// sites showing one follow a change of it, where the panel keeps themes.
+	// The pages visitors see instead of a site, its error pages included,
+	// wear the host's theme, so sites follow a change of it, where the
+	// panel keeps themes.
 	if svc.Kinds == nil {
 		return regs
 	}
@@ -73,17 +74,16 @@ func (m *Module) Hooks(svc *servicesT) []hooks.Registration {
 	return regs
 }
 
-// themeChanged has the sites that show visitors a page instead of
-// themselves reconciled again, so the page wears the theme as it is now.
+// themeChanged has the sites reconciled again, so the pages their
+// visitors see instead of them, and their error pages, wear the theme as
+// it is now.
 func (m *Module) themeChanged(ctx context.Context, _ *hooks.Context) {
 	svc := m.svc()
 	if svc == nil || svc.Store == nil || svc.Modules == nil {
 		return
 	}
 	err := eachSite(ctx, svc.Store, store.Query{}, func(s *store.Object[SiteSpec, SiteStatus]) {
-		if s.Spec.Suspended != nil || s.Spec.Rules.Maintenance != nil && s.Spec.Rules.Maintenance.Enabled {
-			svc.Modules.Enqueue(s.ID, "the theme of its pages changed")
-		}
+		svc.Modules.Enqueue(s.ID, "the theme of its pages changed")
 	})
 	if err != nil {
 		m.log().Warn("finding the sites whose pages wear a theme", "error", err)

@@ -1,14 +1,17 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
@@ -54,5 +57,108 @@ func maintenanceOf(t *testing.T, e *testEnv, id store.ID) string {
 	}
 	routes, _ := json.Marshal(e.edge.routesOf(id))
 	t.Fatalf("no route shows a page instead of the site: %s", routes)
+	return ""
+}
+
+// A host's theme package dresses the pages in its own templates with its
+// logo, the error pages the edge answers with for the site too. A logo too
+// large for a page is left out of it rather than the page refused.
+func TestPagesTakeTheHostsTemplatesAndLogo(t *testing.T) {
+	e := newTestEnvWith(t, testEnvOptions{Kinds: []store.Kind{themes.Kind}})
+	files := themes.NewMemoryFiles()
+	e.Services.Themes = themes.New(themes.Options{Files: files, Store: e.Store})
+	data, err := os.ReadFile("../../catalog/themes/compact/theme.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	brand := func(logo, mark []byte) {
+		t.Helper()
+		var raw map[string]any
+		if err := yaml.Unmarshal(data, &raw); err != nil {
+			t.Fatal(err)
+		}
+		raw["templates"] = map[string]any{"maintenance": "templates/maintenance.html", "error": "templates/error.html"}
+		assets := map[string]any{"logoLight": "logo.svg"}
+		if mark != nil {
+			assets["mark"] = "mark.svg"
+		}
+		raw["assets"] = assets
+		hashes := map[string]string{}
+		contents := map[string][]byte{
+			"templates/maintenance.html": []byte(`<!doctype html><html lang="{{lang}}" dir="{{dir}}"><head><title>{{title}}</title><style>{{style}}</style></head>` +
+				`<body class="acme-maintenance">{{logo}}<h1>{{title}}</h1><p>{{message}}</p><p>{{until}}</p><footer>{{brandName}}</footer></body></html>`),
+			"templates/error.html": []byte(`<!doctype html><html lang="{{lang}}" dir="{{dir}}"><head><title>{{title}}</title><style>{{style}}</style></head>` +
+				`<body class="acme-error">{{logo}}<p>{{status}}</p><h1>{{title}}</h1><p>{{message}}</p><p>{{siteName}} {{requestId}}</p></body></html>`),
+			"logo.svg": logo,
+		}
+		if mark != nil {
+			contents["mark.svg"] = mark
+		}
+		for p, content := range contents {
+			h, err := files.Put(context.Background(), content, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			hashes[p] = h
+		}
+		spec := mustJSON(themes.ThemeSpec{Theme: mustJSON(raw), BrandName: "Acme Hosting", Files: hashes})
+		op, id := changeset.OpCreate, store.ID("")
+		if got, err := themes.Of(context.Background(), e.Store, store.ServerScope()); err == nil && got != nil {
+			op, id = changeset.OpUpdate, got.ID
+		}
+		e.MustApply(t, changeset.Request{Title: "Brand the server", Changes: []changeset.Change{{
+			Op: op, Kind: themes.Kind.Name(), ID: id, Scope: store.ServerScope(), Spec: spec,
+		}}})
+	}
+	small := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>`)
+	brand(small, nil)
+	s := e.create(t, SiteSpec{Name: "shop", Stack: StackStatic, Rules: SiteRules{Maintenance: &MaintenanceRule{Enabled: true, Message: "Moving house."}}}, nil)
+	body := maintenanceOf(t, e, s.ID)
+	for _, want := range []string{`class="acme-maintenance"`, "data:image/svg+xml;base64,", "Acme Hosting", "Moving house.", edge.MarkTitle, edge.MarkLang, edge.MarkDir} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the maintenance page has no %s:\n%s", want, body)
+		}
+	}
+	look := errorTemplateOf(t, e, s.ID)
+	for _, want := range []string{`class="acme-error"`, "data:image/svg+xml;base64,", edge.MarkStatus, edge.MarkSite, edge.MarkMessage} {
+		if !strings.Contains(look, want) {
+			t.Errorf("the error template has no %s:\n%s", want, look)
+		}
+	}
+
+	// A logo too large for the pages leaves them, not the theme's template.
+	large := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><desc>` + strings.Repeat("x", 70<<10) + `</desc></svg>`)
+	brand(large, nil)
+	if err := e.Runner.Resync(context.Background(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	body, look = maintenanceOf(t, e, s.ID), errorTemplateOf(t, e, s.ID)
+	if !strings.Contains(body, `class="acme-maintenance"`) || strings.Contains(body, "data:image/svg+xml") || len(body) > edge.MaxPage {
+		t.Errorf("the maintenance page with a large logo (%d bytes):\n%.400s", len(body), body)
+	}
+	if !strings.Contains(look, `class="acme-error"`) || strings.Contains(look, "data:image/svg+xml") {
+		t.Errorf("the error template with a large logo:\n%.400s", look)
+	}
+
+	// The theme's mark stands in for a logo too large.
+	brand(large, small)
+	if err := e.Runner.Resync(context.Background(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	body = maintenanceOf(t, e, s.ID)
+	if !strings.Contains(body, "data:image/svg+xml") || len(body) > 8<<10 {
+		t.Errorf("the maintenance page with the mark (%d bytes):\n%.400s", len(body), body)
+	}
+}
+
+// errorTemplateOf is the error template of a site's main route.
+func errorTemplateOf(t *testing.T, e *testEnv, id store.ID) string {
+	t.Helper()
+	for _, r := range e.edge.routesOf(id) {
+		if r.Rules != nil && r.Rules.ErrorTemplate != "" {
+			return r.Rules.ErrorTemplate
+		}
+	}
+	t.Fatal("no route of the site has an error template")
 	return ""
 }

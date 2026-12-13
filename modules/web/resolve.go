@@ -156,8 +156,9 @@ type siteInputs struct {
 	// installed yet, as when they come in the same change as the site.
 	Missing []RuntimeSpec
 	// Theme and Brand are whoever hosts the site's, for the pages its
-	// visitors see instead of it.
-	Theme *theme.Theme
+	// visitors see instead of it: the theme's package, with its templates
+	// and logo.
+	Theme *theme.Package
 	Brand string
 	// Certificates are the account's uploaded certificates that are valid.
 	Certificates []installedCert

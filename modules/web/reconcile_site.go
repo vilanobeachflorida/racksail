@@ -47,7 +47,7 @@ func (r *siteReconciler) gather(ctx context.Context, obj *store.Object[SiteSpec,
 		return in, fmt.Errorf("the site's account: %w", err)
 	}
 	in.Account = acct.Spec.Slug
-	in.Theme, in.Brand = hostTheme(ctx, req.Read, acct.Spec.Reseller)
+	in.Theme, in.Brand = r.m.hostLook(ctx, req.Read, acct.Spec.Reseller)
 	if in.Certificates, err = accountCertificates(ctx, req.Read, obj.Scope, in.Now); err != nil {
 		return in, fmt.Errorf("the account's certificates: %w", err)
 	}
@@ -123,14 +123,27 @@ func factsFQDN(req reconcile.Request) string {
 	return req.Facts.Hostname
 }
 
-// hostTheme is the theme of whoever hosts an account's sites: its
-// reseller's, else the server's, else none. Packages' own template files
-// stay with the panel, so pages take the theme's colors and name with the
-// default templates.
-func hostTheme(ctx context.Context, rd store.Reader, reseller store.ID) (*theme.Theme, string) {
-	scopes := []store.Scope{store.ServerScope()}
+// hostLook is how whoever hosts an account's sites presents the pages
+// their visitors see instead of them: the theme of the account's reseller,
+// else the server's, else Racksail's, with the templates and logo of its
+// package, and the host's name.
+func (m *Module) hostLook(ctx context.Context, rd store.Reader, reseller store.ID) (*theme.Package, string) {
+	host := store.ServerScope()
 	if reseller != "" {
-		scopes = append([]store.Scope{store.ResellerScope(reseller)}, scopes...)
+		host = store.ResellerScope(reseller)
+	}
+	if svc := m.svc(); svc != nil && svc.Themes != nil {
+		pkg, brand, err := svc.Themes.Package(ctx, rd, host)
+		if err == nil {
+			return pkg, brand
+		}
+		m.log().Warn("reading the theme of a site's host", "host", host.String(), "error", err)
+	}
+	// Without the themes' files, the tokens alone still give the pages
+	// the host's colors and name.
+	scopes := []store.Scope{host}
+	if reseller != "" {
+		scopes = append(scopes, store.ServerScope())
 	}
 	for _, scope := range scopes {
 		obj, err := themes.Of(ctx, rd, scope)
@@ -141,9 +154,9 @@ func hostTheme(ctx context.Context, rd store.Reader, reseller store.ID) (*theme.
 		if err != nil {
 			continue
 		}
-		return t, obj.Spec.BrandName
+		return &theme.Package{Theme: *t}, obj.Spec.BrandName
 	}
-	return nil, ""
+	return &theme.Package{Theme: theme.Default()}, ""
 }
 
 // findRuntime finds the runtime of a ref, if it is there.
