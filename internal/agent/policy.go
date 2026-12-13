@@ -35,17 +35,24 @@ var policy = struct {
 	// rendered are units modules' operations render themselves.
 	rendered []string
 	// guarded are directories only their modules' own operations change
-	// (Guard).
+	// (Guard and GuardFiles).
 	guarded []string
+	// checked are the guarded directories of files their modules check,
+	// rather than of releases (GuardFiles).
+	checked []string
 	// pinned are the archives InstallArchive may unpack into a guarded
 	// directory (PinArchive), by pinKey.
 	pinned map[string]bool
+	// releases are where those archives unpack, the only directories a
+	// line's link in a guarded directory may point at.
+	releases map[string]bool
 }{
 	writeRoots:  slices.Clone(platformRoots),
 	units:       []string{"racksail*", "systemd-networkd.service", "systemd-timesyncd.service", "nftables.service"},
 	aptSources:  map[string]system.AptSource{},
 	signingKeys: map[string][]byte{},
 	pinned:      map[string]bool{},
+	releases:    map[string]bool{},
 }
 
 // platformRoots are the core's write roots, which the installer and the
@@ -88,16 +95,16 @@ func AllowUnit(pattern string) { allow(&policy.units, pattern) }
 // function.
 func RenderUnit(name string) { allow(&policy.rendered, name) }
 
-// Guard keeps a directory below the write roots from the generic file
-// operations: software root runs, such as /opt/racksail/runtimes/restic,
-// or the keys it is checked with. The configuration of a daemon that runs
+// Guard keeps a directory of releases below the write roots from the
+// generic file operations: software root runs, such as
+// /opt/racksail/runtimes/restic. The configuration of a daemon that runs
 // as root what it names is no write root at all. Only the module's own
 // operations, which check what they write, put anything in it, with
 // WriteGuarded or from an archive pinned with PinArchive; the generic
-// operations may only read what is there, remove it, link a release to a
-// sibling and make directories root's. The directories that hold it can't
-// be removed, replaced or handed to anyone but root either. Call it from
-// an init function.
+// operations may only read what is there, remove a release or the whole
+// directory, link a line to a release the binary pins and make directories
+// root's. The directories that hold it can't be replaced or handed to
+// anyone but root either. Call it from an init function.
 func Guard(dir string) {
 	if err := cleanAbs(dir); err != nil || dir == "/" {
 		registry.Lock()
@@ -108,14 +115,31 @@ func Guard(dir string) {
 	allow(&policy.guarded, dir)
 }
 
+// GuardFiles keeps a directory of files its module checks, such as the
+// keys releases are checked with, as Guard keeps releases, except that
+// the generic operations remove nothing inside it and link nothing there:
+// what it holds is a file at a time, each one root reads, so only the
+// module's own operations change any of it. They may still remove the
+// whole directory. Call it from an init function.
+func GuardFiles(dir string) {
+	Guard(dir)
+	if cleanAbs(dir) == nil && dir != "/" {
+		allow(&policy.checked, dir)
+	}
+}
+
 // PinArchive lets InstallArchive unpack an archive into a guarded
 // directory: exactly this download, checked the same way and unpacked into
 // the same place, so the panel can name a release root runs but never
 // supply one. Call it from an init function.
 func PinArchive(a system.Archive) {
 	err := a.Validate()
-	if err == nil && guardOf(a.Dest) == unguarded {
+	switch {
+	case err != nil:
+	case guardOf(a.Dest) == unguarded:
 		err = fmt.Errorf("%s isn't a guarded directory", a.Dest)
+	case checkedFiles(a.Dest):
+		err = fmt.Errorf("%s holds files its module checks, not releases", a.Dest)
 	}
 	if err != nil {
 		registry.Lock()
@@ -126,6 +150,22 @@ func PinArchive(a system.Archive) {
 	policy.Lock()
 	defer policy.Unlock()
 	policy.pinned[pinKey(a)] = true
+	policy.releases[a.Dest] = true
+}
+
+// pinnedRelease reports whether dir is where a pinned archive unpacks.
+func pinnedRelease(dir string) bool {
+	policy.RLock()
+	defer policy.RUnlock()
+	return policy.releases[dir]
+}
+
+// checkedFiles reports whether p is or is inside a directory GuardFiles
+// keeps.
+func checkedFiles(p string) bool {
+	policy.RLock()
+	defer policy.RUnlock()
+	return under(p, policy.checked)
 }
 
 // pinKey is an archive as the panel would name it, without the key the

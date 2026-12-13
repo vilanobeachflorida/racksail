@@ -50,5 +50,17 @@ func TestRootServicesConfigurationIsNoWriteRoot(t *testing.T) {
 		if err := agent.CheckWrite(p); err == nil {
 			t.Errorf("the agent's file operations may write %s", p)
 		}
+		// Nor may they remove the file and link its name to another file
+		// beside it, as a link to a table of Racksail's in the same
+		// directory once made root's Postfix read the panel's settings.
+		for _, in := range []agent.Input{
+			agent.RemovePathInput{Path: p},
+			agent.EnsureSymlinkInput{Path: p, Target: "racksail-settings.texthash"},
+			agent.EnsureDirInput{Path: p, Mode: 0o755},
+		} {
+			if err := in.Validate(); err == nil {
+				t.Errorf("the agent's file operations take %T for %s", in, p)
+			}
+		}
 	}
 }

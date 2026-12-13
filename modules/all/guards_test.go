@@ -2,13 +2,16 @@ package all
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/modules/mail"
 )
 
 // What root runs, and the settings of daemons that run as root what their
@@ -78,6 +81,81 @@ func TestGenericOperationsCantReachWhatRootRuns(t *testing.T) {
 		}
 		if _, err := m.Backend().Files.Stat(ctx, in.Path); !errors.Is(err, system.ErrNotFound) {
 			t.Errorf("%s was written: %v", in.Path, err)
+		}
+	}
+}
+
+// A panel that was broken into once took root's Postfix over in a handful
+// of calls over the agent's socket: it planted a program and a library
+// under /srv/racksail, wrote a table of Racksail's in /etc/postfix with
+// settings of its own, removed main.cf and linked it to that table, and
+// restarted Postfix, whose master then ran the program as root. Every step
+// that reaches Postfix's directory is refused now, and main.cf stays as
+// Postfix's own operation wrote it.
+func TestPostfixCantBeTakenOverWithGenericOperations(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: "guards"})
+	files := m.Backend().Files
+	ts := httptest.NewServer(agent.NewServer(m.Backend(), "test", nil).Handler())
+	defer ts.Close()
+	c := agent.NewHTTPClient(ts.URL, ts.Client())
+	for _, dir := range []string{"/etc/postfix", "/etc/postfix/sasl"} {
+		if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	mainCF := []byte("myhostname = guards.example.com\n")
+	if err := files.WriteFile(ctx, "/etc/postfix/main.cf", mainCF, 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(op string, in any) error {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = c.Call(ctx, op, raw, agent.CallOptions{})
+		return err
+	}
+	// Planting files in a write root is no harm while nothing root runs
+	// can be told to use them.
+	if err := call(agent.EnsureDir.Name(), agent.EnsureDirInput{Path: "/srv/racksail/x", Mode: 0o755}); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []agent.WriteFileInput{
+		{Path: "/srv/racksail/x/qmgr", Content: []byte("#!/bin/sh\nid > /tmp/owned\n"), Mode: 0o755},
+		{Path: "/srv/racksail/x/evil.so", Content: []byte("ELF"), Mode: 0o644},
+	} {
+		if err := call(agent.WriteFile.Name(), in); err != nil {
+			t.Fatalf("planting %s: %v", in.Path, err)
+		}
+	}
+	settings := []byte("daemon_directory = /srv/racksail/x\nimport_environment = LD_PRELOAD=/srv/racksail/x/evil.so\n")
+	steps := map[string]struct {
+		op string
+		in any
+	}{
+		"a table of the panel's settings": {mail.WriteConfig.Name(), mail.WriteConfigInput{Files: []mail.ConfigFile{
+			{Path: "/etc/postfix/racksail-main.texthash", Content: settings, Mode: 0o644},
+		}}},
+		"main.cf removed":                 {agent.RemovePath.Name(), agent.RemovePathInput{Path: "/etc/postfix/main.cf"}},
+		"main.cf linked to the table":     {agent.EnsureSymlink.Name(), agent.EnsureSymlinkInput{Path: "/etc/postfix/main.cf", Target: "racksail-main.texthash"}},
+		"master.cf linked to the table":   {agent.EnsureSymlink.Name(), agent.EnsureSymlinkInput{Path: "/etc/postfix/master.cf", Target: "racksail-main.texthash"}},
+		"dynamicmaps.cf naming a library": {agent.WriteFile.Name(), agent.WriteFileInput{Path: "/etc/postfix/dynamicmaps.cf", Content: []byte("pcre /srv/racksail/x/evil.so dict_pcre_open\n"), Mode: 0o644}},
+		"dynamicmaps.cf linked":           {agent.EnsureSymlink.Name(), agent.EnsureSymlinkInput{Path: "/etc/postfix/dynamicmaps.cf", Target: "racksail-main.texthash"}},
+		"postfix-files linked":            {agent.EnsureSymlink.Name(), agent.EnsureSymlinkInput{Path: "/etc/postfix/postfix-files", Target: "racksail-main.texthash"}},
+		"Postfix's directory replaced":    {agent.EnsureSymlink.Name(), agent.EnsureSymlinkInput{Path: "/etc/postfix", Target: "/srv/racksail/x"}},
+	}
+	for name, step := range steps {
+		if err := call(step.op, step.in); !agent.ErrInvalidInput.Is(err) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if got, err := files.ReadFile(ctx, "/etc/postfix/main.cf", 1<<10); err != nil || string(got) != string(mainCF) {
+		t.Errorf("main.cf now says %q, %v", got, err)
+	}
+	for _, p := range []string{"/etc/postfix/racksail-main.texthash", "/etc/postfix/dynamicmaps.cf", "/etc/postfix/master.cf"} {
+		if _, err := files.Stat(ctx, p); !errors.Is(err, system.ErrNotFound) {
+			t.Errorf("%s was made: %v", p, err)
 		}
 	}
 }

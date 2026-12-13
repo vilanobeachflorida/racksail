@@ -249,13 +249,19 @@ type RemovePathInput struct {
 
 // Validate implements Input. Removing never puts anything where a
 // guarded directory was, since only root's own directories can be made
-// there again, so it is allowed at, inside and above one.
+// there again, so it is allowed at and above one, and inside one of
+// releases. Inside a directory of files its module checks, such as keys,
+// it isn't: each file there is one root reads, which only the module's
+// own operations change.
 func (in RemovePathInput) Validate() error {
 	if err := checkManaged(in.Path); err != nil {
 		return err
 	}
 	if isWriteRoot(in.Path) {
 		return fmt.Errorf("%s is a Racksail root directory and can't be removed", in.Path)
+	}
+	if guardOf(in.Path) == inGuarded && checkedFiles(in.Path) {
+		return errGuarded(in.Path)
 	}
 	return nil
 }
@@ -320,13 +326,37 @@ func (in EnsureSymlinkInput) Validate() error {
 	return checkRead(path.Clean(target))
 }
 
-// releaseLink reports whether a link is the one place the generic
-// operations link inside a guarded directory: a name of the directory
-// itself pointing at a sibling, such as a line pointing at its patch
-// release, which keeps everything it reaches inside the directory.
+// releaseLink reports whether a link is the one the generic operations
+// make inside a guarded directory: a line of a directory of releases
+// pointing at a release a pinned archive unpacks into beside it, such as
+// 0.9 at 0.9.5. It never replaces a release, and never links a file, so
+// it can't make a name root reads, such as a daemon's settings, lead to
+// one the panel chose.
 func releaseLink(in EnsureSymlinkInput) bool {
-	t := in.Target
-	return guardOf(path.Dir(in.Path)) == atGuarded && t != "" && t != "." && t != ".." && !strings.Contains(t, "/")
+	dir, t := path.Dir(in.Path), in.Target
+	if guardOf(dir) != atGuarded || checkedFiles(dir) || t == "" || t == "." || t == ".." || strings.Contains(t, "/") {
+		return false
+	}
+	return pinnedRelease(path.Join(dir, t)) && !pinnedRelease(in.Path)
+}
+
+// checkRelease makes sure a line's link in a guarded directory points at
+// a release directory, which the archive's own step installs first: a
+// preview may come before it, so a missing one is left to the step.
+func checkRelease(ctx context.Context, env *Env, f system.Files, in EnsureSymlinkInput) error {
+	target := path.Join(path.Dir(in.Path), in.Target)
+	info, err := f.Stat(ctx, target)
+	switch {
+	case errors.Is(err, system.ErrNotFound) && env.Check:
+		return nil
+	case errors.Is(err, system.ErrNotFound):
+		return fmt.Errorf("the release %s isn't installed: %w", target, err)
+	case err != nil:
+		return err
+	case info.IsSymlink() || !info.IsDir():
+		return fmt.Errorf("%s isn't a release's directory: %w", target, system.ErrInvalid)
+	}
+	return nil
 }
 
 // EnsureSymlink points a symbolic link at a target, replacing an existing
@@ -342,6 +372,11 @@ var EnsureSymlink = Register(Def[EnsureSymlinkInput, Result]{
 		f, err := beneathRoot(env.System.Files, in.Path, false)
 		if err != nil {
 			return Result{}, err
+		}
+		if guardOf(in.Path) != unguarded {
+			if err := checkRelease(ctx, env, f, in); err != nil {
+				return Result{}, err
+			}
 		}
 		effect := system.Effect{Type: system.EffectFile, Action: "link", Target: in.Path, Detail: in.Target}
 		info, err := f.Stat(ctx, in.Path)
