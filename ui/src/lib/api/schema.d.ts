@@ -47308,10 +47308,10 @@ export interface components {
              */
             started: string;
             /**
-             * @description What started it
+             * @description What started it: its schedule, someone, an upload, a site's release going live, or the file manager putting files in place
              * @enum {string}
              */
-            trigger: "schedule" | "manual" | "upload" | "deploy";
+            trigger: "schedule" | "manual" | "upload" | "deploy" | "files";
         };
         SecurityRunList: {
             /** @description The runs, newest first */
@@ -47456,7 +47456,7 @@ export interface components {
              */
             name: string;
             /**
-             * @description Also scan files as they are uploaded through the file manager, and sites' new releases as they are deployed
+             * @description Also scan files as they are uploaded, saved, extracted, compressed, copied, moved, renamed or brought back from the trash in the file manager, and sites' new releases as they are deployed
              * @default true
              */
             onUpload: boolean;

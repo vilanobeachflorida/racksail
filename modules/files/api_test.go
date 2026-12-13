@@ -2,11 +2,13 @@ package files
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -430,5 +432,59 @@ func TestEmptiedSummary(t *testing.T) {
 		if got := emptiedSummary(TrashEmptied{Items: 3}, c.items, c.err); got != c.want {
 			t.Errorf("%v %v = %q, want %q", c.items, c.err, got, c.want)
 		}
+	}
+}
+
+// Each way the file manager puts files in place says so, with where they
+// went, so scans of new files read them as they read uploads; a dry run
+// says nothing.
+func TestFileManagerSaysWhatItWrote(t *testing.T) {
+	e := newEnv(t)
+	e.mkdir(t, "site")
+	sub := e.Events.Subscribe(events.Filter{Types: []string{EventWritten}}, 64)
+	defer sub.Close()
+	srv := e.apiServer(t, e.owner())
+	base := srv.URL + "/api/v1/files/accounts/" + string(e.scope.ID)
+	wrote := func(what string, want ...string) {
+		t.Helper()
+		select {
+		case ev := <-sub.C:
+			var data FileEvent
+			if err := json.Unmarshal(ev.Data, &data); err != nil {
+				t.Fatal(err)
+			}
+			if data.Account != e.scope.ID || !slices.Equal(data.Paths, want) || ev.Scope != e.scope {
+				t.Errorf("%s said it wrote %+v in %v", what, data, ev.Scope)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s didn't say what it wrote", what)
+		}
+	}
+	do := func(method, p string, body map[string]any) {
+		t.Helper()
+		if code := call(t, method, base+p, body, nil); code != http.StatusOK {
+			t.Fatalf("%s %s = %d", method, p, code)
+		}
+	}
+
+	do(http.MethodPut, "/content?dryRun=true", map[string]any{"path": "site/index.php", "content": "<?php echo 1;", "create": true})
+	do(http.MethodPut, "/content", map[string]any{"path": "site/index.php", "content": "<?php echo 1;", "create": true})
+	wrote("saving", "site/index.php")
+	do(http.MethodPost, "/copy", map[string]any{"paths": []string{"site/index.php"}, "to": "site"})
+	wrote("copying", "site/index (2).php")
+	do(http.MethodPost, "/rename", map[string]any{"path": "site/index (2).php", "name": "shell.php"})
+	wrote("renaming", "site/shell.php")
+	e.mkdir(t, "public")
+	do(http.MethodPost, "/move", map[string]any{"paths": []string{"site/shell.php"}, "to": "public"})
+	wrote("moving", "public/shell.php")
+	do(http.MethodPost, "/compress", map[string]any{"dir": "public", "names": []string{"shell.php"}, "dest": "site/shell.zip"})
+	wrote("compressing", "site/shell.zip")
+	do(http.MethodPost, "/extract?dryRun=true", map[string]any{"archive": "site/shell.zip", "dest": "unpacked"})
+	do(http.MethodPost, "/extract", map[string]any{"archive": "site/shell.zip", "dest": "unpacked"})
+	wrote("extracting", "unpacked")
+	select {
+	case ev := <-sub.C:
+		t.Errorf("more was said: %s %s", ev.Message, ev.Data)
+	case <-time.After(50 * time.Millisecond):
 	}
 }

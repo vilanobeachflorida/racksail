@@ -60460,12 +60460,13 @@
             "type": "string"
           },
           "trigger": {
-            "description": "What started it",
+            "description": "What started it: its schedule, someone, an upload, a site's release going live, or the file manager putting files in place",
             "enum": [
               "schedule",
               "manual",
               "upload",
-              "deploy"
+              "deploy",
+              "files"
             ],
             "type": "string"
           }
@@ -60761,7 +60762,7 @@
           },
           "onUpload": {
             "default": true,
-            "description": "Also scan files as they are uploaded through the file manager, and sites' new releases as they are deployed",
+            "description": "Also scan files as they are uploaded, saved, extracted, compressed, copied, moved, renamed or brought back from the trash in the file manager, and sites' new releases as they are deployed",
             "type": "boolean"
           },
           "paths": {

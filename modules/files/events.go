@@ -13,6 +13,7 @@ const (
 	EventTerminalOpened = "files.terminal.opened"
 	EventTerminalClosed = "files.terminal.closed"
 	EventUploaded       = "files.upload.finished"
+	EventWritten        = "files.file.written"
 	EventTrashed        = "files.file.trashed"
 	EventRestored       = "files.file.restored"
 	EventTrashEmptied   = "files.trash.emptied"
@@ -31,7 +32,7 @@ type TerminalEvent struct {
 // FileEvent is what the file events say.
 type FileEvent struct {
 	Account store.ID `json:"account" doc:"The account the files belong to"`
-	Paths   []string `json:"paths,omitempty" doc:"The paths within the account's files"`
+	Paths   []string `json:"paths,omitempty" doc:"The paths within the account's files; a folder stands for everything in it"`
 	Bytes   int64    `json:"bytes,omitempty" doc:"How many bytes"`
 }
 
@@ -48,11 +49,22 @@ func (m *Module) Events() []events.Type {
 		{Name: EventTerminalOpened, Description: "Someone opened a terminal in the panel: a shell in an account's sandbox, or the server's sign-in prompt.", Severity: events.SeverityInfo, Data: TerminalEvent{}},
 		{Name: EventTerminalClosed, Description: "A terminal opened in the panel closed.", Severity: events.SeverityInfo, Data: TerminalEvent{}},
 		{Name: EventUploaded, Description: "A file was uploaded to an account's files.", Severity: events.SeverityInfo, Data: FileEvent{}},
+		{Name: EventWritten, Description: "The file manager put files in an account's files: it saved, extracted, compressed, copied, moved or renamed them.", Severity: events.SeverityInfo, Data: FileEvent{}},
 		{Name: EventTrashed, Description: "Files of an account were put in its trash.", Severity: events.SeverityInfo, Data: FileEvent{}},
 		{Name: EventRestored, Description: "Files of an account came back out of its trash.", Severity: events.SeverityInfo, Data: FileEvent{}},
 		{Name: EventTrashEmptied, Description: "Files in an account's trash were deleted for good.", Severity: events.SeverityNotice, Data: FileEvent{}},
 		{Name: EventSessionsEnded, Description: "An account's open SSH and SFTP sessions were ended, as when it was suspended.", Severity: events.SeverityNotice, Data: SessionsEvent{}},
 	}
+}
+
+// wrote publishes that the file manager put files in an account's files,
+// which scans of new files follow, as they do uploads.
+func (m *Module) wrote(ctx context.Context, f fileOp, message string, paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	m.publish(ctx, events.Event{Type: EventWritten, Severity: events.SeverityInfo, Scope: store.AccountScope(f.acct.ID), Actor: f.actor,
+		Message: message}, FileEvent{Account: f.acct.ID, Paths: paths})
 }
 
 // publish publishes one of the module's events, logging what it couldn't.
