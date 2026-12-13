@@ -128,6 +128,11 @@ func findPacks(entries []remote.ArchiveEntry, truncated bool) []*pack {
 					continue
 				}
 			}
+			// A name the archive has more than once is its first file of
+			// that name, as reading the archive takes it.
+			if old, ok := p.entries[rel]; ok && old.Type == remote.EntryFile {
+				continue
+			}
 			p.entries[rel] = e
 		}
 	}
