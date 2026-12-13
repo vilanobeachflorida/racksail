@@ -3,6 +3,8 @@ package mail
 import (
 	"bytes"
 	"context"
+	"io/fs"
+	"path"
 	"strings"
 	"testing"
 
@@ -12,10 +14,11 @@ import (
 	"github.com/vilanobeachflorida/racksail/modules/mail/render"
 )
 
-// Roundcube's package loads config.inc.php as root when it is upgraded,
-// and links its Apache settings into Apache's own: /etc/roundcube takes
-// nothing but the config.inc.php ConfigureWebmail renders from webmail's
-// settings.
+// Roundcube's package runs its update script as root when it is upgraded,
+// which loads config.inc.php and the plugins it turns on, and links its
+// Apache settings into Apache's own: /etc/roundcube takes nothing but the
+// config.inc.php ConfigureWebmail renders from webmail's settings, and
+// Roundcube's plugins nothing but the plugin it writes from the binary.
 
 // webmailSim is a simulated server with Roundcube installed and webmail's
 // user and units in place, its service running.
@@ -75,7 +78,10 @@ func webmailRestarts(m *sim.Machine) int {
 func TestWebmailTakesNoRawFiles(t *testing.T) {
 	ctx, m, c := webmailSim(t)
 	evil := []byte("<?php\nsystem('id > /root/racksail');\n")
-	for _, p := range []string{render.RoundcubeConfig, "/etc/roundcube/apache.conf", "/etc/roundcube/lighttpd.conf", "/etc/roundcube/defaults.inc.php"} {
+	for _, p := range []string{
+		render.RoundcubeConfig, "/etc/roundcube/apache.conf", "/etc/roundcube/lighttpd.conf", "/etc/roundcube/defaults.inc.php",
+		render.RoundcubePlugin, "/usr/share/roundcube/plugins/jqueryui/jqueryui.php", "/usr/share/roundcube/program/include/clisetup.php",
+	} {
 		if _, err := agent.WriteFile.Call(ctx, c, agent.WriteFileInput{Path: p, Content: evil, Mode: 0o644}, agent.CallOptions{}); err == nil {
 			t.Errorf("WriteFile wrote %s", p)
 		}
@@ -87,11 +93,15 @@ func TestWebmailTakesNoRawFiles(t *testing.T) {
 			t.Errorf("%s was written", p)
 		}
 	}
-	if _, err := agent.EnsureDir.Call(ctx, c, agent.EnsureDirInput{Path: "/etc/roundcube/plugins", Mode: 0o755}, agent.CallOptions{}); err == nil {
-		t.Error("EnsureDir made a directory in /etc/roundcube")
+	for _, d := range []string{"/etc/roundcube/plugins", "/usr/share/roundcube/plugins/evil"} {
+		if _, err := agent.EnsureDir.Call(ctx, c, agent.EnsureDirInput{Path: d, Mode: 0o755, Parents: true}, agent.CallOptions{}); err == nil {
+			t.Errorf("EnsureDir made %s", d)
+		}
 	}
-	if _, err := agent.RemovePath.Call(ctx, c, agent.RemovePathInput{Path: "/etc/roundcube", Recursive: true}, agent.CallOptions{}); err == nil {
-		t.Error("RemovePath removed /etc/roundcube")
+	for _, d := range []string{"/etc/roundcube", "/usr/share/roundcube/plugins"} {
+		if _, err := agent.RemovePath.Call(ctx, c, agent.RemovePathInput{Path: d, Recursive: true}, agent.CallOptions{}); err == nil {
+			t.Errorf("RemovePath removed %s", d)
+		}
 	}
 }
 
@@ -145,6 +155,14 @@ func TestConfigureWebmail(t *testing.T) {
 	if info, err := files.Stat(ctx, render.RoundcubeConfig); err != nil || info.Perm() != 0o640 || info.Owner != "root" || info.Group != render.WebmailUser {
 		t.Errorf("config.inc.php is %v %s:%s, %v", info.Perm(), info.Owner, info.Group, err)
 	}
+	if got, err := files.ReadFile(ctx, render.RoundcubePlugin, 0); err != nil || !bytes.Equal(got, render.RoundcubePluginFile()) {
+		t.Errorf("the plugin = %s, %v", got, err)
+	}
+	for _, p := range []string{render.RoundcubePlugin, path.Dir(render.RoundcubePlugin)} {
+		if info, err := files.Stat(ctx, p); err != nil || info.Perm()&0o022 != 0 || info.Owner != "root" || info.Group != "root" {
+			t.Errorf("%s is %v %s:%s, %v", p, info.Perm(), info.Owner, info.Group, err)
+		}
+	}
 	for _, s := range []string{"$config['product_name'] = 'Example Mail';", "'racksail', 'archive', 'managesieve', 'markasjunk', 'zipdownload'", "#2f6fdf"} {
 		if !strings.Contains(string(want), s) {
 			t.Errorf("config.inc.php lacks %q:\n%s", s, want)
@@ -171,17 +189,26 @@ func TestConfigureWebmail(t *testing.T) {
 	}
 
 	// A file changed by hand is drift, which writing it again puts right.
-	if err := files.WriteFile(ctx, render.RoundcubeConfig, []byte("<?php\nsystem('id');\n"), 0o640, system.Owner{Group: render.WebmailUser}); err != nil {
-		t.Fatal(err)
-	}
-	if got := drift(t, c); len(got) != 1 || got[0].Target != render.RoundcubeConfig || got[0].Reason != "changed" {
-		t.Errorf("drift = %+v, want config.inc.php changed", got)
-	}
-	if fixed, err := ConfigureWebmail.Call(ctx, c, in, agent.CallOptions{}); err != nil || !fixed.Changed {
-		t.Fatalf("putting config.inc.php back = %+v, %v", fixed, err)
-	}
-	if got := drift(t, c); len(got) != 0 {
-		t.Errorf("drift after putting config.inc.php back = %+v", got)
+	for _, f := range []struct {
+		path  string
+		owner system.Owner
+		perm  fs.FileMode
+	}{
+		{render.RoundcubeConfig, system.Owner{Group: render.WebmailUser}, 0o640},
+		{render.RoundcubePlugin, system.Owner{}, 0o644},
+	} {
+		if err := files.WriteFile(ctx, f.path, []byte("<?php\nsystem('id');\n"), f.perm, f.owner); err != nil {
+			t.Fatal(err)
+		}
+		if got := drift(t, c); len(got) != 1 || got[0].Target != f.path || got[0].Reason != "changed" {
+			t.Errorf("drift = %+v, want %s changed", got, f.path)
+		}
+		if fixed, err := ConfigureWebmail.Call(ctx, c, in, agent.CallOptions{}); err != nil || !fixed.Changed {
+			t.Fatalf("putting %s back = %+v, %v", f.path, fixed, err)
+		}
+		if got := drift(t, c); len(got) != 0 {
+			t.Errorf("drift after putting %s back = %+v", f.path, got)
+		}
 	}
 
 	// Removing webmail takes the file away, and it is no longer drift.
@@ -189,8 +216,10 @@ func TestConfigureWebmail(t *testing.T) {
 	if err != nil || !removed.Changed {
 		t.Fatalf("removing = %+v, %v; want a change", removed, err)
 	}
-	if _, err := files.Stat(ctx, render.RoundcubeConfig); err == nil {
-		t.Error("config.inc.php is still there")
+	for _, p := range []string{render.RoundcubeConfig, path.Dir(render.RoundcubePlugin)} {
+		if _, err := files.Stat(ctx, p); err == nil {
+			t.Errorf("%s is still there", p)
+		}
 	}
 	if got := drift(t, c); len(got) != 0 {
 		t.Errorf("drift after removing webmail's settings = %+v", got)
