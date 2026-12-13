@@ -3,11 +3,11 @@ title: "The agent"
 description: "The privileged process that changes the machine through a fixed list of typed operations."
 ---
 
-The agent is the only part of Racksail that runs as root. The panel never changes the machine itself: it asks the agent, and the agent only does what one of its operations does. There is no operation that runs an arbitrary command.
+The agent is the only part of Racksail that runs as root. The panel never changes the machine itself: it asks the agent, and the agent only does what one of its operations does. One operation runs a command it is given: the assistant's optional shell tool, `ai.RunShell`, which the agent refuses unless root on the server has made `/var/lib/racksail-agent/allow-assistant-shell`, as the [security model](../../security/model/) explains. No other operation does.
 
 ## Operations
 
-Every operation is a typed function with an input that validates every field before anything runs. Paths must be absolute, clean and inside the locations Racksail manages; names must match strict patterns; sizes are bounded. Each operation has a name, such as `WriteFile`, `EnsureUser`, `EnsureUnit`, `InstallPackages` or `ApplyFirewall`. Modules add their own, prefixed with the module, such as `dns.ReloadZones`, and extend what file, unit and package operations may touch, such as allowing writes under `/etc/knot` for DNS. Those lists are fixed when the binary starts, and vendor package repositories are registered in the binary, so the panel can only name them. External programs always run with a fixed path and a list of arguments, never through a shell and never from a string put together at run time.
+Every operation is a typed function with an input that validates every field before anything runs. Paths must be absolute, clean and inside the locations Racksail manages; names must match strict patterns; sizes are bounded. Each operation has a name, such as `WriteFile`, `EnsureUser`, `EnsureUnit`, `InstallPackages` or `ApplyFirewall`. Modules add their own, prefixed with the module, such as `dns.ReloadZones`, and extend what file, unit and package operations may touch, such as allowing writes under `/etc/knot` for DNS. Those lists are fixed when the binary starts, and vendor package repositories are registered in the binary, so the panel can only name them. External programs always run with a fixed path and a list of arguments, never from a string put together at run time, and never through a shell but in two cases: the builder runs the build script it renders from its own tables and checked recipes, as an unprivileged user without network, and `ai.RunShell` runs the command an admin approved with `/bin/sh -c`, while root allows it.
 
 The operations cover:
 

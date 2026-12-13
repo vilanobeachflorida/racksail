@@ -36,7 +36,7 @@ One Go binary, `racksail`, runs in several roles.
 | `dev` | the developer | Panel, agent and edge in one process against the simulated backend |
 
 - The panel talks to the agent over HTTP+JSON on a Unix socket (`/run/racksail/agent.sock`) on the same server, and over mutual TLS between servers.
-- The agent accepts only typed operations from a fixed allowlist. There is no operation that runs an arbitrary command.
+- The agent accepts only typed operations from a fixed allowlist. The one operation that runs a command it is given, the assistant's optional shell tool (`ai.RunShell`), is refused unless root on the server allowed it with a file in the agent's own state, as rule 2 of security.md says.
 - systemd units: `racksail-panel.service`, `racksail-agent.service` and `racksail-edge.service`, all in `racksail.slice`, with three sockets systemd holds for them: `racksail-edge.socket`, through which the panel reaches the edge, `racksail-panel.socket`, through which the edge reaches the panel, and `racksail-addons.socket`, through which add-ons call the panel. Account workloads live in `racksail-accounts.slice`.
 
 ## Resources
