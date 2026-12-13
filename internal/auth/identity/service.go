@@ -729,6 +729,30 @@ func (d directory) SignedIn(ctx context.Context, actor *auth.Actor) bool {
 	return actor.Type == auth.ActorUser
 }
 
+var _ auth.ActivityRecorder = directory{}
+
+// RecordActivity implements auth.ActivityRecorder: a session SignedIn still
+// finds signed in is written as used, at most once a minute, as its
+// requests write it, from the address it was last used from.
+func (d directory) RecordActivity(ctx context.Context, actor *auth.Actor) {
+	s := d.s
+	if actor == nil || actor.SessionID == "" || !d.SignedIn(ctx, actor) {
+		return
+	}
+	id := store.ID(actor.SessionID)
+	now := s.now()
+	if !s.due(string(id), now) {
+		return
+	}
+	x, err := s.opts.Store.Session(ctx, id)
+	if err != nil {
+		return
+	}
+	if err := s.opts.Store.TouchSession(ctx, id, now, x.IP); err != nil && !store.ErrNotFound.Is(err) {
+		s.opts.Log.Warn("recording a session's use", "session", id, "error", err)
+	}
+}
+
 func (d directory) SSHKeys(ctx context.Context, user store.ID) ([]auth.SSHKey, error) {
 	u, err := d.s.User(ctx, user)
 	if err != nil {

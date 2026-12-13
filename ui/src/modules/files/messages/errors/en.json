@@ -22,9 +22,12 @@
   "error.files.terminal_agent": "The server's agent can't open terminals: {reason}.",
   "error.files.ticket": "That terminal is gone: it was opened by someone else, used already or not used within a minute. Open it again.",
   "error.files.too_large": "{path} is larger than {limit, number} bytes, which is as much as this takes.",
+  "error.files.too_many_uploads": "The account has {count} uploads under way, as many as it may have at once. Let one finish first; one nobody carries on with is let go an hour after its last piece arrived.",
   "error.files.trash_item": "That item isn't in the trash any more.",
   "error.files.trash_kept": "That item holds what the account's user may not delete, so it stays in the trash.",
   "error.files.upload": "The upload can't be finished: {reason}.",
   "error.files.upload_piece": "Piece {index} of the upload has {size, number} bytes, but it takes {want, number}.",
+  "error.files.upload_quota": "{path} takes {size}, and the account's files have only {room} of their disk space left, with what its uploads under way bring.",
+  "error.files.upload_room": "Uploading {path} takes {need} until its pieces are put together, and the server has only {room} to spare beyond what it keeps free for itself.",
   "error.files.version": "That snapshot doesn't hold {path}."
 }

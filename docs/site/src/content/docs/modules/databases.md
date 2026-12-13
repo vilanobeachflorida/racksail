@@ -147,7 +147,7 @@ Under **Settings → Databases**:
 
 | Setting | What it does |
 |---|---|
-| Warn at this much of a quota | When a database counts as close to its quota, 80% unless changed |
+| Warn at this much of a quota, in percent | When a database counts as close to its quota, 80% unless changed |
 | Measure databases every so many minutes | How often databases are measured against their quotas, every ten minutes unless changed |
 | Collect slow queries every so many minutes | How often slow queries are read, every five minutes unless changed |
 

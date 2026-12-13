@@ -1,6 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+import { failOnConsole } from "./console";
+
+// Before the cleanup below, so it hears what unmounting says too, as hooks
+// after a test run in the reverse order of these.
+failOnConsole();
 
 // What a test finds or waits for may take a few seconds to show on a busy
 // machine, as everything a test waits on does within testTimeout.
@@ -103,6 +108,20 @@ if (typeof window !== "undefined") {
 
   window.URL.createObjectURL ??= () => "blob:test";
   window.URL.revokeObjectURL ??= () => {};
+
+  // jsdom doesn't know the search element, which browsers have had since
+  // 2023, and React warns of a tag the browser doesn't know.
+  const createElement = Document.prototype.createElement;
+  Document.prototype.createElement = function (
+    this: Document,
+    ...args: Parameters<Document["createElement"]>
+  ) {
+    const element = createElement.apply(this, args);
+    if (element.localName === "search") {
+      Object.defineProperty(element, Symbol.toStringTag, { value: "HTMLElement" });
+    }
+    return element;
+  } as Document["createElement"];
 }
 
 afterEach(() => {

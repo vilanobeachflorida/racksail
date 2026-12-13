@@ -523,6 +523,7 @@ describe("the file manager", () => {
           bytes: 0,
           complete: false,
           createdAt: "2026-10-26T10:00:00Z",
+          expiresAt: "2026-10-26T11:00:00Z",
         }),
       [`PUT ${upload}/pieces/0`]: () => json({}),
       [`PUT ${upload}/pieces/1`]: () => json({}),
@@ -558,6 +559,7 @@ describe("the file manager", () => {
           bytes: 0,
           complete: false,
           createdAt: "2026-10-26T10:00:00Z",
+          expiresAt: "2026-10-26T11:00:00Z",
         }),
       [`PUT ${upload}/pieces/0`]: () =>
         json({ type: "about:blank", status: 503, code: "test.down", detail: "Down" }, 503),

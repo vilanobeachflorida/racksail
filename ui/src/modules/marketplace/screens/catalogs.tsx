@@ -55,13 +55,14 @@ function decode(b64: string): Uint8Array<ArrayBuffer> | undefined {
 
 /**
  * A key's fingerprint, the SHA-256 of its 32 bytes in base64 as SSH writes
- * them, which a catalog's publisher can read out to compare; undefined for
- * what isn't an Ed25519 public key.
+ * them, which a catalog's publisher can read out to compare; null for what
+ * isn't an Ed25519 public key, which a query keeps as its answer, as it
+ * keeps no undefined one.
  */
-export async function fingerprint(key: string): Promise<string | undefined> {
+export async function fingerprint(key: string): Promise<string | null> {
   const bytes = decode(keyOf(key));
   if (bytes?.length !== 32) {
-    return undefined;
+    return null;
   }
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return `SHA256:${btoa(String.fromCharCode(...digest)).replace(/=+$/, "")}`;

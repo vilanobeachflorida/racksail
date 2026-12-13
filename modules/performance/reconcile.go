@@ -241,7 +241,7 @@ func (r *capacityReconciler) loadTest(ctx context.Context, rd store.Reader, obj 
 	if !servedAt(s, host) {
 		return LoadTestInput{}, ErrNoHost.New("site", s.name(), "host", host)
 	}
-	addr, err := r.m.edgeHTTPS()
+	addr, err := r.m.edgeHTTPS(ctx)
 	if err != nil {
 		return LoadTestInput{}, err
 	}

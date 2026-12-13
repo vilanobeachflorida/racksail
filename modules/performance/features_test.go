@@ -329,6 +329,73 @@ func TestCapacityTestRuns(t *testing.T) {
 	}
 }
 
+// listeningEdge is an edge that says where it listens, as racksail dev's
+// does for a port left to the system.
+type listeningEdge struct {
+	*fakeEdge
+	https string
+}
+
+func (l listeningEdge) Listening(context.Context) (httpAddr, httpsAddr string, err error) {
+	return "", l.https, nil
+}
+
+// Capacity tests send their requests to where the edge listens on the
+// loopback address: the port it got when its address left the port to the
+// system, which only the edge can say, and otherwise the port configured.
+func TestCapacityTestsFindTheEdgesPort(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	// An edge that doesn't say where it listens, as one in another process
+	// doesn't, leaves the address configured.
+	for _, c := range []struct {
+		config, listening string
+		says              bool
+		want, code        string
+	}{
+		{config: "", want: "127.0.0.1:443"},
+		{config: "[::]:443", want: "127.0.0.1:443"},
+		{config: "127.0.0.1:7443", listening: "127.0.0.1:7443", says: true, want: "127.0.0.1:7443"},
+		{config: "127.0.0.1:0", listening: "127.0.0.1:54321", says: true, want: "127.0.0.1:54321"},
+		{config: "[::]:0", listening: "[::]:54321", says: true, want: "127.0.0.1:54321"},
+		{config: "127.0.0.1:0", says: true, code: "performance.edge_not_listening"},
+		{config: "127.0.0.1:0", code: "performance.edge_not_listening"},
+		{config: "203.0.113.5:443", code: "performance.edge_not_local"},
+	} {
+		e.Services.Config.Edge.HTTPS = c.config
+		e.Services.Edge = e.edge
+		if c.says {
+			e.Services.Edge = listeningEdge{fakeEdge: e.edge, https: c.listening}
+		}
+		got, err := e.m.edgeHTTPS(ctx)
+		if c.code != "" {
+			if string(i18n.From(err).Code) != c.code {
+				t.Errorf("%q listening on %q: %q, %v", c.config, c.listening, got, err)
+			}
+			continue
+		}
+		if err != nil || got != c.want {
+			t.Errorf("%q listening on %q: %q, %v; want %q", c.config, c.listening, got, err, c.want)
+		}
+	}
+
+	// A test runs against an edge whose port the system picked.
+	e.Services.Config.Edge.HTTPS = "127.0.0.1:0"
+	e.Services.Edge = listeningEdge{fakeEdge: e.edge, https: "127.0.0.1:54321"}
+	s := e.site(t, "shop", nil)
+	id := store.NewID(CapacityTest.Info().Prefix)
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: CapacityTest.Name(), ID: id, Scope: e.scope,
+		Spec: modulestest.JSON(t, CapacityTestSpec{Site: s.ID, MaxConcurrency: 20, Steps: 2, StepSeconds: 5})}}})
+	cs := e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: CapacityTest.Name(), ID: id, Action: "run"}}})
+	var run CapacityRun
+	if err := json.Unmarshal(cs.Changes[0].Output, &run); err != nil {
+		t.Fatal(err)
+	}
+	if len(run.Steps) == 0 || run.CapacityRPS <= 0 {
+		t.Errorf("run against an edge on a port the system picked: %+v", run)
+	}
+}
+
 // Each step of a capacity test runs oha as nobody in a unit of its own,
 // within the slice of the site's account and with limits of its own, able
 // to reach the machine's own addresses only. A test runs alone on its

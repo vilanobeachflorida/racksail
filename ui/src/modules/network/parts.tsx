@@ -63,9 +63,11 @@ export function Values({ values, none }: { values?: readonly string[] | null; no
       </span>
     );
   }
+  // A value shows once, as lists put together, such as the addresses the
+  // firewall allows and those bans ignore, can both hold it.
   return (
     <ul className="flex flex-wrap gap-1">
-      {values.map((v) => (
+      {[...new Set(values)].map((v) => (
         <li key={v}>
           <Badge variant="outline">
             <Mono>{v}</Mono>

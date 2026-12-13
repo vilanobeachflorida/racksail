@@ -1084,16 +1084,28 @@ func (m *Module) tidy(ctx context.Context, w *world, settings Settings, now time
 }
 
 // edgeHTTPS is where the edge serves HTTPS on this machine's loopback
-// address, which capacity tests send their requests to.
-func (m *Module) edgeHTTPS() (string, error) {
+// address, which capacity tests send their requests to. Where the edge
+// says it listens comes first: an address whose port is left to the
+// system, as racksail dev's can be, has its port known only from there.
+func (m *Module) edgeHTTPS(ctx context.Context) (string, error) {
 	svc := m.services()
 	addr := "[::]:443"
 	if svc != nil && svc.Config.Edge.HTTPS != "" {
 		addr = svc.Config.Edge.HTTPS
 	}
+	if svc != nil {
+		if l, ok := svc.Edge.(edge.Listener); ok {
+			if _, bound, err := l.Listening(ctx); err == nil && bound != "" {
+				addr = bound
+			}
+		}
+	}
 	u, err := url.Parse("https://" + addr)
 	if err != nil || u.Port() == "" {
 		return "", fmt.Errorf("the edge's HTTPS address %q has no port", addr)
+	}
+	if u.Port() == "0" {
+		return "", ErrEdgeNotListening.New("address", addr)
 	}
 	host := u.Hostname()
 	switch host {

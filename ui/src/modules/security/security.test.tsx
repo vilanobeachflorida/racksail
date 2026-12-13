@@ -379,7 +379,7 @@ describe("security scanning", () => {
     show(api, "/security/scans");
     expect(await screen.findByText("nightly")).toBeTruthy();
     expect(screen.getByText("Web shells and malware")).toBeTruthy();
-    expect(screen.getByText("Every day at 3:00 UTC, and on uploads")).toBeTruthy();
+    expect(screen.getByText("Every day at 3:00 UTC, and on new files")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute(
       "href",
       "/security/scans/secscan_1/edit",

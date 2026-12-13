@@ -670,6 +670,10 @@ describe("the settings", () => {
       expect(body).toEqual({ spec: { logs: { accessDays: 90 } }, scope: { level: "server" } }),
     );
     expect(new URL(url).searchParams.get("dryRun")).toBe("true");
+    // The preview shows what the change does, in the screens' words.
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("Create monitoring settings")).toBeInTheDocument();
+    expect(within(dialog).getByText("Low risk")).toBeInTheDocument();
   });
 });
 
