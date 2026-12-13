@@ -205,6 +205,55 @@ func TestRenderStaticWithRules(t *testing.T) {
 	golden(t, "static-rules.txt", renderAll(t, c))
 }
 
+// The edge serves a framework's own files itself, such as Next.js's
+// /_next/static, apart from the app, so the site's rules hold for them as
+// for the rest of it: who may reach them, its protected paths, bots and
+// firewall, and the look of the edge's pages there.
+func TestFrameworkFilesKeepTheSitesRules(t *testing.T) {
+	for _, fw := range []struct {
+		stack                    Stack
+		framework, version, path string
+	}{
+		{StackNode, "nextjs", "", "/_next/static"},
+		{StackPython, "django", "3.13", "/static"},
+		{StackRuby, "rails", "3.3", "/assets"},
+	} {
+		st := verified("app.example.com")
+		st.EntryPoints = map[string]string{"wsgi": "app.wsgi"}
+		c := configFor(t, testID(40), SiteSpec{
+			Name: "app", Domains: []SiteDomain{{Name: "app.example.com"}}, Stack: fw.stack, Framework: fw.framework,
+			Runtime: RuntimeRef{Version: fw.version}, Source: SiteSource{Type: SourceUpload}, Release: "r1",
+			Rules: SiteRules{
+				Protected: []ProtectedPath{{Path: "/", Users: []string{"ann"}}},
+				Access:    []AccessRule{{Deny: []string{"192.0.2.0/24"}}},
+				Bots:      &BotRules{AI: "block"}, WAF: "block",
+			},
+		}, st, func(in *siteInputs) {
+			in.Credentials = credentials{"/": {"ann": "$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5BWgeQ0Q6nKkS7LmTQ5Q5yYQZj1Wy"}}
+		})
+		routes, err := siteRoutes(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var main *edge.Rules
+		static := 0
+		for _, r := range routes {
+			switch {
+			case r.ID == "main":
+				main = r.Rules
+			case r.Handler.Type == edge.HandleStatic && r.Path == fw.path:
+				static++
+				if r.Rules == nil || len(r.Rules.Protected) != 1 || len(r.Rules.Access) != 1 || r.Rules.Bots == nil || r.Rules.WAF != edge.WAFBlock || r.Rules.ErrorTemplate == "" {
+					t.Errorf("%s: the route %s serves %s without the site's rules: %+v", fw.framework, r.ID, fw.path, r.Rules)
+				}
+			}
+		}
+		if static == 0 || main == nil {
+			t.Fatalf("%s: no route serves %s, or the site has no main route: %+v", fw.framework, fw.path, routes)
+		}
+	}
+}
+
 // The edge reads every account's sites, and an account can make anything
 // below its own directory a link, so every route the edge serves a site's
 // files on keeps them within the account's directory.

@@ -499,9 +499,12 @@ func siteRoutes(c *siteConfig) ([]edge.Route, error) {
 	add("redirect", c.Hosts.Redirect, false, redirect)
 	add("redirect", c.Hosts.RedirectAsk, true, redirect)
 	if !c.Suspended && c.Rules.Maintenance == nil {
+		// A framework's files are part of the site, so the site's rules
+		// hold for them too: who may reach them, its protected paths, bots
+		// and firewall, and the look of the edge's own pages.
 		for i, s := range c.Static {
 			static := edge.Route{
-				Path: s.Path, Priority: 1, Headers: c.Headers,
+				Path: s.Path, Priority: 1, Headers: c.Headers, Rules: c.Rules,
 				Handler: edge.Handler{Type: edge.HandleStatic, Root: path.Join(c.Live, s.Dir), Within: c.within(), StripPath: true},
 			}
 			add("static-"+strconv.Itoa(i), c.Hosts.Serve, false, static)
