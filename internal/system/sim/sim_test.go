@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"io/fs"
@@ -475,6 +476,65 @@ func TestDisksAndPools(t *testing.T) {
 	}
 	if err := b.Disks.Wipe(ctx, "/dev/nvme1n1p2"); err == nil {
 		t.Error("wiping a mounted partition must fail")
+	}
+}
+
+// A disc in an optical drive is listed apart from the disks, mounts, and
+// stays out of reach of everything done to disks.
+func TestDiscs(t *testing.T) {
+	ctx := context.Background()
+	m, b := newMachine(t)
+	disks, err := b.Disks.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cd := system.Disk{Name: "sr0", Model: "SIM DVD-ROM", Serial: "SIMCD1", SizeBytes: 1 << 20, Transport: "sata", FSType: "iso9660", Label: "RACKSAIL"}
+	if err := m.AddDisc(cd); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.AddDisc(cd); !errors.Is(err, system.ErrExists) {
+		t.Errorf("a second disc in the same drive: %v", err)
+	}
+	if err := m.AddDisc(system.Disk{Name: disks[0].Name}); !errors.Is(err, system.ErrExists) {
+		t.Errorf("a disc where a disk is: %v", err)
+	}
+	if after, err := b.Disks.List(ctx); err != nil || len(after) != len(disks) {
+		t.Errorf("disks with a disc in = %d, %v; want %d", len(after), err, len(disks))
+	}
+	discs, err := b.Disks.Optical(ctx)
+	if err != nil || len(discs) != 1 {
+		t.Fatalf("discs = %+v, %v", discs, err)
+	}
+	if d := discs[0]; d.Path != "/dev/sr0" || !d.Removable || d.FSType != "iso9660" || d.ByID == "" {
+		t.Errorf("disc = %+v", d)
+	}
+	if err := b.Disks.Wipe(ctx, "/dev/sr0"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("wiping a disc: %v", err)
+	}
+	if err := b.Files.Mkdir(ctx, "/mnt/cd", 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Mounts.Mount(ctx, system.Mount{Source: "/dev/sr0", Target: "/mnt/cd", FSType: "vfat"}); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("mounting a disc as what it doesn't hold: %v", err)
+	}
+	if err := b.Mounts.Mount(ctx, system.Mount{Source: discs[0].ByID, Target: "/mnt/cd", FSType: "iso9660", Options: []string{"ro"}}); err != nil {
+		t.Fatal(err)
+	}
+	if discs, _ := b.Disks.Optical(ctx); len(discs) != 1 || !slices.Equal(discs[0].MountPoints, []string{"/mnt/cd"}) {
+		t.Errorf("a mounted disc = %+v", discs)
+	}
+	m.mu.Lock()
+	data, err := json.Marshal(m.snapshot())
+	m.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := load(data, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if discs, err := loaded.Backend().Disks.Optical(ctx); err != nil || len(discs) != 1 || discs[0].Label != "RACKSAIL" {
+		t.Errorf("discs after loading = %+v, %v", discs, err)
 	}
 }
 

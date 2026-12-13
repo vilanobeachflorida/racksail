@@ -921,6 +921,10 @@ func (s simMounts) Mount(ctx context.Context, mt system.Mount) error {
 	if strings.HasPrefix(mt.Source, "/dev/") {
 		d, p := m.findDevice(mt.Source)
 		if d == nil {
+			// A disc mounts too, though nothing else reaches it.
+			d = m.findDisc(mt.Source)
+		}
+		if d == nil {
 			return notFound("device " + mt.Source)
 		}
 		fstype, kernelPath := d.FSType, d.Path
@@ -1163,6 +1167,21 @@ func (s simDisks) List(ctx context.Context) ([]system.Disk, error) {
 			c.Partitions[j].MountPoints = m.mountPointsOf(c.Partitions[j].Path)
 			c.Partitions[j].Holders = m.holdersOf(c.Partitions[j].Path)
 		}
+		out[i] = c
+	}
+	return out, nil
+}
+
+func (s simDisks) Optical(ctx context.Context) ([]system.Disk, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer m.mu.Unlock()
+	out := make([]system.Disk, len(m.discs))
+	for i, d := range m.discs {
+		c := *d
+		c.MountPoints = m.mountPointsOf(d.Path)
 		out[i] = c
 	}
 	return out, nil

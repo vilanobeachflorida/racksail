@@ -746,7 +746,7 @@ func TestDisksParsing(t *testing.T) {
 	 {"name":"sda","path":"/dev/sda","type":"disk","size":4000787030016,"model":"HDD 4TB ","serial":"H1","rota":true,"tran":"sata","rm":false,"mountpoints":[null]},
 	 {"name":"zram0","path":"/dev/zram0","type":"disk","size":1024,"mountpoints":["[SWAP]"]},
 	 {"name":"loop0","path":"/dev/loop0","type":"loop","size":1}]}`)
-	disks, err := parseLsblk(modern, map[string]string{"sda": "/dev/disk/by-id/ata-HDD_4TB_H1"})
+	disks, err := parseLsblk(modern, map[string]string{"sda": "/dev/disk/by-id/ata-HDD_4TB_H1"}, lsblkDisk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +768,7 @@ func TestDisksParsing(t *testing.T) {
 	 {"name":"sdc","path":"/dev/sdc","type":"disk","size":1000,"mountpoints":[null],"children":[
 	  {"name":"sdc1","path":"/dev/sdc1","type":"part","partn":1,"fstype":"crypto_LUKS","mountpoints":[null],"children":[
 	   {"name":"luks-1","path":"/dev/mapper/luks-1","type":"crypt","mountpoints":[null]}]}]}]}`)
-	disks, err = parseLsblk(layered, nil)
+	disks, err = parseLsblk(layered, nil, lsblkDisk)
 	if err != nil || len(disks) != 3 {
 		t.Fatalf("layered disks = %+v, %v", disks, err)
 	}
@@ -782,9 +782,29 @@ func TestDisksParsing(t *testing.T) {
 		t.Errorf("an encrypted partition = %+v", disks[2])
 	}
 	old := []byte(`{"blockdevices":[{"name":"sdb","path":"/dev/sdb","type":"disk","size":"1000","rota":"1","rm":"0","mountpoints":[null]}]}`)
-	disks, err = parseLsblk(old, nil)
+	disks, err = parseLsblk(old, nil, lsblkDisk)
 	if err != nil || disks[0].SizeBytes != 1000 || !disks[0].Rotational {
 		t.Errorf("old lsblk format = %+v, %v", disks, err)
+	}
+	// A virtual machine's CD drive is no disk, though an ISO image given to
+	// it as a USB disk is. An empty drive has no filesystem.
+	drives := []byte(`{"blockdevices":[
+	 {"name":"sda","path":"/dev/sda","type":"disk","size":921600,"model":"QEMU HARDDISK","serial":"vdisk2","wwn":null,"rota":true,"tran":"usb","rm":false,"fstype":"iso9660","label":"RACKSAIL","uuid":"2026-12-13-14-15-26-00","partuuid":null,"partn":null,"mountpoints":[null]},
+	 {"name":"sr0","path":"/dev/sr0","type":"rom","size":400934912,"model":"QEMU DVD-ROM","serial":"QM00001","wwn":null,"rota":true,"tran":"sata","rm":true,"fstype":"iso9660","label":"RACKSAIL","uuid":"2026-12-07-15-06-03-00","partuuid":null,"partn":null,"mountpoints":[null]},
+	 {"name":"sr1","path":"/dev/sr1","type":"rom","size":1073741312,"model":"QEMU DVD-ROM","serial":"QM00003","rota":true,"tran":"sata","rm":true,"mountpoints":[null]}]}`)
+	disks, err = parseLsblk(drives, nil, lsblkDisk)
+	if err != nil || len(disks) != 1 || disks[0].Name != "sda" {
+		t.Errorf("disks beside CD drives = %+v, %v", disks, err)
+	}
+	discs, err := parseLsblk(drives, map[string]string{"sr0": "/dev/disk/by-id/ata-QEMU_DVD-ROM_QM00001"}, lsblkROM)
+	if err != nil || len(discs) != 2 {
+		t.Fatalf("CD drives = %+v, %v", discs, err)
+	}
+	if d := discs[0]; d.Path != "/dev/sr0" || d.FSType != "iso9660" || d.Label != "RACKSAIL" || !d.Removable || d.System || d.ByID == "" {
+		t.Errorf("a CD drive with a disc = %+v", d)
+	}
+	if d := discs[1]; d.Path != "/dev/sr1" || d.FSType != "" || len(d.Partitions) != 0 {
+		t.Errorf("an empty CD drive = %+v", d)
 	}
 	report, err := parseSmartctl([]byte(`{"smart_support":{"available":true,"enabled":true},"smart_status":{"passed":true},"temperature":{"current":36},"power_on_time":{"hours":1200},
 	 "ata_smart_attributes":{"table":[{"id":5,"name":"Reallocated_Sector_Ct","value":100,"worst":100,"thresh":10,"when_failed":"","raw":{"value":0}},{"id":197,"name":"Current_Pending_Sector","value":1,"worst":1,"thresh":0,"when_failed":"now","raw":{"value":8}}]}}`))
