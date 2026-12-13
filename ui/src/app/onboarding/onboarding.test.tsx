@@ -966,15 +966,69 @@ describe("the setup wizard", () => {
       states: { web: "on", migration: "off" },
     });
     expect(await screen.findByRole("heading", { name: "Get started" })).toBeInTheDocument();
+    // A site belongs to an account, which comes first.
+    const choices = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(choices.indexOf("/accounts?new=1")).toBeLessThan(choices.indexOf("/web/sites/new"));
     expect(await screen.findByRole("link", { name: /Create a site/ })).toHaveAttribute(
       "href",
       "/web/sites/new",
     );
-    expect(screen.queryByRole("link", { name: /Start a migration/ })).not.toBeInTheDocument();
+    // Migration is off, so its choice leads to the screen that turns it on.
+    expect(screen.getByRole("link", { name: /Start a migration/ })).toHaveAttribute(
+      "href",
+      "/migration",
+    );
     expect(screen.queryByRole("button", { name: "Skip this step" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Finish setup" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
     expect(saved).toEqual([{ finished: true }]);
+  });
+
+  it("offers a first step for what each profile turned on", async () => {
+    const done = Object.fromEntries(stepIds.slice(0, -1).map((id) => [id, "done"]));
+    const api = fakeApi({ "GET /api/v1/setup": () => json(wizard(done)) });
+    const titles = [
+      "Open an account",
+      "Create a site",
+      "Add a mail domain",
+      "Add a DNS zone",
+      "Create a virtual machine",
+      "Install an app",
+      "Start a migration",
+      "Choose modules",
+    ];
+    const choices = async (states: Record<string, "on" | "off">) => {
+      const view = renderShell({
+        modules: [],
+        messages: shellMessages,
+        api,
+        path: "/welcome",
+        states,
+      });
+      await screen.findByRole("heading", { name: "Get started" });
+      const names = screen.getAllByRole("link").flatMap((link) => {
+        const title = titles.find((t) => link.textContent?.startsWith(t));
+        return title ? [`${title} ${link.getAttribute("href")}`] : [];
+      });
+      view.unmount();
+      return names;
+    };
+    // The mail server's profile.
+    expect(await choices({ mail: "on", dns: "on", backups: "on", network: "on" })).toEqual([
+      "Open an account /accounts?new=1",
+      "Add a mail domain /mail/domains/new",
+      "Add a DNS zone /dns/zones/new",
+      "Start a migration /migration",
+    ]);
+    // A virtualization host's.
+    expect(await choices({ vms: "on", containers: "on", storage: "on", network: "on" })).toEqual([
+      "Create a virtual machine /vms/machines/new",
+    ]);
+    // The minimal profile turns on nothing that adds anything.
+    expect(await choices({ network: "on" })).toEqual(["Choose modules /settings/modules"]);
+    expect(await choices({ web: "on", migration: "on" })).toContain(
+      "Start a migration /migration/new",
+    );
   });
 
   it("is offered on the home screen until it's finished", async () => {
