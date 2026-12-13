@@ -37,7 +37,10 @@ import (
 // messages what is typed and the terminal's size, as the panel's other
 // terminals speak. Every terminal is logged with who opened it, from where
 // and for how long, and closes after the idle time the settings give; what
-// a root terminal shows is kept too.
+// a root terminal shows is kept too. An open terminal closes as soon as
+// it couldn't be opened any more: the sign-in it was opened with ended,
+// its person lost the permission, the root terminal was turned off or the
+// account's shell access went.
 
 // ticketTTL is how long a ticket waits to be used.
 const ticketTTL = time.Minute
@@ -491,7 +494,6 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	}
 	defer con.Close()
 
-	settings := m.settingsOf(ctx)
 	clock := m.terminals.now
 	session := TerminalSession{
 		ID: randomHex(16), Kind: tk.kind, Account: tk.account, Slug: tk.slug, Actor: actor.String(), ActorName: actorName(actor),
@@ -521,10 +523,15 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	m.terminals.add(&liveTerminal{id: session.ID, kind: tk.kind, account: tk.account, stop: end})
 	defer m.terminals.remove(session.ID)
 
-	// Close the terminal once nobody has typed in it for the idle time.
-	// What it shows doesn't count, nor does resizing it: a program that
-	// keeps drawing, as top or tail -f do, would keep a terminal someone
-	// walked away from open for ever.
+	// Every little while the terminal looks whether it may stay open. It
+	// closes once nobody has typed in it for the idle time the settings
+	// give now: what it shows doesn't count, nor does resizing it, as a
+	// program that keeps drawing, as top or tail -f do, would keep a
+	// terminal someone walked away from open for ever. It closes too once
+	// it couldn't be opened any more (mayKeep). Typing counts as the
+	// session's activity, so someone working in the terminal alone isn't
+	// signed out for being idle.
+	checked := typed
 	go func() {
 		ticker := time.NewTicker(m.terminals.idleCheck)
 		defer ticker.Stop()
@@ -533,11 +540,21 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				now := clock()
 				mu.Lock()
-				idle := clock().Sub(typed) >= settings.idleTimeout()
+				last := typed
 				mu.Unlock()
-				if idle {
+				settings := m.settingsOf(ctx)
+				if now.Sub(last) >= settings.idleTimeout() {
 					end("idle", fmt.Sprintf("The terminal was idle for %d minutes.", settings.TerminalIdleMinutes))
+					return
+				}
+				if rec, ok := svc.Identity.(auth.ActivityRecorder); ok && last.After(checked) {
+					rec.RecordActivity(ctx, actor)
+				}
+				checked = now
+				if why, msg := m.mayKeep(ctx, svc, tk, actor); why != "" {
+					end(why, msg)
 					return
 				}
 			}
@@ -651,6 +668,90 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 		Type: EventTerminalClosed, Severity: events.SeverityInfo, Scope: scope, Actor: actor,
 		Message: "A terminal " + actorName(actor) + " opened closed.",
 	}, TerminalEvent{Session: session.ID, Kind: tk.kind, Account: tk.account, Reason: why, Seconds: int64(ended.Sub(session.Started).Seconds())})
+}
+
+// Why an open terminal closes once it couldn't be opened any more.
+const (
+	reasonSignedOut   = "signed_out"
+	reasonDenied      = "denied"
+	reasonRootOff     = "root_off"
+	reasonNoShell     = "no_shell"
+	reasonSuspended   = "suspended"
+	msgSignedOut      = "The sign-in this terminal was opened with ended."
+	msgDenied         = "You may no longer open this terminal."
+	msgRootOff        = "The root terminal was turned off in the settings of Files and terminal."
+	msgNoShell        = "The account's shell access was turned off."
+	msgSuspendedShell = "The account was suspended."
+)
+
+// mayKeep says why an open terminal can't stay open, and "" while it may:
+// the session or token it was opened with still works, its person still
+// holds the permission it takes, with the grants they have now, the root
+// terminal is still on, and an account's shell access is still there and
+// the account not held back.
+func (m *Module) mayKeep(ctx context.Context, svc *modules.Services, tk ticket, actor *auth.Actor) (reason, message string) {
+	now := current(ctx, svc, actor)
+	if now == nil {
+		return reasonSignedOut, msgSignedOut
+	}
+	perm, target := PermRootTerminal, auth.Target{Scope: store.ServerScope()}
+	if tk.kind == terminalAccount {
+		perm, target = PermTerminal, auth.Target{Scope: store.AccountScope(tk.account)}
+	}
+	if svc.Authorizer != nil && svc.Authorizer.Authorize(ctx, now, perm, target) != nil {
+		return reasonDenied, msgDenied
+	}
+	if tk.kind == terminalRoot {
+		if !m.settingsOf(ctx).RootTerminal {
+			return reasonRootOff, msgRootOff
+		}
+		return "", ""
+	}
+	if svc.Store != nil {
+		if _, err := m.shellOf(ctx, svc.Store, tk.account); ErrNoShell.Is(err) {
+			return reasonNoShell, msgNoShell
+		}
+	}
+	if ErrSuspended.Is(m.checkHeld(ctx, svc, tk.account)) {
+		return reasonSuspended, msgSuspendedShell
+	}
+	return "", ""
+}
+
+// current is the person a terminal was opened for as they are now: nobody
+// once the session or token it was opened with ended, or once they were
+// turned off or removed, and otherwise with the grants they have now, an
+// API token's narrowed as signing in with it narrows them. Without the
+// directory of users, they are as they were.
+func current(ctx context.Context, svc *modules.Services, actor *auth.Actor) *auth.Actor {
+	person := actor.User
+	if actor.Type == auth.ActorUser {
+		person = actor.ID
+	}
+	if svc.Identity == nil || person == "" {
+		return actor
+	}
+	if signIns, ok := svc.Identity.(auth.SignInChecker); ok && !signIns.SignedIn(ctx, actor) {
+		return nil
+	}
+	u, err := svc.Identity.User(ctx, person)
+	if err != nil || u.Disabled {
+		return nil
+	}
+	now := actor.Clone()
+	switch actor.Type {
+	case auth.ActorUser:
+		now.Grants = u.Grants
+	case auth.ActorToken:
+		var covers func(ctx context.Context, outer, inner store.Scope) (bool, error)
+		if gc, ok := svc.Authorizer.(auth.GrantChecker); ok {
+			covers = gc.Covers
+		}
+		if now.Grants, err = auth.TokenGrants(ctx, u.Grants, actor.Limit, actor.Accounts, covers); err != nil {
+			return actor
+		}
+	}
+	return now
 }
 
 // actorName is the username the logs show.

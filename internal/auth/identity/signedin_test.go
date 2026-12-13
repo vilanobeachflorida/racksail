@@ -115,3 +115,36 @@ func TestSignedIn(t *testing.T) {
 		t.Error("a person signed in without a session")
 	}
 }
+
+// What a person does through a session outside the panel's requests, such
+// as typing in a terminal they opened, keeps the session from going idle
+// as their requests do, but brings back no session that went idle or ended.
+func TestRecordActivity(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	h.admin("ada")
+	dir := h.svc.Directory()
+	checker, recorder := dir.(auth.SignInChecker), dir.(auth.ActivityRecorder)
+	actor, _ := h.signIn("ada")
+	for range 3 {
+		h.clock.add(40 * time.Minute)
+		recorder.RecordActivity(ctx, actor)
+		if !checker.SignedIn(ctx, actor) {
+			t.Fatal("a session someone kept working in went idle")
+		}
+	}
+	h.clock.add(61 * time.Minute)
+	recorder.RecordActivity(ctx, actor)
+	if checker.SignedIn(ctx, actor) {
+		t.Error("working in a session brought it back once it was idle")
+	}
+	actor, _ = h.signIn("ada")
+	if err := h.svc.SignOut(ctx, actor); err != nil {
+		t.Fatal(err)
+	}
+	recorder.RecordActivity(ctx, actor)
+	if checker.SignedIn(ctx, actor) {
+		t.Error("working in a session brought it back once it was signed out of")
+	}
+	recorder.RecordActivity(ctx, nil)
+}

@@ -71,13 +71,13 @@ SFTP clients and `scp` work with the shell's sign-in too, and run in the same sa
 
 **Files → Terminal** opens the account's shell in the browser. It opens in the account's folder, or in the folder the file manager was in for **Terminal here**. Opening a terminal takes the permission to open terminals of the account, and an account without shell access offers to turn it on.
 
-A terminal nobody types in for 15 minutes closes, even while a program in it keeps showing something, such as `top` or `tail -f`; the settings change how long. Each terminal is recorded in the **terminal log**, with who opened it, from which address, when and for how long, and why it closed. Terminals that were open when the panel restarted, such as for an update, show as cut off by the restart.
+A terminal nobody types in for 15 minutes closes, even while a program in it keeps showing something, such as `top` or `tail -f`; the settings change how long, for the terminals open then too. Typing in a terminal counts as using the panel, so someone working in it alone isn't signed out for being idle. An open terminal also closes as soon as it couldn't be opened any more: when the sign-in it was opened with ends, as when its person signs out, their session is ended or they are turned off, when they lose the permission to open it, and when the account's shell access is turned off. Each terminal is recorded in the **terminal log**, with who opened it, from which address, when and for how long, and why it closed. Terminals that were open when the panel restarted, such as for an update, show as cut off by the restart.
 
 ### The root terminal
 
 Admins whose role lets them open it get **The server** beside the account's shell: the server's own sign-in prompt, where you sign in as `root`, or another user of the server, with its password. You confirm it's you before it opens, as for other sensitive actions in the panel. The panel never signs you in on its own, so the root terminal is no way around the server's passwords.
 
-The terminal log keeps what a root terminal showed, up to 4 MiB of it, and **Play back** shows it again. What was typed but not shown, such as a password, isn't kept. Turn the root terminal off in the module's settings to take it away from everyone.
+The terminal log keeps what a root terminal showed, up to 4 MiB of it, and **Play back** shows it again. What was typed but not shown, such as a password, isn't kept. Turn the root terminal off in the module's settings to take it away from everyone; root terminals open then close.
 
 ## Suspended accounts
 

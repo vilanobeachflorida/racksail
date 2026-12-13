@@ -141,6 +141,15 @@ type SignInChecker interface {
 	SignedIn(ctx context.Context, actor *Actor) bool
 }
 
+// ActivityRecorder records that a person acted through the session they
+// signed in with, outside the panel's requests, as typing in a terminal
+// they opened is: it counts as the session's activity, as their requests
+// do, so the session doesn't go idle while they work. A session already
+// idle or ended stays so. The panel's directory of users is one.
+type ActivityRecorder interface {
+	RecordActivity(ctx context.Context, actor *Actor)
+}
+
 // Directory answers what modules need to know about the panel's users,
 // such as which SSH keys may reach an account's files.
 type Directory interface {

@@ -30,7 +30,7 @@ func (m *Module) held(ctx context.Context, acctID store.ID, state string) {
 	if err != nil {
 		return
 	}
-	closed := m.terminals.closeAccount(acct.ID, "suspended", "The account was suspended.")
+	closed := m.terminals.closeAccount(acct.ID, reasonSuspended, msgSuspendedShell)
 	var res SessionsEnded
 	client, err := agentFor(ctx, svc, acct)
 	if err == nil {
