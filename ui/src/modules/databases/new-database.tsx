@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Database } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
+import { NoAccountYet } from "@/app/identity/no-account";
 import { createResource, listResources } from "@/app/screens/resources/api";
 import { newResourceID } from "@/app/screens/resources/ids";
 import { useKinds } from "@/app/screens/resources/kinds";
@@ -106,15 +107,30 @@ function NewDatabase() {
         version: p.version,
       }),
     });
+  const header = (
+    <header className="flex flex-col gap-1">
+      <h1 className="font-semibold text-2xl">{intl.formatMessage(m("databases.new.title"))}</h1>
+      <p className="text-muted-foreground">{intl.formatMessage(m("databases.new.description"))}</p>
+    </header>
+  );
+  if (accounts.data.length === 0) {
+    return (
+      <div className="mx-auto flex max-w-2xl flex-col gap-6">
+        {header}
+        <NoAccountYet
+          icon={Database}
+          title={intl.formatMessage(m("databases.new.noAccount"))}
+          help={intl.formatMessage(m("databases.new.noAccountHelp"))}
+          ask={intl.formatMessage(m("databases.new.noAccountAsk"))}
+          open={intl.formatMessage(m("databases.new.openAccount"))}
+        />
+      </div>
+    );
+  }
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="font-semibold text-2xl">{intl.formatMessage(m("databases.new.title"))}</h1>
-        <p className="text-muted-foreground">
-          {intl.formatMessage(m("databases.new.description"))}
-        </p>
-      </header>
-      {(accounts.data?.length ?? 0) > 1 ? (
+      {header}
+      {accounts.data.length > 1 ? (
         <Field label={intl.formatMessage(m("databases.new.account"))}>
           {(control) => (
             <Select

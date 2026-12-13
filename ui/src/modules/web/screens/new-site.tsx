@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, FolderUp, GitBranch, PencilLine, Store } from "lucide-react";
+import { ArrowLeft, FolderUp, GitBranch, Globe, PencilLine, Store } from "lucide-react";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
+import { NoAccountYet } from "@/app/identity/no-account";
 import { createResource, listResources } from "@/app/screens/resources/api";
 import { newResourceID } from "@/app/screens/resources/ids";
 import { useKinds } from "@/app/screens/resources/kinds";
@@ -131,6 +132,10 @@ function NewSite() {
     enabled: accountKind !== undefined,
   });
   const accountChoices = accounts.data?.items ?? [];
+  // Someone who may not list the accounts has none to give a site either.
+  const noAccount =
+    (accounts.isSuccess && accountChoices.length === 0) ||
+    (accounts.isError && isForbidden(accounts.error));
   const chosenAccount =
     account || (accountChoices.length === 1 ? (accountChoices[0]?.id ?? "") : "");
 
@@ -163,7 +168,7 @@ function NewSite() {
   }
 
   const accountPicker =
-    accountChoices.length > 1 || (accounts.isSuccess && accountChoices.length === 0) ? (
+    accountChoices.length > 1 ? (
       <Field label={intl.formatMessage(m("web.new.account"))} check={problems.account}>
         <Select value={account} onValueChange={setAccount}>
           <SelectTrigger>
@@ -256,7 +261,15 @@ function NewSite() {
         />
       ) : null}
 
-      {step === 1 ? (
+      {noAccount ? (
+        <NoAccountYet
+          icon={Globe}
+          title={intl.formatMessage(m("web.new.noAccount"))}
+          help={intl.formatMessage(m("web.new.noAccountHelp"))}
+          ask={intl.formatMessage(m("web.new.noAccountAsk"))}
+          open={intl.formatMessage(m("web.new.openAccount"))}
+        />
+      ) : step === 1 ? (
         <div className="flex flex-col gap-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <SourceChoice

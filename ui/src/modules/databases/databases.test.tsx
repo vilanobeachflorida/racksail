@@ -789,4 +789,21 @@ describe("a new database", () => {
     });
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
+
+  it("leads to opening an account first, while there's none", async () => {
+    const api = fakeApi({
+      "GET /api/v1/kinds": () =>
+        json({ kinds: [...kinds, kind("core.account", "accounts", "acct", "/api/v1/accounts")] }),
+      "GET /api/v1/accounts": () => json({ items: [] }),
+    });
+    renderPart(NewDatabase, {}, api);
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Open an account first" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open an account" })).toHaveAttribute(
+      "href",
+      "/accounts?new=1",
+    );
+    expect(screen.queryByRole("button", { name: "Create database" })).not.toBeInTheDocument();
+  });
 });

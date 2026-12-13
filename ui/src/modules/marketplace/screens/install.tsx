@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ArrowLeft, Check } from "lucide-react";
+import { ArrowLeft, Check, Store } from "lucide-react";
 import { type FormEvent, useId, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
+import { NoAccountYet } from "@/app/identity/no-account";
 import { listResources } from "@/app/screens/resources/api";
 import { useKinds, valueAt } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
@@ -522,7 +523,15 @@ function Install() {
                 ))}
               </RadioGroup>
             ) : null}
-            {place === "account" ? (
+            {place === "account" && accounts.isSuccess && accountChoices.length === 0 ? (
+              <NoAccountYet
+                icon={Store}
+                title={intl.formatMessage(m("marketplace.install.noAccount"))}
+                help={intl.formatMessage(m("marketplace.install.noAccountHelp"))}
+                ask={intl.formatMessage(m("marketplace.install.noAccountAsk"))}
+                open={intl.formatMessage(m("marketplace.install.openAccount"))}
+              />
+            ) : place === "account" ? (
               <Field
                 label={intl.formatMessage(m("marketplace.install.account"))}
                 {...(show && placeProblem ? { error: placeProblem } : {})}

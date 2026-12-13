@@ -364,6 +364,42 @@ describe("the web module's screens", () => {
     });
   });
 
+  it("lead to opening an account before a site, while there's none", async () => {
+    show("/web/sites/new", { "GET /api/v1/core/accounts": () => json({ items: [] }) });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Open an account first" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open an account" })).toHaveAttribute(
+      "href",
+      "/accounts?new=1",
+    );
+    expect(screen.queryByRole("button", { name: /Continue/ })).not.toBeInTheDocument();
+  });
+
+  it("check a new site's fields, say how many need attention and go to the first", async () => {
+    const { sent } = show("/web/sites/new", {
+      "GET /api/v1/core/accounts": () =>
+        json({
+          items: [
+            { id: "acct_01k70000000000000000000001", kind: "core.account", spec: { name: "Acme" } },
+            { id: "acct_01k70000000000000000000002", kind: "core.account", spec: { name: "Beta" } },
+          ],
+        }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /Continue/ }));
+    const domain = screen.getByRole("textbox", { name: /Domain/ });
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
+    expect(await screen.findByText("4 fields need attention.")).toBeInTheDocument();
+    expect(screen.getByText("Choose the account the site belongs to.")).toBeInTheDocument();
+    expect(domain).toHaveFocus();
+    expect(domain).toHaveAttribute("aria-invalid", "true");
+    expect(sent.some((r) => r.method === "POST")).toBe(false);
+
+    await userEvent.type(domain, "blog.example.com");
+    expect(await screen.findByText("2 fields need attention.")).toBeInTheDocument();
+    expect(domain).not.toHaveAttribute("aria-invalid");
+  });
+
   it("follow what a site uses over its stream", async () => {
     const { live, sources } = fakeLive();
     show(`/web/sites/${shop.id}`, {}, live);
