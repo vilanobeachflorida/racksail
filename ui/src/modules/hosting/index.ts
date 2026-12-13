@@ -1,6 +1,8 @@
 // Every icon here is part of what the shell loads before it renders, so
-// the module uses icons the shell or other modules load already.
-import { ListChecks, Mail, Store, Users } from "lucide-react";
+// the module uses icons the shell or other modules load already, but for
+// notices' megaphone: mail's envelope, the one at hand, would make them
+// look like the Mail module's entry.
+import { ListChecks, Megaphone, Store, Users } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineModule } from "../types";
 import type messages from "./messages/en.json";
@@ -49,7 +51,7 @@ export default defineModule({
     {
       id: "notices",
       label: m("hosting.nav.notices"),
-      icon: Mail,
+      icon: Megaphone,
       to: "/notices",
       order: 3,
       permission: "hosting.notice.read",

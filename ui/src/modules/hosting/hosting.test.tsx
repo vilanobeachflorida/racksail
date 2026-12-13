@@ -417,6 +417,8 @@ describe("customer notices", () => {
     const list = within(nav).getByRole("list", { name: "Hosting business" });
     const link = within(list).getByRole("link", { name: "Notices" });
     expect(link).toHaveAttribute("href", "/hosting/notices");
+    // The kind's own icon, not the envelope of the Mail module's entry.
+    expect(link.querySelector("svg")).toHaveClass("lucide-megaphone");
     await user.click(link);
     expect(await screen.findByText("Planned maintenance on Sunday night")).toBeInTheDocument();
   });
