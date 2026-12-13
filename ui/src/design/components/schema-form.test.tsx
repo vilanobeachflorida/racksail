@@ -208,7 +208,10 @@ describe("the schema form", () => {
     await userEvent.type(screen.getByRole("textbox", { name: /Name/ }), "shop");
     const key = screen.getByRole("textbox", { name: /Key/ });
     expect(key.tagName).toBe("TEXTAREA");
-    await userEvent.type(key, "-----BEGIN PRIVATE KEY-----{enter}MIGH{enter}-----END PRIVATE KEY-----");
+    await userEvent.type(
+      key,
+      "-----BEGIN PRIVATE KEY-----{enter}MIGH{enter}-----END PRIVATE KEY-----",
+    );
     await userEvent.click(screen.getByRole("button", { name: "Upload" }));
     expect(onSubmit).toHaveBeenCalledWith({
       spec: { name: "shop" },
