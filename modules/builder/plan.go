@@ -288,7 +288,7 @@ func renderRelativeScripts(b *strings.Builder, runtime string) {
 	}
 	b.WriteString(`step 'Making the scripts run from wherever the bundle is'
 for f in "$PREFIX"/bin/*; do
-	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
 	first="$(head -n 1 "$f" | tr -d '\000')"
 	case "$first" in
 	"#!$PREFIX/bin/` + pattern + `"*)
@@ -479,7 +479,7 @@ func renderPHPCommands(b *strings.Builder) {
 	b.WriteString(`step 'Making PHP run from wherever the bundle is'
 mkdir -p "$PREFIX/libexec"
 for f in "$PREFIX"/bin/* "$PREFIX"/sbin/*; do
-	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
 	file -b "$f" | grep -q '^ELF' || continue
 	name="${f##*/}"
 	mv "$f" "$PREFIX/libexec/$name"
