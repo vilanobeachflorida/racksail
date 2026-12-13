@@ -3,7 +3,8 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { ChevronDown, History, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type IntlShape, useIntl } from "react-intl";
-import { useOnScreen } from "@/app/contributions";
+import { type OnScreen, useOnScreen } from "@/app/contributions";
+import { useSession } from "@/app/identity/session";
 import { useStepUp } from "@/app/identity/step-up";
 import { formatRelative } from "@/app/identity/util";
 import { useModuleLoading } from "@/app/modules";
@@ -22,6 +23,7 @@ import {
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ApiError } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import type { PanelSession } from "@/lib/api/session";
 import { errorMessage, problemMessage } from "@/lib/errors";
 import type { AssistantPanelProps } from "../types";
 import {
@@ -58,6 +60,34 @@ import { Composer, commands, mentionsOf } from "./composer";
 import { m } from "./ids";
 import { Markdown } from "./markdown";
 import { formatTokens } from "./parts";
+
+/**
+ * The accounts of one of the people of several accounts, whose
+ * conversations each reach only the account they are in; none for anyone
+ * else.
+ */
+function severalAccounts(session: PanelSession | null) {
+  const accounts = session?.accounts ?? [];
+  return session?.user.home?.level === "account" && accounts.length > 1 ? accounts : [];
+}
+
+/**
+ * The account a new conversation starts in, for one of the people of
+ * several accounts: the account of what is on screen, when it is one of
+ * theirs, so the assistant can reach it, or else the first of them, as the
+ * panel picks when none is named.
+ */
+export function newConversationAccount(
+  session: PanelSession | null,
+  shown: OnScreen | null,
+): string | undefined {
+  const accounts = severalAccounts(session);
+  const scope = shown?.resource?.scope;
+  if (scope?.level === "account" && accounts.some((a) => a.id === scope.id)) {
+    return scope.id;
+  }
+  return accounts.map((a) => a.id).sort()[0];
+}
 
 /** The conversation the dock shows, kept for the visit so it carries on where it was. */
 const storageKey = "racksail.ai.conversation";
@@ -393,12 +423,20 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
   const [docs, setDocs] = useState<{ query: string; hits: DocHit[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
-  const status = useStatus();
   const detail = useConversation(conversationId);
   const following = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
   const shown = useOnScreen();
+  // A conversation reaches only the account it is in: for one of the
+  // people of several accounts, the dock says which, and answers with
+  // what that account allows.
+  const { session } = useSession();
+  const accounts = severalAccounts(session);
+  const newAccount = newConversationAccount(session, shown);
+  const account = conversationId ? detail.data?.account : newAccount;
+  const accountName = accounts.find((a) => a.id === account)?.name;
+  const status = useStatus(true, accounts.length > 0 ? account : undefined);
   const path = useRouterState({ select: (s) => s.location.pathname });
   const kinds = useKinds();
   const shownKind = shown ? kinds.data?.find((k) => k.name === shown.kind) : undefined;
@@ -557,7 +595,7 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
     try {
       let id = conversationId;
       if (!id) {
-        const created = await createConversation(api, newMode ?? undefined);
+        const created = await createConversation(api, newMode ?? undefined, newAccount);
         id = created.id;
         queryClient.setQueryData<ConversationDetail>(conversationKey(id), created);
         keepConversation(id);
@@ -693,6 +731,9 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
       }
     } catch (err) {
       setFailure(err);
+      // The call may have been decided elsewhere, as in another tab, so
+      // what the conversation shows catches up rather than offering it.
+      void queryClient.invalidateQueries({ queryKey: conversationKey(conversationId) });
     } finally {
       setDeciding(null);
     }
@@ -812,6 +853,11 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
+        {accountName ? (
+          <span className="max-w-40 truncate text-muted-foreground">
+            {intl.formatMessage(m("ai.account"), { name: accountName })}
+          </span>
+        ) : null}
         {status.data ? (
           <span className="ms-auto text-muted-foreground">
             {status.data.budget !== undefined

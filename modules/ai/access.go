@@ -139,6 +139,191 @@ func (m *Module) authorizeIn(ctx context.Context, svc *modules.Services, perm au
 	return m.authorize(ctx, svc, perm, account)
 }
 
+// assistantActor is who the assistant acts as: the person, through the
+// assistant, for one conversation, with only the grants the conversation
+// has, and whether a reseller's grant gave way (assistantGrants). It never
+// counts as having confirmed who it is, so whatever needs that is left to
+// the person.
+func (m *Module) assistantActor(ctx context.Context, svc *modules.Services, person *auth.Actor, p party, model resolvedModel, conv store.ID) (*auth.Actor, bool, error) {
+	grants, narrowed, err := m.assistantGrants(ctx, svc, person, p, model)
+	if err != nil {
+		return nil, false, err
+	}
+	a := person.Clone()
+	a.Type, a.ID, a.Name, a.Source = auth.ActorAssistant, conv, "assistant", auth.SourceAssistant
+	a.User = person.Person()
+	if person.Type == auth.ActorUser {
+		a.UserName = person.Name
+	}
+	a.Grants = grants
+	a.SteppedUpAt = time.Time{}
+	return a, narrowed, nil
+}
+
+// assistantGrants are the person's grants as the assistant has them in a
+// conversation, which reach no further than the rules that were checked
+// for it:
+//
+//   - talking as an account, as one of its people or a reseller who named
+//     it does, the grants that reach the account, on it alone, a grant on
+//     a reseller as the account's owner, as an API token narrowed to
+//     accounts has it, so the conversation reaches none of the person's
+//     other accounts, whose plans and rules for the assistant weren't
+//     checked;
+//   - talking as a reseller, the grants on the reseller and its accounts,
+//     but for the accounts whose rules keep the conversation's model away
+//     (allowsModel). A grant on a reseller reaches all its accounts, so
+//     while one of them keeps the model away, the grant gives way to
+//     grants on the accounts that don't, and narrowed says so;
+//   - talking as the server, every grant: the server's people talk outside
+//     any account, held to the server's own settings.
+func (m *Module) assistantGrants(ctx context.Context, svc *modules.Services, person *auth.Actor, p party, model resolvedModel) (grants []auth.Grant, narrowed bool, err error) {
+	var authz auth.Authorizer
+	if svc != nil {
+		authz = svc.Authorizer
+	}
+	var out []auth.Grant
+	switch {
+	case p.Account != "":
+		account := store.AccountScope(p.Account)
+		for _, g := range person.Grants {
+			ok, err := covers(ctx, authz, g.Scope, account)
+			if err != nil {
+				return nil, false, err
+			}
+			if ok {
+				out = append(out, onAccount(g, p.Account))
+			}
+		}
+		return out, false, nil
+	case p.Reseller == "":
+		for _, g := range person.Grants {
+			out = append(out, g.Clone())
+		}
+		return out, false, nil
+	}
+	kept, err := keptAway(ctx, svc.Store, model)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, g := range person.Grants {
+		switch g.Scope.Level {
+		case store.ScopeAccount:
+			if !kept[g.Scope.ID] {
+				out = append(out, g.Clone())
+			}
+		case store.ScopeReseller:
+			blocked := false
+			for id := range kept {
+				ok, err := covers(ctx, authz, g.Scope, store.AccountScope(id))
+				if err != nil {
+					return nil, false, err
+				}
+				blocked = blocked || ok
+			}
+			if !blocked {
+				out = append(out, g.Clone())
+				continue
+			}
+			narrowed = true
+			accounts, err := accountsOf(ctx, authz, g)
+			if err != nil {
+				return nil, false, err
+			}
+			for _, id := range accounts {
+				if !kept[id] {
+					out = append(out, onAccount(g, id))
+				}
+			}
+		}
+	}
+	return out, narrowed, nil
+}
+
+// covers says whether a grant on outer reaches inner, as the authorizer
+// decides: without one that can tell, a grant reaches its own scope, and
+// one on the server everything.
+func covers(ctx context.Context, authz auth.Authorizer, outer, inner store.Scope) (bool, error) {
+	if outer == inner || outer.Level == store.ScopeServer {
+		return true, nil
+	}
+	if gc, ok := authz.(auth.GrantChecker); ok {
+		return gc.Covers(ctx, outer, inner)
+	}
+	return false, nil
+}
+
+// onAccount is a grant narrowed to one account it reaches: a grant on the
+// server or a reseller becomes the account owner's there, as an API
+// token's does.
+func onAccount(g auth.Grant, account store.ID) auth.Grant {
+	on := g.Clone()
+	on.Scope = store.AccountScope(account)
+	if on.Role == auth.RoleAdmin || on.Role == auth.RoleReseller {
+		on.Role = auth.RoleOwner
+	}
+	return on
+}
+
+// accountsOf lists the accounts a grant on a reseller reaches, none when
+// the authorizer can't tell.
+func accountsOf(ctx context.Context, authz auth.Authorizer, g auth.Grant) ([]store.ID, error) {
+	sa, ok := authz.(auth.ScopeAuthorizer)
+	if !ok {
+		return nil, nil
+	}
+	scopes, _, err := sa.Scopes(ctx, &auth.Actor{Grants: []auth.Grant{g}}, "")
+	if err != nil {
+		return nil, err
+	}
+	var out []store.ID
+	for _, sc := range scopes {
+		if sc.Level == store.ScopeAccount {
+			out = append(out, sc.ID)
+		}
+	}
+	return out, nil
+}
+
+// keptAway are the accounts whose access keeps a model away from them.
+func keptAway(ctx context.Context, rd store.Reader, model resolvedModel) (map[store.ID]bool, error) {
+	out := map[store.ID]bool{}
+	q := store.Query{Kind: Access.Name(), Limit: store.MaxLimit}
+	for {
+		list, next, err := Access.List(ctx, rd, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, acc := range list {
+			if !acc.Deleted() && !acc.Spec.allowsModel(model) {
+				out[acc.Spec.Account] = true
+			}
+		}
+		if next == "" {
+			return out, nil
+		}
+		q.Cursor = next
+	}
+}
+
+// allowsModel says whether an account's access lets a model reach the
+// account: none while the assistant is off for it, only the local model
+// while it is kept to local models, and only its providers' models while
+// it names some.
+func (a *AccessSpec) allowsModel(model resolvedModel) bool {
+	switch {
+	case a == nil:
+		return true
+	case a.Disabled:
+		return false
+	case model.Local:
+		return true
+	case a.LocalOnly:
+		return false
+	}
+	return len(a.Providers) == 0 || slices.Contains(a.Providers, model.Provider)
+}
+
 // allowedByPlan refuses the assistant to the people of an account whose
 // hosting plan doesn't turn it on. Without hosting, or for an account on
 // no plan, nothing is held back.

@@ -171,3 +171,72 @@ func TestReadOnlyRunsNothingProposedBefore(t *testing.T) {
 		t.Error("a command ran")
 	}
 }
+
+// The approval of a command says why the assistant wants it, which the
+// person reads before running it as root; a command proposed without a
+// reason, or with a placeholder for a secret it would run as that text,
+// doesn't wait for anyone, and the model is told why.
+func TestShellApprovalsSayWhy(t *testing.T) {
+	te := newTestEnv(t)
+	allowShell(t, te)
+	conv := te.conversation("admin", ModeAsk)
+	reason := "nginx stopped answering after the certificate renewed " + strings.Repeat("and more ", 200)
+	te.chat.script(use(toolShell, map[string]string{"command": "systemctl restart nginx", "reason": reason}))
+	d := te.ask("admin", conv.ID, map[string]any{"text": "Restart nginx"})
+	r := toolResults(d)
+	if len(d.Waiting) != 1 || len(r) != 1 || len(r[0].Cards) != 1 {
+		t.Fatalf("the proposal = %+v", r)
+	}
+	var card struct{ Command, Reason string }
+	if err := json.Unmarshal(r[0].Cards[0].Data, &card); err != nil || card.Command != "systemctl restart nginx" ||
+		!strings.HasPrefix(card.Reason, "nginx stopped answering after the certificate renewed") || len(card.Reason) > maxReason+len("… (cut short)") {
+		t.Errorf("the approval's card = %s", r[0].Cards[0].Data)
+	}
+
+	for what, c := range map[string]struct {
+		args map[string]string
+		told string
+	}{
+		"without a reason":     {map[string]string{"command": "systemctl restart nginx", "reason": "  "}, "say why the command is needed"},
+		"with a placeholder":   {map[string]string{"command": "mysql -p[secret-1] -e 'show databases'", "reason": "to list the databases"}, "is a placeholder for a secret"},
+		"that isn't a command": {map[string]string{"command": "echo \x00", "reason": "to check"}, "isn't"},
+	} {
+		te.chat.script(use(toolShell, c.args), say("I can't."))
+		d := te.ask("admin", conv.ID, map[string]any{"text": "Try " + what})
+		r := toolResults(d)
+		if last := r[len(r)-1]; len(d.Waiting) != 0 || last.Tool.State != CallFailed || !strings.Contains(last.Text, c.told) {
+			t.Errorf("a command %s = %+v, waiting %v", what, last, d.Waiting)
+		}
+	}
+}
+
+// A dry run of running a command checks it may run as the agent would,
+// which refuses it until root on the server allows the shell tool, and
+// runs nothing either way.
+func TestShellDryRunChecksTheCommandMayRun(t *testing.T) {
+	te := newTestEnv(t)
+	te.settings(map[string]any{"shellTool": true})
+	ran := false
+	te.e.Machine.SetProgram("/bin/sh", func(_ context.Context, _ *sim.Machine, _ system.Command) (system.Output, error) {
+		ran = true
+		return system.Output{}, nil
+	})
+	conv := te.conversation("admin", ModeAsk)
+	te.chat.script(use(toolShell, map[string]string{"command": "uptime", "reason": "to see the load"}))
+	d := te.ask("admin", conv.ID, map[string]any{"text": "How loaded is the server?"})
+	if len(d.Waiting) != 1 {
+		t.Fatalf("waiting = %v", d.Waiting)
+	}
+	path := "/api/v1/ai/conversations/" + string(conv.ID) + "/shell/" + d.Waiting[0] + "?dryRun=true"
+	if c, body := te.do("admin", http.MethodPost, path, nil); c != http.StatusForbidden || code(t, body) != "ai.shell_off" {
+		t.Errorf("a dry run before root allowed the shell tool = %d %s", c, body)
+	}
+	allowShell(t, te)
+	c, body := te.do("admin", http.MethodPost, path, nil)
+	if err := json.Unmarshal(body, &d); c != http.StatusOK || err != nil || len(d.Waiting) != 1 || d.Running {
+		t.Errorf("a dry run once it is allowed = %d %s", c, body)
+	}
+	if ran {
+		t.Error("a dry run ran the command")
+	}
+}
