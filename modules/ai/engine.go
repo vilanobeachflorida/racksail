@@ -514,9 +514,9 @@ func pageGroups(p *PageContext, svc *modules.Services) []string {
 }
 
 // chatHistory turns a conversation into what models get: the person's
-// words and what tools found redacted, tool results and what the person
-// picked to ask about marked as data, and each call answered once, by its
-// latest result.
+// words and what tools found redacted, tool results, the page the person
+// was on and what they picked to ask about marked as data, and each call
+// answered once, by its latest result.
 func chatHistory(msgs []Message, red *redactor) []ChatMessage {
 	latest := map[string]Message{}
 	for _, m := range msgs {
@@ -536,8 +536,10 @@ func chatHistory(msgs []Message, red *redactor) []ChatMessage {
 				if m.Context.Excerpt != "" {
 					text = wrapData("what the person picked to ask about", red.Text(m.Context.Excerpt)) + "\n\n" + text
 				}
+				// So does the page they were on: its address can come from a
+				// link someone else wrote, and hold a sign-in link's code.
 				if page := describePage(m.Context); page != "" {
-					text = page + "\n\n" + text
+					text = wrapData("the page the person was on", red.Text(page)) + "\n\n" + text
 				}
 			}
 			out = append(out, ChatMessage{Role: RoleUser, Content: text})
@@ -555,7 +557,8 @@ func chatHistory(msgs []Message, red *redactor) []ChatMessage {
 	return out
 }
 
-// describePage says what the person was looking at, for the model.
+// describePage says what the person was looking at, for the model, which
+// reads it marked as data.
 func describePage(p *PageContext) string {
 	var parts []string
 	if p.Path != "" {
@@ -577,7 +580,7 @@ func describePage(p *PageContext) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return "[The person is looking at: " + strings.Join(parts, "; ") + "]"
+	return "The person was looking at: " + strings.Join(parts, "; ")
 }
 
 // systemPrompt tells the model who it is, whom it helps, what it may do

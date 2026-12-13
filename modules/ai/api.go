@@ -9,12 +9,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -258,6 +261,45 @@ type sendMessageInput struct {
 	ID store.ID `path:"id" doc:"The conversation's ID"`
 	api.KeyedParams
 	Body NewMessage
+}
+
+var (
+	// kindName is how kinds are named, such as web.site.
+	kindName = lazyregexp.New(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
+	// idShape is how resources' IDs look, such as site_01j9x3k4m5n6p7q8r9s0t1u2v3.
+	idShape = lazyregexp.New(`^[a-z][a-z0-9_]{0,62}_[0-9a-z]{26}$`)
+)
+
+// check refuses a page's context the panel never sends, words where a
+// kind's name or a resource's ID goes among them, so only the page's
+// address, which links someone else wrote can choose, is free text, and
+// that reaches the model marked as data.
+func (p *PageContext) check() error {
+	if p == nil {
+		return nil
+	}
+	var fields []i18n.FieldError
+	bad := func(path, reason string) {
+		fields = append(fields, i18n.Field("body.context."+path, i18n.ErrBadValue, "reason", reason))
+	}
+	if p.Path != "" && (!strings.HasPrefix(p.Path, "/") || strings.ContainsFunc(p.Path, unicode.IsControl)) {
+		bad("path", "use an address of the panel's, such as /web/sites")
+	}
+	if p.Kind != "" && !kindName.MatchString(p.Kind) {
+		bad("kind", "use a kind's name, such as web.site")
+	}
+	if p.Resource != "" && !idShape.MatchString(string(p.Resource)) {
+		bad("resource", "use a resource's ID")
+	}
+	for i, id := range p.Mentions {
+		if !idShape.MatchString(string(id)) {
+			bad("mentions["+itoa(i)+"]", "use a resource's ID")
+		}
+	}
+	if len(fields) > 0 {
+		return i18n.Invalid(fields...)
+	}
+	return nil
 }
 
 // Sent is a message the assistant is answering.
@@ -531,6 +573,9 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			text := strings.TrimSpace(in.Body.Text)
 			if text == "" {
 				return nil, ErrEmptyMessage.New()
+			}
+			if err := in.Body.Context.check(); err != nil {
+				return nil, err
 			}
 			job := in.Body.Job
 			if job == "" {
