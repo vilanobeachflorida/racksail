@@ -280,6 +280,25 @@ describe("the web module's screens", () => {
     }
   });
 
+  it("name a site's runtime, with its patch once it's installed", async () => {
+    for (const [runtime, words] of [
+      [{ name: "node", version: "24", patch: "24.22.0" }, "Node.js 24 (24.22.0)"],
+      [{ name: "php", version: "8.4" }, "PHP 8.4"],
+    ] as const) {
+      const { unmount } = renderShell({
+        modules: [web],
+        messages: { ...shellMessages, ...messages },
+        path: `/web/sites/${shop.id}`,
+        api: panel({
+          [`GET /api/v1/web/sites/${shop.id}`]: () =>
+            json({ ...shop, status: { ...shop.status, runtime } }),
+        }).api,
+      });
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
   it("say what to do when there are no sites", async () => {
     show("/web", { "GET /api/v1/web/sites": () => json({ items: [] }) });
     expect(await screen.findByText("No sites yet")).toBeInTheDocument();

@@ -82,8 +82,10 @@ export function Overview({ site, kind }: { site: Site; kind: Kind }) {
           <Fact label={intl.formatMessage(m("web.overview.runtime"))}>
             {runtime
               ? intl.formatMessage(m("web.overview.runtimeValue"), {
-                  runtime: runtime.name,
+                  runtime: intl.formatMessage(m("web.stack.name"), { stack: runtime.name }),
                   version: runtime.version,
+                  // Until the runtime is installed, only its line is known.
+                  installed: runtime.patch ? "yes" : "no",
                   patch: runtime.patch ?? "",
                 })
               : intl.formatMessage(m("web.overview.noRuntime"))}

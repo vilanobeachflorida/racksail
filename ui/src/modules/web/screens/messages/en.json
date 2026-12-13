@@ -111,7 +111,7 @@
   "web.overview.about": "About the site",
   "web.overview.temporary": "Temporary address",
   "web.overview.runtime": "Runtime",
-  "web.overview.runtimeValue": "{runtime} {version} ({patch})",
+  "web.overview.runtimeValue": "{installed, select, yes {{runtime} {version} ({patch})} other {{runtime} {version}}}",
   "web.overview.runtimeBuild": "{state, select, first {The builder is making its first build; the site starts once it is in place} next {Runs on its build from before the latest change while the builder makes the new one, or after the new one didn't work} other {Built by the builder}}",
   "web.overview.noRuntime": "None needed",
   "web.overview.release": "Live release",
