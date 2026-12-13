@@ -899,10 +899,12 @@ func TestUploadedCertificatesAndTheLocalCA(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if list[0].Subject != "auto.test" || list[0].Source != "local" || list[0].NotAfter.IsZero() || list[0].Owners[0] != owner {
+	if list[0].Subject != "auto.test" || list[0].Source != "local" || list[0].NotAfter.IsZero() || list[0].Owners[0] != owner || !list[0].Renewable {
 		t.Errorf("auto.test = %+v", list[0])
 	}
-	if list[1].Subject != "custom" || list[1].Source != "uploaded" || list[1].Names[0] != "custom.test" {
+	// An uploaded certificate is served as it is; renewing it is whoever
+	// uploaded it's.
+	if list[1].Subject != "custom" || list[1].Source != "uploaded" || list[1].Names[0] != "custom.test" || list[1].Renewable {
 		t.Errorf("custom = %+v", list[1])
 	}
 	exported, err := te.admin.ExportCertificate(ctx, "auto.test")

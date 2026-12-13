@@ -7656,6 +7656,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/edge/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the edge's certificates
+         * @description Every certificate the edge serves: those it obtains for sites and the panel before anyone visits, those obtained at a visit, uploaded ones and those it shares with services such as mail, with the names each is for, when it expires, whether the edge has it and why not, and the resources whose routes use it. A stopped edge serves none.
+         */
+        get: operations["listEdgeCertificates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/edge/certificates/{subject}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew a certificate now
+         * @description Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from.
+         */
+        post: operations["renewEdgeCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -23567,6 +23607,10 @@ export interface components {
              */
             notAfter?: string;
         };
+        CertificateListBody: {
+            /** @description The certificates the edge serves, by subject */
+            certificates: components["schemas"]["EdgeCertificate"][] | null;
+        };
         ChallengeInputBody: {
             /** @description The challenge the first step answered with */
             challenge: string;
@@ -30841,6 +30885,42 @@ export interface components {
             name: string;
             /** @description Where the virtio drivers' ISO image is downloaded from */
             url: string;
+        };
+        EdgeCertificate: {
+            /** @description The route whose names share it, as owner/route, for a service's certificate */
+            bundle?: string;
+            /** @description Why the last attempt to obtain it failed */
+            error?: string;
+            /** @description Who issued it */
+            issuer?: string;
+            /** @description The names and addresses it is for */
+            names?: string[] | null;
+            /**
+             * Format: date-time
+             * @description When it expires
+             */
+            notAfter?: string;
+            /**
+             * Format: date-time
+             * @description When it starts being valid
+             */
+            notBefore?: string;
+            /** @description The resources whose routes use it, such as sites */
+            owners?: string[] | null;
+            /** @description Whether the edge obtains and renews it ahead of any visit, and so renews it when asked */
+            renewable?: boolean;
+            /**
+             * @description Where it comes from: a public authority over ACME, the edge's local authority, or an upload
+             * @enum {string}
+             */
+            source: "acme" | "local" | "uploaded";
+            /**
+             * @description Whether the edge has it: being obtained, valid, failing to be obtained, not there yet, or expired
+             * @enum {string}
+             */
+            status: "obtaining" | "valid" | "failed" | "missing" | "expired";
+            /** @description What the edge keeps it under: a host name, an address, or an uploaded certificate's name */
+            subject: string;
         };
         EdgeUpstream: {
             /**
@@ -46356,6 +46436,10 @@ export interface components {
         RenameInputBody: {
             /** @description The passkey's new name */
             name: string;
+        };
+        RenewOutputBody: {
+            /** @description The certificate being renewed */
+            subject: string;
         };
         Requirements: {
             /** @description The processor architectures it runs on: amd64, arm64 or both */
@@ -76552,6 +76636,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocSearchOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listEdgeCertificates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateListBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    renewEdgeCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The certificate's subject, as the list names it */
+                subject: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenewOutputBody"];
                 };
             };
             /** @description Error */

@@ -2,6 +2,8 @@ package edge
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -80,6 +82,9 @@ func TestLinkReachesTheEdgeOnlyWhenItIsNeeded(t *testing.T) {
 	if certs, err := link.Certificates(ctx); err != nil || len(certs) != 0 {
 		t.Errorf("certificates of a stopped edge = %+v, %v", certs, err)
 	}
+	if err := link.RenewCertificate(ctx, "site.test"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("renewing on a stopped edge = %v", err)
+	}
 	if err := link.SetRoutes(ctx, site, []Route{{ID: "bad", Hosts: []string{"bad host"}}}); err == nil {
 		t.Error("a bad route is refused before it waits")
 	}
@@ -97,6 +102,11 @@ func TestLinkReachesTheEdgeOnlyWhenItIsNeeded(t *testing.T) {
 	asked := requests.Load()
 	if _, err := link.Certificates(ctx); err != nil || requests.Load() == asked {
 		t.Errorf("certificates of a running edge = %v, after %d requests", err, requests.Load()-asked)
+	}
+	// A running edge is asked, and refuses what it can't renew.
+	asked = requests.Load()
+	if err := link.RenewCertificate(ctx, "elsewhere.test"); err == nil || requests.Load() == asked {
+		t.Errorf("renewing a name the edge keeps nothing for = %v, after %d requests", err, requests.Load()-asked)
 	}
 	served, _ := e.table.Routes(ctx)
 	owners := map[store.ID]bool{}

@@ -485,9 +485,19 @@ type CertificateKeeper interface {
 	RouteCertificate(ctx context.Context, owner store.ID, route string) (ExportedCertificate, error)
 }
 
+// CertificateRenewer is a Router whose edge renews a certificate it
+// obtained when asked, ahead of its own schedule.
+type CertificateRenewer interface {
+	// RenewCertificate starts renewing the certificate of a subject an
+	// auto route serves; fs.ErrNotExist says the edge keeps none for it.
+	RenewCertificate(ctx context.Context, subject string) error
+}
+
 var (
-	_ CertificateKeeper = (*Link)(nil)
-	_ CertificateKeeper = (*AdminClient)(nil)
+	_ CertificateKeeper  = (*Link)(nil)
+	_ CertificateKeeper  = (*AdminClient)(nil)
+	_ CertificateRenewer = (*Link)(nil)
+	_ CertificateRenewer = (*AdminClient)(nil)
 )
 
 // Table is the routing table. It is safe for concurrent use.

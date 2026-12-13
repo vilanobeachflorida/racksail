@@ -10211,6 +10211,25 @@
         ],
         "type": "object"
       },
+      "CertificateListBody": {
+        "additionalProperties": false,
+        "properties": {
+          "certificates": {
+            "description": "The certificates the edge serves, by subject",
+            "items": {
+              "$ref": "#/components/schemas/EdgeCertificate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "certificates"
+        ],
+        "type": "object"
+      },
       "ChallengeInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -25121,6 +25140,87 @@
         "required": [
           "url",
           "name"
+        ],
+        "type": "object"
+      },
+      "EdgeCertificate": {
+        "additionalProperties": false,
+        "properties": {
+          "bundle": {
+            "description": "The route whose names share it, as owner/route, for a service's certificate",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the last attempt to obtain it failed",
+            "type": "string"
+          },
+          "issuer": {
+            "description": "Who issued it",
+            "type": "string"
+          },
+          "names": {
+            "description": "The names and addresses it is for",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notAfter": {
+            "description": "When it expires",
+            "format": "date-time",
+            "type": "string"
+          },
+          "notBefore": {
+            "description": "When it starts being valid",
+            "format": "date-time",
+            "type": "string"
+          },
+          "owners": {
+            "description": "The resources whose routes use it, such as sites",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "renewable": {
+            "description": "Whether the edge obtains and renews it ahead of any visit, and so renews it when asked",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "Where it comes from: a public authority over ACME, the edge's local authority, or an upload",
+            "enum": [
+              "acme",
+              "local",
+              "uploaded"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "description": "Whether the edge has it: being obtained, valid, failing to be obtained, not there yet, or expired",
+            "enum": [
+              "obtaining",
+              "valid",
+              "failed",
+              "missing",
+              "expired"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "What the edge keeps it under: a host name, an address, or an uploaded certificate's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "source",
+          "status"
         ],
         "type": "object"
       },
@@ -58252,6 +58352,19 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "RenewOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "description": "The certificate being renewed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject"
         ],
         "type": "object"
       },
@@ -118776,6 +118889,106 @@
         ],
         "x-racksail-operation": "search-docs",
         "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/edge/certificates": {
+      "get": {
+        "description": "Every certificate the edge serves: those it obtains for sites and the panel before anyone visits, those obtained at a visit, uploaded ones and those it shares with services such as mail, with the names each is for, when it expires, whether the edge has it and why not, and the resources whose routes use it. A stopped edge serves none.",
+        "operationId": "listEdgeCertificates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateListBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the edge's certificates",
+        "tags": [
+          "Edge"
+        ],
+        "x-racksail-permission": "core.certificate.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/edge/certificates/{subject}/renew": {
+      "post": {
+        "description": "Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from.",
+        "operationId": "renewEdgeCertificate",
+        "parameters": [
+          {
+            "description": "The certificate's subject, as the list names it",
+            "in": "path",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "description": "The certificate's subject, as the list names it",
+              "examples": [
+                "shop.example.com"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Renew a certificate now",
+        "tags": [
+          "Edge"
+        ],
+        "x-racksail-permission": "core.certificate.renew",
+        "x-racksail-risk": "low"
       }
     },
     "/api/v1/events": {

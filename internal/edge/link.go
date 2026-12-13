@@ -212,6 +212,15 @@ func (l *Link) ExportCertificate(ctx context.Context, subject string) (ExportedC
 	return l.opts.Client.ExportCertificate(ctx, subject)
 }
 
+// RenewCertificate has the edge renew a certificate it obtained now. A
+// stopped edge keeps none, and isn't started to renew one.
+func (l *Link) RenewCertificate(ctx context.Context, subject string) error {
+	if !l.serving(ctx) {
+		return fmt.Errorf("the edge isn't running, so it keeps no certificate for %s: %w", subject, fs.ErrNotExist)
+	}
+	return l.opts.Client.RenewCertificate(ctx, subject)
+}
+
 // Activity returns how much each route was used. A stopped edge served
 // nothing and isn't started to say so.
 func (l *Link) Activity(ctx context.Context) ([]RouteActivity, error) {
