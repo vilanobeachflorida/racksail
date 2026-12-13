@@ -3,7 +3,7 @@ title: "From HestiaCP and VestaCP"
 description: "Import HestiaCP and VestaCP users with their sites, mail, databases and DNS."
 ---
 
-Racksail imports a HestiaCP or VestaCP user from the backup the panel makes of it: the user's package, web domains, databases, mail, DNS zones, cron jobs, certificates and FTP users, read from the settings the backup keeps and copied out of the archives inside it. Nothing on the old server is touched, and it doesn't need to be reachable. See [Moving to Racksail](../overview/) for the steps every migration goes through.
+Racksail imports a HestiaCP or VestaCP user from the backup the panel makes of it: the user's package, web domains, databases, mail, DNS zones, cron jobs and FTP users, read from the settings the backup keeps and copied out of the archives inside it. Its certificates stay behind, as Racksail issues its own. Nothing on the old server is touched, and it doesn't need to be reachable. See [Moving to Racksail](../overview/) for the steps every migration goes through.
 
 ## Get the backup
 
@@ -43,7 +43,7 @@ The plan lists the certificates still valid too, those the backup keeps with a k
 - **Cron jobs.** Suspended jobs and the panel's own, which run its commands, stay behind. Jobs that name paths under `/home/<user>` run in the account's own directory here, so check their commands.
 - **Suspended items.** A suspended user, site, mailbox or database comes over in use, and the plan says so.
 - **Records the archive can't carry**, such as `HINFO`, and records that can't be read are listed and left out. Suspended records are left out too, as the panel left them out of the zone it served.
-- **Expired certificates** stay behind.
+- **Certificates** stay behind, as above; the plan lists the valid ones, and warns of those expired or without their keys.
 
 ## Where the data comes from
 

@@ -76,7 +76,7 @@ var ErrNotCWP = i18n.Define("migration.not_cwp", http.StatusUnprocessableEntity,
 func init() {
 	source.Register(source.Source{
 		Name: Name, Title: "CentOS Web Panel",
-		Description: "Accounts, sites, databases, mail, DNS zones, certificates, cron jobs and FTP users from a CWP server, read over SSH as root.",
+		Description: "Accounts, sites, databases, mail, DNS zones, cron jobs and FTP users from a CWP server, read over SSH as root.",
 		Reaches:     []source.Reach{source.ReachSSH},
 		Open: func(ctx context.Context, env source.Env) (hooks.Importer, error) {
 			if env.Session == nil || env.Settings.SSH == nil {
