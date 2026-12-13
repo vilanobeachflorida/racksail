@@ -310,7 +310,8 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 			}
 		}
 		data, secrets := dataOf(a.items)
-		items, err := m.zonesPointedHere(ctx, mig, a.items)
+		_, mailOn := providerOf(provs, capabilities.ItemMailDomain)
+		items, err := m.zonesPointedHere(ctx, mig, a.items, mailOn != "")
 		if err != nil {
 			return nil, err
 		}

@@ -33,17 +33,51 @@ func pointsAt(r capabilities.DNSRecord, addrs []netip.Addr) bool {
 	return err == nil && isAddressRecord(r.Type) && slices.Contains(addrs, a.Unmap())
 }
 
+// mailPolicy reports whether a record is one of the policies the mail
+// module keeps for a mail domain: the domain's MX records and SPF policy,
+// and its DMARC, MTA-STS and TLS reporting policies. A domain has one of
+// each kind, as a second SPF, DMARC, MTA-STS or TLS reporting policy beside
+// it voids both, and its MX records all name the server its mail goes to.
+func mailPolicy(domain string, r capabilities.DNSRecord) bool {
+	name := strings.ToLower(strings.TrimSuffix(r.Name, "."))
+	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
+	if r.Type == capabilities.DNSMX {
+		return name == domain
+	}
+	if r.Type != capabilities.DNSTXT {
+		return false
+	}
+	version, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(r.Value)), ";")
+	version = strings.TrimSpace(version)
+	switch name {
+	case domain:
+		first, _, _ := strings.Cut(version, " ")
+		return first == "v=spf1"
+	case "_dmarc." + domain:
+		return version == "v=dmarc1"
+	case "_mta-sts." + domain:
+		return version == "v=stsv1"
+	case "_smtp._tls." + domain:
+		return version == "v=tlsrptv1"
+	}
+	return false
+}
+
 // pointedHere is a zone with its A and AAAA records that pointed at the
 // old server pointing at this server's addresses instead, one record for
 // each address of the family; a family this server has no address of
 // loses those records, which would lead to the old server. Its SPF
 // policy names this server's addresses where it named the old server's,
-// so mail sent from here passes. The other records stay as the source had
-// them.
-func pointedHere(z capabilities.DNSZoneItem, reached, here []netip.Addr) capabilities.DNSZoneItem {
+// so mail sent from here passes. The mail policies of the mail domains
+// that come over with it go, as the mail module keeps their own beside
+// them. The other records stay as the source had them.
+func pointedHere(z capabilities.DNSZoneItem, reached, here []netip.Addr, mail []string) capabilities.DNSZoneItem {
 	old := oldAddresses(&z, reached)
 	var records []capabilities.DNSRecord
 	for _, r := range z.Records {
+		if slices.ContainsFunc(mail, func(d string) bool { return mailPolicy(d, r) }) {
+			continue
+		}
 		if r.Type == capabilities.DNSTXT {
 			r.Value, _ = source.SPFPointedAt(r.Value, old, here)
 		}
@@ -116,9 +150,10 @@ func renamedValue(spec MigrationSpec, r capabilities.DNSRecord) string {
 // zonesPointedHere is items with their zones pointed here, so the zones
 // this server serves after the import send the domains here once they
 // are delegated to it, and with the names their records lead to renamed
-// as the selection renames domains. It changes nothing when no item is a
-// zone.
-func (m *Module) zonesPointedHere(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], items []capabilities.ArchiveItem) ([]capabilities.ArchiveItem, error) {
+// as the selection renames domains. When a module here imports mail
+// domains, those among the items leave their mail policies to it. It
+// changes nothing when no item is a zone.
+func (m *Module) zonesPointedHere(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], items []capabilities.ArchiveItem, mailHere bool) ([]capabilities.ArchiveItem, error) {
 	if !slices.ContainsFunc(items, func(it capabilities.ArchiveItem) bool {
 		return it.Type == capabilities.ItemDNSZone && it.DNSZone != nil
 	}) {
@@ -132,10 +167,16 @@ func (m *Module) zonesPointedHere(ctx context.Context, mig *store.Object[Migrati
 	if a, err := m.sourceAddress(ctx, mig); err == nil {
 		reached = append(reached, a)
 	}
+	var mail []string
+	for _, it := range items {
+		if mailHere && it.Type == capabilities.ItemMailDomain && it.MailDomain != nil {
+			mail = append(mail, it.MailDomain.Domain)
+		}
+	}
 	out := slices.Clone(items)
 	for i, it := range out {
 		if it.Type == capabilities.ItemDNSZone && it.DNSZone != nil {
-			z := pointedHere(*it.DNSZone, reached, here)
+			z := pointedHere(*it.DNSZone, reached, here, mail)
 			for j := range z.Records {
 				z.Records[j].Value = renamedValue(mig.Spec, z.Records[j])
 			}

@@ -46,7 +46,7 @@ Change the names and the accounts that come over, untick single items that stay 
 
 A home server such as [Unraid](../unraid/) has no accounts, so its step is **Import what comes over**: one change, previewed the same way, with the server's own items, its shares and their users, apps and virtual machines, whose data a job then puts in place.
 
-Zones come over with the records that pointed at the old server pointing here, and with SPF policies that let this server send the domains' mail, so they are ready once the domains are delegated to this server.
+Zones come over with the records that pointed at the old server pointing here, and with SPF policies that let this server send the domains' mail, so they are ready once the domains are delegated to this server. A domain whose mail comes over gets its mail records from [Mail](../../modules/mail/) instead of the old server's, one of each.
 
 ## 5. Check the previews
 
