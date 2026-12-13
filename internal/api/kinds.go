@@ -244,6 +244,8 @@ func (s *Server) registerKind(k store.Kind) {
 		s.updateKind(k), func(op *huma.Operation) {
 			op.Summary = "Change " + withArticle(title)
 			op.Description = "Replaces the " + title + "'s settings with new ones, previewed and applied like any change. " +
+				"The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, " +
+				"so send every field you read and change the ones you mean to. " +
 				"Send the revision you read to make sure nobody changed it in between; leave labels out to keep them."
 			op.Parameters = append([]*huma.Param{idParam}, changeParams()...)
 			op.RequestBody = &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: d.edit}}}

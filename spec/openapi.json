@@ -75462,7 +75462,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the assistant access's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the assistant access's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateAiAccess",
         "parameters": [
           {
@@ -76955,7 +76955,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the local model service's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the local model service's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateAiLocal",
         "parameters": [
           {
@@ -77560,7 +77560,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the local model's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the local model's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateAiModel",
         "parameters": [
           {
@@ -78365,7 +78365,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the model provider's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the model provider's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateAiProvider",
         "parameters": [
           {
@@ -80585,7 +80585,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the automation's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the automation's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateAutomationsWorkflow",
         "parameters": [
           {
@@ -81819,7 +81819,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the account archive's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the account archive's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateBackupsArchive",
         "parameters": [
           {
@@ -82413,7 +82413,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the backup destination's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the backup destination's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateBackupsDestination",
         "parameters": [
           {
@@ -83554,7 +83554,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the backup key's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the backup key's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateBackupsKey",
         "parameters": [
           {
@@ -84444,7 +84444,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the backup policy's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the backup policy's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateBackupsPolicy",
         "parameters": [
           {
@@ -85111,7 +85111,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the replication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the replication's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateBackupsReplication",
         "parameters": [
           {
@@ -85718,7 +85718,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the restore's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the restore's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateBackupsRestore",
         "parameters": [
           {
@@ -86381,7 +86381,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the snapshot schedule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the snapshot schedule's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateBackupsSchedule",
         "parameters": [
           {
@@ -87343,7 +87343,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the build cache's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the build cache's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateBuilderCache",
         "parameters": [
           {
@@ -88031,7 +88031,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the build recipe's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the build recipe's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateBuilderRecipe",
         "parameters": [
           {
@@ -89722,7 +89722,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the account move's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the account move's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateClusterMove",
         "parameters": [
           {
@@ -90557,7 +90557,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the placement's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the placement's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateClusterPlacement",
         "parameters": [
           {
@@ -91163,7 +91163,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the server's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the server's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateClusterServer",
         "parameters": [
           {
@@ -91949,7 +91949,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the standby pair's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the standby pair's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateClusterStandby",
         "parameters": [
           {
@@ -92731,7 +92731,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the standby panel's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the standby panel's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateClusterPanelStandby",
         "parameters": [
           {
@@ -93397,7 +93397,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the app's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the app's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateContainersApp",
         "parameters": [
           {
@@ -94879,7 +94879,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the container engine's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the container engine's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateContainersEngine",
         "parameters": [
           {
@@ -95546,7 +95546,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the container network's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the container network's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateContainersNetwork",
         "parameters": [
           {
@@ -96118,7 +96118,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the compose stack's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the compose stack's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateContainersStack",
         "parameters": [
           {
@@ -97608,7 +97608,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the account add-on's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the account add-on's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreAccountAddon",
         "parameters": [
           {
@@ -98128,7 +98128,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the account rule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the account rule's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreAccountPolicy",
         "parameters": [
           {
@@ -98750,7 +98750,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the account's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the account's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreAccount",
         "parameters": [
           {
@@ -99278,7 +99278,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the add-on's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the add-on's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreAddon",
         "parameters": [
           {
@@ -99806,7 +99806,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the catalog's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the catalog's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreCatalog",
         "parameters": [
           {
@@ -100428,7 +100428,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the installed app's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the installed app's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreInstallation",
         "parameters": [
           {
@@ -101044,7 +101044,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the mail relay's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the mail relay's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreSmtpRelay",
         "parameters": [
           {
@@ -101668,7 +101668,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the module's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the module's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreModule",
         "parameters": [
           {
@@ -102458,7 +102458,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the notification channel's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the notification channel's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreNotificationChannel",
         "parameters": [
           {
@@ -103072,7 +103072,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the notification preferences's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the notification preferences's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreNotificationPreferences",
         "parameters": [
           {
@@ -103592,7 +103592,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the rule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the rule's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCorePolicy",
         "parameters": [
           {
@@ -104128,7 +104128,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the publication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the publication's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCorePublication",
         "parameters": [
           {
@@ -104648,7 +104648,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the reseller rule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the reseller rule's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreResellerPolicy",
         "parameters": [
           {
@@ -105184,7 +105184,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the installed item's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the installed item's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreServerInstallation",
         "parameters": [
           {
@@ -105824,7 +105824,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the service certificate's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the service certificate's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreServiceCertificate",
         "parameters": [
           {
@@ -106346,7 +106346,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the sign-in policy's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the sign-in policy's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreSigninPolicy",
         "parameters": [
           {
@@ -106869,7 +106869,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the sign-in provider's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the sign-in provider's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreSigninProvider",
         "parameters": [
           {
@@ -107390,7 +107390,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the theme's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the theme's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreTheme",
         "parameters": [
           {
@@ -107910,7 +107910,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the update settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the update settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreUpdateSettings",
         "parameters": [
           {
@@ -108926,7 +108926,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the user's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreUser",
         "parameters": [
           {
@@ -110233,7 +110233,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the webhook's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the webhook's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateCoreWebhook",
         "parameters": [
           {
@@ -111095,7 +111095,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the adminer's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the adminer's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateDatabasesAdminer",
         "parameters": [
           {
@@ -111631,7 +111631,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the database's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the database's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateDatabasesDatabase",
         "parameters": [
           {
@@ -113012,7 +113012,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the database server's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the database server's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateDatabasesServer",
         "parameters": [
           {
@@ -113817,7 +113817,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the database user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the database user's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateDatabasesUser",
         "parameters": [
           {
@@ -114434,7 +114434,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the DNS connection's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the DNS connection's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateDnsConnection",
         "parameters": [
           {
@@ -115094,7 +115094,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the name servers's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the name servers's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateDnsNameservers",
         "parameters": [
           {
@@ -115638,7 +115638,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the record's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the record's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateDnsRecord",
         "parameters": [
           {
@@ -116158,7 +116158,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the secondary's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the secondary's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateDnsSecondary",
         "parameters": [
           {
@@ -116678,7 +116678,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the DNS settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the DNS settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateDnsSettings",
         "parameters": [
           {
@@ -117390,7 +117390,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the zone's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the zone's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateDnsZone",
         "parameters": [
           {
@@ -121446,7 +121446,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the SFTP user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the SFTP user's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateFilesSftpUser",
         "parameters": [
           {
@@ -122049,7 +122049,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the shell access's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the shell access's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateFilesShell",
         "parameters": [
           {
@@ -123141,7 +123141,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the dynamic DNS name's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the dynamic DNS name's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHomeDynamicDns",
         "parameters": [
           {
@@ -123755,7 +123755,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the mesh user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the mesh user's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHomeMeshUser",
         "parameters": [
           {
@@ -124703,7 +124703,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the mesh network's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the mesh network's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHomeMesh",
         "parameters": [
           {
@@ -125314,7 +125314,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the openID Connect app's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the openID Connect app's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHomeOidcClient",
         "parameters": [
           {
@@ -125966,7 +125966,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the sensor settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the sensor settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHomeSensors",
         "parameters": [
           {
@@ -126494,7 +126494,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the app behind sign-in's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the app behind sign-in's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHomeSsoApp",
         "parameters": [
           {
@@ -127022,7 +127022,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the UPS's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the UPS's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHomeUps",
         "parameters": [
           {
@@ -127706,7 +127706,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the VPN peer's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the VPN peer's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHomeVpnPeer",
         "parameters": [
           {
@@ -128376,7 +128376,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the VPN's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the VPN's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHomeVpn",
         "parameters": [
           {
@@ -128992,7 +128992,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the wake-on-LAN device's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the wake-on-LAN device's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHomeWakeDevice",
         "parameters": [
           {
@@ -129832,7 +129832,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the billing connection's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the billing connection's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHostingBilling",
         "parameters": [
           {
@@ -130376,7 +130376,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the customer's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the customer's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHostingCustomer",
         "parameters": [
           {
@@ -131535,7 +131535,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the customer email's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the customer email's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHostingEmailTemplate",
         "parameters": [
           {
@@ -132165,7 +132165,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the customer notice's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the customer notice's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHostingNotice",
         "parameters": [
           {
@@ -132823,7 +132823,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the plan's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the plan's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHostingPlan",
         "parameters": [
           {
@@ -133629,7 +133629,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the reseller's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the reseller's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateHostingReseller",
         "parameters": [
           {
@@ -135892,7 +135892,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the alias's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the alias's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMailAlias",
         "parameters": [
           {
@@ -136420,7 +136420,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the app password's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the app password's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMailAppPassword",
         "parameters": [
           {
@@ -136948,7 +136948,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the automatic reply's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the automatic reply's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMailAutoresponder",
         "parameters": [
           {
@@ -137476,7 +137476,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the mail domain's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the mail domain's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMailDomain",
         "parameters": [
           {
@@ -138748,7 +138748,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the mail filter's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the mail filter's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMailFilter",
         "parameters": [
           {
@@ -139276,7 +139276,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the mail import's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the mail import's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMailImport",
         "parameters": [
           {
@@ -139891,7 +139891,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the mailbox's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the mailbox's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMailMailbox",
         "parameters": [
           {
@@ -141329,7 +141329,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the mail server's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the mail server's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMailServer",
         "parameters": [
           {
@@ -142499,7 +142499,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the webmail's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the webmail's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMailWebmail",
         "parameters": [
           {
@@ -145509,7 +145509,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the migration's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the migration's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMigrationMigration",
         "parameters": [
           {
@@ -147589,7 +147589,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the alert rule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the alert rule's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMonitoringAlertRule",
         "parameters": [
           {
@@ -148270,7 +148270,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the check's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the check's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMonitoringCheck",
         "parameters": [
           {
@@ -149716,7 +149716,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the monitoring settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the monitoring settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMonitoringSettings",
         "parameters": [
           {
@@ -150244,7 +150244,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the site analytics's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the site analytics's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateMonitoringSiteAnalytics",
         "parameters": [
           {
@@ -151285,7 +151285,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the IP address's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the IP address's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateNetworkAddress",
         "parameters": [
           {
@@ -152060,7 +152060,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the bridge's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the bridge's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateNetworkBridge",
         "parameters": [
           {
@@ -152798,7 +152798,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the failover provider's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the failover provider's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateNetworkFailoverProvider",
         "parameters": [
           {
@@ -153401,7 +153401,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the firewall's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the firewall's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateNetworkFirewall",
         "parameters": [
           {
@@ -154199,7 +154199,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the network interface's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the network interface's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateNetworkInterface",
         "parameters": [
           {
@@ -154848,7 +154848,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the firewall opening's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the firewall opening's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateNetworkOpening",
         "parameters": [
           {
@@ -155368,7 +155368,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the route's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the route's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateNetworkRoute",
         "parameters": [
           {
@@ -155888,7 +155888,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the network settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the network settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateNetworkSettings",
         "parameters": [
           {
@@ -156977,7 +156977,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the capacity test's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the capacity test's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updatePerformanceCapacityTest",
         "parameters": [
           {
@@ -157608,7 +157608,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the before-and-after comparison's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the before-and-after comparison's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updatePerformanceComparison",
         "parameters": [
           {
@@ -158361,7 +158361,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the image optimization's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the image optimization's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updatePerformanceImageOptimization",
         "parameters": [
           {
@@ -158976,7 +158976,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the object cache's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the object cache's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updatePerformanceObjectCache",
         "parameters": [
           {
@@ -159504,7 +159504,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the app preset's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the app preset's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updatePerformancePreset",
         "parameters": [
           {
@@ -160032,7 +160032,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the performance profile's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the performance profile's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updatePerformanceProfile",
         "parameters": [
           {
@@ -162210,7 +162210,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the file integrity's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the file integrity's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateSecurityIntegrity",
         "parameters": [
           {
@@ -163267,7 +163267,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the scan's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the scan's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateSecurityScan",
         "parameters": [
           {
@@ -164472,7 +164472,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the share group's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the share group's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateSharesGroup",
         "parameters": [
           {
@@ -165080,7 +165080,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the share's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the share's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateSharesShare",
         "parameters": [
           {
@@ -165890,7 +165890,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the share user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the share user's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateSharesUser",
         "parameters": [
           {
@@ -166501,7 +166501,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the disk's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the disk's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateStorageDisk",
         "parameters": [
           {
@@ -167624,7 +167624,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the pool's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the pool's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateStoragePool",
         "parameters": [
           {
@@ -168869,7 +168869,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the storage settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the storage settings's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateStorageSettings",
         "parameters": [
           {
@@ -169405,7 +169405,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the volume's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the volume's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateStorageVolume",
         "parameters": [
           {
@@ -170693,7 +170693,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the ISO image's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the ISO image's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateVmsIso",
         "parameters": [
           {
@@ -171237,7 +171237,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the machine's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the machine's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateVmsMachine",
         "parameters": [
           {
@@ -172698,7 +172698,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the machine template's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the machine template's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateVmsTemplate",
         "parameters": [
           {
@@ -173715,7 +173715,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the preview's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the preview's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateWebPreview",
         "parameters": [
           {
@@ -174378,7 +174378,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the runtime's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the runtime's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateWebRuntime",
         "parameters": [
           {
@@ -174946,7 +174946,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Replaces the site's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "description": "Replaces the site's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
         "operationId": "updateWebSite",
         "parameters": [
           {

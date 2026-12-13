@@ -85,6 +85,8 @@ A resource has an ID that starts with its kind's prefix, such as `zone_01j9…`,
 
 Each resource has a `revision`. Send the revision you read when you change or delete something, and the request fails with `core.conflict` if someone changed it in between, instead of overwriting their work.
 
+A change replaces the resource's settings with the `spec` you send; it doesn't merge it into them. A field you leave out takes the kind's default, as for a new resource, and its description says what that is, rather than keeping what the resource had. Only what a kind chose once on its own, such as a port it allocated, a release line it picked or a client ID it made, stays when you leave it out. To change one field, read the resource, change that field in its `spec` and send the whole `spec` back with the revision you read, as the panel's forms and the [command line](../cli/) do.
+
 Settings that hold secrets, such as passwords and keys, never appear in answers. Their fields hold a reference, and you send new values in `secrets`, next to `spec`:
 
 ```json
