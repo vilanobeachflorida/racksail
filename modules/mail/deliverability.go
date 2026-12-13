@@ -74,15 +74,17 @@ var checkDetails = map[string]string{
 	"dkim.fail":    "Mail is signed, but receivers don't find the key yet: publish the DKIM record.",
 	"dkim.unknown": "Mail is signed; whether receivers find the key couldn't be checked.",
 
-	"spf.pass":    "Receivers know which servers send the domain's mail.",
-	"spf.fail":    "Receivers don't find the domain's SPF record: publish it.",
-	"spf.unknown": "The SPF record couldn't be checked.",
-	"spf.neutral": "The SPF record says nothing about other servers (?all), so forgeries pass it. Use softfail or fail.",
+	"spf.pass":     "Receivers know which servers send the domain's mail.",
+	"spf.fail":     "Receivers don't find the domain's SPF record: publish it.",
+	"spf.unknown":  "The SPF record couldn't be checked.",
+	"spf.neutral":  "The SPF record says nothing about other servers (?all), so forgeries pass it. Use softfail or fail.",
+	"spf.multiple": "Receivers find {count} SPF records for the domain, and with more than one none of them counts. Remove those that aren't the panel's, as the records list shows.",
 
-	"dmarc.pass":    "Receivers know what to do with mail that isn't the domain's.",
-	"dmarc.fail":    "Receivers don't find the domain's DMARC record: publish it.",
-	"dmarc.unknown": "The DMARC record couldn't be checked.",
-	"dmarc.none":    "The policy only asks for reports, so receivers deliver forgeries. Once the reports show only your servers, quarantine what fails.",
+	"dmarc.pass":     "Receivers know what to do with mail that isn't the domain's.",
+	"dmarc.fail":     "Receivers don't find the domain's DMARC record: publish it.",
+	"dmarc.unknown":  "The DMARC record couldn't be checked.",
+	"dmarc.none":     "The policy only asks for reports, so receivers deliver forgeries. Once the reports show only your servers, quarantine what fails.",
+	"dmarc.multiple": "Receivers find {count} DMARC records for the domain, and with more than one none of them applies. Remove those that aren't the panel's, as the records list shows.",
 
 	"mta_sts.off":     "Other servers may send here without TLS when someone in between strips it. Publish a policy in testing mode first.",
 	"mta_sts.testing": "The policy is in testing mode: servers report TLS problems but still send. Enforce it once the TLS reports are clean.",
@@ -140,6 +142,20 @@ func (c *DeliverabilityCheck) found(state, code string, params ...any) {
 		}
 		c.Params[k] = fmt.Sprint(v)
 	}
+}
+
+// policiesIn counts the answers that are policies of a version, such as
+// v=spf1, which a policy starts with, before a space, a semicolon or its
+// end.
+func policiesIn(answers []string, version string) int {
+	n := 0
+	for _, a := range answers {
+		rest, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(a)), version)
+		if ok && (rest == "" || rest[0] == ' ' || rest[0] == ';') {
+			n++
+		}
+	}
+	return n
 }
 
 // RecordCheck is a record a domain needs and what the world answers.
@@ -293,15 +309,34 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 		dkim.found(state, "dkim."+state)
 	}
 
+	// policies counts the policies of a version the world answers with
+	// at the name of the domain's record for a purpose, as a second SPF
+	// or DMARC policy beside the domain's own voids both.
+	policies := func(purpose, version string) int {
+		n := 0
+		for _, c := range rc.Records {
+			if c.Purpose == purpose {
+				n = max(n, policiesIn(c.Answers, version))
+			}
+		}
+		return n
+	}
+	spfs, dmarcs := policies("spf", "v=spf1"), policies("dmarc", "v=dmarc1")
+
 	spf := DeliverabilityCheck{ID: "spf", Title: "SPF"}
-	if state := checkRecord("spf"); state == statePass && d.Spec.SPF.Policy == "neutral" {
+	switch state := checkRecord("spf"); {
+	case known && spfs > 1:
+		spf.found(stateFail, "spf.multiple", "count", spfs)
+	case state == statePass && d.Spec.SPF.Policy == "neutral":
 		spf.found(stateWarn, "spf.neutral")
-	} else {
+	default:
 		spf.found(state, "spf."+state)
 	}
 
 	dmarc := DeliverabilityCheck{ID: "dmarc", Title: "DMARC"}
 	switch state := checkRecord("dmarc"); {
+	case known && dmarcs > 1:
+		dmarc.found(stateFail, "dmarc.multiple", "count", dmarcs)
 	case state != statePass:
 		dmarc.found(state, "dmarc."+state)
 	case orDefault(d.Spec.DMARC.Policy, "none") == "none":
