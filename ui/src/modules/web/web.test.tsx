@@ -384,15 +384,25 @@ describe("the web module's screens", () => {
   });
 
   it("lead to opening an account before a site, while there's none", async () => {
+    const user = userEvent.setup();
     show("/web/sites/new", { "GET /api/v1/core/accounts": () => json({ items: [] }) });
     expect(
       await screen.findByRole("heading", { level: 2, name: "Open an account first" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open an account" })).toHaveAttribute(
-      "href",
-      "/accounts?new=1",
-    );
+    const open = screen.getByRole("link", { name: "Open an account" });
+    expect(open).toHaveAttribute("href", "/accounts?new=1");
     expect(screen.queryByRole("button", { name: /Continue/ })).not.toBeInTheDocument();
+
+    // The accounts' form opens with focus in its first field, and nothing
+    // to fix shows before anything is typed or sent.
+    await user.click(open);
+    const dialog = await screen.findByRole("dialog", { name: "Open an account" });
+    expect(await screen.findByText("Accounts · Racksail")).toHaveAttribute("aria-live", "polite");
+    // The account's name comes first, before its owner's.
+    const [name] = within(dialog).getAllByRole("textbox", { name: "Name" });
+    expect(name).toHaveFocus();
+    expect(name).not.toHaveAttribute("aria-invalid");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("check a new site's fields, say how many need attention and go to the first", async () => {
