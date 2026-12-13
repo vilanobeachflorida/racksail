@@ -158,6 +158,7 @@ function ApprovalCard({ card, actions }: { card: Card; actions: CardActions }) {
   const intl = useIntl();
   const data = (card.data ?? {}) as {
     command?: string;
+    reason?: string;
     risk?: string;
     arguments?: unknown;
   };
@@ -176,7 +177,19 @@ function ApprovalCard({ card, actions }: { card: Card; actions: CardActions }) {
         ) : null}
       </div>
       {shell ? (
-        <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-xs">{data.command}</pre>
+        <>
+          {data.reason ? (
+            <p className="whitespace-pre-wrap break-words">
+              <span className="text-muted-foreground">
+                {intl.formatMessage(m("ai.card.shellReason"))}
+              </span>{" "}
+              {data.reason}
+            </p>
+          ) : null}
+          <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-xs">
+            {data.command}
+          </pre>
+        </>
       ) : data.arguments !== undefined ? (
         <details>
           <summary className="cursor-pointer text-muted-foreground">

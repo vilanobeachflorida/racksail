@@ -1,12 +1,14 @@
 package backups
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // A policy backs every account up to its destination: each account's
@@ -141,5 +143,52 @@ func TestBackUpWhatIsThere(t *testing.T) {
 	}, agent.CallOptions{})
 	if !ErrRestic.Is(err) {
 		t.Errorf("a backup of nothing there = %v", err)
+	}
+}
+
+// keptKeys is kept private, as the VPN keeps the server's private keys:
+// no operation reaches it by path but the backups' own.
+const keptKeys = system.ConfigDir + "/kept-keys"
+
+func init() { agent.KeepPrivate(keptKeys) }
+
+// Backups keep a secret the server made with the rest of its data, and a
+// restore puts it back, although the agent's file operations can neither
+// read nor replace it.
+func TestBackUpAndRestorePrivateDirectories(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	files := te.Machine.Backend().Files
+	key := keptKeys + "/wg0.key"
+	if err := files.Mkdir(ctx, keptKeys, 0o750, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, key, []byte("the server's key\n"), 0o640, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Backup.Call(ctx, te.Agent, BackupInput{Repo: repo, Paths: []string{keptKeys}, Tags: []string{"racksail"}, Host: "web1"}, agent.CallOptions{})
+	if err != nil || res.Summary.SnapshotID == "" {
+		t.Fatalf("backing the keys up = %+v, %v", res, err)
+	}
+	if err := files.WriteFile(ctx, key, []byte("lost\n"), 0o640, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	staging := StagingDir + "/kept-keys"
+	if _, err := RestoreFiles.Call(ctx, te.Agent, RestoreInput{Repo: repo, Snapshot: res.Summary.SnapshotID, Include: []string{keptKeys}, Target: staging}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PlaceFiles.Call(ctx, te.Agent, PlaceInput{From: staging + keptKeys, To: keptKeys, Replace: true}, agent.CallOptions{}); err != nil {
+		t.Fatalf("putting the keys back: %v", err)
+	}
+	if got := te.read(t, key); got != "the server's key\n" {
+		t.Errorf("the key is back as %q", got)
+	}
+	if _, err := agent.ReadFile.Call(ctx, te.Agent, agent.ReadFileInput{Path: key}, agent.CallOptions{}); !errors.Is(err, agent.ErrInvalidInput) {
+		t.Errorf("reading the key with the file operations: %v", err)
 	}
 }

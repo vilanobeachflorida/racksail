@@ -103,6 +103,42 @@ func TestWithTheStorageModule(t *testing.T) {
 	}
 }
 
+// A share's volume goes with the share, never from under it: deleting it
+// alone would take the files the share still serves.
+func TestShareVolumeGoesWithTheShare(t *testing.T) {
+	ctx := context.Background()
+	e, _ := withStorage(t)
+	docs := store.NewID("share")
+	e.MustApply(t, changeset.Request{Title: "Share Docs", Changes: []changeset.Change{
+		create(t, Share.Name(), docs, store.ServerScope(), ShareSpec{Name: "Docs", Protocols: Protocols{SMB: true}}, nil),
+	}})
+	alloc, err := capabilities.Storage.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vols, err := alloc.Volumes(ctx, e.Store, docs)
+	if err != nil || len(vols) != 1 {
+		t.Fatalf("the share's volumes: %+v, %v", vols, err)
+	}
+	volume := changeset.Change{Op: changeset.OpDelete, Kind: storagemod.Volume.Name(), ID: vols[0].ID}
+	_, err = e.Submit(t, changeset.Request{Title: "Delete the volume", Changes: []changeset.Change{volume}})
+	if !storagemod.ErrVolumeOwned.Is(err) || !strings.Contains(err.Error(), "keeps the data of the share Docs") {
+		t.Fatalf("deleting the volume of a share: %v", err)
+	}
+	files := e.Machine.Backend().Files
+	if _, err := files.Stat(ctx, vols[0].Path); err != nil {
+		t.Fatalf("the share's files went: %v", err)
+	}
+	// With the share in the same change, it goes, whichever comes first.
+	e.MustApply(t, changeset.Request{Title: "Delete Docs", Changes: []changeset.Change{volume, remove(Share.Name(), docs)}})
+	if _, err := files.Stat(ctx, vols[0].Path); err == nil {
+		t.Error("the volume of the share deleted is still there")
+	}
+	if left, err := alloc.Volumes(ctx, e.Store, docs); err != nil || len(left) != 0 {
+		t.Errorf("the share's volumes: %+v, %v", left, err)
+	}
+}
+
 // withZFS is a server with the storage module linked in and a ZFS pool
 // called deep, ZFS allowed and its module loaded as an admin would have
 // it.

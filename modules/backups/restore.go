@@ -789,20 +789,8 @@ func (m *Module) manifestOf(ctx context.Context, svc *modules.Services, scope st
 	if man.Secrets != nil {
 		if sealed, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: staging + dir + "/" + capabilities.SecretsFileAge, MaxBytes: 64 << 20}, agent.CallOptions{}); err == nil {
 			if key, err := currentKey(ctx, svc.Store, svc.Secrets); err == nil {
-				var ids []string
-				ids = append(ids, key.Key)
-				if key.Previous != "" {
-					ids = append(ids, key.Previous)
-				}
-				for _, k := range ids {
-					id, err := keyIdentity(k)
-					if err != nil {
-						continue
-					}
-					if f, err := decryptSecrets(sealed.Content, id); err == nil {
-						secretList = f.Secrets
-						break
-					}
+				if f, err := decryptSecrets(sealed.Content, key.identities()...); err == nil {
+					secretList = f.Secrets
 				}
 			}
 		}

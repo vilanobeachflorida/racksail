@@ -11,7 +11,7 @@ The Racksail logo is a sailboat and the name beside it. The boat is the mark: a 
 |---|---|---|
 | Horizontal | `racksail-logo-horizontal*.svg` | By default: headers, title slides, the top of a page. The wordmark's baseline sits on the hull's waterline. |
 | Stacked | `racksail-logo-stacked*.svg`, `racksail-logo.png` | In square or narrow spaces: splash screens, about dialogs, the README, avatars that show the name. |
-| Mark | `racksail-mark*.svg` | Where the name is already shown or there's no room for it: favicons, app icons, the panel's top bar, the console. |
+| Mark | `racksail-mark*.svg` | Where the name is already shown or there's no room for it: favicons, app icons, the panel's top bar on narrow screens, the console. |
 | Wordmark | `racksail-wordmark*.svg` | Rarely: where a picture would compete with something else, such as a list of project names. |
 
 Don't build your own lockup by placing the mark and the name together; use one of these.
@@ -56,4 +56,4 @@ Below 24 pixels, use the mark redrawn on the 16-pixel grid, which the favicon an
 
 ## In the panel
 
-The panel draws the logo from the same artwork with theme colors instead of fixed ones: the ink takes the theme's brand color in light mode and its text color in dark mode, so the mark reads in every theme and in high contrast. A server or reseller theme can show its own logo, mark and favicon instead; see [Theme format](../../themes/format/).
+The panel draws the logo from the same artwork with theme colors instead of fixed ones: the ink takes the theme's brand color in light mode and its text color in dark mode, so the mark reads in every theme and in high contrast. Its top bar shows the horizontal logo where there's room and the mark alone on narrow screens, and the sign-in screens and the phone's menu show the horizontal logo; none of them types the name beside the mark. A server or reseller theme can show its own logo, mark and favicon instead, and a theme that gives only a brand name shows that name beside its mark; see [Theme format](../../themes/format/).

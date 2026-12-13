@@ -22,10 +22,11 @@ import {
 import { Field } from "@/design/components/ui/field";
 import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
-import { EmptyState, ErrorState, type Status, StatusDot } from "@/design/components/ui/states";
+import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states";
 import type { ApiClient, Schemas } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { usePermission } from "../../modules";
+import { phaseStatus } from "../../screens/resources/values";
 import {
   type Account,
   listAccounts,
@@ -59,20 +60,16 @@ export async function listAllAccounts(api: ApiClient): Promise<Account[]> {
   return out;
 }
 
-/** An account's phase as a status dot. */
+/**
+ * An account's phase as a status dot, named and colored as every
+ * resource's phase is, in the identity screens' own words.
+ */
 export function AccountPhase({ account }: { account: Account }) {
   const intl = useIntl();
-  const phase = (account.status as { phase?: string } | undefined)?.phase ?? "pending";
-  const status: Record<string, Status> = {
-    ready: "ok",
-    failed: "error",
-    degraded: "warning",
-    pending: "pending",
-    deleting: "pending",
-  };
+  const phase = account.status?.phase ?? "pending";
   return (
     <StatusDot
-      status={status[phase] ?? "unknown"}
+      status={phaseStatus[phase] ?? "unknown"}
       label={intl.formatMessage(t.accountPhase, { phase })}
     />
   );

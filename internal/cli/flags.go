@@ -58,7 +58,10 @@ type field struct {
 	// password fields are read from a file or standard input, never from
 	// the command line, where shells keep them and other users see them.
 	password bool
-	value    *flagValue
+	// own is the scope of a new resource that belongs to itself, which
+	// the command gives the resource's own ID when it's left out.
+	own   bool
+	value *flagValue
 }
 
 // flagValue keeps what a flag was given until the command runs, when its
@@ -300,6 +303,17 @@ func (fs *flagSet) markKind(kind *store.KindInfo) {
 	}
 }
 
+// markOwnScope marks the scope of a new resource that belongs to itself,
+// as an account does, which the request needn't give: the command gives it
+// the resource's own ID.
+func (fs *flagSet) markOwnScope() {
+	for _, f := range fs.fields {
+		if f.in == "body" && slices.Equal(f.path, []string{"scope"}) {
+			f.own, f.required = true, false
+		}
+	}
+}
+
 // register adds the flags to a command, with their help.
 func (fs *flagSet) register(cmd *cobra.Command) {
 	for _, f := range fs.fields {
@@ -325,6 +339,9 @@ func (fs *flagSet) usage(f *field) string {
 	switch f.shape {
 	case shapeScope:
 		notes = append(notes, "server, account:ID, reseller:ID or an account's ID")
+		if f.own {
+			notes = append(notes, "its own ID when left out")
+		}
 	case shapeGrant, shapeGrants:
 		notes = append(notes, "ROLE or ROLE@OWNER, such as admin or owner@acct_123, or a JSON object")
 	case shapeMap:

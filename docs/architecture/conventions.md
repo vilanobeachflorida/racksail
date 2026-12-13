@@ -7,17 +7,23 @@ How we write code, tests and docs in this repository, and what "done" means.
 ```
 cmd/racksail/            the single binary and its roles
 internal/                the core (not importable from outside the module)
-  api/                   API server, middleware, errors, OpenAPI export, SSE, WebSocket
+  api/                   API server, middleware, errors, OpenAPI export, SSE
   agent/                 agent server and the typed operation allowlist
   auth/                  users, accounts, roles, sessions, passkeys, TOTP, tokens
+  capabilities/          what modules provide each other, and the registry that answers for them
   changeset/             change sets: diff, plan, preview, apply, undo
+  cli/                   client commands built from the API document, profiles, output
   config/                racksail.toml and runtime settings
   edge/                  embedded Caddy and Racksail's Caddy modules
   events/                event bus, timeline, audit log, webhooks
+  help/                  search of the documentation the panel carries
   hooks/                 hook pipeline, permissions, CEL rules, add-on runtime
+  hugepages/             runs the binary without transparent huge pages
   i18n/                  server-side messages and error codes
+  inbox/                 attention inbox: its sources and dismissals
   installer/             install engine, terminal UI, browser mode, answers file
   jobs/                  job queue with progress and logs
+  lazyregexp/            regular expressions compiled the first time they're used
   modules/               module manager, manifests, lifecycle, registry
   notify/                notification channels
   recipes/               recipe engine and catalog client
@@ -39,6 +45,7 @@ ui/                      the web UI (React, TypeScript)
   src/modules/<id>/      each module's screens, messages and registry entry
 sdk/go, sdk/ts, sdk/python   add-on SDKs
 addons/                  the official catalog's add-ons, such as LDAP and OIDC sign-in (a Go module)
+integrations/            what other software installs to work with Racksail, such as FOSSBilling's server manager (PHP)
 spec/                    openapi.json, addon-protocol.json, agent-protocol.json, kinds.json, schemas/
 catalog/                 the official catalog (recipes, templates, models, themes)
 docs/                    the documentation's license, and tests that keep the docs, the community files and the READMEs true to the code
@@ -54,7 +61,7 @@ test/                    end-to-end harness and fixtures
 
 - `gofmt`, `go vet` and `staticcheck` clean. No CGO.
 - Linux-only code lives in `internal/system/linux` or behind a `linux` build tag. Everything must also build for darwin so development works on any machine. `make check` builds for darwin, linux/amd64 and linux/arm64.
-- Wrap errors with `%w` and context. API errors carry a stable `code` (for example `site.domain_taken`) that the UI translates.
+- Wrap errors with `%w` and context. API errors carry a stable `code` (for example `web.domain_taken`) that the UI translates.
 - `context.Context` is the first argument of anything that does I/O.
 - No global state other than registries populated in `init()`.
 - Never log secrets, tokens, passwords or private keys.
@@ -65,7 +72,7 @@ test/                    end-to-end harness and fixtures
 
 ## API
 
-- Resource paths are plural nouns: `/api/v1/web/sites`, `/api/v1/dns/zones/{id}/records`.
+- Resource paths are plural nouns: `/api/v1/web/sites`, `/api/v1/dns/records/{id}`.
 - Actions are `POST /api/v1/<module>/<kind>/{id}/actions/<action>`.
 - Every mutating call accepts `?dryRun=true`, which returns the change set without applying it, and an `Idempotency-Key` header. A call that changes something outside the change pipeline, such as revoking a token, takes both too: its dry run checks the request without changing anything, and a repeat with the same key answers as the first request did, for a day. The exceptions are the steps of signing in and of confirming it's you, the steps of setting up a way to sign in and changing your own password, which a retry can't repeat; calls whose answer shows a secret once, such as a new API token, recovery codes or a sign-in link, which a retry mustn't show again; and calls that change nothing, such as trying a rule.
 - Lists are cursor-paginated (`?cursor=`, `?limit=`) and filterable.
@@ -102,7 +109,7 @@ test/                    end-to-end harness and fixtures
 - Comments explain why, not what. Keep them short. No banners, no emoji.
 - Exported Go identifiers have doc comments.
 - Docs are written for the person using Racksail: sentence-case headings, plain words, short paragraphs, examples.
-- Commit messages: an imperative subject line under 72 characters ("Add DNS zone import"), and a body only when the why isn't obvious. `make check` holds the commits that aren't on `main` yet to the subject's length, while they can still be reworded.
+- Commit messages: an imperative subject line under 72 characters ("Add DNS zone import"), and a body only when the why isn't obvious. `make check` holds the commits that aren't on `main` yet to the subject's length, while they can still be reworded. A merge that stopped on conflicts keeps none of the `# Conflicts:` lines git adds to its message, which `git commit` takes out when it opens the message and `git commit --no-edit` leaves in; `make check` holds the commits that aren't on `main` yet to that too.
 - Sign-off: every commit a pull request adds ends with its author's `Signed-off-by` line, which certifies the [Developer Certificate of Origin](https://developercertificate.org/) (decision P3), and the Sign-off workflow checks each of them. The maintainers' own commits pushed straight to `main` don't go through a pull request and carry no sign-off. No commit carries any other trailer.
 
 ## Naming

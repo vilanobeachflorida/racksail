@@ -9,12 +9,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -178,8 +182,10 @@ func (m *Module) choices(ctx context.Context, svc *modules.Services, p party) ([
 type ConversationDetail struct {
 	Conversation
 	Messages []Message `json:"messages" doc:"Its messages, in order"`
-	// Running says an answer is being written, which the stream sends.
-	Running bool `json:"running" doc:"Whether the assistant is writing an answer now, which the conversation's stream sends"`
+	// Running says an answer is being written, or a call the person
+	// decided on is running before the assistant carries on, which the
+	// stream sends.
+	Running bool `json:"running" doc:"Whether the assistant is at work in the conversation now, which the conversation's stream sends: writing an answer, or running a call you decided on before it carries on"`
 	// Waiting are the tool calls waiting for the person's approval.
 	Waiting []string `json:"waiting,omitempty" doc:"The tool calls waiting for your approval"`
 	// LastEvent is the stream's latest event, to follow it from.
@@ -260,6 +266,45 @@ type sendMessageInput struct {
 	Body NewMessage
 }
 
+var (
+	// kindName is how kinds are named, such as web.site.
+	kindName = lazyregexp.New(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
+	// idShape is how resources' IDs look, such as site_01j9x3k4m5n6p7q8r9s0t1u2v3.
+	idShape = lazyregexp.New(`^[a-z][a-z0-9_]{0,62}_[0-9a-z]{26}$`)
+)
+
+// check refuses a page's context the panel never sends, words where a
+// kind's name or a resource's ID goes among them, so only the page's
+// address, which links someone else wrote can choose, is free text, and
+// that reaches the model marked as data.
+func (p *PageContext) check() error {
+	if p == nil {
+		return nil
+	}
+	var fields []i18n.FieldError
+	bad := func(path, reason string) {
+		fields = append(fields, i18n.Field("body.context."+path, i18n.ErrBadValue, "reason", reason))
+	}
+	if p.Path != "" && (!strings.HasPrefix(p.Path, "/") || strings.ContainsFunc(p.Path, unicode.IsControl)) {
+		bad("path", "use an address of the panel's, such as /web/sites")
+	}
+	if p.Kind != "" && !kindName.MatchString(p.Kind) {
+		bad("kind", "use a kind's name, such as web.site")
+	}
+	if p.Resource != "" && !idShape.MatchString(string(p.Resource)) {
+		bad("resource", "use a resource's ID")
+	}
+	for i, id := range p.Mentions {
+		if !idShape.MatchString(string(id)) {
+			bad("mentions["+itoa(i)+"]", "use a resource's ID")
+		}
+	}
+	if len(fields) > 0 {
+		return i18n.Invalid(fields...)
+	}
+	return nil
+}
+
 // Sent is a message the assistant is answering.
 type Sent struct {
 	Message Message `json:"message" doc:"The message, as the conversation keeps it"`
@@ -312,7 +357,10 @@ func (m *Module) detail(ctx context.Context, c Conversation) (ConversationDetail
 	if msgs == nil {
 		msgs = []Message{}
 	}
-	return ConversationDetail{Conversation: c, Messages: msgs, Running: m.chat.busy(c.ID), Waiting: waitingCalls(msgs),
+	// A call the person decided on no longer waits for them while it runs.
+	running, deciding := m.chat.holding(c.ID)
+	waiting := slices.DeleteFunc(waitingCalls(msgs), func(id string) bool { return id == deciding })
+	return ConversationDetail{Conversation: c, Messages: msgs, Running: running, Waiting: waiting,
 		LastEvent: m.chat.streamOf(c.ID).last()}, nil
 }
 
@@ -420,27 +468,10 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			if err != nil {
 				return nil, err
 			}
-			if in.Body.Title != nil {
-				c.Title = strings.TrimSpace(*in.Body.Title)
-			}
-			toReadOnly := false
-			if in.Body.Mode != nil {
-				toReadOnly = *in.Body.Mode == ModeReadOnly && c.Mode != ModeReadOnly
-				c.Mode = *in.Body.Mode
-			}
-			if !in.DryRun {
-				if toReadOnly && m.chat.busy(c.ID) {
-					return nil, ErrBusy.New()
-				}
-				if err := m.records().PutConversation(ctx, c); err != nil {
-					return nil, err
-				}
-				// What waits for approval can't run any more, so it is refused.
-				if toReadOnly {
-					if err := m.denyWaiting(ctx, c.ID, "The person made the conversation read-only, so it didn't run."); err != nil {
-						return nil, err
-					}
-				}
+			if in.DryRun {
+				c = in.Body.applyTo(c)
+			} else if c, err = m.changeConversation(ctx, p, c, in.Body); err != nil {
+				return nil, err
 			}
 			d, err := m.detail(ctx, c)
 			if err != nil {
@@ -532,6 +563,9 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			if text == "" {
 				return nil, ErrEmptyMessage.New()
 			}
+			if err := in.Body.Context.check(); err != nil {
+				return nil, err
+			}
 			job := in.Body.Job
 			if job == "" {
 				job = JobChat
@@ -543,12 +577,29 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			if err := m.checkBudget(ctx, svc, p); err != nil {
 				return nil, err
 			}
-			if m.chat.busy(c.ID) {
-				return nil, ErrBusy.New()
-			}
 			msg := Message{Role: RoleUser, Text: text, Context: in.Body.Context, Job: job, Language: in.Body.Language, Created: m.clock()}
 			if in.DryRun {
+				if m.chat.busy(c.ID) {
+					return nil, ErrBusy.New()
+				}
 				return &sentOutput{Status: http.StatusOK, Body: Sent{Message: msg, Model: model.Ref}}, nil
+			}
+			// The conversation is held from here until the answer is
+			// written, so nothing else, such as an approval, runs meanwhile.
+			h, err := m.chat.claim(ctx, c.ID, "")
+			if err != nil {
+				return nil, err
+			}
+			answering := false
+			defer func() {
+				if !answering {
+					h.release()
+				}
+			}()
+			// It may have changed since it was read, such as been made
+			// read-only, or be gone.
+			if c, err = m.ownConversation(ctx, p, c.ID); err != nil {
+				return nil, err
 			}
 			if err := m.denyWaiting(ctx, c.ID, "The person moved on without approving this, so it didn't run."); err != nil {
 				return nil, err
@@ -564,13 +615,10 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			if err := m.records().PutConversation(ctx, c); err != nil {
 				return nil, err
 			}
-			st := m.chat.streamOf(c.ID)
-			after := st.last()
-			st.publish(StreamEvent{Type: "message", Message: &msg})
-			t := &turn{svc: svc, person: actor, party: p, conv: c, job: job, model: model, language: in.Body.Language, page: in.Body.Context}
-			if err := m.chat.begin(ctx, t); err != nil {
-				return nil, err
-			}
+			after := h.st.last()
+			h.st.publish(StreamEvent{Type: "message", Message: &msg})
+			m.chat.answer(h, &turn{svc: svc, person: actor, party: p, conv: c, job: job, model: model, language: in.Body.Language, page: in.Body.Context})
+			answering = true
 			return &sentOutput{Status: http.StatusAccepted, Body: Sent{Message: msg, Model: model.Ref, After: after}}, nil
 		})
 	})
@@ -590,10 +638,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			if err != nil {
 				return nil, err
 			}
-			if err := m.decide(ctx, svc, actor, p, c, in.Call, in.Body.Approve, in.DryRun, false); err != nil {
-				return nil, err
-			}
-			d, err := m.detail(ctx, c)
+			d, err := m.decide(ctx, svc, actor, p, c, in.Call, in.Body.Approve, in.DryRun, false)
 			if err != nil {
 				return nil, err
 			}
@@ -624,6 +669,42 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			return out, nil
 		})
 	})
+}
+
+// applyTo is a conversation with the change made.
+func (u ConversationUpdate) applyTo(c Conversation) Conversation {
+	if u.Title != nil {
+		c.Title = strings.TrimSpace(*u.Title)
+	}
+	if u.Mode != nil {
+		c.Mode = *u.Mode
+	}
+	return c
+}
+
+// changeConversation renames a conversation or changes its mode. One made
+// read-only is held while it changes, as nothing else may be under way in
+// it, and what waits for approval in it is refused, as it can't run any
+// more: no approval can slip in between.
+func (m *Module) changeConversation(ctx context.Context, p party, c Conversation, change ConversationUpdate) (Conversation, error) {
+	if change.Mode == nil || *change.Mode != ModeReadOnly || c.Mode == ModeReadOnly {
+		c = change.applyTo(c)
+		return c, m.records().PutConversation(ctx, c)
+	}
+	h, err := m.chat.claim(ctx, c.ID, "")
+	if err != nil {
+		return c, err
+	}
+	defer h.release()
+	// It may have changed since it was read, or be gone.
+	if c, err = m.ownConversation(ctx, p, c.ID); err != nil {
+		return c, err
+	}
+	c = change.applyTo(c)
+	if err := m.records().PutConversation(ctx, c); err != nil {
+		return c, err
+	}
+	return c, m.denyWaiting(ctx, c.ID, "The person made the conversation read-only, so it didn't run.")
 }
 
 // titleFrom names a conversation after its first message.
@@ -660,23 +741,52 @@ func (m *Module) denyWaiting(ctx context.Context, conv store.ID, why string) err
 }
 
 // decide runs or refuses a call waiting for approval, then has the
-// assistant carry on. Shell commands run only through runAiShellCommand,
-// which asks the person to confirm it's them.
-func (m *Module) decide(ctx context.Context, svc *modules.Services, actor *auth.Actor, p party, c Conversation, callID string, approve, dryRun, shell bool) error {
+// assistant carry on, and answers with the conversation as the decision
+// leaves it. Shell commands run only through runAiShellCommand, which
+// asks the person to confirm it's them.
+//
+// The conversation is held from before the call is found waiting until
+// the assistant has carried on, so a call approved twice at once, or
+// approved and refused at once, is decided once and runs at most once:
+// the other decision finds the conversation busy, or, once it is done,
+// the call no longer waiting. The call runs in the background, as an
+// answer is written, so a request that goes away doesn't stop it halfway
+// or lose what it did.
+func (m *Module) decide(ctx context.Context, svc *modules.Services, actor *auth.Actor, p party, c Conversation, callID string, approve, dryRun, shell bool) (ConversationDetail, error) {
+	var h *hold
+	if dryRun {
+		if m.chat.busy(c.ID) {
+			return ConversationDetail{}, ErrBusy.New()
+		}
+	} else {
+		var err error
+		if h, err = m.chat.claim(ctx, c.ID, callID); err != nil {
+			return ConversationDetail{}, err
+		}
+	}
+	carrying := false
+	defer func() {
+		if h != nil && !carrying {
+			h.release()
+		}
+	}()
+	// What the conversation and its calls were before it was held may have
+	// changed since, or it may be gone.
+	c, err := m.ownConversation(ctx, p, c.ID)
+	if err != nil {
+		return ConversationDetail{}, err
+	}
 	msgs, err := m.records().Messages(ctx, c.ID)
 	if err != nil {
-		return err
+		return ConversationDetail{}, err
 	}
 	if !slices.Contains(waitingCalls(msgs), callID) {
-		return ErrNoApproval.New()
+		return ConversationDetail{}, ErrNoApproval.New()
 	}
 	// A conversation made read-only since the call waited runs nothing,
 	// whatever was proposed in it before.
 	if approve && c.Mode == ModeReadOnly {
-		return ErrReadOnly.New()
-	}
-	if m.chat.busy(c.ID) {
-		return ErrBusy.New()
+		return ConversationDetail{}, ErrReadOnly.New()
 	}
 	var call ToolCall
 	for _, msg := range msgs {
@@ -688,9 +798,9 @@ func (m *Module) decide(ctx context.Context, svc *modules.Services, actor *auth.
 	}
 	switch {
 	case shell && call.Name != toolShell:
-		return ErrNoApproval.New()
+		return ConversationDetail{}, ErrNoApproval.New()
 	case approve && !shell && call.Name == toolShell:
-		return ErrShellConfirm.New()
+		return ConversationDetail{}, ErrShellConfirm.New()
 	}
 	// The answer carries on with what the person's latest message asked
 	// for: its job, its language and the page they were on.
@@ -703,43 +813,135 @@ func (m *Module) decide(ctx context.Context, svc *modules.Services, actor *auth.
 	if err != nil {
 		model, err = m.resolveModel(ctx, svc, p, job, "")
 		if err != nil {
-			return err
+			return ConversationDetail{}, err
 		}
 	}
 	if dryRun {
-		return nil
-	}
-	assistant := auth.WithActor(ctx, assistantActor(actor, c.ID))
-	result := Message{Role: RoleTool, Created: m.clock(), Tool: &ToolResult{CallID: call.ID, Name: call.Name, Risk: store.RiskRead}}
-	switch {
-	case !approve:
-		result.Tool.State, result.Text = CallDenied, "The person refused this, so it didn't run."
-	case call.Name == toolShell:
-		result = m.runShell(assistant, svc, c.ID, call, result)
-	default:
-		tool, ok := m.chat.tool(call.Name)
-		if !ok {
-			result.Tool.State, result.Text = CallFailed, "The tool isn't there any more."
-			break
+		// A command is checked as the agent would run it, which refuses it
+		// until root on the server allows the shell tool.
+		if shell {
+			if err := checkShell(ctx, svc, call); err != nil {
+				return ConversationDetail{}, err
+			}
 		}
-		var args map[string]json.RawMessage
-		_ = json.Unmarshal(argumentsOrEmpty(call.Arguments), &args)
-		out := m.chat.dispatchResult(assistant, tool, args, false, m.chat.redactorOf(c.ID), func(tr ToolResult, text string, cards ...Card) callOutcome {
-			tr.CallID, tr.Name = call.ID, call.Name
-			return callOutcome{message: Message{Role: RoleTool, Tool: &tr, Text: text, Cards: cards, Created: m.clock()}}
-		})
-		result = out.message
+		return m.detail(ctx, c)
 	}
-	result, err = m.records().AppendMessage(ctx, c.ID, result)
+	// The answer shows the call running rather than waiting, and the
+	// stream sends the rest from its latest event on.
+	d, err := m.detail(ctx, c)
 	if err != nil {
-		return err
+		return ConversationDetail{}, err
 	}
-	st := m.chat.streamOf(c.ID)
+	t := &turn{svc: svc, person: actor, party: p, conv: c, job: job, model: model, language: asked.Language, page: asked.Context}
+	carrying = true
+	go m.carryOn(h, t, call, approve, msgs)
+	return d, nil
+}
+
+// checkShell checks a shell command as the agent would run it, without
+// running it.
+func checkShell(ctx context.Context, svc *modules.Services, call ToolCall) error {
+	if svc == nil || svc.Agent == nil {
+		return agent.ErrUnreachable.New("reason", "the panel isn't connected to it")
+	}
+	_, err := RunShell.Call(ctx, svc.Agent, ShellInput{Command: shellCommand(call)}, agent.CallOptions{Check: true})
+	return err
+}
+
+// carryOn runs or refuses a call the person decided on, keeps its result
+// and has the assistant carry on, under the hold decide took, which it
+// lets go of once done. Once decided, the call runs to its end and its
+// result is kept even if the answer is stopped meanwhile: stopping it
+// only keeps the assistant from carrying on.
+func (m *Module) carryOn(h *hold, t *turn, call ToolCall, approve bool, msgs []Message) {
+	defer h.release()
+	ctx, st := context.WithoutCancel(h.ctx), h.st
+	result := Message{Role: RoleTool, Created: m.clock(), Tool: &ToolResult{CallID: call.ID, Name: call.Name, Risk: store.RiskRead}}
+	if approve {
+		st.publish(StreamEvent{Type: "state", State: "tool", Tool: call.Name, Model: t.model.Ref})
+		result = m.runDecided(ctx, t, call, result)
+	} else {
+		result.Tool.State, result.Text = CallDenied, "The person refused this, so it didn't run."
+	}
+	result, kept, err := m.keepDecided(ctx, t.conv.ID, result)
+	switch {
+	case err != nil:
+		st.publish(StreamEvent{Type: "state", State: "failed", Model: t.model.Ref, Error: streamError(err)})
+		return
+	case !kept:
+		return
+	}
 	st.publish(StreamEvent{Type: "message", Message: &result})
-	if len(waitingCalls(append(msgs, result))) > 0 {
-		return nil
+	switch {
+	case h.ctx.Err() != nil:
+		st.publish(StreamEvent{Type: "state", State: "stopped", Model: t.model.Ref})
+		return
+	case len(waitingCalls(append(msgs, result))) > 0:
+		st.publish(StreamEvent{Type: "state", State: "waiting", Model: t.model.Ref})
+		return
 	}
-	return m.chat.begin(ctx, &turn{svc: svc, person: actor, party: p, conv: c, job: job, model: model, language: asked.Language, page: asked.Context})
+	m.chat.run(h.ctx, t, st)
+}
+
+// runDecided runs a call the person approved, as the assistant, and
+// returns its result message.
+func (m *Module) runDecided(ctx context.Context, t *turn, call ToolCall, result Message) Message {
+	red := m.chat.redactorOf(t.conv.ID)
+	didntRun := func(reason string) Message {
+		result.Tool.State, result.Tool.Error = CallFailed, reason
+		result.Text = failureText(red, reason)
+		return result
+	}
+	// A call that waited since before placeholders were refused in calls
+	// still mustn't write one.
+	args := string(call.Arguments)
+	if call.Name == toolShell {
+		args = shellCommand(call)
+	}
+	if p := placeholderIn(args); p != "" {
+		return didntRun(placeholderRefusal(p))
+	}
+	actor, _, err := m.assistantActor(ctx, t.svc, t.person, t.party, t.model, t.conv.ID)
+	if err != nil {
+		return didntRun(err.Error())
+	}
+	assistant := auth.WithActor(ctx, actor)
+	if call.Name == toolShell {
+		return m.runShell(assistant, t.svc, t.conv.ID, call, result)
+	}
+	tool, ok := m.chat.tool(call.Name)
+	if !ok {
+		result.Tool.State, result.Text = CallFailed, "The tool isn't there any more."
+		return result
+	}
+	var parsed map[string]json.RawMessage
+	_ = json.Unmarshal(argumentsOrEmpty(call.Arguments), &parsed)
+	out := m.chat.dispatchResult(assistant, tool, parsed, false, red, func(tr ToolResult, text string, cards ...Card) callOutcome {
+		tr.CallID, tr.Name = call.ID, call.Name
+		return callOutcome{message: Message{Role: RoleTool, Tool: &tr, Text: text, Cards: cards, Created: m.clock()}}
+	})
+	return out.message
+}
+
+// keepDecided keeps the result of a call the person decided on, unless the
+// conversation was deleted while the call ran: then nothing of it is
+// kept, and kept is false.
+func (m *Module) keepDecided(ctx context.Context, conv store.ID, msg Message) (Message, bool, error) {
+	rec := m.records()
+	if _, err := rec.Conversation(ctx, conv); errors.Is(err, errNoConversation) {
+		return msg, false, nil
+	} else if err != nil {
+		return msg, false, err
+	}
+	msg, err := rec.AppendMessage(ctx, conv, msg)
+	if err != nil {
+		return msg, false, err
+	}
+	// A deletion between the two leaves no message behind.
+	if _, err := rec.Conversation(ctx, conv); errors.Is(err, errNoConversation) {
+		return msg, false, rec.DeleteConversation(ctx, conv)
+	}
+	return msg, true, nil
 }
 
 // lastAsked is the person's latest message in a conversation.

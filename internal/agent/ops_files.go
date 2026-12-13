@@ -158,9 +158,14 @@ func (in EnsureDirInput) Validate() error {
 		return err
 	}
 	// Directories at, in and above a guarded one are root's, so nobody
-	// else can put anything in them or move them aside.
+	// else can put anything in them or move them aside, and so are those
+	// above a private one, which nobody may move aside to put their own
+	// in its place.
 	if guardOf(in.Path) != unguarded && !rootsOnly(in.Mode, in.Owner) {
 		return fmt.Errorf("%s is guarded or holds a guarded directory, so it is root's and only root may change it", in.Path)
+	}
+	if holdsPrivate(in.Path) && !rootsOnly(in.Mode, in.Owner) {
+		return fmt.Errorf("%s holds a private directory, so it is root's and only root may change it", in.Path)
 	}
 	return nil
 }
@@ -239,13 +244,17 @@ type RemovePathInput struct {
 
 // Validate implements Input. Removing never puts anything where a
 // guarded directory was, since only root's own directories can be made
-// there again, so it is allowed at, inside and above one.
+// there again, so it is allowed at, inside and above one. A private
+// directory is its module's alone to remove, with what it holds.
 func (in RemovePathInput) Validate() error {
 	if err := checkManaged(in.Path); err != nil {
 		return err
 	}
 	if isWriteRoot(in.Path) {
 		return fmt.Errorf("%s is a Racksail root directory and can't be removed", in.Path)
+	}
+	if in.Recursive && holdsPrivate(in.Path) {
+		return errPrivate(in.Path)
 	}
 	return nil
 }
@@ -299,6 +308,9 @@ func (in EnsureSymlinkInput) Validate() error {
 	}
 	if guardOf(in.Path) != unguarded && !releaseLink(in) {
 		return errGuarded(in.Path)
+	}
+	if holdsPrivate(in.Path) {
+		return errPrivate(in.Path)
 	}
 	if mountPointParent(path.Dir(in.Path)) {
 		return fmt.Errorf("%s is where data disks are mounted, so it holds directories only", path.Dir(in.Path))

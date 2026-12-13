@@ -3,9 +3,6 @@ import { Search } from "lucide-react";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-/** Reads the list's state from inside it, such as how many commands match. */
-export { useCommandState } from "cmdk";
-
 /** A filterable list of commands, the base of the command bar. */
 export function Command({ className, ...props }: ComponentProps<typeof CommandPrimitive>) {
   return (

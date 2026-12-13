@@ -348,6 +348,73 @@ func TestWireGuardOperations(t *testing.T) {
 	}
 }
 
+// The server's private key is the VPN's own: the agent's file operations
+// can neither read it nor put another key in its place, while the VPN's
+// operations still make it and set the interface up with it.
+func TestWireGuardKeysStayFromFileOperations(t *testing.T) {
+	ctx := context.Background()
+	mc := newMachine(t)
+	mc.install(t, "wireguard-tools")
+	var key KeyOutput
+	_ = json.Unmarshal(mc.step(t, false, EnsureWireGuardKey.Step(InterfaceInput{Interface: "wg0"})).Output, &key)
+	srv := homeServer(t)
+	mc.step(t, false, ConfigureWireGuard.Step(WireGuardInput{Server: srv}))
+	private := mc.read(t, ServerKeyPath("wg0"))
+
+	theirs, err := NewWireGuardPrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := map[string]func() error{
+		"reading the key": func() error {
+			_, err := agent.ReadFile.Call(ctx, mc.c, agent.ReadFileInput{Path: ServerKeyPath("wg0")}, agent.CallOptions{})
+			return err
+		},
+		"reading a peer's preshared key": func() error {
+			_, err := agent.ReadFile.Call(ctx, mc.c, agent.ReadFileInput{Path: PresharedKeyPath("wg0", "vpnpeer_phone")}, agent.CallOptions{})
+			return err
+		},
+		"listing the keys": func() error {
+			_, err := agent.ListDir.Call(ctx, mc.c, agent.PathInput{Path: wireGuardDir}, agent.CallOptions{})
+			return err
+		},
+		"downloading the key": func() error { return mc.c.(agent.Streamer).Download(ctx, ServerKeyPath("wg0"), io.Discard) },
+		"replacing the key": func() error {
+			_, err := agent.WriteFile.Call(ctx, mc.c, agent.WriteFileInput{Path: ServerKeyPath("wg0"), Content: []byte(theirs.String() + "\n"), Mode: 0o640, Owner: keyOwner}, agent.CallOptions{})
+			return err
+		},
+		"removing the keys": func() error {
+			_, err := agent.RemovePath.Call(ctx, mc.c, agent.RemovePathInput{Path: wireGuardDir, Recursive: true}, agent.CallOptions{})
+			return err
+		},
+		"letting others move the keys aside": func() error {
+			_, err := agent.EnsureDir.Call(ctx, mc.c, agent.EnsureDirInput{Path: system.ConfigDir, Mode: 0o777}, agent.CallOptions{})
+			return err
+		},
+		"a link the panel reads the key through": func() error {
+			_, err := agent.EnsureSymlink.Call(ctx, mc.c, agent.EnsureSymlinkInput{Path: system.StateDir + "/wg0.key", Target: ServerKeyPath("wg0")}, agent.CallOptions{})
+			return err
+		},
+	}
+	for name, try := range refused {
+		if err := try(); !errors.Is(err, agent.ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if got := mc.read(t, ServerKeyPath("wg0")); got != private {
+		t.Errorf("the key changed to %q", got)
+	}
+	var again KeyOutput
+	_ = json.Unmarshal(mc.step(t, false, EnsureWireGuardKey.Step(InterfaceInput{Interface: "wg0"})).Output, &again)
+	if again.Changed || again.PublicKey != key.PublicKey {
+		t.Errorf("the server's key is now %+v, was %+v", again, key)
+	}
+	srv.Peers = srv.Peers[1:]
+	if r := mc.step(t, false, ConfigureWireGuard.Step(WireGuardInput{Server: srv})); !changed(r) {
+		t.Error("the interface didn't take its peers' change")
+	}
+}
+
 func TestParseWireGuardDump(t *testing.T) {
 	k := fixedKey(t, 5).String()
 	dump := "PRIV\t" + k + "\t51820\toff\n" +

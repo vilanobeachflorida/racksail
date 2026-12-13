@@ -18,7 +18,7 @@ import { blocks, Markdown, safeHref } from "./markdown";
 import catalog from "./messages/en.json";
 import restCatalog from "./messages/rest/en.json";
 import { recommendedItem } from "./models";
-import { applyEvent } from "./panel";
+import { applyEvent, newConversationAccount } from "./panel";
 import { formatBytes } from "./parts";
 import { parseSettings, providerSpec } from "./providers";
 import screenCatalog from "./screens/messages/en.json";
@@ -668,6 +668,139 @@ describe("the assistant dock", () => {
     expect(within(dock).getAllByText("High risk").length).toBeGreaterThan(0);
     await user.click(within(dock).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(decided).toEqual({ approve: true }));
+  });
+
+  it("says why the assistant wants a shell command beside it", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("racksail.ai.conversation", "aiconv_1");
+    const waiting = detail({
+      waiting: ["call_1"],
+      messages: [
+        message(1, "user", { text: "Restart nginx" }),
+        message(2, "tool", {
+          tool: { callId: "call_1", name: "run_shell", risk: "high", state: "waiting" },
+          cards: [
+            {
+              type: "approval",
+              id: "call_1",
+              title: "Run a shell command as root",
+              data: {
+                command: "systemctl restart nginx",
+                reason: "nginx stopped answering after the certificate renewed",
+              },
+            },
+          ],
+        }),
+      ],
+    });
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({ "GET /api/v1/ai/conversations/aiconv_1": () => json(waiting) }),
+    });
+    const dock = await openDock(user);
+    expect(await within(dock).findByText("systemctl restart nginx")).toBeInTheDocument();
+    expect(within(dock).getByText("Why:")).toBeInTheDocument();
+    expect(
+      within(dock).getByText("nginx stopped answering after the certificate renewed"),
+    ).toBeInTheDocument();
+    expect(within(dock).getByRole("button", { name: "Run as root" })).toBeInTheDocument();
+  });
+
+  it("stops offering a call decided elsewhere", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("racksail.ai.conversation", "aiconv_1");
+    const proposed = [
+      message(1, "user", { text: "Delete the old site" }),
+      message(2, "tool", {
+        tool: { callId: "call_1", name: "deleteWebSite", risk: "high", state: "waiting" },
+        cards: [
+          {
+            type: "approval",
+            id: "call_1",
+            title: "Delete a site",
+            data: { tool: "deleteWebSite", risk: "high", arguments: { id: "site_1" } },
+          },
+        ],
+      }),
+    ];
+    let decided = false;
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({
+        "GET /api/v1/ai/conversations/aiconv_1": () =>
+          json(
+            decided
+              ? detail({
+                  messages: [
+                    ...proposed,
+                    message(3, "tool", {
+                      tool: {
+                        callId: "call_1",
+                        name: "deleteWebSite",
+                        risk: "high",
+                        state: "denied",
+                      },
+                      text: "The person refused this, so it didn't run.",
+                    }),
+                  ],
+                })
+              : detail({ waiting: ["call_1"], messages: proposed }),
+          ),
+        "POST /api/v1/ai/conversations/aiconv_1/approvals/call_1": () => {
+          // Another tab refused it first.
+          decided = true;
+          return json(
+            {
+              code: "ai.approval_not_found",
+              title: "Not Found",
+              status: 404,
+              detail: "Nothing is waiting for your approval with that ID.",
+            },
+            404,
+          );
+        },
+      }),
+    });
+    const dock = await openDock(user);
+    await user.click(await within(dock).findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(within(dock).queryByRole("button", { name: "Approve" })).toBeNull());
+    expect(
+      within(dock).getByText("Nothing is waiting for your approval with that ID."),
+    ).toBeInTheDocument();
+  });
+
+  it("starts a conversation in the account of what is on screen", () => {
+    const accounts = [
+      { id: "acct_b", name: "Beta", slug: "beta" },
+      { id: "acct_a", name: "Alpha", slug: "alpha" },
+    ];
+    const person = {
+      user: { id: "usr_1", name: "Bea", home: { level: "account" as const, id: "acct_a" } },
+      permissions: [],
+      modules: {},
+      accounts,
+    };
+    const site = (account: string) => ({
+      kind: "web.site",
+      resource: { id: "site_1", scope: { level: "account", id: account } } as never,
+    });
+    expect(newConversationAccount(person, site("acct_b"))).toBe("acct_b");
+    // Elsewhere, or on what isn't one of theirs, the first of their accounts.
+    expect(newConversationAccount(person, null)).toBe("acct_a");
+    expect(newConversationAccount(person, site("acct_z"))).toBe("acct_a");
+    // One account, or a reseller or the server's people, name none.
+    expect(
+      newConversationAccount({ ...person, accounts: accounts.slice(0, 1) }, site("acct_b")),
+    ).toBeUndefined();
+    expect(
+      newConversationAccount(
+        { ...person, user: { ...person.user, home: { level: "reseller" as const, id: "rsl_1" } } },
+        site("acct_b"),
+      ),
+    ).toBeUndefined();
+    expect(newConversationAccount(null, site("acct_b"))).toBeUndefined();
   });
 
   it("explains a line of a log it showed", async () => {

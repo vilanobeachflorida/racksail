@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Globe, Plus, Sparkles } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { horizontalLogo, mark } from "@/design/brand";
 import { builtinTheme } from "@/design/theme/spec";
 import { ApiError } from "@/lib/api/client";
 import type { TimelineEvent } from "@/lib/events";
@@ -639,11 +640,23 @@ describe("white-labeling", () => {
     icon.remove();
   });
 
-  it("keeps Racksail's mark and name without a theme logo", async () => {
+  it("draws Racksail's logo without a theme's, rather than typing the name beside its mark", async () => {
     await shell();
     const home = screen.getByRole("link", { name: "Racksail" });
     expect(home.querySelector("img")).toBeNull();
-    expect(home).toHaveTextContent("Racksail");
+    // The mark on narrow screens, and the logo, which draws the name, on wide ones.
+    expect([...home.querySelectorAll("svg")].map((svg) => svg.getAttribute("viewBox"))).toEqual([
+      mark.viewBox,
+      horizontalLogo.viewBox,
+    ]);
+    expect(home.textContent).toBe("");
+  });
+
+  it("types a brand's name beside its mark when it has no logo", async () => {
+    await shell({ theme: { brandName: "Acme Hosting" } });
+    const home = screen.getByRole("link", { name: "Acme Hosting" });
+    expect(home).toHaveTextContent("Acme Hosting");
+    expect(home.querySelector(`svg[viewBox="${horizontalLogo.viewBox}"]`)).toBeNull();
   });
 
   it("loads the server's custom CSS while an admin has it on", async () => {
@@ -728,6 +741,32 @@ describe("a screen that fails", () => {
   });
 });
 
+describe("the top bar on phones", () => {
+  it("gives the page's name a row of its own under the buttons", async () => {
+    await shell({ path: "/web/sites" });
+    await screen.findByRole("heading", { name: "All sites" });
+    const bar = screen.getByRole("banner");
+    const trail = within(bar).getByRole("navigation", { name: "Where you are" });
+    // Layout can't be measured here, so this holds the classes that wrap
+    // the trail onto a row as wide as the bar below the phone's breakpoint
+    // and keep it between the logo and the buttons above it; the browser
+    // suite measures the name itself.
+    expect(bar).toHaveClass("flex-wrap", "sm:flex-nowrap");
+    expect(trail).toHaveClass("order-last", "basis-full", "sm:order-none", "sm:flex-1");
+    expect(within(trail).getByText("Sites")).toHaveAttribute("aria-current", "page");
+    expect(within(trail).getByText("Sites")).toHaveClass("truncate");
+  });
+
+  it("leaves no empty row on the home screen, which has no trail", async () => {
+    await shell();
+    await screen.findByRole("heading", { level: 1, name: "Home" });
+    expect(screen.getByRole("navigation", { name: "Where you are" })).toHaveClass(
+      "hidden",
+      "sm:block",
+    );
+  });
+});
+
 describe("the menu on phones", () => {
   it("opens as a sheet and closes when a page is chosen", async () => {
     const user = userEvent.setup();
@@ -736,6 +775,14 @@ describe("the menu on phones", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
     await user.click(button);
     const sheet = await screen.findByRole("dialog", { name: "Racksail" });
+    // Its title is the logo, which names it, rather than the name typed.
+    expect(within(sheet).getByRole("img", { name: "Racksail" })).toHaveAttribute(
+      "viewBox",
+      horizontalLogo.viewBox,
+    );
+    expect(
+      within(sheet).queryByText("Racksail", { ignore: "script, style, title" }),
+    ).not.toBeInTheDocument();
     await user.click(
       within(within(sheet).getByRole("navigation", { name: "Main" })).getByRole("link", {
         name: "Sites",

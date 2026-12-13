@@ -1,6 +1,6 @@
 import { useIntl } from "react-intl";
 import { Sheet, SheetContent, SheetTitle } from "@/design/components/ui/dialog";
-import { BrandMark, useBrandName } from "./brand";
+import { BrandLogo } from "./brand";
 import { messages } from "./messages";
 import { NavLinks } from "./rail";
 import { useShell } from "./shell-state";
@@ -9,13 +9,11 @@ import { useShell } from "./shell-state";
 export default function MobileNav() {
   const intl = useIntl();
   const shell = useShell();
-  const name = useBrandName();
   return (
     <Sheet open={shell.navOpen} onOpenChange={shell.setNavOpen}>
       <SheetContent side="start" className="flex flex-col gap-4" aria-describedby={undefined}>
         <SheetTitle className="flex items-center gap-2">
-          <BrandMark className="h-6" />
-          {name}
+          <BrandLogo full named />
         </SheetTitle>
         <nav
           aria-label={intl.formatMessage(messages.navLabel)}

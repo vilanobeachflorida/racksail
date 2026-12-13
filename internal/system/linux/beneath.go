@@ -200,9 +200,11 @@ func readlinkAt(dirfd int, name string) (string, error) {
 
 func (d *fdDir) info(dirfd int, name, shown string, st *unix.Stat_t, db *accountDB) system.FileInfo {
 	sec, nsec := st.Mtim.Unix()
+	csec, cnsec := st.Ctim.Unix()
 	info := system.FileInfo{
 		Path: shown, Mode: statMode(st), UID: int(st.Uid), GID: int(st.Gid), Size: st.Size,
-		ModTime: time.Unix(sec, nsec).UTC(), Owner: db.userName(int(st.Uid)), Group: db.groupName(int(st.Gid)),
+		ModTime: time.Unix(sec, nsec).UTC(), ChangeTime: time.Unix(csec, cnsec).UTC(),
+		Owner: db.userName(int(st.Uid)), Group: db.groupName(int(st.Gid)),
 	}
 	if info.IsSymlink() {
 		if target, err := readlinkAt(dirfd, name); err == nil {

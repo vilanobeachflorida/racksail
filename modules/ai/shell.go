@@ -97,31 +97,37 @@ var RunShell = agent.Register(agent.Def[ShellInput, ShellOutput]{
 // does.
 func (m *Module) runShell(ctx context.Context, svc *modules.Services, conv store.ID, call ToolCall, result Message) Message {
 	result.Tool.Risk = store.RiskHigh
-	var args struct {
-		Command string `json:"command"`
-	}
-	_ = json.Unmarshal(argumentsOrEmpty(call.Arguments), &args)
+	command := shellCommand(call)
 	red := m.chat.redactorOf(conv)
 	didntRun := func(err error) Message {
 		result.Tool.State, result.Tool.Error = CallFailed, err.Error()
 		result.Text = "The command didn't run: " + wrapData("error", red.Text(err.Error()))
-		m.auditShell(ctx, svc, conv, args.Command, nil, err)
+		m.auditShell(ctx, svc, conv, command, nil, err)
 		return result
 	}
 	if svc == nil || svc.Agent == nil {
 		return didntRun(errors.New("the server can't be reached"))
 	}
-	out, err := RunShell.Call(ctx, svc.Agent, ShellInput{Command: args.Command}, agent.CallOptions{})
+	out, err := RunShell.Call(ctx, svc.Agent, ShellInput{Command: command}, agent.CallOptions{})
 	if err != nil {
 		return didntRun(err)
 	}
-	m.auditShell(ctx, svc, conv, args.Command, &out, nil)
+	m.auditShell(ctx, svc, conv, command, &out, nil)
 	text := fmt.Sprintf("exit code %d\n--- stdout\n%s\n--- stderr\n%s", out.ExitCode, red.Text(out.Stdout), red.Text(out.Stderr))
 	result.Tool.State = CallDone
 	result.Text = wrapData("shell command", truncate(text, maxResult))
 	lines, _ := json.Marshal(strings.Split(strings.TrimRight(red.Text(out.Stdout+out.Stderr), "\n"), "\n"))
-	result.Cards = append(result.Cards, Card{Type: "log", Title: args.Command, Data: lines})
+	result.Cards = append(result.Cards, Card{Type: "log", Title: command, Data: lines})
 	return result
+}
+
+// shellCommand is the command a shell call proposes.
+func shellCommand(call ToolCall) string {
+	var args struct {
+		Command string `json:"command"`
+	}
+	_ = json.Unmarshal(argumentsOrEmpty(call.Arguments), &args)
+	return args.Command
 }
 
 // maxAuditOutput bounds how much of each stream a command printed its
@@ -205,10 +211,7 @@ func (m *Module) registerShell(a huma.API, svc *modules.Services, base string) {
 			if !m.settingsOf(ctx).ShellTool || !p.Admin {
 				return nil, ErrShellOff.New()
 			}
-			if err := m.decide(ctx, svc, actor, p, c, in.Call, true, in.DryRun, true); err != nil {
-				return nil, err
-			}
-			d, err := m.detail(ctx, c)
+			d, err := m.decide(ctx, svc, actor, p, c, in.Call, true, in.DryRun, true)
 			if err != nil {
 				return nil, err
 			}

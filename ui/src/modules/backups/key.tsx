@@ -223,7 +223,18 @@ function KeyScreen() {
                   <Alert tone="info" title={intl.formatMessage(m("backups.key.moving"))}>
                     {intl.formatMessage(m("backups.key.movingHelp"), {
                       destinations: intl.formatList(
-                        list(key.pending).map((d) => names.get(d) ?? d),
+                        list(key.pending).map((d) => {
+                          const name = names.get(d) ?? d;
+                          // Which saved key each still needs, as one away
+                          // through two ceremonies opens with an older one.
+                          const fingerprint = key.pendingKeys?.[d];
+                          return fingerprint
+                            ? intl.formatMessage(m("backups.key.pendingOn"), {
+                                destination: name,
+                                fingerprint,
+                              })
+                            : name;
+                        }),
                       ),
                     })}
                   </Alert>

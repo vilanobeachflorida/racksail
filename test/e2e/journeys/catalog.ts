@@ -143,7 +143,8 @@ export function publishCatalog(repo: string, work: string, go = process.env.GO ?
     rmSync(d, { recursive: true, force: true });
   }
   mkdirSync(source, { recursive: true });
-  cpSync(path.join(repo, "catalog", "maintenance.yaml"), path.join(source, "maintenance.yaml"));
+  // No maintenance.yaml: the official one features and flags items this
+  // catalog doesn't carry, which the catalog tool refuses.
   for (const item of catalogItems) {
     cpSync(path.join(repo, "catalog", item), path.join(source, item), { recursive: true });
   }

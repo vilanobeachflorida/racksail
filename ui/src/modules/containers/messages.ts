@@ -54,6 +54,7 @@ export const messages = {
   appsNoStacks: m("containers.apps.noStacks"),
   appsNoStacksHelp: m("containers.apps.noStacksHelp"),
   appsFailed: m("containers.apps.failed"),
+  appsStacksFailed: m("containers.apps.stacksFailed"),
   appsServicesRunning: m("containers.apps.servicesRunning"),
   appsNetworks: m("containers.apps.networks"),
   appsEngine: m("containers.apps.engine"),

@@ -5,7 +5,7 @@ import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import { renderWithProviders } from "@/test/render";
-import { Logo, Mark, Wordmark } from "./mark";
+import { Mark, SmallMark, StackedLogo, Wordmark } from "./mark";
 import { Button } from "./ui/button";
 import { Checkbox, RadioGroup, RadioGroupItem, Switch } from "./ui/choice";
 import { ConfirmDialog } from "./ui/confirm-dialog";
@@ -485,9 +485,9 @@ describe("the logo", () => {
     const { container } = renderWithProviders(
       <>
         <Mark />
-        <Mark small label="Racksail" />
+        <SmallMark label="Racksail" />
         <Wordmark label="Racksail" />
-        <Logo stacked label="Racksail" />
+        <StackedLogo label="Racksail" />
       </>,
     );
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");

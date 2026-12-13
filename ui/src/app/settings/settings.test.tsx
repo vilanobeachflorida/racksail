@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import screenMessages from "@/app/screens/messages/en.json";
+import { horizontalLogo } from "@/design/brand";
 import { builtinTheme, themeSpec } from "@/design/theme/spec";
 import { themeToJSON } from "@/design/theme/validate";
 import { shellMessages } from "@/lib/i18n";
@@ -96,6 +97,16 @@ describe("the theme editor", () => {
       screen.getByText("Every check passes, so the panel will accept this theme."),
     ).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Text" })).not.toHaveValue("#FFFFFF");
+  });
+
+  it("previews the top bar with Racksail's logo drawn, not its name typed beside the mark", async () => {
+    await editor();
+    for (const mode of ["light", "dark"]) {
+      const preview = screen.getByRole("img", { name: `Preview in ${mode} mode` });
+      const bar = preview.querySelector("[inert] > div") as HTMLElement;
+      expect(bar.querySelector(`svg[viewBox="${horizontalLogo.viewBox}"]`)).not.toBeNull();
+      expect(within(bar).queryByText("Racksail")).not.toBeInTheDocument();
+    }
   });
 
   it("starts from a built-in theme", async () => {

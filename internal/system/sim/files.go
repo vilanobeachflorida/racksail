@@ -21,7 +21,19 @@ type node struct {
 	data    []byte
 	target  string
 	modTime time.Time
+	// touched is when the node last changed without being written, as a
+	// rename, a chmod, a chown or setting its time does; writing it sets
+	// modTime, so its ctime is the later of the two.
+	touched time.Time
 	noCOW   bool
+}
+
+// ctime is when the node last changed in any way, as stat reports it.
+func (n *node) ctime() time.Time {
+	if n.touched.After(n.modTime) {
+		return n.touched
+	}
+	return n.modTime
 }
 
 func (n *node) clone() *node {
@@ -55,15 +67,16 @@ func (m *Machine) parentDir(p string) error {
 
 func (m *Machine) info(p string, n *node) system.FileInfo {
 	return system.FileInfo{
-		Path:    p,
-		Mode:    n.mode,
-		Owner:   m.userName(n.uid),
-		Group:   m.groupName(n.gid),
-		UID:     n.uid,
-		GID:     n.gid,
-		Size:    int64(len(n.data)),
-		ModTime: n.modTime,
-		Target:  n.target,
+		Path:       p,
+		Mode:       n.mode,
+		Owner:      m.userName(n.uid),
+		Group:      m.groupName(n.gid),
+		UID:        n.uid,
+		GID:        n.gid,
+		Size:       int64(len(n.data)),
+		ModTime:    n.modTime,
+		ChangeTime: n.ctime(),
+		Target:     n.target,
 	}
 }
 
@@ -321,6 +334,8 @@ func (f simFiles) Rename(ctx context.Context, from, to string) error {
 	for p, n := range moved {
 		m.files[p] = n
 	}
+	// As on Linux, the node renamed changes, and nothing below it does.
+	src.touched = m.now()
 	return nil
 }
 
@@ -369,6 +384,7 @@ func (f simFiles) Chown(ctx context.Context, p string, owner system.Owner) error
 		return err
 	}
 	n.uid, n.gid = uid, gid
+	n.touched = m.now()
 	return nil
 }
 
@@ -390,5 +406,6 @@ func (f simFiles) Chmod(ctx context.Context, p string, perm fs.FileMode) error {
 		return notFound(p)
 	}
 	n.mode = n.mode.Type() | perm.Perm() | perm&fs.ModeSticky
+	n.touched = m.now()
 	return nil
 }

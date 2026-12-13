@@ -2958,7 +2958,7 @@
       "module": "backups",
       "title": "Backup key",
       "plural": "keys",
-      "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.",
+      "description": "The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types the whole key back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. The panel keeps the keys it replaced, so a destination that was away moves from the one it still opens with, and the secrets in older backups and archives still open.",
       "prefix": "bkkey",
       "scope": "server",
       "path": "/api/v1/backups/keys",
@@ -2983,6 +2983,9 @@
         "titleField": "fingerprint",
         "fields": {
           "key": {
+            "sensitive": true
+          },
+          "older": {
             "sensitive": true
           },
           "previous": {
@@ -3014,6 +3017,16 @@
           "key": {
             "description": "A reference to the backup key",
             "type": "string"
+          },
+          "older": {
+            "description": "References to the other keys it replaced, which a destination that was away moves from and which open the secrets in older backups and archives",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "previous": {
             "description": "A reference to the key this one replaced, which opens the repositories until they move to the new one",
@@ -3128,7 +3141,7 @@
             "type": "object"
           },
           "pending": {
-            "description": "The destinations still opening with the key this one replaced",
+            "description": "The destinations still opening with a key this one replaced",
             "items": {
               "type": "string"
             },
@@ -8880,7 +8893,7 @@
             "type": "string"
           },
           "dataPool": {
-            "description": "The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out",
+            "description": "The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out. The volume stays on that pool: to use another, clear it once no app or stack keeps its data there, then choose the new one.",
             "type": "string"
           },
           "dataQuotaGB": {
@@ -46072,6 +46085,10 @@
             "description": "An mdadm pool's array's UUID",
             "type": "string"
           },
+          "cache": {
+            "description": "Where the cache in front of a parity pool keeps its new files",
+            "type": "string"
+          },
           "code": {
             "description": "The error code that translates the message, when it has one",
             "type": "string"
@@ -46090,6 +46107,16 @@
             "description": "Its disks",
             "items": {
               "$ref": "#/$defs/StoragePoolDeviceStatus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "draining": {
+            "description": "Where caches the parity pool no longer uses still hold its files, which it keeps showing, never giving them new files, until the mover has moved them onto its disks",
+            "items": {
+              "type": "string"
             },
             "type": [
               "array",

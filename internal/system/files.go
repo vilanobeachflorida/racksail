@@ -62,6 +62,11 @@ type FileInfo struct {
 	GID     int         `json:"gid"`
 	Size    int64       `json:"size"`
 	ModTime time.Time   `json:"modTime"`
+	// ChangeTime is when the file last changed in any way, its contents or
+	// its attributes, renaming it included: what stat calls its ctime, which
+	// nobody can set back as they can its modification time. It is zero
+	// where the backend can't tell.
+	ChangeTime time.Time `json:"changeTime,omitzero"`
 	// Target is the destination of a symbolic link.
 	Target string `json:"target,omitempty"`
 }
