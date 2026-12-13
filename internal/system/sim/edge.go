@@ -13,8 +13,8 @@ import (
 
 // simEdge answers the part of the edge's admin API that the panel of a
 // cluster uses on another server: each owner's routes, kept as they were
-// given, and no questions, since the simulated edge obtains no
-// certificates.
+// given, the look of the edge's own pages, and no questions, since the
+// simulated edge obtains no certificates.
 type simEdge struct{ m *Machine }
 
 func (e simEdge) Request(ctx context.Context, method, target string, body []byte) (int, []byte, error) {
@@ -82,6 +82,18 @@ func (e simEdge) Request(ctx context.Context, method, target string, body []byte
 		}
 		delete(m.edgeRoutes, owner)
 		return http.StatusNoContent, nil, nil
+	case method == http.MethodPut && u.Path == "/look":
+		var look struct {
+			ErrorTemplate string `json:"errorTemplate"`
+		}
+		if err := json.Unmarshal(body, &look); err != nil {
+			return edgeAnswer(http.StatusBadRequest, map[string]string{"error": err.Error()})
+		}
+		if err := m.record("edge", "set-look", "look"); err != nil {
+			return 0, nil, err
+		}
+		m.edgeLook = look.ErrorTemplate
+		return http.StatusNoContent, nil, nil
 	case method == http.MethodPost && u.Path == "/answers":
 		return http.StatusNoContent, nil, nil
 	case method == http.MethodGet && u.Path == "/health":
@@ -101,6 +113,14 @@ func (e simEdge) Request(ctx context.Context, method, target string, body []byte
 func edgeAnswer(status int, v any) (int, []byte, error) {
 	raw, err := json.Marshal(v)
 	return status, raw, err
+}
+
+// EdgeLook returns the look the panel set for the machine's edge's own
+// pages, empty for Racksail's.
+func (m *Machine) EdgeLook() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.edgeLook
 }
 
 // EdgeRoutes returns the routes the machine's edge serves, by owner, as

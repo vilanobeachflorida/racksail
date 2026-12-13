@@ -609,9 +609,18 @@ type LookSetter interface {
 	SetLook(ctx context.Context, look string) error
 }
 
+// LookKeeper is a LookSetter that keeps the look it was set to, such as
+// the router of the panel's own edge, whose look the panel passes on to
+// the edges of the cluster's other servers.
+type LookKeeper interface {
+	LookSetter
+	// KeptLook returns the look last set, and whether one was.
+	KeptLook() (string, bool)
+}
+
 var (
-	_ LookSetter = (*Table)(nil)
-	_ LookSetter = (*Link)(nil)
+	_ LookKeeper = (*Table)(nil)
+	_ LookKeeper = (*Link)(nil)
 	_ LookSetter = (*AdminClient)(nil)
 )
 
@@ -662,6 +671,14 @@ func (t *Table) Look() string {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.look
+}
+
+// KeptLook implements LookKeeper: a look kept from an earlier run counts
+// as set until the panel sets one.
+func (t *Table) KeptLook() (string, bool) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.look, t.lookSet || t.look != ""
 }
 
 // lookOf is the look of a route's pages: its own error template, else the

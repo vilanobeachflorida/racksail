@@ -326,6 +326,106 @@ func TestLinkSendsTheLookWhenTheEdgeNeedsIt(t *testing.T) {
 	}
 }
 
+// A link sends a look only once it was given one, and a look the edge
+// doesn't take, such as through a server's agent that doesn't pass it on,
+// holds back no route: it goes along with the next change instead. Sites
+// on the cluster's other servers once stayed off their edges as the links
+// sent a look nobody set, which their agents didn't pass on.
+func TestLinkHoldsNoRouteBackForTheLook(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e, err := New(Options{StateDir: t.TempDir(), HTTP: "127.0.0.1:0", HTTPS: "127.0.0.1:0", Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(shortTemp(t), "edge.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var asked []string
+	var refuse atomic.Bool
+	admin := e.AdminHandler()
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		if r.URL.Path == "/look" && refuse.Load() {
+			http.Error(w, `{"error":"the agent doesn't pass PUT /look on to the edge"}`, http.StatusUnprocessableEntity)
+			return
+		}
+		admin.ServeHTTP(w, r)
+	})}
+	go srv.Serve(ln)
+	defer srv.Close()
+	since := 0
+	requests := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		out := slices.Clone(asked[since:])
+		since = len(asked)
+		return out
+	}
+	stopped := func(context.Context) (bool, error) { return false, nil }
+	set := func(l *Link, host string) store.ID {
+		t.Helper()
+		owner := store.NewID("site")
+		if err := l.SetRoutes(ctx, owner, []Route{{ID: "main", Hosts: []string{host}, Handler: Handler{Type: HandleRespond}}}); err != nil {
+			t.Fatalf("routes for %s: %v", host, err)
+		}
+		return owner
+	}
+
+	bare := NewLink(ctx, LinkOptions{Client: DialAdmin(sock), Log: slog.New(slog.DiscardHandler), Running: stopped})
+	defer bare.Close()
+	if look, ok := bare.KeptLook(); ok || look != "" {
+		t.Errorf("a link given no look keeps %q", look)
+	}
+	one := set(bare, "one.test")
+	if got := requests(); !slices.Equal(got, []string{"PUT /routes/" + string(one)}) {
+		t.Errorf("a link given no look sent %v", got)
+	}
+
+	refuse.Store(true)
+	look := "<!doctype html><title>" + MarkTitle + "</title><p>Server Brand</p>"
+	given := NewLink(ctx, LinkOptions{Client: DialAdmin(sock), Log: slog.New(slog.DiscardHandler), Running: stopped, Look: &look})
+	defer given.Close()
+	if kept, ok := given.KeptLook(); !ok || kept != look {
+		t.Errorf("a link given a look keeps %q, %v", kept, ok)
+	}
+	two := set(given, "two.test")
+	if got := requests(); !slices.Equal(got, []string{"PUT /look", "PUT /routes/" + string(two)}) || e.table.Look() != "" {
+		t.Errorf("activation with a look the edge doesn't take sent %v, and the edge has %q", got, e.table.Look())
+	}
+	if err := given.SetLook(ctx, look); err == nil {
+		t.Error("setting a look the edge doesn't take said nothing")
+	}
+	requests()
+	refuse.Store(false)
+	three := set(given, "three.test")
+	if got := requests(); !slices.Equal(got, []string{"PUT /look", "PUT /routes/" + string(three)}) || e.table.Look() != look {
+		t.Errorf("the next change sent %v, and the edge has %q", got, e.table.Look())
+	}
+	four := set(given, "four.test")
+	if got := requests(); !slices.Equal(got, []string{"PUT /routes/" + string(four)}) {
+		t.Errorf("a look the edge has went again: %v", got)
+	}
+	routes, err := e.table.Routes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var owners []store.ID
+	for _, r := range routes {
+		owners = append(owners, r.Owner)
+	}
+	for _, owner := range []store.ID{one, two, three, four} {
+		if !slices.Contains(owners, owner) {
+			t.Errorf("the edge doesn't serve %s; it serves %v", owner, owners)
+		}
+	}
+}
+
 func TestIdleEdgeExits(t *testing.T) {
 	dir := shortTemp(t)
 	t.Setenv("XDG_DATA_HOME", dir)

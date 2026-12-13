@@ -10,12 +10,16 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-func TestEdgeRequestReachesOnlyRoutesAndQuestions(t *testing.T) {
+// The panel reaches the routes, the look of the edge's own pages and the
+// questions; the look once couldn't be reached, which kept the pages of
+// the cluster's other servers' edges in Racksail's look.
+func TestEdgeRequestReachesOnlyRoutesTheLookAndQuestions(t *testing.T) {
 	owner := string(store.NewID("site"))
 	for _, in := range []EdgeRequestInput{
 		{Method: http.MethodGet, Path: "/routes"},
 		{Method: http.MethodGet, Path: "/questions?wait=25s"},
 		{Method: http.MethodPut, Path: "/routes/" + owner, Body: json.RawMessage(`[]`)},
+		{Method: http.MethodPut, Path: "/look", Body: json.RawMessage(`{"errorTemplate":""}`)},
 		{Method: http.MethodDelete, Path: "/routes/" + owner},
 		{Method: http.MethodPost, Path: "/answers", Body: json.RawMessage(`[]`)},
 		{Method: http.MethodPost, Path: "/cache/" + owner + "/purge", Body: json.RawMessage(`{}`)},
@@ -36,6 +40,9 @@ func TestEdgeRequestReachesOnlyRoutesAndQuestions(t *testing.T) {
 		{Method: http.MethodGet, Path: "http://elsewhere/routes"},
 		{Method: http.MethodPut, Path: "/routes/" + owner, Body: json.RawMessage(`[`)},
 		{Method: http.MethodPatch, Path: "/routes/" + owner},
+		{Method: http.MethodDelete, Path: "/look"},
+		{Method: http.MethodPut, Path: "/look/" + owner, Body: json.RawMessage(`{}`)},
+		{Method: http.MethodPut, Path: "/look?all=1", Body: json.RawMessage(`{}`)},
 	} {
 		if err := in.Validate(); !errors.Is(err, system.ErrInvalid) {
 			t.Errorf("%s %s: got %v, want a refusal", in.Method, in.Path, err)
@@ -73,5 +80,12 @@ func TestEdgeRequestSetsRoutesOnTheServersEdge(t *testing.T) {
 	}
 	if len(m.EdgeRoutes()) != 0 {
 		t.Fatalf("routes left: %v", m.EdgeRoutes())
+	}
+	look := EdgeRequestInput{Method: http.MethodPut, Path: "/look", Body: json.RawMessage(`{"errorTemplate":"<p>Server Brand</p>"}`)}
+	if out, err := EdgeRequest.Call(ctx, c, look, CallOptions{Check: true}); err != nil || out.Status != http.StatusNoContent || m.EdgeLook() != "" {
+		t.Fatalf("check of the look: %+v, %v, and the edge has %q", out, err, m.EdgeLook())
+	}
+	if out, err := EdgeRequest.Call(ctx, c, look, CallOptions{}); err != nil || out.Status != http.StatusNoContent || m.EdgeLook() != "<p>Server Brand</p>" {
+		t.Fatalf("the look: %+v, %v, and the edge has %q", out, err, m.EdgeLook())
 	}
 }

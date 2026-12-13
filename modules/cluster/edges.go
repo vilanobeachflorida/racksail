@@ -26,7 +26,8 @@ import (
 // reached through their agents, one link each, which, like the panel's own
 // link, starts a server's edge only once it routes something there, has it
 // start at boot from then on and answers the questions it asks, such as
-// whether a name may have a certificate, with the panel's answers.
+// whether a name may have a certificate, with the panel's answers. Their
+// own pages wear the look of the panel's edge's, the server's theme.
 
 // edgeLinks are the links to the edges of joined servers, by server.
 type edgeLinks struct {
@@ -86,13 +87,55 @@ func (m *Module) edgeLink(server store.ID) *edge.Link {
 			_, err = op.Call(ctx, c, agent.UnitsInput{Names: []string{system.EdgeUnit}}, agent.CallOptions{})
 			return err
 		},
-		Log: log.With("server", string(server)),
+		Look: m.panelLook(),
+		Log:  log.With("server", string(server)),
 	})
 	if m.edges.links == nil {
 		m.edges.links = map[store.ID]*edge.Link{}
 	}
 	m.edges.links[server] = l
 	return l
+}
+
+// panelLook is the look of the pages of the panel's own edge, which the
+// core sets as the server's theme changes, or nil while it set none.
+func (m *Module) panelLook() *string {
+	svc := m.services()
+	if svc == nil {
+		return nil
+	}
+	keeper, ok := svc.Edge.(edge.LookKeeper)
+	if !ok {
+		return nil
+	}
+	look, set := keeper.KeptLook()
+	if !set {
+		return nil
+	}
+	return &look
+}
+
+// followLook passes the look of the panel's edge's pages on to the edges
+// of the joined servers that are online. A server's link sends it when it
+// changes, at once to an edge that runs and with the first route to one
+// that doesn't, and tries again with the next change when it can't.
+func (m *Module) followLook(ctx context.Context) {
+	look := m.panelLook()
+	if look == nil {
+		return
+	}
+	m.edges.mu.Lock()
+	links := maps.Clone(m.edges.links)
+	m.edges.mu.Unlock()
+	svc := m.services()
+	for _, server := range slices.Sorted(maps.Keys(links)) {
+		if on, _ := m.online(server); !on {
+			continue
+		}
+		if err := links[server].SetLook(ctx, *look); err != nil && svc != nil && svc.Log != nil {
+			svc.Log.Warn("dressing a server's edge's pages in the server's theme", "server", server, "error", err)
+		}
+	}
 }
 
 // closeEdges stops answering the questions of the joined servers' edges,

@@ -32,9 +32,10 @@ type Link struct {
 	mu      sync.Mutex
 	active  map[store.ID]bool
 	pending map[store.ID][]Route
-	// look is the look of the edge's pages the panel last set, and
-	// lookSent says the edge has it.
+	// look is the look of the edge's pages the panel last set, lookSet
+	// says it set one and lookSent that the edge has it.
 	look     string
+	lookSet  bool
 	lookSent bool
 	stop     context.CancelFunc
 	done     chan struct{}
@@ -53,6 +54,10 @@ type LinkOptions struct {
 	Running func(ctx context.Context) (bool, error)
 	// Boot has the edge start at boot, or not. Nil leaves that alone.
 	Boot func(ctx context.Context, start bool) error
+	// Look, unless nil, is the look of the edge's pages to start with, as
+	// SetLook would set it before the edge is reached. Without one the
+	// edge keeps its own until SetLook.
+	Look *string
 	Log  *slog.Logger
 }
 
@@ -61,7 +66,15 @@ func NewLink(ctx context.Context, opts LinkOptions) *Link {
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
-	return &Link{opts: opts, base: ctx, active: map[store.ID]bool{}, pending: map[store.ID][]Route{}}
+	l := &Link{opts: opts, base: ctx, active: map[store.ID]bool{}, pending: map[store.ID][]Route{}}
+	if opts.Look != nil {
+		if err := checkLook(*opts.Look); err != nil {
+			opts.Log.Warn("the edge's pages keep the look they have", "error", err)
+		} else {
+			l.look, l.lookSet = *opts.Look, true
+		}
+	}
+	return l
 }
 
 // Active reports whether the panel routes something the edge serves.
@@ -114,6 +127,7 @@ func (l *Link) SetRoutes(ctx context.Context, owner store.ID, routes []Route) er
 		l.active[owner] = true
 		l.activate(ctx)
 	case wasActive:
+		l.catchUpLook(ctx)
 		if err := l.opts.Client.SetRoutes(ctx, owner, routes); err != nil {
 			return err
 		}
@@ -180,20 +194,27 @@ func (l *Link) SetLook(ctx context.Context, look string) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if look == l.look && l.lookSent {
+	if l.lookSet && look == l.look && l.lookSent {
 		return nil
 	}
-	l.look, l.lookSent = look, false
+	l.look, l.lookSet, l.lookSent = look, true, false
 	if len(l.active) == 0 && !l.running(ctx) {
 		return nil
 	}
 	return l.sendLook(ctx)
 }
 
-// sendLook sends the look when the edge doesn't have it yet. The caller
-// holds l.mu.
+// KeptLook implements LookKeeper.
+func (l *Link) KeptLook() (string, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.look, l.lookSet
+}
+
+// sendLook sends the look the panel set when the edge doesn't have it
+// yet. The caller holds l.mu.
 func (l *Link) sendLook(ctx context.Context) error {
-	if l.lookSent {
+	if !l.lookSet || l.lookSent {
 		return nil
 	}
 	if err := l.opts.Client.SetLook(ctx, l.look); err != nil {
@@ -201,6 +222,16 @@ func (l *Link) sendLook(ctx context.Context) error {
 	}
 	l.lookSent = true
 	return nil
+}
+
+// catchUpLook sends a look the edge didn't take before, such as through
+// a server's agent that doesn't pass it on yet. Sites matter more than the
+// look of the edge's own pages, so what goes along goes either way, and
+// the look is tried again with the next change. The caller holds l.mu.
+func (l *Link) catchUpLook(ctx context.Context) {
+	if err := l.sendLook(ctx); err != nil {
+		l.opts.Log.Warn("the edge's pages keep the look they have", "error", err)
+	}
 }
 
 // DeleteRoutes implements Router.
@@ -298,9 +329,7 @@ func (l *Link) RouteCertificate(ctx context.Context, owner store.ID, route strin
 // first, so the routes are served in it from the start. The caller holds
 // l.mu.
 func (l *Link) flush(ctx context.Context) error {
-	if err := l.sendLook(ctx); err != nil {
-		return err
-	}
+	l.catchUpLook(ctx)
 	for _, owner := range slices.Sorted(maps.Keys(l.pending)) {
 		if err := l.opts.Client.SetRoutes(ctx, owner, l.pending[owner]); err != nil {
 			return err

@@ -111,6 +111,8 @@ type Machine struct {
 	pins map[string]*simPin
 	// edgeRoutes are the routes the edge serves, by owner.
 	edgeRoutes map[string][]json.RawMessage
+	// edgeLook is the look the panel set for the edge's own pages.
+	edgeLook string
 	// store keeps the machine on disk when it was opened from a
 	// directory; nil for machines that live in memory only.
 	store *store
