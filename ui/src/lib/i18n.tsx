@@ -46,19 +46,21 @@ const designCatalogs = import.meta.glob<Messages>("../design/messages/*.json", {
 // first of them, so the shell shows without it. The attention inbox, the
 // home screen's first card, has a small one of its own that loads with it,
 // and the core's kinds have their words apart, for the home screen to name
-// them without loading the screens' catalog.
+// them without loading the screens' catalog. So does the home screen's
+// card that offers the setup wizard, whose words load with the wizard.
 const screenCatalogs = import.meta.glob<Messages>(
   [
     "../app/screens/messages/*.json",
     "../app/screens/inbox/messages/*.json",
     "../app/screens/kinds/messages/*.json",
     "../app/onboarding/messages/*.json",
+    "../app/onboarding/messages/wizard/*.json",
   ],
   { import: "default" },
 );
 
-/** The catalogs of the shell's screens: their words, the inbox's, the core's kinds' and the setup wizard's. */
-export type ScreenCatalog = "screens" | "inbox" | "kinds" | "onboarding";
+/** The catalogs of the shell's screens: their words, the inbox's, the core's kinds', the setup card's and the setup wizard's. */
+export type ScreenCatalog = "screens" | "inbox" | "kinds" | "onboarding" | "wizard";
 
 // The screens name the core's kinds too, so their catalog brings those words.
 const screenCatalogDirs: Record<ScreenCatalog, string[]> = {
@@ -66,6 +68,7 @@ const screenCatalogDirs: Record<ScreenCatalog, string[]> = {
   inbox: ["../app/screens/inbox/messages"],
   kinds: ["../app/screens/kinds/messages"],
   onboarding: ["../app/onboarding/messages"],
+  wizard: ["../app/onboarding/messages/wizard"],
 };
 
 function localeOf(path: string): string {

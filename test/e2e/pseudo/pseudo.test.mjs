@@ -94,10 +94,12 @@ test("a message that doesn't parse is named", () => {
   assert.throws(() => pseudoMessage("x", "fr-XX"), /isn't a pseudo-locale/);
 });
 
-// The pseudo build rewrites every catalog the UI has, so each must survive.
+// The pseudo build rewrites every catalog the UI has, so each must survive:
+// those in a messages directory and those in one below it, such as a
+// module's rest or the setup wizard's.
 test("every catalog in the UI converts", () => {
   const repo = path.resolve(import.meta.dirname, "../../..");
-  const files = execFileSync("git", ["ls-files", "-z", "--", "ui/src/**/messages/en.json"], { cwd: repo, encoding: "utf8" })
+  const files = execFileSync("git", ["ls-files", "-z", "--", "ui/src/**/messages/en.json", "ui/src/**/messages/**/en.json"], { cwd: repo, encoding: "utf8" })
     .split("\0")
     .filter(Boolean);
   assert.ok(files.length > 0, "the UI has no catalogs");

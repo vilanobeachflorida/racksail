@@ -18,7 +18,7 @@ import {
 import { changeSet } from "@/test/resources";
 import { type StepId, splitName, stepIds, suggestModel } from "./api";
 import { Outcome } from "./checks";
-import onboardingEnglish from "./messages/en.json";
+import onboardingEnglish from "./messages/wizard/en.json";
 
 const webModule: ModuleUI = {
   id: "web",
