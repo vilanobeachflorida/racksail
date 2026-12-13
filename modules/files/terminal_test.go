@@ -189,10 +189,14 @@ type people struct {
 	ended  map[string]bool
 	grants map[store.ID][]auth.Grant
 	worked int
+	// gone are the people removed, and failing what reading anyone
+	// fails with, as when the directory is busy for a moment.
+	gone    map[store.ID]bool
+	failing error
 }
 
 func newPeople(actors ...*auth.Actor) *people {
-	p := &people{ended: map[string]bool{}, grants: map[store.ID][]auth.Grant{}}
+	p := &people{ended: map[string]bool{}, grants: map[store.ID][]auth.Grant{}, gone: map[store.ID]bool{}}
 	for _, a := range actors {
 		p.grants[a.ID] = a.Grants
 	}
@@ -202,6 +206,12 @@ func newPeople(actors ...*auth.Actor) *people {
 func (p *people) User(_ context.Context, id store.ID) (auth.DirectoryUser, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	switch {
+	case p.failing != nil:
+		return auth.DirectoryUser{}, p.failing
+	case p.gone[id]:
+		return auth.DirectoryUser{}, store.ErrNotFound.New("what", string(id))
+	}
 	return auth.DirectoryUser{ID: id, Username: string(id), Grants: p.grants[id]}, nil
 }
 
@@ -425,6 +435,116 @@ func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 	slices.Sort(reasons)
 	if want := []string{reasonDenied, reasonDenied, reasonNoShell, reasonRootOff, reasonSignedOut}; !slices.Equal(reasons, want) {
 		t.Errorf("the log says the terminals closed for %v", reasons)
+	}
+}
+
+// A check that can't read who opened a terminal, as when the directory of
+// users is busy for a moment, keeps the terminal open until a check can,
+// and takes that for neither the person signing out nor their keeping the
+// grants they had: once the directory answers again, the terminal closes
+// as denied when they lost the permission meanwhile, and as signed out
+// once they are gone.
+func TestTerminalsWaitForTheirPersonToBeRead(t *testing.T) {
+	e := newEnv(t)
+	e.mod.terminals.idleCheck = 5 * time.Millisecond
+	owner := e.owner()
+	dir := newPeople(owner)
+	e.Services.Identity = dir
+	e.apply(t, changeset.Change{Op: changeset.OpCreate, Kind: kindShell, Scope: e.scope, Spec: modulestest.JSON(t, ShellSpec{})})
+	srv := e.apiServer(t, owner)
+	open := func() *watched {
+		t.Helper()
+		var tk TerminalTicket
+		if code := call(t, http.MethodPost, srv.URL+"/api/v1/files/terminals", map[string]any{"account": e.scope.ID}, &tk); code != http.StatusOK {
+			t.Fatalf("ticket = %d", code)
+		}
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+tk.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		return watch(conn)
+	}
+
+	w := open()
+	w.open(t, "at first")
+	dir.set(func(p *people) {
+		p.failing = errors.New("the directory is busy")
+		p.grants[owner.ID] = nil
+	})
+	w.open(t, "while the directory couldn't be read")
+	dir.set(func(p *people) { p.failing = nil })
+	if got := w.closedWith(t); got != msgDenied {
+		t.Errorf("once the directory answered that the permission went, the shell closed with %q", got)
+	}
+
+	dir.set(func(p *people) { p.grants[owner.ID] = owner.Grants })
+	w = open()
+	w.open(t, "at first")
+	dir.set(func(p *people) { p.gone[owner.ID] = true })
+	if got := w.closedWith(t); got != msgSignedOut {
+		t.Errorf("removing the person closed the shell with %q", got)
+	}
+}
+
+// grantsFailing is an authorizer that can't tell what an account's grants
+// reach, as when the store is busy for a moment.
+type grantsFailing struct{ auth.Authorizer }
+
+func (grantsFailing) CanGrant(context.Context, *auth.Actor, auth.Grant) error { return nil }
+
+func (grantsFailing) Covers(context.Context, store.Scope, store.Scope) (bool, error) {
+	return false, errors.New("the store is busy")
+}
+
+// The person a terminal was opened for is read as they are now, and what
+// keeps them from being read, whether the directory or narrowing an API
+// token's grants to its accounts, is told apart from their having signed
+// out, been turned off or removed, and from their keeping the grants they
+// had.
+func TestTerminalsReadTheirPersonAsTheyAreNow(t *testing.T) {
+	user := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "pat", SessionID: "s1",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope("acct_1")}}}
+	token := &auth.Actor{Type: auth.ActorToken, ID: store.NewID("token"), Name: "deploys", User: user.ID,
+		Accounts: []store.ID{"acct_1"}, Grants: user.Grants}
+	dir := newPeople(user)
+	svc := &modules.Services{Identity: dir}
+	read := func(actor *auth.Actor) (*auth.Actor, error) {
+		t.Helper()
+		return current(ctx, svc, actor)
+	}
+
+	now, err := read(user)
+	if err != nil || now == nil || len(now.Grants) != 1 {
+		t.Fatalf("someone signed in = %+v, %v", now, err)
+	}
+	dir.set(func(p *people) { p.grants[user.ID] = nil })
+	if now, err := read(user); err != nil || now == nil || len(now.Grants) != 0 {
+		t.Errorf("someone whose grants went = %+v, %v", now, err)
+	}
+	dir.set(func(p *people) { p.failing = errors.New("the directory is busy") })
+	if now, err := read(user); err == nil || now != nil {
+		t.Errorf("someone the directory couldn't read = %+v, %v", now, err)
+	}
+	dir.set(func(p *people) {
+		p.failing = nil
+		p.gone[user.ID] = true
+	})
+	if now, err := read(user); err != nil || now != nil {
+		t.Errorf("someone removed = %+v, %v", now, err)
+	}
+	dir.set(func(p *people) {
+		delete(p.gone, user.ID)
+		p.ended[user.SessionID] = true
+	})
+	if now, err := read(user); err != nil || now != nil {
+		t.Errorf("someone signed out = %+v, %v", now, err)
+	}
+
+	dir.set(func(p *people) { p.grants[user.ID] = user.Grants })
+	svc.Authorizer = grantsFailing{}
+	if now, err := read(token); err == nil || now != nil {
+		t.Errorf("a token whose grants couldn't be narrowed to its accounts = %+v, %v", now, err)
 	}
 }
 

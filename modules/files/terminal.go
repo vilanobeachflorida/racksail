@@ -690,7 +690,14 @@ const (
 // terminal is still on, and an account's shell access is still there and
 // the account not held back.
 func (m *Module) mayKeep(ctx context.Context, svc *modules.Services, tk ticket, actor *auth.Actor) (reason, message string) {
-	now := current(ctx, svc, actor)
+	now, err := current(ctx, svc, actor)
+	if err != nil {
+		// Who the person is now can't be read just now, which says
+		// nothing of whether they may keep the terminal: the next check
+		// asks again.
+		m.log().Warn("checking whether an open terminal may stay open", "error", err)
+		return "", ""
+	}
 	if now == nil {
 		return reasonSignedOut, msgSignedOut
 	}
@@ -721,22 +728,30 @@ func (m *Module) mayKeep(ctx context.Context, svc *modules.Services, tk ticket, 
 // current is the person a terminal was opened for as they are now: nobody
 // once the session or token it was opened with ended, or once they were
 // turned off or removed, and otherwise with the grants they have now, an
-// API token's narrowed as signing in with it narrows them. Without the
-// directory of users, they are as they were.
-func current(ctx context.Context, svc *modules.Services, actor *auth.Actor) *auth.Actor {
+// API token's narrowed as signing in with it narrows them. What keeps the
+// person or their grants from being read, rather than says they are gone,
+// is the error, whichever of them it kept from being read, so the caller
+// tells one from the other. Without the directory of users, they are as
+// they were.
+func current(ctx context.Context, svc *modules.Services, actor *auth.Actor) (*auth.Actor, error) {
 	person := actor.User
 	if actor.Type == auth.ActorUser {
 		person = actor.ID
 	}
 	if svc.Identity == nil || person == "" {
-		return actor
+		return actor, nil
 	}
 	if signIns, ok := svc.Identity.(auth.SignInChecker); ok && !signIns.SignedIn(ctx, actor) {
-		return nil
+		return nil, nil
 	}
 	u, err := svc.Identity.User(ctx, person)
-	if err != nil || u.Disabled {
-		return nil
+	switch {
+	case store.ErrNotFound.Is(err):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case u.Disabled:
+		return nil, nil
 	}
 	now := actor.Clone()
 	switch actor.Type {
@@ -748,10 +763,10 @@ func current(ctx context.Context, svc *modules.Services, actor *auth.Actor) *aut
 			covers = gc.Covers
 		}
 		if now.Grants, err = auth.TokenGrants(ctx, u.Grants, actor.Limit, actor.Accounts, covers); err != nil {
-			return actor
+			return nil, err
 		}
 	}
-	return now
+	return now, nil
 }
 
 // actorName is the username the logs show.
