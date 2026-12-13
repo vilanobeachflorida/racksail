@@ -373,9 +373,13 @@ var PowerMachine = Register(Def[PowerInput, Result]{
 		// The shutdown systemctl asks for stops every service, whichever
 		// runs systemctl among them, so systemd may terminate it before it
 		// exits: the machine is going down as asked. One that runs out of
-		// time is killed instead.
+		// time is killed instead. Asking again while the same action is
+		// under way, as the installer's other consoles do once the one
+		// that installed has asked, is refused, with the machine already
+		// doing what was asked.
 		var exit *system.ExitError
-		if errors.As(err, &exit) && exit.Signal == syscall.SIGTERM {
+		if errors.As(err, &exit) && (exit.Signal == syscall.SIGTERM ||
+			strings.Contains(exit.Stderr, "Action "+in.Action+" already in progress")) {
 			err = nil
 		}
 		if err != nil {
