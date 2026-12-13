@@ -32,11 +32,12 @@ func TestDetectColorDepth(t *testing.T) {
 
 func TestConsoleMark(t *testing.T) {
 	c := Default().Console
-	for _, size := range []MarkSize{MarkSmall, MarkLarge} {
+	// Half blocks draw two rows of the grid on each line.
+	for size, want := range map[MarkSize]int{MarkSmall: 7, MarkLarge: 13} {
 		plain := c.Mark(size, NoColor)
 		lines := strings.Split(strings.TrimSuffix(plain, "\n"), "\n")
-		if len(lines) != MarkLines(size) {
-			t.Errorf("size %d: %d lines, want %d", size, len(lines), MarkLines(size))
+		if len(lines) != want {
+			t.Errorf("size %d: %d lines, want %d", size, len(lines), want)
 		}
 		for _, l := range lines {
 			if n := utf8.RuneCountInString(l); n > MarkWidth(size) {
@@ -49,9 +50,6 @@ func TestConsoleMark(t *testing.T) {
 	}
 	if MarkWidth(MarkSmall) != 16 || MarkWidth(MarkLarge) != 32 {
 		t.Errorf("widths %d, %d", MarkWidth(MarkSmall), MarkWidth(MarkLarge))
-	}
-	if MarkLines(MarkSmall) != 7 || MarkLines(MarkLarge) != 13 {
-		t.Errorf("lines %d, %d", MarkLines(MarkSmall), MarkLines(MarkLarge))
 	}
 	truecolor := c.Mark(MarkLarge, TrueColor)
 	if !strings.Contains(truecolor, "\x1b[38;2;230;237;245m") || !strings.Contains(truecolor, "\x1b[38;2;61;155;255m") {

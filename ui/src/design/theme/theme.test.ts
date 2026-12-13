@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { checkTheme, consoleColors, contrastTable, isBundledFont, paletteColors } from "./check";
 import { contrast, hue, isColor, luminance, mix, parseColor } from "./color";
@@ -10,6 +13,7 @@ import {
   loadPreferences,
   normalizePreferences,
   preferenceAttributes,
+  preferenceOptions,
   preferencesKey,
   savePreferences,
 } from "./prefs";
@@ -409,6 +413,29 @@ describe("preferences", () => {
     expect(root.hasAttribute("data-contrast")).toBe(false);
     applyPreferences(defaultPreferences, root);
     expect(root.getAttributeNames()).toEqual([]);
+  });
+
+  it("take the values the panel keeps, the default first", () => {
+    const document = JSON.parse(
+      readFileSync(
+        join(
+          dirname(fileURLToPath(import.meta.url)),
+          "..",
+          "..",
+          "..",
+          "..",
+          "spec",
+          "openapi.json",
+        ),
+        "utf8",
+      ),
+    ) as {
+      components: { schemas: { Preferences: { properties: Record<string, { enum?: string[] }> } } };
+    };
+    const kept = document.components.schemas.Preferences.properties;
+    for (const [name, values] of Object.entries(preferenceOptions)) {
+      expect(kept[name]?.enum, name).toEqual([...values]);
+    }
   });
 
   it("are kept in the browser", () => {
