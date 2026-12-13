@@ -98,6 +98,7 @@ export function ChangeDialog({ change }: { change: Change }) {
             actionLabel={labels.action}
             resourceName={labels.resourceName}
             resourceLabel={labels.resourceLabel}
+            sourceLabel={labels.source}
             applying={change.busy}
             onApply={change.apply}
             onCancel={change.cancel}

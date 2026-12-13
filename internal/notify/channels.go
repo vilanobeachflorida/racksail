@@ -150,13 +150,14 @@ func (env Env) send(ctx context.Context, method, target string, header http.Head
 		req.Header[k] = v
 	}
 	req.Header.Set("User-Agent", env.brand()+" notifications")
+	host := req.URL.Hostname()
 	resp, err := env.client().Do(req)
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return err
+		return failure(err, host, inChannel)
 	}
 	defer resp.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
@@ -165,10 +166,11 @@ func (env Env) send(ctx context.Context, method, target string, header http.Head
 		if !utf8.ValidString(text) {
 			text = ""
 		}
+		said := "no"
 		if text != "" {
-			return fmt.Errorf("the server answered %s: %s", resp.Status, text)
+			said = "yes"
 		}
-		return fmt.Errorf("the server answered %s", resp.Status)
+		return ErrTurnedDown.New("host", host, "status", resp.Status, "said", said, "answer", text)
 	}
 	return nil
 }

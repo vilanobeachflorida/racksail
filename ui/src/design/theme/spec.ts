@@ -1,11 +1,34 @@
-import rawSpec from "../themes.json";
+import {
+  bundledFonts,
+  consolePairs,
+  derivations,
+  meanings,
+  pairs,
+  patterns,
+  protectedPalettes,
+  themes,
+  translucentTokens,
+} from "../themes.json";
 import type { Theme, ThemeSpec } from "./types";
 
 /**
  * The built-in themes and the rules themes are checked against, generated
- * from internal/theme by `racksail theme spec` so both sides agree.
+ * from internal/theme by `racksail theme spec` so both sides agree. Only
+ * what the renderer and the checks read is imported, part by part, so the
+ * schema the editor checks theme files against and the layers the tests
+ * compare stay out of what the panel loads to apply a theme.
  */
-export const themeSpec = rawSpec as unknown as ThemeSpec;
+export const themeSpec = {
+  themes,
+  pairs,
+  derivations,
+  meanings,
+  consolePairs,
+  translucentTokens,
+  bundledFonts,
+  protectedPalettes,
+  patterns,
+} as unknown as ThemeSpec;
 
 /** The default Racksail theme. */
 export const defaultTheme: Theme = builtinTheme("racksail");

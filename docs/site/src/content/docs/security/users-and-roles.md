@@ -103,7 +103,7 @@ To see what a customer sees, someone with `core.impersonate` opens the customer'
 
 ## The audit log
 
-**Audit log** lists who did what, when, from where and how it went: every change, every sign-in, and every request that was refused. Each person sees what happened where their roles reach. Filter it by who, what, outcome, the resource it was about and when, and download what the filters show as CSV for spreadsheets, or as JSON lines for other tools:
+**Audit log** lists who did what, when, from where and how it went: every change, every sign-in, and every request that was refused. Each person sees what happened where their roles reach, except refusals of someone from outside an account, which only the server's admins see. Filter it by who, what, outcome, the resource it was about and when, and download what the filters show as CSV for spreadsheets, or as JSON lines for other tools:
 
 ```sh
 curl -H "Authorization: Bearer $RACKSAIL_TOKEN" \

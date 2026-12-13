@@ -83,6 +83,12 @@ func (g Grant) Clone() Grant {
 	return g
 }
 
+// Equal reports whether two grants are the same in every part.
+func (g Grant) Equal(o Grant) bool {
+	return g.Role == o.Role && g.Scope == o.Scope && g.Object == o.Object &&
+		slices.Equal(g.Permissions, o.Permissions) && slices.Equal(g.Limit, o.Limit)
+}
+
 // ActorType says what kind of thing is acting.
 type ActorType string
 
@@ -359,6 +365,33 @@ func carriedAt(level store.ScopeLevel, perm Permission) bool {
 		return false
 	}
 	return true
+}
+
+// Reaches reports whether one of the actor's grants reaches scope, whatever
+// it lets them do there: whether they are one of the people of that account
+// or reseller, or of one above it, rather than someone from outside. A
+// grant on a single resource counts, as its scope's people gave it. With an
+// authorizer that isn't a GrantChecker, only grants on the server or on
+// scope itself do.
+func Reaches(ctx context.Context, authz Authorizer, actor *Actor, scope store.Scope) (bool, error) {
+	if actor == nil {
+		return false, nil
+	}
+	checker, _ := authz.(GrantChecker)
+	for _, g := range actor.Grants {
+		switch {
+		case !g.Role.Valid():
+			continue
+		case g.Scope.Level == store.ScopeServer, g.Scope == scope:
+			return true, nil
+		case checker != nil:
+			covers, err := checker.Covers(ctx, g.Scope, scope)
+			if err != nil || covers {
+				return covers, err
+			}
+		}
+	}
+	return false, nil
 }
 
 // RoleAuthorizer is the default Authorizer: roles map to permission

@@ -1,15 +1,21 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { checkTheme, consoleColors, contrastTable, isBundledFont, paletteColors } from "./check";
+import { layerCss } from "../themes.json";
+import { checkTheme, consoleColors, contrastTable, isBundledFont } from "./check";
 import { contrast, hue, isColor, luminance, mix, parseColor } from "./color";
 import { cssDuration, cssLength, cssShadow, cssVar, renderLayerCSS, renderScopedCSS } from "./css";
 import { fontLayer, layerAssetURLs } from "./files";
 import { overlay, resolveLayers } from "./layers";
+import { paletteColors } from "./palette";
 import {
   applyPreferences,
   defaultPreferences,
   loadPreferences,
   normalizePreferences,
   preferenceAttributes,
+  preferenceOptions,
   preferencesKey,
   savePreferences,
 } from "./prefs";
@@ -213,8 +219,25 @@ describe("problem order", () => {
 describe("theme CSS", () => {
   it("is what internal/theme renders, line for line", () => {
     for (const theme of builtinThemes()) {
-      expect(renderLayerCSS(theme), theme.id).toBe(themeSpec.layerCss[theme.id]);
+      expect(renderLayerCSS(theme), theme.id).toBe(layerCss[theme.id as keyof typeof layerCss]);
     }
+  });
+
+  it("is rendered from the parts of the spec it reads alone", () => {
+    // Imported by name, the build leaves the layers only these tests read
+    // out of what the panel loads to apply a theme, as it would not with
+    // the whole spec; the editor's schema is a file of its own.
+    expect(Object.keys(themeSpec).sort()).toEqual([
+      "bundledFonts",
+      "consolePairs",
+      "derivations",
+      "meanings",
+      "pairs",
+      "patterns",
+      "protectedPalettes",
+      "themes",
+      "translucentTokens",
+    ]);
   });
 
   it("names custom properties like the server", () => {
@@ -409,6 +432,29 @@ describe("preferences", () => {
     expect(root.hasAttribute("data-contrast")).toBe(false);
     applyPreferences(defaultPreferences, root);
     expect(root.getAttributeNames()).toEqual([]);
+  });
+
+  it("take the values the panel keeps, the default first", () => {
+    const document = JSON.parse(
+      readFileSync(
+        join(
+          dirname(fileURLToPath(import.meta.url)),
+          "..",
+          "..",
+          "..",
+          "..",
+          "spec",
+          "openapi.json",
+        ),
+        "utf8",
+      ),
+    ) as {
+      components: { schemas: { Preferences: { properties: Record<string, { enum?: string[] }> } } };
+    };
+    const kept = document.components.schemas.Preferences.properties;
+    for (const [name, values] of Object.entries(preferenceOptions)) {
+      expect(kept[name]?.enum, name).toEqual([...values]);
+    }
   });
 
   it("are kept in the browser", () => {

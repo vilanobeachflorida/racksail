@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -282,10 +283,41 @@ func ApplySteps(ctx context.Context, generation int64, plan Plan, ex Executor, s
 	return nil
 }
 
+// A Gate holds resources back while something they wait for hasn't caught
+// up, such as what a recipe makes, which waits for its installation to
+// check the recipe's upstream files and take the snapshots an upgrade
+// needs. It returns nil to let the resource reconcile, or what it waits
+// for: a change set's job that reaches the resource fails with that, and
+// the queue leaves the resource as it is, its status saying why, so the
+// resync never carries out what the gate holds back.
+type Gate func(ctx context.Context, read store.Reader, res *store.Resource) error
+
 // Registry maps kinds to their reconcilers.
 type Registry struct {
-	mu   sync.RWMutex
-	recs map[string]Reconciler
+	mu    sync.RWMutex
+	recs  map[string]Reconciler
+	gates []Gate
+}
+
+// AddGate adds a gate every reconcile goes through first.
+func (r *Registry) AddGate(g Gate) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gates = append(r.gates, g)
+}
+
+// held returns what the first gate that holds a resource back says it
+// waits for.
+func (r *Registry) held(ctx context.Context, read store.Reader, res *store.Resource) error {
+	r.mu.RLock()
+	gates := slices.Clone(r.gates)
+	r.mu.RUnlock()
+	for _, g := range gates {
+		if err := g(ctx, read, res); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // NewRegistry returns an empty registry.

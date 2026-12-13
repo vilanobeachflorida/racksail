@@ -252,7 +252,7 @@ func TestModifyHooksAreLabelled(t *testing.T) {
 	ctx := context.Background()
 	r := newRegistry()
 	zone := store.NewID("zone")
-	if err := r.Register(Registration{Point: "web.site.create.plan", Kind: Modify, Owner: "addon:dns-helper",
+	if err := r.Register(Registration{Point: "web.site.create.plan", Kind: Modify, Owner: "addon:dns-helper", Label: "DNS helper 1.0",
 		OnModify: func(ctx context.Context, c *Context) error {
 			c.ChangeSet.Changes = append(c.ChangeSet.Changes, changeset.ResourceChange{
 				Op: changeset.OpCreate, Kind: "dns.zone", ID: zone, After: json.RawMessage(`{"name":"a.test"}`),
@@ -268,13 +268,15 @@ func TestModifyHooksAreLabelled(t *testing.T) {
 	if err := (&Runner{Registry: r}).Modify(ctx, "web.site.create.plan", cs, []int{0}); err != nil {
 		t.Fatal(err)
 	}
-	if len(cs.Changes) != 2 || cs.Changes[1].Source != (changeset.Source{Type: "addon", Name: "dns-helper", Hook: "web.site.create.plan"}) {
+	// The source says how people know the hook too.
+	source := changeset.Source{Type: "addon", Name: "dns-helper", Hook: "web.site.create.plan", Label: "DNS helper 1.0"}
+	if len(cs.Changes) != 2 || cs.Changes[1].Source != source {
 		t.Errorf("added change = %+v", cs.Changes[1:])
 	}
 	if len(cs.Effects) != 1 || cs.Effects[0].Contributor != "addon:dns-helper" {
 		t.Errorf("added effect = %+v", cs.Effects)
 	}
-	if len(cs.Contributions) != 1 || cs.Contributions[0].Changes[0] != 1 || cs.Contributions[0].Effects[0] != 0 {
+	if len(cs.Contributions) != 1 || cs.Contributions[0].Changes[0] != 1 || cs.Contributions[0].Effects[0] != 0 || cs.Contributions[0].Source != source {
 		t.Errorf("contributions = %+v", cs.Contributions)
 	}
 }

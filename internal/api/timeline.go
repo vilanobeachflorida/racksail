@@ -36,7 +36,7 @@ func (s *Server) reachOf(ctx context.Context, perm auth.Permission, scope *store
 	r, err := s.grantReach(ctx, perm)
 	if err == nil && !r.all && len(r.scopes) == 0 {
 		err = i18n.ErrForbidden.New("action", string(perm))
-		refused(ctx, perm, "", "", store.ServerScope(), err)
+		refused(ctx, s.authorizer(), perm, "", "", store.ServerScope(), err)
 	}
 	return r, err
 }

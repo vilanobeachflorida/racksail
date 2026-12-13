@@ -292,7 +292,7 @@ var Workflow = store.Define[WorkflowSpec, WorkflowStatus](store.KindInfo{
 	Risks:   store.Risks{Create: store.RiskMedium, Update: store.RiskMedium, Delete: store.RiskMedium},
 	Actions: []store.Action{
 		{
-			Name: "run", Title: "Run now", Summary: "Start a run of the workflow now",
+			Name: "run", Title: "Run now", ChangeTitle: "Run an automation", Summary: "Start a run of the workflow now",
 			Description: "Starts a run with the inputs given, as a person starting it by hand, and answers with the run. " +
 				"A dry run goes through every step without changing anything: changes are previewed, waits and approvals pass at once and nobody is notified.",
 			Risk: store.RiskMedium, Input: RunInput{}, Output: RunOutput{}, Past: "ran",
@@ -308,7 +308,7 @@ var Workflow = store.Define[WorkflowSpec, WorkflowStatus](store.KindInfo{
 			Risk:        store.RiskLow, Input: DecisionInput{}, Output: RunOutput{}, Past: "rejected",
 		},
 		{
-			Name: "cancel", Title: "Cancel run", Summary: "Cancel a run that is going on",
+			Name: "cancel", Title: "Cancel run", ChangeTitle: "Cancel an automation's run", Summary: "Cancel a run that is going on",
 			Description: "Stops a queued, running or waiting run before its next step. What its finished steps changed stays; each change can be undone from its change set.",
 			Risk:        store.RiskLow, Input: CancelInput{}, Output: RunOutput{}, Past: "canceled",
 		},
@@ -693,7 +693,10 @@ func runIdentity(run *Run, wf *store.Object[WorkflowSpec, WorkflowStatus]) *auth
 // defaultWorkflow names whoever adds a workflow as the person responsible
 // for its runs, unless they named someone.
 func defaultWorkflow(ctx context.Context, obj *store.Object[WorkflowSpec, WorkflowStatus]) error {
-	if actor, ok := auth.ActorFrom(ctx); ok && obj.Spec.Identity.Owner == "" {
+	// Whoever adds a workflow is responsible for its runs unless they name
+	// someone; whoever changes it later doesn't take over by leaving the
+	// owner out, which the validator refuses instead.
+	if actor, ok := auth.ActorFrom(ctx); ok && obj.Spec.Identity.Owner == "" && obj.Revision == 0 {
 		obj.Spec.Identity.Owner = actor.Person()
 	}
 	return nil

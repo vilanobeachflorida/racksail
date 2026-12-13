@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 func TestFollowingEndsWhenTheServerCloses(t *testing.T) {
 	s := New(Options{Auth: auth.DevAuthenticator{}, Log: slog.New(slog.DiscardHandler)})
 	ended := make(chan struct{})
+	var cause error
 	huma.Register(s.API(), huma.Operation{OperationID: "followSomething", Method: http.MethodGet, Path: Prefix + "/test/follow",
 		Summary: "Follow something", Description: "Waits until the stream ends."}, func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
 		return &huma.StreamResponse{Body: func(hc huma.Context) {
@@ -25,6 +27,7 @@ func TestFollowingEndsWhenTheServerCloses(t *testing.T) {
 			defer stop()
 			hc.SetStatus(http.StatusOK)
 			<-ctx.Done()
+			cause = context.Cause(ctx)
 			close(ended)
 		}}, nil
 	})
@@ -45,6 +48,10 @@ func TestFollowingEndsWhenTheServerCloses(t *testing.T) {
 		t.Fatal("the stream outlived the server")
 	}
 	<-done
+	// Nobody's sign-in ended.
+	if errors.Is(cause, ErrSignInEnded) {
+		t.Errorf("the stream ended with %v", cause)
+	}
 
 	// Outside a request of the server, it ends with its own context.
 	parent, cancel := context.WithCancel(context.Background())

@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -78,6 +79,15 @@ func (m *Module) services() *modules.Services {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.svc
+}
+
+// logger is the panel's log, or one that drops what it's given before the
+// module has the panel's services.
+func (m *Module) logger() *slog.Logger {
+	if svc := m.services(); svc != nil && svc.Log != nil {
+		return svc.Log
+	}
+	return slog.New(slog.DiscardHandler)
 }
 
 func (m *Module) humaAPI() huma.API {

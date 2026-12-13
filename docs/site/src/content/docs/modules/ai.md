@@ -78,6 +78,8 @@ Of the models of that size, it recommends the largest, those under a license the
 
 The memory each needs is for the service's default context of 8,192 tokens; a longer context takes more.
 
+With the marketplace off, no catalog is fetched, so a panel that never had it on lists no models: the screen says so and offers to turn the marketplace on, and lists the models as soon as their catalogs are fetched.
+
 Every model in a catalog is free to download and use. One under a license the Open Source Initiative hasn't approved shows it, and **Download** waits until you accept it.
 
 **Download** previews the model and the space it takes, then downloads it in the background from its publisher. The screen shows how far it got. A download that was interrupted, by a restart or a dropped connection, picks up where it stopped, and the whole file is checked against the SHA-256 and size its catalog pins before it takes its place, so a file that doesn't match is never used. The screen follows a download as it goes, without asking the server again and again. **Use this model** switches the local model service to the model, which takes over at the next question; the service restarts only when its model or settings change. **Delete** removes the model's file. The model the service answers with can't be deleted, which is refused with `ai.model_in_use`: use another one, or turn the service off, first.

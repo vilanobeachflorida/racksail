@@ -19,6 +19,7 @@ import type { ChangeSet, ChangeSetState } from "@/lib/changes";
 import type { TimelineEvent } from "@/lib/events";
 import { useLiveEvents } from "@/lib/live";
 import { changeListMessages as m } from "../messages";
+import { useSourceLabels } from "../resources/labels";
 import { When } from "../resources/values";
 import { listChangeSets } from "./api";
 
@@ -70,6 +71,7 @@ export default function ChangesScreen() {
   const api = useApi();
   const queryClient = useQueryClient();
   const [previews, setPreviews] = useState(false);
+  const sources = useSourceLabels();
   const changes = useInfiniteQuery({
     queryKey: ["changesets", "all", previews],
     queryFn: ({ pageParam }) =>
@@ -140,7 +142,7 @@ export default function ChangesScreen() {
       {
         id: "actor",
         header: intl.formatMessage(m.columnActor),
-        value: (cs) => cs.actor?.name ?? "",
+        value: (cs) => (cs.actor ? sources.actor(cs.actor) : ""),
         sortable: true,
         filter: "text",
       },
@@ -167,7 +169,7 @@ export default function ChangesScreen() {
         cell: (cs) => <UndoButton changeSet={cs} />,
       },
     ],
-    [intl],
+    [intl, sources],
   );
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">

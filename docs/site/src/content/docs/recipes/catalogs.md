@@ -26,7 +26,7 @@ The API names a catalog by its ID or its name, so `GET /api/v1/catalog/items/off
 - The index's format must be one the panel reads. The catalog tool writes the oldest format that holds the catalog's items: format 2 once a recipe has a `revision`, which panels from before revisions refuse while they keep offering the last index they read, and format 1 otherwise.
 - Every file the panel fetches, a recipe or an icon, must have the size and checksum the index lists.
 - An add-on that names the catalog it comes from, as every add-on an account owner installs does, must be what the catalog offers: its `addon.yaml` is the one the index lists for the item, and its program one the item's recipe pins by checksum and size.
-- While the marketplace is on, the panel fetches a catalog's index when you add the catalog or change it, once a day after that, and when you choose **Fetch now**. A catalog whose index can't be fetched is kept, and its status says why.
+- While the marketplace is on, the panel fetches a catalog's index when you add the catalog or change it, once a day after that, and when you choose **Fetch now**. Turning the marketplace on fetches at once the catalogs it hasn't fetched in the last day, such as the official catalog on a new panel. A catalog whose index can't be fetched is kept, and its status says why.
 
 ## Maintenance flags
 
@@ -66,4 +66,4 @@ Every item is listed with the catalog it comes from and whether that is Racksail
 
 ## Mirrors
 
-A catalog can list `mirrors`: other URLs serving the same three files and the files the index lists. The panel tries the catalog's URL first and then each mirror. Since everything is checked against the signed index, a mirror only needs to be reachable, not trusted.
+A catalog can list `mirrors`: other URLs serving the same three files, and the files the index lists or not. The panel asks for each file at the path the index lists, and when a catalog doesn't serve it there, as the official catalog's release can't, which holds files by name alone, it reads the file out of `catalog.tar.gz`, keeping every file of the archive the index lists, so it fetches the archive once for each new index. It tries the catalog's URL first and then each mirror. Since everything is checked against the signed index, a mirror only needs to be reachable, not trusted.

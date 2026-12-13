@@ -43,6 +43,9 @@ type Config struct {
 // operations can join a group its kinds made.
 const groupAnnotation = "racksail:group"
 
+// OperationAnnotation is the ID of the operation a command calls.
+const OperationAnnotation = "racksail:operation"
+
 // AddCommands adds a command for every operation of the document that API
 // tokens may use, grouped by what they're about, and the commands that
 // sign in, keep profiles and say who you are. It fails when two commands
@@ -58,7 +61,7 @@ func AddCommands(root *cobra.Command, cfg Config) error {
 	}
 	b := &builder{root: root, cfg: cfg, doc: doc}
 	for _, op := range doc.Operations {
-		if op.Session || handWritten[op.ID] != "" {
+		if op.Session || handWritten[op.ID] != "" || ReplacedBy(op.ID) != "" {
 			continue
 		}
 		if err := b.add(op); err != nil {
@@ -308,6 +311,7 @@ func (b *builder) command(op *Operation, name string) *cobra.Command {
 		Args:              cobra.ExactArgs(len(params)),
 		ValidArgsFunction: oc.completeArgs,
 		RunE:              oc.run,
+		Annotations:       map[string]string{OperationAnnotation: op.ID},
 	}
 	if op.Mutating() && !op.Stream {
 		Mutating(cmd)

@@ -56,7 +56,7 @@ Its status says how it is doing:
 
 | Field | What it says |
 |---|---|
-| `state` | `running`, `stopped`, `safe_mode` while safe mode keeps it from running, or `failed` |
+| `state` | `running`, `stopped`, `safe_mode` while safe mode keeps it from running, with the code `addons.safe_mode` and why safe mode is on in its message, or `failed` |
 | `version` | The version whose program runs |
 | `health` | What it last answered when asked how it is: `ok`, `degraded`, or `unreachable` |
 | `hooks` | How many hooks, providers and entries are attached |

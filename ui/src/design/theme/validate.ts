@@ -1,12 +1,12 @@
 import { type JSONSchema, type SchemaIssue, validate } from "@/lib/schema";
+import schema from "../theme.schema.json";
 import { checkTheme } from "./check";
-import { themeSpec } from "./spec";
 import type { Theme, ThemeProblem } from "./types";
 
 /** The largest theme file the panel reads, as internal/theme.MaxThemeBytes. */
 export const maxThemeBytes = 256 * 1024;
 
-export const themeSchema = (themeSpec as unknown as { schema: JSONSchema }).schema;
+export const themeSchema = schema as unknown as JSONSchema;
 
 /** What reading a theme file found. */
 export interface ThemeReading {

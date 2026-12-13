@@ -184,7 +184,7 @@ func resourceItem(info *store.KindInfo, res *store.Resource) Item {
 	it := Item{
 		ID: "resource:" + string(res.ID), Category: CategoryResource, Severity: events.SeverityError,
 		Code: "resource_failed", Params: map[string]string{"kind": info.Title, "name": name, "message": st.Message},
-		Title: info.Title + " " + name + " isn't working", Message: st.Message, Time: res.UpdatedAt,
+		Title: info.Title + " " + name + " isn't working", Message: st.Message, MessageCode: st.Code, MessageParams: st.Params, Time: res.UpdatedAt,
 		Subject: res.ID, Kind: res.Kind, Scope: res.Scope,
 		Version: version(string(st.Phase), string(st.Code), st.Message, strconv.FormatInt(st.ObservedGeneration, 10)),
 		Access:  Access{Resource: &res.Meta},

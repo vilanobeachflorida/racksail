@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -31,9 +30,9 @@ var (
 	// ErrConfigCheck refuses a patch the service's own configuration test
 	// doesn't accept.
 	ErrConfigCheck = i18n.Define("hooks.config_check", http.StatusUnprocessableEntity, "The configuration {hook} patched doesn't pass {service}'s own check: {reason}.")
-	// ErrRolledBack reports a configuration that was put back after the
-	// service didn't accept the new one or stopped working with it.
-	ErrRolledBack = i18n.Define("hooks.rolled_back", http.StatusUnprocessableEntity, "{service} didn't work with the new configuration, so the previous one was put back: {reason}.")
+	// ErrRolledBack reports a patch whose configuration the service didn't
+	// take or pass its health checks with, which was put back without it.
+	ErrRolledBack = i18n.Define("hooks.rolled_back", http.StatusUnprocessableEntity, "The service {service} didn't work with the new configuration, so the previous one was put back: {reason}.")
 )
 
 // ConfigService describes generated configuration that system hooks may
@@ -280,11 +279,22 @@ func (pr *PatchResult) Effects(target string) []system.Effect {
 // when the patched document passes the service's own check; otherwise it is
 // rolled back and counts as a failure of the hook. A hook whose failure
 // mode is block stops the change instead.
+//
+// A patch kept in a reconcile's plan is a contribution to it: when the
+// plan's health checks fail and pass without the patches, the runner plans
+// again without them, which writes the configuration as it was before
+// them, and the hooks are switched off at the point (patchContribution).
 func (r *Runner) PatchConfig(ctx context.Context, service, part string, config map[string]any) (*PatchResult, error) {
 	point := Point("system." + service + "." + part)
 	svc, _ := r.Registry.ConfigService(point)
 	result := &PatchResult{Point: point, Config: copyConfig(config)}
 	for _, reg := range r.Registry.For(point, System) {
+		contribution := patchContribution{runner: r, reg: reg, service: service}
+		if reconcile.LeftOut(ctx, contribution.Key()) {
+			result.Refused = append(result.Refused, PatchRefusal{Owner: reg.Owner, Label: reg.Label, Code: ErrRolledBack.Code,
+				Reason: "left out while " + service + " is tried without it, since its configuration didn't apply or pass its health checks with it"})
+			continue
+		}
 		patch := &ConfigPatch{Service: service, Config: copyConfig(result.Config)}
 		err := call(ctx, reg.Deadline, func(ctx context.Context) error { return reg.OnConfig(ctx, patch) })
 		var loosened []string
@@ -330,8 +340,36 @@ func (r *Runner) PatchConfig(ctx context.Context, service, part string, config m
 		if len(loosened) > 0 {
 			r.overridden(ctx, reg, point, loosened, patch.Config)
 		}
+		reconcile.Contribute(ctx, contribution)
 	}
 	return result, nil
+}
+
+// patchContribution is a system hook's patch in the configuration a
+// reconcile's plan writes.
+type patchContribution struct {
+	runner  *Runner
+	reg     Registration
+	service string
+}
+
+// Key implements reconcile.Contribution: one hook at one point.
+func (c patchContribution) Key() string { return "hook\x00" + breakerKey(c.reg.Owner, c.reg.Point) }
+
+// Withdraw implements reconcile.Contribution. The service worked once
+// the configuration was put back without the patch, so the hook is
+// switched off at the point, as the circuit breaker switches off a hook
+// that keeps failing, and admins are told, who can switch it back on once
+// it is fixed.
+func (c patchContribution) Withdraw(ctx context.Context, failure error) {
+	reason := i18n.From(failure).Message
+	if code := i18n.CodeOf(failure); code == "" || code == i18n.ErrInternal.Code {
+		reason = failure.Error()
+	}
+	rolled := ErrRolledBack.Wrap(failure, "service", c.service, "reason", strings.TrimSuffix(reason, "."))
+	if d := c.runner.Registry.switchOff(ctx, c.reg, rolled); d != nil {
+		c.runner.switchedOff(ctx, c.reg, *d, fmt.Sprintf("%s was switched off on %s: %s", c.reg.Name(), c.reg.Point, d.Reason))
+	}
 }
 
 // changedSettings lists the paths that differ between two documents.
@@ -384,61 +422,6 @@ func (r *Runner) overridden(ctx context.Context, reg Registration, point Point, 
 	}); err != nil {
 		r.log().Error("writing an audit record", "action", auth.PermOverride, "error", err)
 	}
-}
-
-// Rollout puts a new configuration file in place the way patched
-// configuration needs: the service checks the file before it uses it, then
-// picks it up, and its health checks run. If any of that fails, the
-// previous file is put back and the service picks that up again, so a patch
-// that breaks a service never stays.
-type Rollout struct {
-	// Service names the service for messages, such as Caddy.
-	Service string
-	// Write puts the new file in place. Restore puts the previous one back,
-	// or removes the new one when there was none.
-	Write   agent.Step
-	Restore agent.Step
-	// Test runs the service's own configuration test on what Write wrote;
-	// it may be empty.
-	Test []agent.Step
-	// Reload has the service use the file, such as ReloadUnit.
-	Reload []agent.Step
-	// Checks confirm the service still works with it.
-	Checks []reconcile.HealthCheck
-}
-
-// Steps are what applying the rollout runs when everything works, for a
-// plan and its preview.
-func (r Rollout) Steps() []agent.Step {
-	steps := append([]agent.Step{r.Write}, r.Test...)
-	return append(steps, r.Reload...)
-}
-
-// Apply runs the rollout: the steps with ex, then the checks with checker
-// for the machine server. When a step or a check fails, it restores the
-// previous file, has the service pick it up again and returns ErrRolledBack
-// with what failed.
-func (r Rollout) Apply(ctx context.Context, ex reconcile.Executor, checker reconcile.Checker, server store.ID) error {
-	failure := func() error {
-		if _, err := ex.Run(ctx, r.Steps()); err != nil {
-			return err
-		}
-		for _, c := range r.Checks {
-			if err := checker.Check(ctx, server, c); err != nil {
-				return err
-			}
-		}
-		return nil
-	}()
-	if failure == nil {
-		return nil
-	}
-	// Putting the previous file back must happen even when ctx ended.
-	restore := context.WithoutCancel(ctx)
-	if _, err := ex.Run(restore, append([]agent.Step{r.Restore}, r.Reload...)); err != nil {
-		return errors.Join(ErrRolledBack.Wrap(failure, "service", r.Service, "reason", i18n.From(failure).Message), fmt.Errorf("putting the previous configuration back: %w", err))
-	}
-	return ErrRolledBack.Wrap(failure, "service", r.Service, "reason", i18n.From(failure).Message)
 }
 
 // copyConfig copies a configuration document, its nested maps and lists

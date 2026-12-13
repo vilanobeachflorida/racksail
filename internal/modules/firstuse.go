@@ -331,7 +331,7 @@ func sourceOf(u Upstream) string {
 // status keeps it, and the manifest's estimates otherwise.
 func turnOnEffects(man *Manifest, st ModuleStatus, arch string) []system.Effect {
 	effects := []system.Effect{{
-		Type: system.EffectProcess, Action: "start", Target: "module " + man.ID, Detail: "in the panel",
+		Type: system.EffectProcess, Action: "start", Target: man.Name, Detail: "in the panel",
 		MemoryBytes: int64(man.Cost.IdleMemoryMB) << 20,
 	}}
 	var disk int64
@@ -341,12 +341,10 @@ func turnOnEffects(man *Manifest, st ModuleStatus, arch string) []system.Effect 
 		if sw.Installed || !sw.Upstream.For(arch) {
 			continue
 		}
-		detail := sw.Install
-		if sw.OptIn {
-			detail = "only when allowed in the module's settings. " + detail
-		}
+		// What opt-in software's manifest says about when it is installed
+		// says that an admin allows it first.
 		effects = append(effects, system.Effect{
-			Type: system.EffectDownload, Action: ActionDownloadOnFirstUse, Target: sw.Name, Source: sourceOf(sw.Upstream), Detail: detail,
+			Type: system.EffectDownload, Action: ActionDownloadOnFirstUse, Target: sw.Name, Source: sourceOf(sw.Upstream), Detail: sw.Install,
 			DownloadBytes: sw.DownloadBytes, DiskBytes: sw.DiskBytes,
 		})
 		disk += sw.DiskBytes
@@ -386,7 +384,7 @@ func turnOnEffects(man *Manifest, st ModuleStatus, arch string) []system.Effect 
 // opened, whose resources it keeps. Services and ports another module
 // still uses stay.
 func (m *Manager) turnOffEffects(man *Manifest, current State, shared Shared) []system.Effect {
-	effects := []system.Effect{{Type: system.EffectProcess, Action: "stop", Target: "module " + man.ID, Detail: "in the panel"}}
+	effects := []system.Effect{{Type: system.EffectProcess, Action: "stop", Target: man.Name, Detail: "in the panel"}}
 	if current != StateActive {
 		return effects
 	}

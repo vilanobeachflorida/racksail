@@ -80,6 +80,8 @@ type Service struct {
 	// used, so busy ones aren't written on every request. Entries older
 	// than touchEvery are pruned, so it only holds those in use lately.
 	touched sync.Map
+	// changes announces what may change what Current answers.
+	changes changes
 }
 
 // New returns the service. Run keeps its policy current and removes what
@@ -94,10 +96,14 @@ func New(opts Options) *Service {
 	if opts.Issuer == "" {
 		opts.Issuer = "Racksail"
 	}
-	return &Service{
+	s := &Service{
 		opts: opts, limiter: newAttempts(opts.Now), policy: DefaultPolicy(),
 		challenges: newChallenges(opts.Now),
 	}
+	if opts.Store != nil {
+		s.opts.Store = endingStore{Store: opts.Store, changes: &s.changes}
+	}
+	return s
 }
 
 func (s *Service) now() time.Time { return s.opts.Now().UTC() }
@@ -116,8 +122,9 @@ func (s *Service) Policy() SignInPolicySpec {
 // changes.
 func (s *Service) SetPolicy(p SignInPolicySpec) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.policy = p.effective()
+	s.mu.Unlock()
+	s.changes.announce()
 }
 
 // LoadPolicy reads the stored policy and puts it in force.
@@ -380,7 +387,7 @@ func carriedGrants(grants []auth.Grant) ([]auth.Grant, bool) {
 	for _, g := range grants {
 		c, more := auth.Carried(g)
 		changed = changed || more
-		if i := slices.IndexFunc(out, func(o auth.Grant) bool { return sameGrant(o, c) }); i >= 0 && (more || cut[i]) {
+		if i := slices.IndexFunc(out, c.Equal); i >= 0 && (more || cut[i]) {
 			continue
 		}
 		out = append(out, c)

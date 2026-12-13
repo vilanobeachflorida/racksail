@@ -114,7 +114,7 @@ Each capability's interface, the methods it has and what they take, belongs to t
 | `schema` | The JSON Schema of their settings |
 | `status` | The JSON Schema of the status fields the add-on reports when it applies them |
 | `secrets` | The fields of the settings that hold [secrets](../hooks/#secret-fields), such as an API token, as dotted paths of string properties of `schema`, such as `url` or `auth.token`. The panel keeps their values as the resource's secrets, and the settings hold references to them. It takes the `secrets` permission |
-| `actions` | Actions beyond creating, changing and deleting, each with a `name`, a `summary`, a `risk` of `low`, `medium`, `high` or `critical`, and the JSON Schema of its `input` if it takes one |
+| `actions` | Actions beyond creating, changing and deleting, each with a `name`, a `title` for its button if not the name, a `summary`, a `risk` of `low`, `medium`, `high` or `critical`, and the JSON Schema of its `input` if it takes one. A change that runs it is titled with its title and the kind's, as in "Deploy site", when its title is one word, and with its summary otherwise |
 
 ## The checks
 

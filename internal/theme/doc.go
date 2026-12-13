@@ -11,12 +11,15 @@
 // the files a theme refers to.
 //
 // Themes layer: the default Racksail theme, then the server theme, then a
-// reseller theme (Layers.Resolve), then personal preferences, which the
-// browser applies as attributes on the root element (Preferences). CSS
-// renders the default theme's stylesheet, with the blocks preferences
-// switch on and the protected palette of safety-critical screens, which no
-// theme can change; LayerCSS renders a server or reseller theme to apply on
-// top. Components take every color from these tokens.
+// reseller theme, then personal preferences. The panel sends the server's
+// and the reseller's themes as they are, and the browser lays them over
+// the default and applies preferences as attributes on the root element.
+// Every theme sets both palettes whole and is checked on its own, so the
+// colors in effect are always those of one checked theme. CSS renders the
+// default theme's stylesheet, with the blocks preferences switch on and
+// the protected palette of safety-critical screens, which no theme can
+// change; LayerCSS renders a server or reseller theme to apply on top.
+// Components take every color from these tokens.
 //
 // The package also renders a theme's templates (RenderTemplate), checks
 // and wraps an admin's custom CSS (WrapCustomCSS) and draws the mark and

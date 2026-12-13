@@ -908,10 +908,17 @@ func TestSafeMode(t *testing.T) {
 	if len(e.runtime.Instances()) != 0 || len(e.registry.Extensions(hooks.ExtendTab)) != 0 {
 		t.Error("safe mode takes every add-on out of the pipeline")
 	}
-	obj, _ := Addon.Get(ctx, e.store, id)
-	if obj.Status.State != StateSafeMode {
-		t.Errorf("status = %+v", obj.Status)
+	// The add-on says why it doesn't run, in words the screens translate.
+	held := func(when string) {
+		t.Helper()
+		obj, _ := Addon.Get(ctx, e.store, id)
+		st := obj.Status
+		if st.State != StateSafeMode || st.Code != ErrSafeMode.Code || st.Params["reason"] == nil ||
+			st.Message != "Safe mode is on, so no add-on runs: "+e.runtime.SafeMode().Status().Sources[0].Reason {
+			t.Errorf("%s, status = %+v", when, st)
+		}
 	}
+	held("once safe mode is on")
 	// A reconcile in safe mode keeps it off.
 	if err := e.runner.Reconcile(ctx, id, nil); err != nil {
 		t.Fatal(err)
@@ -919,6 +926,7 @@ func TestSafeMode(t *testing.T) {
 	if len(e.runtime.Instances()) != 0 {
 		t.Error("safe mode lasts through reconciles")
 	}
+	held("after a reconcile")
 
 	// Turning it off starts the add-ons again.
 	e.agent.restarts.Store(0)

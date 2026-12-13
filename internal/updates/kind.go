@@ -246,32 +246,32 @@ var Kind = store.Define[SettingsSpec, SettingsStatus](store.KindInfo{
 		"is installed; the system is snapshotted first, and a release that doesn't come up healthy is rolled back by itself.",
 	Actions: []store.Action{
 		{
-			Name: "check", Title: "Check for updates", Summary: "Look for a newer release on the channel",
+			Name: "check", Title: "Check for updates", ChangeTitle: "Check for updates", Summary: "Look for a newer release on the channel",
 			Description: "Lists the releases on the channel, and fetches and checks the signed manifest of the newest one that is newer than the running version.",
 			Risk:        store.RiskLow, Output: CheckOutput{},
 		},
 		{
-			Name: "install", Title: "Install update", Summary: "Install the release the last check found",
+			Name: "install", Title: "Install update", ChangeTitle: "Install a Racksail update", Summary: "Install the release the last check found",
 			Description: "Backs up the panel's database, has the agent download the release and check its signature, snapshot the system and put the " +
 				"new binary in place, then restarts Racksail onto it. If the new release doesn't report healthy within fifteen minutes, " +
 				"the previous one comes back by itself.",
 			Risk: store.RiskHigh, Input: UpdateInput{}, Output: UpdateOutput{}, Long: true,
 		},
 		{
-			Name: "rollback", Title: "Roll back", Summary: "Go back to the release before the last update",
+			Name: "rollback", Title: "Roll back", ChangeTitle: "Roll back a Racksail update", Summary: "Go back to the release before the last update",
 			Description: "Puts back the binary and the panel's database from before the last update and restarts Racksail. " +
 				"Changes made since the update are lost.",
 			Risk: store.RiskHigh, Input: RollbackInput{}, Destructive: true,
 		},
 		{
-			Name: "upgrade_packages", Title: "Upgrade packages", Summary: "Install every available update of the server's packages",
+			Name: "upgrade_packages", Title: "Upgrade packages", ChangeTitle: "Upgrade the server's packages", Summary: "Install every available update of the server's packages",
 			Description: "Refreshes the package lists, snapshots the system and installs every update that isn't held, Debian's and those of " +
 				"vendors' repositories alike. Scheduled updates do the same once a day in the window. When an update needs a reboot and " +
 				"the settings allow one, it is scheduled for the reboot time.",
 			Risk: store.RiskMedium, Output: PackagesStatus{}, Long: true,
 		},
 		{
-			Name: "upgrade_os", Title: "Upgrade Debian", Summary: "Upgrade Debian to its next major release",
+			Name: "upgrade_os", Title: "Upgrade Debian", ChangeTitle: "Upgrade Debian to its next release", Summary: "Upgrade Debian to its next major release",
 			Description: "Asks every module whether the upgrade can go ahead, snapshots the system, points apt at the next release and upgrades " +
 				"every package. Modules prepare first and check their services afterwards. The server needs a reboot to finish.",
 			Risk: store.RiskCritical, Input: UpgradeOSInput{}, Output: UpgradeOSOutput{}, Long: true, Destructive: true,

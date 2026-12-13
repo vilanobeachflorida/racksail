@@ -64,7 +64,9 @@ type Action struct {
 	Title string
 	// ChangeTitle titles a change that runs the action, for a title the
 	// kind's name can't follow, such as "Add a disk". When empty, the
-	// change is the title and the kind's name, as in "Deploy site".
+	// change is the title and the kind's name, as in "Deploy site", if the
+	// title is a single word, and the summary otherwise. Every action of
+	// the panel's own whose title is more than a verb has one.
 	ChangeTitle string
 	// Summary is one line for API docs, CLI help and assistant tools.
 	Summary string
@@ -243,6 +245,13 @@ type KindInfo struct {
 	// change pipeline refuses such a create without it, from the panel's
 	// pages, the API and the racksail command alike.
 	ConfirmCreate string
+	// Leads says that what a change set changes with a resource of the
+	// kind waits for that resource's change, which comes first, as what an
+	// install or an upgrade makes waits for its installation (a reconcile
+	// gate holds it back meanwhile). An undo puts such a resource back
+	// first too, rather than last, or what waits for it would wait for
+	// the undo's own revert of it.
+	Leads bool
 }
 
 // OwnedAt reports whether resources of the kind may be owned at level.
@@ -368,7 +377,8 @@ type Kind interface {
 	// SpecType and StatusType are the Go types of the spec and status.
 	SpecType() reflect.Type
 	StatusType() reflect.Type
-	// Default fills defaults into the spec of a new resource.
+	// Default fills defaults into the spec of a new resource, and into the
+	// new settings an update gives one, whose Revision then isn't zero.
 	Default(ctx context.Context, r *Resource) error
 	// Validate checks a resource. old is nil on create.
 	Validate(ctx context.Context, r, old *Resource) error
@@ -477,7 +487,10 @@ func Define[S, T any](info KindInfo) *KindOf[S, T] {
 // kinds whose settings are described by JSON Schema rather than Go types.
 func CheckInfo(info *KindInfo) error { return checkKind(info, reflect.TypeFor[struct{}](), statusType) }
 
-// WithDefaults sets the function that fills defaults on create.
+// WithDefaults sets the function that fills defaults on create, and on
+// updates that give new settings: those find the resource's Revision set,
+// so a default that only suits a new resource, such as where to place it,
+// can leave them be.
 func (k *KindOf[S, T]) WithDefaults(fn func(ctx context.Context, obj *Object[S, T]) error) *KindOf[S, T] {
 	k.defaults = fn
 	return k
@@ -646,6 +659,26 @@ func (k *KindOf[S, T]) Default(ctx context.Context, r *Resource) error {
 	}
 	r.Spec = spec
 	return nil
+}
+
+// Previous returns the settings a resource had before the update whose new
+// settings obj has, as the change is planned against them, for defaults
+// that keep what was chosen once, such as a port or a version, when the new
+// settings leave it out. ok is false for a new resource, and when nothing
+// says what the resource had.
+func Previous[S, T any](ctx context.Context, obj *Object[S, T]) (spec S, ok bool) {
+	if obj.Revision == 0 {
+		return spec, false
+	}
+	rd, found := ReaderFrom(ctx)
+	if !found {
+		return spec, false
+	}
+	r, err := rd.Get(ctx, obj.ID)
+	if err != nil || r.Kind != obj.Kind || json.Unmarshal(r.Spec, &spec) != nil {
+		return spec, false
+	}
+	return spec, true
 }
 
 // Validate implements Kind. It checks the scope and labels, then the spec

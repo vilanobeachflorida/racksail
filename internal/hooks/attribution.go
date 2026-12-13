@@ -112,7 +112,7 @@ func (r *Runner) attribute(ctx context.Context, point Point, cs *changeset.Chang
 		first := cs.Changes[0]
 		subject := store.Resource{Meta: store.Meta{ID: first.ID, Kind: first.Kind, Scope: first.Scope}}
 		typ, name, _ := strings.Cut(owner, ":")
-		details := contributionDetails{Source: changeset.Source{Type: typ, Name: name}, Effects: byOwner[owner]}
+		details := contributionDetails{Source: changeset.Source{Type: typ, Name: name, Label: r.Registry.labelOf(owner)}, Effects: byOwner[owner]}
 		summary := fmt.Sprintf("%s changed %d settings the change set applied", owner, len(byOwner[owner]))
 		r.recordContribution(ctx, cs, owner, "", subject, summary, details)
 	}

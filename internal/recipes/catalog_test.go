@@ -1,6 +1,9 @@
 package recipes
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -10,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -147,6 +151,7 @@ type panel struct {
 	jobs     *jobs.Manager
 	catalogs *Catalogs
 	recipes  *Engine
+	runner   *reconcile.Runner
 	admin    *auth.Actor
 	cache    string
 	on       map[string]bool
@@ -191,7 +196,9 @@ func newPanel(t *testing.T, configure func(*EngineOptions)) *panel {
 			t.Fatal(err)
 		}
 	}
+	recs.AddGate(p.recipes.Gate)
 	runner := &reconcile.Runner{Store: st, Registry: recs, Secrets: vault, Events: bus, Log: log, Checker: reconcile.AgentChecker{Interval: 10 * time.Millisecond}}
+	p.runner = runner
 	// The engine's own hooks hold every installation to its source, the
 	// engine's requests included.
 	reg := hooks.NewRegistry()
@@ -413,6 +420,155 @@ func TestCatalogMirrorsAndMarketplace(t *testing.T) {
 	bad, _ := json.Marshal(CatalogSpec{Name: "bad", Title: "Bad", URL: "ftp://example.com", Keys: []string{"not a key"}})
 	if _, err := p.engine.Submit(ctx, changeset.Request{Actor: p.admin, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: CatalogKind.Name(), Scope: store.ServerScope(), Spec: bad}}}); err == nil {
 		t.Error("a catalog without a URL and key is refused")
+	}
+}
+
+// release serves a catalog as the official one is published: the index,
+// its signature and the archive of every file, made of what files holds
+// with tamper's files in place of theirs, and nothing at the files' own
+// paths, as a release can't hold them there. It counts the archive's
+// downloads, and serves no archive while gone is set.
+type release struct {
+	c      *catalogServer
+	mu     sync.Mutex
+	tamper map[string]string
+	gone   bool
+	// fetched counts the archive's downloads.
+	fetched int
+}
+
+func (c *catalogServer) release() *release {
+	rel := &release{c: c}
+	c.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		rel.mu.Lock()
+		defer rel.mu.Unlock()
+		c.requests++
+		switch name := strings.TrimPrefix(r.URL.Path, "/"); {
+		case c.down:
+			http.Error(w, "down", http.StatusServiceUnavailable)
+		case name == IndexName || name == SignatureName:
+			w.Write(c.files[name])
+		case name == ArchiveName && !rel.gone:
+			rel.fetched++
+			w.Write(rel.archive())
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	return rel
+}
+
+// archive packs the catalog as the catalog tool does.
+func (rel *release) archive() []byte {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for _, name := range slices.Sorted(maps.Keys(rel.c.files)) {
+		data := rel.c.files[name]
+		if s, ok := rel.tamper[name]; ok {
+			data = []byte(s)
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Typeflag: tar.TypeReg, Size: int64(len(data))}); err != nil {
+			rel.c.t.Fatal(err)
+		}
+		tw.Write(data)
+	}
+	tw.Close()
+	zw.Close()
+	return buf.Bytes()
+}
+
+func (rel *release) downloads() int {
+	rel.mu.Lock()
+	defer rel.mu.Unlock()
+	return rel.fetched
+}
+
+// A catalog that serves only its index, its signature and the archive of
+// its files, as the official catalog's release does, has every file read
+// out of the archive, checked against the index, and the archive read once
+// for all of them.
+func TestCatalogServedAsAnArchive(t *testing.T) {
+	ctx := context.Background()
+	c := newCatalogServer(t)
+	c.add(wordpress, nil)
+	c.add(strings.NewReplacer("id: wordpress", "id: ghost", "name: WordPress", "name: Ghost").Replace(wordpress), nil)
+	rel := c.release()
+	p := newPanel(t, nil)
+	id := p.addCatalog(t, c, c.srv.URL)
+	if _, _, _, err := p.catalogs.Recipe(ctx, id, "wordpress"); err != nil {
+		t.Fatalf("a recipe out of the archive: %v", err)
+	}
+	var wg sync.WaitGroup
+	for _, f := range [][2]string{{"wordpress", "apps/wordpress/icon.svg"}, {"ghost", "apps/ghost/icon.svg"}, {"ghost", "apps/ghost/recipe.yaml"}} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if data, err := p.catalogs.File(ctx, id, f[0], f[1]); err != nil || len(data) == 0 {
+				t.Errorf("%s: %q, %v", f[1], data, err)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := rel.downloads(); n != 1 {
+		t.Errorf("the archive was fetched %d times", n)
+	}
+	// What was read is kept, for a panel that restarted with the catalog
+	// down.
+	c.mu.Lock()
+	c.down = true
+	c.mu.Unlock()
+	again := NewCatalogs(CatalogOptions{Store: p.store, Cache: p.cache})
+	if _, _, _, err := again.Recipe(ctx, id, "ghost"); err != nil {
+		t.Errorf("after a restart: %v", err)
+	}
+	c.mu.Lock()
+	c.down = false
+	c.mu.Unlock()
+
+	// Without anywhere to keep files, each is read out of the archive.
+	bare := NewCatalogs(CatalogOptions{Store: p.store})
+	if _, err := bare.Sync(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if icon, err := bare.File(ctx, id, "ghost", "apps/ghost/icon.svg"); err != nil || !strings.Contains(string(icon), "svg") {
+		t.Errorf("without a cache = %q, %v", icon, err)
+	}
+
+	// A file in the archive that doesn't match the index is refused, and
+	// the rest of it is still read.
+	rel.mu.Lock()
+	rel.tamper = map[string]string{"apps/forgejo/icon.svg": "<svg onload='alert(1)'/>"}
+	rel.mu.Unlock()
+	icon := []byte("<svg xmlns='http://www.w3.org/2000/svg'><title>Forgejo</title></svg>")
+	c.add(strings.NewReplacer("id: wordpress", "id: forgejo", "name: WordPress", "name: Forgejo").Replace(wordpress), func(it *IndexItem) {
+		c.files["apps/forgejo/icon.svg"] = icon
+		it.Files[0] = IndexFile{Path: "apps/forgejo/icon.svg", SHA256: hashOf(icon), Size: int64(len(icon))}
+	})
+	if _, err := p.catalogs.Sync(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.catalogs.File(ctx, id, "forgejo", "apps/forgejo/icon.svg"); !errors.Is(err, ErrFileMismatch) {
+		t.Errorf("a tampered file in the archive: %v", err)
+	}
+	if _, _, _, err := p.catalogs.Recipe(ctx, id, "forgejo"); err != nil {
+		t.Errorf("the rest of the archive: %v", err)
+	}
+
+	// A file the catalog serves neither way says the catalog couldn't be
+	// fetched, rather than pass for the panel's own failure.
+	rel.mu.Lock()
+	rel.gone = true
+	rel.mu.Unlock()
+	fresh := NewCatalogs(CatalogOptions{Store: p.store, Cache: t.TempDir()})
+	if _, err := fresh.Sync(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	_, err := fresh.File(ctx, id, "ghost", "apps/ghost/icon.svg")
+	if e := i18n.From(err); e.Code != ErrSyncFailed.Code || e.Status != http.StatusBadGateway || !strings.Contains(e.Message, "404") {
+		t.Errorf("a file nowhere to be found = %+v", e)
 	}
 }
 

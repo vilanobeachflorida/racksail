@@ -56,6 +56,12 @@ func TestManifestsMatchTheSchema(t *testing.T) {
 			if u.OptIn && u.Source.Type == "embedded" {
 				t.Errorf("%s: embedded software can't be opt-in", id)
 			}
+			// The preview of turning the module on shows when software is
+			// installed in these words, which for opt-in software must say
+			// an admin allows it first.
+			if u.OptIn && !strings.Contains(strings.ToLower(u.Install), "allow") {
+				t.Errorf("%s: what %s's install says doesn't tell that an admin allows it first: %q", id, u.Name, u.Install)
+			}
 		}
 	}
 }

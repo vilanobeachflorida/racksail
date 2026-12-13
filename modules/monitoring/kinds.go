@@ -384,7 +384,7 @@ var Check = store.Define[CheckSpec, CheckStatus](store.KindInfo{
 		"that a TLS certificate is valid and not about to expire, that a DNS name resolves, or that a systemd unit runs. It is down after the failures " +
 		"in a row it allows, which fires the alert rules that watch it. An account's checks may only reach public addresses.",
 	Actions: []store.Action{{
-		Name: ActionRun, Title: "Run now", Summary: "Run a check now",
+		Name: ActionRun, Title: "Run now", ChangeTitle: "Run a check", Summary: "Run a check now",
 		Description: "Runs the check once, right away, and answers with what it found. Its state changes only on its schedule.",
 		Risk:        store.RiskRead, Output: CheckResult{}, Past: "ran",
 	}},
@@ -411,7 +411,7 @@ var AlertRule = store.Define[AlertRuleSpec, AlertRuleStatus](store.KindInfo{
 		"events of some types, or security updates and vulnerabilities. A firing alert publishes monitoring.alert.fired, which reaches people and " +
 		"notification channels by their own settings, quiet hours included, and goes to the channels the rule names. An account's rules only see the account's own.",
 	Actions: []store.Action{{
-		Name: ActionTest, Title: "Send a test", Summary: "Send a test of an alert",
+		Name: ActionTest, Title: "Send a test", ChangeTitle: "Test an alert rule", Summary: "Send a test of an alert",
 		Description: "Sends the channels the rule names a test notification of the alert, right away, so you can see where it arrives and what it says.",
 		Risk:        store.RiskLow, Output: TestOutput{}, Past: "tested",
 	}},

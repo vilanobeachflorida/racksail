@@ -48,13 +48,22 @@ type terminalMessage struct {
 // hour.
 const consoleIdle = time.Hour
 
+// closeWait is how long a console the panel closed waits for the browser
+// to answer its close message.
+const closeWait = 5 * time.Second
+
+// signInEnded is what a console closed because whoever opened it couldn't
+// open it again tells them.
+const signInEnded = "Your sign-in ended or what you may do changed."
+
 func (m *Module) registerConsole(a huma.API, svc *modules.Services) {
 	op := huma.Operation{
 		OperationID: "openVmsMachineConsole", Method: http.MethodGet, Path: api.Prefix + "/vms/machines/{id}/console", Tags: []string{tag}, Security: api.Protected,
 		Summary: "Open a machine's console",
 		Description: "Upgrades the request to a WebSocket connected to a running machine's console: its serial console, where binary frames carry " +
 			"what it shows and JSON messages what is typed and the terminal's size, or a virtual machine's screen, speaking SPICE with the " +
-			"subprotocol binary, one connection per SPICE channel. Opening a console is recorded in the audit log.",
+			"subprotocol binary, one connection per SPICE channel. Opening a console is recorded in the audit log, and it closes once the sign-in it was " +
+			"opened with stops working, as its close message says.",
 		Responses: map[string]*huma.Response{"101": {Description: "The console, on the WebSocket"}},
 	}
 	api.Describe(&op, api.Info{Kind: Machine.Name(), Operation: "console", Permission: string(PermConsole), Risk: store.RiskMedium, Session: true})
@@ -155,7 +164,11 @@ func (m *Module) serveConsole(w http.ResponseWriter, r *http.Request, svc *modul
 		return
 	}
 	defer ws.Close()
-	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
+	// The console acts for whoever opened it, as a live stream does, so it
+	// lasts only while they could open it again, and until the panel stops.
+	follow, unfollow := api.Following(r.Context())
+	defer unfollow()
+	ctx, cancel := context.WithCancel(context.WithoutCancel(follow))
 	defer cancel()
 	con, err := consoles.Console(ctx, agent.ConsoleInput{Instance: instanceName(obj.Scope, obj.Spec.Name), Owner: string(obj.ID), Kind: kind})
 	if err != nil {
@@ -166,6 +179,23 @@ func (m *Module) serveConsole(w http.ResponseWriter, r *http.Request, svc *modul
 	if m.opened.first(actor.String(), obj.ID, time.Now()) {
 		m.recordConsole(ctx, svc, obj, kind, actor)
 	}
+	// end closes the console for a reason of the panel's, which the first
+	// close message says. The browser answers it with its own, which ends
+	// the loop reading what it sends, or the read gives up a little later.
+	end := func(why string) {
+		_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, why), time.Now().Add(time.Second))
+		cancel()
+		con.Close()
+		_ = ws.NetConn().SetReadDeadline(time.Now().Add(closeWait))
+	}
+	unwatch := context.AfterFunc(follow, func() {
+		if errors.Is(context.Cause(follow), api.ErrSignInEnded) {
+			end(signInEnded)
+			return
+		}
+		end("The panel is stopping.")
+	})
+	defer unwatch()
 	var mu sync.Mutex
 	last := time.Now()
 	touch := func() {
@@ -185,9 +215,7 @@ func (m *Module) serveConsole(w http.ResponseWriter, r *http.Request, svc *modul
 				idle := time.Since(last) > consoleIdle
 				mu.Unlock()
 				if idle {
-					_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, "The console was idle for an hour."), time.Now().Add(time.Second))
-					cancel()
-					con.Close()
+					end("The console was idle for an hour.")
 					return
 				}
 			}

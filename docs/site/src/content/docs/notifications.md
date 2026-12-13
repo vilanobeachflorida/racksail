@@ -32,7 +32,7 @@ Each channel chooses what it sends:
 - **Quiet hours**, below.
 - **Language**: the language of the words the panel adds to its messages, such as how urgent one is, the lines saying when it happened and what it's about and the link back to the panel, as `locale`, such as `de` or `pt-BR`, with dates and numbers written as that language does. English unless set, and wherever a translation leaves something out.
 
-Tokens, passwords, signing secrets and webhook URLs are kept in the secret store, never in the channel's settings or the audit log. **Send a test** sends a test notification at once and says what the other side answered. Adding or changing a channel is a change you preview first.
+Tokens, passwords, signing secrets and webhook URLs are kept in the secret store, never in the channel's settings or the audit log. **Send a test** sends a test notification at once and says what the other side answered, or why nothing got there, such as a name that doesn't resolve, a service that refused the connection or a token it turned down, and where to look to fix it. Adding or changing a channel is a change you preview first.
 
 ### Webhooks
 
@@ -71,7 +71,7 @@ What arrives during quiet hours is sent as one summary when they end, unless it'
 
 ## Delivery
 
-Every notification is kept in the panel's database until it's sent. One that can't be delivered is tried again after 30 seconds, 2 minutes, 10 minutes, 30 minutes, an hour and three hours, and then counts as failed. A channel whose last three attempts failed shows as degraded, with the reason, in **Settings → Notifications**.
+Every notification is kept in the panel's database until it's sent. One that can't be delivered is tried again after 30 seconds, 2 minutes, 10 minutes, 30 minutes, an hour and three hours, and then counts as failed. A channel whose last three attempts failed shows as degraded, with the reason and where to look, in **Settings → Notifications** and under **Needs your attention** on the home page.
 
 **Sent** lists every notification of the last 30 days: when, what, where it went and whether it was sent, held for quiet hours, part of a summary, left out or failed.
 

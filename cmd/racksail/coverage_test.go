@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -34,7 +37,9 @@ import (
 // The panel as racksail dev builds it, with every module and every kind
 // of the core's, is held to what registering something promises, for
 // everything registered in it at runtime: every operation and stage of
-// every kind, and every module, has its hook points; the operations it
+// every kind, and every module, has its hook points; every action whose
+// title is more than its verb has a change title, so the changes that run
+// it are titled in words that read; the operations it
 // serves are those of the API document, which the permission matrix
 // covers and TestEveryOperationIsDescribed holds to a summary, a
 // description and a description of every field; every capability a
@@ -93,6 +98,40 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 			for _, p := range hooks.ModulePoints(m.Manifest().ID) {
 				if !svc.Hooks.Registry.Known(p) {
 					t.Errorf("module %s has no hook point %s in the panel", m.Manifest().ID, p)
+				}
+			}
+		}
+	})
+
+	t.Run("hook names", func(t *testing.T) {
+		// Previews, events and the hooks list name a module's hooks by
+		// the module's name, which people know it by.
+		names := map[string]string{}
+		for _, m := range d.core.modules.All() {
+			names[hooks.OwnerModule+":"+m.Manifest().ID] = m.Manifest().Name
+		}
+		for _, h := range svc.Hooks.Registry.Hooks() {
+			if name, ok := names[h.Owner]; ok && h.Label == "" {
+				t.Errorf("%s's hook on %s has no name; it would go by %s rather than %s", h.Owner, h.Point, h.Owner, name)
+			}
+		}
+	})
+
+	t.Run("change titles", func(t *testing.T) {
+		for _, k := range kinds {
+			info := k.Info()
+			for _, a := range info.Actions {
+				if a.ChangeTitle == "" {
+					// The change is titled with the action's title and the
+					// kind's name, as in "Deploy site", which reads only
+					// when the title is the verb alone.
+					if title := cmp.Or(a.Title, a.Name); strings.ContainsAny(title, " _") {
+						t.Errorf("%s's action %s is titled %q, which the kind's name can't follow in the title of a change that runs it; it needs a change title", info.Name, a.Name, title)
+					}
+					continue
+				}
+				if problem := changeTitleProblem(a.ChangeTitle); problem != "" {
+					t.Errorf("the change that runs %s's action %s is titled %q, which %s", info.Name, a.Name, a.ChangeTitle, problem)
 				}
 			}
 		}
@@ -430,6 +469,21 @@ func TestEverythingRegisteredIsCovered(t *testing.T) {
 
 // commonStatus are the fields of every kind's status, which the screens
 // show in words of their own.
+// changeTitleProblem says what is wrong with an action's change title,
+// which titles the change in the history long after it ran.
+func changeTitleProblem(title string) string {
+	first, _ := utf8.DecodeRuneInString(title)
+	switch {
+	case !unicode.IsUpper(first):
+		return "doesn't start with a capital letter"
+	case !strings.Contains(title, " "):
+		return "doesn't say what the action acts on"
+	case strings.HasSuffix(title, ".") || strings.HasSuffix(title, " now"):
+		return "doesn't read as the title of something done"
+	}
+	return ""
+}
+
 var commonStatus = []string{"phase", "message", "code", "params", "observedGeneration", "conditions"}
 
 // ownWords are the hidden kinds whose own screens show what they choose

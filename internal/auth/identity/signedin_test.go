@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,8 +13,8 @@ import (
 // What acts for a person after the request that signed them in, such as
 // the frame of an add-on's screen, asks the directory whether that sign-in
 // still works: it stops with the session, however the session ends, and
-// with the token, once it is revoked or expired; and asking keeps a session
-// from going idle.
+// with the token, once it is revoked or expired; and asking doesn't keep a
+// session from going idle.
 func TestSignedIn(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
@@ -113,6 +114,106 @@ func TestSignedIn(t *testing.T) {
 	// there is nothing to sign out of.
 	if !checker.SignedIn(ctx, &auth.Actor{Type: auth.ActorUser, ID: store.NewID(PrefixUser)}) {
 		t.Error("a person signed in without a session")
+	}
+}
+
+// announced waits a moment for Changed's channel to close.
+func announced(t *testing.T, what string, changed <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Errorf("%s wasn't announced", what)
+	}
+}
+
+// What goes on acting for someone, as a live stream does, asks who they are
+// now: nobody once what they signed in with stops working or they may no
+// longer use the panel from where they act, and otherwise someone with the
+// grants they would act with now. Changed says when to ask again.
+func TestCurrent(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	h.admin("ada")
+	shop := h.createAccount("shop", "")
+	owner := auth.Grant{Role: auth.RoleOwner, Scope: store.AccountScope(shop)}
+	h.user("bob", store.AccountScope(shop), owner)
+	bob, _ := h.signIn("bob")
+	now, err := h.svc.Current(ctx, bob)
+	if err != nil || now == nil || !slices.EqualFunc(now.Grants, bob.Grants, auth.Grant.Equal) {
+		t.Fatalf("bob as he signed in = %+v, %v", now, err)
+	}
+	created, err := h.svc.CreateToken(ctx, bob, TokenInput{Name: "deploys", Permissions: []string{"*.read"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := h.bearer(created.Token, client.IP)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Other grants are his from then on, and narrowed for his token.
+	changed := h.svc.Changed()
+	readOnly := auth.Grant{Role: auth.RoleReadOnly, Scope: store.AccountScope(shop)}
+	if _, err := h.update(root(), bob.ID, func(s *UserSpec) { s.Grants = []auth.Grant{readOnly} }); err != nil {
+		t.Fatal(err)
+	}
+	announced(t, "a change of bob's grants", changed)
+	if now, err = h.svc.Current(ctx, bob); err != nil || now == nil || len(now.Grants) != 1 || now.Grants[0].Role != auth.RoleReadOnly {
+		t.Errorf("bob once read-only = %+v, %v", now, err)
+	}
+	if now, err = h.svc.Current(ctx, token); err != nil || now == nil || len(now.Grants) != 1 ||
+		now.Grants[0].Role != auth.RoleReadOnly || !slices.Equal(now.Grants[0].Limit, []string{"*.read"}) {
+		t.Errorf("bob's token once he's read-only = %+v, %v", now, err)
+	}
+
+	// An address the sign-in policy keeps out is nobody's.
+	changed = h.svc.Changed()
+	h.svc.SetPolicy(SignInPolicySpec{AllowFrom: []string{"192.0.2.0/24"}})
+	announced(t, "a new sign-in policy", changed)
+	if now, _ := h.svc.Current(ctx, bob); now != nil {
+		t.Errorf("bob from outside the allowed networks = %+v", now)
+	}
+	h.svc.SetPolicy(SignInPolicySpec{})
+
+	changed = h.svc.Changed()
+	if err := h.svc.RevokeMyToken(ctx, bob, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	announced(t, "revoking a token", changed)
+	if now, _ := h.svc.Current(ctx, token); now != nil {
+		t.Errorf("a revoked token = %+v", now)
+	}
+
+	changed = h.svc.Changed()
+	if err := h.svc.SignOut(ctx, bob); err != nil {
+		t.Fatal(err)
+	}
+	announced(t, "signing out", changed)
+	if now, _ := h.svc.Current(ctx, bob); now != nil {
+		t.Errorf("a session signed out of = %+v", now)
+	}
+
+	bob, _ = h.signIn("bob")
+	changed = h.svc.Changed()
+	if _, err := h.update(root(), bob.ID, func(s *UserSpec) { s.Disabled = true }); err != nil {
+		t.Fatal(err)
+	}
+	announced(t, "turning bob off", changed)
+	if now, _ := h.svc.Current(ctx, bob); now != nil {
+		t.Errorf("someone turned off = %+v", now)
+	}
+
+	// Sessions also end by going idle, which nothing announces.
+	ada, _ := h.signIn("ada")
+	h.clock.add(61 * time.Minute)
+	if now, _ := h.svc.Current(ctx, ada); now != nil {
+		t.Errorf("a session idle for over an hour = %+v", now)
+	}
+	// Signed in without a session, there is nothing to end.
+	dev := &auth.Actor{Type: auth.ActorUser, Name: "developer", Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+	if now, err := h.svc.Current(ctx, dev); err != nil || now != dev {
+		t.Errorf("racksail dev's developer = %+v, %v", now, err)
 	}
 }
 

@@ -218,6 +218,7 @@ export function ChangeDialog({
             actionLabel={labels.action}
             resourceName={resourceName ?? labels.resourceName}
             resourceLabel={(change) => labels.resourceLabel(change, resourceName)}
+            sourceLabel={labels.source}
             {...(confirmText ? { confirmText } : {})}
             applying={state.step === "applying"}
             onApply={async () => {

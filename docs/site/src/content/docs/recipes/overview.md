@@ -34,7 +34,7 @@ The panel works from that record: it checks the downloads its recipe pins and ru
 - inputs the recipe doesn't ask for, values it wouldn't take, or a password
 - resources the recipe doesn't create, or that belong to another account
 
-Undoing an upgrade or an uninstall puts back what the installation was before, which was checked when it was written. Health checks only ever read the installation's own resources: one listed in another account fails its check without saying anything about it.
+Undoing an upgrade or an uninstall puts back what the installation was before, which was checked when it was written. The installation goes back first, as it came first, so what an upgrade changed goes back once the version it goes back to is in place: its downloads checked and the snapshot the recipe's upgrade strategy asks for taken. Health checks only ever read the installation's own resources: one listed in another account fails its check without saying anything about it.
 
 ## Health checks
 
@@ -42,7 +42,7 @@ A recipe's health checks confirm that what it installed works: an `http` check o
 
 ## Downloads
 
-Files a recipe downloads from upstream, such as an app's release archive, are pinned by checksum and size, and many by the upstream's signature too. The installation comes first in an install's change set, and applying it checks them before anything else is applied, so a file that changed since the recipe was written refuses the install while nothing of it is on the server. The preview lists each file checked, with where it comes from and how large it is. See [the recipe format](../format/#downloads).
+Files a recipe downloads from upstream, such as an app's release archive, are pinned by checksum and size, and many by the upstream's signature too. The installation comes first in an install's change set, and applying it checks them before anything else is applied, so a file that changed since the recipe was written refuses the install while nothing of it is on the server. What the install would have made then waits, as does an upgrade's, its snapshots included: the panel doesn't carry it out on its own later, even once the file checks out. Retry the change once upstream is right again, or undo it to free the names it holds. The preview lists each file checked, with where it comes from and how large it is. See [the recipe format](../format/#downloads).
 
 ## Upgrading
 

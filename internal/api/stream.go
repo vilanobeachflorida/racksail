@@ -126,7 +126,8 @@ type stream func(ctx context.Context, out send, ready func() error) error
 // registerStream registers an operation that answers with Server-Sent
 // Events. open runs before anything is sent, so its errors are problems
 // like any other operation's. A stream ends when the client goes away, when
-// what it follows ends, or when the server closes.
+// what it follows ends, when the server closes, or once whoever opened it
+// couldn't open it again (following.follow).
 func registerStream[I any](s *Server, op huma.Operation, messages map[string]any, open func(ctx context.Context, in *I) (stream, error)) {
 	if op.Responses == nil {
 		op.Responses = map[string]*huma.Response{}
@@ -160,11 +161,12 @@ func registerStream[I any](s *Server, op huma.Operation, messages map[string]any
 			}
 			s.streams.Add(1)
 			defer s.streams.Add(-1)
-			ctx, cancel := context.WithCancel(hc.Context())
-			defer cancel()
 			// Shutting down waits for every request, so the server closing
-			// ends the stream; the client reconnects once the panel is back.
-			defer context.AfterFunc(s.closing, cancel)()
+			// ends the stream, and the client reconnects once the panel is
+			// back. Whoever opened it signing out ends it too, among other
+			// things, since what it sends was authorized as they were then.
+			ctx, cancel := s.following.follow(hc.Context())
+			defer cancel()
 			beat := make(chan struct{})
 			go func() {
 				defer close(beat)

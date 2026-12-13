@@ -74,18 +74,38 @@ func TestRefusalsAreAudited(t *testing.T) {
 			t.Errorf("%s %s as %s isn't recorded as a refused %s", tc.method, tc.path, tc.actor, tc.action)
 		}
 	}
-	// The record of a refused read belongs to the resource's owner, so its
-	// audit log shows who tried.
-	var audit struct {
-		Records []events.AuditRecord `json:"records"`
-	}
-	if resp := s.call("owner", "GET", "/api/v1/audit?outcome=denied&subject="+string(site), nil, &audit); resp.StatusCode != http.StatusOK || len(audit.Records) == 0 {
-		t.Errorf("the owner's view of refusals = %d %+v", resp.StatusCode, audit.Records)
-	}
-	for _, r := range audit.Records {
-		if r.Actor.ID != s.actors["stranger"].ID || r.Reason == "" {
-			t.Errorf("refusal = %+v", r)
+	// Who from outside the account tried, and from where, is for the
+	// server's admins to see, not for the account's owner; what the
+	// account's own people were refused, its owner sees.
+	denied := func(actor string, subject store.ID) []events.AuditRecord {
+		var audit struct {
+			Records []events.AuditRecord `json:"records"`
 		}
+		if resp := s.call(actor, "GET", "/api/v1/audit?outcome=denied&subject="+string(subject), nil, &audit); resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s's view of refusals = %d", actor, resp.StatusCode)
+		}
+		return audit.Records
+	}
+	stranger := func(r events.AuditRecord) bool { return r.Actor.ID == s.actors["stranger"].ID }
+	for _, subject := range []store.ID{site, cs.Job, cs.ID} {
+		if records := denied("owner", subject); slices.ContainsFunc(records, stranger) {
+			t.Errorf("the owner sees refusals of someone from outside the account: %+v", records)
+		}
+		records := denied("admin", subject)
+		if !slices.ContainsFunc(records, stranger) {
+			t.Errorf("the admin doesn't see the refusals of %s", subject)
+		}
+		for _, r := range records {
+			if stranger(r) && (r.Scope != store.ServerScope() || r.Reason == "") {
+				t.Errorf("refusal = %+v", r)
+			}
+		}
+	}
+	ownPeople := denied("owner", cs.Job)
+	if !slices.ContainsFunc(ownPeople, func(r events.AuditRecord) bool {
+		return r.Actor.ID == s.actors["jobwatcher"].ID && r.Action == "core.job.cancel" && r.Scope == store.AccountScope(s.account)
+	}) {
+		t.Errorf("the owner doesn't see what the account's own collaborator was refused: %+v", ownPeople)
 	}
 
 	// Lists leave out what someone may not see without refusing anything.

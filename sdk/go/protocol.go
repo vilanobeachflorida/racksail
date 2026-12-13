@@ -77,6 +77,9 @@ type Source struct {
 	Name string `json:"name,omitempty"`
 	// Hook is the hook point the contribution came through.
 	Hook string `json:"hook,omitempty"`
+	// Label is how people know the contributor, such as an add-on's name
+	// and version or a module's name.
+	Label string `json:"label,omitempty"`
 }
 
 // FieldDiff is what a change does to one field of a resource's settings.

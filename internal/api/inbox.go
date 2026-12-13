@@ -31,25 +31,29 @@ type InboxDismissal struct {
 
 // InboxItem is one thing that needs someone's attention.
 type InboxItem struct {
-	ID        string            `json:"id" doc:"Names the item while it lasts, such as job:job_01..."`
-	Category  string            `json:"category" enum:"job,resource,alert,update,certificate,suggestion" doc:"What the item is about"`
-	Severity  events.Severity   `json:"severity" enum:"info,notice,warning,error,critical" doc:"How urgent it is"`
-	Code      string            `json:"code" doc:"Names the message the panel shows in the person's language, inbox.<code>, filled in from params; title and message are the English text"`
-	Params    map[string]string `json:"params,omitempty" doc:"The values the item's message is filled in with"`
-	Title     string            `json:"title" doc:"What needs attention, in English"`
-	Message   string            `json:"message,omitempty" doc:"More about it, in English"`
-	Time      time.Time         `json:"time" doc:"When it started needing attention, or last happened"`
-	Count     int               `json:"count,omitempty" doc:"How often it happened, for alerts that repeat"`
-	Subject   store.ID          `json:"subject,omitempty" doc:"The resource the item is about"`
-	Kind      string            `json:"kind,omitempty" doc:"The subject's kind"`
-	Scope     store.Scope       `json:"scope" doc:"Who the item is about, which decides who may see it"`
-	Job       store.ID          `json:"job,omitempty" doc:"The job the item is about"`
-	ChangeSet store.ID          `json:"changeSet,omitempty" doc:"The change set the item is about"`
-	Event     *events.Event     `json:"event,omitempty" doc:"The latest event, for alerts"`
-	Actions   []InboxAction     `json:"actions" doc:"What can be done about it"`
-	Source    string            `json:"source" doc:"What found the item: core, or the id of the module that did"`
-	Version   string            `json:"version" doc:"Changes when the item does; a dismissal holds until it changes"`
-	Dismissal *InboxDismissal   `json:"dismissal,omitempty" doc:"Set on items you dismissed, when those are asked for"`
+	ID       string            `json:"id" doc:"Names the item while it lasts, such as job:job_01..."`
+	Category string            `json:"category" enum:"job,resource,alert,update,certificate,suggestion" doc:"What the item is about"`
+	Severity events.Severity   `json:"severity" enum:"info,notice,warning,error,critical" doc:"How urgent it is"`
+	Code     string            `json:"code" doc:"Names the message the panel shows in the person's language, inbox.<code>, filled in from params; title and message are the English text"`
+	Params   map[string]string `json:"params,omitempty" doc:"The values the item's message is filled in with"`
+	Title    string            `json:"title" doc:"What needs attention, in English"`
+	Message  string            `json:"message,omitempty" doc:"More about it, in English"`
+	// MessageCode and MessageParams translate a message that comes from
+	// elsewhere, such as a resource's status.
+	MessageCode   string          `json:"messageCode,omitempty" doc:"The error code that says the message in the person's language, when it comes from elsewhere, such as a resource's status"`
+	MessageParams map[string]any  `json:"messageParams,omitempty" doc:"The values that code's message names"`
+	Time          time.Time       `json:"time" doc:"When it started needing attention, or last happened"`
+	Count         int             `json:"count,omitempty" doc:"How often it happened, for alerts that repeat"`
+	Subject       store.ID        `json:"subject,omitempty" doc:"The resource the item is about"`
+	Kind          string          `json:"kind,omitempty" doc:"The subject's kind"`
+	Scope         store.Scope     `json:"scope" doc:"Who the item is about, which decides who may see it"`
+	Job           store.ID        `json:"job,omitempty" doc:"The job the item is about"`
+	ChangeSet     store.ID        `json:"changeSet,omitempty" doc:"The change set the item is about"`
+	Event         *events.Event   `json:"event,omitempty" doc:"The latest event, for alerts"`
+	Actions       []InboxAction   `json:"actions" doc:"What can be done about it"`
+	Source        string          `json:"source" doc:"What found the item: core, or the id of the module that did"`
+	Version       string          `json:"version" doc:"Changes when the item does; a dismissal holds until it changes"`
+	Dismissal     *InboxDismissal `json:"dismissal,omitempty" doc:"Set on items you dismissed, when those are asked for"`
 }
 
 // InboxProblem says why part of the inbox couldn't be read.
@@ -68,7 +72,8 @@ type InboxChange struct {
 func inboxItemOf(it inbox.Item) InboxItem {
 	out := InboxItem{
 		ID: it.ID, Category: string(it.Category), Severity: it.Severity, Code: it.Code, Params: it.Params,
-		Title: it.Title, Message: it.Message, Time: it.Time, Count: it.Count, Subject: it.Subject, Kind: it.Kind,
+		Title: it.Title, Message: it.Message, MessageCode: string(it.MessageCode), MessageParams: it.MessageParams,
+		Time: it.Time, Count: it.Count, Subject: it.Subject, Kind: it.Kind,
 		Scope: it.Scope, Job: it.Job, ChangeSet: it.ChangeSet, Event: it.Event, Source: it.Source, Version: it.Version,
 		Actions: make([]InboxAction, 0, len(it.Actions)),
 	}

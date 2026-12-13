@@ -25,7 +25,7 @@ curl -H "Authorization: Bearer $RACKSAIL_TOKEN" https://panel.example.com:8443/a
 
 A token can do what its permissions and accounts allow, and nothing else. Operations that need no sign-in, such as `GET /api/v1/health` and `GET /api/v1/version`, say so in the reference.
 
-What you're allowed to see shapes every answer. A list only holds what you may read, and a resource of another account answers `404`, as if it didn't exist, whether you read it or try to change it. The audit log keeps every request that was refused, so an account's owner can see who tried.
+What you're allowed to see shapes every answer. A list only holds what you may read, and a resource of another account answers `404`, as if it didn't exist, whether you read it or try to change it. The audit log keeps every request that was refused: an account's owners see what the account's own people were refused, and the server's admins see who from outside an account tried, and from where.
 
 ## Errors
 
@@ -84,6 +84,8 @@ Everything Racksail manages is a resource of a kind: a site is a `web.site`, a D
 A resource has an ID that starts with its kind's prefix, such as `zone_01j9…`, an owner (`scope`: the server, a reseller or an account), its settings (`spec`) and what Racksail last saw of it (`status`). `GET /api/v1/kinds` describes every kind, and `GET /api/v1/kinds/{name}` gives the JSON Schemas of its settings and of its actions' inputs and outputs. `GET /api/v1/resources/{id}` finds any resource by its ID alone.
 
 Each resource has a `revision`. Send the revision you read when you change or delete something, and the request fails with `core.conflict` if someone changed it in between, instead of overwriting their work.
+
+A change replaces the resource's settings with the `spec` you send; it doesn't merge it into them. A field you leave out takes the kind's default, as for a new resource, and its description says what that is, rather than keeping what the resource had. Only what a kind chose once on its own, such as a port it allocated, a release line it picked or a client ID it made, stays when you leave it out. To change one field, read the resource, change that field in its `spec` and send the whole `spec` back with the revision you read, as the panel's forms and the [command line](../cli/) do.
 
 Settings that hold secrets, such as passwords and keys, never appear in answers. Their fields hold a reference, and you send new values in `secrets`, next to `spec`:
 
@@ -176,7 +178,7 @@ curl -N -H "Authorization: Bearer $RACKSAIL_TOKEN" \
   "https://panel.example.com:8443/api/v1/events/stream?type=*.failed"
 ```
 
-Events and log lines carry an ID. A client that reconnects with a `Last-Event-ID` header gets what it missed while it was away. Resource notices don't: after a reconnect, or a `resync` event saying you read too slowly to be told about every change, read your lists again. Quiet streams send a comment every 20 seconds, so proxies keep them open. When the panel stops or restarts, it ends every stream; reconnect, as `EventSource` does by itself.
+Events and log lines carry an ID. A client that reconnects with a `Last-Event-ID` header gets what it missed while it was away. Resource notices don't: after a reconnect, or a `resync` event saying you read too slowly to be told about every change, read your lists again. Quiet streams send a comment every 20 seconds, so proxies keep them open. When the panel stops or restarts, it ends every stream; reconnect, as `EventSource` does by itself. A stream also ends once what opened it stops working, within 20 seconds at most: its token is revoked or expires, its session ends, its user is turned off or deleted, or their grants change. Opened again, it sends what they may see now, or answers 401 when they can't sign in any more. The WebSockets of terminals, consoles and containers' shells close too once what opened them stops working, and say why in their close message.
 
 ## Limits
 

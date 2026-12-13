@@ -84,6 +84,13 @@ var labelKind = store.Define[labelSpec, store.Status](store.KindInfo{
 	Description: "A label, for kinds without a reconciler.",
 })
 
+// What a change set changes with a release waits for it, as what an
+// install makes waits for its installation.
+var releaseKind = store.Define[labelSpec, store.Status](store.KindInfo{
+	Name: "test.release", Prefix: "rls", Scope: store.ScopeAccount, Title: "Release", Plural: "releases", Leads: true,
+	Description: "A release, for the order of undos.",
+})
+
 // An account has one notebook at most, as kinds of settings have one per
 // scope.
 var notebookKind = store.Define[labelSpec, store.Status](store.KindInfo{

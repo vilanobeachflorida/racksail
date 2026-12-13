@@ -220,6 +220,21 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 		}
 		return fmt.Errorf("%s: %w", res.Kind, ErrNoReconciler)
 	}
+	if wait := r.Registry.held(ctx, r.Store, res); wait != nil {
+		// A gate that couldn't tell, such as one that couldn't read what
+		// the resource waits for, fails the reconcile, which the queue
+		// retries. One that holds it back says why in its status; the
+		// queue leaves it be, since what reconciles it is whatever it
+		// waits for catching up, as a retry of its change set does.
+		if i18n.CodeOf(wait) != "" {
+			r.markHeld(context.WithoutCancel(ctx), res, wait)
+			if background {
+				wait = nil
+			}
+		}
+		r.settle(ctx, res, wait, background)
+		return wait
+	}
 	release, err := r.limits.acquire(ctx, res.Kind, r.workers(), r.perKind(rec))
 	if err != nil {
 		return err
@@ -229,7 +244,11 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 		return err
 	}
 	r.stats.running.Add(1)
-	err = r.reconcileResource(ctx, res, rec, progress, findDrift)
+	err = r.reconcileResource(ctx, res, rec, progress, findDrift, nil, false)
+	var broken *brokenBy
+	if errors.As(err, &broken) {
+		err = r.withoutContributions(ctx, res.ID, rec, progress, broken)
+	}
 	r.stats.running.Add(-1)
 	r.stats.reconciles.Add(1)
 	if err != nil {
@@ -239,7 +258,71 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 	return err
 }
 
-func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec Reconciler, progress Progress, findDrift bool) error {
+// withoutContributions reconciles a resource again without what others
+// contributed to the plan that failed to apply or whose checks failed:
+// without each contribution on its own, the last first, and then without
+// any. The first plan whose
+// checks pass names what broke the resource, which is withdrawn: the one
+// left out, or every contribution the plans took when only leaving them
+// all out helped, since one may change nothing until another is left out.
+// When the checks fail without any too, the contributions weren't to
+// blame, and the next plan takes them again.
+func (r *Runner) withoutContributions(ctx context.Context, id store.ID, rec Reconciler, progress Progress, broken *brokenBy) error {
+	first := broken.contributions
+	var tries []map[string]bool
+	if len(first) > 1 {
+		for i := len(first) - 1; i >= 0; i-- {
+			tries = append(tries, map[string]bool{first[i].Key(): true})
+		}
+	}
+	tries = append(tries, map[string]bool{anyContribution: true})
+	seen := map[string]Contribution{}
+	var order []string
+	took := func(cs []Contribution) {
+		for _, c := range cs {
+			if _, ok := seen[c.Key()]; !ok {
+				seen[c.Key()] = c
+				order = append(order, c.Key())
+			}
+		}
+	}
+	took(first)
+	r.log().Warn("a resource's plan failed with what others added to it; trying it without", "resource", id, "error", broken.err)
+	var err error
+	for n, without := range tries {
+		res, getErr := r.Store.Get(ctx, id)
+		if getErr != nil {
+			return errors.Join(broken.err, getErr)
+		}
+		err = r.reconcileResource(ctx, res, rec, progress, false, without, n == len(tries)-1)
+		if err == nil {
+			blamed := order
+			if !without[anyContribution] {
+				blamed = nil
+				for key := range without {
+					blamed = append(blamed, key)
+				}
+			}
+			for _, key := range blamed {
+				seen[key].Withdraw(context.WithoutCancel(ctx), broken.err)
+			}
+			return nil
+		}
+		var again *brokenBy
+		if !errors.As(err, &again) {
+			return err
+		}
+		took(again.contributions)
+	}
+	return err
+}
+
+// reconcileResource plans and applies a resource and checks the result.
+// The plan leaves out the contributions without names. Unless final, a
+// plan that fails to apply or whose checks fail returns brokenBy, for the
+// caller to try again without some contributions, when it leaves some out
+// or has some in it.
+func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec Reconciler, progress Progress, findDrift bool, without map[string]bool, final bool) error {
 	st, err := res.CommonStatus()
 	if err != nil {
 		st = store.Status{}
@@ -262,6 +345,7 @@ func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec
 	if err != nil {
 		return r.fail(ctx, res, fmt.Errorf("reading the facts of the machine: %w", err), "ReconcileFailed")
 	}
+	ctx, contributed := withContributions(ctx, without)
 	req := Request{Resource: res, Read: r.Store, Facts: facts, Secrets: r.Secrets}
 	plan, err := rec.Plan(ctx, req)
 	if err != nil {
@@ -297,6 +381,14 @@ func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec
 		r.notify(record, rec, res, raw)
 	}
 	if applyErr != nil {
+		// A plan with what others added to it that fails to apply, as a
+		// service that won't reload with a patched configuration does, is
+		// tried again without it, as one whose checks fail is; an agent out
+		// of reach or a reconcile that was stopped says nothing about the
+		// plan.
+		if taken := contributed.list(); !final && (without != nil || len(taken) > 0) && ctx.Err() == nil && !agent.ErrUnreachable.Is(applyErr) {
+			return &brokenBy{err: applyErr, contributions: taken}
+		}
 		if status == nil {
 			return r.fail(ctx, res, applyErr, "ReconcileFailed")
 		}
@@ -314,6 +406,9 @@ func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec
 		return r.purge(ctx, res.ID)
 	}
 	if err := r.Verify(ctx, res.Server, plan.Checks); err != nil {
+		if taken := contributed.list(); !final && (without != nil || len(taken) > 0) {
+			return &brokenBy{err: err, contributions: taken}
+		}
 		// The status Apply wrote says Ready; the failed check overrides it.
 		current, getErr := r.Store.Get(ctx, res.ID)
 		if getErr != nil {
@@ -358,6 +453,26 @@ func (r *Runner) markPending(ctx context.Context, res *store.Resource, st store.
 	}
 	if err := r.writeCommon(ctx, res, func(s *store.Status) { s.Phase = phase }); err != nil {
 		r.log().Warn("marking a resource as being applied", "resource", res.ID, "error", err)
+	}
+}
+
+// markHeld says in the status what a gate holds the resource back for, as
+// pending. A resource that failed keeps its status, which says what went
+// wrong, such as an installation's that refused its upstream files.
+func (r *Runner) markHeld(ctx context.Context, res *store.Resource, wait error) {
+	st, err := res.CommonStatus()
+	if err != nil {
+		st = store.Status{}
+	}
+	e := i18n.From(wait)
+	if st.Phase == store.PhaseFailed || (st.Phase == store.PhasePending && st.Code == e.Code && st.Message == e.Message) {
+		return
+	}
+	err = r.writeCommon(ctx, res, func(s *store.Status) {
+		s.Phase, s.Message, s.Code, s.Params = store.PhasePending, e.Message, e.Code, e.Params
+	})
+	if err != nil {
+		r.log().Warn("saying what a resource waits for", "resource", res.ID, "error", err)
 	}
 }
 
