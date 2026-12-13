@@ -164,6 +164,78 @@ describe("the setup wizard", () => {
     expect(saved).toEqual([{ steps: [{ id: "name", state: "skipped" }] }]);
   });
 
+  it("shows what the checks found only for the names in the fields", async () => {
+    const user = userEvent.setup();
+    // Names whose checks wait until the test lets them answer.
+    const held = new Map<string, Promise<void>>();
+    const hold = (name: string) => {
+      let release = () => {};
+      held.set(
+        name,
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+      return release;
+    };
+    // The panel gives back each name as it looked it up: lowercase, without its final dot.
+    const look = async (typed: string) => {
+      const name = typed.trim().toLowerCase().replace(/\.$/, "");
+      await held.get(name);
+      const here = name === "web1.example.com" || name === "ns1.example.com";
+      return here
+        ? { name, state: "here", addresses: ["203.0.113.10"] }
+        : { name, state: "missing" };
+    };
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(wizard({ profile: "done" })),
+      "GET /api/v1/network/settings": () => json(settings),
+      "GET /api/v1/dns/nameservers": () => json({ items: [] }),
+      "POST /api/v1/setup/checks": async (request) => {
+        const body = (await request.json()) as { name?: string; nameservers?: string[] };
+        return json({
+          addresses: publicAddresses,
+          ...(body.name ? { name: await look(body.name) } : {}),
+          nameservers: await Promise.all((body.nameservers ?? []).map(look)),
+          checkedAt: "2026-11-16T00:00:00Z",
+        });
+      },
+    });
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      path: "/welcome",
+      states: { dns: "on" },
+    });
+    const nameChecks = within(await screen.findByRole("region", { name: "The server's name" }));
+    const serverChecks = within(await screen.findByRole("region", { name: "Name servers" }));
+    expect(
+      await nameChecks.findByText("web1.example.com points at this server"),
+    ).toBeInTheDocument();
+    expect(
+      await serverChecks.findByText("ns2.example.com doesn't resolve yet"),
+    ).toBeInTheDocument();
+
+    // A name typed since is being checked; what the last name had isn't its.
+    const release = hold("shop.example.org");
+    const field = screen.getByRole("textbox", { name: "Fully qualified name" });
+    await user.clear(field);
+    await user.type(field, "Shop.Example.org.");
+    expect(nameChecks.queryByText(/web1\.example\.com/)).not.toBeInTheDocument();
+    expect(nameChecks.getByText("Checking…")).toBeInTheDocument();
+    // The name servers that followed the domain went with it too.
+    expect(serverChecks.queryByText(/example\.com/)).not.toBeInTheDocument();
+    release();
+    expect(await nameChecks.findByText("shop.example.org doesn't resolve yet")).toBeInTheDocument();
+    expect(nameChecks.queryByText("Checking…")).not.toBeInTheDocument();
+
+    // A name that can't be looked up has nothing to show.
+    await user.clear(field);
+    expect(nameChecks.queryByText(/shop\.example\.org/)).not.toBeInTheDocument();
+    expect(nameChecks.queryByText("Checking…")).not.toBeInTheDocument();
+  });
+
   it("saves the name, then the name servers that follow its domain, before moving on", async () => {
     const user = userEvent.setup();
     const saved: unknown[] = [];
