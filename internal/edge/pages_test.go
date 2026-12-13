@@ -280,4 +280,16 @@ func TestTheServersLookForRoutesWithoutTheirOwn(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(state, lookFile)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Racksail's look leaves no file behind: %v", err)
 	}
+
+	// A kept look that can't be read doesn't keep the sites from coming
+	// back, in Racksail's look.
+	if err := os.WriteFile(filepath.Join(state, lookFile), []byte("{not json"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	broken := startEdge(t, Options{Dev: true, StateDir: state})
+	broken.waitRunning(t, true)
+	if broken.Table().Look() != "" {
+		t.Errorf("the edge took a look it couldn't read: %q", broken.Table().Look())
+	}
+	wears(broken, "http://bare.test/missing", http.StatusNotFound, "Racksail", "Not found")
 }

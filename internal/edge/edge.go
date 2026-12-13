@@ -398,23 +398,10 @@ func (e *Edge) restore() error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if data, err := os.ReadFile(filepath.Join(e.opts.StateDir, lookFile)); err == nil {
-		var l Look
-		if err := json.Unmarshal(data, &l); err != nil {
-			return fmt.Errorf("reading the saved look of the edge's pages: %w", err)
-		}
-		if err := e.table.restoreLook(l.ErrorTemplate); err != nil {
-			return fmt.Errorf("the saved look of the edge's pages: %w", err)
-		}
-		// The panel set another look before the edge ran, which the next
-		// run should find.
-		if e.table.Look() != l.ErrorTemplate {
-			if err := e.saveLook(); err != nil {
-				return err
-			}
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
+	// Sites matter more than how the edge's own pages look: a look that
+	// can't be restored leaves Racksail's until the panel sets it again.
+	if err := e.restoreLook(); err != nil {
+		e.log.Warn("restoring the look of the edge's pages", "error", err)
 	}
 	f, err := os.Open(filepath.Join(e.opts.StateDir, routesFile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -447,6 +434,29 @@ func (e *Edge) saveRoutes() error {
 		return err
 	}
 	return e.saveLook()
+}
+
+// restoreLook loads the look a previous run kept, unless the panel set
+// one before the edge ran, which the next run should find instead.
+func (e *Edge) restoreLook() error {
+	data, err := os.ReadFile(filepath.Join(e.opts.StateDir, lookFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var l Look
+	if err := json.Unmarshal(data, &l); err != nil {
+		return err
+	}
+	if err := e.table.restoreLook(l.ErrorTemplate); err != nil {
+		return err
+	}
+	if e.table.Look() != l.ErrorTemplate {
+		return e.saveLook()
+	}
+	return nil
 }
 
 // saveLook keeps the table's look, and no file for Racksail's.
