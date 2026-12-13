@@ -101,7 +101,7 @@ In CI, the suite also compares every screen with a screenshot from before, so a 
 
 `make e2e-journeys` runs the journeys, which CI runs too: what people do with the panel from start to finish, from the first-boot wizard with each profile and each way of signing in to sites, mail, databases, containers, VMs, storage, backups, migrations from a CWP and an Unraid server, and the assistant proposing a change. Each journey starts a `racksail dev` of its own with a fresh data directory, so journeys run side by side and none sees what another did. The test README says how they reach what the simulated server can't, such as the catalog's downloads and a model to answer the assistant.
 
-On Linux with KVM, the QEMU harness installs Racksail from the ISO onto a virtual machine, checks that Racksail's own services idle within the memory budget, 100 MiB with every module off, and runs the same suites against the real thing:
+On Linux with KVM, the QEMU harness installs Racksail from the ISO onto a virtual machine, waits for it to set itself up, checks that Racksail's own services idle within the memory budget, 100 MiB with every module off, and runs the same suites against the real thing:
 
 ```sh
 make cross iso

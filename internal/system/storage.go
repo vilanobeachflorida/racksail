@@ -116,6 +116,11 @@ type Mount struct {
 // Disks inventories and prepares block devices.
 type Disks interface {
 	List(ctx context.Context) ([]Disk, error)
+	// Optical lists the optical drives, such as CD and DVD drives, each with
+	// the filesystem of the disc in it, if any. List leaves them out, since
+	// nothing is installed or kept on a disc, but the installer reads its
+	// answers from one.
+	Optical(ctx context.Context) ([]Disk, error)
 	SMART(ctx context.Context, name string) (SMARTReport, error)
 	// SelfTest starts a SMART self-test; long tests take hours.
 	SelfTest(ctx context.Context, name string, long bool) error

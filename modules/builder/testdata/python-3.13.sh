@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds Python 3.13.16 for linux/amd64; recipe 9f382d9a937e1212ab92584c34c62d31cdfd8e05d811128a9e4252e4130eee60.
+# Builds Python 3.13.16 for linux/amd64; recipe 5411acef4cbac1b106c7c99d7e8a89e8dbfda4b259d75f679598d7f0c8dace2b.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/9f382d9a937e1212ab92584c34c62d31cdfd8e05d811128a9e4252e4130eee60
+PREFIX=/opt/racksail/runtimes/builds/5411acef4cbac1b106c7c99d7e8a89e8dbfda4b259d75f679598d7f0c8dace2b
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -30,7 +30,7 @@ while read -r l; do
 done < "$WORK/links"
 step 'Making the scripts run from wherever the bundle is'
 for f in "$PREFIX"/bin/*; do
-	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
 	first="$(head -n 1 "$f" | tr -d '\000')"
 	case "$first" in
 	"#!$PREFIX/bin/python"*)

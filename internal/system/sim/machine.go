@@ -68,6 +68,7 @@ type Machine struct {
 	btrfsFS   map[string]*btrfsFS
 	mounts    []system.Mount
 	disks     []*system.Disk
+	discs     []*system.Disk // in optical drives, which List leaves out
 	ruleset   []byte
 	sets      map[string]map[string]time.Time
 	ifaces    []system.Interface
