@@ -25,5 +25,7 @@
 //     internals.md says;
 //   - the paths of the API, the operations, the agent's operations, and the
 //     error codes, kinds, prefixes and events these documents and the
-//     site's pages give as examples are ones the code has.
+//     site's pages give as examples are ones the code has;
+//   - what these documents, the site's pages and the code's comments say
+//     of the agent protocol's versions is agent.ProtocolVersion's rule.
 package architecture

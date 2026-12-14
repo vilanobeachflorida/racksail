@@ -15,12 +15,13 @@ const (
 
 // The version-skew policy. The panel is upgraded first and then the servers
 // one at a time, so for the length of a rolling upgrade a server may run the
-// minor release before the panel's: the agent protocol only ever adds
-// operations, and a panel never calls an operation of a release newer than
-// the server's agent. Servers further behind, of another major release, or
-// newer than the panel, which could hand them operations they read
-// differently, are unsupported: placement passes them over and the panel
-// asks for them to be upgraded.
+// minor release before the panel's: a panel never calls an operation of a
+// release newer than the server's agent, and the operations a release
+// drops, which raise the agent protocol's major version, are ones the panel
+// stopped calling, not ones the server lacks. Servers further behind, of
+// another major release, or newer than the panel, which could hand them
+// operations they read differently, are unsupported: placement passes them
+// over and the panel asks for them to be upgraded.
 
 // version is a release's major, minor and patch numbers.
 type version struct {
