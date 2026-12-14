@@ -76,7 +76,10 @@ func (f *following) follow(ctx context.Context) (context.Context, context.Cancel
 	stop := context.AfterFunc(f.closing, func() { cancel(nil) })
 	done := make(chan struct{})
 	if actor, ok := auth.ActorFrom(ctx); ok && f.ids != nil && endable(actor) {
-		go f.watch(out, cancel, actor, done)
+		// The channel of the next change is taken here, before the stream
+		// says it is ready, so a change from then on, such as its token
+		// being revoked, is seen however late the watch gets going.
+		go f.watch(out, cancel, actor, f.ids.Changed(), done)
 	} else {
 		close(done)
 	}
@@ -94,11 +97,10 @@ func endable(actor *auth.Actor) bool {
 	return actor.SessionID != "" || actor.Type == auth.ActorToken
 }
 
-func (f *following) watch(ctx context.Context, cancel context.CancelCauseFunc, actor *auth.Actor, done chan struct{}) {
+func (f *following) watch(ctx context.Context, cancel context.CancelCauseFunc, actor *auth.Actor, changed <-chan struct{}, done chan struct{}) {
 	defer close(done)
 	ticker := time.NewTicker(recheckEvery)
 	defer ticker.Stop()
-	changed := f.ids.Changed()
 	for {
 		select {
 		case <-ctx.Done():
