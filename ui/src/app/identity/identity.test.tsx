@@ -1008,6 +1008,53 @@ describe("viewing the panel as someone", () => {
   });
 });
 
+describe("your password", () => {
+  it("is added, and the fields it empties then need no attention", async () => {
+    let passwordSet = false;
+    const sent: unknown[] = [];
+    const me = () => ({
+      id: "user_1",
+      username: "ada",
+      name: "Ada Lovelace",
+      email: "ada@example.com",
+      home: { level: "server" },
+      grants: [{ role: "admin", scope: { level: "server" } }],
+      allowFrom: [],
+      passwordSet,
+      twoFactor: false,
+      createdAt: "2026-10-01T10:00:00Z",
+      updatedAt: "2026-10-15T10:00:00Z",
+      revision: 3,
+    });
+    renderApp(
+      fakeApi({
+        ...shell,
+        "GET /api/v1/session": () => json(ada),
+        "GET /api/v1/me": () => json(me()),
+        "PUT /api/v1/me/password": async (r) => {
+          sent.push(await r.json());
+          passwordSet = true;
+          return new Response(null, { status: 204 });
+        },
+      }),
+      "/settings/profile",
+    );
+    const user = userEvent.setup();
+    expect(await screen.findByRole("heading", { name: "Add a password" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("New password"), "correct horse battery");
+    await user.type(screen.getByLabelText("New password again"), "correct horse battery");
+    await user.click(screen.getByRole("button", { name: "Add the password" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+
+    // Now it asks for the current password too, and every field is empty.
+    expect(await screen.findByLabelText("Current password")).toHaveValue("");
+    expect(await screen.findByText("Your password is changed.")).toBeInTheDocument();
+    expect(screen.queryByText(/need attention/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("New password")).not.toHaveAttribute("aria-invalid");
+    expect(sent).toEqual([{ new: "correct horse battery", endOtherSessions: true }]);
+  });
+});
+
 describe("the command bar", () => {
   const signedIn = (session: PanelSession, routes: Parameters<typeof fakeApi>[0] = {}) =>
     fakeApi({
