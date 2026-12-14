@@ -341,11 +341,22 @@ func TestConsoleRecordsAChangeNobodyKept(t *testing.T) {
 	c.now = nil
 	c.Requests = Requests{Dir: t.TempDir(), Owner: noOwner, Poll: 5 * time.Millisecond}
 	audits := make(chan ConsoleRequest, 8)
+	served := make(chan struct{})
 	go func() {
-		_ = c.Requests.Serve(ctx, func(_ context.Context, r ConsoleRequest) ConsoleResponse {
-			audits <- r
+		defer close(served)
+		_ = c.Requests.Serve(ctx, func(ctx context.Context, r ConsoleRequest) ConsoleResponse {
+			select {
+			case audits <- r:
+			case <-ctx.Done():
+			}
 			return ConsoleResponse{}
 		})
+	}()
+	// The panel writes its answer once the test has the request it waits
+	// for, so it has to have stopped before the directory is removed.
+	defer func() {
+		cancel()
+		<-served
 	}()
 	if err := c.Start(ctx); err != nil {
 		t.Fatal(err)
