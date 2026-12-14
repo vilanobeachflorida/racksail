@@ -25254,6 +25254,25 @@
         ],
         "type": "object"
       },
+      "EdgeCertificatesChange": {
+        "additionalProperties": false,
+        "properties": {
+          "certificates": {
+            "description": "The certificates the edge serves, by subject",
+            "items": {
+              "$ref": "#/components/schemas/EdgeCertificate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "certificates"
+        ],
+        "type": "object"
+      },
       "EdgeUpstream": {
         "additionalProperties": false,
         "properties": {
@@ -119117,6 +119136,78 @@
         ],
         "x-racksail-permission": "core.certificate.read",
         "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/edge/certificates/stream": {
+      "get": {
+        "description": "Streams the certificates the edge serves, as Server-Sent Events: all of them once the stream opens, as the list describes them, and all of them again whenever one changes, as when it's obtained, renewed, fails, expires, or comes or goes with what uses it. The stream asks the edge every few seconds while it's open.",
+        "operationId": "streamEdgeCertificates",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Each item is one possible event of the stream.",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/EdgeCertificatesChange",
+                            "description": "What the event says, as JSON"
+                          },
+                          "event": {
+                            "const": "certificates",
+                            "description": "The event's name",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Send it back as Last-Event-ID to resume after this event",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "data"
+                        ],
+                        "title": "Event certificates",
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "title": "Server-Sent Events",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "A stream of Server-Sent Events, one JSON document per event"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Follow the edge's certificates",
+        "tags": [
+          "Edge"
+        ],
+        "x-racksail-permission": "core.certificate.read",
+        "x-racksail-risk": "read",
+        "x-racksail-stream": true
       }
     },
     "/api/v1/edge/certificates/{subject}/renew": {

@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
@@ -10,6 +10,7 @@ import { toast } from "@/design/components/ui/toaster";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
+import { useLiveQuery } from "@/lib/live";
 import { messages } from "../messages";
 import { usePermission } from "../modules";
 import { certificateMessages as m } from "../screens/messages";
@@ -17,6 +18,8 @@ import { useKinds } from "../screens/resources/kinds";
 import { ResourceLink, When } from "../screens/resources/values";
 
 type Certificate = Schemas["EdgeCertificate"];
+type Certificates = Schemas["CertificateListBody"];
+type CertificatesChange = Schemas["EdgeCertificatesChange"];
 
 const certificatesKey = ["edge", "certificates"];
 
@@ -129,17 +132,19 @@ function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
 /**
  * The certificates the edge serves: those it obtains for sites, apps and
  * the panel, those obtained at a visit, uploaded ones and those it shares
- * with services, with when each expires and whether the edge has it. Those
- * the edge keeps itself can be renewed ahead of their schedule.
+ * with services, with when each expires and whether the edge has it, kept
+ * current by their stream. Those the edge keeps itself can be renewed
+ * ahead of their schedule.
  */
 export default function CertificateSettings() {
   const intl = useIntl();
   const api = useApi();
   const allowed = usePermission();
-  const list = useQuery({
+  const list = useLiveQuery<Certificates, CertificatesChange>({
     queryKey: certificatesKey,
     queryFn: () => unwrap(api.GET("/api/v1/edge/certificates")),
-    refetchInterval: 30_000,
+    stream: { url: "/api/v1/edge/certificates/stream", types: ["certificates"] },
+    apply: (_current, event) => event.data,
   });
   const now = Date.now();
   // What needs a look comes first, then by name, as uploaded certificates'

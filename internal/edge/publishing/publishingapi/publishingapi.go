@@ -1,7 +1,7 @@
 // Package publishingapi adds to the API what the panel does with the edge
 // itself: the route where the browser comes to sign in to a web interface
 // published with the panel's sign-in in front, and the operations that
-// list the certificates the edge serves and renew one.
+// list the certificates the edge serves, follow them and renew one.
 //
 // The sign-in answers the browser with redirects and short pages rather
 // than JSON, so it is a route of its own rather than an operation, signed
@@ -9,7 +9,9 @@
 package publishingapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -29,7 +31,7 @@ import (
 
 func init() {
 	api.RegisterExtension(api.Extension{
-		Name: "edge", Reserved: []string{"edge"}, Operations: register,
+		Name: "edge", Reserved: []string{"edge"}, Operations: register, Streams: streams,
 		Routes: map[string]func(svc *modules.Services) http.Handler{
 			"GET " + publishing.StartPath: signIn,
 		},
@@ -83,6 +85,18 @@ type certificateList struct {
 	}
 }
 
+// EdgeCertificatesChange is every certificate the edge serves, as the
+// stream sends them whenever one changes.
+type EdgeCertificatesChange struct {
+	Certificates []EdgeCertificate `json:"certificates" doc:"The certificates the edge serves, by subject"`
+}
+
+// certificatesEvery is how often the stream of the edge's certificates
+// asks the edge for them: the edge doesn't say when one changes, so the
+// stream asks while someone follows it, and the screen never polls. Tests
+// shorten it.
+var certificatesEvery = 5 * time.Second
+
 type renewInput struct {
 	api.KeyedParams
 	Subject string `path:"subject" maxLength:"255" doc:"The certificate's subject, as the list names it" example:"shop.example.com"`
@@ -107,6 +121,90 @@ func keeper(svc *modules.Services) (edge.CertificateKeeper, error) {
 	return k, nil
 }
 
+// certificates lists the certificates the edge serves, none without an
+// edge.
+func certificates(ctx context.Context, svc *modules.Services) ([]EdgeCertificate, error) {
+	out := []EdgeCertificate{}
+	k, err := keeper(svc)
+	switch {
+	case ErrNoEdge.Is(err):
+		return out, nil
+	case err != nil:
+		return nil, err
+	}
+	certs, err := k.Certificates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range certs {
+		out = append(out, EdgeCertificate{
+			Subject: c.Subject, Names: c.Names, Source: c.Source, Issuer: c.Issuer, NotBefore: c.NotBefore, NotAfter: c.NotAfter,
+			Status: c.Status, Error: c.Error, Owners: c.Owners, Bundle: c.Bundle, Renewable: c.Renewable,
+		})
+	}
+	return out, nil
+}
+
+// streams follow the edge's certificates.
+func streams(svc *modules.Services) []api.ExtensionStream {
+	op := huma.Operation{
+		OperationID: "streamEdgeCertificates", Method: http.MethodGet, Path: api.Prefix + "/edge/certificates/stream", Tags: tags, Security: api.Protected,
+		Summary: "Follow the edge's certificates",
+		Description: "Streams the certificates the edge serves, as Server-Sent Events: all of them once the stream opens, as the list " +
+			"describes them, and all of them again whenever one changes, as when it's obtained, renewed, fails, expires, or comes or goes " +
+			"with what uses it. The stream asks the edge every few seconds while it's open.",
+	}
+	api.Describe(&op, api.Info{Permission: string(PermCertificateRead), Risk: store.RiskRead, Stream: true})
+	return []api.ExtensionStream{{
+		Operation: op,
+		Events:    map[string]any{"certificates": EdgeCertificatesChange{}},
+		Open: func(ctx context.Context) (api.Follow, error) {
+			if err := api.Authorize(ctx, svc.Authorizer, PermCertificateRead, auth.Target{Scope: store.ServerScope()}); err != nil {
+				return nil, err
+			}
+			if _, err := keeper(svc); err != nil && !ErrNoEdge.Is(err) {
+				return nil, err
+			}
+			return func(ctx context.Context, send func(event, id string, data any) error, ready func() error) error {
+				return followCertificates(ctx, svc, certificatesEvery, send, ready)
+			}, nil
+		},
+	}}
+}
+
+// followCertificates sends the edge's certificates, and again each time
+// the edge, asked every so often, lists them differently. When the edge
+// can't say, the list stays as it was last sent.
+func followCertificates(ctx context.Context, svc *modules.Services, every time.Duration, send func(event, id string, data any) error, ready func() error) error {
+	if err := ready(); err != nil {
+		return err
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	// What was last sent, as the client got it.
+	var last []byte
+	for {
+		if now, err := certificates(ctx, svc); err == nil {
+			change := EdgeCertificatesChange{Certificates: now}
+			raw, err := json.Marshal(change)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(raw, last) {
+				if err := send("certificates", "", change); err != nil {
+					return err
+				}
+				last = raw
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
 func register(a huma.API, svc *modules.Services) {
 	op := huma.Operation{
 		OperationID: "listEdgeCertificates", Method: http.MethodGet, Path: api.Prefix + "/edge/certificates", Tags: tags, Security: api.Protected,
@@ -120,25 +218,12 @@ func register(a huma.API, svc *modules.Services) {
 		if err := api.Authorize(ctx, svc.Authorizer, PermCertificateRead, auth.Target{Scope: store.ServerScope()}); err != nil {
 			return nil, err
 		}
-		out := &certificateList{}
-		out.Body.Certificates = []EdgeCertificate{}
-		k, err := keeper(svc)
-		switch {
-		case ErrNoEdge.Is(err):
-			return out, nil
-		case err != nil:
-			return nil, err
-		}
-		certs, err := k.Certificates(ctx)
+		certs, err := certificates(ctx, svc)
 		if err != nil {
 			return nil, err
 		}
-		for _, c := range certs {
-			out.Body.Certificates = append(out.Body.Certificates, EdgeCertificate{
-				Subject: c.Subject, Names: c.Names, Source: c.Source, Issuer: c.Issuer, NotBefore: c.NotBefore, NotAfter: c.NotAfter,
-				Status: c.Status, Error: c.Error, Owners: c.Owners, Bundle: c.Bundle, Renewable: c.Renewable,
-			})
-		}
+		out := &certificateList{}
+		out.Body.Certificates = certs
 		return out, nil
 	})
 

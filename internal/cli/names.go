@@ -122,8 +122,9 @@ var coreCommands = map[string]string{
 
 	// racksail edge runs the edge, so its certificates have a group of
 	// their own.
-	"listEdgeCertificates": "certificate list",
-	"renewEdgeCertificate": "certificate renew",
+	"listEdgeCertificates":   "certificate list",
+	"streamEdgeCertificates": "certificate watch",
+	"renewEdgeCertificate":   "certificate renew",
 
 	"getSetupWizard":  "setup status",
 	"saveSetupWizard": "setup save",

@@ -284,8 +284,9 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 
 		// The edge's certificates name every site's and service's names,
 		// so they are for who holds a grant on the server.
-		"listEdgeCertificates": {},
-		"renewEdgeCertificate": {path: map[string]string{"subject": "shop.example.com"}},
+		"listEdgeCertificates":   {},
+		"streamEdgeCertificates": {},
+		"renewEdgeCertificate":   {path: map[string]string{"subject": "shop.example.com"}},
 
 		// The module manager.
 		"listModules":        {},
