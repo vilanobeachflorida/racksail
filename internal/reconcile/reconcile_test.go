@@ -585,7 +585,7 @@ func TestDependentsFollowTheStatusTheyRead(t *testing.T) {
 	if err := r.Reconcile(ctx, follower, nil); err != nil {
 		t.Fatal(err)
 	}
-	if queued, _, _ := r.queue.counts(); queued != 0 {
+	if queued, _, _, _ := r.queue.counts(time.Now()); queued != 0 {
 		t.Fatalf("a note nobody follows queued %d", queued)
 	}
 
@@ -599,7 +599,7 @@ func TestDependentsFollowTheStatusTheyRead(t *testing.T) {
 	if err := r.Reconcile(ctx, followed, nil); err != nil {
 		t.Fatal(err)
 	}
-	if queued, _, _ := r.queue.counts(); queued != 0 {
+	if queued, _, _, _ := r.queue.counts(time.Now()); queued != 0 {
 		t.Errorf("a reconcile that stored the same status queued %d", queued)
 	}
 
@@ -943,7 +943,7 @@ func TestQueueCountsWhatItTookUp(t *testing.T) {
 	m.FailNext("files.write", notePath(failing), errors.New("disk full"))
 	r.Enqueue(failing, "test")
 	waitFor(t, "tried the note", func() bool { st := r.Stats(); return st.Failures == 1 && st.Running == 0 })
-	if st := r.Stats(); st.Queued != 1 || st.Retrying != 1 {
+	if st := r.Stats(); st.Queued != 1 || st.Waiting != 1 || st.Retrying != 1 {
 		t.Errorf("once the failed note is done with, the queue shows %+v", st)
 	}
 }
@@ -1138,7 +1138,7 @@ func TestMergedStatusKeepsWhatOthersWrote(t *testing.T) {
 	if obj.Status.Path != "/written/by/a/job" || obj.Status.Phase != store.PhaseReady || obj.Status.ObservedGeneration != obj.Generation {
 		t.Errorf("status = %+v", obj.Status)
 	}
-	if queued, _, _ := r.queue.counts(); queued != 1 {
+	if queued, _, _, _ := r.queue.counts(time.Now()); queued != 1 {
 		t.Errorf("%d resources were queued again", queued)
 	}
 

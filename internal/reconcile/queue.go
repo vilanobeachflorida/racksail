@@ -254,12 +254,18 @@ func (q *workQueue) isRunning() bool {
 	return q.running
 }
 
-// counts returns how many resources are queued, how many failed their
-// last reconciles, and how many workers took up and aren't done with.
-func (q *workQueue) counts() (queued, retrying, taken int) {
+// counts returns how many resources are queued, how many of them aren't
+// due until after now, how many failed their last reconciles, and how many
+// workers took up and aren't done with.
+func (q *workQueue) counts(now time.Time) (queued, waiting, retrying, taken int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return len(q.items), len(q.failures), q.taken
+	for _, item := range q.order {
+		if item.due.After(now) {
+			waiting++
+		}
+	}
+	return len(q.items), waiting, len(q.failures), q.taken
 }
 
 // push queues a resource for due, or moves it up when it is already queued

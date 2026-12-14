@@ -757,6 +757,7 @@ func (c *core) metrics(ctx context.Context) ([]api.Metric, error) {
 		counter("racksail_jobs_failed_total", "Jobs that failed.", q.Failed),
 		counter("racksail_jobs_canceled_total", "Jobs that were canceled.", q.Canceled),
 		gauge("racksail_reconcile_queued", "Resources waiting to be reconciled.", float64(r.Queued)),
+		gauge("racksail_reconcile_waiting", "Resources waiting for a later time to be reconciled, such as retries.", float64(r.Waiting)),
 		gauge("racksail_reconcile_retrying", "Resources whose last reconciles failed.", float64(r.Retrying)),
 		gauge("racksail_reconcile_running", "Reconciles running now.", float64(r.Running)),
 		counter("racksail_reconciles_total", "Reconciles that ran.", r.Reconciles),

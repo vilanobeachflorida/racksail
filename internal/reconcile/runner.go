@@ -82,8 +82,9 @@ type counters struct {
 // Stats describe the reconcile queue for the panel's metrics.
 type Stats struct {
 	// Queued resources wait to be reconciled, now or after a wait;
-	// Retrying is how many resources failed their last reconciles.
-	Queued, Retrying int
+	// Waiting is how many of them wait for a later time, as a retry does,
+	// and Retrying is how many resources failed their last reconciles.
+	Queued, Waiting, Retrying int
 	// Running is how many reconciles run now, for change sets' jobs and for
 	// the queue, which counts each from the moment it takes the resource up,
 	// while it waits its turn too, until any retry it calls for is queued,
@@ -100,9 +101,9 @@ type Stats struct {
 
 // Stats describes the queue for the panel's metrics.
 func (r *Runner) Stats() Stats {
-	queued, retrying, taken := r.queue.counts()
+	queued, waiting, retrying, taken := r.queue.counts(r.now())
 	return Stats{
-		Queued: queued, Retrying: retrying, Running: taken + int(r.stats.running.Load()),
+		Queued: queued, Waiting: waiting, Retrying: retrying, Running: taken + int(r.stats.running.Load()),
 		Reconciles: r.stats.reconciles.Load(), Failures: r.stats.failures.Load(), Drift: r.stats.drift.Load(),
 		Resyncs: r.stats.resyncs.Load(),
 	}
