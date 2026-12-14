@@ -359,6 +359,9 @@ describe("the command bar with every module on", () => {
     const history = createMemoryHistory({ initialEntries: ["/"] });
     renderApp(specApi(), "/", { history });
     await screen.findByRole("navigation", { name: "Main" }, { timeout: 60_000 });
+    // The home page too: a test that ends while a page loads has the router
+    // render that page once the test's window is gone, which fails the run.
+    await screen.findByRole("heading", { level: 1, name: "Home" }, { timeout: 60_000 });
     return history;
   }
 
@@ -389,15 +392,19 @@ describe("the command bar with every module on", () => {
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");
     await run("contrast");
     expect(document.documentElement).toHaveAttribute("data-contrast", "high");
-    for (const [typed, path] of [
-      ["add site", "/web/sites/new"],
-      ["Add a site", "/web/sites/new"],
-      ["settings", "/settings"],
-      ["appearance", "/settings/appearance"],
-      ["backup", "/backups"],
+    for (const [typed, path, page] of [
+      ["add site", "/web/sites/new", "Add a site"],
+      ["Add a site", "/web/sites/new", "Add a site"],
+      ["settings", "/settings", "Settings"],
+      ["appearance", "/settings/appearance", "Appearance"],
+      ["backup", "/backups", "Backups"],
     ] as const) {
       await run(typed);
       await waitFor(() => expect(history.location.pathname).toBe(path));
+      // The page loads its module's screens the first time it opens, which
+      // can take seconds on a busy machine; the last one would otherwise
+      // still be loading when the test ends.
+      await screen.findByRole("heading", { level: 1, name: page }, { timeout: 30_000 });
     }
   });
 
