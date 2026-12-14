@@ -228,8 +228,12 @@ type retention struct {
 	PerOwner bool
 }
 
-// countFields are the fields of records countBy may count by.
-var countFields = map[string]bool{"severity": true}
+// countFields are the fields countBy may count by, each with what the
+// database counts: a field of the record, or the account the row keeps.
+var countFields = map[string]string{
+	"severity": "json_extract(doc, '$.severity')",
+	"account":  "account",
+}
 
 var errNoRecord = errors.New("no such record")
 
@@ -359,7 +363,7 @@ func (m *memoryRecords) count(ctx context.Context, q recordQuery) (int, error) {
 }
 
 func (m *memoryRecords) countBy(ctx context.Context, q recordQuery, field string) (map[string]int, error) {
-	if !countFields[field] {
+	if _, ok := countFields[field]; !ok {
 		return nil, errors.New("records can't be counted by " + field)
 	}
 	q.Limit = 0
@@ -369,6 +373,10 @@ func (m *memoryRecords) countBy(ctx context.Context, q recordQuery, field string
 	}
 	out := map[string]int{}
 	for _, r := range rows {
+		if field == "account" {
+			out[r.Account]++
+			continue
+		}
 		var doc map[string]any
 		if json.Unmarshal(r.Doc, &doc) != nil {
 			continue
@@ -539,7 +547,8 @@ func (s *sqlRecords) count(ctx context.Context, q recordQuery) (int, error) {
 }
 
 func (s *sqlRecords) countBy(ctx context.Context, q recordQuery, field string) (map[string]int, error) {
-	if !countFields[field] {
+	expr, ok := countFields[field]
+	if !ok {
 		return nil, errors.New("records can't be counted by " + field)
 	}
 	out := map[string]int{}
@@ -548,7 +557,7 @@ func (s *sqlRecords) countBy(ctx context.Context, q recordQuery, field string) (
 		return out, nil
 	}
 	rows, err := s.db.Reader().QueryContext(ctx,
-		`SELECT COALESCE(json_extract(doc, '$.`+field+`'), ''), COUNT(*) FROM security_records WHERE `+cond+` GROUP BY 1`, args...)
+		`SELECT COALESCE(`+expr+`, ''), COUNT(*) FROM security_records WHERE `+cond+` GROUP BY 1`, args...)
 	if err != nil {
 		return nil, err
 	}

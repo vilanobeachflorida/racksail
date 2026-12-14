@@ -37,7 +37,7 @@ The signatures are checked for several times a day (**Signature updates a day**,
 
 ## Findings
 
-Each file a scan found something in is a finding, on **Security scanning → Findings** and in the [attention inbox](../home/) of those who may see the account's files. A finding is about one file: found again, it stays one finding with the time it was last seen. The list opens on the open findings, with a tab for each other state and one for all, and shows a page at a time, newest first; **Show more** loads the next.
+Each file a scan found something in is a finding, on **Security scanning → Findings** and in the [attention inbox](../home/) of those who may see the account's files. The inbox lists the newest 200 open findings one by one, and counts the rest in one item for each account that has more, or for the whole server for those who see all of it. A finding is about one file: found again, it stays one finding with the time it was last seen. The list opens on the open findings, with a tab for each other state and one for all, and shows a page at a time, newest first; **Show more** loads the next.
 
 - **Quarantine** moves the file out of the account's files. A file that changed since it was found is left alone.
 - **It's safe** marks the finding as ignored: scans and deploy checks leave files with exactly these contents in the account alone, until the contents change.

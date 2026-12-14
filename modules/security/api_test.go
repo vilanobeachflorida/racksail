@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -385,7 +386,110 @@ func TestScopedReads(t *testing.T) {
 			t.Fatalf("the owner's inbox holds %+v", it)
 		}
 	}
-	if all, _ := m.inboxItems(ctx, inbox.Query{All: true, Now: base}); len(all) != maxInboxFindings {
-		t.Errorf("the admin's inbox holds %d findings", len(all))
+	all, err := m.inboxItems(ctx, inbox.Query{All: true, Now: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, more := 0, []inbox.Item{}
+	for _, it := range all {
+		if it.Code == "more_findings" {
+			more = append(more, it)
+		} else {
+			listed++
+		}
+	}
+	if listed != maxInboxFindings || len(more) != 1 || more[0].Params["count"] != "15" {
+		t.Errorf("the admin's inbox lists %d findings, and counts the rest in %+v", listed, more)
+	}
+}
+
+// Open findings past those the inbox lists one by one are counted in an
+// item for each owner who has more, as grave as the gravest of them, so
+// they don't go missing from the inbox while its own items stand in for
+// the alerts of what scans find.
+func TestFindingsPastTheInboxLimit(t *testing.T) {
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
+	e.TurnOn(t, "security")
+	mine, theirs := e.Account(t), e.Account(t)
+	base := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	var found []Finding
+	put := func(scope store.Scope, p string, sev Severity, at time.Time) {
+		t.Helper()
+		f := Finding{
+			Account: scope.ID, Scope: scope, Path: p, Engine: "rules", Rule: "php.eval.request",
+			Title: "Runs PHP code a request sends", Severity: sev, State: StateOpen, FirstSeen: at, LastSeen: at,
+		}
+		f.ID = f.key()
+		if err := m.putFinding(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+		found = append(found, f)
+	}
+	// Three of the owner's, one of them a known shell, and more of another
+	// account's, all newer, than the inbox lists.
+	put(mine, "sites/blog/a.php", SeverityCritical, base)
+	put(mine, "sites/blog/b.php", SeverityMedium, base.Add(time.Minute))
+	put(mine, "sites/blog/c.php", SeverityMedium, base.Add(2*time.Minute))
+	for i := range maxInboxFindings + 2 {
+		put(theirs, fmt.Sprintf("sites/other/x%d.php", i), SeverityHigh, base.Add(time.Hour+time.Duration(i)*time.Second))
+	}
+	inboxOf := func(q inbox.Query) (int, map[string]inbox.Item) {
+		t.Helper()
+		items, err := m.inboxItems(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed, more := 0, map[string]inbox.Item{}
+		for _, it := range items {
+			if it.Code == "more_findings" {
+				more[it.ID] = it
+			} else if strings.HasPrefix(it.ID, "security.finding/") {
+				listed++
+			}
+		}
+		return listed, more
+	}
+
+	listed, more := inboxOf(inbox.Query{All: true, Now: base})
+	it, ok := more["security.findings"]
+	if listed != maxInboxFindings || len(more) != 1 || !ok {
+		t.Fatalf("the admin's inbox lists %d findings, and counts the rest in %+v", listed, more)
+	}
+	if it.Params["count"] != "5" || it.Params["limit"] != strconv.Itoa(maxInboxFindings) || it.Severity != events.SeverityCritical ||
+		it.Scope != store.ServerScope() || it.Access.Permission != PermFindingRead || it.Access.Scope != store.ServerScope() ||
+		!it.Time.Equal(base.Add(time.Hour+time.Second)) {
+		t.Errorf("the rest of the admin's findings = %+v", it)
+	}
+
+	// Someone who runs both accounts sees what each has past the limit,
+	// for those who may read each account's findings.
+	listed, more = inboxOf(inbox.Query{Scopes: []store.Scope{mine, theirs}, Now: base})
+	own, other := more["security.findings/"+string(mine.ID)], more["security.findings/"+string(theirs.ID)]
+	if listed != maxInboxFindings || len(more) != 2 {
+		t.Fatalf("the inbox of both accounts lists %d findings, and counts the rest in %+v", listed, more)
+	}
+	if own.Params["count"] != "3" || own.Severity != events.SeverityCritical || own.Access.Scope != mine || !own.Time.Equal(base.Add(2*time.Minute)) {
+		t.Errorf("the rest of the owner's findings = %+v", own)
+	}
+	if other.Params["count"] != "2" || other.Severity != events.SeverityError || other.Access.Scope != theirs {
+		t.Errorf("the rest of the other account's findings = %+v", other)
+	}
+	// The owner's own inbox lists all three.
+	if listed, more := inboxOf(inbox.Query{Scopes: []store.Scope{mine}, Now: base}); listed != 3 || len(more) != 0 {
+		t.Errorf("the owner's inbox lists %d findings, and counts %+v", listed, more)
+	}
+
+	// Once those past the limit were dealt with, the inbox lists all that
+	// are left.
+	for _, f := range found[:5] {
+		f.State = StateIgnored
+		f.Changed = base
+		if err := m.putFinding(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if listed, more := inboxOf(inbox.Query{All: true, Now: base}); listed != maxInboxFindings || len(more) != 0 {
+		t.Errorf("with %d open findings, the admin's inbox lists %d, and counts %+v", maxInboxFindings, listed, more)
 	}
 }
