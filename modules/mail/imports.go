@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -98,6 +99,63 @@ func (r *importReconciler) Apply(ctx context.Context, obj *store.Object[ImportSp
 		waiting(&st.Status, obj.Generation, "Copying", "Copying mail.")
 	}
 	return st, nil
+}
+
+// MergeStatus implements reconcile.StatusMerger. A reconcile owns the
+// fields every status has and the job it starts; a run records the rest
+// when it ends, which can be before the reconcile that queued it has
+// stored its status. What the run recorded then stays, and the import is
+// reconciled again from it.
+func (r *importReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	if stored.Deleted() {
+		return applied, false, nil
+	}
+	var got ImportStatus
+	if err := json.Unmarshal(applied, &got); err != nil {
+		return nil, false, err
+	}
+	cur, err := Import.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	before, err := runFields(got)
+	if err != nil {
+		return nil, false, err
+	}
+	now, err := runFields(cur.Status)
+	if err != nil {
+		return nil, false, err
+	}
+	if bytes.Equal(before, now) {
+		return applied, false, nil
+	}
+	out, err := json.Marshal(cur.Status)
+	return out, true, err
+}
+
+// runFields are what an import's runs record of how the last one went.
+func runFields(st ImportStatus) ([]byte, error) {
+	st.Status, st.Job = store.Status{}, ""
+	return json.Marshal(st)
+}
+
+// mergingImports is the imports' reconciler as the runner sees it, with its
+// actions, whose status is merged into the one stored (see MergeStatus).
+type mergingImports struct {
+	reconcile.Reconciler
+	r *importReconciler
+}
+
+func (w mergingImports) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	return w.r.PlanAction(ctx, req)
+}
+
+func (w mergingImports) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	return w.r.ApplyAction(ctx, req)
+}
+
+func (w mergingImports) MergeStatus(ctx context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	return w.r.MergeStatus(ctx, stored, applied)
 }
 
 // PlanAction refuses a run while one is copying already.

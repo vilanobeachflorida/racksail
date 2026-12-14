@@ -78,6 +78,7 @@ func (m *Module) Kinds() []store.Kind { return kinds }
 
 // Reconcilers implements modules.ReconcilerProvider.
 func (m *Module) Reconcilers() []reconcile.Reconciler {
+	imports := &importReconciler{m: m}
 	return []reconcile.Reconciler{
 		reconcile.Typed(Server, &serverReconciler{m: m}),
 		reconcile.Typed(Domain, &domainReconciler{m: m}),
@@ -86,7 +87,7 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 		reconcile.Typed(Autoresponder, &autoresponderReconciler{m: m}),
 		reconcile.Typed(Filter, &filterReconciler{m: m}),
 		reconcile.Typed(AppPassword, &appPasswordReconciler{m: m}),
-		reconcile.Typed(Import, &importReconciler{m: m}),
+		mergingImports{Reconciler: reconcile.Typed(Import, imports), r: imports},
 		reconcile.Typed(Webmail, &webmailReconciler{m: m}),
 	}
 }
