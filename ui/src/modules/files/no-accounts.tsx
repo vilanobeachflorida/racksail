@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { type LucideIcon, Plus } from "lucide-react";
 import { useIntl } from "react-intl";
-import { isOn, useModuleStates, usePermission } from "@/app/modules";
+import { useOpenAccountPath } from "@/app/identity/open-account";
+import { usePermission } from "@/app/modules";
 import { Button } from "@/design/components/ui/button";
 import { EmptyState } from "@/design/components/ui/states";
 import { m } from "./m";
@@ -18,7 +19,7 @@ import { m } from "./m";
 export function NoAccounts({ icon }: { icon?: LucideIcon }) {
   const intl = useIntl();
   const allowed = usePermission();
-  const hosting = isOn(useModuleStates(), "hosting");
+  const to = useOpenAccountPath();
   return (
     <EmptyState
       icon={icon}
@@ -27,7 +28,7 @@ export function NoAccounts({ icon }: { icon?: LucideIcon }) {
       action={
         allowed("core.account.create") ? (
           <Button asChild>
-            <Link to={hosting ? "/hosting/open" : "/accounts?new=1"}>
+            <Link to={to}>
               <Plus aria-hidden="true" />
               {intl.formatMessage(m("files.account.open"))}
             </Link>

@@ -389,15 +389,25 @@ describe("a new mailbox", () => {
 describe("adding a mail domain", () => {
   it("leads to opening an account first, while there's none", async () => {
     const { api } = panel({ "GET /api/v1/core/accounts": () => json({ items: [] }) });
-    render("/mail/domains/new", api);
-    expect(
-      await screen.findByRole("heading", { level: 2, name: "Open an account first" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open an account" })).toHaveAttribute(
-      "href",
-      "/accounts?new=1",
-    );
-    expect(screen.queryByRole("button", { name: "Preview the change" })).not.toBeInTheDocument();
+    // With hosting on, an account opens on a plan, with its hosting.
+    for (const [states, href] of [
+      [{ mail: "on" }, "/accounts?new=1"],
+      [{ mail: "on", hosting: "on" }, "/hosting/open"],
+    ] as const) {
+      const view = renderShell({
+        modules: [mail],
+        messages: { ...shellMessages, ...entry, ...errorWords },
+        path: "/mail/domains/new",
+        api,
+        states,
+      });
+      expect(
+        await screen.findByRole("heading", { level: 2, name: "Open an account first" }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Open an account" })).toHaveAttribute("href", href);
+      expect(screen.queryByRole("button", { name: "Preview the change" })).not.toBeInTheDocument();
+      view.unmount();
+    }
   });
 
   it("asks for the account in its own words, and takes focus to the server's reasons", async () => {
