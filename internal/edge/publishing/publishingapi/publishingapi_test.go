@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -278,5 +280,19 @@ func TestFollowingTheEdgesCertificatesIsAuthorized(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Error("without an edge the stream sent nothing")
+	}
+}
+
+// The settings page of the certificates says the panel uses one where
+// the edge lists the panel's own ID among what uses it, which no resource
+// has, so the page knows that ID.
+func TestTheCertificatesPageKnowsThePanel(t *testing.T) {
+	page := filepath.Join("..", "..", "..", "..", "ui", "src", "app", "settings", "certificates.tsx")
+	raw, err := os.ReadFile(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `const panelOwner = "` + string(edge.PanelOwner) + `";`; !strings.Contains(string(raw), want) {
+		t.Errorf("%s doesn't know the panel as the edge does: %s", page, want)
 	}
 }

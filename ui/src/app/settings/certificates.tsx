@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
@@ -14,14 +15,21 @@ import { useLiveQuery } from "@/lib/live";
 import { messages } from "../messages";
 import { usePermission } from "../modules";
 import { certificateMessages as m } from "../screens/messages";
-import { useKinds } from "../screens/resources/kinds";
-import { ResourceLink, When } from "../screens/resources/values";
+import { kindOfId, resourcePath, resourceTitle, useKinds } from "../screens/resources/kinds";
+import { useResource } from "../screens/resources/queries";
+import { When } from "../screens/resources/values";
 
 type Certificate = Schemas["EdgeCertificate"];
 type Certificates = Schemas["CertificateListBody"];
 type CertificatesChange = Schemas["EdgeCertificatesChange"];
 
 const certificatesKey = ["edge", "certificates"];
+
+/**
+ * What owns the edge's routes for the panel itself, which no resource is:
+ * the edge's PanelOwner.
+ */
+const panelOwner = "panel_00000000000000000000000000";
 
 // A certificate that expires within this long needs a look, as the inbox
 // says too.
@@ -48,11 +56,48 @@ function attention(c: Certificate, now: number): boolean {
   return c.source !== "local" && !!c.notAfter && Date.parse(c.notAfter) - now < soon;
 }
 
+/**
+ * A resource a certificate is about, by its name, linked to its screen
+ * when its kind has one. Its ID stands in while the panel can't name it,
+ * as for a resource the person may not see.
+ */
+function Named({ id }: { id: string }) {
+  const intl = useIntl();
+  const kinds = useKinds();
+  const kind = id === panelOwner ? undefined : kindOfId(kinds.data ?? [], id);
+  const resource = useResource(kind, kind ? id : undefined);
+  if (id === panelOwner) {
+    return <>{intl.formatMessage(m.panel)}</>;
+  }
+  if (kinds.isPending || (kind && resource.isPending)) {
+    return <Skeleton className="inline-block h-3 w-16 align-middle" aria-busy="true" />;
+  }
+  if (!kind || !resource.data) {
+    return (
+      <code className="font-mono" translate="no">
+        {id}
+      </code>
+    );
+  }
+  const name = resourceTitle(kind, resource.data, intl);
+  if (kind.ui.hidden) {
+    return <span translate="no">{name}</span>;
+  }
+  return (
+    <Link
+      to={resourcePath(kind, id)}
+      className="rounded-sm text-primary underline-offset-4 hover:underline focus-visible:focus-ring"
+      translate="no"
+    >
+      {name}
+    </Link>
+  );
+}
+
 function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
   const intl = useIntl();
   const api = useApi();
   const queryClient = useQueryClient();
-  const kinds = useKinds();
   const [renewing, setRenewing] = useState(false);
   const renew = async () => {
     setRenewing(true);
@@ -105,11 +150,12 @@ function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
           </div>
         ) : null}
         {cert.source === "uploaded" ? (
-          // Uploaded certificates are known by the resource that holds them.
+          // Uploaded certificates are kept under the ID of the resource
+          // that holds them.
           <div className="flex gap-1">
             <dt>{intl.formatMessage(m.uploadedAs)}</dt>
             <dd>
-              <ResourceLink id={cert.subject} kinds={kinds.data ?? []} />
+              <Named id={cert.subject} />
             </dd>
           </div>
         ) : null}
@@ -118,7 +164,7 @@ function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
             <dt>{intl.formatMessage(m.usedBy)}</dt>
             {cert.owners.map((id) => (
               <dd key={id}>
-                <ResourceLink id={id} kinds={kinds.data ?? []} />
+                <Named id={id} />
               </dd>
             ))}
           </div>
