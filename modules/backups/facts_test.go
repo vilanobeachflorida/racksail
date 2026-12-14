@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -85,10 +86,10 @@ func TestRestoreStatusOutlivesStaleReconciles(t *testing.T) {
 	}
 }
 
-// A restore whose job ended before it started the restore, as one canceled
-// while it waited, fails rather than getting another job.
-func TestRestoreWhoseJobEndedFails(t *testing.T) {
-	te := newEnv(t)
+// waitingRestore makes a restore whose job waits, since something else
+// holds the restore's key, and returns it with what lets the job go on.
+func (te *testEnv) waitingRestore(t *testing.T) (*store.Object[RestoreSpec, RestoreStatus], func()) {
+	t.Helper()
 	scope, slug := te.account(t)
 	te.site(t, scope, "blog", map[string]string{"index.html": "v1"})
 	sched := store.NewID(Schedule.Info().Prefix)
@@ -98,7 +99,6 @@ func TestRestoreWhoseJobEndedFails(t *testing.T) {
 	}}})
 	te.actionJob(t, Schedule.Name(), "snapshot", sched)
 	points := te.points(t, PointFilter{Source: SourceSnapshot, Origin: sched})
-	// The restore's key is busy, so its job waits, and is canceled.
 	id := store.NewID(Restore.Info().Prefix)
 	held, err := te.m.hold(ctx, nil, "restore:"+string(id))
 	if err != nil {
@@ -115,6 +115,16 @@ func TestRestoreWhoseJobEndedFails(t *testing.T) {
 	if err != nil || obj.Status.State != StatePending || obj.Status.Job == "" {
 		t.Fatalf("the restore = %+v, %v", obj.Status, err)
 	}
+	return obj, held
+}
+
+// A restore whose job ended before it started the restore, as one canceled
+// while it waited, fails rather than getting another job.
+func TestRestoreWhoseJobEndedFails(t *testing.T) {
+	te := newEnv(t)
+	// The restore's key is busy, so its job waits, and is canceled.
+	obj, held := te.waitingRestore(t)
+	id := obj.ID
 	if _, err := te.Queue.Cancel(ctx, obj.Status.Job); err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +140,34 @@ func TestRestoreWhoseJobEndedFails(t *testing.T) {
 	if n := len(te.restoreJobs(t, id)); n != 1 {
 		t.Errorf("the failed restore was given %d jobs", n)
 	}
+}
+
+// A restore whose job failed before it started the restore, as one that
+// couldn't read the restore, fails then, rather than once a resync finds
+// its job ended.
+func TestRestoreWhoseJobFailedEarlyFails(t *testing.T) {
+	te := newEnv(t)
+	obj, held := te.waitingRestore(t)
+	// Its job fails while it waits, before it claims the restore, and the
+	// queue says how it ended.
+	job, err := te.Queue.Get(ctx, obj.Status.Job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := te.clock()
+	f := i18n.ErrInternal.New()
+	job.State, job.StartedAt, job.FinishedAt = jobs.StateFailed, &now, &now
+	job.Error = &jobs.Failure{Code: f.Code, Message: f.Message, Params: f.Params}
+	te.m.restoreEnded(ctx, job)
+	st := statusOf(t, te, Restore, obj.ID, "the restore's failure", func(st RestoreStatus) bool { return st.State == StateFailed })
+	if st.Error != f.Message || st.Job != job.ID {
+		t.Errorf("the failed restore = %+v", st)
+	}
+	if _, err := te.Queue.Cancel(ctx, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	te.wait(t, job.ID)
+	held()
 }
 
 // What checks, prunes and backups found of a destination stays in its

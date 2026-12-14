@@ -257,10 +257,12 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 	return ev, nil
 }
 
-// restoreEnded records a restore that never ran, or that the panel
-// stopped under.
+// restoreEnded records a restore whose job ended without recording how
+// the restore went: one that never ran, that failed before it started the
+// restore, or that the panel stopped under. What a job that ran the
+// restore recorded stays.
 func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
-	if job.State == jobs.StateSucceeded || job.StartedAt != nil && job.State == jobs.StateFailed && job.Error != nil && job.Error.Code != jobs.ErrInterrupted.Code {
+	if job.State == jobs.StateSucceeded {
 		return
 	}
 	var args restoreArgs
