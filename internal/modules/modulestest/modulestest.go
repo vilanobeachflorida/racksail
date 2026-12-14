@@ -252,19 +252,26 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 	return e
 }
 
-// Settle waits until no job is queued or running and the type of each job
-// that ended has heard how, so what the last change set set off is done.
+// Settle waits until no job is queued or running, the type of each job
+// that ended has heard how, and no observe hook has a call left, so what
+// the last change set set off is done.
 func (e *Env) Settle(t testing.TB) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for {
-		idle, err := e.Queue.Idle(ctx)
-		if err != nil && ctx.Err() == nil {
-			t.Fatal(err)
-		}
-		if idle {
-			return
+		// Observe hooks run in the background and may queue jobs, as one
+		// that submits a change set does once it has written the settings,
+		// so the jobs count as settled only with no hook call left before
+		// or after.
+		if !e.Hooks.Observing() {
+			idle, err := e.Queue.Idle(ctx)
+			if err != nil && ctx.Err() == nil {
+				t.Fatal(err)
+			}
+			if idle && !e.Hooks.Observing() {
+				return
+			}
 		}
 		select {
 		case <-ctx.Done():

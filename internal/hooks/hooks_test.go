@@ -707,6 +707,45 @@ func TestObserversInTurn(t *testing.T) {
 	}
 }
 
+// Observing tells whether observe hooks have calls left, from the moment a
+// call is made until the last one returns.
+func TestObserving(t *testing.T) {
+	ctx := context.Background()
+	r := newRegistry()
+	release := make(chan struct{})
+	var returned atomic.Int32
+	if err := r.Register(Registration{Point: CoreBoot, Kind: Observe, Owner: "module:ledger",
+		OnObserve: func(ctx context.Context, c *Context) {
+			<-release
+			returned.Add(1)
+		}}); err != nil {
+		t.Fatal(err)
+	}
+	runner := &Runner{Registry: r}
+	if runner.Observing() {
+		t.Fatal("observing before any call")
+	}
+	runner.Notify(ctx, CoreBoot, nil, 1)
+	runner.Notify(ctx, CoreBoot, nil, 2)
+	if !runner.Observing() {
+		t.Fatal("not observing with two calls made")
+	}
+	// The first call returns; the second waits its turn or runs.
+	release <- struct{}{}
+	if !runner.Observing() {
+		t.Error("not observing with a call left")
+	}
+	close(release)
+	for deadline := time.Now().Add(5 * time.Second); runner.Observing(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("still observing after every call returned")
+		}
+	}
+	if n := returned.Load(); n != 2 {
+		t.Errorf("%d calls had returned once observing stopped, want 2", n)
+	}
+}
+
 type greeter interface{ Greet() string }
 
 type english struct{ name string }

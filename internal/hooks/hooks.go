@@ -1055,6 +1055,15 @@ func (r *Runner) observe(ctx context.Context, hc *Context) {
 	}
 }
 
+// Observing tells whether any observe hook has calls waiting or running,
+// which is how tests wait for what the hooks they set off do. A call that
+// overruns its deadline stops counting, as the next one may then start.
+func (r *Runner) Observing() bool {
+	r.observeMu.Lock()
+	defer r.observeMu.Unlock()
+	return len(r.observing) > 0
+}
+
 // inTurn runs fn in the background once the calls made to the same hook
 // before it are done, so a hook learns what happened in the order it
 // happened: that an account was created before that it was suspended.
