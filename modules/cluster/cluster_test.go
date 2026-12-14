@@ -5,31 +5,50 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
+// A server's release stands to the panel's by its major and minor
+// release, and by the major version of the agent protocol its agent
+// speaks: within one, an agent of an earlier minor version only lacks
+// operations the panel falls back from, while across two the panel's
+// calls could be refused or read differently, however close the releases.
 func TestSkewOf(t *testing.T) {
 	for _, tc := range []struct {
-		panel, server, want string
+		panel, server, protocol, want string
 	}{
-		{"v1.4.2", "v1.4.0", SkewSame},
-		{"v1.4.2", "1.4.9", SkewSame},
-		{"v1.4.2", "v1.3.7", SkewBehind},
-		{"v1.4.2", "v1.2.0", SkewUnsupported},
-		{"v1.4.2", "v1.5.0", SkewAhead},
-		{"v2.0.0", "v1.9.0", SkewUnsupported},
-		{"v1.4.0-rc.1", "v1.4.0", SkewSame},
-		{"dev", "dev", SkewSame},
-		{"dev", "v1.4.0", SkewUnsupported},
-		{"v1.4.0", "", ""},
+		{"v1.4.2", "v1.4.0", "", SkewSame},
+		{"v1.4.2", "1.4.9", "", SkewSame},
+		{"v1.4.2", "v1.3.7", "", SkewBehind},
+		{"v1.4.2", "v1.2.0", "", SkewUnsupported},
+		{"v1.4.2", "v1.5.0", "", SkewAhead},
+		{"v2.0.0", "v1.9.0", "", SkewUnsupported},
+		{"v1.4.0-rc.1", "v1.4.0", "", SkewSame},
+		{"dev", "dev", "", SkewSame},
+		{"dev", "v1.4.0", "", SkewUnsupported},
+		{"v1.4.0", "", "", ""},
+		{"v1.4.2", "v1.4.0", "3.1.0", SkewSame},
+		{"v1.4.2", "v1.3.7", "3.0.0", SkewBehind},
+		{"v1.4.2", "v1.3.7", "3.2.0", SkewBehind},
+		{"v0.1.0-alpha.nightly.20261220.1", "v0.1.0-alpha.nightly.20261213.54", "2.2.0", SkewUnsupported},
+		{"v1.4.2", "v1.4.0", "4.0.0", SkewUnsupported},
+		{"dev", "dev", "2.2.0", SkewUnsupported},
+		{"v1.4.2", "v1.4.0", "not a version", SkewSame},
 	} {
-		got, reason := SkewOf(tc.panel, tc.server)
+		got, reason := skewOf(tc.panel, "3.1.0", tc.server, tc.protocol)
 		if got != tc.want {
-			t.Errorf("SkewOf(%q, %q) = %q, want %q", tc.panel, tc.server, got, tc.want)
+			t.Errorf("skewOf(%q, %q, %q) = %q, want %q", tc.panel, tc.server, tc.protocol, got, tc.want)
 		}
 		if (got == SkewUnsupported || got == SkewAhead) && reason == "" {
-			t.Errorf("SkewOf(%q, %q) gave no reason", tc.panel, tc.server)
+			t.Errorf("skewOf(%q, %q, %q) gave no reason", tc.panel, tc.server, tc.protocol)
 		}
+		if strings.Contains(tc.protocol, ".") && tc.protocol[0] != '3' && !strings.Contains(reason, "agent protocol") {
+			t.Errorf("skewOf(%q, %q, %q) says %q, not why", tc.panel, tc.server, tc.protocol, reason)
+		}
+	}
+	if got, _ := SkewOf("v1.4.2", "v1.4.0", agent.ProtocolVersion); got != SkewSame {
+		t.Errorf("a server whose agent speaks the panel's own protocol stands %q", got)
 	}
 	for skew, want := range map[string]bool{"": true, SkewSame: true, SkewBehind: true, SkewAhead: false, SkewUnsupported: false} {
 		if Placeable(skew) != want {

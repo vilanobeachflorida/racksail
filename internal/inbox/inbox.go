@@ -175,9 +175,11 @@ type Registration struct {
 	Active func() bool
 	// Covers are the types of events the source's own items stand for,
 	// such as what a scan found, which the source keeps while it matters:
-	// while the source applies, the alerts of other sources about those
-	// events are left out, so the same thing doesn't show twice and an
-	// alert doesn't outlast what it was about.
+	// while the source applies and its items could be read, the alerts of
+	// other sources about those events are left out, so the same thing
+	// doesn't show twice and an alert doesn't outlast what it was about.
+	// A source that covers events lists every one it stands for, or an
+	// item for those it doesn't list one by one.
 	Covers []string
 }
 
@@ -294,15 +296,15 @@ func (s *Service) List(ctx context.Context, q Query, visible func(Item) bool, wi
 		q.Now = s.opts.Now()
 	}
 	var res Result
-	seen := map[string]bool{}
-	covered := map[string]*shared{}
-	for _, src := range s.sources {
-		if src.active() {
-			for _, t := range src.reg.Covers {
-				covered[t] = src
-			}
-		}
+	type read struct {
+		src   *shared
+		items []Item
 	}
+	var reads []read
+	// A source covers alerts only once its own items were read: while it
+	// can't be read, or is still being checked, the alerts stand for what
+	// it would show.
+	covered := map[string]*shared{}
 	for _, src := range s.sources {
 		if !src.active() {
 			continue
@@ -327,7 +329,15 @@ func (s *Service) List(ctx context.Context, q Query, visible func(Item) bool, wi
 			res.Unavailable = append(res.Unavailable, SourceProblem{Source: src.reg.Name, Code: string(e.Code), Message: e.Message, Params: e.Params})
 			continue
 		}
-		for _, it := range items {
+		reads = append(reads, read{src: src, items: items})
+		for _, t := range src.reg.Covers {
+			covered[t] = src
+		}
+	}
+	seen := map[string]bool{}
+	for _, r := range reads {
+		src := r.src
+		for _, it := range r.items {
 			if seen[it.ID] || (visible != nil && !visible(it)) {
 				continue
 			}

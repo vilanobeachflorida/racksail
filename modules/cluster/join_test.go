@@ -160,6 +160,9 @@ func TestJoinConnectAndPlace(t *testing.T) {
 		t.Fatalf("after connecting: online %v, phase %s %q, memory %d, skew %q",
 			s.Status.Online, s.Status.Phase, s.Status.Message, s.Status.MemoryBytes, s.Status.Skew)
 	}
+	if s.Status.Protocol != agent.ProtocolVersion {
+		t.Errorf("the server's agent speaks version %q of the agent protocol, as its status has it, not %s", s.Status.Protocol, agent.ProtocolVersion)
+	}
 	if joined, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{EventJoined}}); err != nil || len(joined) != 1 {
 		t.Errorf("%d joined events, want 1 (%v)", len(joined), err)
 	}

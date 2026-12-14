@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -65,6 +66,72 @@ func findingsReached(q inbox.Query) recordQuery {
 	return fq
 }
 
+// findingRank orders findings' severities, the gravest highest.
+var findingRank = map[Severity]int{SeverityMedium: 1, SeverityHigh: 2, SeverityCritical: 3}
+
+// moreFindings stands for the open findings a query reaches past those the
+// inbox lists one by one, which ended with last: an item for the server,
+// or for each account the query reaches that has more. The module's items
+// cover the alerts of what scans find, so without these the rest would
+// show nowhere in the inbox.
+func (m *Module) moreFindings(ctx context.Context, fq recordQuery, last recordRow) ([]inbox.Item, error) {
+	// Lists keep the newest first, so the rest come after the last one.
+	rest := fq
+	rest.Limit, rest.Before, rest.BeforeID = 0, last.At, last.ID
+	owners := []string{""}
+	if !fq.All {
+		byAccount, err := m.records().countBy(ctx, rest, "account")
+		if err != nil {
+			return nil, err
+		}
+		owners = owners[:0]
+		for _, a := range fq.Accounts {
+			if byAccount[a] > 0 && !slices.Contains(owners, a) {
+				owners = append(owners, a)
+			}
+		}
+	}
+	var out []inbox.Item
+	for _, acct := range owners {
+		q, id, scope := rest, "security.findings", store.ServerScope()
+		if acct != "" {
+			q.Accounts, id, scope = []string{acct}, id+"/"+acct, store.AccountScope(store.ID(acct))
+		}
+		bySeverity, err := m.records().countBy(ctx, q, "severity")
+		if err != nil {
+			return nil, err
+		}
+		more, worst := 0, Severity("")
+		for sev, n := range bySeverity {
+			more += n
+			if findingRank[Severity(sev)] > findingRank[worst] {
+				worst = Severity(sev)
+			}
+		}
+		if more == 0 {
+			continue
+		}
+		q.Limit = 1
+		newest, err := m.records().list(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		if len(newest) == 0 {
+			continue
+		}
+		out = append(out, inbox.Item{
+			ID: id, Category: inbox.CategoryAlert, Severity: severityOf(worst), Code: "more_findings",
+			Params:  map[string]string{"count": strconv.Itoa(more), "limit": strconv.Itoa(maxInboxFindings)},
+			Title:   fmt.Sprintf("%d more open findings aren't listed here", more),
+			Message: fmt.Sprintf("The inbox lists only the newest %d open findings. The findings screen has them all.", maxInboxFindings),
+			Time:    newest[0].At, Scope: scope, Version: strconv.Itoa(more),
+			Actions: []inbox.Action{{Type: inbox.ActionDocs, Title: "What to do about it", Target: "modules/security"}},
+			Access:  inbox.Access{Permission: PermFindingRead, Scope: scope},
+		})
+	}
+	return out, nil
+}
+
 func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
 	svc := m.services()
 	if svc == nil || svc.Store == nil {
@@ -75,9 +142,17 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 		now = m.clock()
 	}
 	var out []inbox.Item
-	rows, err := m.records().list(ctx, findingsReached(q))
+	fq := findingsReached(q)
+	rows, err := m.records().list(ctx, fq)
 	if err != nil {
 		return nil, err
+	}
+	if len(rows) == maxInboxFindings {
+		more, err := m.moreFindings(ctx, fq, rows[len(rows)-1])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
 	}
 	for _, f := range decodeRows[Finding](rows) {
 		if !reaches(q, f.Scope) {

@@ -1271,6 +1271,8 @@ describe("the setup wizard", () => {
       states: { web: "on", migration: "off" },
     });
     expect(await screen.findByRole("heading", { name: "Get started" })).toBeInTheDocument();
+    // The step loads apart from the wizard around it.
+    await screen.findByRole("button", { name: "Finish setup" });
     // A site belongs to an account, which comes first.
     const choices = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
     expect(choices.indexOf("/accounts?new=1")).toBeLessThan(choices.indexOf("/web/sites/new"));
@@ -1293,6 +1295,7 @@ describe("the setup wizard", () => {
     const done = Object.fromEntries(stepIds.slice(0, -1).map((id) => [id, "done"]));
     const api = fakeApi({ "GET /api/v1/setup": () => json(wizard(done)) });
     const titles = [
+      "Create a hosting plan",
       "Open an account",
       "Create a site",
       "Add a mail domain",
@@ -1311,6 +1314,7 @@ describe("the setup wizard", () => {
         states,
       });
       await screen.findByRole("heading", { name: "Get started" });
+      await screen.findByRole("button", { name: "Finish setup" });
       const names = screen.getAllByRole("link").flatMap((link) => {
         const title = titles.find((t) => link.textContent?.startsWith(t));
         return title ? [`${title} ${link.getAttribute("href")}`] : [];
@@ -1318,6 +1322,27 @@ describe("the setup wizard", () => {
       view.unmount();
       return names;
     };
+    // The web hosting profile's: accounts open on a plan, with their
+    // hosting, as everywhere else while hosting is on.
+    expect(
+      await choices({
+        web: "on",
+        hosting: "on",
+        databases: "on",
+        dns: "on",
+        mail: "on",
+        marketplace: "on",
+        network: "on",
+      }),
+    ).toEqual([
+      "Create a hosting plan /hosting/plans/new",
+      "Open an account /hosting/open",
+      "Create a site /web/sites/new",
+      "Add a mail domain /mail/domains/new",
+      "Add a DNS zone /dns/zones/new",
+      "Install an app /marketplace",
+      "Start a migration /migration",
+    ]);
     // The mail server's profile.
     expect(await choices({ mail: "on", dns: "on", backups: "on", network: "on" })).toEqual([
       "Open an account /accounts?new=1",

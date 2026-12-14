@@ -3,6 +3,8 @@ package cluster
 import (
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 )
 
 // Skew values: how a server's release stands to the panel's.
@@ -15,13 +17,16 @@ const (
 
 // The version-skew policy. The panel is upgraded first and then the servers
 // one at a time, so for the length of a rolling upgrade a server may run the
-// minor release before the panel's: a panel never calls an operation of a
-// release newer than the server's agent, and the operations a release
-// drops, which raise the agent protocol's major version, are ones the panel
-// stopped calling, not ones the server lacks. Servers further behind, of
-// another major release, or newer than the panel, which could hand them
-// operations they read differently, are unsupported: placement passes them
-// over and the panel asks for them to be upgraded.
+// minor release before the panel's. Within a major version the agent
+// protocol only adds operations and optional fields, which cmd/racksail's
+// tests hold it to, and where a server's agent of an earlier minor version
+// lacks an operation the panel calls, the panel falls back to what that
+// agent has, as uploads do. A server whose agent speaks another major
+// version of the protocol, whatever its release, which could refuse or read
+// differently what the panel asks, and servers further behind, of another
+// major release, or newer than the panel are unsupported: placement passes
+// them over, the panel makes no calls to them but the upgrade, and asks for
+// them to be upgraded.
 
 // version is a release's major, minor and patch numbers.
 type version struct {
@@ -52,10 +57,19 @@ func parseVersion(s string) version {
 }
 
 // SkewOf says how a server's release stands to the panel's, and why when the
-// two can't work together.
-func SkewOf(panel, server string) (skew, reason string) {
+// two can't work together. protocol is the version of the agent protocol
+// the server's agent speaks, when it said; one of another major version
+// than the panel's can't work with it, whatever the releases are.
+func SkewOf(panel, server, protocol string) (skew, reason string) {
+	return skewOf(panel, agent.ProtocolVersion, server, protocol)
+}
+
+func skewOf(panel, panelProtocol, server, protocol string) (skew, reason string) {
 	if server == "" {
 		return "", ""
+	}
+	if p, s := parseVersion(panelProtocol), parseVersion(protocol); p.ok && s.ok && p.major != s.major {
+		return SkewUnsupported, "its agent speaks version " + protocol + " of the agent protocol, a major version apart from the panel's " + panelProtocol
 	}
 	p, s := parseVersion(panel), parseVersion(server)
 	if !p.ok || !s.ok {

@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import type { MessageDescriptor } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ModulesProvider } from "@/app/modules";
 import screensCatalog from "@/app/screens/messages/en.json";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import type { ApiClient } from "@/lib/api/client";
@@ -800,14 +801,26 @@ describe("a new database", () => {
         json({ kinds: [...kinds, kind("core.account", "accounts", "acct", "/api/v1/accounts")] }),
       "GET /api/v1/accounts": () => json({ items: [] }),
     });
-    renderPart(NewDatabase, {}, api);
-    expect(
-      await screen.findByRole("heading", { level: 2, name: "Open an account first" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open an account" })).toHaveAttribute(
-      "href",
-      "/accounts?new=1",
-    );
-    expect(screen.queryByRole("button", { name: "Create database" })).not.toBeInTheDocument();
+    // With hosting on, an account opens on a plan, with its hosting.
+    for (const [states, href] of [
+      [{ databases: "on" }, "/accounts?new=1"],
+      [{ databases: "on", hosting: "on" }, "/hosting/open"],
+    ] as const) {
+      const view = renderPart(
+        () => (
+          <ModulesProvider modules={[]} states={states}>
+            <NewDatabase />
+          </ModulesProvider>
+        ),
+        {},
+        api,
+      );
+      expect(
+        await screen.findByRole("heading", { level: 2, name: "Open an account first" }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Open an account" })).toHaveAttribute("href", href);
+      expect(screen.queryByRole("button", { name: "Create database" })).not.toBeInTheDocument();
+      view.unmount();
+    }
   });
 });

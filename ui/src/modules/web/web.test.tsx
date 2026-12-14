@@ -383,9 +383,29 @@ describe("the web module's screens", () => {
     });
   });
 
+  it("lead to opening an account with its hosting before a site, while hosting is on", async () => {
+    renderShell({
+      modules: [web],
+      messages: { ...shellMessages, ...messages },
+      path: "/web/sites/new",
+      api: panel({ "GET /api/v1/core/accounts": () => json({ items: [] }) }).api,
+      states: { web: "on", hosting: "on" },
+    });
+    expect(await screen.findByRole("link", { name: "Open an account" })).toHaveAttribute(
+      "href",
+      "/hosting/open",
+    );
+  });
+
   it("lead to opening an account before a site, while there's none", async () => {
     const user = userEvent.setup();
-    show("/web/sites/new", { "GET /api/v1/core/accounts": () => json({ items: [] }) });
+    renderShell({
+      modules: [web],
+      messages: { ...shellMessages, ...messages },
+      path: "/web/sites/new",
+      api: panel({ "GET /api/v1/core/accounts": () => json({ items: [] }) }).api,
+      states: { web: "on" },
+    });
     expect(
       await screen.findByRole("heading", { level: 2, name: "Open an account first" }),
     ).toBeInTheDocument();

@@ -78,7 +78,7 @@ export default defineRest({
   ],
   inbox: [
     {
-      codes: ["web_shell_found", "malware_found"],
+      codes: ["web_shell_found", "malware_found", "more_findings"],
       actions: () => [
         {
           id: "findings",

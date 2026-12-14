@@ -58,6 +58,10 @@ func TestRecordStores(t *testing.T) {
 			if err != nil || by["critical"] != 1 || by["high"] != 3 || by["medium"] != 1 || len(by) != 3 {
 				t.Fatalf("countBy = %v, %v", by, err)
 			}
+			by, err = rec.countBy(ctx, recordQuery{Kind: recFinding, Accounts: []string{"acct_a", "acct_b"}, States: []string{StateOpen}}, "account")
+			if err != nil || by["acct_a"] != 4 || by["acct_b"] != 1 || len(by) != 2 {
+				t.Fatalf("countBy account = %v, %v", by, err)
+			}
 			if _, err := rec.countBy(ctx, recordQuery{Kind: recFinding, All: true}, "doc"); err == nil {
 				t.Fatal("counted by a field that isn't allowed")
 			}

@@ -60,8 +60,11 @@ type ServerStatus struct {
 	Online       bool       `json:"online" doc:"Whether the server's agent is connected to the panel"`
 	LastSeen     *time.Time `json:"lastSeen,omitempty" doc:"When the server's agent last connected"`
 	Version      string     `json:"version,omitempty" doc:"The Racksail release the server runs"`
+	// Protocol is the version of the agent protocol the server's agent
+	// speaks, which the skew accounts for.
+	Protocol string `json:"protocol,omitempty" doc:"The version of the agent protocol the server's agent speaks"`
 	// Skew is how the server's release stands to the panel's.
-	Skew string `json:"skew,omitempty" enum:"same,behind,ahead,unsupported" doc:"How the server's release stands to the panel's: the same, one minor release behind (fine while a rolling upgrade goes on), ahead, or too far apart to work"`
+	Skew string `json:"skew,omitempty" enum:"same,behind,ahead,unsupported" doc:"How the server's release stands to the panel's: the same, one minor release behind (fine while a rolling upgrade goes on), ahead, or too far apart to work, as another major release is or an agent that speaks another major version of the agent protocol"`
 	Arch string `json:"arch,omitempty" doc:"amd64 or arm64"`
 	CPU  string `json:"cpu,omitempty" doc:"The model of the server's processor"`
 	CPUs int    `json:"cpus,omitempty" doc:"How many CPU threads the server has"`

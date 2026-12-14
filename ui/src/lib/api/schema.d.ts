@@ -24776,8 +24776,10 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The version of the agent protocol the server's agent speaks */
+            protocol?: string;
             /**
-             * @description How the server's release stands to the panel's: the same, one minor release behind (fine while a rolling upgrade goes on), ahead, or too far apart to work
+             * @description How the server's release stands to the panel's: the same, one minor release behind (fine while a rolling upgrade goes on), ahead, or too far apart to work, as another major release is or an agent that speaks another major version of the agent protocol
              * @enum {string}
              */
             skew?: "same" | "behind" | "ahead" | "unsupported";

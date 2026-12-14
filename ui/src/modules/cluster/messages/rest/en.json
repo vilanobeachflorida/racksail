@@ -151,6 +151,7 @@
   "cluster.kinds.server.status.memoryBytes": "Memory, in bytes",
   "cluster.kinds.server.status.online": "Online",
   "cluster.kinds.server.status.peers": "Cluster addresses let in",
+  "cluster.kinds.server.status.protocol": "Agent protocol",
   "cluster.kinds.server.status.skew": "Release",
   "cluster.kinds.server.status.tokenExpires": "Join token expires",
   "cluster.kinds.server.status.version": "Racksail release",

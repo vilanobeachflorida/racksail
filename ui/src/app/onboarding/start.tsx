@@ -4,6 +4,7 @@ import {
   AtSign,
   Blocks,
   Globe,
+  ListChecks,
   Monitor,
   Network,
   Store,
@@ -13,6 +14,7 @@ import type { ReactNode } from "react";
 import { type MessageDescriptor, useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import type { ModuleId } from "@/modules/registry";
+import { useOpenAccountPath } from "../identity/open-account";
 import { isOn, useModuleStates } from "../modules";
 import { onboardingMessages as m } from "./messages";
 import type { StepProps } from "./step";
@@ -47,13 +49,16 @@ function Choice({
  * on that adds something, opening an account first where what's added
  * belongs to one, and a migration from another panel where it would bring
  * sites, mail or zones, which says how to turn migration on while it's
- * off. With none of those on, the step offers the modules. Finishing the
- * wizard stops the panel offering it.
+ * off. While hosting is on, a plan comes before the account, which opens
+ * on one with its hosting, where every other screen opens one. With none
+ * of those on, the step offers the modules. Finishing the wizard stops the
+ * panel offering it.
  */
 export default function StartStep({ onFinish }: StepProps) {
   const intl = useIntl();
   const states = useModuleStates();
   const on = (id: ModuleId) => isOn(states, id);
+  const openAccount = useOpenAccountPath();
   const choices: { id: string; to: string; icon: ReactNode; title: string; help: string }[] = [];
   const add = (
     id: string,
@@ -69,13 +74,22 @@ export default function StartStep({ onFinish }: StepProps) {
       title: intl.formatMessage(title),
       help: intl.formatMessage(help),
     });
+  if (on("hosting")) {
+    add(
+      "hosting",
+      "/hosting/plans/new",
+      <ListChecks aria-hidden="true" />,
+      m.startPlan,
+      m.startPlanHelp,
+    );
+  }
   if ((["web", "mail", "databases", "marketplace"] as const).some(on)) {
     add(
       "account",
-      "/accounts?new=1",
+      openAccount,
       <Users aria-hidden="true" />,
       m.startAccount,
-      m.startAccountHelp,
+      on("hosting") ? m.startAccountOnPlanHelp : m.startAccountHelp,
     );
   }
   if (on("web")) {

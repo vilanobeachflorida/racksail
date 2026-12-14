@@ -68,7 +68,13 @@ func (m *Module) wrote(ctx context.Context, f fileOp, message string, paths []st
 }
 
 // publish publishes one of the module's events, logging what it couldn't.
+// The file manager publishes each change it makes to an account's files,
+// which are added up again for the account's next upload then; an upload
+// put in place counts by its size instead (see Module.land).
 func (m *Module) publish(ctx context.Context, e events.Event, data any) {
+	if fe, ok := data.(FileEvent); ok && e.Type != EventUploaded {
+		m.forgetMeasure(fe.Account)
+	}
 	svc := m.services()
 	if svc == nil || svc.Events == nil {
 		return
