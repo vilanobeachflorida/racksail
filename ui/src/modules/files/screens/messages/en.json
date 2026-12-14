@@ -256,7 +256,7 @@
   "files.sessions.shellOf": "Shell of {slug}",
   "files.sessions.open": "Still open",
   "files.sessions.duration": "{minutes, plural, =0 {} one {# minute } other {# minutes }}{seconds, plural, one {# second} other {# seconds}}",
-  "files.sessions.reason": "{reason, select, closed {Closed} idle {Idle for too long} exited {The shell exited} suspended {The account was suspended} stopped {The panel stopped} interrupted {Cut off when the panel restarted} error {Reading the shell's output failed} signed_out {Its sign-in ended} denied {Its permission was taken away} root_off {The root terminal was turned off} no_shell {The account's shell access was turned off} other {{reason}}}",
+  "files.sessions.reason": "{reason, select, closed {Closed} idle {Idle for too long} exited {The shell exited} suspended {The account was suspended} stopped {The panel stopped} interrupted {Cut off when the panel restarted} error {Reading the shell's output failed} signed_out {Its sign-in ended} kept_out {Its address was no longer allowed} denied {Its permission was taken away} root_off {The root terminal was turned off} no_shell {The account's shell access was turned off} other {{reason}}}",
   "files.sessions.replay": "Play back",
   "files.sessions.replayTitle": "Root terminal of {who}",
   "files.sessions.replayHelp": "What it showed, from {when}. What was typed but not shown, such as passwords, isn't kept.",

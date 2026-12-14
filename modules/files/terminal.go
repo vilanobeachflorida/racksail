@@ -38,9 +38,10 @@ import (
 // terminals speak. Every terminal is logged with who opened it, from where
 // and for how long, and closes after the idle time the settings give; what
 // a root terminal shows is kept too. An open terminal closes as soon as
-// it couldn't be opened any more: the sign-in it was opened with ended,
-// its person lost the permission, the root terminal was turned off or the
-// account's shell access went.
+// it couldn't be opened any more: the sign-in it was opened with ended or
+// no longer works from the address it was opened from, its person lost the
+// permission, the root terminal was turned off or the account's shell
+// access went. It closes when the panel stops too.
 
 // ticketTTL is how long a ticket waits to be used.
 const ticketTTL = time.Minute
@@ -81,17 +82,27 @@ type terminals struct {
 	mu      sync.Mutex
 	tickets map[string]ticket
 	open    map[string]*liveTerminal
-	// now is the clock open terminals keep time by, and idleCheck how
-	// often they look whether someone still types in them.
+	// now is the clock open terminals keep time by, idleCheck how often
+	// they look whether someone still types in them and whether they may
+	// stay open, and settle how long they wait to look after the panel's
+	// identity announces a change.
 	now       func() time.Time
 	idleCheck time.Duration
+	settle    time.Duration
 }
 
-// idleCheckEvery is how often an open terminal looks whether it is idle.
+// idleCheckEvery is how often an open terminal looks whether it is idle
+// and may stay open.
 const idleCheckEvery = 15 * time.Second
 
+// settleAfterChange is how long an open terminal waits after the panel's
+// identity announces a change before it looks whether it may stay open,
+// as live streams wait: changes come in bursts, such as when every user
+// is reconciled.
+const settleAfterChange = time.Second
+
 func newTerminals() *terminals {
-	return &terminals{tickets: map[string]ticket{}, open: map[string]*liveTerminal{}, now: time.Now, idleCheck: idleCheckEvery}
+	return &terminals{tickets: map[string]ticket{}, open: map[string]*liveTerminal{}, now: time.Now, idleCheck: idleCheckEvery, settle: settleAfterChange}
 }
 
 // issue keeps a ticket and returns its secret.
@@ -179,7 +190,7 @@ func (t *terminals) closeAccount(acct store.ID, reason, message string) int {
 
 // closeAll closes every terminal.
 func (t *terminals) closeAll(message string) int {
-	return t.closeWhere(func(*liveTerminal) bool { return true }, "stopped", message)
+	return t.closeWhere(func(*liveTerminal) bool { return true }, reasonStopped, message)
 }
 
 // count returns how many terminals of each kind are open.
@@ -320,7 +331,8 @@ func (m *Module) registerTerminals(a huma.API) {
 			Summary: c.summary,
 			Description: "Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON " +
 				"messages what is typed, {\"type\":\"input\",\"data\":\"...\"}, and its size, {\"type\":\"resize\",\"cols\":120,\"rows\":32}. " +
-				"The ticket works once, for the session that asked for it.",
+				"The ticket works once, for the session that asked for it. The terminal closes once it couldn't be opened any more, " +
+				"as when that sign-in ends or no longer works from where it was opened, and when the panel stops, saying why in its close message.",
 			Responses: map[string]*huma.Response{"101": {Description: "The terminal, on the WebSocket"}},
 		}
 		api.Describe(&op, c.info)
@@ -485,6 +497,7 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	defer ws.Close()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
+	closing := api.Closing(r.Context())
 	con, err := client.Terminal(ctx, agent.TerminalInput{
 		Account: tk.slug, Cols: tk.cols, Rows: tk.rows, Term: "xterm-256color", Dir: tk.dir, From: actor.IP,
 	})
@@ -523,40 +536,70 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	m.terminals.add(&liveTerminal{id: session.ID, kind: tk.kind, account: tk.account, stop: end})
 	defer m.terminals.remove(session.ID)
 
-	// Every little while the terminal looks whether it may stay open. It
-	// closes once nobody has typed in it for the idle time the settings
-	// give now: what it shows doesn't count, nor does resizing it, as a
-	// program that keeps drawing, as top or tail -f do, would keep a
-	// terminal someone walked away from open for ever. It closes too once
-	// it couldn't be opened any more (mayKeep). Typing counts as the
-	// session's activity, so someone working in the terminal alone isn't
-	// signed out for being idle.
+	// Every little while, and soon after the panel's identity announces a
+	// change, such as a sign-out or a new sign-in policy, the terminal
+	// looks whether it may stay open. It closes once nobody has typed in
+	// it for the idle time the settings give now: what it shows doesn't
+	// count, nor does resizing it, as a program that keeps drawing, as top
+	// or tail -f do, would keep a terminal someone walked away from open
+	// for ever. It closes too once it couldn't be opened any more
+	// (mayKeep), and when the panel stops. Typing counts as the session's
+	// activity while it may stay open, so someone working in the terminal
+	// alone isn't signed out for being idle.
+	follower, _ := svc.Identity.(auth.SignInFollower)
+	changes := func() <-chan struct{} {
+		if follower == nil {
+			return nil
+		}
+		return follower.Changed()
+	}
 	checked := typed
+	look := func() (reason, message string) {
+		now := clock()
+		mu.Lock()
+		last := typed
+		mu.Unlock()
+		// Settings that can't be read just now say nothing of the idle
+		// time; the next look reads them again.
+		settings, err := m.readSettings(ctx)
+		if err != nil {
+			m.log().Warn("reading the idle time of an open terminal", "error", err)
+		} else if now.Sub(last) >= settings.idleTimeout() {
+			return reasonIdle, fmt.Sprintf("The terminal was idle for %d minutes.", settings.TerminalIdleMinutes)
+		}
+		if why, msg := m.mayKeep(ctx, svc, tk, actor); why != "" {
+			return why, msg
+		}
+		if rec, ok := svc.Identity.(auth.ActivityRecorder); ok && last.After(checked) {
+			rec.RecordActivity(ctx, actor)
+		}
+		checked = now
+		return "", ""
+	}
 	go func() {
 		ticker := time.NewTicker(m.terminals.idleCheck)
 		defer ticker.Stop()
+		changed := changes()
+		var settled <-chan time.Time
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-closing:
+				end(reasonStopped, msgStopping)
+				return
+			case <-changed:
+				changed, settled = nil, time.After(m.terminals.settle)
+				continue
+			case <-settled:
 			case <-ticker.C:
-				now := clock()
-				mu.Lock()
-				last := typed
-				mu.Unlock()
-				settings := m.settingsOf(ctx)
-				if now.Sub(last) >= settings.idleTimeout() {
-					end("idle", fmt.Sprintf("The terminal was idle for %d minutes.", settings.TerminalIdleMinutes))
-					return
-				}
-				if rec, ok := svc.Identity.(auth.ActivityRecorder); ok && last.After(checked) {
-					rec.RecordActivity(ctx, actor)
-				}
-				checked = now
-				if why, msg := m.mayKeep(ctx, svc, tk, actor); why != "" {
-					end(why, msg)
-					return
-				}
+			}
+			// Taken before looking, so a change while it looks is seen
+			// next.
+			changed, settled = changes(), nil
+			if why, msg := look(); why != "" {
+				end(why, msg)
+				return
 			}
 		}
 	}()
@@ -670,9 +713,17 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	}, TerminalEvent{Session: session.ID, Kind: tk.kind, Account: tk.account, Reason: why, Seconds: int64(ended.Sub(session.Started).Seconds())})
 }
 
+// Why an open terminal closes, besides being closed or the shell ending.
+const (
+	reasonIdle    = "idle"
+	reasonStopped = "stopped"
+	msgStopping   = "The panel is stopping."
+)
+
 // Why an open terminal closes once it couldn't be opened any more.
 const (
 	reasonSignedOut   = "signed_out"
+	reasonKeptOut     = "kept_out"
 	reasonDenied      = "denied"
 	reasonRootOff     = "root_off"
 	reasonNoShell     = "no_shell"
@@ -684,32 +735,56 @@ const (
 	msgSuspendedShell = "The account was suspended."
 )
 
+// msgKeptOut says an address rule keeps out the address a terminal was
+// opened from, as the sign-in policy's or its person's allowed addresses
+// do once they leave it out.
+func msgKeptOut(address string) string {
+	if address == "" {
+		return "Signing in from where this terminal was opened isn't allowed any more."
+	}
+	return "Signing in from " + address + " isn't allowed any more."
+}
+
 // mayKeep says why an open terminal can't stay open, and "" while it may:
-// the session or token it was opened with still works, its person still
-// holds the permission it takes, with the grants they have now, the root
-// terminal is still on, and an account's shell access is still there and
-// the account not held back.
+// the session it was opened with still works, from the address it was
+// opened from, its person still holds the permission it takes, with the
+// grants they have now, the root terminal is still on, and an account's
+// shell access is still there and the account not held back. What can't
+// be told just now, as when the panel's database is busy for a moment,
+// says nothing of whether they may keep it: the terminal stays open and
+// the next look asks again.
 func (m *Module) mayKeep(ctx context.Context, svc *modules.Services, tk ticket, actor *auth.Actor) (reason, message string) {
 	now, err := current(ctx, svc, actor)
 	if err != nil {
-		// Who the person is now can't be read just now, which says
-		// nothing of whether they may keep the terminal: the next check
-		// asks again.
 		m.log().Warn("checking whether an open terminal may stay open", "error", err)
 		return "", ""
 	}
 	if now == nil {
+		// A sign-in that still works but would no longer sign its person
+		// in from where the terminal was opened is kept out by an address
+		// rule.
+		if checker, ok := svc.Identity.(auth.SignInChecker); ok && checker.SignedIn(ctx, actor) {
+			return reasonKeptOut, msgKeptOut(actor.IP)
+		}
 		return reasonSignedOut, msgSignedOut
 	}
 	perm, target := PermRootTerminal, auth.Target{Scope: store.ServerScope()}
 	if tk.kind == terminalAccount {
 		perm, target = PermTerminal, auth.Target{Scope: store.AccountScope(tk.account)}
 	}
-	if svc.Authorizer != nil && svc.Authorizer.Authorize(ctx, now, perm, target) != nil {
-		return reasonDenied, msgDenied
+	if svc.Authorizer != nil {
+		switch err := svc.Authorizer.Authorize(ctx, now, perm, target); {
+		case i18n.ErrForbidden.Is(err):
+			return reasonDenied, msgDenied
+		case err != nil:
+			// Such as what a reseller's grant reaches, when their accounts
+			// can't be read.
+			m.log().Warn("checking whether an open terminal may stay open", "error", err)
+			return "", ""
+		}
 	}
 	if tk.kind == terminalRoot {
-		if !m.settingsOf(ctx).RootTerminal {
+		if settings, err := m.readSettings(ctx); err == nil && !settings.RootTerminal {
 			return reasonRootOff, msgRootOff
 		}
 		return "", ""
@@ -725,48 +800,20 @@ func (m *Module) mayKeep(ctx context.Context, svc *modules.Services, tk ticket, 
 	return "", ""
 }
 
-// current is the person a terminal was opened for as they are now: nobody
-// once the session or token it was opened with ended, or once they were
-// turned off or removed, and otherwise with the grants they have now, an
-// API token's narrowed as signing in with it narrows them. What keeps the
-// person or their grants from being read, rather than says they are gone,
-// is the error, whichever of them it kept from being read, so the caller
-// tells one from the other. Without the directory of users, they are as
-// they were.
+// current is the person a terminal was opened for as signing in again with
+// what it was opened with would make them now, which the panel's identity
+// answers as it does for live streams (auth.SignInFollower): nobody once
+// that sign-in ended, they were turned off or removed, or an address rule
+// keeps them out of the panel from where the terminal was opened, and
+// otherwise with the grants they have now. What keeps that from being
+// told just now is the error, so the caller tells it from their being
+// gone. Without the panel's identity to ask, they are as they were.
 func current(ctx context.Context, svc *modules.Services, actor *auth.Actor) (*auth.Actor, error) {
-	person := actor.User
-	if actor.Type == auth.ActorUser {
-		person = actor.ID
-	}
-	if svc.Identity == nil || person == "" {
+	follower, ok := svc.Identity.(auth.SignInFollower)
+	if !ok || actor.Person() == "" {
 		return actor, nil
 	}
-	if signIns, ok := svc.Identity.(auth.SignInChecker); ok && !signIns.SignedIn(ctx, actor) {
-		return nil, nil
-	}
-	u, err := svc.Identity.User(ctx, person)
-	switch {
-	case store.ErrNotFound.Is(err):
-		return nil, nil
-	case err != nil:
-		return nil, err
-	case u.Disabled:
-		return nil, nil
-	}
-	now := actor.Clone()
-	switch actor.Type {
-	case auth.ActorUser:
-		now.Grants = u.Grants
-	case auth.ActorToken:
-		var covers func(ctx context.Context, outer, inner store.Scope) (bool, error)
-		if gc, ok := svc.Authorizer.(auth.GrantChecker); ok {
-			covers = gc.Covers
-		}
-		if now.Grants, err = auth.TokenGrants(ctx, u.Grants, actor.Limit, actor.Accounts, covers); err != nil {
-			return nil, err
-		}
-	}
-	return now, nil
+	return follower.Current(ctx, actor)
 }
 
 // actorName is the username the logs show.
