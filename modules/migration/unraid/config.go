@@ -101,7 +101,8 @@ type Share struct {
 	CachePool  string
 	CachePool2 string
 	// Defaults says no settings of the share were ever saved, so the
-	// server serves it with Unraid's defaults: to everyone over SMB.
+	// server serves it with Unraid's defaults, which since 6.10 don't
+	// export a share over SMB.
 	Defaults bool
 	// Export is -, e, eh, et or eth: not over SMB, exported, hidden from
 	// the shares a client browses, for Time Machine, or both.
@@ -593,9 +594,9 @@ func (c *Config) readShares(config map[string][]byte, ini []byte, folders map[st
 	for _, name := range sortedKeys(settings) {
 		v := settings[name]
 		if !saved[name] {
-			// Unraid serves such a share to everyone over SMB, and not over
-			// NFS.
-			v["shareExport"], v["shareSecurity"] = "e", "public"
+			// Unraid 6.10 and later export a new share neither over SMB
+			// nor over NFS.
+			v["shareExport"], v["shareSecurity"] = "-", "public"
 		}
 		s := Share{
 			Name: name, Comment: v["shareComment"], Defaults: !saved[name],

@@ -92,7 +92,7 @@ The scan refuses to move an array whose data disk is disabled, missing or emulat
 |---|---|
 | The array's data disks | A parity pool of the same disks, with their files, and SnapRAID parity on the disks you chose |
 | Cache pools | Pools of the same disks and file system, Btrfs, ZFS or XFS |
-| Shares | Shares on the pool they lived on, reached over SMB. A public or secure share lets guests read, a secure share lets its write list write, and a private share lets in only the users it names. A share Unraid didn't export over SMB lets nobody in, guests and the users it names alike, until you give people access on its page. A share whose settings were never saved comes over with Unraid's defaults, exported and public |
+| Shares | Shares on the pool they lived on, reached over SMB. A public or secure share lets guests read, a secure share lets its write list write, and a private share lets in only the users it names. A share Unraid didn't export over SMB lets nobody in, guests and the users it names alike, until you give people access on its page. A share whose settings were never saved comes over with Unraid's defaults, which since Unraid 6.10 don't export it over SMB, so it lets nobody in either |
 | Users | Share users, with read or write access to each share as its secure or private settings gave them |
 | Docker containers | Apps from their templates in `/boot/config/plugins/dockerMan/templates-user`, each read whole by the [Containers](../../modules/containers/) module: the image, ports, paths, variables, labels, devices, privileges, network and the extra `docker run` parameters apps here have settings for, with the appdata folders as the apps' data and masked variables as secret ones |
 | Virtual machines | Machines from their libvirt definitions, read by the [Virtual machines](../../modules/vms/) module's import: CPUs, memory, firmware with Secure Boot and the TPM, network cards and disk images. They come over stopped |
@@ -118,7 +118,7 @@ The plan lists each of these, with what to do instead:
 
 - **Passwords.** Unraid keeps users' passwords only as Samba's hashes, so share users come over turned off: set a password for each on its page in Shares.
 - **NFS.** An NFS export names the machines it lets in by their addresses, so shares are reached over SMB alone at first: turn NFS on on a share's page, naming this network's machines.
-- **Write access for guests.** Guests could change a public share's files on Unraid, and those of a share whose settings were never saved, and here they only read them, until you give its users write access or let guests write on its page.
+- **Write access for guests.** Guests could change a public share's files on Unraid, and here they only read them, until you give its users write access or let guests write on its page.
 - **Plugins.** They change Unraid itself, so none comes over. Look in the catalog for an app that does what a plugin did.
 - **PCIe ACS override and vfio-pci bindings.** This server doesn't override ACS, so a VM gets only devices that are in an IOMMU group of their own here. Pass devices through from the VM's page.
 - **The old server's devices.** GPUs and USB devices passed through to VMs belong to the old server, and so do the images in a VM's CD drives: give the VMs this server's on their pages. A container given a device such as `/dev/dri` gets this server's device of that name, where apps here may have it. A container given an NVIDIA GPU gets none, since GPUs here are Intel's and AMD's.

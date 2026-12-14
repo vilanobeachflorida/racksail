@@ -769,7 +769,7 @@ func (b *builder) shareWarnings(key string, s Share, si *capabilities.ShareItem)
 	}
 	switch {
 	case s.Defaults:
-		b.warn(key, "No settings of the share %s were ever saved on the old server, which serves such a share to everyone over SMB, guests changing its files: here guests only read them, until you set who may reach it on its page.", s.Name)
+		b.warn(key, "No settings of the share %s were ever saved on the old server, which since Unraid 6.10 doesn't export such a share over SMB: here it lets nobody in until you give people access to it on its page.", s.Name)
 	case !smb:
 		b.warn(key, "The share %s wasn't shared over SMB on the old server: here every share is, and it lets nobody in until you give people access to it on its page.", s.Name)
 	case s.Security == "public":

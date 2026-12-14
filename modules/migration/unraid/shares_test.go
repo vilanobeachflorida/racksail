@@ -49,7 +49,8 @@ func placeOfData(p *plan, key, data string) string { return p.places[dataKey(key
 // settings file for one only once people save its settings: a share made
 // otherwise, with mkdir or by Docker for a container's path, is found in
 // emhttp's shares.ini or by its folder, read over SSH or with the flash
-// drive here, and comes over with Unraid's defaults.
+// drive here, and comes over with Unraid's defaults, which since 6.10
+// don't export a share over SMB, so it lets nobody in.
 func TestSharesWithoutSettings(t *testing.T) {
 	base := fixtureFiles(t)
 	userFolders := []string{"appdata", "backups", "domains", "downloads", "media", "system"}
@@ -62,13 +63,14 @@ func TestSharesWithoutSettings(t *testing.T) {
 	} {
 		p := planOf(t, f, Options{Network: true})
 		downloads := itemOf(t, p, "share:downloads").Share
-		if !slices.Equal(downloads.Protocols, []string{"smb"}) || !downloads.Guest || len(downloads.Users) != 0 {
+		if len(downloads.Protocols) != 0 || downloads.Guest || len(downloads.Users) != 0 {
 			t.Errorf("%s: downloads comes over as %+v", name, downloads)
 		}
 		if got := p.paths[dataKey("share:downloads", "files")]; got != "/mnt/user/downloads" {
 			t.Errorf("%s: downloads is read from %q", name, got)
 		}
-		if !hasWarning(p, "No settings of the share downloads were ever saved", "everyone over SMB") || hasWarning(p, "Guests could change the files of the share downloads") {
+		if !hasWarning(p, "No settings of the share downloads were ever saved", "lets nobody in") || hasWarning(p, "Guests could change the files of the share downloads") ||
+			hasWarning(p, "The share downloads wasn't shared over SMB") {
 			t.Errorf("%s: warnings %+v", name, p.inv.Warnings)
 		}
 		if hasWarning(p, "aren't found") {
