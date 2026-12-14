@@ -21,10 +21,28 @@ import (
 // needs them.
 type runtimeReconciler struct{ m *Module }
 
+var _ reconcile.Notifier = (*runtimeReconciler)(nil)
+
 func (r *runtimeReconciler) Kind() string { return Runtime.Name() }
 
 // Installing runs package managers, which take one change at a time.
 func (r *runtimeReconciler) Concurrency() int { return 1 }
+
+// Notify has the sites on a runtime that moved to a new patch release
+// reconciled again, which restarts them on it, once the runtime's status
+// says so: their reconcile reads the release there, and one that read it
+// before would go on naming the release before until the resync.
+func (r *runtimeReconciler) Notify(_ context.Context, before *store.Resource, _ json.RawMessage) []reconcile.Dependent {
+	sites, ok := r.m.restarts.LoadAndDelete(before.ID)
+	if !ok {
+		return nil
+	}
+	var out []reconcile.Dependent
+	for _, id := range sites.([]store.ID) {
+		out = append(out, reconcile.Dependent{ID: id, Reason: "its runtime moved to a new patch release"})
+	}
+	return out
+}
 
 // patchOf is the patch release a runtime installs: the one it pins, or
 // else the newest of Racksail's pin and, for Node.js, the release
@@ -378,10 +396,12 @@ func (r *runtimeReconciler) Apply(ctx context.Context, req reconcile.Request, pl
 		return st, err
 	}
 	if previous != "" && previous != st.Patch {
-		sites := r.restartSites(ctx, req.Read, obj.Spec)
+		// Notify has the sites reconciled once this status is stored.
+		sites := r.sitesOn(ctx, req.Read, obj.Spec)
+		r.m.restarts.Store(obj.ID, sites)
 		r.m.publish(ctx, eventRuntimeUpdated, events.Event{Subject: obj.ID, Kind: Runtime.Name(), Scope: obj.Scope,
 			Message: info.Title + " " + obj.Spec.Version + " moved from " + previous + " to " + st.Patch + "."},
-			RuntimeUpdated{Runtime: obj.Spec.Name, Version: obj.Spec.Version, From: previous, To: st.Patch, Sites: sites})
+			RuntimeUpdated{Runtime: obj.Spec.Name, Version: obj.Spec.Version, From: previous, To: st.Patch, Sites: len(sites)})
 	}
 	if next := patchOf(obj.Spec, st); st.Installed && st.Patch != "" && next != st.Patch {
 		// A newer release is there to move to; the next reconcile installs it.
@@ -448,15 +468,15 @@ func learnReleases(st *RuntimeStatusFull, results []agent.StepResult, now time.T
 	}
 }
 
-// restartSites has every site on a runtime reconciled again, which
-// restarts them on its new patch release, and says how many there are.
-func (r *runtimeReconciler) restartSites(ctx context.Context, rd store.Reader, spec RuntimeSpec) int {
-	n := 0
+// sitesOn lists the sites on a runtime, which restart on its new patch
+// release once reconciled again.
+func (r *runtimeReconciler) sitesOn(ctx context.Context, rd store.Reader, spec RuntimeSpec) []store.ID {
+	var out []store.ID
 	q := store.Query{Kind: Site.Name(), Limit: store.MaxLimit}
 	for {
 		page, err := rd.List(ctx, q)
 		if err != nil {
-			return n
+			return out
 		}
 		for _, res := range page.Items {
 			s, err := Site.Decode(res)
@@ -464,12 +484,11 @@ func (r *runtimeReconciler) restartSites(ctx context.Context, rd store.Reader, s
 				continue
 			}
 			if runtimeNameOf(s.Spec) == spec.Name && s.Spec.Runtime.Version == spec.Version && s.Spec.Runtime.Build == spec.Build && !buildsRuntime(s.Spec) {
-				r.m.svc().Modules.Enqueue(s.ID, spec.Name+" moved to a new patch release")
-				n++
+				out = append(out, s.ID)
 			}
 		}
 		if page.Next == "" {
-			return n
+			return out
 		}
 		q.Cursor = page.Next
 	}

@@ -231,6 +231,46 @@ func TestNodeFollowsItsReleases(t *testing.T) {
 	}
 }
 
+// The sites on a line that moved to a newer patch release are reconciled
+// once the line's status says so, through the queue, and say which
+// release they run on now.
+func TestSitesFollowTheirRuntimesRelease(t *testing.T) {
+	e := newTestEnv(t)
+	s := e.create(t, SiteSpec{Name: "app", Domains: []SiteDomain{{Name: "app.example.com"}}, Stack: StackNode, Runtime: RuntimeRef{Version: "24"},
+		Processes: []Process{{Name: "web", Command: "node server.js"}}}, nil)
+	pinned := e.runtimeOf(t, RuntimeNode, "24").Status.Patch
+	tried := bumpPatch(pinned, 1)
+	index, _ := json.Marshal([]map[string]any{
+		{"version": "v" + tried, "date": time.Now().Add(-10 * 24 * time.Hour).Format(time.DateOnly), "security": false},
+		{"version": "v" + pinned, "date": "2026-01-06", "security": false},
+	})
+	e.Machine.SetDownload(nodeIndexURL, index)
+
+	// The queue's first pass has the line learn of the release, and the
+	// reconcile that asks for installs it.
+	run, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Runner.Run(run, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		rt := e.site(t, s.ID).Status.Runtime
+		if rt != nil && rt.Patch == tried {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the site still says it runs on %+v; Node 24 is at %s", rt, e.runtimeOf(t, RuntimeNode, "24").Status.Patch)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // bumpPatch makes a patch release some numbers after another.
 func bumpPatch(v string, n int) string {
 	parts := strings.Split(v, ".")

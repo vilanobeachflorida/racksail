@@ -41,6 +41,9 @@ type Module struct {
 	// verifyNow holds what checking a site's domains on request found,
 	// until its reconcile records it.
 	verifyNow sync.Map
+	// restarts holds the sites on a runtime that moved to a new patch
+	// release, until the runtime's status saying so is stored.
+	restarts sync.Map
 
 	// certificates wakes followCertificates when what an uploaded
 	// certificate installed changes.
