@@ -6,7 +6,8 @@
 //   - the commit rules in conventions.md are those the Sign-off workflow
 //     enforces and the contributing guides repeat, and the commits that
 //     aren't pushed yet keep them: their subjects are short, and merges
-//     keep none of the conflict notes git adds;
+//     keep none of the conflict notes git adds. make check runs these
+//     tests afresh, since go test doesn't see the commits change;
 //   - decision R4 names every license the license check lets through, and
 //     decision D1 every directory of Racksail's the installer makes, the
 //     system disk mounts and the core names;
