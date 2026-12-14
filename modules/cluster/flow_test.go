@@ -197,8 +197,18 @@ func clusterOfTwoOn(t *testing.T, release string, opts modulestest.Options, netw
 	}
 	e.Settle(t)
 	// What moves between servers is reconciled from the runner's queue, as
-	// the panel works it.
+	// the panel works it. Its first pass reconciles web2 again, which reads
+	// the release from web2's agent, so the test starts once that pass is
+	// done: a reconcile of it would put back a release the test gave web2.
 	go e.Runner.Run(ctx, time.Hour)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if st := e.Runner.Stats(); st.Resyncs > 0 && st.Queued == 0 && st.Running == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the queue never finished its first pass: %+v", e.Runner.Stats())
+		}
+	}
 	return e, m, id, machine
 }
 
