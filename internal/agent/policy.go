@@ -134,13 +134,16 @@ func GuardFiles(dir string) {
 
 // KeepPrivate keeps a directory below the write roots that holds secrets
 // made on the server, such as a VPN's private keys a service reads from
-// there, from every operation's path, so the panel can neither read them
-// nor put its own in their place: nothing reads, writes, removes or links
-// anything at or in it, nothing writes or copies a directory that holds
-// it, and the directories that hold it stay root's. Its module's own
-// operations reach it through env.System.Files, and those that keep the
-// server's data and put it back, as backups do, with CheckReadPrivate and
-// CheckWritePrivate. Call it from an init function.
+// there, from every operation's path, so the panel's file operations can
+// neither read them nor put others in their place: nothing reads, writes,
+// removes or links anything at or in it, nothing writes or copies a
+// directory that holds it, and the directories that hold it stay root's.
+// Its module's own operations reach it through env.System.Files, and those
+// that keep the server's data and put it back, as backups do, with
+// CheckReadPrivate and CheckWritePrivate. Backups keep it encrypted with
+// the backup key, which the panel holds, so whoever holds that key can
+// read it there; a restore puts back only what it restored itself, never
+// what the panel staged. Call it from an init function.
 func KeepPrivate(dir string) {
 	if err := cleanAbs(dir); err != nil || dir == "/" {
 		registry.Lock()
@@ -455,6 +458,40 @@ func CheckReadPrivate(p string) error { return readable(p, true) }
 // CheckWritePrivate is CheckWrite for a module's operation that puts the
 // server's data back, as a restore does, private directories included.
 func CheckWritePrivate(p string) error { return writable(p, true) }
+
+// IsPrivate reports whether p is or is inside a directory KeepPrivate
+// keeps.
+func IsPrivate(p string) bool { return isPrivate(p) }
+
+// ReachesPrivate reports whether p is, is inside or holds a directory
+// KeepPrivate keeps, which writing or copying p as a whole reaches.
+func ReachesPrivate(p string) bool { return holdsPrivate(p) }
+
+// PrivateParts lists what of the tree at p is private: p itself when it
+// is or is inside a directory KeepPrivate keeps, and otherwise the private
+// directories inside it, outermost only. A restore puts those back only as
+// the backup itself holds them.
+func PrivateParts(p string) []string {
+	policy.RLock()
+	defer policy.RUnlock()
+	if under(p, policy.private) {
+		return []string{p}
+	}
+	var inside []string
+	for _, d := range policy.private {
+		if p == "/" || strings.HasPrefix(d, p+"/") {
+			inside = append(inside, d)
+		}
+	}
+	var out []string
+	for _, d := range inside {
+		if !slices.ContainsFunc(inside, func(o string) bool { return strings.HasPrefix(d, o+"/") }) {
+			out = append(out, d)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // Beneath returns the view of files a module's operation on p works
 // through: everything below p's managed root, reached without following a

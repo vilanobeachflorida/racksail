@@ -514,8 +514,15 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 		}
 	}
 	staging := restoreStaging(obj.ID)
+	// What goes back in a private directory, such as the VPN's keys, is
+	// put back from what the restore keeps aside of it where only the
+	// agent reaches.
+	putBack := slices.ContainsFunc(w.places, func(pl placement) bool { return agent.ReachesPrivate(pl.To) })
 	defer func() {
 		_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), client, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{})
+		if putBack {
+			_, _ = ForgetRestored.Call(context.WithoutCancel(ctx), client, RestoredInput{Target: staging}, agent.CallOptions{})
+		}
 	}()
 	sources := map[string]string{}
 	switch point.Source {
@@ -528,7 +535,7 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 			include = append(include, l.Dumps)
 		}
 		r.Progress(int64(3*step), int64(3*steps), "Bringing the data back from "+repo.Name+where)
-		res, err := RestoreFiles.Call(ctx, client, RestoreInput{Repo: repo, Snapshot: point.Snapshot, Include: dedupe(include), Target: staging, Verify: true, Foreground: true}, agent.CallOptions{Owner: obj.ID})
+		res, err := RestoreFiles.Call(ctx, client, RestoreInput{Repo: repo, Snapshot: point.Snapshot, Include: dedupe(include), Target: staging, Verify: true, Foreground: true, PutBack: putBack}, agent.CallOptions{Owner: obj.ID})
 		if err != nil {
 			return out, err
 		}

@@ -488,6 +488,13 @@ func checkBinds(binds []agent.Snapshot) error {
 		if !strings.Contains(b.Path, "/.snapshots/racksail/"+labelRun) && !strings.Contains(b.Path, "/.snapshots/racksail/"+labelReplica) {
 			return fmt.Errorf("%s isn't a snapshot taken for a backup", b.Path)
 		}
+		// A snapshot of a subvolume that holds a private directory is the
+		// agent's alone, never one of these, and restic reads the private
+		// directories as they are: shown in their place, a directory the
+		// panel filled would go into the backup as their contents.
+		if agent.ReachesPrivate(b.Source) {
+			return fmt.Errorf("%s holds a private directory, which a backup reads where it is", b.Source)
+		}
 		if err := agent.CheckRead(b.Path); err != nil {
 			return err
 		}
@@ -913,6 +920,10 @@ type RestoreInput struct {
 	// Foreground restores at a priority above backups', for restores
 	// someone waits for.
 	Foreground bool `json:"foreground,omitempty" doc:"Whether the restore runs above the lowest priority, as one someone waits for"`
+	// PutBack says PlaceFiles puts what is restored in place afterwards,
+	// so what it holds of the private directories is restored a second
+	// time, where only the agent reaches.
+	PutBack bool `json:"putBack,omitempty" doc:"Whether what is restored is put in place afterwards: what it holds of the private directories is then restored a second time where only the agent reaches, which is all PlaceFiles puts back in them"`
 }
 
 // Validate implements agent.Input.
@@ -956,7 +967,9 @@ var RestoreFiles = agent.Register(agent.Def[RestoreInput, RestoreResult]{
 	Name:    "backups.RestoreFiles",
 	Summary: "Restore from a backup into a directory",
 	Description: "Restores paths of a backup, or all of it, into a directory of the backups' own, each below it at the path it had, " +
-		"with its owner and mode, reading every file back when asked. The module puts what it restored in place from there.",
+		"with its owner and mode, reading every file back when asked. The module puts what it restored in place from there. " +
+		"For a restore put back in place, what the backup holds of the private directories, such as the VPN's keys, is restored a second time " +
+		"into the agent's own state, which no operation reaches by path, and PlaceFiles puts those directories back from there alone.",
 	Sensitive: true,
 	Effects: func(in RestoreInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "restore", Target: in.Target, Detail: strings.Join(in.Include, ", ")}}
@@ -984,16 +997,22 @@ var RestoreFiles = agent.Register(agent.Def[RestoreInput, RestoreResult]{
 			priority = priorityRestore
 			args = append(args, "--retry-lock="+restoreLockWait)
 		}
-		out, err := runRestic(ctx, env, unitRun{
+		u := unitRun{
 			Unit: newUnit("restore", in.Repo.Name), Description: "Restore from " + in.Repo.Name, Repo: in.Repo,
 			Args: args, Writable: append(writableFor(in.Repo), in.Target), Priority: priority,
-		})
+		}
+		out, err := runRestic(ctx, env, u)
 		if err != nil {
 			return RestoreResult{}, err
 		}
 		sum, err := parseRestore(out.Stdout)
 		if err != nil {
 			return RestoreResult{}, ErrRestic.New("action", "restore", "destination", in.Repo.Name, "reason", err.Error())
+		}
+		if in.PutBack {
+			if err := keepPrivateAside(ctx, env, in, u); err != nil {
+				return RestoreResult{}, err
+			}
 		}
 		effect.DiskBytes = sum.BytesRestored
 		return RestoreResult{Result: agent.Changed(effect), Summary: sum}, nil

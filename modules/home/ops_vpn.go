@@ -24,6 +24,8 @@ func init() {
 	// The server's private keys are made here and read by networkd: the
 	// panel's file operations can neither read them nor put a key of its
 	// own in their place, and only these operations and backups reach them.
+	// Backups keep them encrypted with the backup key the panel holds, and
+	// a restore puts back only the keys a backup holds.
 	agent.KeepPrivate(wireGuardDir)
 }
 
@@ -74,7 +76,8 @@ var EnsureWireGuardKey = agent.Register(agent.Def[InterfaceInput, KeyOutput]{
 	Name:    "home.EnsureWireGuardKey",
 	Summary: "Make the VPN server's key",
 	Description: "Makes the private key of a WireGuard interface on the server the first time, readable only by root and systemd-networkd, and answers with its public key, " +
-		"which peers' configurations carry. The private key never leaves the server but in its backups: the agent's file operations can neither read nor replace it.",
+		"which peers' configurations carry. The agent's file operations can neither read nor replace the private key. It leaves the server only in its backups, " +
+		"encrypted with the backup key, which whoever holds that key can read it from, and a restore puts back only the key a backup holds.",
 	Effects: func(in InterfaceInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: ServerKeyPath(in.Interface), Detail: "a new private key"}}
 	},
