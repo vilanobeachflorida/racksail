@@ -71,9 +71,9 @@ func (m *Module) agentOf(ctx context.Context, server store.ID) (agent.Client, er
 	if s.Status.JoinedAt == nil {
 		return nil, ErrServerOffline.New("server", s.Spec.Name)
 	}
-	// A server whose release doesn't work with the panel's gets no work,
-	// which could mean something else there than here, until it is
-	// upgraded; only upgrading it reaches it then.
+	// A server whose release, or whose agent's protocol, doesn't work with
+	// the panel's gets no work, which could mean something else there than
+	// here, until it is upgraded; only upgrading it reaches it then.
 	if !upgrading(ctx) && (s.Status.Skew == SkewUnsupported || s.Status.Skew == SkewAhead) {
 		_, reason := SkewOf(updates.Build().Version, s.Status.Version, s.Status.Protocol)
 		return nil, ErrSkew.New("server", s.Spec.Name, "version", s.Status.Version, "panel", updates.Build().Version, "reason", reason)
