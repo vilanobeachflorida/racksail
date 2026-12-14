@@ -1089,11 +1089,13 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 		return nil, err
 	}
 	want := map[string]bool{}
-	var keyFiles []string
+	var certs, files []string
 	for _, it := range items {
 		want[it.Key] = true
 		if it.Type == capabilities.ItemCertificate {
-			keyFiles = append(keyFiles, keyDir+"/"+strings.TrimPrefix(it.Key, string(capabilities.ItemCertificate)+":")+".key")
+			domain := strings.TrimPrefix(it.Key, string(capabilities.ItemCertificate)+":")
+			certs = append(certs, domain)
+			files = append(files, keyDir+"/"+domain+".key", certDir+"/"+domain+".bundle")
 		}
 	}
 	var out []capabilities.ArchiveSecret
@@ -1119,13 +1121,17 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 			add(source.Key(capabilities.ItemSFTPUser, u.Login), "passwordHash", h)
 		}
 	}
-	keys, err := im.s.ReadFiles(ctx, keyFiles)
+	read, err := im.s.ReadFiles(ctx, files)
 	if err != nil {
 		return nil, err
 	}
-	for p, data := range keys {
-		domain := strings.TrimSuffix(strings.TrimPrefix(p, keyDir+"/"), ".key")
-		add(source.Key(capabilities.ItemCertificate, domain), "key", string(data))
+	for _, domain := range certs {
+		k := source.Key(capabilities.ItemCertificate, domain)
+		add(k, "key", string(read[keyDir+"/"+domain+".key"]))
+		// The authorities that signed it are in a bundle of their own,
+		// which the copy of its file leaves behind, so its chain comes
+		// with the key.
+		add(k, "chain", Chain(srv.certs[domain], read[certDir+"/"+domain+".bundle"]))
 	}
 	return out, nil
 }

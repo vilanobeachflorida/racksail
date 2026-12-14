@@ -1,8 +1,16 @@
 package cwp
 
 import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseVhosts(t *testing.T) {
@@ -101,6 +109,103 @@ func FuzzPrivileges(f *testing.F) {
 			if p == "GRANT OPTION" {
 				t.Fatal("GRANT OPTION came over")
 			}
+		}
+	})
+}
+
+// issued is a certificate and the key it was made with.
+type issued struct {
+	cert *x509.Certificate
+	key  ed25519.PrivateKey
+	pem  string
+}
+
+// issue makes a certificate for name, signed by parent, or by itself when
+// parent is nil: an authority's when ca, and otherwise a site's, for name
+// and its www.
+func issue(t *testing.T, name string, ca bool, parent *issued) *issued {
+	t.Helper()
+	sum := sha256.Sum256([]byte("issue " + name))
+	key := ed25519.NewKeyFromSeed(sum[:])
+	tmpl := &x509.Certificate{
+		SerialNumber: new(big.Int).SetBytes(sum[:8]), Subject: pkix.Name{CommonName: name},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(0, 3, 0), BasicConstraintsValid: true, IsCA: ca,
+	}
+	if ca {
+		tmpl.KeyUsage = x509.KeyUsageCertSign
+	} else {
+		tmpl.KeyUsage, tmpl.DNSNames = x509.KeyUsageDigitalSignature, []string{name, "www." + name}
+	}
+	signer, signerKey := tmpl, key
+	if parent != nil {
+		signer, signerKey = parent.cert, parent.key
+	}
+	der, err := x509.CreateCertificate(nil, tmpl, signer, key.Public(), signerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &issued{cert: cert, key: key, pem: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))}
+}
+
+// The chain a site serves is its certificate and the authorities of
+// CWP's bundle on the way to a root, in that order, whatever order the
+// bundle lists them in and whatever else it holds, without the root
+// itself, which browsers have.
+func TestChain(t *testing.T) {
+	root := issue(t, "Racksail Test Root", true, nil)
+	mid := issue(t, "Racksail Test CA", true, root)
+	leaf := issue(t, "shop.racksail.com", false, mid)
+	other := issue(t, "Another CA", true, issue(t, "Another Root", true, nil))
+	for _, c := range []struct {
+		name         string
+		cert, bundle string
+		want         []*issued
+	}{
+		{"a bundle of the authorities", leaf.pem, mid.pem + root.pem, []*issued{leaf, mid}},
+		{"a bundle from the root down", leaf.pem, root.pem + "\n" + mid.pem, []*issued{leaf, mid}},
+		{"a bundle with the certificate too", leaf.pem, leaf.pem + mid.pem, []*issued{leaf, mid}},
+		{"a certificate with its chain", leaf.pem + mid.pem, mid.pem, []*issued{leaf, mid}},
+		{"another authority's bundle", leaf.pem, other.pem, []*issued{leaf}},
+		{"no bundle", leaf.pem, "", []*issued{leaf}},
+		{"text around the bundle's certificates", leaf.pem, "subject=CN = Racksail Test CA\n" + mid.pem + "# the end\n", []*issued{leaf, mid}},
+		{"no certificate", "", mid.pem, nil},
+	} {
+		var want strings.Builder
+		for _, w := range c.want {
+			want.WriteString(w.pem)
+		}
+		if got := Chain([]byte(c.cert), []byte(c.bundle)); got != want.String() {
+			t.Errorf("%s: the chain is\n%s", c.name, got)
+		}
+	}
+}
+
+func FuzzChain(f *testing.F) {
+	f.Add([]byte("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"), []byte(""))
+	f.Fuzz(func(t *testing.T, cert, bundle []byte) {
+		chain := Chain(cert, bundle)
+		if chain == "" {
+			return
+		}
+		n := 0
+		for rest := []byte(chain); ; n++ {
+			var b *pem.Block
+			if b, rest = pem.Decode(rest); b == nil {
+				if len(rest) > 0 {
+					t.Fatalf("something after the chain's certificates: %q", rest)
+				}
+				break
+			}
+			if b.Type != "CERTIFICATE" {
+				t.Fatalf("the chain holds a %s", b.Type)
+			}
+		}
+		if n == 0 || n > maxChain {
+			t.Fatalf("the chain holds %d certificates", n)
 		}
 	})
 }

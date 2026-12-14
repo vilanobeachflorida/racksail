@@ -194,6 +194,57 @@ type Certificate struct {
 	NotAfter time.Time
 }
 
+// maxChain is how many certificates a chain holds at most, as many as an
+// uploaded certificate's here.
+const maxChain = 10
+
+// Chain is the chain a site serves, in PEM: the first certificate of
+// cert, then the authorities on the way from it to a root, from those
+// cert and bundle hold, without the root itself, which clients have. CWP
+// keeps a certificate's authorities in a bundle beside it, in the order
+// the authority sent them, and a bundle may hold the certificate or the
+// root too. It is empty when cert holds no certificate.
+func Chain(cert, bundle []byte) string {
+	own := certificates(cert)
+	if len(own) == 0 {
+		return ""
+	}
+	chain := own[:1:1]
+	pool := slices.Concat(own[1:], certificates(bundle))
+	for len(chain) < maxChain {
+		last := chain[len(chain)-1]
+		i := slices.IndexFunc(pool, func(c *x509.Certificate) bool {
+			return bytes.Equal(c.RawSubject, last.RawIssuer) && !bytes.Equal(c.RawSubject, c.RawIssuer) && !slices.ContainsFunc(chain, c.Equal)
+		})
+		if i < 0 {
+			break
+		}
+		chain = append(chain, pool[i])
+	}
+	var out bytes.Buffer
+	for _, c := range chain {
+		out.Write(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw}))
+	}
+	return out.String()
+}
+
+// certificates are the certificates of a PEM file that can be read, in
+// the order it holds them.
+func certificates(data []byte) []*x509.Certificate {
+	var out []*x509.Certificate
+	for len(data) > 0 {
+		var b *pem.Block
+		b, data = pem.Decode(data)
+		if b == nil {
+			break
+		}
+		if c, err := x509.ParseCertificate(b.Bytes); err == nil && b.Type == "CERTIFICATE" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // ParseCertificate reads the first certificate of a PEM file.
 func ParseCertificate(data []byte) (Certificate, bool) {
 	for len(data) > 0 {

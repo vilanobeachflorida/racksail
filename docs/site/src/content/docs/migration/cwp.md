@@ -23,7 +23,7 @@ Choose **CentOS Web Panel** when you start the migration, and sign in as `root`,
 | Automatic replies | Automatic replies, with their subjects, text and dates |
 | DNS zones | Zones with their records while the [DNS](../../modules/dns/) module is on, the records that pointed at the CWP server pointing here; the SOA and the apex's name servers are this server's own |
 | Cron jobs | Scheduled jobs of the sites whose files they run, from each account's crontab |
-| SSL certificates and keys | [Uploaded certificates](../../modules/web/#uploaded-certificates) of the accounts, from `/etc/pki/tls`, each serving its site's names until it expires |
+| SSL certificates and keys | [Uploaded certificates](../../modules/web/#uploaded-certificates) of the accounts, from `/etc/pki/tls`, with the authorities of their bundles, each serving its site's names until it expires |
 | FTP users | SFTP users while the [Files](../../modules/files/) module is on, since Racksail doesn't serve FTP, each kept to the folder of the account's files it was kept to on CWP |
 
 Passwords keep working: mailboxes, database users and FTP users come over with the hashes CWP and Pure-FTPd keep, written as `{SHA512-CRYPT}`, `{MD5-CRYPT}` and the like. A hash Racksail can't use is listed in the plan, and its owner sets a new password.

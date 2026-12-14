@@ -2,7 +2,9 @@ package cwp
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"io/fs"
 	"reflect"
 	"slices"
@@ -580,5 +582,47 @@ func TestDatabaseHashesOnOlderMariaDB(t *testing.T) {
 		if got := usersQuery(version); got != want {
 			t.Errorf("on %q the users are read with %s, want %s", version, got, want)
 		}
+	}
+}
+
+// A certificate comes over with the authorities that signed it, which CWP
+// keeps in a bundle beside it, as its vhost's SSLCertificateChainFile, so
+// the site serves the chain browsers need here too.
+func TestCertificateChain(t *testing.T) {
+	root := issue(t, "Racksail Test Root", true, nil)
+	mid := issue(t, "Racksail Test CA", true, root)
+	leaf := issue(t, "example.net", false, mid)
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(leaf.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := changed(t, map[string]string{
+		"files/etc/pki/tls/certs/example.net.cert":   leaf.pem,
+		"files/etc/pki/tls/certs/example.net.bundle": mid.pem + root.pem,
+		"files/etc/pki/tls/private/example.net.key":  string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8})),
+	})
+	imp, _ := openOn(t, "192.0.2.16", files, Queries)
+	ctx := context.Background()
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := inv.Accounts[0].Items
+	if find(items, "certificate:example.net") == nil {
+		t.Fatal("example.net's certificate isn't in the scan")
+	}
+	secrets, err := imp.Secrets(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range secrets {
+		got[s.Item+" "+s.Name] = s.Value
+	}
+	if c := got["certificate:example.net chain"]; c != leaf.pem+mid.pem {
+		t.Errorf("example.net's chain is\n%s", c)
+	}
+	if k := got["certificate:example.net key"]; !strings.Contains(k, "PRIVATE KEY") {
+		t.Errorf("example.net's key = %q", k)
 	}
 }
