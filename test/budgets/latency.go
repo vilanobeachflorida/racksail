@@ -57,6 +57,12 @@ var beyond = map[string]string{
 	"getMarketplaceItem":   "it fetches the item and its catalog's signed index",
 }
 
+// scraped are the gets that programs read rather than screens. The budget
+// is a screen's, so the latency round leaves them out.
+var scraped = map[string]string{
+	"getMonitoringPrometheus": "a Prometheus server scrapes it; no screen reads it",
+}
+
 // kindRead says whether an operation reads one resource of a kind: its get
 // or its history, which must be timed whenever the kind has resources.
 func kindRead(op operation) bool {
@@ -92,10 +98,12 @@ func percentile(sorted []time.Duration, p float64) time.Duration {
 	return sorted[min(max(rank, 1), len(sorted))-1]
 }
 
-// Why a read the budget covers wasn't timed.
+// Why a list or get wasn't timed.
 const (
 	// It asks beyond the server, as beyond says.
 	whyBeyond = "beyond"
+	// Programs read it rather than screens, as scraped says.
+	whyScraped = "scraped"
 	// Its module is off, so the scenario has nothing of it to read.
 	whyOff = "off"
 	// The kind is one the data leaves empty, as unfilled says.
@@ -112,7 +120,7 @@ const (
 	whyMissing = "missing"
 )
 
-// Untimed is a read the budget covers that wasn't timed, and why.
+// Untimed is a list or get that wasn't timed, and why.
 type Untimed struct {
 	ID     string `json:"id"`
 	Kind   string `json:"kind,omitempty"`
@@ -209,6 +217,8 @@ func measureLatency(ctx context.Context, p *panel, requests int) (LatencyResult,
 			m.result.Outside = append(m.result.Outside, op.ID)
 		case covered(op) && beyond[op.ID] != "":
 			m.result.Untimed = append(m.result.Untimed, Untimed{ID: op.ID, Kind: op.Kind, Reason: whyBeyond, Detail: beyond[op.ID]})
+		case covered(op) && scraped[op.ID] != "":
+			m.result.Untimed = append(m.result.Untimed, Untimed{ID: op.ID, Kind: op.Kind, Reason: whyScraped, Detail: scraped[op.ID]})
 		case covered(op):
 			if err := m.measure(ctx, op); err != nil {
 				return m.result, fmt.Errorf("%s: %w", op.ID, err)

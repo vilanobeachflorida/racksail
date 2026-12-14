@@ -62,6 +62,7 @@ func sampleReport(t *testing.T) *Report {
 		Untimed: []Untimed{
 			{ID: "getCoreUser", Kind: "core.user", Reason: whyMissing, Detail: "it had nothing to get, though its module is on"},
 			{ID: "getWebSiteDns", Kind: "web.site", Reason: whyBeyond, Detail: beyond["getWebSiteDns"]},
+			{ID: "getMonitoringPrometheus", Reason: whyScraped, Detail: scraped["getMonitoringPrometheus"]},
 			{ID: "getMailDomain", Kind: "mail.domain", Reason: whyOff, Detail: "the mail module is off"},
 			{ID: "listMailDomains", Kind: "mail.domain", Reason: whyOff, Detail: "the mail module is off"},
 			{ID: "getCoreAddon", Kind: "core.addon", Reason: whyExcused, Detail: unfilled["core.addon"]},
@@ -105,10 +106,11 @@ func TestReportSaysWhatWasMissedAndWhatWasntTimed(t *testing.T) {
 		"0 failed, 1 through known faults",
 		"data, jobs: failed through known faults, which don't fail the run: Make an archive of the account (backups.archive, job_1)",
 		"not held to the budget: not Linux",
-		"list and get, coverage: timed 2 of the 9 lists and gets in the catalog; missed getCoreUser",
+		"list and get, coverage: timed 2 of the 10 lists and gets in the catalog; missed getCoreUser",
 		"over budget: listJobs (/api/v1/jobs), 120.0 ms at the 95th percentile, 130.0 ms at most",
 		"MISSED: getCoreUser, of core.user: it had nothing to get, though its module is on",
 		"not timed, they ask beyond the server: getWebSiteDns (it asks outside name servers)",
+		"not timed, programs read them rather than screens: getMonitoringPrometheus (a Prometheus server scrapes it; no screen reads it)",
 		"not timed, their modules are off: 2 reads",
 		"not timed, the data leaves their kinds empty: getCoreAddon (core.addon: " + unfilled["core.addon"] + ")",
 		"not timed, nothing to read: getJob (/api/v1/jobs is empty)",
@@ -142,7 +144,7 @@ func TestReportWritesTextAndJSON(t *testing.T) {
 	}
 	l := back.Scenarios[0].Latency
 	if len(back.Scenarios) != 1 || l.Operations[0].P95 != 120*time.Millisecond || back.Binary != r.Binary ||
-		len(l.Untimed) != 7 || l.Untimed[0].Reason != whyMissing || !l.Untimed[0].Missed() {
+		len(l.Untimed) != 8 || l.Untimed[0].Reason != whyMissing || !l.Untimed[0].Missed() {
 		t.Errorf("report.json = %s", data)
 	}
 	text, err := os.ReadFile(filepath.Join(dir, "report.txt"))

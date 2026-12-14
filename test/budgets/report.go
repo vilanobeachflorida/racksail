@@ -105,6 +105,9 @@ func writeUntimed(b *strings.Builder, l LatencyResult) {
 	if far := l.untimed(whyBeyond); len(far) > 0 {
 		fmt.Fprintf(b, "  not timed, they ask beyond the server: %s\n", list(far, false))
 	}
+	if read := l.untimed(whyScraped); len(read) > 0 {
+		fmt.Fprintf(b, "  not timed, programs read them rather than screens: %s\n", list(read, false))
+	}
 	if off := l.untimed(whyOff); len(off) > 0 {
 		fmt.Fprintf(b, "  not timed, their modules are off: %d reads\n", len(off))
 	}

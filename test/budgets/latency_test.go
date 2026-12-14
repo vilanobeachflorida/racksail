@@ -131,6 +131,7 @@ var fakeOperations = []operation{
 	{ID: "getWebSite", Method: "GET", Path: "/api/v1/web/sites/{id}", Kind: "web.site", Operation: "get"},
 	{ID: "getWebSiteHistory", Method: "GET", Path: "/api/v1/web/sites/{id}/history", Kind: "web.site", Operation: "history"},
 	{ID: "getWebSiteDns", Method: "GET", Path: "/api/v1/web/sites/{id}/dns", Kind: "web.site"},
+	{ID: "getMonitoringPrometheus", Method: "GET", Path: "/api/v1/monitoring/prometheus"},
 	{ID: "getWebAccountUsage", Method: "GET", Path: "/api/v1/web/usage"},
 	{ID: "listCoreAccounts", Method: "GET", Path: "/api/v1/core/accounts", Kind: "core.account", Operation: "list"},
 	{ID: "getCoreAccount", Method: "GET", Path: "/api/v1/core/accounts/{id}", Kind: "core.account", Operation: "get"},
@@ -268,17 +269,18 @@ func TestMeasureLatencyTimesWhatTheDataGivesAndSaysWhyNotTheRest(t *testing.T) {
 		why[u.ID] = u.Reason + ": " + u.Detail
 	}
 	wantWhy := map[string]string{
-		"getWebSiteDns":          whyBeyond + ": " + beyond["getWebSiteDns"],
-		"getCoreUser":            whyMissing + ": it had nothing to get, though its module is on",
-		"getCoreAddon":           whyExcused + ": " + unfilled["core.addon"],
-		"getCorePublication":     whyExcused + ": " + needsModules["core.publication"].why + ", and they are off",
-		"getDnsZone":             whyAnswered + ": 404, core.not_found, for /api/v1/dns/zones/zone_1",
-		"listMailDomains":        whyOff + ": the mail module is off",
-		"getMailDomain":          whyOff + ": the mail module is off",
-		"getHostingAccountUsage": whyOff + ": the hosting module is off",
-		"listFilesTrash":         whyOff + ": the files module is off",
-		"getJob":                 whyEmpty + ": /api/v1/jobs is empty",
-		"getUpload":              whyUnresolved + ": no list gives {upload}",
+		"getWebSiteDns":           whyBeyond + ": " + beyond["getWebSiteDns"],
+		"getMonitoringPrometheus": whyScraped + ": " + scraped["getMonitoringPrometheus"],
+		"getCoreUser":             whyMissing + ": it had nothing to get, though its module is on",
+		"getCoreAddon":            whyExcused + ": " + unfilled["core.addon"],
+		"getCorePublication":      whyExcused + ": " + needsModules["core.publication"].why + ", and they are off",
+		"getDnsZone":              whyAnswered + ": 404, core.not_found, for /api/v1/dns/zones/zone_1",
+		"listMailDomains":         whyOff + ": the mail module is off",
+		"getMailDomain":           whyOff + ": the mail module is off",
+		"getHostingAccountUsage":  whyOff + ": the hosting module is off",
+		"listFilesTrash":          whyOff + ": the files module is off",
+		"getJob":                  whyEmpty + ": /api/v1/jobs is empty",
+		"getUpload":               whyUnresolved + ": no list gives {upload}",
 	}
 	for id, w := range wantWhy {
 		if why[id] != w {
