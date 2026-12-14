@@ -312,17 +312,26 @@ type turn struct {
 func (e *engine) answer(h *hold, t *turn) {
 	go func() {
 		defer h.release()
-		// Nothing above this goroutine would recover a panic, which would
-		// end the whole panel with every job under way: the answer fails
-		// instead.
-		defer func() {
-			if p := recover(); p != nil {
-				e.m.logger().Error("writing an assistant's answer panicked", "conversation", t.conv.ID, "panic", p, "stack", string(debug.Stack()))
-				h.st.publish(StreamEvent{Type: "state", State: "failed", Model: t.model.Ref, Error: streamError(i18n.ErrInternal.New())})
-			}
-		}()
+		defer e.failOnPanic("writing an assistant's answer", t, h.st, nil)
 		e.run(h.ctx, t, h.st)
 	}()
+}
+
+// failOnPanic, deferred in a goroutine that does an answer's work in the
+// background, fails the answer when that work panics: nothing above the
+// goroutine would recover the panic, which would end the whole panel with
+// every job under way. first, when given, runs before the answer is said
+// to have failed.
+func (e *engine) failOnPanic(what string, t *turn, st *convStream, first func()) {
+	p := recover()
+	if p == nil {
+		return
+	}
+	e.m.logger().Error(what+" panicked", "conversation", t.conv.ID, "panic", p, "stack", string(debug.Stack()))
+	if first != nil {
+		first()
+	}
+	st.publish(StreamEvent{Type: "state", State: "failed", Model: t.model.Ref, Error: streamError(i18n.ErrInternal.New())})
 }
 
 // run writes an answer: rounds of the model's text and the tools it calls,
