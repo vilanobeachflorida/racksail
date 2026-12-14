@@ -818,3 +818,33 @@ func TestMailboxForwards(t *testing.T) {
 		t.Error("the forwarder billing@example.com didn't come over")
 	}
 }
+
+// On a CWP server without Apache's virtual hosts, as one that serves its
+// sites with Nginx alone may be, the plan says what the sites come over
+// without: the aliases those name, such as www, and the PHP versions of
+// their handlers, the server's own PHP taking theirs. It said the PHP
+// versions came from CWP's tables, which keep none, and nothing of the
+// aliases.
+func TestNoApacheVirtualHosts(t *testing.T) {
+	files := changed(t, nil)
+	for p := range files {
+		if strings.HasPrefix(p, "files/usr/local/apache/") {
+			delete(files, p)
+		}
+	}
+	imp, _ := openOn(t, "192.0.2.21", files, Queries)
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wp := find(inv.Accounts[0].Items, "site:example.com")
+	if wp == nil || len(wp.Site.Aliases) != 0 || wp.Site.RuntimeVersion != "7.4" {
+		t.Fatalf("example.com = %+v", wp)
+	}
+	if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+		return strings.Contains(w.Message, "/usr/local/apache/conf.d/vhosts") && strings.Contains(w.Message, "without the aliases") &&
+			strings.Contains(w.Message, "the server's own PHP")
+	}) {
+		t.Errorf("no warning says what the sites come over without: %+v", inv.Warnings)
+	}
+}

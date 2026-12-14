@@ -325,7 +325,8 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 	// certificate of every account and site, each read in batches.
 	listing, err := im.s.Output(ctx, "/usr/bin/find", vhostDir, "-maxdepth", "1", "-type", "f", "-name", "*.conf", "-print0")
 	if err != nil {
-		srv.warn("", "Apache's virtual hosts in %s couldn't be listed, so document roots and PHP versions come from CWP's tables: %v", vhostDir, err)
+		srv.warn("", "Apache's virtual hosts in %s couldn't be listed, so sites come over without the aliases they name, such as www, "+
+			"with the document roots CWP's tables keep, and on the server's own PHP rather than their handlers' versions: %v", vhostDir, err)
 	}
 	vhostFiles := source.ParseFind0(listing)
 	files, err := im.s.ReadFiles(ctx, vhostFiles)
