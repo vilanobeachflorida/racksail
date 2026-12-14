@@ -97,6 +97,11 @@ func (m *Manager) RefreshUsage(ctx context.Context, id string) error {
 		st.Since = &now
 	}
 	st.State, st.Usage, st.Servers = state, usage, servers
+	// The status is stored before the state changes, so whoever sees the
+	// new state finds the usage that led to it in the status too.
+	if err := store.SetStatus(ctx, svc.Store, rid, st); err != nil {
+		return err
+	}
 	m.setState(id, state)
-	return store.SetStatus(ctx, svc.Store, rid, st)
+	return nil
 }
