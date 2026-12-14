@@ -61,6 +61,24 @@ func TestLifecycle(t *testing.T) {
 	)
 }
 
+// sliceLimits reads the limits of an account's slice from its unit file.
+func sliceLimits(t *testing.T, e *env, slug string) map[string]string {
+	t.Helper()
+	data, err := e.Machine.Backend().Files.ReadFile(context.Background(), system.UnitDir+"/"+system.AccountSlice(slug), 0)
+	if err != nil {
+		t.Fatalf("the slice of %s: %v", slug, err)
+	}
+	unit, err := system.ParseUnitFile(data)
+	if err != nil {
+		t.Fatalf("the slice of %s: %v", slug, err)
+	}
+	out := map[string]string{}
+	for _, entry := range unit.Section("Slice").Entries {
+		out[entry.Key] = entry.Value
+	}
+	return out
+}
+
 // A plan's resources become the account's slice limits, its disk limit the
 // quota of the account's files, and changing the plan changes them both.
 func TestPlanReachesTheAccount(t *testing.T) {
@@ -74,9 +92,9 @@ func TestPlanReachesTheAccount(t *testing.T) {
 	if want := starter.Resources.AccountLimits(); a.Spec.Limits != want {
 		t.Errorf("account limits = %+v, want %+v", a.Spec.Limits, want)
 	}
-	slice, err := e.Machine.Backend().Units.ResourceControl(ctx, system.AccountSlice("acme"), false)
-	if err != nil || slice["MemoryMax"] != "1073741824" || slice["CPUQuota"] == "" {
-		t.Errorf("slice limits = %v, %v", slice, err)
+	// The slice's limits are in its unit file, as systemd keeps them.
+	if slice := sliceLimits(t, e, "acme"); slice["MemoryMax"] != "1073741824" || slice["CPUQuota"] == "" {
+		t.Errorf("slice limits = %v", slice)
 	}
 	q, err := e.Machine.Backend().Btrfs.Quota(ctx, system.AccountDir("acme"))
 	if err != nil || q.LimitBytes != 5*gib {
@@ -97,6 +115,9 @@ func TestPlanReachesTheAccount(t *testing.T) {
 	a, _ = account.Kind.Get(ctx, e.Store, acct)
 	if a.Spec.Limits.MemoryMax != 2*gib {
 		t.Errorf("account limits after the plan grew = %+v", a.Spec.Limits)
+	}
+	if slice := sliceLimits(t, e, "acme"); slice["MemoryMax"] != "2147483648" {
+		t.Errorf("slice limits after the plan grew = %v", slice)
 	}
 	if q, _ := e.Machine.Backend().Btrfs.Quota(ctx, system.AccountDir("acme")); q.LimitBytes != 20*gib {
 		t.Errorf("quota after the plan grew = %+v", q)
