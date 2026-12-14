@@ -131,6 +131,60 @@ func TestCoveredAlerts(t *testing.T) {
 	}
 }
 
+// A source covers alerts only when its own items were read: while it
+// can't be read, or is still being checked, the alerts it would cover
+// show, so what it stands for isn't lost with its items.
+func TestAlertsShowWhileTheirSourceCantBeRead(t *testing.T) {
+	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+	alerts := &fixed{items: []Item{
+		{ID: "alert:security.finding.created", Category: CategoryAlert, Severity: events.SeverityWarning, Time: now, Version: "1",
+			Event: &events.Event{Type: "security.finding.created"}},
+	}}
+	findings := &fixed{items: []Item{{ID: "security.finding/1", Category: CategoryAlert, Severity: events.SeverityCritical, Time: now, Version: "1"}},
+		err: errors.New("the database is locked")}
+	s := New(t.Context(), Options{Sources: []Registration{
+		{Name: "alerts", Source: alerts},
+		{Name: "security", Source: findings, Owner: "security", Covers: []string{"security.finding.created"}},
+	}, Now: func() time.Time { return now }, Log: quiet})
+	res, err := s.List(t.Context(), Query{Actor: alice, All: true}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(res.Items), []string{"alert:security.finding.created"}; !slices.Equal(got, want) || len(res.Unavailable) != 1 || res.Unavailable[0].Source != "security" {
+		t.Errorf("with the covering source unreadable = %v, unavailable %+v; want %v", got, res.Unavailable, want)
+	}
+
+	// A kept source being checked covers nothing until it has been.
+	slow := &fixed{items: []Item{{ID: "security.finding/1", Category: CategoryAlert, Severity: events.SeverityCritical, Time: now, Version: "1"}},
+		block: make(chan struct{})}
+	kept := New(t.Context(), Options{Sources: []Registration{
+		{Name: "alerts", Source: alerts},
+		{Name: "security", Source: slow, Owner: "security", Keep: time.Hour, Covers: []string{"security.finding.created"}},
+	}, Now: func() time.Time { return now }, Log: quiet})
+	res, err = kept.List(t.Context(), Query{Actor: alice, All: true}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(res.Items), []string{"alert:security.finding.created"}; !slices.Equal(got, want) || !slices.Equal(res.Checking, []string{"security"}) {
+		t.Errorf("with the covering source being checked = %v, checking %v; want %v", got, res.Checking, want)
+	}
+	close(slow.block)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		res, err = kept.List(t.Context(), Query{Actor: alice, All: true}, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Checking) == 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got, want := ids(res.Items), []string{"security.finding/1"}; !slices.Equal(got, want) {
+		t.Errorf("once the covering source was checked = %v, want %v", got, want)
+	}
+}
+
 func TestDismissals(t *testing.T) {
 	for name, make := range map[string]func(t *testing.T) Dismissals{
 		"memory": func(*testing.T) Dismissals { return NewMemory() },
