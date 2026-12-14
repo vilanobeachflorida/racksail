@@ -31,11 +31,12 @@ const theirWords: Record<string, string> = {
  * sites' visitors with itself, by path from ui.
  */
 function catalogs(): Map<string, Record<string, string>> {
+  const roots: [prefix: string, dir: string][] = [
+    ["src", join(ui, "src")],
+    ["../internal/edge", join(ui, "..", "internal", "edge")],
+  ];
   return new Map(
-    [
-      ["src", join(ui, "src")],
-      ["../internal/edge", join(ui, "..", "internal", "edge")],
-    ].flatMap(([prefix, dir]) =>
+    roots.flatMap(([prefix, dir]) =>
       trackedFiles(dir)
         .filter((file) => /(?:^|\/)en\.json$/.test(file))
         .map((file): [string, Record<string, string>] => [
