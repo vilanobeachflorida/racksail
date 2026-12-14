@@ -151,13 +151,18 @@ func (m *Module) Kinds() []store.Kind { return kinds }
 
 // Reconcilers implements modules.ReconcilerProvider.
 func (m *Module) Reconcilers() []reconcile.Reconciler {
+	// What rounds and runs record of profiles, comparisons, capacity
+	// tests and image optimizations stays when their reconcile stores its
+	// status; see each reconciler's MergeStatus.
+	profiles, comparisons := &profileReconciler{m: m}, &comparisonReconciler{m: m}
+	capacity, images := &capacityReconciler{m: m}, &imagesReconciler{m: m}
 	return []reconcile.Reconciler{
-		reconcile.Typed(Profile, &profileReconciler{m: m}),
+		merged(reconcile.Typed(Profile, profiles), profiles),
 		reconcile.Typed(Preset, &presetReconciler{m: m}),
-		reconcile.Typed(Comparison, &comparisonReconciler{m: m}),
-		reconcile.Typed(CapacityTest, &capacityReconciler{m: m}),
+		merged(reconcile.Typed(Comparison, comparisons), comparisons),
+		merged(reconcile.Typed(CapacityTest, capacity), capacity),
 		reconcile.Typed(ObjectCache, &objectCacheReconciler{m: m}),
-		reconcile.Typed(ImageOptimization, &imagesReconciler{m: m}),
+		merged(reconcile.Typed(ImageOptimization, images), images),
 	}
 }
 

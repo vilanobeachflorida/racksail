@@ -38,6 +38,26 @@ func (r *profileReconciler) Apply(ctx context.Context, obj *profileObj, plan rec
 	return st, err
 }
 
+// MergeStatus implements reconcile.StatusMerger. A profile's reconcile
+// owns only the fields every status has; rounds record when they measured
+// its target, how many suggestions they found and when auto-tune acted,
+// which can be while the profile is reconciled, and what they recorded
+// stays.
+func (r *profileReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	var got ProfileStatus
+	if err := json.Unmarshal(applied, &got); err != nil {
+		return nil, false, err
+	}
+	cur, err := Profile.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	st := cur.Status
+	st.Status = got.Status
+	out, err := json.Marshal(st)
+	return out, false, err
+}
+
 // presetReconciler says how a preset took on its site: what the site has
 // of what it asks for, and what the account held back.
 type presetReconciler struct{ m *Module }
@@ -125,6 +145,28 @@ func (r *comparisonReconciler) Apply(ctx context.Context, obj *comparisonObj, pl
 		st.Waiting = false
 	}
 	return st, nil
+}
+
+// MergeStatus implements reconcile.StatusMerger. A comparison's reconcile
+// starts its window and records its rollback; rounds record its verdict
+// and that a change that measured worse waits for a person, which can be
+// while the comparison is reconciled, and what they recorded stays. The
+// wait ends once the change is rolled back or kept, as Apply has it.
+func (r *comparisonReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	var st ComparisonStatus
+	if err := json.Unmarshal(applied, &st); err != nil {
+		return nil, false, err
+	}
+	cur, err := Comparison.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	if cur.Status.Decided != nil {
+		st.Verdict, st.Results, st.Decided = cur.Status.Verdict, cur.Status.Results, cur.Status.Decided
+	}
+	st.Waiting = cur.Status.Waiting && cur.Spec.RolledBack == nil && !cur.Spec.Kept
+	out, err := json.Marshal(st)
+	return out, false, err
 }
 
 // PlanAction implements reconcile.ActionPlanner: rolling back marks the
@@ -219,6 +261,25 @@ func (r *capacityReconciler) Apply(ctx context.Context, obj *capacityObj, plan r
 	st := obj.Status
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.m.now())
 	return st, err
+}
+
+// MergeStatus implements reconcile.StatusMerger. A capacity test's
+// reconcile owns only the fields every status has; a run records what it
+// found once it ends, which can be while the test is reconciled, and what
+// it recorded stays.
+func (r *capacityReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	var got CapacityTestStatus
+	if err := json.Unmarshal(applied, &got); err != nil {
+		return nil, false, err
+	}
+	cur, err := CapacityTest.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	st := cur.Status
+	st.Status = got.Status
+	out, err := json.Marshal(st)
+	return out, false, err
 }
 
 // loadTest is what a capacity test runs: the page, the edge's address on
@@ -434,7 +495,13 @@ func (r *imagesReconciler) Apply(ctx context.Context, obj *imagesObj, plan recon
 	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.m.now()); err != nil || obj.Deleted() {
 		return st, err
 	}
-	every := obj.Spec.every()
+	r.schedule(&st, obj.Spec.every())
+	return st, nil
+}
+
+// schedule keeps when an image optimization runs next on its schedule:
+// never without one, and at most a period from now.
+func (r *imagesReconciler) schedule(st *ImageOptimizationStatus, every time.Duration) {
 	switch {
 	case every == 0:
 		st.NextRun = nil
@@ -442,7 +509,29 @@ func (r *imagesReconciler) Apply(ctx context.Context, obj *imagesObj, plan recon
 		next := r.m.now().Add(every)
 		st.NextRun = &next
 	}
-	return st, nil
+}
+
+// MergeStatus implements reconcile.StatusMerger. An image optimization's
+// reconcile owns the fields every status has and keeps its schedule; a run
+// records what it saved, where the next one starts and when it is due,
+// which can be while the optimization is reconciled, and what it recorded
+// stays, kept to the schedule as Apply keeps it.
+func (r *imagesReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	var got ImageOptimizationStatus
+	if err := json.Unmarshal(applied, &got); err != nil {
+		return nil, false, err
+	}
+	cur, err := ImageOptimization.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	st := cur.Status
+	st.Status = got.Status
+	if got.Phase != store.PhaseFailed && !cur.Deleted() {
+		r.schedule(&st, cur.Spec.every())
+	}
+	out, err := json.Marshal(st)
+	return out, false, err
 }
 
 // imagesInput is what a run of image optimization does.
@@ -610,4 +699,45 @@ func encodeStatus(r *store.Resource, status any) error {
 	}
 	r.Status = raw
 	return nil
+}
+
+// merged is a reconciler as the runner sees it, whose status m merges into
+// the one stored, keeping the actions of the reconciler it wraps.
+func merged(rec reconcile.Reconciler, m reconcile.StatusMerger) reconcile.Reconciler {
+	ap, planner := rec.(reconcile.ActionPlanner)
+	aa, applier := rec.(reconcile.ActionApplier)
+	if planner && applier {
+		return mergingActions{merging: merging{Reconciler: rec, m: m}, ap: ap, aa: aa}
+	}
+	return merging{Reconciler: rec, m: m}
+}
+
+type merging struct {
+	reconcile.Reconciler
+	m reconcile.StatusMerger
+}
+
+func (r merging) MergeStatus(ctx context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	return r.m.MergeStatus(ctx, stored, applied)
+}
+
+func (r merging) Concurrency() int {
+	if l, ok := r.Reconciler.(reconcile.Limiter); ok {
+		return l.Concurrency()
+	}
+	return 0
+}
+
+type mergingActions struct {
+	merging
+	ap reconcile.ActionPlanner
+	aa reconcile.ActionApplier
+}
+
+func (r mergingActions) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	return r.ap.PlanAction(ctx, req)
+}
+
+func (r mergingActions) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	return r.aa.ApplyAction(ctx, req)
 }
