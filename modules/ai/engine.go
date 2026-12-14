@@ -945,7 +945,14 @@ func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered [
 	case tool.DryRun:
 		return e.dispatchResult(ctx, tool, args, true, red, result)
 	}
-	data, _ := json.Marshal(map[string]any{"tool": tool.Name, "summary": tool.Summary, "risk": tool.Risk, "arguments": json.RawMessage(red.JSON(argumentsOrEmpty(call.Arguments)))})
+	// The card shows what the call will send exactly as it will be sent,
+	// as the shell's shows its command: it is all the person reviews of a
+	// change that isn't a change set, such as a file's new content. A call
+	// with a placeholder was refused above, so nothing in it is a secret
+	// the model was shown: whatever looks like one is a value the model
+	// chose, such as a key a prompt injection knows, which the person has
+	// to see to refuse.
+	data, _ := json.Marshal(map[string]any{"tool": tool.Name, "summary": tool.Summary, "risk": tool.Risk, "arguments": json.RawMessage(argumentsOrEmpty(call.Arguments))})
 	return result(ToolResult{Risk: tool.Risk, State: CallWaiting}, "Waiting for the person to approve this before it runs.",
 		Card{Type: "approval", Title: tool.Summary, ID: call.ID, Data: data})
 }

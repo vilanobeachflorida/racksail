@@ -132,7 +132,7 @@ Type `/` for the commands:
 Answers are written as they come, and **Stop answering** stops one. Besides text, an answer can hold:
 
 - **Change sets**: what the assistant proposes, with **Preview the change**, which opens the change's preview. Nothing changes until you apply it there, and what you apply has its history and undo like any other change.
-- **Approvals**: a tool call waiting for you, with its risk and what it will send, and **Approve** or **Deny**; a shell command shows why the assistant wants it. A call is decided once: while it runs it no longer waits, so another tab can't approve or deny it again, which is refused with `ai.busy`, and once it's done there is nothing left to decide.
+- **Approvals**: a tool call waiting for you, with its risk and what it will send, exactly as it will send it, and **Approve** or **Deny**; a shell command shows why the assistant wants it. Nothing on an approval is replaced with a placeholder: a call can't send one back, so a password or key on it is one the assistant chose itself, such as one a page it read gave it, and you see it to judge it. A call is decided once: while it runs it no longer waits, so another tab can't approve or deny it again, which is refused with `ai.busy`, and once it's done there is nothing left to decide.
 - **Reports**: what a diagnosis found, each finding with its state and a link to its evidence.
 - **Logs** and **charts**: log lines and measurements a tool returned, such as a site's response times. Pick a line of a log and **Explain this line** asks about it.
 - **Sources**: links to the pages the answer's evidence comes from, and links in the text to the resources it talks about.
