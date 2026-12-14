@@ -163,7 +163,7 @@ func (m *Module) admitUpload(ctx context.Context, f fileOp, id, p string, size i
 	}
 	check := m.beginUploadCheck()
 	defer m.endUploadCheck(check)
-	room, err := roomOf(ctx, f)
+	room, measurable, err := roomOf(ctx, f)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +175,7 @@ func (m *Module) admitUpload(ctx context.Context, f fileOp, id, p string, size i
 	if err != nil {
 		return nil, err
 	}
+	byPlan = byPlan && measurable
 	used := room.UsedBytes
 	if byPlan && room.QuotaBytes == 0 && room.UsedBytes == 0 {
 		if used, err = m.measuredUse(ctx, f); err != nil {
@@ -353,23 +354,51 @@ func (m *Module) land(f fileOp, u uploadManifest) func(placed bool) {
 }
 
 // roomOf asks the account's server what room an upload into it has, without
-// adding its files up.
-func roomOf(ctx context.Context, f fileOp) (UploadsRoom, error) {
-	return UploadRoom.Call(ctx, f.client, UploadRoomInput{accountInput: f.input()}, agent.CallOptions{})
+// adding its files up. An agent of an earlier minor version of the agent
+// protocol, as a server part way through an upgrade may run, lacks the
+// operation, so what it has is read instead: the uploads under way from
+// their manifests and the room from the server's metrics. It can't count
+// the account's files, so measurable is false then: their quota, should
+// they have one, refuses a file that doesn't fit as it is put in place.
+func roomOf(ctx context.Context, f fileOp) (room UploadsRoom, measurable bool, err error) {
+	room, err = UploadRoom.Call(ctx, f.client, UploadRoomInput{accountInput: f.input()}, agent.CallOptions{})
+	if !agent.ErrUnknownOperation.Is(err) {
+		return room, true, err
+	}
+	room = UploadsRoom{Uploads: []PendingUpload{}}
+	uploads, err := listUploads(ctx, f.client)
+	if err != nil {
+		return room, false, err
+	}
+	for _, u := range uploads {
+		if u.read {
+			room.Uploads = append(room.Uploads, PendingUpload{
+				ID: u.id, Account: string(u.manifest.Account), Size: u.manifest.Size, Bytes: u.bytes, CreatedAt: u.manifest.CreatedAt, ActiveAt: u.active,
+			})
+		}
+	}
+	if metrics, err := agent.GetMetrics.Call(ctx, f.client, agent.MetricsInput{}, agent.CallOptions{}); err == nil {
+		room.RoomBytes, room.RoomKnown = roomIn(metrics.System.Filesystems, UploadsDir)
+	}
+	return room, false, nil
 }
 
 // writeUpload makes the folder an upload's pieces wait in and writes its
-// manifest there.
+// manifest there. An agent of an earlier minor version of the protocol
+// lacks the operation that keeps the manifest out of the drift check, so
+// it is written as the releases before wrote it.
 func writeUpload(ctx context.Context, f fileOp, u uploadManifest) error {
 	raw, err := json.Marshal(u)
 	if err != nil {
 		return err
 	}
-	steps := []agent.Step{
-		agent.EnsureDir.Step(agent.EnsureDirInput{Path: UploadDir(u.ID), Mode: 0o700, Parents: true}),
-		WriteUploadManifest.Step(WriteUploadManifestInput{Upload: u.ID, Manifest: raw}),
+	if _, err := agent.EnsureDir.Call(ctx, f.client, agent.EnsureDirInput{Path: UploadDir(u.ID), Mode: 0o700, Parents: true}, agent.CallOptions{}); err != nil {
+		return err
 	}
-	_, err = agent.Execute(ctx, f.client, steps, agent.CallOptions{}, nil)
+	_, err = WriteUploadManifest.Call(ctx, f.client, WriteUploadManifestInput{Upload: u.ID, Manifest: raw}, agent.CallOptions{})
+	if agent.ErrUnknownOperation.Is(err) {
+		_, err = agent.WriteFile.Call(ctx, f.client, agent.WriteFileInput{Path: uploadManifestPath(u.ID), Content: raw, Mode: 0o600}, agent.CallOptions{})
+	}
 	return err
 }
 

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
@@ -297,5 +300,90 @@ func TestLettingGoOfUploadsHoldsNoUploadUp(t *testing.T) {
 	<-done
 	if _, err := w.machine.Backend().Files.Stat(ctx, UploadDir(gone)); err == nil {
 		t.Error("the upload let go is still on web2")
+	}
+}
+
+// olderAgent is the agent of a server that runs a release before the
+// panel's, of an earlier minor version of the agent protocol, which
+// doesn't know the operations named.
+type olderAgent struct {
+	*agent.Local
+	unknown []string
+}
+
+func (a olderAgent) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	if slices.Contains(a.unknown, op) {
+		return nil, agent.ErrUnknownOperation.New("op", op)
+	}
+	return a.Local.Call(ctx, op, input, opts)
+}
+
+// Uploads into an account on a server whose agent speaks an earlier minor
+// version of the agent protocol, as part way through an upgrade, work as
+// before: the panel reads the uploads under way and the room for them with
+// the operations that agent has, holds the account to four at a time and
+// the server to its room, and writes each upload's manifest as the
+// releases before did.
+func TestUploadsToAnAgentOfAnEarlierProtocol(t *testing.T) {
+	e, w, local := onWeb2(t, func(l *agent.Local) agent.Client {
+		return olderAgent{Local: l, unknown: []string{UploadRoom.Name(), WriteUploadManifest.Name()}}
+	})
+	b := w.machine.Backend()
+	base := e.apiServer(t, e.owner()).URL + "/api/v1/files/accounts/" + string(e.scope.ID)
+	var up Upload
+	if code := call(t, http.MethodPost, base+"/uploads", map[string]any{"path": "notes.txt", "size": 6}, &up); code != http.StatusOK {
+		t.Fatalf("start = %d", code)
+	}
+	if _, err := b.Files.Stat(ctx, uploadManifestPath(up.ID)); err != nil {
+		t.Fatalf("the upload's manifest isn't on web2: %v", err)
+	}
+	if code := sendPiece(t, base, up.ID, 0, []byte("hello\n")); code != http.StatusOK {
+		t.Fatalf("piece = %d", code)
+	}
+	if code := call(t, http.MethodPost, base+"/uploads/"+up.ID+"/finish", nil, nil); code != http.StatusOK {
+		t.Fatalf("finish = %d", code)
+	}
+	if got, err := b.Files.ReadFile(ctx, system.AccountDir(e.slug)+"/notes.txt", 1<<10); err != nil || string(got) != "hello\n" {
+		t.Fatalf("the file on web2 is %q, %v", got, err)
+	}
+
+	var ids []string
+	for i := range maxAccountUploads {
+		var up Upload
+		if code := call(t, http.MethodPost, base+"/uploads", map[string]any{"path": "f" + strconv.Itoa(i) + ".txt", "size": 4}, &up); code != http.StatusOK {
+			t.Fatalf("upload %d = %d", i, code)
+		}
+		ids = append(ids, up.ID)
+	}
+	if code := call(t, http.MethodPost, base+"/uploads", map[string]any{"path": "fifth.txt", "size": 4}, nil); code != http.StatusConflict {
+		t.Errorf("a fifth upload under way = %d", code)
+	}
+	var list Uploads
+	if code := call(t, http.MethodGet, base+"/uploads", nil, &list); code != http.StatusOK || len(list.Items) != maxAccountUploads {
+		t.Errorf("the uploads under way = %d %+v", code, list)
+	}
+	for _, id := range ids {
+		if code := call(t, http.MethodDelete, base+"/uploads/"+id, nil, nil); code != http.StatusOK {
+			t.Fatalf("cancel = %d", code)
+		}
+	}
+
+	// Big uploads hold twice their size until web2 has no room for another.
+	room, err := UploadRoom.Call(ctx, local, UploadRoomInput{accountInput: accountInput{Account: e.slug}}, agent.CallOptions{})
+	if err != nil || !room.RoomKnown {
+		t.Fatalf("room = %+v, %v", room, err)
+	}
+	big, held := int64(maxUpload), int64(0)
+	for i := 0; 2*big <= room.RoomBytes-held; i++ {
+		if i == maxAccountUploads-1 {
+			t.Fatalf("web2 has room for %d uploads of %d bytes; the test needs fewer", maxAccountUploads, big)
+		}
+		if code := call(t, http.MethodPost, base+"/uploads", map[string]any{"path": "big" + strconv.Itoa(i) + ".iso", "size": big}, nil); code != http.StatusOK {
+			t.Fatalf("big upload %d = %d", i, code)
+		}
+		held += 2 * big
+	}
+	if code := call(t, http.MethodPost, base+"/uploads", map[string]any{"path": "more.iso", "size": big}, nil); code != http.StatusInsufficientStorage {
+		t.Errorf("an upload beyond web2's room = %d", code)
 	}
 }

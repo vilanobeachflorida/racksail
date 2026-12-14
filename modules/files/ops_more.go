@@ -996,10 +996,17 @@ func roomUnder(ctx context.Context, env *agent.Env, dir string) (int64, bool) {
 	if err != nil {
 		return 0, false
 	}
+	return roomIn(m.Filesystems, dir)
+}
+
+// roomIn is how much may still be written under dir before the filesystem
+// of those mounted that holds it cuts into what agent.KeptFree keeps, and
+// false when none of them does.
+func roomIn(filesystems []system.FSUsage, dir string) (int64, bool) {
 	var fs *system.FSUsage
-	for i, f := range m.Filesystems {
+	for i, f := range filesystems {
 		if (f.Mount == "/" || dir == f.Mount || strings.HasPrefix(dir, f.Mount+"/")) && (fs == nil || len(f.Mount) > len(fs.Mount)) {
-			fs = &m.Filesystems[i]
+			fs = &filesystems[i]
 		}
 	}
 	if fs == nil {
