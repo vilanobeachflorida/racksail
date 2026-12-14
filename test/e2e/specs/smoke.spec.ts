@@ -94,11 +94,18 @@ test.describe("the shell", () => {
   // runs, so only RACKSAIL_E2E_DEV says the panel is racksail dev.
   test.skip(!process.env.RACKSAIL_E2E_DEV, "the shell needs a signed-in session, and only racksail dev signs everyone in");
 
-  test("has its landmarks", async ({ page }) => {
+  test("has its landmarks", async ({ page }, info) => {
     await page.goto("/");
     await expect(page.getByRole("main")).toBeVisible();
-    await expect(page.getByRole("navigation").first()).toBeAttached();
     await expect(page.getByRole("banner")).toBeVisible();
+    // A phone keeps the navigation in a sheet that the top bar's menu
+    // opens, and the skip link to the navigation leads to that menu.
+    if (info.project.name === "phone") {
+      const menu = page.getByRole("banner").getByRole("button", { name: "Open the menu" });
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      await menu.click();
+    }
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   });
 
   test("skips to the content from the keyboard", async ({ page }) => {
