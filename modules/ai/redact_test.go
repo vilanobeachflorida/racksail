@@ -3,9 +3,13 @@ package ai
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 )
@@ -539,8 +543,11 @@ func TestRedactorReadsValuesAsTheirFilesDo(t *testing.T) {
 // lines after them; and thousands of passwords, each looked for wherever
 // text goes on and found again there, those that start alike among them,
 // in a file and line by line. Eight times the text takes about eight times
-// as long, not the sixty-four times it would if every setting or secret
-// read the text again.
+// the work, not the sixty-four times it would if every setting or secret
+// read the text again. The work is the time the redacting thread spends on
+// a core, which the other packages' tests, running on the same cores,
+// don't add to as they add to the time on the clock; and the least of
+// several runs of each text is what redacting it costs.
 func TestRedactingTakesTimeInProportionToTheText(t *testing.T) {
 	file := func(s string) []byte {
 		raw, _ := json.Marshal(map[string]string{"path": "planted.txt", "content": s})
@@ -603,26 +610,51 @@ func TestRedactingTakesTimeInProportionToTheText(t *testing.T) {
 		}},
 	}
 	took := func(doc []byte) time.Duration {
-		start := time.Now()
+		// Locked to its thread, the redacting is all the thread does.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		start := threadTime(t)
 		out := newRedactor().JSON(doc)
+		took := threadTime(t) - start
 		if strings.Contains(string(out), "-2026x") {
 			t.Errorf("a password reached the model: %.200s", out)
 		}
-		return time.Since(start)
+		return took
 	}
+docs:
 	for name, d := range docs {
-		small := min(took(d.make(d.size)), took(d.make(d.size)), took(d.make(d.size)))
-		limit := 20*small + 50*time.Millisecond
-		large := d.make(8 * d.size)
-		done := make(chan time.Duration, 1)
-		go func() { done <- took(large) }()
-		select {
-		case took := <-done:
-			if took > limit {
-				t.Errorf("%s: redacting %d KiB took %v, and %d KiB %v", name, 8*d.size>>10, took, d.size>>10, small)
+		small, large := d.make(d.size), d.make(8*d.size)
+		leastSmall, leastLarge := min(took(small), took(small), took(small)), time.Duration(math.MaxInt64)
+		for range 5 {
+			limit := 20*leastSmall + 50*time.Millisecond
+			done := make(chan time.Duration, 1)
+			go func() { done <- took(large) }()
+			select {
+			case took := <-done:
+				leastLarge = min(leastLarge, took)
+			case <-time.After(10 * limit):
+				// So far past the limit on the clock, however busy the
+				// machine, that it isn't waited for.
+				t.Errorf("%s: redacting %d KiB went on for longer than %v, and %d KiB took %v", name, 8*d.size>>10, 10*limit, d.size>>10, leastSmall)
+				continue docs
 			}
-		case <-time.After(limit):
-			t.Errorf("%s: redacting %d KiB took longer than %v, and %d KiB %v", name, 8*d.size>>10, limit, d.size>>10, small)
+			// Twice the limit is past what a busy machine adds.
+			if leastLarge <= limit || leastLarge > 2*limit {
+				break
+			}
+			leastSmall = min(leastSmall, took(small))
+		}
+		if limit := 20*leastSmall + 50*time.Millisecond; leastLarge > limit {
+			t.Errorf("%s: redacting %d KiB took %v at the least, and %d KiB %v", name, 8*d.size>>10, leastLarge, d.size>>10, leastSmall)
 		}
 	}
+}
+
+// threadTime is how long the calling thread has spent on a core.
+func threadTime(t *testing.T) time.Duration {
+	var ts unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_THREAD_CPUTIME_ID, &ts); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(ts.Nano())
 }
