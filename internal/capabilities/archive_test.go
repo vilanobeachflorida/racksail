@@ -218,9 +218,13 @@ func TestArchiveContentVerify(t *testing.T) {
 
 func TestArchiveSecrets(t *testing.T) {
 	m := archiveManifest()
+	m.Items = append(m.Items, ArchiveItem{Type: ItemCertificate, Key: "certificate:example.com", Title: "example.com",
+		Certificate: &CertificateItem{Hosts: []string{"example.com"}}})
 	f := ArchiveSecretsFile{Format: ArchiveFormat, Secrets: []ArchiveSecret{
 		{Item: "mailbox:jo@example.com", Name: "passwordHash", Value: "{SHA512-CRYPT}$6$salt$hash"},
 		{Item: "site:example.com", Name: "spec.deployKey", Value: "-----BEGIN OPENSSH PRIVATE KEY-----"},
+		{Item: "certificate:example.com", Name: "key", Value: "-----BEGIN PRIVATE KEY-----"},
+		{Item: "certificate:example.com", Name: "chain", Value: "-----BEGIN CERTIFICATE-----"},
 	}}
 	if err := m.ValidateSecrets(f); err != nil {
 		t.Fatal(err)

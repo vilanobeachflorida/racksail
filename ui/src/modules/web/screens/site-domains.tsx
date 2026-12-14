@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { CircleCheck, CircleDashed, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useIntl } from "react-intl";
@@ -122,6 +123,14 @@ export function Domains({ site, kind }: { site: Site; kind: Kind }) {
             ))}
           </ul>
         )}
+        <p className="text-muted-foreground text-xs">
+          {intl.formatMessage(m("web.domains.certificates"))}{" "}
+          {allowed("web.certificate.create") ? (
+            <Link to="/web/certificates/new" className="text-primary hover:underline">
+              {intl.formatMessage(m("web.domains.upload"))}
+            </Link>
+          ) : null}
+        </p>
         {mayUpdate ? (
           <Form className="flex flex-wrap items-start gap-2" onSubmit={add}>
             <div className="flex min-w-64 flex-1 flex-col gap-1">

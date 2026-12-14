@@ -675,6 +675,9 @@ type Certificate struct {
 	// Bundle is the bundle route the certificate is for, as owner/route,
 	// whose hosts it names together.
 	Bundle string `json:"bundle,omitempty" doc:"The route whose hosts share this certificate, as owner/route"`
+	// Renewable says the edge keeps the certificate itself, ahead of any
+	// visit, and so renews it when asked (RenewCertificate).
+	Renewable bool `json:"renewable,omitempty" doc:"Whether the edge obtains and renews it ahead of any visit, and so renews it when asked"`
 }
 
 // storedCertificate loads the certificate and key kept for a subject, and
@@ -723,6 +726,10 @@ func (e *Edge) Certificates(ctx context.Context) []Certificate {
 		}
 	}
 	e.keeper.mu.Lock()
+	kept := make(map[string]bool, len(e.keeper.kept))
+	for s := range e.keeper.kept {
+		kept[s] = true
+	}
 	states := make(map[string]subjectState, len(e.keeper.states))
 	for s, st := range e.keeper.states {
 		states[s] = st
@@ -738,7 +745,7 @@ func (e *Edge) Certificates(ctx context.Context) []Certificate {
 	now := time.Now()
 	var out []Certificate
 	for subject, ids := range owners {
-		c := Certificate{Subject: subject, Source: "acme", Status: CertMissing, Owners: ids}
+		c := Certificate{Subject: subject, Source: "acme", Status: CertMissing, Owners: ids, Renewable: kept[subject]}
 		if st, ok := states[subject]; ok {
 			c.Status, c.Error = st.status, st.err
 		}

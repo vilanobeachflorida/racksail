@@ -474,6 +474,11 @@ func (r devRouter) ExportCertificate(ctx context.Context, subject string) (edge.
 	return edge.ExportedCertificate{Certificate: string(cert), Key: string(key)}, err
 }
 
+// RenewCertificate has the edge renew a certificate it obtained now.
+func (r devRouter) RenewCertificate(_ context.Context, subject string) error {
+	return r.edge.RenewCertificate(subject)
+}
+
 // Activity says how much each route was used.
 func (r devRouter) Activity(context.Context) ([]edge.RouteActivity, error) {
 	return r.edge.Activity(), nil

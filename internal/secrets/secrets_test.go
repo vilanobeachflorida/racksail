@@ -69,10 +69,3 @@ func TestValuesAreBoundToTheirRef(t *testing.T) {
 		t.Error("short keys must be refused")
 	}
 }
-
-func TestRedact(t *testing.T) {
-	got := Redact("connecting with password hunter22 and token hunter22-extra", "hunter22", "hunter22-extra", "x")
-	if got != "connecting with password "+Placeholder+" and token "+Placeholder {
-		t.Errorf("Redact = %q", got)
-	}
-}

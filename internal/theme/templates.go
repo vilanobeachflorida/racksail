@@ -8,6 +8,7 @@ import (
 	"html"
 	"html/template"
 	"io"
+	"maps"
 	"mime"
 	"path"
 	"slices"
@@ -356,13 +357,17 @@ func templateData(kind string, vars map[string]string, css, logo string) map[str
 	if data["lang"] == "" {
 		data["lang"] = "en"
 	}
-	if data["dir"] != "rtl" {
+	if data["dir"] != "rtl" && data["dir"] != DirMark {
 		data["dir"] = "ltr"
 	}
 	data["style"] = template.CSS(css)
 	data["logo"] = template.HTML(logo)
 	return data
 }
+
+// DirMark stands for a page's direction where it is only known later, as
+// the edge knows it for each visitor, so it passes through as it is.
+const DirMark = "@@racksail.dir@@"
 
 // urlVars are the variables templates put in links.
 var urlVars = map[string]bool{"actionUrl": true}
@@ -423,6 +428,29 @@ func (p *Package) Render(kind string, vars map[string]string) (string, error) {
 		return "", err
 	}
 	return p.Theme.RenderTemplate(kind, src, vars, p.Logo())
+}
+
+// RenderWithin renders a template no larger than limit: with the
+// package's own template and logo, else with its mark in place of a
+// larger logo, else with neither, else in the default template with the
+// theme's colors.
+func (p *Package) RenderWithin(kind string, vars map[string]string, limit int) (string, bool) {
+	tries := []*Package{p}
+	files := p.Files
+	for _, logo := range []string{p.Theme.Assets.LogoLight, p.Theme.Assets.Mark} {
+		if _, ok := files[logo]; ok {
+			files = maps.Clone(files)
+			delete(files, logo)
+			tries = append(tries, &Package{Theme: p.Theme, Files: files})
+		}
+	}
+	tries = append(tries, &Package{Theme: p.Theme})
+	for _, t := range tries {
+		if page, err := t.Render(kind, vars); err == nil && len(page) <= limit {
+			return page, true
+		}
+	}
+	return "", false
 }
 
 // templateCSS is the theme's colors and fonts for templates: custom

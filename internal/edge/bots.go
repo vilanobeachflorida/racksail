@@ -122,6 +122,8 @@ type botsHandler struct {
 	Other      BotAction     `json:"other,omitempty"`
 	Limit      int           `json:"limit,omitempty"`
 	UserAgents BotUserAgents `json:"userAgents,omitzero"`
+	// Look is the route's error template.
+	Look string `json:"look,omitempty"`
 
 	limiter *windowLimiter
 }
@@ -159,12 +161,12 @@ func (h *botsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	caddyhttp.SetVar(r.Context(), varBot, string(class))
 	switch h.action(class) {
 	case BotBlock:
-		page(w, http.StatusForbidden, "Not allowed", "This site doesn't let automated clients like yours in.")
+		writePage(w, r, h.Look, http.StatusForbidden, PageBots)
 		return nil
 	case BotLimit:
 		if wait, ok := h.limiter.allow(string(class) + " " + clientIP(r)); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			page(w, http.StatusTooManyRequests, "Too many requests", "Slow down and try again in a minute.")
+			writePage(w, r, h.Look, http.StatusTooManyRequests, PageRateLimited)
 			return nil
 		}
 	}

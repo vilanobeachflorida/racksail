@@ -1,0 +1,997 @@
+# The agent protocol as a panel calls it, recorded at its version by
+# go test ./cmd/racksail -run TestAgentProtocolVersion -update
+version 3.1.0
+GET /v1/events in
+GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
+GET /v1/health in
+GET /v1/health out backend! protocol! status! version!
+POST /v1/ops/AddFirewallElements in ?Racksail-Owner ?check elements! elements[].timeout elements[].value! set! set.family! set.set! set.table!
+POST /v1/ops/AddFirewallElements out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/AllocateAccountID in ?Racksail-Owner ?check exclude
+POST /v1/ops/AllocateAccountID out subIds! subIds.count! subIds.start! uid!
+POST /v1/ops/ApplyFirewall in ?Racksail-Owner ?check ruleset!
+POST /v1/ops/ApplyFirewall out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ApplyKernelDefaults in ?Racksail-Owner ?check overrides zram! zramConfig zramConfig.algorithm zramConfig.maxMiB zramConfig.priority zramConfig.sizePercent
+POST /v1/ops/ApplyKernelDefaults out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ApplyNetworkConfig in ?Racksail-Owner ?check again confirmWithin files! fingerprint standalone standaloneOnly
+POST /v1/ops/ApplyNetworkConfig out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! pending pending.deadline! pending.fingerprint pending.token!
+POST /v1/ops/ApplyUplink in ?Racksail-Owner ?check by confirmWithin files! summary
+POST /v1/ops/ApplyUplink out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! pending pending.by pending.deadline! pending.summary pending.token! previous
+POST /v1/ops/AssembleArray in ?Racksail-Owner ?check name readOnly uuid!
+POST /v1/ops/AssembleArray out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/BootstrapDebian in ?Racksail-Owner ?check arch! components mirrors! packages! securityMirror! suite!
+POST /v1/ops/BootstrapDebian out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! mirror
+POST /v1/ops/BurnInStatus in ?Racksail-Owner ?check name!
+POST /v1/ops/BurnInStatus out badBlocks! finished pass pattern percent! started state!
+POST /v1/ops/CancelReboot in ?Racksail-Owner ?check
+POST /v1/ops/CancelReboot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ChangeArray in ?Racksail-Owner ?check action! device devices level name! with
+POST /v1/ops/ChangeArray out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ChangeZpool in ?Racksail-Owner ?check action! device name! vdev vdev.devices! vdev.type! with
+POST /v1/ops/ChangeZpool out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/CheckDrift in ?Racksail-Owner ?check
+POST /v1/ops/CheckDrift out drift! drift[].kind! drift[].owner drift[].reason! drift[].target!
+POST /v1/ops/ClearArrayMember in ?Racksail-Owner ?check device!
+POST /v1/ops/ClearArrayMember out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/CloseEncryptedDisk in ?Racksail-Owner ?check name!
+POST /v1/ops/CloseEncryptedDisk out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ConfigureDiskMonitoring in ?Racksail-Owner ?check config! config.critC! config.hour! config.longTest! config.shortTest! config.warnC! off
+POST /v1/ops/ConfigureDiskMonitoring out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ConfigureSpinDown in ?Racksail-Owner ?check disks! disks[].device! disks[].idleMinutes!
+POST /v1/ops/ConfigureSpinDown out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ConfigureTimeSync in ?Racksail-Owner ?check sync sync.fallback sync.servers
+POST /v1/ops/ConfigureTimeSync out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ConfigureUpdates in ?Racksail-Owner ?check updates! updates.autoReboot updates.enabled! updates.hold updates.includeStable updates.origins updates.rebootTime
+POST /v1/ops/ConfigureUpdates out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ConfirmNetworkConfig in ?Racksail-Owner ?check token!
+POST /v1/ops/ConfirmNetworkConfig out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ConfirmRelease in ?Racksail-Owner ?check tag!
+POST /v1/ops/ConfirmRelease out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ConfirmUplink in ?Racksail-Owner ?check token!
+POST /v1/ops/ConfirmUplink out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/CreateArchive in ?Racksail-Owner ?check dest! exclude first format! maxBytes mode! owner owner.group owner.user root! source!
+POST /v1/ops/CreateArchive out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! stats! stats.bytes! stats.dirs! stats.files! stats.links! stats.skipped
+POST /v1/ops/CreateArray in ?Racksail-Owner ?check array! array.devices! array.level! array.name! array.uuid!
+POST /v1/ops/CreateArray out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/CreateSnapshot in ?Racksail-Owner ?check dest! readOnly source!
+POST /v1/ops/CreateSnapshot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/CreateZpool in ?Racksail-Owner ?check pool! pool.compression pool.mountpoint! pool.name! pool.vdevs! pool.vdevs[].devices! pool.vdevs[].type!
+POST /v1/ops/CreateZpool out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/DatasetSnapshot in ?Racksail-Owner ?check action! dataset! snapshot!
+POST /v1/ops/DatasetSnapshot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/DeleteDataset in ?Racksail-Owner ?check name!
+POST /v1/ops/DeleteDataset out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/DeleteFirewallElements in ?Racksail-Owner ?check elements! elements[].timeout elements[].value! set! set.family! set.set! set.table!
+POST /v1/ops/DeleteFirewallElements out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/DeleteGroup in ?Racksail-Owner ?check name!
+POST /v1/ops/DeleteGroup out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/DeleteSubvolume in ?Racksail-Owner ?check path!
+POST /v1/ops/DeleteSubvolume out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/DeleteUser in ?Racksail-Owner ?check name! removeHome
+POST /v1/ops/DeleteUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/DialMail in ?Racksail-Owner ?check address! source timeoutSeconds
+POST /v1/ops/DialMail out connected! duration! error greeting remote
+POST /v1/ops/DisableUnits in ?Racksail-Owner ?check ifPresent names! now
+POST /v1/ops/DisableUnits out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/DiskHealth in ?Racksail-Owner ?check name!
+POST /v1/ops/DiskHealth out attributes attributes[].failing! attributes[].id! attributes[].name! attributes[].raw! attributes[].threshold! attributes[].value! attributes[].worst! availableSpare criticalWarning dataReadBytes dataWrittenBytes firmware healthy! mediaErrors model pendingSectors percentageUsed powerCycles powerOnHours protocol reallocatedSectors selfTest selfTest.lifetimeHours selfTest.remainingPercent selfTest.status! selfTest.type serial supported! temperatureC unsafeShutdowns
+POST /v1/ops/EdgeRequest in ?Racksail-Owner ?check body method! path!
+POST /v1/ops/EdgeRequest out body status!
+POST /v1/ops/EnableUnits in ?Racksail-Owner ?check ifPresent names! now
+POST /v1/ops/EnableUnits out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnrollModuleKey in ?Racksail-Owner ?check password!
+POST /v1/ops/EnrollModuleKey out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureAddonService in ?Racksail-Owner ?check cpuPercent! hosts hosts[].addresses! hosts[].name id! memoryMB! slice version!
+POST /v1/ops/EnsureAddonService out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureAptSource in ?Racksail-Owner ?check name!
+POST /v1/ops/EnsureAptSource out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureDataset in ?Racksail-Owner ?check name! properties
+POST /v1/ops/EnsureDataset out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureDir in ?Racksail-Owner ?check mode! owner owner.group owner.user parents path!
+POST /v1/ops/EnsureDir out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureDropIn in ?Racksail-Owner ?check content name! unit!
+POST /v1/ops/EnsureDropIn out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureEncrypted in ?Racksail-Owner ?check device! key!
+POST /v1/ops/EnsureEncrypted out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureFilesystem in ?Racksail-Owner ?check devices! label! profiles profiles.data profiles.metadata type!
+POST /v1/ops/EnsureFilesystem out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureGroup in ?Racksail-Owner ?check gid members name! system
+POST /v1/ops/EnsureGroup out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureMounted in ?Racksail-Owner ?check mount! mount.fsType! mount.options mount.source! mount.target!
+POST /v1/ops/EnsureMounted out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureMover in ?Racksail-Owner ?check from! pool! schedule! schedule.at schedule.day schedule.every! schedule.weekday to!
+POST /v1/ops/EnsureMover out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureParity in ?Racksail-Owner ?check autosaveGB blockSizeKiB content! data! data[].dir! data[].name! exclude parity! pool! scrub! scrub.at scrub.day scrub.every! scrub.weekday scrubOlderThanDays! scrubPercent! sync! sync.at sync.day sync.every! sync.weekday timers!
+POST /v1/ops/EnsureParity out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsurePoolMount in ?Racksail-Owner ?check degraded description! fsType! name! options readOnly source!
+POST /v1/ops/EnsurePoolMount out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsurePoolScrub in ?Racksail-Owner ?check off pool! schedule! schedule.at schedule.day schedule.every! schedule.weekday type!
+POST /v1/ops/EnsurePoolScrub out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureSymlink in ?Racksail-Owner ?check path! target!
+POST /v1/ops/EnsureSymlink out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureUnionMount in ?Racksail-Owner ?check branches! branches[].minFreeGB branches[].mode branches[].path! create! description! name! readOnly
+POST /v1/ops/EnsureUnionMount out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureUnit in ?Racksail-Owner ?check content name!
+POST /v1/ops/EnsureUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureUser in ?Racksail-Owner ?check comment gid groups home! locked name! shell subIds subIds.count! subIds.start! system uid
+POST /v1/ops/EnsureUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/EnsureVolume in ?Racksail-Owner ?check mode! noCow owner owner.group owner.user path! quotaBytes subvolume
+POST /v1/ops/EnsureVolume out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ExportZpool in ?Racksail-Owner ?check name!
+POST /v1/ops/ExportZpool out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ExtractArchive in ?Racksail-Owner ?check archive! dest! format! maxBytes maxEntries merge owner owner.group owner.user root! stripComponents
+POST /v1/ops/ExtractArchive out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! stats! stats.bytes! stats.dirs! stats.files! stats.links! stats.skipped
+POST /v1/ops/FilesystemUsage in ?Racksail-Owner ?check mount!
+POST /v1/ops/FilesystemUsage out data devices freeBytes! metadata missingBytes missingDevices multipleProfiles sizeBytes! usedBytes!
+POST /v1/ops/FormatDevice in ?Racksail-Owner ?check spec! spec.devices! spec.label spec.profiles spec.profiles.data spec.profiles.metadata spec.type!
+POST /v1/ops/FormatDevice out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/FreezeUnit in ?Racksail-Owner ?check name!
+POST /v1/ops/FreezeUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/GetFacts in ?Racksail-Owner ?check
+POST /v1/ops/GetFacts out arch! bootId bootTime! collectedAt! cpu! cpu.cores! cpu.flags cpu.model! cpu.sockets cpu.threads! cpu.vendor cpu.virtualization! cpu.virtualizationType disks disks[].byId disks[].model disks[].name! disks[].removable! disks[].rotational! disks[].serial disks[].sizeBytes! disks[].transport firmware! firmware.secureBoot! firmware.uefi! fqdn hostname! hugepages hugepages.free hugepages.pageBytes hugepages.total iommu! kernel! kvm! machineId memoryBytes! nics nics[].driver nics[].mac nics[].name! nics[].speedMbps nics[].up! os! os.id! os.prettyName os.versionCodename os.versionId! pci pci[].address! pci[].bootVga pci[].class! pci[].deviceId! pci[].driver pci[].hostUses pci[].iommuGroup! pci[].name pci[].numaNode pci[].vendor pci[].vendorId! privilegedContainers racksailBinary swapBytes! timezone! tpm! tpmVersion usb usb[].bus! usb[].device! usb[].hub usb[].manufacturer usb[].path! usb[].product usb[].productId! usb[].serial usb[].speedMbps usb[].vendorId! virtualization
+POST /v1/ops/GetMetrics in ?Racksail-Owner ?check units
+POST /v1/ops/GetMetrics out system! system.collectedAt! system.cpu! system.cpu.idle! system.cpu.ioWait! system.cpu.irq! system.cpu.nice! system.cpu.softIrq! system.cpu.steal! system.cpu.system! system.cpu.user! system.cpus! system.disks system.disks[].busyTime! system.disks[].name! system.disks[].readBytes! system.disks[].readOps! system.disks[].writeBytes! system.disks[].writeOps! system.filesystems system.filesystems[].device! system.filesystems[].freeBytes! system.filesystems[].fsType! system.filesystems[].inodesFree! system.filesystems[].inodesTotal! system.filesystems[].mount! system.filesystems[].sizeBytes! system.filesystems[].usedBytes! system.load! system.load.fifteen! system.load.five! system.load.one! system.memory! system.memory.availableBytes! system.memory.buffersBytes! system.memory.cachedBytes! system.memory.freeBytes! system.memory.swapFreeBytes! system.memory.swapTotalBytes! system.memory.totalBytes! system.networks system.networks[].interface! system.networks[].rxBytes! system.networks[].rxDropped! system.networks[].rxErrors! system.networks[].rxPackets! system.networks[].txBytes! system.networks[].txDropped! system.networks[].txErrors! system.networks[].txPackets! system.pressure! system.pressure.cpu! system.pressure.cpu.full10! system.pressure.cpu.full300! system.pressure.cpu.full60! system.pressure.cpu.some10! system.pressure.cpu.some300! system.pressure.cpu.some60! system.pressure.io! system.pressure.io.full10! system.pressure.io.full300! system.pressure.io.full60! system.pressure.io.some10! system.pressure.io.some300! system.pressure.io.some60! system.pressure.memory! system.pressure.memory.full10! system.pressure.memory.full300! system.pressure.memory.full60! system.pressure.memory.some10! system.pressure.memory.some300! system.pressure.memory.some60! system.uptime! units! units[].cpuUsage! units[].ioReadBytes! units[].ioWriteBytes! units[].memoryBytes! units[].memoryPeakBytes units[].pressure! units[].pressure.cpu! units[].pressure.cpu.full10! units[].pressure.cpu.full300! units[].pressure.cpu.full60! units[].pressure.cpu.some10! units[].pressure.cpu.some300! units[].pressure.cpu.some60! units[].pressure.io! units[].pressure.io.full10! units[].pressure.io.full300! units[].pressure.io.full60! units[].pressure.io.some10! units[].pressure.io.some300! units[].pressure.io.some60! units[].pressure.memory! units[].pressure.memory.full10! units[].pressure.memory.full300! units[].pressure.memory.full60! units[].pressure.memory.some10! units[].pressure.memory.some300! units[].pressure.memory.some60! units[].swapBytes units[].tasks! units[].unit!
+POST /v1/ops/GetNetworkChange in ?Racksail-Owner ?check
+POST /v1/ops/GetNetworkChange out last last.fingerprint last.outcome! last.time! last.undone pending pending.deadline! pending.fingerprint pending.token!
+POST /v1/ops/GetNetworkState in ?Racksail-Owner ?check
+POST /v1/ops/GetNetworkState out hostname! interfaces! interfaces[].addresses interfaces[].addresses[].cidr! interfaces[].addresses[].dynamic interfaces[].addresses[].scope interfaces[].carrier! interfaces[].index! interfaces[].mac interfaces[].master interfaces[].mtu! interfaces[].name! interfaces[].networkFile interfaces[].setupState interfaces[].speedMbps interfaces[].type! interfaces[].up! routes! routes[].destination! routes[].gateway routes[].interface routes[].metric routes[].table
+POST /v1/ops/GetUplinkChange in ?Racksail-Owner ?check
+POST /v1/ops/GetUplinkChange out last last.by last.outcome! last.time! last.token! last.undone pending pending.by pending.deadline! pending.summary pending.token!
+POST /v1/ops/GrowArrayFilesystem in ?Racksail-Owner ?check mount! name!
+POST /v1/ops/GrowArrayFilesystem out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ImportZpool in ?Racksail-Owner ?check mountpoint! name! readOnly
+POST /v1/ops/ImportZpool out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/InstallArchive in ?Racksail-Owner ?check archive! archive.dest! archive.executable archive.file archive.format! archive.sha256 archive.signature archive.signature.checksums archive.signature.key! archive.signature.name archive.signature.url! archive.size! archive.stripComponents archive.url!
+POST /v1/ops/InstallArchive out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/InstallBootloader in ?Racksail-Owner ?check arch! biosDisks esps uefi
+POST /v1/ops/InstallBootloader out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/InstallCertificate in ?Racksail-Owner ?check chain! group key! name!
+POST /v1/ops/InstallCertificate out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/InstallConsoleScreen in ?Racksail-Owner ?check binary!
+POST /v1/ops/InstallConsoleScreen out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/InstallPackages in ?Racksail-Owner ?check packages! packages[].name! packages[].version
+POST /v1/ops/InstallPackages out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/InstallPlatformUnits in ?Racksail-Owner ?check binary!
+POST /v1/ops/InstallPlatformUnits out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/InstallRelease in ?Racksail-Owner ?check asset! binary! bundleUrls! panelBackup sha256! size! snapshot tag! trustedRootUrls! urls!
+POST /v1/ops/InstallRelease out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! state state.binary! state.confirmedAt state.from! state.installedAt! state.panelBackup state.reason state.rolledBackAt state.snapshots state.snapshots[].path! state.snapshots[].server state.snapshots[].source! state.state! state.tag! state.to! state.unprotected
+POST /v1/ops/KillUnit in ?Racksail-Owner ?check name! signal!
+POST /v1/ops/KillUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ListArrays in ?Racksail-Owner ?check
+POST /v1/ops/ListArrays out foreign! foreign[].degraded foreign[].device foreign[].fsLabel foreign[].fsType foreign[].homeHost foreign[].level! foreign[].members! foreign[].members[].device! foreign[].members[].slot! foreign[].members[].state! foreign[].mismatchSectors foreign[].name! foreign[].raidDevices! foreign[].readOnly foreign[].sizeBytes foreign[].state! foreign[].syncAction foreign[].syncPercent foreign[].uuid! running! running[].degraded running[].device running[].fsLabel running[].fsType running[].homeHost running[].level! running[].members! running[].members[].device! running[].members[].slot! running[].members[].state! running[].mismatchSectors running[].name! running[].raidDevices! running[].readOnly running[].sizeBytes running[].state! running[].syncAction running[].syncPercent running[].uuid!
+POST /v1/ops/ListCertificates in ?Racksail-Owner ?check
+POST /v1/ops/ListCertificates out certificates! certificates[].dnsNames certificates[].fingerprintSha256! certificates[].ipAddresses certificates[].issuer! certificates[].issuerName certificates[].name! certificates[].notAfter! certificates[].notBefore! certificates[].serialNumber! certificates[].subject!
+POST /v1/ops/ListDatasetSnapshots in ?Racksail-Owner ?check dataset!
+POST /v1/ops/ListDatasetSnapshots out snapshots! snapshots[].created! snapshots[].name! snapshots[].usedBytes!
+POST /v1/ops/ListDir in ?Racksail-Owner ?check path!
+POST /v1/ops/ListDir out entries! entries[].changeTime entries[].gid! entries[].group! entries[].modTime! entries[].mode! entries[].owner! entries[].path! entries[].size! entries[].target entries[].uid!
+POST /v1/ops/ListDisks in ?Racksail-Owner ?check
+POST /v1/ops/ListDisks out disks! disks[].byId disks[].fsType disks[].holders disks[].label disks[].model disks[].mountPoints disks[].name! disks[].partitions disks[].partitions[].fsType disks[].partitions[].holders disks[].partitions[].label disks[].partitions[].mountPoints disks[].partitions[].name! disks[].partitions[].number! disks[].partitions[].partUuid disks[].partitions[].path! disks[].partitions[].sizeBytes! disks[].partitions[].uuid disks[].path! disks[].removable! disks[].rotational! disks[].serial disks[].sizeBytes! disks[].system! disks[].transport disks[].uuid disks[].wwn
+POST /v1/ops/ListFirewallElements in ?Racksail-Owner ?check set! set.family! set.set! set.table!
+POST /v1/ops/ListFirewallElements out elements! elements[].timeout elements[].value!
+POST /v1/ops/ListMounts in ?Racksail-Owner ?check
+POST /v1/ops/ListMounts out mounts! mounts[].fsType! mounts[].options mounts[].source! mounts[].target!
+POST /v1/ops/ListSubvolumes in ?Racksail-Owner ?check mount!
+POST /v1/ops/ListSubvolumes out subvolumes! subvolumes[].createdAt subvolumes[].id! subvolumes[].parentUuid subvolumes[].path! subvolumes[].readOnly! subvolumes[].receivedUuid subvolumes[].uuid
+POST /v1/ops/ListUnits in ?Racksail-Owner ?check patterns!
+POST /v1/ops/ListUnits out units! units[].activeSince units[].activeState! units[].cpuTime units[].description units[].freezerState units[].loadState! units[].mainPid units[].memoryBytes units[].name! units[].restarts units[].slice units[].subState! units[].tasks units[].unitFileState
+POST /v1/ops/LookupAddress in ?Racksail-Owner ?check address!
+POST /v1/ops/LookupAddress out found! names
+POST /v1/ops/LookupName in ?Racksail-Owner ?check name!
+POST /v1/ops/LookupName out addresses found!
+POST /v1/ops/LookupPublicAddress in ?Racksail-Owner ?check family!
+POST /v1/ops/LookupPublicAddress out address carrierNat error source
+POST /v1/ops/LookupUser in ?Racksail-Owner ?check name!
+POST /v1/ops/LookupUser out exists! user user.comment user.gid! user.groups user.home! user.locked user.name! user.shell! user.subIds user.subIds.count! user.subIds.start! user.system user.uid!
+POST /v1/ops/MountInstalledSystem in ?Racksail-Owner ?check devices! esp subvolumes! subvolumes[].data subvolumes[].mount! subvolumes[].name! subvolumes[].noCow
+POST /v1/ops/MountInstalledSystem out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/OpenEncryptedDisk in ?Racksail-Owner ?check device! key! mount name! readOnly zpool
+POST /v1/ops/OpenEncryptedDisk out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ParityStatus in ?Racksail-Owner ?check pool!
+POST /v1/ops/ParityStatus out errors! oldestScrubDays! scrub! scrubbedPercent! sync! synced!
+POST /v1/ops/PartitionDisk in ?Racksail-Owner ?check disk! partitions! partitions[].name partitions[].number! partitions[].sizeBytes! partitions[].type!
+POST /v1/ops/PartitionDisk out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/PersistFirewall in ?Racksail-Owner ?check
+POST /v1/ops/PersistFirewall out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/PowerMachine in ?Racksail-Owner ?check action!
+POST /v1/ops/PowerMachine out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/PrepareInstallTarget in ?Racksail-Owner ?check devices! esp keepData subvolumes! subvolumes[].data subvolumes[].mount! subvolumes[].name! subvolumes[].noCow
+POST /v1/ops/PrepareInstallTarget out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/QueryPackages in ?Racksail-Owner ?check installedOnly names!
+POST /v1/ops/QueryPackages out candidates! candidates[].arch candidates[].downloadBytes candidates[].installedBytes candidates[].name! candidates[].origin candidates[].version! installed! installed[].arch installed[].downloadBytes installed[].installedBytes installed[].name! installed[].origin installed[].version!
+POST /v1/ops/ReadDiskState in ?Racksail-Owner ?check name!
+POST /v1/ops/ReadDiskState out power! smart smart.attributes smart.attributes[].failing! smart.attributes[].id! smart.attributes[].name! smart.attributes[].raw! smart.attributes[].threshold! smart.attributes[].value! smart.attributes[].worst! smart.availableSpare smart.criticalWarning smart.dataReadBytes smart.dataWrittenBytes smart.firmware smart.healthy! smart.mediaErrors smart.model smart.pendingSectors smart.percentageUsed smart.powerCycles smart.powerOnHours smart.protocol smart.reallocatedSectors smart.selfTest smart.selfTest.lifetimeHours smart.selfTest.remainingPercent smart.selfTest.status! smart.selfTest.type smart.serial smart.supported! smart.temperatureC smart.unsafeShutdowns
+POST /v1/ops/ReadFile in ?Racksail-Owner ?check maxBytes path!
+POST /v1/ops/ReadFile out content!
+POST /v1/ops/ReadJournal in ?Racksail-Owner ?check query! query.after query.grep query.limit query.namespace query.newest query.priority query.since query.units query.until
+POST /v1/ops/ReadJournal out cursor entries! entries[].cursor! entries[].identifier entries[].message! entries[].pid entries[].priority! entries[].time! entries[].unit
+POST /v1/ops/ReadPool in ?Racksail-Owner ?check caches memberMounts members name! parity type!
+POST /v1/ops/ReadPool out array array.degraded array.device array.fsLabel array.fsType array.homeHost array.level! array.members! array.members[].device! array.members[].slot! array.members[].state! array.mismatchSectors array.name! array.raidDevices! array.readOnly array.sizeBytes array.state! array.syncAction array.syncPercent array.uuid! btrfs btrfs.devices! btrfs.missingBytes btrfs.missingDevices btrfs.multipleProfiles btrfs.profiles! btrfs.profiles.data btrfs.profiles.metadata btrfs.scrub! btrfs.scrub.bytesScrubbed! btrfs.scrub.corrected! btrfs.scrub.errors! btrfs.scrub.running! btrfs.scrub.startedAt cached importable memberUsage memberUsage[].device! memberUsage[].freeBytes! memberUsage[].fsType! memberUsage[].inodesFree! memberUsage[].inodesTotal! memberUsage[].mount! memberUsage[].sizeBytes! memberUsage[].usedBytes! members! members[].device! members[].fsType members[].kernel members[].label members[].present! members[].uuid mounted! parity parity.errors! parity.oldestScrubDays! parity.scrub! parity.scrubbedPercent! parity.sync! parity.synced! removing units! units[].activeSince units[].activeState! units[].cpuTime units[].description units[].freezerState units[].loadState! units[].mainPid units[].memoryBytes units[].name! units[].restarts units[].slice units[].subState! units[].tasks units[].unitFileState usage usage.device! usage.freeBytes! usage.fsType! usage.inodesFree! usage.inodesTotal! usage.mount! usage.sizeBytes! usage.usedBytes! zpool zpool.allocBytes zpool.errors zpool.freeBytes zpool.guid zpool.mountpoint zpool.name! zpool.readOnly zpool.scan zpool.scan.errors zpool.scan.finished zpool.scan.function zpool.scan.percent zpool.scan.repairedBytes zpool.scan.state zpool.sizeBytes zpool.state! zpool.vdevs! zpool.vdevs[].devices! zpool.vdevs[].devices[].errors zpool.vdevs[].devices[].path! zpool.vdevs[].devices[].state! zpool.vdevs[].state zpool.vdevs[].type!
+POST /v1/ops/ReadVolume in ?Racksail-Owner ?check dataset mount path! snapshotDir type!
+POST /v1/ops/ReadVolume out exists! quotaBytes snapshots! snapshots[].created snapshots[].name! snapshots[].sizeBytes usedBytes!
+POST /v1/ops/RebootStatus in ?Racksail-Owner ?check
+POST /v1/ops/RebootStatus out newest reasons required! running! scheduled
+POST /v1/ops/RefreshConsoleScreen in ?Racksail-Owner ?check
+POST /v1/ops/RefreshConsoleScreen out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ReleaseInstallTarget in ?Racksail-Owner ?check
+POST /v1/ops/ReleaseInstallTarget out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ReleaseState in ?Racksail-Owner ?check
+POST /v1/ops/ReleaseState out canRollBack! state state.binary! state.confirmedAt state.from! state.installedAt! state.panelBackup state.reason state.rolledBackAt state.snapshots state.snapshots[].path! state.snapshots[].server state.snapshots[].source! state.state! state.tag! state.to! state.unprotected
+POST /v1/ops/ReloadUnit in ?Racksail-Owner ?check name!
+POST /v1/ops/ReloadUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemoveAddonService in ?Racksail-Owner ?check id!
+POST /v1/ops/RemoveAddonService out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemoveAptSource in ?Racksail-Owner ?check name!
+POST /v1/ops/RemoveAptSource out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemoveCertificate in ?Racksail-Owner ?check name!
+POST /v1/ops/RemoveCertificate out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemoveCredential in ?Racksail-Owner ?check name!
+POST /v1/ops/RemoveCredential out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemoveDropIn in ?Racksail-Owner ?check content name! unit!
+POST /v1/ops/RemoveDropIn out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemoveMover in ?Racksail-Owner ?check pool!
+POST /v1/ops/RemoveMover out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemovePackages in ?Racksail-Owner ?check names! purge
+POST /v1/ops/RemovePackages out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemoveParity in ?Racksail-Owner ?check pool!
+POST /v1/ops/RemoveParity out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemovePath in ?Racksail-Owner ?check path! recursive
+POST /v1/ops/RemovePath out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemovePoolMount in ?Racksail-Owner ?check name!
+POST /v1/ops/RemovePoolMount out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemovePoolServices in ?Racksail-Owner ?check pool!
+POST /v1/ops/RemovePoolServices out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemoveUnit in ?Racksail-Owner ?check name!
+POST /v1/ops/RemoveUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RemoveVolume in ?Racksail-Owner ?check path! snapshotDir subvolume
+POST /v1/ops/RemoveVolume out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ReplaceBtrfsDevice in ?Racksail-Owner ?check device! mount! old
+POST /v1/ops/ReplaceBtrfsDevice out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RestartUnit in ?Racksail-Owner ?check name!
+POST /v1/ops/RestartUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RestoreSnapshot in ?Racksail-Owner ?check dir! file!
+POST /v1/ops/RestoreSnapshot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RollBackNetworkConfig in ?Racksail-Owner ?check token!
+POST /v1/ops/RollBackNetworkConfig out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RollBackUplink in ?Racksail-Owner ?check token!
+POST /v1/ops/RollBackUplink out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/RollbackRelease in ?Racksail-Owner ?check reason!
+POST /v1/ops/RollbackRelease out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/SaveSnapshot in ?Racksail-Owner ?check dest! parent snapshot!
+POST /v1/ops/SaveSnapshot out bytes! changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ScheduleReboot in ?Racksail-Owner ?check at!
+POST /v1/ops/ScheduleReboot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ScrubStatus in ?Racksail-Owner ?check mount!
+POST /v1/ops/ScrubStatus out bytesScrubbed! corrected! errors! running! startedAt
+POST /v1/ops/SealCredential in ?Racksail-Owner ?check name! value!
+POST /v1/ops/SealCredential out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! protection
+POST /v1/ops/SetConsoleKeymap in ?Racksail-Owner ?check layout!
+POST /v1/ops/SetConsoleKeymap out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/SetDebianRelease in ?Racksail-Owner ?check from! to!
+POST /v1/ops/SetDebianRelease out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/SetHostname in ?Racksail-Owner ?check fqdn name!
+POST /v1/ops/SetHostname out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/SetSysctl in ?Racksail-Owner ?check name! values!
+POST /v1/ops/SetSysctl out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/SetTargetPassword in ?Racksail-Owner ?check passwordHash! username!
+POST /v1/ops/SetTargetPassword out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/SetUpInstalledSystem in ?Racksail-Owner ?check admin! admin.passwordHash admin.sshKeys admin.username! binary! enable! handovers source!
+POST /v1/ops/SetUpInstalledSystem out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/SignalProcess in ?Racksail-Owner ?check pid! signal!
+POST /v1/ops/SignalProcess out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/SnapshotPaths in ?Racksail-Owner ?check label! paths!
+POST /v1/ops/SnapshotPaths out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! snapshots! snapshots[].path! snapshots[].server snapshots[].source! unprotected
+POST /v1/ops/SpinDownDisk in ?Racksail-Owner ?check name!
+POST /v1/ops/SpinDownDisk out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/StartBurnIn in ?Racksail-Owner ?check name! passes!
+POST /v1/ops/StartBurnIn out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/StartDiskSelfTest in ?Racksail-Owner ?check long name!
+POST /v1/ops/StartDiskSelfTest out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/StartPoolRun in ?Racksail-Owner ?check parity pool! run!
+POST /v1/ops/StartPoolRun out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/StartPoolTask in ?Racksail-Owner ?check before before.data before.metadata device disk pool! profiles profiles.data profiles.metadata task!
+POST /v1/ops/StartPoolTask out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/StartUnit in ?Racksail-Owner ?check name!
+POST /v1/ops/StartUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/StatPath in ?Racksail-Owner ?check path!
+POST /v1/ops/StatPath out exists! info info.changeTime info.gid! info.group! info.modTime! info.mode! info.owner! info.path! info.size! info.target info.uid!
+POST /v1/ops/StopArray in ?Racksail-Owner ?check name!
+POST /v1/ops/StopArray out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/StopBurnIn in ?Racksail-Owner ?check name!
+POST /v1/ops/StopBurnIn out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/StopUnit in ?Racksail-Owner ?check name!
+POST /v1/ops/StopUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ThawUnit in ?Racksail-Owner ?check name!
+POST /v1/ops/ThawUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/UnitStatus in ?Racksail-Owner ?check name!
+POST /v1/ops/UnitStatus out activeSince activeState! cpuTime description freezerState loadState! mainPid memoryBytes name! restarts slice subState! tasks unitFileState
+POST /v1/ops/Unmount in ?Racksail-Owner ?check target!
+POST /v1/ops/Unmount out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/UnsealCredential in ?Racksail-Owner ?check name!
+POST /v1/ops/UnsealCredential out value!
+POST /v1/ops/UpdatePackageIndex in ?Racksail-Owner ?check
+POST /v1/ops/UpdatePackageIndex out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/UpgradablePackages in ?Racksail-Owner ?check full
+POST /v1/ops/UpgradablePackages out packages! packages[].arch packages[].downloadBytes packages[].installedBytes packages[].name! packages[].origin packages[].version!
+POST /v1/ops/UpgradePackages in ?Racksail-Owner ?check full snapshot
+POST /v1/ops/UpgradePackages out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! snapshots snapshots[].path! snapshots[].server snapshots[].source! unprotected
+POST /v1/ops/VolumeSnapshot in ?Racksail-Owner ?check action! name! path! snapshotDir!
+POST /v1/ops/VolumeSnapshot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/WipeDevice in ?Racksail-Owner ?check device!
+POST /v1/ops/WipeDevice out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/WriteFile in ?Racksail-Owner ?check content mode! owner owner.group owner.user path!
+POST /v1/ops/WriteFile out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/WriteTargetFiles in ?Racksail-Owner ?check files! files[].content! files[].mode! files[].path! remove
+POST /v1/ops/WriteTargetFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/WriteTargetFstab in ?Racksail-Owner ?check device! esp subvolumes! subvolumes[].data subvolumes[].mount! subvolumes[].name! subvolumes[].noCow
+POST /v1/ops/WriteTargetFstab out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ZFSStatus in ?Racksail-Owner ?check
+POST /v1/ops/ZFSStatus out importable! importable[].allocBytes importable[].errors importable[].freeBytes importable[].guid importable[].mountpoint importable[].name! importable[].readOnly importable[].scan importable[].scan.errors importable[].scan.finished importable[].scan.function importable[].scan.percent importable[].scan.repairedBytes importable[].scan.state importable[].sizeBytes importable[].state! importable[].vdevs! importable[].vdevs[].devices! importable[].vdevs[].devices[].errors importable[].vdevs[].devices[].path! importable[].vdevs[].devices[].state! importable[].vdevs[].state importable[].vdevs[].type! installed! keyEnrolled keyPending loaded! pools! pools[].allocBytes pools[].errors pools[].freeBytes pools[].guid pools[].mountpoint pools[].name! pools[].readOnly pools[].scan pools[].scan.errors pools[].scan.finished pools[].scan.function pools[].scan.percent pools[].scan.repairedBytes pools[].scan.state pools[].sizeBytes pools[].state! pools[].vdevs! pools[].vdevs[].devices! pools[].vdevs[].devices[].errors pools[].vdevs[].devices[].path! pools[].vdevs[].devices[].state! pools[].vdevs[].state pools[].vdevs[].type! secureBoot! version
+POST /v1/ops/ai.DownloadModel in ?Racksail-Owner ?check path! sha256! size! url!
+POST /v1/ops/ai.DownloadModel out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ai.EnsureService in ?Racksail-Owner ?check stop units! units[].content! units[].name!
+POST /v1/ops/ai.EnsureService out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ai.RemoveModel in ?Racksail-Owner ?check path!
+POST /v1/ops/ai.RemoveModel out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ai.RunShell in ?Racksail-Owner ?check command!
+POST /v1/ops/ai.RunShell out exitCode! stderr! stdout!
+POST /v1/ops/ai.SpeedTest in ?Racksail-Owner ?check cpuPercent! memoryMax! path! threads!
+POST /v1/ops/ai.SpeedTest out promptPerSecond! threads! tokensPerSecond!
+POST /v1/ops/ai.StatModel in ?Racksail-Owner ?check path!
+POST /v1/ops/ai.StatModel out bytes! done!
+POST /v1/ops/backups.Backup in ?Racksail-Owner ?check binds binds[].path! binds[].server binds[].source! exclude host! paths! repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB tags!
+POST /v1/ops/backups.Backup out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! problems summary! summary.data_added! summary.data_added_packed summary.files_changed! summary.files_new! summary.files_unmodified! summary.snapshot_id summary.total_bytes_processed! summary.total_duration summary.total_files_processed!
+POST /v1/ops/backups.ChangeKey in ?Racksail-Owner ?check newKey! repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB
+POST /v1/ops/backups.ChangeKey out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/backups.Check in ?Racksail-Owner ?check readData repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB
+POST /v1/ops/backups.Check out errors passed!
+POST /v1/ops/backups.Forget in ?Racksail-Owner ?check groups! groups[].keep! groups[].keep.daily groups[].keep.hourly groups[].keep.last groups[].keep.monthly groups[].keep.weekly groups[].keep.yearly groups[].scopes groups[].tags! prune repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB
+POST /v1/ops/backups.Forget out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! removed
+POST /v1/ops/backups.HashFiles in ?Racksail-Owner ?check dir! names!
+POST /v1/ops/backups.HashFiles out files! files[].name! files[].sha256! files[].size!
+POST /v1/ops/backups.InitRepository in ?Racksail-Owner ?check repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB
+POST /v1/ops/backups.InitRepository out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! id version
+POST /v1/ops/backups.ListFiles in ?Racksail-Owner ?check dir! limit recursive repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB snapshot!
+POST /v1/ops/backups.ListFiles out entries! entries[].gid entries[].mode entries[].mtime entries[].name! entries[].path! entries[].size entries[].type! entries[].uid truncated
+POST /v1/ops/backups.ListSnapshots in ?Racksail-Owner ?check repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB tags
+POST /v1/ops/backups.ListSnapshots out snapshots! snapshots[].hostname snapshots[].id! snapshots[].parent snapshots[].paths snapshots[].short_id snapshots[].summary snapshots[].summary.data_added! snapshots[].summary.data_added_packed snapshots[].summary.files_changed! snapshots[].summary.files_new! snapshots[].summary.files_unmodified! snapshots[].summary.snapshot_id snapshots[].summary.total_bytes_processed! snapshots[].summary.total_duration snapshots[].summary.total_files_processed! snapshots[].tags snapshots[].time!
+POST /v1/ops/backups.PlaceFiles in ?Racksail-Owner ?check from! owner owner.group owner.user replace to!
+POST /v1/ops/backups.PlaceFiles out bytes! changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! files! kept skipped
+POST /v1/ops/backups.Prune in ?Racksail-Owner ?check repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB
+POST /v1/ops/backups.Prune out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/backups.ReadArchive in ?Racksail-Owner ?check format! maxBytes! maxEntries! maxRead! names! path!
+POST /v1/ops/backups.ReadArchive out files! size! tooBig
+POST /v1/ops/backups.RemoveRunFiles in ?Racksail-Owner ?check
+POST /v1/ops/backups.RemoveRunFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/backups.RepositoryStats in ?Racksail-Owner ?check repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB
+POST /v1/ops/backups.RepositoryStats out sizeBytes! snapshots! uncompressedBytes
+POST /v1/ops/backups.RestoreFiles in ?Racksail-Owner ?check foreground include repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB snapshot! target! verify
+POST /v1/ops/backups.RestoreFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! summary! summary.bytes_restored! summary.files_restored! summary.files_skipped summary.total_bytes! summary.total_files!
+POST /v1/ops/backups.RestorePanelState in ?Racksail-Owner ?check archive! marker! marker.destination marker.location! marker.server! marker.server.paths marker.server.resources marker.server.resources[].dumps marker.server.resources[].id! marker.server.resources[].kind! marker.server.resources[].paths marker.server.resources[].title marker.snapshot! marker.started! marker.time!
+POST /v1/ops/backups.RestorePanelState out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/backups.ScanHostKey in ?Racksail-Owner ?check host! port
+POST /v1/ops/backups.ScanHostKey out keys! keys[].fingerprint! keys[].key! keys[].type!
+POST /v1/ops/backups.TakeSnapshot in ?Racksail-Owner ?check label! point! point.dumps point.expires point.generation! point.keepSeconds! point.kind! point.mounts point.mounts[].path! point.mounts[].server point.mounts[].source! point.paths point.reason! point.resource! point.scope! point.scope.id point.scope.level! point.taken point.title point.unprotected
+POST /v1/ops/backups.TakeSnapshot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! point! point.dumps point.expires point.generation! point.keepSeconds! point.kind! point.mounts point.mounts[].path! point.mounts[].server point.mounts[].source! point.paths point.reason! point.resource! point.scope! point.scope.id point.scope.level! point.taken point.title point.unprotected
+POST /v1/ops/backups.Unlock in ?Racksail-Owner ?check repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB
+POST /v1/ops/backups.Unlock out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/backups.WriteSecrets in ?Racksail-Owner ?check content! path!
+POST /v1/ops/backups.WriteSecrets out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/builder.Build in ?Racksail-Owner ?check arch! jobs! memoryMB! minutes! recipe! recipe.extensions recipe.extensions[].name! recipe.extensions[].version recipe.flags recipe.ini recipe.runtime! recipe.version! replace
+POST /v1/ops/builder.Build out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! seconds size
+POST /v1/ops/builder.CacheInventory in ?Racksail-Owner ?check all keep keepRootsDays! keepUnusedDays! maxBytes purge
+POST /v1/ops/builder.CacheInventory out bundles! bundles[].hash! bundles[].inUse! bundles[].lastUsed bundles[].packed bundles[].path! bundles[].running bundles[].runtime! bundles[].size! bundles[].source bundles[].version! bytes! changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! freed leftovers removed roots! roots[].arch! roots[].busy roots[].created! roots[].debian! roots[].lastUsed roots[].name! roots[].size sources! sources[].busy sources[].lastUsed sources[].sha256! sources[].size! sources[].url
+POST /v1/ops/builder.CleanCache in ?Racksail-Owner ?check all keep keepRootsDays! keepUnusedDays! maxBytes purge
+POST /v1/ops/builder.CleanCache out bundles! bundles[].hash! bundles[].inUse! bundles[].lastUsed bundles[].packed bundles[].path! bundles[].running bundles[].runtime! bundles[].size! bundles[].source bundles[].version! bytes! changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! freed leftovers removed roots! roots[].arch! roots[].busy roots[].created! roots[].debian! roots[].lastUsed roots[].name! roots[].size sources! sources[].busy sources[].lastUsed sources[].sha256! sources[].size! sources[].url
+POST /v1/ops/builder.EnsureRoot in ?Racksail-Owner ?check arch! debian!
+POST /v1/ops/builder.EnsureRoot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! log name!
+POST /v1/ops/builder.FindRecipe in ?Racksail-Owner ?check arch! hash! registry!
+POST /v1/ops/builder.FindRecipe out found! reason recipe recipe.extensions recipe.extensions[].name! recipe.extensions[].version recipe.flags recipe.ini recipe.runtime! recipe.version!
+POST /v1/ops/builder.InstallBundle in ?Racksail-Owner ?check arch! recipe! recipe.extensions recipe.extensions[].name! recipe.extensions[].version recipe.flags recipe.ini recipe.runtime! recipe.version! registry trustedRoot
+POST /v1/ops/builder.InstallBundle out changed! digest effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! registryProblem size source state!
+POST /v1/ops/builder.SwitchBuild in ?Racksail-Owner ?check hash! link! replaced restart runtime! slice version!
+POST /v1/ops/builder.SwitchBuild out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! pending previous
+POST /v1/ops/cluster.EnsureLitestream in ?Racksail-Owner ?check syncSeconds! version!
+POST /v1/ops/cluster.EnsureLitestream out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/cluster.KeepPanelAside in ?Racksail-Owner ?check stamp state! version
+POST /v1/ops/cluster.KeepPanelAside out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! moved
+POST /v1/ops/cluster.PlaceCopy in ?Racksail-Owner ?check from! to!
+POST /v1/ops/cluster.PlaceCopy out bytes! changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! files! skipped
+POST /v1/ops/cluster.PlacePanelSecrets in ?Racksail-Owner ?check stamp state! version
+POST /v1/ops/cluster.PlacePanelSecrets out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/cluster.PutPanelBack in ?Racksail-Owner ?check stamp state! version
+POST /v1/ops/cluster.PutPanelBack out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! moved
+POST /v1/ops/cluster.Reach in ?Racksail-Owner ?check addresses!
+POST /v1/ops/cluster.Reach out reached
+POST /v1/ops/cluster.RestorePanelDatabase in ?Racksail-Owner ?check stamp state! version
+POST /v1/ops/cluster.RestorePanelDatabase out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.CheckEngineSettings in ?Racksail-Owner ?check config! runtime!
+POST /v1/ops/containers.CheckEngineSettings out checked! problem
+POST /v1/ops/containers.ContainerLogs in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user name! since tail
+POST /v1/ops/containers.ContainerLogs out lines! lines[].stream! lines[].text! lines[].time!
+POST /v1/ops/containers.ContainerStats in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user names!
+POST /v1/ops/containers.ContainerStats out stats! stats{}.blockReadBytes! stats{}.blockWriteBytes! stats{}.cpuPercent! stats{}.memoryBytes! stats{}.memoryLimitBytes stats{}.netRxBytes! stats{}.netTxBytes! stats{}.pids! stats{}.time!
+POST /v1/ops/containers.ControlContainer in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user name! timeoutSeconds verb!
+POST /v1/ops/containers.ControlContainer out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.EngineInfo in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user ifUnused
+POST /v1/ops/containers.EngineInfo out info info.apiVersion info.cgroupDriver info.containers! info.dataRoot info.images! info.rootless info.running! info.runtime! info.storageDriver info.version! running!
+POST /v1/ops/containers.EnsureContainer in ?Racksail-Owner ?check auth auth.password! auth.server! auth.username! engine! engine.runtime! engine.uid engine.user envFiles envFiles[].path envFiles[].required envFiles[].vars envRoot name! pull running spec! spec.capAdd spec.capDrop spec.cgroupParent spec.command spec.devices spec.dns spec.entrypoint spec.env spec.extraHosts spec.groupAdd spec.health spec.health.interval spec.health.retries spec.health.startPeriod spec.health.test! spec.health.timeout spec.hostname spec.image! spec.init spec.labels spec.logMaxBytes spec.logMaxFiles spec.maxRetries spec.memoryBytes spec.memoryReservation spec.mounts spec.mounts[].readOnly spec.mounts[].sizeBytes spec.mounts[].source spec.mounts[].target! spec.mounts[].type! spec.name! spec.nanoCpus spec.network! spec.networks spec.networks[].aliases spec.networks[].ipv4 spec.networks[].ipv6 spec.networks[].network! spec.openStdin spec.pidsLimit spec.ports spec.ports[].containerPort! spec.ports[].hostIp spec.ports[].hostPort! spec.ports[].protocol! spec.privileged spec.readOnlyRoot spec.restart spec.shmSizeBytes spec.stopSignal spec.stopTimeout spec.sysctls spec.tty spec.user spec.workingDir waitSeconds
+POST /v1/ops/containers.EnsureContainer out changed! container! container.binds container.capAdd container.devices container.exitCode container.finishedAt container.health container.id! container.image! container.imageId! container.labels container.maxRetries container.name! container.networks container.networks{}.ipv4 container.networks{}.ipv6 container.networks{}.mac container.ports container.ports[].containerPort! container.ports[].hostIp container.ports[].hostPort! container.ports[].protocol! container.privileged container.restart container.restartCount container.startedAt container.state! digest digests effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! image! image.containers! image.created image.id! image.repoDigests image.repoTags image.sizeBytes!
+POST /v1/ops/containers.EnsureEngine in ?Racksail-Owner ?check config engine! engine.runtime! engine.uid engine.user registries slice
+POST /v1/ops/containers.EnsureEngine out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.EnsureNetwork in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user name! network! network.driver! network.internal network.ipv6 network.labels network.name! network.options network.subnets network.subnets[].gateway network.subnets[].ipRange network.subnets[].subnet!
+POST /v1/ops/containers.EnsureNetwork out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.ImageDigests in ?Racksail-Owner ?check auth auth.password! auth.server! auth.username! engine! engine.runtime! engine.uid engine.user images!
+POST /v1/ops/containers.ImageDigests out images! images[].error images[].image! images[].latest images[].local
+POST /v1/ops/containers.InspectContainers in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user names owner
+POST /v1/ops/containers.InspectContainers out containers! containers[].binds containers[].capAdd containers[].devices containers[].exitCode containers[].finishedAt containers[].health containers[].id! containers[].image! containers[].imageId! containers[].labels containers[].maxRetries containers[].name! containers[].networks containers[].networks{}.ipv4 containers[].networks{}.ipv6 containers[].networks{}.mac containers[].ports containers[].ports[].containerPort! containers[].ports[].hostIp containers[].ports[].hostPort! containers[].ports[].protocol! containers[].privileged containers[].restart containers[].restartCount containers[].startedAt containers[].state! running!
+POST /v1/ops/containers.InspectNetwork in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user ifUnused name!
+POST /v1/ops/containers.InspectNetwork out network network.containers network.driver! network.id! network.internal network.ipv6 network.labels network.name! network.options network.subnets network.subnets[].gateway network.subnets[].ipRange network.subnets[].subnet!
+POST /v1/ops/containers.ListImages in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user ifUnused
+POST /v1/ops/containers.ListImages out images! images[].containers! images[].created images[].id! images[].repoDigests images[].repoTags images[].sizeBytes! running!
+POST /v1/ops/containers.MakeDataDirs in ?Racksail-Owner ?check dataDir! dirs engine! engine.runtime! engine.uid engine.user root
+POST /v1/ops/containers.MakeDataDirs out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.MoveData in ?Racksail-Owner ?check from! to!
+POST /v1/ops/containers.MoveData out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.PruneImages in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user keep
+POST /v1/ops/containers.PruneImages out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! reclaimedBytes! removed!
+POST /v1/ops/containers.RemoveContainer in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user name!
+POST /v1/ops/containers.RemoveContainer out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.RemoveEmptyDir in ?Racksail-Owner ?check path!
+POST /v1/ops/containers.RemoveEmptyDir out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.RemoveEngine in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user ifUnused
+POST /v1/ops/containers.RemoveEngine out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.RemoveNetwork in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user ifUnused name!
+POST /v1/ops/containers.RemoveNetwork out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.StartContainers in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user names!
+POST /v1/ops/containers.StartContainers out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.StopEngine in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user ifUnused
+POST /v1/ops/containers.StopEngine out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.CatchUp in ?Racksail-Owner ?check position seconds! server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.CatchUp out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.CheckSwitch in ?Racksail-Owner ?check acceptWarnings engine! generation! server! server.account server.engine! server.name! server.port server.replica server.version! version!
+POST /v1/ops/databases.CheckSwitch out from! problems! problems[].blocking problems[].code! problems[].count problems[].message! to!
+POST /v1/ops/databases.ConfigureServer in ?Racksail-Owner ?check config! config.eviction config.maxConnections config.memoryMB config.password config.persistence config.remote config.replication config.replication.id! config.replication.replicas config.replication.source config.replication.source.host! config.replication.source.password! config.replication.source.port! config.replication.source.slot config.rules config.rules[].database config.rules[].network! config.rules[].user! config.server! config.server.account config.server.engine! config.server.name! config.server.port config.server.replica config.server.version! config.settings config.slowQueryMs
+POST /v1/ops/databases.ConfigureServer out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.CopyDatabase in ?Racksail-Owner ?check charset collation from! from.account from.engine! from.name! from.port from.replica from.version! fromDatabase! replace to! to.account to.engine! to.name! to.port to.replica to.version! toDatabase!
+POST /v1/ops/databases.CopyDatabase out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.DropDatabase in ?Racksail-Owner ?check charset collation database! server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.DropDatabase out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.DropUser in ?Racksail-Owner ?check databases server! server.account server.engine! server.name! server.port server.replica server.version! username!
+POST /v1/ops/databases.DropUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.DumpAll in ?Racksail-Owner ?check generation! server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.DumpAll out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.DumpDatabase in ?Racksail-Owner ?check database! server! server.account server.engine! server.name! server.port server.replica server.version! to! to.account to.name to.path to.place!
+POST /v1/ops/databases.DumpDatabase out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! path! sizeBytes!
+POST /v1/ops/databases.EnsureDatabase in ?Racksail-Owner ?check charset collation database! server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.EnsureDatabase out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.EnsurePostgresRepository in ?Racksail-Owner ?check
+POST /v1/ops/databases.EnsurePostgresRepository out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.EnsureReplication in ?Racksail-Owner ?check hosts password server! server.account server.engine! server.name! server.port server.replica server.version! slot
+POST /v1/ops/databases.EnsureReplication out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.EnsureUser in ?Racksail-Owner ?check grants grants[].access! grants[].database! grants[].locked maxConnections maxQuerySeconds password passwordHash remoteHosts server! server.account server.engine! server.name! server.port server.replica server.version! setPassword username!
+POST /v1/ops/databases.EnsureUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.HandOver in ?Racksail-Owner ?check server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.HandOver out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.InitServer in ?Racksail-Owner ?check server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.InitServer out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.InspectDatabase in ?Racksail-Owner ?check charset collation database! server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.InspectDatabase out databases! engines extensions features
+POST /v1/ops/databases.InspectSchema in ?Racksail-Owner ?check database! server! server.account server.engine! server.name! server.port server.replica server.version! tables!
+POST /v1/ops/databases.InspectSchema out tables! tables[].columns! tables[].indexes tables[].name! tables[].rows
+POST /v1/ops/databases.InspectServer in ?Racksail-Owner ?check server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.InspectServer out databases! engines extensions features
+POST /v1/ops/databases.InstallRelease in ?Racksail-Owner ?check engine! version!
+POST /v1/ops/databases.InstallRelease out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.InstallVendorKey in ?Racksail-Owner ?check key!
+POST /v1/ops/databases.InstallVendorKey out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.IssueAdminerTicket in ?Racksail-Owner ?check database! driver! expires! id! password! server! username!
+POST /v1/ops/databases.IssueAdminerTicket out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.KillLongQueries in ?Racksail-Owner ?check limits! limits[].seconds! limits[].user! server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.KillLongQueries out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! queries!
+POST /v1/ops/databases.LoadAll in ?Racksail-Owner ?check generation! server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.LoadAll out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.LoadDump in ?Racksail-Owner ?check charset collation database! from! from.account from.name from.path from.place! maxBytes replace server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.LoadDump out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.LockLoader in ?Racksail-Owner ?check database! locked server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.LockLoader out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.LockWrites in ?Racksail-Owner ?check locked server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.LockWrites out position
+POST /v1/ops/databases.MeasureServer in ?Racksail-Owner ?check server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.MeasureServer out connections! databases! databases[].name! databases[].sizeBytes! databases[].tables!
+POST /v1/ops/databases.OptimizeDatabase in ?Racksail-Owner ?check charset collation database! server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.OptimizeDatabase out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.PrepareServer in ?Racksail-Owner ?check server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.PrepareServer out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.PromoteReplica in ?Racksail-Owner ?check server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.PromoteReplica out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.ReadReplica in ?Racksail-Owner ?check server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.ReadReplica out error lagSeconds source state!
+POST /v1/ops/databases.ReadSlowQueries in ?Racksail-Owner ?check offset reset server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.ReadSlowQueries out cumulative entries! entries[].count entries[].database entries[].maxMs entries[].query! entries[].queryMs! entries[].rowsRead entries[].rowsSent entries[].time entries[].user offset!
+POST /v1/ops/databases.RemoveClusterConfig in ?Racksail-Owner ?check
+POST /v1/ops/databases.RemoveClusterConfig out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.RetireData in ?Racksail-Owner ?check generation! server! server.account server.engine! server.name! server.port server.replica server.version!
+POST /v1/ops/databases.RetireData out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.SeedReplica in ?Racksail-Owner ?check server! server.account server.engine! server.name! server.port server.replica server.version! source! source.host! source.password! source.port! source.slot
+POST /v1/ops/databases.SeedReplica out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/databases.StopDistroUnit in ?Racksail-Owner ?check unit!
+POST /v1/ops/databases.StopDistroUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.ApplyResolverConfig in ?Racksail-Owner ?check config! config.forwarders config.stubs
+POST /v1/ops/dns.ApplyResolverConfig out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.ApplyServerConfig in ?Racksail-Owner ?check config! config.acls config.acls[].actions! config.acls[].addresses! config.acls[].id! config.acls[].key config.keys config.keys[].algorithm! config.keys[].id! config.keys[].secret! config.listen! config.policies config.policies[].algorithm! config.policies[].id! config.policies[].kskLifetime! config.policies[].nsec3 config.policies[].submission config.policies[].zskLifetime! config.remotes config.remotes[].addresses! config.remotes[].id! config.remotes[].key config.submission config.submission.checkInterval! config.submission.id! config.submission.parents! config.templates config.templates[].acls config.templates[].id! config.templates[].masters! config.zones config.zones[].acls config.zones[].catalogRole config.zones[].catalogTemplate config.zones[].catalogZone config.zones[].domain! config.zones[].file config.zones[].masters config.zones[].notify config.zones[].policy optional
+POST /v1/ops/dns.ApplyServerConfig out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.BackupZone in ?Racksail-Owner ?check dir! zone!
+POST /v1/ops/dns.BackupZone out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.HoldZoneKeys in ?Racksail-Owner ?check zones!
+POST /v1/ops/dns.HoldZoneKeys out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.PresentChallenge in ?Racksail-Owner ?check name! remove value! zone!
+POST /v1/ops/dns.PresentChallenge out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.PublishZone in ?Racksail-Owner ?check content! owner zone!
+POST /v1/ops/dns.PublishZone out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.ReleaseZoneKeys in ?Racksail-Owner ?check
+POST /v1/ops/dns.ReleaseZoneKeys out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.RemoveResolverConfig in ?Racksail-Owner ?check
+POST /v1/ops/dns.RemoveResolverConfig out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.RemoveZone in ?Racksail-Owner ?check zone!
+POST /v1/ops/dns.RemoveZone out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.RestoreZone in ?Racksail-Owner ?check dir! zone!
+POST /v1/ops/dns.RestoreZone out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.StartServices in ?Racksail-Owner ?check units!
+POST /v1/ops/dns.StartServices out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.Stats in ?Racksail-Owner ?check
+POST /v1/ops/dns.Stats out running! values
+POST /v1/ops/dns.StopServices in ?Racksail-Owner ?check units!
+POST /v1/ops/dns.StopServices out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.UseLocalResolver in ?Racksail-Owner ?check enable!
+POST /v1/ops/dns.UseLocalResolver out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.ZoneControl in ?Racksail-Owner ?check action! zone!
+POST /v1/ops/dns.ZoneControl out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/dns.ZoneKeys in ?Racksail-Owner ?check wait zone!
+POST /v1/ops/dns.ZoneKeys out ds keys keys[].activeAt keys[].algorithm! keys[].createdAt keys[].ksk! keys[].retireAt keys[].state! keys[].tag! running! serial waitingDs
+POST /v1/ops/files.CheckSSH in ?Racksail-Owner ?check
+POST /v1/ops/files.CheckSSH out active! logins! problem
+POST /v1/ops/files.Chmod in ?Racksail-Owner ?check dirMode fileMode mode! path recursive
+POST /v1/ops/files.Chmod out changed! count! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! skipped
+POST /v1/ops/files.Copy in ?Racksail-Owner ?check from! to!
+POST /v1/ops/files.Copy out bytes! changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! entry! entry.group entry.link entry.modTime! entry.mode! entry.name! entry.owner entry.path! entry.readable! entry.size! entry.type! entry.writable! files!
+POST /v1/ops/files.EmptyTrash in ?Racksail-Owner ?check before items
+POST /v1/ops/files.EmptyTrash out bytes! changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! items! kept
+POST /v1/ops/files.EndSessions in ?Racksail-Owner ?check account! logins
+POST /v1/ops/files.EndSessions out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! ended!
+POST /v1/ops/files.EnsureLogin in ?Racksail-Owner ?check account! directory keys kind! locked login! password readOnly tunables tunables.clientAliveCountMax tunables.clientAliveInterval tunables.logLevel tunables.maxAuthTries tunables.maxSessions tunables.unusedConnectionTimeout
+POST /v1/ops/files.EnsureLogin out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/files.FinishUpload in ?Racksail-Owner ?check mode path! pieces! replace size! upload!
+POST /v1/ops/files.FinishUpload out group link modTime! mode! name! owner path! readable! size! type! writable!
+POST /v1/ops/files.List in ?Racksail-Owner ?check path
+POST /v1/ops/files.List out entries! entries[].group entries[].link entries[].modTime! entries[].mode! entries[].name! entries[].owner entries[].path! entries[].readable! entries[].size! entries[].type! entries[].writable! folder! folder.group folder.link folder.modTime! folder.mode! folder.name! folder.owner folder.path! folder.readable! folder.size! folder.type! folder.writable! path! truncated
+POST /v1/ops/files.ListTrash in ?Racksail-Owner ?check path
+POST /v1/ops/files.ListTrash out bytes! items! items[].deletedAt! items[].deletedBy items[].id! items[].path! items[].size! items[].type!
+POST /v1/ops/files.MakeDir in ?Racksail-Owner ?check mode parents path
+POST /v1/ops/files.MakeDir out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/files.Move in ?Racksail-Owner ?check from! replace to!
+POST /v1/ops/files.Move out group link modTime! mode! name! owner path! readable! size! type! writable!
+POST /v1/ops/files.Pack in ?Racksail-Owner ?check dest! dir format! names
+POST /v1/ops/files.Pack out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! entry! entry.group entry.link entry.modTime! entry.mode! entry.name! entry.owner entry.path! entry.readable! entry.size! entry.type! entry.writable! stats! stats.bytes! stats.dirs! stats.files! stats.links! stats.skipped
+POST /v1/ops/files.Read in ?Racksail-Owner ?check length offset path version
+POST /v1/ops/files.Read out binary content! modTime! sha256 size!
+POST /v1/ops/files.Remove in ?Racksail-Owner ?check path
+POST /v1/ops/files.Remove out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/files.RemoveLogin in ?Racksail-Owner ?check account! login!
+POST /v1/ops/files.RemoveLogin out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/files.Restore in ?Racksail-Owner ?check item! to
+POST /v1/ops/files.Restore out group link modTime! mode! name! owner path! readable! size! type! writable!
+POST /v1/ops/files.Search in ?Racksail-Owner ?check limit name path text
+POST /v1/ops/files.Search out matches! matches[].group matches[].lines matches[].lines[].line! matches[].lines[].text! matches[].link matches[].modTime! matches[].mode! matches[].name! matches[].owner matches[].path! matches[].readable! matches[].size! matches[].type! matches[].writable! scanned! truncated
+POST /v1/ops/files.Stat in ?Racksail-Owner ?check path
+POST /v1/ops/files.Stat out group link modTime! mode! name! owner path! readable! size! type! writable!
+POST /v1/ops/files.Trash in ?Racksail-Owner ?check by path
+POST /v1/ops/files.Trash out deletedAt! deletedBy id! path! size! type!
+POST /v1/ops/files.Unpack in ?Racksail-Owner ?check archive! dest! merge
+POST /v1/ops/files.Unpack out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! entry! entry.group entry.link entry.modTime! entry.mode! entry.name! entry.owner entry.path! entry.readable! entry.size! entry.type! entry.writable! stats! stats.bytes! stats.dirs! stats.files! stats.links! stats.skipped
+POST /v1/ops/files.UploadRoom in ?Racksail-Owner ?check measure
+POST /v1/ops/files.UploadRoom out quotaBytes roomBytes! roomKnown! uploads! uploads[].account! uploads[].activeAt! uploads[].bytes! uploads[].createdAt! uploads[].id! uploads[].size! usedBytes usedPartial
+POST /v1/ops/files.Versions in ?Racksail-Owner ?check path
+POST /v1/ops/files.Versions out versions! versions[].id! versions[].modTime! versions[].size! versions[].taken!
+POST /v1/ops/files.Write in ?Racksail-Owner ?check content! create expect mode path
+POST /v1/ops/files.Write out group link modTime! mode! name! owner path! readable! size! type! writable!
+POST /v1/ops/files.WriteUploadManifest in ?Racksail-Owner ?check manifest! upload!
+POST /v1/ops/files.WriteUploadManifest out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.ApproveMeshRoutes in ?Racksail-Owner ?check id! routes
+POST /v1/ops/home.ApproveMeshRoutes out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.ConfigureHeadscale in ?Racksail-Owner ?check config! config.baseDomain! config.embeddedRelay config.expiryDays config.host! config.magicDns config.nameservers config.prefix4! config.prefix6!
+POST /v1/ops/home.ConfigureHeadscale out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.ConfigureNUT in ?Racksail-Owner ?check config! config.listen config.password! config.remote config.remote[].host! config.remote[].name! config.remote[].password! config.remote[].port config.remote[].powers config.remote[].remoteName! config.remote[].shutdownAfter config.remote[].user! config.ups config.ups[].description config.ups[].driver! config.ups[].name! config.ups[].port config.ups[].powers config.ups[].productId config.ups[].serial config.ups[].sharePassword config.ups[].shutdownAfter config.ups[].vendorId
+POST /v1/ops/home.ConfigureNUT out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.ConfigureWireGuard in ?Racksail-Owner ?check server! server.addresses! server.interface! server.mtu server.peers server.peers[].allowedIps! server.peers[].id! server.peers[].presharedKey server.peers[].publicKey! server.port!
+POST /v1/ops/home.ConfigureWireGuard out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.CreateMeshKey in ?Racksail-Owner ?check ephemeral hours! reusable tags user!
+POST /v1/ops/home.CreateMeshKey out created ephemeral expires id! key! prefix! reusable tags used
+POST /v1/ops/home.EnsureHeadscaleUser in ?Racksail-Owner ?check displayName email name!
+POST /v1/ops/home.EnsureHeadscaleUser out changed! displayName effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! email id
+POST /v1/ops/home.EnsureWireGuardKey in ?Racksail-Owner ?check interface!
+POST /v1/ops/home.EnsureWireGuardKey out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! publicKey
+POST /v1/ops/home.ExpireMeshKey in ?Racksail-Owner ?check id! user!
+POST /v1/ops/home.ExpireMeshKey out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.ForceShutdown in ?Racksail-Owner ?check
+POST /v1/ops/home.ForceShutdown out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.InstallHeadscale in ?Racksail-Owner ?check
+POST /v1/ops/home.InstallHeadscale out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.ListMeshKeys in ?Racksail-Owner ?check name!
+POST /v1/ops/home.ListMeshKeys out keys! keys[].created keys[].ephemeral keys[].expires keys[].id! keys[].prefix! keys[].reusable keys[].tags keys[].used
+POST /v1/ops/home.ListMeshNodes in ?Racksail-Owner ?check
+POST /v1/ops/home.ListMeshNodes out nodes! nodes[].addresses nodes[].approvedRoutes nodes[].availableRoutes nodes[].created nodes[].expires nodes[].hostname nodes[].id! nodes[].lastSeen nodes[].name! nodes[].online! nodes[].tags nodes[].user up! users!
+POST /v1/ops/home.LookupAddress in ?Racksail-Owner ?check family!
+POST /v1/ops/home.LookupAddress out address carrierNat code error params source
+POST /v1/ops/home.ReadSensors in ?Racksail-Owner ?check
+POST /v1/ops/home.ReadSensors out installed! readings! readings[].adapter readings[].alarm readings[].chip! readings[].critical readings[].label! readings[].max readings[].min readings[].type! readings[].value!
+POST /v1/ops/home.ReadUPS in ?Racksail-Owner ?check target!
+POST /v1/ops/home.ReadUPS out error reachable! status status.batteryCharge status.batteryRuntime status.flags status.inputVoltage status.load status.manufacturer status.model status.nominalPower status.outputVoltage status.serial status.variables
+POST /v1/ops/home.ReadWireGuard in ?Racksail-Owner ?check interface!
+POST /v1/ops/home.ReadWireGuard out peers peers[].allowedIps peers[].endpoint peers[].lastHandshake peers[].publicKey! peers[].receivedBytes! peers[].sentBytes! port publicKey up!
+POST /v1/ops/home.RemoveHeadscaleData in ?Racksail-Owner ?check
+POST /v1/ops/home.RemoveHeadscaleData out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.RemoveHeadscaleUser in ?Racksail-Owner ?check name!
+POST /v1/ops/home.RemoveHeadscaleUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.RemoveMeshNode in ?Racksail-Owner ?check id! routes
+POST /v1/ops/home.RemoveMeshNode out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.RemoveNUT in ?Racksail-Owner ?check
+POST /v1/ops/home.RemoveNUT out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.RemoveWireGuard in ?Racksail-Owner ?check interface!
+POST /v1/ops/home.RemoveWireGuard out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/home.SendWake in ?Racksail-Owner ?check broadcast count! interface mac! port! secureOn
+POST /v1/ops/home.SendWake out address! sent!
+POST /v1/ops/home.TakeUPSEvents in ?Racksail-Owner ?check
+POST /v1/ops/home.TakeUPSEvents out events! events[].event! events[].time! events[].ups!
+POST /v1/ops/hosting.AccountQuota in ?Racksail-Owner ?check limitBytes! slug!
+POST /v1/ops/hosting.AccountQuota out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! enforced note reason
+POST /v1/ops/hosting.MeasureAccount in ?Racksail-Owner ?check slug!
+POST /v1/ops/hosting.MeasureAccount out at! cpuUsage! diskBytes! frozen ioReadBytes! ioWriteBytes! memoryBytes! partial subvolume tasks!
+POST /v1/ops/mail.AssembleMap in ?Racksail-Owner ?check dir! out!
+POST /v1/ops/mail.AssembleMap out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.ConfigureCyrus in ?Racksail-Owner ?check daemon daemon{}.cmd! daemon{}.options events events{}.cmd! events{}.options jmapPassword! services! services{}.cmd! services{}.options settings! sievePassword! start start{}.cmd! start{}.options
+POST /v1/ops/mail.ConfigureCyrus out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.ConfigurePostfix in ?Racksail-Owner ?check main! ownAddresses services! services{}.chroot! services{}.command! services{}.maxproc! services{}.options services{}.private! services{}.unpriv! services{}.wakeup!
+POST /v1/ops/mail.ConfigurePostfix out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.ConfigureWebmail in ?Racksail-Owner ?check colors colors.brand colors.link colors.onBrand desKey! plugins productName sessionHours! uploadMB!
+POST /v1/ops/mail.ConfigureWebmail out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.ControlUnits in ?Racksail-Owner ?check names! start
+POST /v1/ops/mail.ControlUnits out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.CopyIMAP in ?Racksail-Owner ?check address! folders source! source.host! source.insecure source.password! source.port! source.private source.security! source.username!
+POST /v1/ops/mail.CopyIMAP out copied! folders! folders[].copied folders[].error folders[].messages! folders[].name! folders[].skipped folders[].source skipped!
+POST /v1/ops/mail.DeleteMailbox in ?Racksail-Owner ?check address!
+POST /v1/ops/mail.DeleteMailbox out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.EmptyDir in ?Racksail-Owner ?check dir!
+POST /v1/ops/mail.EmptyDir out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.EnsureMailbox in ?Racksail-Owner ?check address! quotaKB renameFrom
+POST /v1/ops/mail.EnsureMailbox out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.EnsureUnits in ?Racksail-Owner ?check remove set!
+POST /v1/ops/mail.EnsureUnits out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.ExportMaildir in ?Racksail-Owner ?check address! dir!
+POST /v1/ops/mail.ExportMaildir out copied! folders! folders[].copied folders[].error folders[].messages! folders[].name! folders[].skipped folders[].source skipped!
+POST /v1/ops/mail.GetSieve in ?Racksail-Owner ?check address! name
+POST /v1/ops/mail.GetSieve out script scripts scripts[].active scripts[].name!
+POST /v1/ops/mail.ImportMaildir in ?Racksail-Owner ?check address! folders path!
+POST /v1/ops/mail.ImportMaildir out copied! folders! folders[].copied folders[].error folders[].messages! folders[].name! folders[].skipped folders[].source skipped!
+POST /v1/ops/mail.InitWebmailDB in ?Racksail-Owner ?check
+POST /v1/ops/mail.InitWebmailDB out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.InstallQuietly in ?Racksail-Owner ?check packages! packages[].name! packages[].version quiet
+POST /v1/ops/mail.InstallQuietly out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.Learn in ?Racksail-Owner ?check as! ids!
+POST /v1/ops/mail.Learn out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! messages!
+POST /v1/ops/mail.ListIMAP in ?Racksail-Owner ?check address! folders source! source.host! source.insecure source.password! source.port! source.private source.security! source.username!
+POST /v1/ops/mail.ListIMAP out copied! folders! folders[].copied folders[].error folders[].messages! folders[].name! folders[].skipped folders[].source skipped!
+POST /v1/ops/mail.ListQueue in ?Racksail-Owner ?check
+POST /v1/ops/mail.ListQueue out messages! messages[].arrived! messages[].id! messages[].queue! messages[].recipients! messages[].recipients[].address! messages[].recipients[].reason messages[].sender! messages[].size!
+POST /v1/ops/mail.MailboxUsage in ?Racksail-Owner ?check addresses!
+POST /v1/ops/mail.MailboxUsage out mailboxes! mailboxes{}.limitKB mailboxes{}.usedKB! stats! stats.logins stats.sent stats.updated!
+POST /v1/ops/mail.OnlyInstalled in ?Racksail-Owner ?check steps! steps[].input! steps[].op! steps[].title
+POST /v1/ops/mail.OnlyInstalled out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.ProbeSMTP in ?Racksail-Owner ?check host!
+POST /v1/ops/mail.ProbeSMTP out detail reachable!
+POST /v1/ops/mail.PruneFiles in ?Racksail-Owner ?check dir! keep prefix! suffix
+POST /v1/ops/mail.PruneFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.QueueAction in ?Racksail-Owner ?check action! ids
+POST /v1/ops/mail.QueueAction out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! messages!
+POST /v1/ops/mail.ReadMessage in ?Racksail-Owner ?check id!
+POST /v1/ops/mail.ReadMessage out message!
+POST /v1/ops/mail.ReadReports in ?Racksail-Owner ?check max
+POST /v1/ops/mail.ReadReports out files! files[].data! files[].name!
+POST /v1/ops/mail.RemovePostfixFiles in ?Racksail-Owner ?check
+POST /v1/ops/mail.RemovePostfixFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.RemoveReports in ?Racksail-Owner ?check names!
+POST /v1/ops/mail.RemoveReports out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.RemoveWebmailSettings in ?Racksail-Owner ?check
+POST /v1/ops/mail.RemoveWebmailSettings out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.SendTest in ?Racksail-Owner ?check from! hostname! messageId! to!
+POST /v1/ops/mail.SendTest out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.SyncSieve in ?Racksail-Owner ?check active address! remove scripts scripts[].content! scripts[].name!
+POST /v1/ops/mail.SyncSieve out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.WriteConfig in ?Racksail-Owner ?check files! files[].content files[].mode! files[].owner files[].owner.group files[].owner.user files[].path! reload restart
+POST /v1/ops/mail.WriteConfig out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/migration.CheckUpload in ?Racksail-Owner ?check dir! sha256 sizeBytes!
+POST /v1/ops/migration.CheckUpload out sha256!
+POST /v1/ops/migration.CopyMounted in ?Racksail-Owner ?check dest! directory exclude maxBytes! path root!
+POST /v1/ops/migration.CopyMounted out bytes! copied! files! links skipped
+POST /v1/ops/migration.Dump in ?Racksail-Owner ?check argv! bandwidthKiB conn! conn.addr! conn.fingerprint! conn.hostKey! conn.key conn.password conn.port conn.user! dest!
+POST /v1/ops/migration.Dump out sizeBytes!
+POST /v1/ops/migration.Extract in ?Racksail-Owner ?check archive! archive.path! archive.within maxBytes! members! members[].decompress members[].dest! members[].directory members[].exclude members[].path!
+POST /v1/ops/migration.Extract out members! members[].bytes! members[].dirs members[].files! members[].found! members[].links members[].skipped
+POST /v1/ops/migration.Fetch in ?Racksail-Owner ?check addr! bandwidthKiB certSha256 dest! header maxBytes! sha256 url! value
+POST /v1/ops/migration.Fetch out fetched! sha256! sizeBytes!
+POST /v1/ops/migration.HostKeys in ?Racksail-Owner ?check addr! port
+POST /v1/ops/migration.HostKeys out keys! keys[].fingerprint! keys[].key! keys[].type!
+POST /v1/ops/migration.KeepOwners in ?Racksail-Owner ?check conn conn.addr! conn.fingerprint! conn.hostKey! conn.key conn.password conn.port conn.user! dest! path root source
+POST /v1/ops/migration.KeepOwners out missing refused refusedOwners set! skipped
+POST /v1/ops/migration.ListArchive in ?Racksail-Owner ?check archive! archive.path! archive.within
+POST /v1/ops/migration.ListArchive out entries! entries[].mode entries[].name! entries[].size entries[].target entries[].type! truncated
+POST /v1/ops/migration.ListMounted in ?Racksail-Owner ?check depth path root!
+POST /v1/ops/migration.ListMounted out entries! entries[].mode entries[].name! entries[].size entries[].target entries[].type! mountPoint truncated
+POST /v1/ops/migration.Pull in ?Racksail-Owner ?check as bandwidthKiB conn! conn.addr! conn.fingerprint! conn.hostKey! conn.key conn.password conn.port conn.user! dest! directory exclude maxBytes! source!
+POST /v1/ops/migration.Pull out bytes! files! sent! skipped transferred! unreadable
+POST /v1/ops/migration.PullMail in ?Racksail-Owner ?check addr! dest! name password! port starttls username!
+POST /v1/ops/migration.PullMail out messages!
+POST /v1/ops/migration.ReadArchive in ?Racksail-Owner ?check archive! archive.path! archive.within head max names!
+POST /v1/ops/migration.ReadArchive out files! left
+POST /v1/ops/migration.ReadMounted in ?Racksail-Owner ?check max names! root!
+POST /v1/ops/migration.ReadMounted out files! left
+POST /v1/ops/migration.ReclaimCopy in ?Racksail-Owner ?check dest!
+POST /v1/ops/migration.ReclaimCopy out missing refused refusedOwners set! skipped
+POST /v1/ops/migration.Run in ?Racksail-Owner ?check argv! conn! conn.addr! conn.fingerprint! conn.hostKey! conn.key conn.password conn.port conn.user! maxOutput
+POST /v1/ops/migration.Run out exitCode! stderr stdout!
+POST /v1/ops/migration.UpdateZone in ?Racksail-Owner ?check conn! conn.addr! conn.fingerprint! conn.hostKey! conn.key conn.password conn.port conn.user! content! path! zone!
+POST /v1/ops/migration.UpdateZone out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/migration.UploadPart in ?Racksail-Owner ?check data! dir! index!
+POST /v1/ops/migration.UploadPart out bytes! parts!
+POST /v1/ops/migration.UploadStatus in ?Racksail-Owner ?check dir!
+POST /v1/ops/migration.UploadStatus out bytes! parts!
+POST /v1/ops/migration.WriteStaged in ?Racksail-Owner ?check data! dest!
+POST /v1/ops/migration.WriteStaged out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/monitoring.ConfigureJournals in ?Racksail-Owner ?check namespaces paths system
+POST /v1/ops/monitoring.ConfigureJournals out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/monitoring.FetchCountryData in ?Racksail-Owner ?check
+POST /v1/ops/monitoring.FetchCountryData out data! failed ranges! registries!
+POST /v1/ops/monitoring.PendingUpdates in ?Racksail-Owner ?check
+POST /v1/ops/monitoring.PendingUpdates out packages! packages[].candidate! packages[].installed! packages[].name! packages[].origin packages[].security! packages[].seen!
+POST /v1/ops/network.BanNetwork in ?Racksail-Owner ?check address! set! set.family! set.set! set.table! timeout!
+POST /v1/ops/network.BanNetwork out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/network.CountriesOf in ?Racksail-Owner ?check addresses!
+POST /v1/ops/network.CountriesOf out countries countries[].address! countries[].country known! updatedAt
+POST /v1/ops/network.EnableForwarding in ?Racksail-Owner ?check ipv4 ipv6
+POST /v1/ops/network.EnableForwarding out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/network.LinkResolvers in ?Racksail-Owner ?check interfaces!
+POST /v1/ops/network.LinkResolvers out links links[].dns links[].domains links[].file! links[].interface!
+POST /v1/ops/network.RefreshCountryData in ?Racksail-Owner ?check
+POST /v1/ops/network.RefreshCountryData out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! failed registries! sizes! sizes{}.v4! sizes{}.v6! updatedAt!
+POST /v1/ops/network.SSHPorts in ?Racksail-Owner ?check
+POST /v1/ops/network.SSHPorts out configured! ports!
+POST /v1/ops/network.SetHostsName in ?Racksail-Owner ?check fqdn hostname!
+POST /v1/ops/network.SetHostsName out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/network.SyncCountrySets in ?Racksail-Owner ?check countries!
+POST /v1/ops/network.SyncCountrySets out blocked changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! missing updatedAt
+POST /v1/ops/network.SyncOutboundSets in ?Racksail-Owner ?check slices slices[].set! slices[].slice!
+POST /v1/ops/network.SyncOutboundSets out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/network.Unban in ?Racksail-Owner ?check address!
+POST /v1/ops/network.Unban out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/performance.InstallLoadTester in ?Racksail-Owner ?check version!
+POST /v1/ops/performance.InstallLoadTester out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/performance.OptimizeImages in ?Racksail-Owner ?check account! lossy maxFiles paths! quality since site! webp
+POST /v1/ops/performance.OptimizeImages out bytesAfter! bytesBefore! failed files! finished! more optimized! started! webp
+POST /v1/ops/performance.ReadDatabase in ?Racksail-Owner ?check account engine! password port server! version!
+POST /v1/ops/performance.ReadDatabase out counters gauges running! started
+POST /v1/ops/performance.ReadPHP in ?Racksail-Owner ?check accessFrom account! site! slowMs
+POST /v1/ops/performance.ReadPHP out access access.cpuAvg access.memoryP95MB access.next! access.requests! access.slow access.slowRequests! access.slow[].cpu! access.slow[].durationMs! access.slow[].finished! access.slow[].memoryMB! access.slow[].method! access.slow[].path! access.slow[].status! accessError opcache opcache.cache_full! opcache.maxFiles opcache.memoryMB opcache.memory_usage! opcache.memory_usage.free_memory! opcache.memory_usage.used_memory! opcache.memory_usage.wasted_memory! opcache.opcache_enabled! opcache.opcache_statistics! opcache.opcache_statistics.hash_restarts! opcache.opcache_statistics.hits! opcache.opcache_statistics.max_cached_keys! opcache.opcache_statistics.misses! opcache.opcache_statistics.num_cached_keys! opcache.opcache_statistics.num_cached_scripts! opcache.opcache_statistics.oom_restarts! opcache.opcache_statistics.opcache_hit_rate! opcache.opcache_statistics.start_time! opcache.validateTimestamps opcacheError pool pool.accepted%20conn! pool.active%20processes! pool.idle%20processes! pool.listen%20queue! pool.max%20active%20processes! pool.max%20children%20reached! pool.max%20listen%20queue! pool.pool! pool.process%20manager! pool.processes pool.processes[].last%20request%20cpu! pool.processes[].last%20request%20memory! pool.processes[].pid! pool.processes[].request%20duration! pool.processes[].request%20method! pool.processes[].request%20uri! pool.processes[].requests! pool.processes[].start%20since! pool.processes[].state! pool.start%20time! pool.total%20processes! running!
+POST /v1/ops/performance.RunLoadTest in ?Racksail-Owner ?check account! address! errorPercent! latencyMs! stepSeconds! steps! url! version!
+POST /v1/ops/performance.RunLoadTest out limitedBy! steps! steps[].concurrency! steps[].errorPercent! steps[].errors steps[].p50Ms! steps[].p95Ms! steps[].p99Ms! steps[].requests! steps[].rps! steps[].statuses tool!
+POST /v1/ops/security.CheckRelease in ?Racksail-Owner ?check account! accountId! name! path! release! resource! safe
+POST /v1/ops/security.CheckRelease out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! files!
+POST /v1/ops/security.ClamAVInfo in ?Racksail-Owner ?check
+POST /v1/ops/security.ClamAVInfo out installed! scanner signatures updated updater version
+POST /v1/ops/security.ClamScan in ?Racksail-Owner ?check paths!
+POST /v1/ops/security.ClamScan out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! errors hits! hits[].path! hits[].signature!
+POST /v1/ops/security.ClearState in ?Racksail-Owner ?check
+POST /v1/ops/security.ClearState out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/security.EnsureIntegrityKey in ?Racksail-Owner ?check
+POST /v1/ops/security.EnsureIntegrityKey out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! keyId
+POST /v1/ops/security.HashFiles in ?Racksail-Owner ?check exclude paths!
+POST /v1/ops/security.HashFiles out files! files[].digest files[].gid! files[].mode! files[].path! files[].size files[].target files[].type! files[].uid! keyId! truncated
+POST /v1/ops/security.Purge in ?Racksail-Owner ?check id!
+POST /v1/ops/security.Purge out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/security.Quarantine in ?Racksail-Owner ?check account! id! path! sha256
+POST /v1/ops/security.Quarantine out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! mode sha256 size
+POST /v1/ops/security.Release in ?Racksail-Owner ?check account! id! mode path!
+POST /v1/ops/security.Release out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/security.ScanRelease in ?Racksail-Owner ?check account! format! from only path! withinMs
+POST /v1/ops/security.ScanRelease out dir files! matches! matches[].line! matches[].path! matches[].rule! matches[].severity! matches[].sha256! matches[].size! matches[].title! next truncated
+POST /v1/ops/security.TakeRefusals in ?Racksail-Owner ?check done
+POST /v1/ops/security.TakeRefusals out refusals! refusals[].accountId! refusals[].at! refusals[].dir! refusals[].key! refusals[].matches! refusals[].matches[].line! refusals[].matches[].path! refusals[].matches[].rule! refusals[].matches[].severity! refusals[].matches[].sha256! refusals[].matches[].size! refusals[].matches[].title! refusals[].name! refusals[].release! refusals[].resource!
+POST /v1/ops/security.WriteClamConfig in ?Racksail-Owner ?check maxFileMB! restartScanner signatureChecks!
+POST /v1/ops/security.WriteClamConfig out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.AdoptShareFiles in ?Racksail-Owner ?check path!
+POST /v1/ops/shares.AdoptShareFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! files!
+POST /v1/ops/shares.ApplyBonjour in ?Racksail-Owner ?check timeMachine
+POST /v1/ops/shares.ApplyBonjour out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.ApplyExport in ?Racksail-Owner ?check clients! clients[].network! clients[].readOnly clients[].squash path! readOnly share!
+POST /v1/ops/shares.ApplyExport out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! groupId waiting
+POST /v1/ops/shares.ApplySamba in ?Racksail-Owner ?check config!
+POST /v1/ops/shares.ApplySamba out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.ApplySambaLockout in ?Racksail-Owner ?check attempts! minutes!
+POST /v1/ops/shares.ApplySambaLockout out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.ApplyUserMap in ?Racksail-Owner ?check content!
+POST /v1/ops/shares.ApplyUserMap out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.ApplyWSDD in ?Racksail-Owner ?check workgroup
+POST /v1/ops/shares.ApplyWSDD out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.ApplyWebDAV in ?Racksail-Owner ?check config!
+POST /v1/ops/shares.ApplyWebDAV out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.ApplyWebDAVGroups in ?Racksail-Owner ?check groups groups[].members! groups[].name!
+POST /v1/ops/shares.ApplyWebDAVGroups out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.ClaimAvahi in ?Racksail-Owner ?check
+POST /v1/ops/shares.ClaimAvahi out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.ConfigureNFS in ?Racksail-Owner ?check
+POST /v1/ops/shares.ConfigureNFS out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.DeleteSambaUser in ?Racksail-Owner ?check user!
+POST /v1/ops/shares.DeleteSambaUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.DeleteSnapshots in ?Racksail-Owner ?check names! path!
+POST /v1/ops/shares.DeleteSnapshots out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.DeleteWebDAVUser in ?Racksail-Owner ?check user!
+POST /v1/ops/shares.DeleteWebDAVUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.EnsureSambaUser in ?Racksail-Owner ?check disabled password setPassword user!
+POST /v1/ops/shares.EnsureSambaUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.EnsureSambaUsers in ?Racksail-Owner ?check users! users[].disabled users[].password users[].setPassword users[].user!
+POST /v1/ops/shares.EnsureSambaUsers out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.EnsureWebDAVUser in ?Racksail-Owner ?check disabled password setPassword user!
+POST /v1/ops/shares.EnsureWebDAVUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! lockedUntil
+POST /v1/ops/shares.EnsureWebDAVUsers in ?Racksail-Owner ?check users! users[].disabled users[].password users[].setPassword users[].user!
+POST /v1/ops/shares.EnsureWebDAVUsers out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.ImportShareFiles in ?Racksail-Owner ?check from! path! unpacked
+POST /v1/ops/shares.ImportShareFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.InspectShare in ?Racksail-Owner ?check dataset path!
+POST /v1/ops/shares.InspectShare out exists! hostname recycleBytes recycleFiles snapshots
+POST /v1/ops/shares.LockWebDAVUser in ?Racksail-Owner ?check minutes! user!
+POST /v1/ops/shares.LockWebDAVUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! until
+POST /v1/ops/shares.LookupGroup in ?Racksail-Owner ?check group!
+POST /v1/ops/shares.LookupGroup out exists! gid members
+POST /v1/ops/shares.PackShare in ?Racksail-Owner ?check dest! path!
+POST /v1/ops/shares.PackShare out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! stats! stats.bytes! stats.dirs! stats.files! stats.links! stats.skipped
+POST /v1/ops/shares.PurgeRecycleBin in ?Racksail-Owner ?check dir! olderThanDays
+POST /v1/ops/shares.PurgeRecycleBin out bytes! changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! files!
+POST /v1/ops/shares.ReleaseAvahi in ?Racksail-Owner ?check
+POST /v1/ops/shares.ReleaseAvahi out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.ReleaseWebDAVLocks in ?Racksail-Owner ?check
+POST /v1/ops/shares.ReleaseWebDAVLocks out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! locked locked[].until! locked[].user! released
+POST /v1/ops/shares.RemoveBonjour in ?Racksail-Owner ?check
+POST /v1/ops/shares.RemoveBonjour out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.RemoveConfig in ?Racksail-Owner ?check
+POST /v1/ops/shares.RemoveConfig out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.RemoveExport in ?Racksail-Owner ?check share!
+POST /v1/ops/shares.RemoveExport out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.RemoveSnapshots in ?Racksail-Owner ?check path!
+POST /v1/ops/shares.RemoveSnapshots out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.RemoveWebDAV in ?Racksail-Owner ?check signIns
+POST /v1/ops/shares.RemoveWebDAV out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.ResetSambaLockout in ?Racksail-Owner ?check user!
+POST /v1/ops/shares.ResetSambaLockout out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.StopServices in ?Racksail-Owner ?check units!
+POST /v1/ops/shares.StopServices out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/shares.TakeSnapshot in ?Racksail-Owner ?check keep! source!
+POST /v1/ops/shares.TakeSnapshot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! name pruned
+POST /v1/ops/shares.UnlockWebDAVUser in ?Racksail-Owner ?check user!
+POST /v1/ops/shares.UnlockWebDAVUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.AbortSend in ?Racksail-Owner ?check name! owner!
+POST /v1/ops/vms.AbortSend out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.AssembleUpload in ?Racksail-Owner ?check chunks! have have.modTime! have.sha256! have.sizeBytes! path! sha256 sizeBytes! upload!
+POST /v1/ops/vms.AssembleUpload out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! modTime sha256! sizeBytes!
+POST /v1/ops/vms.CompleteSend in ?Racksail-Owner ?check name! owner!
+POST /v1/ops/vms.CompleteSend out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.CreateSnapshot in ?Racksail-Owner ?check name! owner! snapshot! snapshot.expiry snapshot.name! snapshot.stateful
+POST /v1/ops/vms.CreateSnapshot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.DeleteInstance in ?Racksail-Owner ?check name! owner!
+POST /v1/ops/vms.DeleteInstance out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.DeletePool in ?Racksail-Owner ?check name!
+POST /v1/ops/vms.DeletePool out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.DeleteSnapshot in ?Racksail-Owner ?check name! owner! snapshot!
+POST /v1/ops/vms.DeleteSnapshot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.DiskImage in ?Racksail-Owner ?check path!
+POST /v1/ops/vms.DiskImage out fileBytes! format! virtualBytes!
+POST /v1/ops/vms.EnsureInstance in ?Racksail-Owner ?check spec! spec.config spec.description spec.devices spec.name! spec.owner! spec.pool! spec.source! spec.source.image spec.source.instance spec.source.server spec.source.snapshot spec.source.type! spec.type! spec.volumes spec.volumes[].block spec.volumes[].name! spec.volumes[].size!
+POST /v1/ops/vms.EnsureInstance out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.EnsurePool in ?Racksail-Owner ?check pool! pool.driver pool.name! pool.source! pool.usedBy
+POST /v1/ops/vms.EnsurePool out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.ExportInstance in ?Racksail-Owner ?check name! owner! path! volumes volumes[].path! volumes[].volume!
+POST /v1/ops/vms.ExportInstance out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.FetchMedia in ?Racksail-Owner ?check checksum! checksum.algorithm! checksum.list checksum.name checksum.value have have.modTime! have.sha256! have.sizeBytes! path! public url!
+POST /v1/ops/vms.FetchMedia out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! modTime sha256! sizeBytes!
+POST /v1/ops/vms.ImportInstance in ?Racksail-Owner ?check name! owner! path! pool! replace volumes volumes[].path! volumes[].volume! waitForFile
+POST /v1/ops/vms.ImportInstance out changed! dropped effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! waiting
+POST /v1/ops/vms.InstanceStatus in ?Racksail-Owner ?check name!
+POST /v1/ops/vms.InstanceStatus out found! instance instance.addresses instance.addresses[].address! instance.addresses[].nic! instance.addresses[].prefix instance.addresses[].scope instance.config instance.consoles instance.createdAt instance.description instance.devices instance.guest instance.guest.hostname instance.guest.os instance.guest.version instance.name! instance.owner instance.pool instance.profiles instance.snapshots instance.snapshots[].createdAt! instance.snapshots[].expiresAt instance.snapshots[].name! instance.snapshots[].sizeBytes instance.snapshots[].stateful instance.startedAt instance.state! instance.type! instance.usage instance.usage.cpuSeconds instance.usage.diskBytes instance.usage.memoryBytes instance.usage.processes instance.usage.rxBytes instance.usage.txBytes instance.volumes instance.volumes[].block instance.volumes[].name! instance.volumes[].size! problem
+POST /v1/ops/vms.KeepBackup in ?Racksail-Owner ?check from! to!
+POST /v1/ops/vms.KeepBackup out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.ListInstances in ?Racksail-Owner ?check
+POST /v1/ops/vms.ListInstances out instances! instances[].addresses instances[].addresses[].address! instances[].addresses[].nic! instances[].addresses[].prefix instances[].addresses[].scope instances[].config instances[].consoles instances[].createdAt instances[].description instances[].devices instances[].guest instances[].guest.hostname instances[].guest.os instances[].guest.version instances[].name! instances[].owner instances[].pool instances[].profiles instances[].snapshots instances[].snapshots[].createdAt! instances[].snapshots[].expiresAt instances[].snapshots[].name! instances[].snapshots[].sizeBytes instances[].snapshots[].stateful instances[].startedAt instances[].state! instances[].type! instances[].usage instances[].usage.cpuSeconds instances[].usage.diskBytes instances[].usage.memoryBytes instances[].usage.processes instances[].usage.rxBytes instances[].usage.txBytes instances[].volumes instances[].volumes[].block instances[].volumes[].name! instances[].volumes[].size! problem
+POST /v1/ops/vms.ReadDisk in ?Racksail-Owner ?check disk! disk.disk! disk.format! disk.instance! disk.path! disk.snapshot name! owner!
+POST /v1/ops/vms.ReadDisk out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.ReceiveInstance in ?Racksail-Owner ?check source! source.certificate! source.live source.operation! source.secrets! spec! spec.config spec.description spec.devices spec.name! spec.owner! spec.pool! spec.source! spec.source.image spec.source.instance spec.source.server spec.source.snapshot spec.source.type! spec.type! spec.volumes spec.volumes[].block spec.volumes[].name! spec.volumes[].size!
+POST /v1/ops/vms.ReceiveInstance out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.RepackWindowsMedia in ?Racksail-Owner ?check arch! drivers! path! source! version!
+POST /v1/ops/vms.RepackWindowsMedia out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.RestartInstance in ?Racksail-Owner ?check force name! owner!
+POST /v1/ops/vms.RestartInstance out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.RestoreSnapshot in ?Racksail-Owner ?check name! owner! snapshot!
+POST /v1/ops/vms.RestoreSnapshot out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/vms.SendInstance in ?Racksail-Owner ?check name! owner! send! send.listen! send.live
+POST /v1/ops/vms.SendInstance out certificate! live operation! secrets!
+POST /v1/ops/vms.SetInstanceState in ?Racksail-Owner ?check force ifPresent name! owner! seenRunning state! timeoutSeconds
+POST /v1/ops/vms.SetInstanceState out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! rebooted waiting
+POST /v1/ops/vms.Status in ?Racksail-Owner ?check
+POST /v1/ops/vms.Status out certificate listen pools pools[].driver pools[].name! pools[].source! pools[].usedBy version!
+POST /v1/ops/vms.WriteDisk in ?Racksail-Owner ?check disk! disk.disk! disk.format! disk.image! disk.instance! name! owner! sha256
+POST /v1/ops/vms.WriteDisk out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.Build in ?Racksail-Owner ?check commands copies copies[].from! copies[].to! framework log programs release! root run! run.argv! run.cpuPercent run.dir run.env run.envFile run.jit run.legacy run.memoryMB run.readOnly run.site! run.site.account! run.site.name! run.site.sub run.timeout what
+POST /v1/ops/web.Build out commands detection! detection.framework detection.hints detection.stack output
+POST /v1/ops/web.CheckBundle in ?Racksail-Owner ?check build!
+POST /v1/ops/web.CheckBundle out path! ready!
+POST /v1/ops/web.Checkout in ?Racksail-Owner ?check key path ref! release! site! site.account! site.name! site.sub url!
+POST /v1/ops/web.Checkout out author commit! message
+POST /v1/ops/web.ClearRelease in ?Racksail-Owner ?check release! site! site.account! site.name! site.sub
+POST /v1/ops/web.ClearRelease out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.CopyTree in ?Racksail-Owner ?check account! from! ifExists merge replace to!
+POST /v1/ops/web.CopyTree out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.EnsureContainerUnit in ?Racksail-Owner ?check command cpuPercent description! envFile! envNames image! innerPort! memoryMB port! site! site.account! site.name! site.sub unit!
+POST /v1/ops/web.EnsureContainerUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.EnsureEdgeAccess in ?Racksail-Owner ?check site! site.account! site.name! site.sub
+POST /v1/ops/web.EnsureEdgeAccess out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.FetchRelease in ?Racksail-Owner ?check archive! archive.format archive.sha256! archive.size! archive.strip archive.url! dest! onlyIfEmpty site! site.account! site.name! site.sub
+POST /v1/ops/web.FetchRelease out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! kept
+POST /v1/ops/web.FinishRelease in ?Racksail-Owner ?check framework message ref release! site! site.account! site.name! site.sub source
+POST /v1/ops/web.FinishRelease out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.ImportFiles in ?Racksail-Owner ?check from! live site! site.account! site.name! site.sub unpacked
+POST /v1/ops/web.ImportFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.IncusAddress in ?Racksail-Owner ?check instance!
+POST /v1/ops/web.IncusAddress out addresses! running!
+POST /v1/ops/web.Inspect in ?Racksail-Owner ?check release site! site.account! site.name! site.sub
+POST /v1/ops/web.Inspect out detection! detection.framework detection.hints detection.stack found!
+POST /v1/ops/web.InstallPython in ?Racksail-Owner ?check line! uv!
+POST /v1/ops/web.InstallPython out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! patch
+POST /v1/ops/web.LinkShared in ?Racksail-Owner ?check paths! release! site! site.account! site.name! site.sub
+POST /v1/ops/web.LinkShared out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.ListReleases in ?Racksail-Owner ?check site! site.account! site.name! site.sub
+POST /v1/ops/web.ListReleases out live releases! releases[].author releases[].commit releases[].createdAt releases[].id! releases[].live releases[].message releases[].ready releases[].ref releases[].source
+POST /v1/ops/web.Measure in ?Racksail-Owner ?check site! site.account! site.name! site.sub
+POST /v1/ops/web.Measure out bytes! files!
+POST /v1/ops/web.NodeReleases in ?Racksail-Owner ?check line!
+POST /v1/ops/web.NodeReleases out error releases! releases[].date! releases[].security releases[].version!
+POST /v1/ops/web.PackSite in ?Racksail-Owner ?check dest! exclude site! site.account! site.name! site.sub
+POST /v1/ops/web.PackSite out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! stats! stats.bytes! stats.dirs! stats.files! stats.links! stats.skipped
+POST /v1/ops/web.PruneEmpty in ?Racksail-Owner ?check paths!
+POST /v1/ops/web.PruneEmpty out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.PruneReleases in ?Racksail-Owner ?check keep! protect site! site.account! site.name! site.sub
+POST /v1/ops/web.PruneReleases out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.QuietUnits in ?Racksail-Owner ?check units!
+POST /v1/ops/web.QuietUnits out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.ReadLog in ?Racksail-Owner ?check grep lines name! site! site.account! site.name! site.sub
+POST /v1/ops/web.ReadLog out lines! size!
+POST /v1/ops/web.RestartRolling in ?Racksail-Owner ?check reload units!
+POST /v1/ops/web.RestartRolling out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/web.RunTool in ?Racksail-Owner ?check argv! cpuPercent dir env envFile jit legacy memoryMB readOnly site! site.account! site.name! site.sub timeout
+POST /v1/ops/web.RunTool out exitCode! output!
+POST /v1/ops/web.SwitchRelease in ?Racksail-Owner ?check ifReady release! site! site.account! site.name! site.sub
+POST /v1/ops/web.SwitchRelease out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! live
+POST /v1/ops/web.WriteSecretFile in ?Racksail-Owner ?check account content path!
+POST /v1/ops/web.WriteSecretFile out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/streams/Console in ?instance! ?kind! ?owner!
+POST /v1/streams/Console out
+POST /v1/streams/Download in path!
+POST /v1/streams/Download out
+POST /v1/streams/ExecContainer in cols command! engine! engine.runtime! engine.uid engine.user name! rows tty user
+POST /v1/streams/ExecContainer out
+POST /v1/streams/FollowContainerLogs in engine! engine.runtime! engine.uid engine.user name! since tail
+POST /v1/streams/FollowContainerLogs out line line.stream! line.text! line.time! problem problem.code! problem.detail problem.errors problem.errors[].code! problem.errors[].location problem.errors[].message! problem.errors[].params problem.errors[].value problem.instance problem.params problem.status problem.title problem.type
+POST /v1/streams/ReceiveSnapshot in ?dir!
+POST /v1/streams/ReceiveSnapshot out
+POST /v1/streams/SendSnapshot in parent snapshot!
+POST /v1/streams/SendSnapshot out
+POST /v1/streams/Terminal in ?account ?cols ?dir ?from ?rows ?term
+POST /v1/streams/Terminal out
+POST /v1/streams/Upload in ?group ?mode! ?path! ?user
+POST /v1/streams/Upload out

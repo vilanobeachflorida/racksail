@@ -3,6 +3,7 @@ package plesk
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -515,8 +516,17 @@ func TestTransfersAndSecrets(t *testing.T) {
 		t.Error("a locked system user's password came over")
 	}
 	for _, c := range []string{"example.com", "blog.example.com"} {
-		if k := got["certificate:"+c+" key"]; !strings.Contains(k, "PRIVATE KEY") {
-			t.Errorf("%s's certificate's key = %q", c, k)
+		key := got["certificate:"+c+" key"]
+		if !strings.Contains(key, "PRIVATE KEY") {
+			t.Errorf("%s's certificate's key = %q", c, key)
+		}
+		// Its chain comes beside it, the certificate first, and is the
+		// key's own.
+		chain := got["certificate:"+c+" chain"]
+		if cert, ok := ParseCertificate([]byte(chain)); !ok || !slices.Contains(cert.Hosts, c) || strings.Contains(chain, "PRIVATE KEY") {
+			t.Errorf("%s's certificate's chain = %q", c, chain)
+		} else if _, err := tls.X509KeyPair([]byte(chain), []byte(key)); err != nil {
+			t.Errorf("%s's chain and key don't go together: %v", c, err)
 		}
 	}
 	for _, s := range secrets {

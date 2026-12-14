@@ -94,58 +94,6 @@ var UpgradePackages = Register(Def[UpgradeInput, UpgradeResult]{
 	},
 })
 
-// HoldInput holds packages at their versions, or releases them.
-type HoldInput struct {
-	Names []string `json:"names" doc:"Package names"`
-	Hold  bool     `json:"hold" doc:"Hold the packages; false releases them"`
-}
-
-// Validate implements Input.
-func (in HoldInput) Validate() error { return checkPackageNames(in.Names) }
-
-// HoldPackages keeps packages at their installed versions, so neither
-// automatic nor scheduled upgrades touch them, such as database majors
-// waiting for a tested upgrade.
-var HoldPackages = Register(Def[HoldInput, Result]{
-	Name:    "HoldPackages",
-	Summary: "Hold packages at their versions",
-	Effects: func(in HoldInput) []system.Effect {
-		return holdEffects(in.Names, in.Hold)
-	},
-	Run: func(ctx context.Context, env *Env, in HoldInput) (Result, error) {
-		held, err := env.System.Packages.Held(ctx)
-		if err != nil {
-			return Result{}, err
-		}
-		var todo []string
-		for _, n := range in.Names {
-			if slices.Contains(held, n) != in.Hold {
-				todo = append(todo, n)
-			}
-		}
-		if len(todo) == 0 {
-			return Unchanged(), nil
-		}
-		effects := holdEffects(todo, in.Hold)
-		if env.Check {
-			return Changed(effects...), nil
-		}
-		return Changed(effects...), env.System.Packages.SetHold(ctx, in.Hold, todo...)
-	},
-})
-
-func holdEffects(names []string, hold bool) []system.Effect {
-	action := "unhold"
-	if hold {
-		action = "hold"
-	}
-	var out []system.Effect
-	for _, n := range names {
-		out = append(out, system.Effect{Type: system.EffectPackage, Action: action, Target: n})
-	}
-	return out
-}
-
 // fileChange is a file an operation keeps in a fixed place.
 type fileChange struct {
 	path    string

@@ -37,7 +37,9 @@ function Line({ line }: { line: LogLine }) {
       )}
     >
       {line.time ? <span className="text-muted-foreground">{line.time.slice(11, 19)} </span> : null}
-      {a ? `${a.method} ${a.host}${a.path} ${a.status} ${a.durationMs}ms ${a.ip}` : line.message}
+      {a
+        ? `${a.method} ${a.host}${a.path} ${a.status} ${a.durationMs}ms ${a.ip}${a.page ? ` ${a.page}` : ""}`
+        : line.message}
     </div>
   );
 }

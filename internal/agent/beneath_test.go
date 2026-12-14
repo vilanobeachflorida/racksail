@@ -115,9 +115,6 @@ func TestOperationsNeverFollowAnAccountsLinks(t *testing.T) {
 	if err := c.ReceiveSnapshot(ctx, "/srv/racksail/accounts/a/out", bytes.NewReader(nil)); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("ReceiveSnapshot into a link: %v", err)
 	}
-	if _, err := SetSubvolumeQuota.Call(ctx, c, QuotaInput{Path: "/srv/racksail/accounts/a/out", LimitBytes: 1 << 30}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
-		t.Errorf("SetSubvolumeQuota on a link: %v", err)
-	}
 	if _, err := DeleteSubvolume.Call(ctx, c, SubvolumeInput{Path: "/srv/racksail/accounts/a/out/data"}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("DeleteSubvolume through a link: %v", err)
 	}

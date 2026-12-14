@@ -283,6 +283,12 @@ var reachRules = []reachRule{
 	// Leaving safe mode lets every add-on run again, whichever had safe
 	// mode turned on.
 	{on: "leaveSafeMode", reach: reachAsks},
+	// Renewing a certificate now has the authority issue another for the
+	// same names, which it does only a few times a week: renewals asked
+	// for one after another would use those up, leaving the names without
+	// a certificate when the next renewal is due, as it soon is for the
+	// short-lived ones of the panel's addresses.
+	{on: "renewEdgeCertificate", reach: reachAsks},
 
 	// Add-ons' kinds and actions, whose fields aren't known until the
 	// add-on is installed, so no rule here can say which reach an address.

@@ -28,8 +28,8 @@ func init() {
 	//
 	// The vendor keys releases are checked with, and the releases
 	// themselves, whose clients root runs: only the module's own
-	// operations put anything there.
-	agent.Guard(keyDir)
+	// operations put anything there, and only they change a key.
+	agent.GuardFiles(keyDir)
 	for _, r := range releases {
 		agent.Guard(modules.RuntimeDir(r.Upstream, ""))
 	}

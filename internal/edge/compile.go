@@ -9,10 +9,12 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/caddyserver/caddy/v2"
@@ -40,13 +42,16 @@ func routeHash(r Route) string {
 // rootFS serves files inside a directory without following links out of
 // it. Each call opens the directory anew, so a site whose root is a link
 // to its current release sees the new release as soon as the link moves.
-// The directory itself may be such a link, which its account controls, so
-// what was opened is checked against the edge's own files, which are
-// never served: its certificates and keys, and the uploaded certificates
-// it reads.
+// The directory itself, or one on the way to it, may be such a link, which
+// its account controls, so what was opened is checked against where the
+// kernel found it: inside the route's confinement, when it has one, such
+// as the account's own directory, since the edge may read other accounts'
+// sites too, and never among the edge's own files: its certificates and
+// keys, and the uploaded certificates it reads.
 type rootFS struct {
 	dir       string
 	protected []string
+	within    *confinement
 }
 
 func (r rootFS) Open(name string) (fs.File, error) {
@@ -57,14 +62,57 @@ func (r rootFS) Open(name string) (fs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(r.protected) > 0 {
+	if len(r.protected) > 0 || r.within != nil {
 		real, err := openedPath(f)
-		if err != nil || insideAny(real, r.protected) {
+		if err != nil || insideAny(real, r.protected) || (r.within != nil && !r.within.holds(real)) {
 			f.Close()
 			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 		}
 	}
 	return f, nil
+}
+
+// confinement is the directory every file of a route must be found in.
+// Its owner can't replace it, so the links that lead to it are root's
+// own, such as one to a data disk the accounts' area moved to, and it is
+// resolved once and again only when a file seems to lie outside it.
+type confinement struct {
+	dir  string
+	mu   sync.Mutex
+	real string
+}
+
+func newConfinement(dir string) *confinement {
+	if dir == "" {
+		return nil
+	}
+	return &confinement{dir: dir}
+}
+
+// holds reports whether p, a path as the kernel resolved it, lies in the
+// confinement.
+func (c *confinement) holds(p string) bool {
+	if real := c.resolve(false); real != "" && within(p, real) {
+		return true
+	}
+	real := c.resolve(true)
+	return real != "" && within(p, real)
+}
+
+// resolve returns where the directory is with every link resolved, empty
+// while it can't be found.
+func (c *confinement) resolve(again bool) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.real == "" || again {
+		real, err := filepath.EvalSymlinks(c.dir)
+		if err != nil {
+			c.real = ""
+			return ""
+		}
+		c.real = filepath.ToSlash(real)
+	}
+	return c.real
 }
 
 // insideAny reports whether p is one of dirs or below one.
@@ -524,6 +572,15 @@ func (e *Edge) staticRoot(r Route) string {
 		return ""
 	}
 	return e.mapPath(r.Handler.Root)
+}
+
+// staticFS is the file system a route's files are served from.
+func (e *Edge) staticFS(r Route) rootFS {
+	fsys := rootFS{dir: e.staticRoot(r), protected: e.protectedDirs()}
+	if r.Handler.Within != "" {
+		fsys.within = newConfinement(e.mapPath(r.Handler.Within))
+	}
+	return fsys
 }
 
 // fsKey names a route's file system in Caddy's registry.

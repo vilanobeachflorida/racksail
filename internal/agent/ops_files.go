@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -80,11 +81,11 @@ func writeFileVia(ctx context.Context, env *Env, f system.Files, in WriteFileInp
 	return Changed(effect), nil
 }
 
-// CheckGuardedFile validates a file a module's operation writes inside a
+// checkGuardedFile validates a file a module's operation writes inside a
 // directory it guards, with WriteGuarded: below the write roots, inside a
 // guarded directory and root's alone, so nobody but root can change it
 // once it is written. What the file says is the operation's to check.
-func CheckGuardedFile(in WriteFileInput) error {
+func checkGuardedFile(in WriteFileInput) error {
 	if err := checkManaged(in.Path); err != nil {
 		return err
 	}
@@ -111,7 +112,7 @@ func CheckGuardedFile(in WriteFileInput) error {
 // file says, as WriteFile writes others: nothing happens when the file is
 // as asked, and the drift ledger keeps what was written.
 func WriteGuarded(ctx context.Context, env *Env, in WriteFileInput) (Result, error) {
-	if err := CheckGuardedFile(in); err != nil {
+	if err := checkGuardedFile(in); err != nil {
 		return Result{}, fmt.Errorf("%w: %w", err, system.ErrInvalid)
 	}
 	f, err := beneathRoot(env.System.Files, in.Path, false)
@@ -174,7 +175,7 @@ func (in EnsureDirInput) Validate() error {
 var EnsureDir = Register(Def[EnsureDirInput, Result]{
 	Name:        "EnsureDir",
 	Summary:     "Create a directory",
-	Description: "Creates a directory, or fixes the mode and owner of an existing one.",
+	Description: "Creates a directory, or fixes the mode and owner of an existing one. The core's own directories, such as /run/racksail, stay as the installer made them.",
 	Effects: func(in EnsureDirInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "mkdir", Target: in.Path}}
 	},
@@ -183,6 +184,9 @@ var EnsureDir = Register(Def[EnsureDirInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
+		// The core's own roots are as the installer and the agent's unit
+		// made them; nobody outside the agent's process changes them.
+		platformRoot := slices.Contains(platformRoots, in.Path) && !env.InProcess
 		info, err := f.Stat(ctx, in.Path)
 		if err == nil {
 			if !info.IsDir() {
@@ -192,6 +196,9 @@ var EnsureDir = Register(Def[EnsureDirInput, Result]{
 			sameMode := info.Perm() == want.Perm() && info.Mode&fs.ModeSticky == want&fs.ModeSticky
 			if sameMode && ownedBy(info, in.Owner) {
 				return Unchanged(), nil
+			}
+			if platformRoot {
+				return Result{}, ErrNotAllowed.New("op", "EnsureDir", "target", in.Path)
 			}
 			effect := system.Effect{Type: system.EffectFile, Action: "chmod", Target: in.Path}
 			if env.Check {
@@ -207,6 +214,9 @@ var EnsureDir = Register(Def[EnsureDirInput, Result]{
 		}
 		if !errors.Is(err, system.ErrNotFound) {
 			return Result{}, err
+		}
+		if platformRoot && !rootsOnly(in.Mode, in.Owner) {
+			return Result{}, ErrNotAllowed.New("op", "EnsureDir", "target", in.Path)
 		}
 		var missing []string
 		if in.Parents {
@@ -244,14 +254,20 @@ type RemovePathInput struct {
 
 // Validate implements Input. Removing never puts anything where a
 // guarded directory was, since only root's own directories can be made
-// there again, so it is allowed at, inside and above one. A private
-// directory is its module's alone to remove, with what it holds.
+// there again, so it is allowed at and above one, and inside one of
+// releases. Inside a directory of files its module checks, such as keys,
+// it isn't: each file there is one root reads, which only the module's
+// own operations change. A private directory is its module's alone to
+// remove, with what it holds.
 func (in RemovePathInput) Validate() error {
 	if err := checkManaged(in.Path); err != nil {
 		return err
 	}
 	if isWriteRoot(in.Path) {
 		return fmt.Errorf("%s is a Racksail root directory and can't be removed", in.Path)
+	}
+	if guardOf(in.Path) == inGuarded && checkedFiles(in.Path) {
+		return errGuarded(in.Path)
 	}
 	if in.Recursive && holdsPrivate(in.Path) {
 		return errPrivate(in.Path)
@@ -322,13 +338,37 @@ func (in EnsureSymlinkInput) Validate() error {
 	return checkRead(path.Clean(target))
 }
 
-// releaseLink reports whether a link is the one place the generic
-// operations link inside a guarded directory: a name of the directory
-// itself pointing at a sibling, such as a line pointing at its patch
-// release, which keeps everything it reaches inside the directory.
+// releaseLink reports whether a link is the one the generic operations
+// make inside a guarded directory: a line of a directory of releases
+// pointing at a release a pinned archive unpacks into beside it, such as
+// 0.9 at 0.9.5. It never replaces a release, and never links a file, so
+// it can't make a name root reads, such as a daemon's settings, lead to
+// one the panel chose.
 func releaseLink(in EnsureSymlinkInput) bool {
-	t := in.Target
-	return guardOf(path.Dir(in.Path)) == atGuarded && t != "" && t != "." && t != ".." && !strings.Contains(t, "/")
+	dir, t := path.Dir(in.Path), in.Target
+	if guardOf(dir) != atGuarded || checkedFiles(dir) || t == "" || t == "." || t == ".." || strings.Contains(t, "/") {
+		return false
+	}
+	return pinnedRelease(path.Join(dir, t)) && !pinnedRelease(in.Path)
+}
+
+// checkRelease makes sure a line's link in a guarded directory points at
+// a release directory, which the archive's own step installs first: a
+// preview may come before it, so a missing one is left to the step.
+func checkRelease(ctx context.Context, env *Env, f system.Files, in EnsureSymlinkInput) error {
+	target := path.Join(path.Dir(in.Path), in.Target)
+	info, err := f.Stat(ctx, target)
+	switch {
+	case errors.Is(err, system.ErrNotFound) && env.Check:
+		return nil
+	case errors.Is(err, system.ErrNotFound):
+		return fmt.Errorf("the release %s isn't installed: %w", target, err)
+	case err != nil:
+		return err
+	case info.IsSymlink() || !info.IsDir():
+		return fmt.Errorf("%s isn't a release's directory: %w", target, system.ErrInvalid)
+	}
+	return nil
 }
 
 // EnsureSymlink points a symbolic link at a target, replacing an existing
@@ -344,6 +384,11 @@ var EnsureSymlink = Register(Def[EnsureSymlinkInput, Result]{
 		f, err := beneathRoot(env.System.Files, in.Path, false)
 		if err != nil {
 			return Result{}, err
+		}
+		if guardOf(in.Path) != unguarded {
+			if err := checkRelease(ctx, env, f, in); err != nil {
+				return Result{}, err
+			}
 		}
 		effect := system.Effect{Type: system.EffectFile, Action: "link", Target: in.Path, Detail: in.Target}
 		info, err := f.Stat(ctx, in.Path)

@@ -2,7 +2,11 @@
 # Managed by Racksail. Changes made here are overwritten.
 ARRAY /dev/md/tank metadata=1.2 UUID=3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f
 
-### /etc/racksail/generated/storage/snapraid-media.conf
+### /etc/smartd.conf
+# Managed by Racksail. Changes made here are overwritten.
+DEVICESCAN -a -o on -S on -n standby,q -s (S/../../7/02|L/../01/./03) -W 4,50,60
+
+### /etc/snapraid/racksail-media.conf
 # Managed by Racksail. Changes made here are overwritten.
 # The parity pool media.
 
@@ -24,10 +28,6 @@ exclude /downloads/incomplete/
 
 blocksize 256
 autosave 500
-
-### /etc/smartd.conf
-# Managed by Racksail. Changes made here are overwritten.
-DEVICESCAN -a -o on -S on -n standby,q -s (S/../../7/02|L/../01/./03) -W 4,50,60
 
 ### /etc/udev/rules.d/65-racksail-degraded-tank.rules
 # Managed by Racksail. Changes made here are overwritten.
@@ -105,6 +105,8 @@ WantedBy=multi-user.target
 [Unit]
 Description=Convert the pool tank to raid10
 RequiresMountsFor=/mnt/racksail/tank
+BindsTo=mnt-racksail-tank.mount
+After=mnt-racksail-tank.mount
 
 [Service]
 Type=oneshot
@@ -128,13 +130,40 @@ WantedBy=multi-user.target
 ### racksail-mover-media.service
 [Unit]
 Description=Move the files of the pool media from its cache to its disks
-RequiresMountsFor=/mnt/racksail/fast/.cache/media /mnt/racksail/media.array
+BindsTo=mnt-racksail-fast.mount mnt-racksail-media.array.mount
+After=mnt-racksail-fast.mount mnt-racksail-media.array.mount
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --remove-source-files -- /mnt/racksail/fast/.cache/media/ /mnt/racksail/media.array/
+ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- /mnt/racksail/fast/.cache/media/ /mnt/racksail/media.array/
 Nice=19
 IOSchedulingClass=idle
+RuntimeDirectory=racksail-snapraid racksail-snapraid/root
+RuntimeDirectoryPreserve=yes
+RootDirectory=/run/racksail-snapraid/root
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr -/bin -/lib -/lib64
+BindPaths=/mnt/racksail/fast /mnt/racksail/media.array
+InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
+ReadOnlyPaths=+/dev
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivatePIDs=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateNetwork=yes
+DevicePolicy=strict
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=/dev/full rw
+DeviceAllow=/dev/random r
+DeviceAllow=/dev/urandom r
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
 
 ### racksail-mover-media.timer
 [Unit]
@@ -151,6 +180,8 @@ WantedBy=timers.target
 [Unit]
 Description=Move the data off a disk of the pool mirror and take it out
 RequiresMountsFor=/mnt/racksail/mirror
+BindsTo=mnt-racksail-mirror.mount
+After=mnt-racksail-mirror.mount
 
 [Service]
 Type=oneshot
@@ -163,6 +194,8 @@ IOSchedulingClass=idle
 [Unit]
 Description=Move the data off a disk of the pool solo and take it out
 RequiresMountsFor=/mnt/racksail/solo
+BindsTo=mnt-racksail-solo.mount
+After=mnt-racksail-solo.mount
 
 [Service]
 Type=oneshot
@@ -176,6 +209,8 @@ IOSchedulingClass=idle
 [Unit]
 Description=Move the data off a disk of the pool tank and take it out
 RequiresMountsFor=/mnt/racksail/tank
+BindsTo=mnt-racksail-tank.mount
+After=mnt-racksail-tank.mount
 
 [Service]
 Type=oneshot
@@ -207,6 +242,8 @@ IOSchedulingClass=idle
 [Unit]
 Description=Scrub the pool tank
 RequiresMountsFor=/mnt/racksail/tank
+BindsTo=mnt-racksail-tank.mount
+After=mnt-racksail-tank.mount
 
 [Service]
 Type=oneshot
@@ -229,24 +266,79 @@ WantedBy=timers.target
 ### racksail-snapraid-media-fix-disk2.service
 [Unit]
 Description=Rebuild the disk disk2 of the pool media from its parity
-RequiresMountsFor=/mnt/racksail/media
+BindsTo=mnt-racksail-media.disk2.mount mnt-racksail-media.parity1.mount mnt-racksail-media.parity2.mount
+After=mnt-racksail-media.disk2.mount mnt-racksail-media.parity1.mount mnt-racksail-media.parity2.mount
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf fix -d disk2
+ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf fix -d disk2
 Nice=19
 IOSchedulingClass=idle
+RuntimeDirectory=racksail-snapraid racksail-snapraid/root
+RuntimeDirectoryPreserve=yes
+RootDirectory=/run/racksail-snapraid/root
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf
+BindPaths=/mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2
+TemporaryFileSystem=/mnt/racksail/media.disk1
+InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
+ReadOnlyPaths=+/dev
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivatePIDs=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateNetwork=yes
+DevicePolicy=strict
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=/dev/full rw
+DeviceAllow=/dev/random r
+DeviceAllow=/dev/urandom r
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
 
 ### racksail-snapraid-media-scrub.service
 [Unit]
 Description=Check the data of the pool media against its parity
-RequiresMountsFor=/mnt/racksail/media.disk1 /mnt/racksail/media.parity1
+BindsTo=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail-media.parity1.mount mnt-racksail-media.parity2.mount
+After=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail-media.parity1.mount mnt-racksail-media.parity2.mount
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf scrub --plan 8 --older-than 10
+ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf scrub --plan 8 --older-than 10
 Nice=19
 IOSchedulingClass=idle
+RuntimeDirectory=racksail-snapraid racksail-snapraid/root
+RuntimeDirectoryPreserve=yes
+RootDirectory=/run/racksail-snapraid/root
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf
+BindPaths=/mnt/racksail/media.disk1 /mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2
+InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
+ReadOnlyPaths=+/dev
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivatePIDs=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateNetwork=yes
+DevicePolicy=strict
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=/dev/full rw
+DeviceAllow=/dev/random r
+DeviceAllow=/dev/urandom r
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
 
 ### racksail-snapraid-media-scrub.timer
 [Unit]
@@ -263,13 +355,40 @@ WantedBy=timers.target
 ### racksail-snapraid-media-sync.service
 [Unit]
 Description=Update the parity of the pool media
-RequiresMountsFor=/mnt/racksail/media.disk1 /mnt/racksail/media.parity1
+BindsTo=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail-media.parity1.mount mnt-racksail-media.parity2.mount
+After=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail-media.parity1.mount mnt-racksail-media.parity2.mount
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf sync
+ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf sync
 Nice=19
 IOSchedulingClass=idle
+RuntimeDirectory=racksail-snapraid racksail-snapraid/root
+RuntimeDirectoryPreserve=yes
+RootDirectory=/run/racksail-snapraid/root
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf
+BindPaths=/mnt/racksail/media.disk1 /mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2
+InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
+ReadOnlyPaths=+/dev
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivatePIDs=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateNetwork=yes
+DevicePolicy=strict
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=/dev/full rw
+DeviceAllow=/dev/random r
+DeviceAllow=/dev/urandom r
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
 
 ### racksail-snapraid-media-sync.timer
 [Unit]
@@ -282,4 +401,7 @@ Persistent=true
 
 [Install]
 WantedBy=timers.target
+
+### systemd-run (snapraid status)
+/usr/bin/systemd-run --wait --pipe --collect --quiet --service-type=exec --unit=racksail-snapraid-media-status-0f3c --description=Report the parity of the pool media --property=RequiresMountsFor=/mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2 --property=RuntimeDirectory=racksail-snapraid racksail-snapraid/root --property=RuntimeDirectoryPreserve=yes --property=RootDirectory=/run/racksail-snapraid/root --property=MountAPIVFS=yes --property=BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf --property=BindPaths=/mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2 --property=TemporaryFileSystem=/mnt/racksail/media.disk1 --property=InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages --property=ReadOnlyPaths=+/dev --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes --property=PrivatePIDs=yes --property=ProtectProc=invisible --property=ProcSubset=pid --property=PrivateNetwork=yes --property=DevicePolicy=strict --property=DeviceAllow=/dev/null rw --property=DeviceAllow=/dev/zero rw --property=DeviceAllow=/dev/full rw --property=DeviceAllow=/dev/random r --property=DeviceAllow=/dev/urandom r --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes --property=ProtectKernelLogs=yes --property=ProtectControlGroups=yes --property=NoNewPrivileges=yes -- /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf status
 

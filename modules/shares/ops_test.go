@@ -52,8 +52,7 @@ func makeShareDir(t *testing.T, c *agent.Local, dir string) {
 	steps := []agent.Step{
 		agent.EnsureGroup.Step(agent.EnsureGroupInput{Name: sharesGroup, System: true}),
 		agent.EnsureDir.Step(agent.EnsureDirInput{Path: dirOf(dir), Mode: 0o755, Parents: true}),
-		agent.EnsureSubvolume.Step(agent.SubvolumeInput{Path: dir}),
-		agent.EnsureDir.Step(agent.EnsureDirInput{Path: dir, Mode: 0o770, Owner: system.Owner{User: "root", Group: sharesGroup}}),
+		agent.EnsureVolume.Step(agent.VolumeInput{Path: dir, Subvolume: true, Mode: 0o770, Owner: system.Owner{User: "root", Group: sharesGroup}}),
 	}
 	if _, err := agent.Execute(ctx, c, steps, agent.CallOptions{}, nil); err != nil {
 		t.Fatal(err)

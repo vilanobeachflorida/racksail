@@ -139,8 +139,7 @@ type look struct {
 // lookOf finds the look of a scope's pages: the theme of its reseller, the
 // account's reseller for an account's, else the server's, else Racksail's
 // own. Packages' own template files stay with the panel, so pages take the
-// theme's colors and name with the default templates, as the pages the edge
-// shows a site's visitors do.
+// theme's colors and name with the default templates.
 func (s *Service) lookOf(ctx context.Context, scope store.Scope) look {
 	out := look{brand: "Racksail"}
 	if s.opts.Store == nil {

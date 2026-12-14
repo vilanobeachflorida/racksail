@@ -26,6 +26,7 @@ import (
 //	DELETE /routes/{owner}                 remove an owner's routes
 //	GET    /routes/{owner}/{route}/certificate  a bundle route's certificate and key
 //	GET    /settings, PUT /settings        ACME and protocol settings
+//	PUT    /look                           the look of pages for routes without one
 //	GET    /certificates                   certificates and their expiry
 //	GET    /certificates/{subject}/export  an issued certificate and key
 //	POST   /certificates/{subject}/renew   renew a certificate now
@@ -105,6 +106,17 @@ func (e *Edge) adminMux() *http.ServeMux {
 			return
 		}
 		if err := e.SetSettings(s); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("PUT /look", func(w http.ResponseWriter, r *http.Request) {
+		var l Look
+		if !decodeJSON(w, r, &l) {
+			return
+		}
+		if err := e.table.SetLook(r.Context(), l.ErrorTemplate); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err)
 			return
 		}
@@ -343,6 +355,20 @@ func (c *AdminClient) Settings(ctx context.Context) (Settings, error) {
 // SetSettings changes the edge's settings.
 func (c *AdminClient) SetSettings(ctx context.Context, s Settings) error {
 	return c.do(ctx, http.MethodPut, "/settings", s, nil)
+}
+
+// Look is the body of PUT /look.
+type Look struct {
+	// ErrorTemplate is the page the edge's own answers are written in for
+	// routes without an error template of their own and for names no
+	// route serves, with the marks a route's Rules.ErrorTemplate has;
+	// Racksail's look when empty.
+	ErrorTemplate string `json:"errorTemplate"`
+}
+
+// SetLook implements LookSetter.
+func (c *AdminClient) SetLook(ctx context.Context, look string) error {
+	return c.do(ctx, http.MethodPut, "/look", Look{ErrorTemplate: look}, nil)
 }
 
 // Certificates lists the certificates the edge serves.

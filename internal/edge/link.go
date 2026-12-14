@@ -19,12 +19,12 @@ import (
 // edge runs anyway. Until then changes wait, nobody polls for the edge's
 // questions and the edge stays stopped.
 //
-// With the first route that isn't passive, the link sends what waited, the
-// route and the panel's own route, starts answering the edge's questions
-// and has the edge start at boot, so sites come back after a reboot even
-// when the panel doesn't. When the last such route goes, it takes the
-// panel's route away, stops answering and the edge no longer starts at
-// boot.
+// With the first route that isn't passive, the link sends what waited,
+// the look of the edge's pages among it, the route and the panel's own
+// route, starts answering the edge's questions and has the edge start at
+// boot, so sites come back after a reboot even when the panel doesn't.
+// When the last such route goes, it takes the panel's route away, stops
+// answering and the edge no longer starts at boot.
 type Link struct {
 	opts LinkOptions
 	base context.Context
@@ -32,8 +32,13 @@ type Link struct {
 	mu      sync.Mutex
 	active  map[store.ID]bool
 	pending map[store.ID][]Route
-	stop    context.CancelFunc
-	done    chan struct{}
+	// look is the look of the edge's pages the panel last set, lookSet
+	// says it set one and lookSent that the edge has it.
+	look     string
+	lookSet  bool
+	lookSent bool
+	stop     context.CancelFunc
+	done     chan struct{}
 }
 
 // LinkOptions configure a Link.
@@ -41,14 +46,18 @@ type LinkOptions struct {
 	Client *AdminClient
 	// Responder answers the edge's questions.
 	Responder Responder
-	// Panel is the passive route that serves the panel under its hostname,
-	// or nil.
+	// Panel is the passive route that serves the panel under its hostname
+	// and at the server's addresses, or nil. SetPanel changes it.
 	Panel *Route
 	// Running reports whether the edge runs, so a running edge gets changes
 	// at once and a stopped one isn't started for them.
 	Running func(ctx context.Context) (bool, error)
 	// Boot has the edge start at boot, or not. Nil leaves that alone.
 	Boot func(ctx context.Context, start bool) error
+	// Look, unless nil, is the look of the edge's pages to start with, as
+	// SetLook would set it before the edge is reached. Without one the
+	// edge keeps its own until SetLook.
+	Look *string
 	Log  *slog.Logger
 }
 
@@ -57,7 +66,15 @@ func NewLink(ctx context.Context, opts LinkOptions) *Link {
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
-	return &Link{opts: opts, base: ctx, active: map[store.ID]bool{}, pending: map[store.ID][]Route{}}
+	l := &Link{opts: opts, base: ctx, active: map[store.ID]bool{}, pending: map[store.ID][]Route{}}
+	if opts.Look != nil {
+		if err := checkLook(*opts.Look); err != nil {
+			opts.Log.Warn("the edge's pages keep the look they have", "error", err)
+		} else {
+			l.look, l.lookSet = *opts.Look, true
+		}
+	}
+	return l
 }
 
 // Active reports whether the panel routes something the edge serves.
@@ -110,6 +127,7 @@ func (l *Link) SetRoutes(ctx context.Context, owner store.ID, routes []Route) er
 		l.active[owner] = true
 		l.activate(ctx)
 	case wasActive:
+		l.catchUpLook(ctx)
 		if err := l.opts.Client.SetRoutes(ctx, owner, routes); err != nil {
 			return err
 		}
@@ -136,6 +154,84 @@ func (l *Link) SetRoutes(ctx context.Context, owner store.ID, routes []Route) er
 		l.pending[owner] = routes
 	}
 	return nil
+}
+
+// SetPanel changes the route that serves the panel, as the names and
+// addresses it is reached at change; nil takes it away. The route is
+// passive: an active link sends it at once, otherwise it goes along with
+// the first route the edge serves.
+func (l *Link) SetPanel(ctx context.Context, route *Route) error {
+	if route != nil {
+		if route.Owner != PanelOwner || !route.Passive {
+			return fmt.Errorf("the panel's route is a passive route of %s", PanelOwner)
+		}
+		if err := route.Validate(); err != nil {
+			return err
+		}
+		r := *route
+		r.Hosts = slices.Clone(route.Hosts)
+		route = &r
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.opts.Panel = route
+	switch {
+	case len(l.active) == 0:
+		return nil
+	case route == nil:
+		return l.opts.Client.DeleteRoutes(ctx, PanelOwner)
+	default:
+		return l.opts.Client.SetRoutes(ctx, PanelOwner, []Route{*route})
+	}
+}
+
+// SetLook implements LookSetter. Like a change of routes, it waits for
+// the first route the edge serves while the edge is stopped, and the edge
+// keeps it with its routes.
+func (l *Link) SetLook(ctx context.Context, look string) error {
+	if err := checkLook(look); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.lookSet && look == l.look && l.lookSent {
+		return nil
+	}
+	l.look, l.lookSet, l.lookSent = look, true, false
+	if len(l.active) == 0 && !l.running(ctx) {
+		return nil
+	}
+	return l.sendLook(ctx)
+}
+
+// KeptLook implements LookKeeper.
+func (l *Link) KeptLook() (string, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.look, l.lookSet
+}
+
+// sendLook sends the look the panel set when the edge doesn't have it
+// yet. The caller holds l.mu.
+func (l *Link) sendLook(ctx context.Context) error {
+	if !l.lookSet || l.lookSent {
+		return nil
+	}
+	if err := l.opts.Client.SetLook(ctx, l.look); err != nil {
+		return err
+	}
+	l.lookSent = true
+	return nil
+}
+
+// catchUpLook sends a look the edge didn't take before, such as through
+// a server's agent that doesn't pass it on yet. Sites matter more than the
+// look of the edge's own pages, so what goes along goes either way, and
+// the look is tried again with the next change. The caller holds l.mu.
+func (l *Link) catchUpLook(ctx context.Context) {
+	if err := l.sendLook(ctx); err != nil {
+		l.opts.Log.Warn("the edge's pages keep the look they have", "error", err)
+	}
 }
 
 // DeleteRoutes implements Router.
@@ -183,6 +279,15 @@ func (l *Link) ExportCertificate(ctx context.Context, subject string) (ExportedC
 	return l.opts.Client.ExportCertificate(ctx, subject)
 }
 
+// RenewCertificate has the edge renew a certificate it obtained now. A
+// stopped edge keeps none, and isn't started to renew one.
+func (l *Link) RenewCertificate(ctx context.Context, subject string) error {
+	if !l.serving(ctx) {
+		return fmt.Errorf("the edge isn't running, so it keeps no certificate for %s: %w", subject, fs.ErrNotExist)
+	}
+	return l.opts.Client.RenewCertificate(ctx, subject)
+}
+
 // Activity returns how much each route was used. A stopped edge served
 // nothing and isn't started to say so.
 func (l *Link) Activity(ctx context.Context) ([]RouteActivity, error) {
@@ -220,8 +325,11 @@ func (l *Link) RouteCertificate(ctx context.Context, owner store.ID, route strin
 	return l.opts.Client.RouteCertificate(ctx, owner, route)
 }
 
-// flush sends the changes that waited. The caller holds l.mu.
+// flush sends the changes that waited, the look of the edge's pages
+// first, so the routes are served in it from the start. The caller holds
+// l.mu.
 func (l *Link) flush(ctx context.Context) error {
+	l.catchUpLook(ctx)
 	for _, owner := range slices.Sorted(maps.Keys(l.pending)) {
 		if err := l.opts.Client.SetRoutes(ctx, owner, l.pending[owner]); err != nil {
 			return err
@@ -236,7 +344,7 @@ func (l *Link) flush(ctx context.Context) error {
 func (l *Link) activate(ctx context.Context) {
 	if l.opts.Panel != nil {
 		if err := l.opts.Client.SetRoutes(ctx, PanelOwner, []Route{*l.opts.Panel}); err != nil {
-			l.opts.Log.Warn("the edge won't serve the panel under its hostname", "error", err)
+			l.opts.Log.Warn("the edge won't serve the panel at its hostname and addresses", "error", err)
 		}
 	}
 	if l.stop == nil && l.opts.Responder != nil {

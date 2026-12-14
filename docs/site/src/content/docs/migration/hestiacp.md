@@ -3,7 +3,7 @@ title: "From HestiaCP and VestaCP"
 description: "Import HestiaCP and VestaCP users with their sites, mail, databases and DNS."
 ---
 
-Racksail imports a HestiaCP or VestaCP user from the backup the panel makes of it: the user's package, web domains, databases, mail, DNS zones, cron jobs and FTP users, read from the settings the backup keeps and copied out of the archives inside it. Its certificates stay behind, as Racksail issues its own. Nothing on the old server is touched, and it doesn't need to be reachable. See [Moving to Racksail](../overview/) for the steps every migration goes through.
+Racksail imports a HestiaCP or VestaCP user from the backup the panel makes of it: the user's package, web domains, databases, mail, DNS zones, cron jobs, certificates and FTP users, read from the settings the backup keeps and copied out of the archives inside it. Nothing on the old server is touched, and it doesn't need to be reachable. See [Moving to Racksail](../overview/) for the steps every migration goes through.
 
 ## Get the backup
 
@@ -27,10 +27,11 @@ Upload the `.tar` file as the panel wrote it. A backup holds one user: make one 
 | Automatic replies | Automatic replies, with the text the panel kept |
 | DNS domains | Zones with their records while the [DNS](../../modules/dns/) module is on, the records that pointed at the old server pointing here; the SOA and the apex's name servers are this server's own |
 | Cron jobs | Scheduled jobs, of the site whose files or address they use |
+| SSL certificates | [Uploaded certificates](../../modules/web/#uploaded-certificates) of the account, with their keys and chains, each serving its site's names until it expires |
 
 Passwords keep working: mailboxes and database users come over with the hashes the panel keeps, such as `{SHA512-CRYPT}`, `{MD5}` and MySQL's `*` hashes. A hash Racksail can't use, such as MySQL 8's `caching_sha2_password`, is listed in the plan, and its owner sets a new password.
 
-The plan lists the certificates still valid too, those the backup keeps with a key, but they stay behind while no module here imports them, and the plan says so. The copy reads their keys but doesn't keep them: Racksail issues certificates for the sites itself once their domains point here. FTP users come over as SFTP users, since Racksail doesn't serve FTP, each kept to the folder its site's files go in: the plan says which. They keep their passwords when the panel kept a hash this server's logins read, such as SHA-512 crypt or the yescrypt hashes Debian 11, Ubuntu 22.04 and later write; the plan lists those that come over without one, to be given a new password here.
+The plan lists the certificates still valid too, those the backup keeps with a key, and they come over with their keys, which the copy reads. The edge gets certificates of its own for the sites' names once one that came over expires or is deleted. FTP users come over as SFTP users, since Racksail doesn't serve FTP, each kept to the folder its site's files go in: the plan says which. They keep their passwords when the panel kept a hash this server's logins read, such as SHA-512 crypt or the yescrypt hashes Debian 11, Ubuntu 22.04 and later write; the plan lists those that come over without one, to be given a new password here.
 
 ## What the plan tells you
 
@@ -43,7 +44,7 @@ The plan lists the certificates still valid too, those the backup keeps with a k
 - **Cron jobs.** Suspended jobs and the panel's own, which run its commands, stay behind. Jobs that name paths under `/home/<user>` run in the account's own directory here, so check their commands.
 - **Suspended items.** A suspended user, site, mailbox or database comes over in use, and the plan says so.
 - **Records the archive can't carry**, such as `HINFO`, and records that can't be read are listed and left out. Suspended records are left out too, as the panel left them out of the zone it served.
-- **Certificates** stay behind, as above; the plan lists the valid ones, and warns of those expired or without their keys.
+- **Expired certificates** stay behind.
 
 ## Where the data comes from
 

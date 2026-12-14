@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math/rand/v2"
 	"path"
 	"slices"
 	"strconv"
@@ -1632,14 +1633,7 @@ func (in ParityInput) config() system.SnapraidConfig {
 }
 
 func (in ParityInput) schedule() system.ParitySchedule {
-	var needs []string
-	for _, d := range in.Data {
-		needs = append(needs, d.Dir)
-	}
-	for _, p := range in.Parity {
-		needs = append(needs, path.Dir(p))
-	}
-	return system.ParitySchedule{Pool: in.Pool, Needs: needs, Sync: in.Sync, Scrub: in.Scrub, ScrubPercent: in.ScrubPct, ScrubOlderThanDays: in.ScrubAge}
+	return system.ParitySchedule{Pool: in.Pool, Mounts: in.config().Mounts(), Sync: in.Sync, Scrub: in.Scrub, ScrubPercent: in.ScrubPct, ScrubOlderThanDays: in.ScrubAge}
 }
 
 // Validate implements Input.
@@ -1739,18 +1733,55 @@ func setTimers(ctx context.Context, env *Env, timers []string, on bool) ([]syste
 	return effects, nil
 }
 
+// legacySnapraidConfig is where a parity pool's configuration was kept
+// before it left the locations the general file operations write. Setting
+// the pool up again, or removing it, takes away what is left there.
+func legacySnapraidConfig(pool string) string {
+	return system.GeneratedDir + "/storage/snapraid-" + pool + ".conf"
+}
+
+// removeSnapraidConfig removes a parity pool's configuration, and the
+// copy an earlier release kept, reporting what it removed.
+func removeSnapraidConfig(ctx context.Context, env *Env, pool string) ([]system.Effect, error) {
+	var effects []system.Effect
+	for _, f := range []struct{ root, file string }{
+		{path.Dir(system.SnapraidConfigDir), system.SnapraidConfigPath(pool)},
+		{system.ConfigDir, legacySnapraidConfig(pool)},
+	} {
+		removed, err := removeManagedFile(ctx, env, f.root, f.file)
+		if err != nil {
+			return nil, err
+		}
+		if removed {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: f.file})
+		}
+	}
+	return effects, nil
+}
+
 // EnsureParity writes a parity pool's SnapRAID configuration and the
-// services and timers that sync and scrub it.
+// services and timers that sync and scrub it. SnapRAID runs as root and
+// writes the parity and content files its configuration names, so the
+// configuration is the agent's alone to write: it goes in /etc/snapraid,
+// which no general file operation reaches, rendered from input whose data
+// disks are mount points directly in /mnt/racksail, with every parity and
+// content file directly in one of them. None of those may be a link, and
+// the runs bind to the disks' mounts and see nothing else of the machine
+// but their programs and configuration, so a link planted later leads them
+// nowhere either.
 var EnsureParity = Register(Def[ParityInput, Result]{
 	Name:    "EnsureParity",
 	Summary: "Set up a parity pool's SnapRAID",
-	Description: "Writes a parity pool's SnapRAID configuration under /etc/racksail/generated/storage and the services and timers that bring its parity up to date " +
-		"and check its data against it on schedule, and starts the timers, or keeps them off when asked.",
+	Description: "Writes a parity pool's SnapRAID configuration under /etc/snapraid and the services and timers that bring its parity up to date " +
+		"and check its data against it on schedule, and starts the timers, or keeps them off when asked. Data disks are mount points directly " +
+		"in /mnt/racksail and parity and content files are directly in one, none of them a link; the runs bind to those mounts and see nothing else of the server " +
+		"but their programs and configuration.",
 	Effects: func(in ParityInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: system.SnapraidConfigPath(in.Pool)}}
 	},
 	Run: func(ctx context.Context, env *Env, in ParityInput) (Result, error) {
-		config, err := in.config().Render()
+		cfg := in.config()
+		config, err := cfg.Render()
 		if err != nil {
 			return Result{}, err
 		}
@@ -1758,11 +1789,16 @@ var EnsureParity = Register(Def[ParityInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
+		for _, p := range slices.Concat(cfg.Mounts(), cfg.Parity, cfg.Content) {
+			if err := checkNoSymlinks(ctx, env, p); err != nil {
+				return Result{}, err
+			}
+		}
 		if err := needPackage(ctx, env, "EnsureParity", snapraidPackage); err != nil {
 			return Result{}, err
 		}
 		var effects []system.Effect
-		changed, err := writeManagedFile(ctx, env, system.ConfigDir, system.SnapraidConfigPath(in.Pool), config, 0o644)
+		changed, err := writeManagedFile(ctx, env, path.Dir(system.SnapraidConfigDir), system.SnapraidConfigPath(in.Pool), config, 0o644)
 		if err != nil {
 			return Result{}, err
 		}
@@ -1774,6 +1810,16 @@ var EnsureParity = Register(Def[ParityInput, Result]{
 			return Result{}, err
 		}
 		effects = append(effects, written...)
+		// The units read the configuration where it is now, so the copy an
+		// earlier release left in a write root goes.
+		legacy := legacySnapraidConfig(in.Pool)
+		removed, err := removeManagedFile(ctx, env, system.ConfigDir, legacy)
+		if err != nil {
+			return Result{}, err
+		}
+		if removed {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: legacy})
+		}
 		timers, err := setTimers(ctx, env, parityTimers(in.Pool), in.Timers)
 		if err != nil {
 			return Result{}, err
@@ -1860,13 +1906,11 @@ var RemoveParity = Register(Def[PoolNameInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
-		removed, err := removeManagedFile(ctx, env, system.ConfigDir, system.SnapraidConfigPath(in.Pool))
+		removed, err := removeSnapraidConfig(ctx, env, in.Pool)
 		if err != nil {
 			return Result{}, err
 		}
-		if removed {
-			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: system.SnapraidConfigPath(in.Pool)})
-		}
+		effects = append(effects, removed...)
 		if len(effects) == 0 {
 			return Unchanged(), nil
 		}
@@ -1933,6 +1977,31 @@ var StartPoolRun = Register(Def[PoolRunInput, Result]{
 		return Changed(effect), env.System.Tasks.Queue(ctx, in.unit())
 	},
 })
+
+// parityMounts reads a parity pool's disks from its configuration, which
+// only the agent writes, and splits their mount points into those mounted
+// now and the others.
+func parityMounts(ctx context.Context, env *Env, pool string) (cfg system.SnapraidConfig, mounted, missing []string, err error) {
+	data, err := env.System.Files.ReadFile(ctx, system.SnapraidConfigPath(pool), 1<<20)
+	if err != nil {
+		return cfg, nil, nil, err
+	}
+	if cfg, err = system.ParseSnapraidConfig(pool, data); err != nil {
+		return cfg, nil, nil, err
+	}
+	mounts, err := env.System.Mounts.List(ctx)
+	if err != nil {
+		return cfg, nil, nil, err
+	}
+	for _, mp := range cfg.Mounts() {
+		if slices.ContainsFunc(mounts, func(m system.Mount) bool { return m.Target == mp }) {
+			mounted = append(mounted, mp)
+		} else {
+			missing = append(missing, mp)
+		}
+	}
+	return cfg, mounted, missing, nil
+}
 
 // ParityReport is what ParityStatus answers.
 type ParityReport struct {
@@ -2012,7 +2081,24 @@ var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
 		if err != nil || !ok {
 			return ParityReport{Sync: syncState, Scrub: scrubState}, err
 		}
-		out, err := env.System.Exec.Run(ctx, system.Command{Path: "/usr/bin/snapraid", Args: []string{"--conf", system.SnapraidConfigPath(in.Pool), "status"}})
+		// Status runs as root too, so it is confined to the pool's disks
+		// as its runs are.
+		_, mounted, missing, err := parityMounts(ctx, env, in.Pool)
+		switch {
+		case errors.Is(err, system.ErrNotFound):
+			return ParityReport{Sync: syncState, Scrub: scrubState}, nil
+		case err != nil:
+			return r, err
+		case len(mounted) == 0:
+			// None of its disks is there to report on.
+			return ParityReport{Sync: syncState, Scrub: scrubState}, nil
+		}
+		unit := fmt.Sprintf("racksail-snapraid-%s-status-%08x", in.Pool, rand.Uint32())
+		cmd, err := system.SnapraidStatus(in.Pool, unit, mounted, missing)
+		if err != nil {
+			return r, err
+		}
+		out, err := env.System.Exec.Run(ctx, cmd)
 		r = parseSnapraidStatus(string(out.Stdout) + string(out.Stderr))
 		r.Sync, r.Scrub = syncState, scrubState
 		var exitErr *system.ExitError
@@ -2196,12 +2282,15 @@ func (in MoverInput) Validate() error {
 }
 
 // EnsureMover writes and schedules the mover that moves a cache's files
-// onto the disks of the pool behind it.
+// onto the disks of the pool behind it. rsync runs as root, so it binds to
+// the cache's and the pool's mounts and sees nothing else of the machine
+// but its programs: a link the cache's directory becomes after the check
+// leads it nowhere, rather than to root's files.
 var EnsureMover = Register(Def[MoverInput, Result]{
 	Name:    "EnsureMover",
 	Summary: "Schedule a cache's mover",
 	Description: "Writes the service that moves what a pool's cache holds onto the pool's disks with rsync, and its timer, and starts the timer. " +
-		"Files written meanwhile stay on the cache until the next run.",
+		"Files written meanwhile stay on the cache until the next run. The run sees nothing of the server but the two disks and its programs.",
 	Effects: func(in MoverInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "schedule", Target: system.MoverUnitName(in.Pool, "timer")}}
 	},
@@ -2420,50 +2509,5 @@ var StopBurnIn = Register(Def[DiskInput, Result]{
 			return Changed(effect), nil
 		}
 		return Changed(effect), env.System.Tasks.StopBurnIn(ctx, in.Name)
-	},
-})
-
-// MountUsageInput names mounted filesystems.
-type MountUsageInput struct {
-	Mounts []string `json:"mounts" doc:"Where the filesystems are mounted"`
-}
-
-// Validate implements Input.
-func (in MountUsageInput) Validate() error {
-	if len(in.Mounts) == 0 || len(in.Mounts) > 256 {
-		return fmt.Errorf("give between 1 and 256 mount points")
-	}
-	for _, m := range in.Mounts {
-		if err := cleanAbs(m); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// UsageList is what MountUsage answers.
-type UsageList struct {
-	Filesystems []system.FSUsage `json:"filesystems" doc:"The space of each filesystem that is mounted; those that aren't are left out"`
-}
-
-// MountUsage reports the space of mounted filesystems of any type.
-var MountUsage = Register(Def[MountUsageInput, UsageList]{
-	Name:        "MountUsage",
-	Summary:     "Report the space of mounted filesystems",
-	Description: "Reports the size, use and free space of the filesystems mounted at the given places, whatever their type: a disk's, a pool's or a union of them.",
-	ReadOnly:    true,
-	Run: func(ctx context.Context, env *Env, in MountUsageInput) (UsageList, error) {
-		out := UsageList{Filesystems: []system.FSUsage{}}
-		for _, m := range in.Mounts {
-			u, err := env.System.Mounts.Usage(ctx, m)
-			if errors.Is(err, system.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return out, err
-			}
-			out.Filesystems = append(out.Filesystems, u)
-		}
-		return out, nil
 	},
 })

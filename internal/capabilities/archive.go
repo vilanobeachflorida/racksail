@@ -470,9 +470,9 @@ type ArchiveSecretsFile struct {
 type ArchiveSecret struct {
 	// Item is the key of the item it belongs to.
 	Item string `json:"item" doc:"The key of the item it belongs to" example:"mailbox:jo@example.com"`
-	// Name is which of the item's secrets it is: passwordHash or key, as
-	// the item types say, or spec.<field path> for a secret field of the
-	// resource the item was exported from.
+	// Name is which of the item's secrets it is: passwordHash, key or
+	// chain, as the item types say, or spec.<field path> for a secret field
+	// of the resource the item was exported from.
 	Name string `json:"name" doc:"Which of the item's secrets it is" example:"passwordHash"`
 	// Value is the secret. Password hashes keep the scheme they were made
 	// with, written as {SCHEME}hash the way Dovecot writes them, or in a
@@ -480,7 +480,7 @@ type ArchiveSecret struct {
 	Value string `json:"value" doc:"The secret's value"`
 }
 
-var secretNamePattern = lazyregexp.New(`^(passwordHash|key|spec(\.[A-Za-z][A-Za-z0-9_-]*)+)$`)
+var secretNamePattern = lazyregexp.New(`^(passwordHash|key|chain|spec(\.[A-Za-z][A-Za-z0-9_-]*)+)$`)
 
 // maxSecretValue bounds a secret value, which a private key's PEM fits in
 // many times over.

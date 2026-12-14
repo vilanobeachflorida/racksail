@@ -1014,6 +1014,68 @@ func TestSiteServedByTheEdgeOfItsServer(t *testing.T) {
 	}
 }
 
+// The edges of joined servers dress their own pages as the panel's edge
+// does, in the server's theme: a server's link sends none while the
+// panel's edge has none, starts with the look the panel's edge has, and
+// the cluster passes on a change of it as it reads its servers.
+func TestJoinedServersEdgesWearThePanelsLook(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwoWith(t, nil, nil)
+	panel, ok := e.Services.Edge.(edge.LookKeeper)
+	if !ok {
+		t.Fatalf("the panel's edge %T keeps no look", e.Services.Edge)
+	}
+	owner := store.NewID(siteKind.Info().Prefix)
+	routes := []edge.Route{{ID: "web", Hosts: []string{"shop.example.com"}, Handler: edge.Handler{Type: edge.HandleRespond, Code: 200}}}
+	serve := func() {
+		t.Helper()
+		router, err := (&servers{m: m}).Edge(ctx, web2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := router.SetRoutes(ctx, owner, routes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	serve()
+	for _, c := range machine.Calls() {
+		if c.Area == "edge" && c.Op == "set-look" {
+			t.Errorf("web2's edge got a look while the panel's has none: %v", c)
+		}
+	}
+	if got := simOwners(machine); !slices.Equal(got, []store.ID{owner}) {
+		t.Errorf("web2's edge serves %v", got)
+	}
+
+	look := "<!doctype html><title>" + edge.MarkTitle + "</title><p>Acme Hosting</p>"
+	if err := panel.SetLook(ctx, look); err != nil {
+		t.Fatal(err)
+	}
+	m.followLook(ctx)
+	if got := machine.EdgeLook(); got != look {
+		t.Errorf("web2's edge has the look %q, not the panel's", got)
+	}
+	if err := panel.SetLook(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	m.followLook(ctx)
+	if got := machine.EdgeLook(); got != "" {
+		t.Errorf("web2's edge kept %q once the server's theme went", got)
+	}
+
+	// A link made again, as the module starts again, starts with the
+	// panel's look and sends it with its first change.
+	m.closeEdges(web2)
+	newer := strings.Replace(look, "Acme Hosting", "Acme Cloud", 1)
+	if err := panel.SetLook(ctx, newer); err != nil {
+		t.Fatal(err)
+	}
+	serve()
+	if got := machine.EdgeLook(); got != newer {
+		t.Errorf("web2's edge has the look %q after its link was made again", got)
+	}
+}
+
 // siteOnThePanel makes an account with a page and a website on the panel's
 // own server, reconciled, which the panel's edge serves.
 func siteOnThePanel(t *testing.T, e *modulestest.Env) (store.Scope, store.ID) {

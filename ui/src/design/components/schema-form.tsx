@@ -454,6 +454,24 @@ function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
   return (
     <Field {...fieldProps}>
       {(control) => {
+        // A secret of several lines, such as a private key in PEM, keeps
+        // the line breaks a password input would drop.
+        if (field.hint.sensitive && field.hint.widget === "textarea") {
+          return (
+            <Textarea
+              {...control}
+              autoComplete="off"
+              spellCheck={false}
+              value={ctx.secrets[field.path] ?? ""}
+              onChange={(e) => ctx.setSecret(field.path, e.target.value)}
+              placeholder={
+                ctx.mode === "update"
+                  ? intl.formatMessage(m.formSecretUnchanged)
+                  : placeholderFor(field, ctx.props)
+              }
+            />
+          );
+        }
         if (field.hint.sensitive || field.hint.widget === "password") {
           return (
             <SecretInput

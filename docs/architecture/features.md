@@ -68,7 +68,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - Page cache with purge API
 - Structured access logs feeding analytics and bandwidth accounting
 - Temporary URLs and the migration preview proxy (host rewrite plus URL rewriting in responses)
-- The panel on 443 under its hostname when the edge is on
+- The panel on 443 under its hostname and at the server's shared addresses when the edge is on, with the edge's certificates on the panel's own port too
 
 ## 6. UI shell and design system
 
@@ -362,7 +362,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 ## 29. Migration
 
 - Migration wizard and dashboard: source, scan, plan with warnings, select, sync, preview, cutover, mail catch-up, finish or roll back
-- CWP: live, read-only over SSH (accounts, packages as plans, domains, subdomains, aliases, document roots, PHP versions, databases with users and grants, mail domains, mailboxes, aliases, forwarders, autoresponders, password hashes, DNS zones, cron jobs, FTP users as SFTP users; certificates are listed and stay behind, as Racksail issues its own)
+- CWP: live, read-only over SSH (accounts, packages as plans, domains, subdomains, aliases, document roots, PHP versions, databases with users and grants, mail domains, mailboxes, aliases, forwarders, autoresponders, password hashes, DNS zones, certificates, cron jobs, FTP users as SFTP users)
 - cPanel: cpmove archives and live transfer through a WHM API token
 - DirectAdmin and HestiaCP/VestaCP: backup archives
 - Plesk: live import over SSH

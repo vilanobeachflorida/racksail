@@ -662,7 +662,9 @@ func (h *Hub) Client(server string) *HTTPClient {
 		MaxIdleConnsPerHost: 4,
 		IdleConnTimeout:     5 * time.Minute,
 	}
-	return &HTTPClient{base: "http://" + server, http: &http.Client{Transport: transport}, retries: 2}
+	c := NewHTTPClient("http://"+server, &http.Client{Transport: transport})
+	c.retries = 2
+	return c
 }
 
 // ConnectedServer describes an agent connected to the hub.

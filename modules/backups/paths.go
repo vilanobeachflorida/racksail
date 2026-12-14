@@ -30,8 +30,11 @@ const (
 	// ArchivesDir holds account archives made for download or moving.
 	ArchivesDir = WorkDir + "/archives"
 	// RunDir holds what one restic run needs and nobody else may read,
-	// such as its credentials, only while it runs.
-	RunDir = system.RunDir + "/backups"
+	// such as its credentials, only while it runs. systemd reads a run's
+	// environment file as root and restic runs what it names, so it is
+	// root's alone and outside every location the agent's general file
+	// operations reach, unlike /run/racksail beside it.
+	RunDir = "/run/racksail-backups"
 	// LocalRepositories is where local destinations keep their
 	// repositories when no storage pool takes them.
 	LocalRepositories = "/srv/racksail/backups"

@@ -42,6 +42,10 @@ type Module struct {
 	// until its reconcile records it.
 	verifyNow sync.Map
 
+	// certificates wakes followCertificates when what an uploaded
+	// certificate installed changes.
+	certificates chan struct{}
+
 	stop    context.CancelFunc
 	done    chan struct{}
 	removed func()
@@ -54,7 +58,7 @@ func init() {
 
 // New returns the module.
 func New() *Module {
-	return &Module{Base: modules.NewBase(manifest), checker: netChecker{}}
+	return &Module{Base: modules.NewBase(manifest), checker: netChecker{}, certificates: make(chan struct{}, 1)}
 }
 
 // servicesT is the services the module works with.
@@ -120,7 +124,7 @@ func (m *Module) serverName() (string, string) {
 
 // Kinds implements modules.KindProvider.
 func (m *Module) Kinds() []store.Kind {
-	return []store.Kind{Site, Runtime, Preview}
+	return []store.Kind{Site, Runtime, Preview, Certificate}
 }
 
 // Reconcilers implements modules.ReconcilerProvider.
@@ -130,6 +134,7 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 		sites,
 		&runtimeReconciler{m: m},
 		&previewReconciler{site: sites},
+		&certificateReconciler{m: m},
 	}
 }
 
@@ -220,8 +225,9 @@ func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
 }
 
 // Start implements modules.Starter: it learns the server's name, answers
-// the edge's questions about sites' names, removes previews that expired
-// and keeps sites' records with the addresses they are reached at.
+// the edge's questions about sites' names, removes previews that expired,
+// keeps sites' records with the addresses they are reached at and has
+// sites take up and let go of uploaded certificates on time.
 func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.setServices(svc)
 	if !m.running.CompareAndSwap(false, true) {
@@ -265,15 +271,20 @@ func (m *Module) Stop(ctx context.Context) error {
 const housekeepingEvery = time.Hour
 
 // housekeeping removes previews nobody pushed to for a while, and keeps
-// sites following the addresses they are reached at.
+// sites following the addresses they are reached at and the times their
+// uploaded certificates start and stop being valid.
 func (m *Module) housekeeping(ctx context.Context) {
 	defer close(m.done)
-	followed := make(chan struct{})
-	go func() {
-		defer close(followed)
-		m.followAddresses(ctx)
-	}()
-	defer func() { <-followed }()
+	var followers sync.WaitGroup
+	followers.Go(func() { m.followAddresses(ctx) })
+	followers.Go(func() {
+		m.followCertificates(ctx, func(id store.ID, reason string) {
+			if svc := m.svc(); svc != nil && svc.Modules != nil {
+				svc.Modules.Enqueue(id, reason)
+			}
+		})
+	})
+	defer followers.Wait()
 	ticker := time.NewTicker(housekeepingEvery)
 	defer ticker.Stop()
 	for {

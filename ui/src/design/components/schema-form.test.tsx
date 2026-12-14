@@ -190,6 +190,35 @@ describe("the schema form", () => {
     });
   });
 
+  it("keeps the line breaks of a secret of several lines, such as a private key", async () => {
+    const onSubmit = vi.fn();
+    const pem: JSONSchema = {
+      type: "object",
+      required: ["name", "key"],
+      properties: { name: { type: "string" }, key: { type: "string" } },
+    };
+    renderWithProviders(
+      <SchemaForm
+        schema={pem}
+        hints={{ fields: { key: { sensitive: true, widget: "textarea" as const } } }}
+        submitLabel="Upload"
+        onSubmit={onSubmit}
+      />,
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: /Name/ }), "shop");
+    const key = screen.getByRole("textbox", { name: /Key/ });
+    expect(key.tagName).toBe("TEXTAREA");
+    await userEvent.type(
+      key,
+      "-----BEGIN PRIVATE KEY-----{enter}MIGH{enter}-----END PRIVATE KEY-----",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+    expect(onSubmit).toHaveBeenCalledWith({
+      spec: { name: "shop" },
+      secrets: { key: "-----BEGIN PRIVATE KEY-----\nMIGH\n-----END PRIVATE KEY-----" },
+    });
+  });
+
   it("shows the examples it's given in empty fields, and the hint's or the schema's otherwise", () => {
     renderWithProviders(
       <SchemaForm

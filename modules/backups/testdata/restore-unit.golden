@@ -7,7 +7,7 @@
   --unit=racksail-backup-restore-usb-0a1b2c3d
   --description=Restore from usb
   --slice=racksail-backups.slice
-  --property=EnvironmentFile=/run/racksail/backups/racksail-backup-restore-usb-0a1b2c3d/env
+  --property=EnvironmentFile=/run/racksail-backups/racksail-backup-restore-usb-0a1b2c3d/env
   --property=ProtectSystem=strict
   --property=PrivateTmp=yes
   --property=PrivateDevices=yes

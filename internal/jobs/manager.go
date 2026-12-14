@@ -211,15 +211,12 @@ func (m *Manager) Handle(t Type) error {
 	return nil
 }
 
-// typeFor finds a job type, preferring the queue's own handlers.
+// typeFor finds the handler of a job type.
 func (m *Manager) typeFor(name string) (Type, bool) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	t, ok := m.handlers[name]
-	m.mu.Unlock()
-	if ok {
-		return t, true
-	}
-	return lookupType(name)
+	return t, ok
 }
 
 // Start picks up the jobs a previous run of the panel left behind and starts

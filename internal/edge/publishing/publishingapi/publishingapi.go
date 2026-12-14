@@ -1,21 +1,35 @@
-// Package publishingapi adds to the API the route where the browser comes
-// to sign in to a web interface published with the panel's sign-in in
-// front. It answers the browser with redirects and short pages rather than
-// JSON, so it is a route of its own rather than an operation, signed in as
-// the API's routes are: by the panel's session.
+// Package publishingapi adds to the API what the panel does with the edge
+// itself: the route where the browser comes to sign in to a web interface
+// published with the panel's sign-in in front, and the operations that
+// list the certificates the edge serves and renew one.
+//
+// The sign-in answers the browser with redirects and short pages rather
+// than JSON, so it is a route of its own rather than an operation, signed
+// in as the API's routes are: by the panel's session.
 package publishingapi
 
 import (
+	"context"
+	"errors"
+	"io/fs"
 	"net/http"
+	"slices"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 func init() {
 	api.RegisterExtension(api.Extension{
-		Name: "edge", Reserved: []string{"edge"},
+		Name: "edge", Reserved: []string{"edge"}, Operations: register,
 		Routes: map[string]func(svc *modules.Services) http.Handler{
 			"GET " + publishing.StartPath: signIn,
 		},
@@ -28,4 +42,151 @@ func signIn(svc *modules.Services) http.Handler {
 		return http.NotFoundHandler()
 	}
 	return svc.Publishing.SignIn()
+}
+
+// Permissions of the edge's certificates, which name every site's and
+// service's names, so they are the server's.
+var (
+	PermCertificateRead  = auth.RegisterPermission("core.certificate.read", "See every certificate the edge serves, with its names, expiry and status.", store.ScopeServer)
+	PermCertificateRenew = auth.RegisterPermission("core.certificate.renew", "Have the edge renew a certificate it obtained now, ahead of its schedule.", store.ScopeServer)
+)
+
+// Errors the operations answer with.
+var (
+	ErrNoEdge          = i18n.Define("edge.no_edge", http.StatusConflict, "The edge isn't serving anything here yet, so it has no certificates.")
+	ErrNotRenewable    = i18n.Define("edge.not_renewable", http.StatusConflict, "The edge doesn't renew {subject} itself: it is uploaded, obtained at visits, or shared by a service's names. Renew it where it comes from.")
+	ErrNoCertificate   = i18n.Define("edge.no_certificate", http.StatusNotFound, "The edge has no certificate for {subject}.")
+	ErrRenewFailed     = i18n.Define("edge.renew_failed", http.StatusBadGateway, "The edge couldn't start renewing {subject}: {reason}")
+	errNoCertificateOp = errors.New("the edge here doesn't list its certificates")
+)
+
+var tags = []string{"Edge"}
+
+// EdgeCertificate is a certificate the edge serves.
+type EdgeCertificate struct {
+	Subject   string     `json:"subject" doc:"What the edge keeps it under: a host name, an address, or an uploaded certificate's name"`
+	Names     []string   `json:"names,omitempty" doc:"The names and addresses it is for"`
+	Source    string     `json:"source" enum:"acme,local,uploaded" doc:"Where it comes from: a public authority over ACME, the edge's local authority, or an upload"`
+	Issuer    string     `json:"issuer,omitempty" doc:"Who issued it"`
+	NotBefore time.Time  `json:"notBefore,omitzero" doc:"When it starts being valid"`
+	NotAfter  time.Time  `json:"notAfter,omitzero" doc:"When it expires"`
+	Status    string     `json:"status" enum:"obtaining,valid,failed,missing,expired" doc:"Whether the edge has it: being obtained, valid, failing to be obtained, not there yet, or expired"`
+	Error     string     `json:"error,omitempty" doc:"Why the last attempt to obtain it failed"`
+	Owners    []store.ID `json:"owners,omitempty" doc:"The resources whose routes use it, such as sites"`
+	Bundle    string     `json:"bundle,omitempty" doc:"The route whose names share it, as owner/route, for a service's certificate"`
+	Renewable bool       `json:"renewable,omitempty" doc:"Whether the edge obtains and renews it ahead of any visit, and so renews it when asked"`
+}
+
+type certificateList struct {
+	Body struct {
+		Certificates []EdgeCertificate `json:"certificates" doc:"The certificates the edge serves, by subject"`
+	}
+}
+
+type renewInput struct {
+	api.KeyedParams
+	Subject string `path:"subject" maxLength:"255" doc:"The certificate's subject, as the list names it" example:"shop.example.com"`
+}
+
+type renewOutput struct {
+	Body struct {
+		Subject string `json:"subject" doc:"The certificate being renewed"`
+	}
+}
+
+// keeper is the panel's router when it reaches an edge that keeps
+// certificates.
+func keeper(svc *modules.Services) (edge.CertificateKeeper, error) {
+	if svc == nil || svc.Edge == nil {
+		return nil, ErrNoEdge.New()
+	}
+	k, ok := svc.Edge.(edge.CertificateKeeper)
+	if !ok {
+		return nil, i18n.ErrUnavailable.Wrap(errNoCertificateOp, "what", "The edge's certificates")
+	}
+	return k, nil
+}
+
+func register(a huma.API, svc *modules.Services) {
+	op := huma.Operation{
+		OperationID: "listEdgeCertificates", Method: http.MethodGet, Path: api.Prefix + "/edge/certificates", Tags: tags, Security: api.Protected,
+		Summary: "List the edge's certificates",
+		Description: "Every certificate the edge serves: those it obtains for sites and the panel before anyone visits, those obtained " +
+			"at a visit, uploaded ones and those it shares with services such as mail, with the names each is for, when it expires, " +
+			"whether the edge has it and why not, and the resources whose routes use it. A stopped edge serves none.",
+	}
+	api.Describe(&op, api.Info{Permission: string(PermCertificateRead), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *struct{}) (*certificateList, error) {
+		if err := api.Authorize(ctx, svc.Authorizer, PermCertificateRead, auth.Target{Scope: store.ServerScope()}); err != nil {
+			return nil, err
+		}
+		out := &certificateList{}
+		out.Body.Certificates = []EdgeCertificate{}
+		k, err := keeper(svc)
+		switch {
+		case ErrNoEdge.Is(err):
+			return out, nil
+		case err != nil:
+			return nil, err
+		}
+		certs, err := k.Certificates(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range certs {
+			out.Body.Certificates = append(out.Body.Certificates, EdgeCertificate{
+				Subject: c.Subject, Names: c.Names, Source: c.Source, Issuer: c.Issuer, NotBefore: c.NotBefore, NotAfter: c.NotAfter,
+				Status: c.Status, Error: c.Error, Owners: c.Owners, Bundle: c.Bundle, Renewable: c.Renewable,
+			})
+		}
+		return out, nil
+	})
+
+	op = huma.Operation{
+		OperationID: "renewEdgeCertificate", Method: http.MethodPost, Path: api.Prefix + "/edge/certificates/{subject}/renew", Tags: tags, Security: api.Protected,
+		Summary: "Renew a certificate now",
+		Description: "Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after " +
+			"its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. " +
+			"Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from. " +
+			"A dry run checks that the edge would renew it.",
+	}
+	api.Describe(&op, api.Info{Permission: string(PermCertificateRenew), Risk: store.RiskLow})
+	huma.Register(a, op, func(ctx context.Context, in *renewInput) (*renewOutput, error) {
+		if err := api.Authorize(ctx, svc.Authorizer, PermCertificateRenew, auth.Target{Scope: store.ServerScope()}); err != nil {
+			return nil, err
+		}
+		k, err := keeper(svc)
+		if err != nil {
+			return nil, err
+		}
+		renewer, ok := k.(edge.CertificateRenewer)
+		if !ok {
+			return nil, i18n.ErrUnavailable.Wrap(errNoCertificateOp, "what", "Renewing the edge's certificates")
+		}
+		certs, err := k.Certificates(ctx)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(certs, func(c edge.Certificate) bool { return c.Subject == in.Subject && c.Bundle == "" })
+		switch {
+		case i < 0:
+			return nil, ErrNoCertificate.New("subject", in.Subject)
+		case !certs[i].Renewable:
+			return nil, ErrNotRenewable.New("subject", in.Subject)
+		}
+		return api.Keyed(ctx, "renewEdgeCertificate", in.KeyedParams, func() (*renewOutput, error) {
+			out := &renewOutput{}
+			out.Body.Subject = in.Subject
+			if in.DryRun {
+				return out, nil
+			}
+			if err := renewer.RenewCertificate(ctx, in.Subject); err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil, ErrNoCertificate.Wrap(err, "subject", in.Subject)
+				}
+				return nil, ErrRenewFailed.Wrap(err, "subject", in.Subject, "reason", err.Error())
+			}
+			return out, nil
+		})
+	})
 }

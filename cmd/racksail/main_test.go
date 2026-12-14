@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/all"
@@ -217,7 +218,7 @@ func TestDryRunOnlyForChanges(t *testing.T) {
 	if _, err := run(t, "status", "--dry-run"); err == nil || !strings.Contains(err.Error(), "unknown flag") {
 		t.Errorf("status changes nothing, so it has no --dry-run: %v", err)
 	}
-	cmd := mutating(&cobra.Command{Use: "restart", RunE: func(*cobra.Command, []string) error { return nil }})
+	cmd := cli.Mutating(&cobra.Command{Use: "restart", RunE: func(*cobra.Command, []string) error { return nil }})
 	addClientFlags(cmd, &ClientOptions{})
 	if cmd.Flags().Lookup("dry-run") == nil || cmd.Flags().Lookup("server") == nil {
 		t.Error("commands that change something get --dry-run")

@@ -69,6 +69,8 @@ type wafHandler struct {
 	Instance string   `json:"instance"`
 	Mode     WAFMode  `json:"mode"`
 	Owner    store.ID `json:"owner"`
+	// Look is the route's error template.
+	Look string `json:"look,omitempty"`
 
 	waf    coraza.WAF
 	logger *zap.Logger
@@ -120,7 +122,7 @@ func (h *wafHandler) ServeHTTP(w http.ResponseWriter, r *http.Request, next cadd
 		if it.Action != "deny" || status == 0 {
 			status = http.StatusForbidden
 		}
-		page(w, status, "Not allowed", "This request looks like an attack, so the site's firewall stopped it.")
+		writePage(w, r, h.Look, status, PageFirewall)
 		return nil
 	}
 	return next.ServeHTTP(w, r)

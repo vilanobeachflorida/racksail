@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -202,6 +203,90 @@ func TestRenderStaticWithRules(t *testing.T) {
 		in.Credentials = credentials{"/internal": {"ann": "$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5BWgeQ0Q6nKkS7LmTQ5Q5yYQZj1Wy"}}
 	})
 	golden(t, "static-rules.txt", renderAll(t, c))
+}
+
+// The edge serves a framework's own files itself, such as Next.js's
+// /_next/static, apart from the app, so the site's rules hold for them as
+// for the rest of it: who may reach them, its protected paths, bots and
+// firewall, and the look of the edge's pages there.
+func TestFrameworkFilesKeepTheSitesRules(t *testing.T) {
+	for _, fw := range []struct {
+		stack                    Stack
+		framework, version, path string
+	}{
+		{StackNode, "nextjs", "", "/_next/static"},
+		{StackPython, "django", "3.13", "/static"},
+		{StackRuby, "rails", "3.3", "/assets"},
+	} {
+		st := verified("app.example.com")
+		st.EntryPoints = map[string]string{"wsgi": "app.wsgi"}
+		c := configFor(t, testID(40), SiteSpec{
+			Name: "app", Domains: []SiteDomain{{Name: "app.example.com"}}, Stack: fw.stack, Framework: fw.framework,
+			Runtime: RuntimeRef{Version: fw.version}, Source: SiteSource{Type: SourceUpload}, Release: "r1",
+			Rules: SiteRules{
+				Protected: []ProtectedPath{{Path: "/", Users: []string{"ann"}}},
+				Access:    []AccessRule{{Deny: []string{"192.0.2.0/24"}}},
+				Bots:      &BotRules{AI: "block"}, WAF: "block",
+			},
+		}, st, func(in *siteInputs) {
+			in.Credentials = credentials{"/": {"ann": "$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5BWgeQ0Q6nKkS7LmTQ5Q5yYQZj1Wy"}}
+		})
+		routes, err := siteRoutes(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var main *edge.Rules
+		static := 0
+		for _, r := range routes {
+			switch {
+			case r.ID == "main":
+				main = r.Rules
+			case r.Handler.Type == edge.HandleStatic && r.Path == fw.path:
+				static++
+				if r.Rules == nil || len(r.Rules.Protected) != 1 || len(r.Rules.Access) != 1 || r.Rules.Bots == nil || r.Rules.WAF != edge.WAFBlock || r.Rules.ErrorTemplate == "" {
+					t.Errorf("%s: the route %s serves %s without the site's rules: %+v", fw.framework, r.ID, fw.path, r.Rules)
+				}
+			}
+		}
+		if static == 0 || main == nil {
+			t.Fatalf("%s: no route serves %s, or the site has no main route: %+v", fw.framework, fw.path, routes)
+		}
+	}
+}
+
+// The edge reads every account's sites, and an account can make anything
+// below its own directory a link, so every route the edge serves a site's
+// files on keeps them within the account's directory.
+func TestSitesFilesStayInTheirAccount(t *testing.T) {
+	sites := []SiteSpec{
+		{Name: "docs", Domains: []SiteDomain{{Name: "docs.example.com"}}, Stack: StackStatic},
+		{Name: "blog", Domains: []SiteDomain{{Name: "example.org"}}, Stack: StackPHP, Framework: "wordpress", Runtime: RuntimeRef{Version: "8.4"}},
+		{Name: "app", Domains: []SiteDomain{{Name: "app.example.com"}}, Stack: StackPython, Framework: "django", Runtime: RuntimeRef{Version: "3.13"},
+			Source: SiteSource{Type: SourceUpload}, Release: "r1"},
+	}
+	for i, spec := range sites {
+		st := verified(spec.Domains[0].Name)
+		st.EntryPoints = map[string]string{"wsgi": "shop.wsgi", "asgi": "shop.asgi:application"}
+		c := configFor(t, testID(20+i), spec, st)
+		routes, err := siteRoutes(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := 0
+		for _, r := range routes {
+			h := r.Handler
+			if h.Type != edge.HandleStatic && h.Type != edge.HandleFastCGI {
+				continue
+			}
+			files++
+			if h.Within != system.AccountDir("acme") || !strings.HasPrefix(h.Root, h.Within+"/") {
+				t.Errorf("%s: route %s serves %s within %q", spec.Name, r.ID, h.Root, h.Within)
+			}
+		}
+		if files == 0 {
+			t.Errorf("%s: no route serves its files: %+v", spec.Name, routes)
+		}
+	}
 }
 
 func TestRenderApache(t *testing.T) {

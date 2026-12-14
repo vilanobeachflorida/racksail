@@ -19,7 +19,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
-	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -106,10 +105,10 @@ func buildRootCommand(withAPICommands bool) *cobra.Command {
 }
 
 // checkRegistries reports problems found while packages registered error
-// codes, operations, kinds, event and job types, notification channels and
-// modules. A binary with such problems refuses to run.
+// codes, operations, kinds, event types, notification channels and modules.
+// A binary with such problems refuses to run.
 func checkRegistries() error {
-	return errors.Join(i18n.Err(), agent.Err(), store.Err(), events.Err(), jobs.Err(), notify.Err(), auth.Err(), api.ExtensionErr(),
+	return errors.Join(i18n.Err(), agent.Err(), store.Err(), events.Err(), notify.Err(), auth.Err(), api.ExtensionErr(),
 		capabilities.Err(), modules.Default().Err())
 }
 

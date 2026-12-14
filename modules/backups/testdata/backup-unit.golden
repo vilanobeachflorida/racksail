@@ -7,7 +7,7 @@
   --unit=racksail-backup-backup-offsite-0a1b2c3d
   --description=Back up to offsite
   --slice=racksail-backups.slice
-  --property=EnvironmentFile=/run/racksail/backups/racksail-backup-backup-offsite-0a1b2c3d/env
+  --property=EnvironmentFile=/run/racksail-backups/racksail-backup-backup-offsite-0a1b2c3d/env
   --property=ProtectSystem=strict
   --property=PrivateTmp=yes
   --property=PrivateDevices=yes
@@ -35,7 +35,7 @@
   --json
   --limit-upload=5120
   --compression=max
-  --option=sftp.command=/usr/bin/ssh -F /dev/null -i /run/racksail/backups/racksail-backup-backup-offsite-0a1b2c3d/key -p 2222 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/racksail/backups/racksail-backup-backup-offsite-0a1b2c3d/known_hosts -o BatchMode=yes -o ServerAliveInterval=60 racksail@backup.example.com -s sftp
+  --option=sftp.command=/usr/bin/ssh -F /dev/null -i /run/racksail-backups/racksail-backup-backup-offsite-0a1b2c3d/key -p 2222 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/racksail-backups/racksail-backup-backup-offsite-0a1b2c3d/known_hosts -o BatchMode=yes -o ServerAliveInterval=60 racksail@backup.example.com -s sftp
   backup
   --quiet
   --host=web1.example.com

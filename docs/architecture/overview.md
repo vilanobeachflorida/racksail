@@ -81,7 +81,7 @@ request → authenticate → authorize → validate → plan → preview → app
 ## Reconcilers and the agent
 
 - Each kind has a reconciler with two halves. **Plan** is pure: desired state plus observed state in, a list of typed operations out. **Apply** sends those operations to the agent and writes status.
-- Agent operations are small and typed: `EnsureUser`, `WriteFile`, `EnsureUnit`, `StartUnit`, `EnsureSubvolume`, `InstallPackages`, `ApplyFirewall` and so on. Each one validates its arguments. None of them builds a shell command from a string; external tools are always run with an argument vector.
+- Agent operations are small and typed: `EnsureUser`, `WriteFile`, `EnsureUnit`, `StartUnit`, `EnsureVolume`, `InstallPackages`, `ApplyFirewall` and so on. Each one validates its arguments. None of them builds a shell command from a string; external tools are always run with an argument vector.
 - System adapters implement the operations. There are two implementations: `linux`, the real one, and `sim`, a simulated server used for development, tests and demos on any operating system.
 - Rendering (config files, unit files, firewall rulesets) is pure and covered by golden tests that run anywhere.
 - Reconcilers run on change, on a timer, and when the agent reports drift.
@@ -97,7 +97,7 @@ Modules are compiled into the binary and are dormant until turned on. Each decla
 - HTTP/1.1, HTTP/2 and HTTP/3, compression, static files, FastCGI, reverse proxy to Unix sockets or ports, load balancing across instances.
 - Wakes sleeping sites on the first request (systemd socket activation).
 - The edge only starts when an enabled module first registers a route.
-- The panel listens on its own port (8443 by default) so it stays reachable when the edge is off. When the edge is on, the panel is also reachable on 443 under its own hostname.
+- The panel listens on its own port (8443 by default) so it stays reachable when the edge is off. When the edge is on, the panel is also reachable on 443 under its own hostname and at the server's shared addresses, and its own port serves the certificates the edge keeps for them, short-lived ones for the addresses.
 
 ## Accounts and isolation
 

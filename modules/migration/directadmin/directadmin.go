@@ -41,7 +41,7 @@ var ErrNotDirectAdmin = i18n.Define("migration.not_directadmin", http.StatusUnpr
 func init() {
 	source.Register(source.Source{
 		Name: Name, Title: "DirectAdmin",
-		Description: "An account from a DirectAdmin backup of one user or reseller, uploaded or fetched: sites, databases, mail, DNS zones, cron jobs and FTP users, with its package as a plan.",
+		Description: "An account from a DirectAdmin backup of one user or reseller, uploaded or fetched: sites, databases, mail, DNS zones, certificates, cron jobs and FTP users, with its package as a plan.",
 		Reaches:     []source.Reach{source.ReachUpload, source.ReachDownload},
 		Fields: []source.Field{{
 			Name: OptionPHPVersions, Title: "PHP versions",

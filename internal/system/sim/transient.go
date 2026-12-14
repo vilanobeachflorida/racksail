@@ -27,7 +27,10 @@ type TransientUnit struct {
 	Unit        string
 	Description string
 	// Wait says systemd-run waits for the unit and exits with its status.
-	Wait  bool
+	Wait bool
+	// Pipe says what the command prints goes to systemd-run's own output
+	// rather than to the journal.
+	Pipe  bool
 	Slice string
 	UID   string
 	GID   string
@@ -59,10 +62,15 @@ var (
 
 // RegisterTransient simulates the transient units whose names start with
 // prefix, such as racksail-build-, on every machine. The longest prefix
-// that matches wins.
+// that matches wins. A nil t stops simulating them, as a test does when
+// it ends.
 func RegisterTransient(prefix string, t Transient) {
 	transientsMu.Lock()
 	defer transientsMu.Unlock()
+	if t == nil {
+		delete(transients, prefix)
+		return
+	}
 	transients[prefix] = t
 }
 
@@ -136,6 +144,8 @@ func parseSystemdRun(args []string) (TransientUnit, error) {
 			u.Description = value
 		case "wait":
 			u.Wait = true
+		case "pipe", "P":
+			u.Pipe = true
 		case "slice":
 			u.Slice = value
 		case "uid":
@@ -205,7 +215,8 @@ func systemdRun(ctx context.Context, m *Machine, cmd system.Command) (system.Out
 }
 
 // runCommand runs a transient unit's command as the machine runs
-// programs, logging what it prints under the unit.
+// programs, logging what it prints under the unit, or passing it back
+// with --pipe.
 func runCommand(ctx context.Context, m *Machine, u TransientUnit) (system.Output, error) {
 	out, err := m.Backend().Exec.Run(ctx, system.Command{Path: u.Command[0], Args: u.Command[1:]})
 	var exit *system.ExitError
@@ -215,6 +226,9 @@ func runCommand(ctx context.Context, m *Machine, u TransientUnit) (system.Output
 		return exitWith(1, "Failed to start transient service unit: %s isn't simulated", u.Command[0])
 	case err != nil:
 		return out, err
+	}
+	if u.Pipe {
+		return system.Output{Stdout: out.Stdout, Stderr: out.Stderr, ExitCode: out.ExitCode}, nil
 	}
 	for _, stream := range [][]byte{out.Stdout, out.Stderr} {
 		for _, line := range strings.Split(strings.TrimRight(string(stream), "\n"), "\n") {

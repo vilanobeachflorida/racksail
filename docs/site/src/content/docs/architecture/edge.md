@@ -18,7 +18,7 @@ Routing a site never reloads the edge: each route is set up on its own while eve
 
 What a route carries from the panel, such as custom headers or an application's environment, reaches the edge as plain text: nothing in it can read files or the environment through Caddy's placeholders. No route can serve the edge's own files, its state or the certificates it reads, even when a site's directory is made a link to them.
 
-The edge doesn't even run until a module routes something through it: systemd holds its socket, and the panel only reaches it once there is a route to serve. From then on the edge starts at boot too, so sites come back after a restart without waiting for the panel. When the last route goes, the edge stops listening, no longer starts at boot and exits after a few idle minutes. The panel keeps its own port; while the edge serves sites, the panel is also reachable on 443 under its hostname.
+The edge doesn't even run until a module routes something through it: systemd holds its socket, and the panel only reaches it once there is a route to serve. From then on the edge starts at boot too, so sites come back after a restart without waiting for the panel. When the last route goes, the edge stops listening, no longer starts at boot and exits after a few idle minutes. The panel keeps its own port; while the edge serves sites, the panel is also reachable on 443 under its hostname and at the server's shared addresses, and its own port serves the certificates the edge keeps for them.
 
 ## Certificates
 
@@ -26,10 +26,14 @@ Each route says how it gets its certificate:
 
 - **Automatic** (the default): the edge obtains it from Let's Encrypt before anyone visits and renews it whether or not anyone does. Names are validated over HTTP or TLS-ALPN; wildcards over DNS, with records Racksail's DNS module publishes; IP addresses get short-lived certificates.
 - **On demand**: the certificate is obtained at the first visit. Routes that match names nobody listed, such as customers' own domains, have the panel approve each name first. A certificate belongs to a name, not a path, so a host that only has routes for paths below its root, such as `/api`, gets its certificate from them.
-- **Uploaded**: a certificate you installed is served as it is.
+- **Uploaded**: a certificate an account uploaded, or brought from another panel, is served as it is for the names it is for. The [web hosting module](../../modules/web/#uploaded-certificates) checks it against its key and installs both in `/etc/racksail/certs`, readable by the edge alone.
 - **Off**: the route is only served over plain HTTP.
 
-The panel lists every certificate with its expiry and status, and can hand one to other services that serve the same names, such as mail. Names no public CA certifies, and everything in development, get certificates from a local CA.
+**Settings → Certificates** lists every certificate the edge serves with its names, issuer, expiry and status, and what uses it, those that failed or expire within two weeks first. Those the edge obtains and renews itself can be renewed there ahead of their schedule; an uploaded one is renewed where it came from, and uploaded again. `racksail certificate list` and `racksail certificate renew <name>` do the same from a shell, and both need a grant on the whole server: certificates belong to the server, whoever's names they are for. The panel can also hand a certificate to other services that serve the same names, such as mail. Names no public CA certifies, and everything in development, get certificates from a local CA.
+
+## Pages
+
+The pages the edge answers with itself, such as a missing file, an address a site refuses, its firewall's refusal or a name no site has, are in the language the visitor's browser asks for. A site's pages, its maintenance and suspension pages included, wear the theme of whoever hosts it, with the theme's error, maintenance and suspension templates and its logo; anything else, such as a name no site has, the panel's own address and what the panel publishes, wears the server's theme, or Racksail's while the server has none, and follows when it changes, on the edges of a cluster's other servers within a minute. A logo too large for a page is left out of it, for the theme's mark if that fits. An error page for a site shows an ID that the site's log of visits keeps, so whoever saw it can say which visit it was, and searching the site's logs for it finds it.
 
 ## Sleeping sites
 

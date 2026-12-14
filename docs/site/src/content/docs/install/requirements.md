@@ -35,7 +35,8 @@ Racksail's firewall denies everything by default and opens a port only while som
 |---|---|---|
 | 22/tcp | SSH and SFTP | Always, on the port sshd listens on, so you can always reach the server |
 | 8443/tcp | The panel, on the port [`panel.listen`](../settings/#panel) names | Always |
-| 80/tcp, 443/tcp, 443/udp | Sites, and the panel under its hostname | Web hosting is active |
+| 80/tcp, 443/tcp, 443/udp | Sites and whatever else the edge publishes, such as an app or webmail, and meanwhile the panel under its hostname and at the server's addresses | Web hosting is active, or the edge publishes anything, whichever modules are on |
+| 80/tcp, 443/tcp | Certificate authorities checking the names of a certificate a service uses, such as mail's | A service has such a certificate |
 | 25, 465, 587/tcp | Mail from other servers, and mail clients sending | Mail is active |
 | 143, 993, 4190/tcp | Mail clients reading over IMAP, and their filters over ManageSieve | Mail is active |
 | 110, 995/tcp | Mail clients reading over POP3 | Mail is active and POP3 is turned on |

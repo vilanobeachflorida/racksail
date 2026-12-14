@@ -28,8 +28,9 @@ type EdgeAnswer struct {
 }
 
 // Validate implements Input. Only the parts of the admin API that serve
-// routes and answer the edge's questions may be reached: the edge's
-// settings and the certificates and keys it keeps can't be.
+// routes, dress the edge's own pages and answer the edge's questions may
+// be reached: the edge's settings and the certificates and keys it keeps
+// can't be.
 func (in EdgeRequestInput) Validate() error {
 	u, err := url.Parse(in.Path)
 	if err != nil || u.Scheme != "" || u.Host != "" || u.Fragment != "" || !strings.HasPrefix(u.Path, "/") {
@@ -49,7 +50,8 @@ func (in EdgeRequestInput) Validate() error {
 		ok = len(parts) == 1 && (parts[0] == "health" || parts[0] == "routes" || parts[0] == "questions" ||
 			parts[0] == "certificates" || parts[0] == "traffic" || parts[0] == "activity")
 	case http.MethodPut, http.MethodDelete:
-		ok = len(parts) == 2 && parts[0] == "routes" && owner(1)
+		ok = (len(parts) == 2 && parts[0] == "routes" && owner(1)) ||
+			(in.Method == http.MethodPut && len(parts) == 1 && parts[0] == "look")
 	case http.MethodPost:
 		ok = (len(parts) == 1 && parts[0] == "answers") ||
 			(len(parts) == 3 && parts[0] == "cache" && owner(1) && parts[2] == "purge") ||
@@ -68,9 +70,9 @@ var EdgeRequest = Register(Def[EdgeRequestInput, EdgeAnswer]{
 	Summary: "Send a request to the edge",
 	Description: "Sends one request to the admin API of the server's edge, on its socket, and returns the answer unchanged; " +
 		"systemd starts the edge on the first request. The panel of a cluster sets the routes of what runs on another server " +
-		"on that server's edge this way, and answers the questions the edge asks. Only the routing table, the questions and " +
-		"answers, the cache, the access logs and what the edge reports may be reached, never its settings or the keys it keeps. " +
-		"The edge checks every route it is given.",
+		"on that server's edge this way, dresses the edge's own pages in the server's theme and answers the questions the edge asks. " +
+		"Only the routing table, the look of the edge's own pages, the questions and answers, the cache, the access logs and " +
+		"what the edge reports may be reached, never its settings or the keys it keeps. The edge checks every route and look it is given.",
 	Sensitive: true,
 	Effects: func(in EdgeRequestInput) []system.Effect {
 		if in.Method != http.MethodPut && in.Method != http.MethodDelete {

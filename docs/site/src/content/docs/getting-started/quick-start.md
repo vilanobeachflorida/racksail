@@ -27,7 +27,7 @@ At the end, the installer shows the panel's address, such as `https://203.0.113.
 
 ## 3. Finish the setup in the browser
 
-Open the panel's address. Your browser warns about the certificate the first time, because the panel makes a certificate of its own, which nothing vouches for. To reach the panel with a trusted certificate, give it its hostname as [`panel.hostname`](../../install/settings/#panel) in `racksail.toml`: while the server serves sites, it then serves the panel at that name on port 443 too, such as `https://panel.example.com`, with a certificate from Let's Encrypt.
+Open the panel's address. Your browser warns about the certificate the first time, because the panel makes a certificate of its own, which nothing vouches for. Once the server serves a site or an app, the panel's address gets a short-lived certificate from Let's Encrypt and the warning goes away. To reach the panel at a name, give it its hostname as [`panel.hostname`](../../install/settings/#panel) in `racksail.toml`: while the server serves sites, it then serves the panel at that name on port 443 too, such as `https://panel.example.com`, with a certificate from Let's Encrypt.
 
 The [setup wizard](../setup-wizard/) asks which modules to turn on, checks the server's name, its nameservers and how the internet reaches it, offers the assistant, makes the backup key and chooses where backups go, and connects a notification channel. Each step shows what it will change before it does.
 

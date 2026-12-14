@@ -167,7 +167,7 @@ var accounting = []UnitEntry{
 
 // ResourceControlProperties are the cgroup properties a running unit's limits
 // can be changed through: memory and task limits, the CPU quota and the
-// weights. They are the only properties SetUnitProperties sets.
+// weights. They are the limits Units.ResourceControl reads.
 var ResourceControlProperties = []string{
 	"MemoryMin", "MemoryLow", "MemoryHigh", "MemoryMax", "MemorySwapMax",
 	"CPUQuota", "CPUWeight", "AllowedCPUs", "IOWeight", "TasksMax",

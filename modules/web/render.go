@@ -400,14 +400,19 @@ func routeTLS(ask bool) edge.TLS {
 	return edge.TLS{Mode: edge.TLSAuto}
 }
 
+// within is the directory the edge keeps the files it serves for a site
+// in: its account's own, which the account can't replace, while it can
+// make anything below it, its site's root included, a link to anywhere.
+func (c *siteConfig) within() string { return system.AccountDir(c.Account) }
+
 // siteHandler is how the edge answers a site's requests.
 func siteHandler(c *siteConfig) (edge.Handler, error) {
 	switch c.Stack {
 	case StackStatic:
-		return edge.Handler{Type: edge.HandleStatic, Root: c.Root}, nil
+		return edge.Handler{Type: edge.HandleStatic, Root: c.Root, Within: c.within()}, nil
 	case StackPHP:
 		h := edge.Handler{
-			Type: edge.HandleFastCGI, Root: c.Root, Index: "index.php", WakeTimeout: startTimeout,
+			Type: edge.HandleFastCGI, Root: c.Root, Within: c.within(), Index: "index.php", WakeTimeout: startTimeout,
 			Upstreams: []edge.Upstream{{Network: "unix", Address: c.edgeSocket(0)}},
 		}
 		if c.Preset != nil {
@@ -467,6 +472,17 @@ func siteRoutes(c *siteConfig) ([]edge.Route, error) {
 	}
 	var routes []edge.Route
 	add := func(id string, hosts []string, ask bool, route edge.Route) {
+		// Names an uploaded certificate is for are served with it, in a
+		// route for each certificate, since a route's hosts share its TLS.
+		hosts, uploaded := byCertificate(c.Certificates, hosts)
+		for i, name := range slices.Sorted(maps.Keys(uploaded)) {
+			r := route
+			r.ID, r.Hosts, r.TLS = fmt.Sprintf("%s-cert-%d", id, i+1), uploaded[name], uploadedTLS(name)
+			if ask {
+				r.ID = fmt.Sprintf("%s-ask-cert-%d", id, i+1)
+			}
+			routes = append(routes, r)
+		}
 		if len(hosts) == 0 {
 			return
 		}
@@ -483,10 +499,13 @@ func siteRoutes(c *siteConfig) ([]edge.Route, error) {
 	add("redirect", c.Hosts.Redirect, false, redirect)
 	add("redirect", c.Hosts.RedirectAsk, true, redirect)
 	if !c.Suspended && c.Rules.Maintenance == nil {
+		// A framework's files are part of the site, so the site's rules
+		// hold for them too: who may reach them, its protected paths, bots
+		// and firewall, and the look of the edge's own pages.
 		for i, s := range c.Static {
 			static := edge.Route{
-				Path: s.Path, Priority: 1, Headers: c.Headers,
-				Handler: edge.Handler{Type: edge.HandleStatic, Root: path.Join(c.Live, s.Dir), StripPath: true},
+				Path: s.Path, Priority: 1, Headers: c.Headers, Rules: c.Rules,
+				Handler: edge.Handler{Type: edge.HandleStatic, Root: path.Join(c.Live, s.Dir), Within: c.within(), StripPath: true},
 			}
 			add("static-"+strconv.Itoa(i), c.Hosts.Serve, false, static)
 			add("static-"+strconv.Itoa(i), c.Hosts.ServeAsk, true, static)

@@ -100,7 +100,6 @@ var InstallVendorKey = agent.Register(agent.Def[VendorKeyInput, agent.Result]{
 	},
 	Run: func(ctx context.Context, env *agent.Env, in VendorKeyInput) (agent.Result, error) {
 		k := vendorKeys[in.Key]
-		files := env.System.Files
 		if _, err := pinnedKey(ctx, env, in.Key); err == nil {
 			return agent.Unchanged(), nil
 		}
@@ -127,10 +126,15 @@ var InstallVendorKey = agent.Register(agent.Def[VendorKeyInput, agent.Result]{
 		if !trusted(env, k, fp) {
 			return agent.Result{}, ErrVendorKey.New("key", k.URL, "vendor", k.Title, "fingerprint", fp)
 		}
-		if err := ensureDirs(ctx, files, system.ConfigDir, keyDir, 0o755); err != nil {
+		if err := ensureDirs(ctx, env.System.Files.Beneath(system.ConfigDir), system.ConfigDir, keyDir, 0o755); err != nil {
 			return agent.Result{}, err
 		}
-		return agent.Changed(effect), files.WriteFile(ctx, keyPath(in.Key), data, 0o644, system.Owner{})
+		// The key is checked, so it goes in as a guarded file: root's
+		// alone, through no link, and remembered for drift.
+		if _, err := agent.WriteGuarded(ctx, env, agent.WriteFileInput{Path: keyPath(in.Key), Content: data, Mode: 0o644}); err != nil {
+			return agent.Result{}, err
+		}
+		return agent.Changed(effect), nil
 	},
 })
 

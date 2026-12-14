@@ -254,16 +254,16 @@ func backups() []capabilities.Backup {
 	}}
 }
 
-// accountArchive implements capabilities.AccountArchive for sites and their
-// scheduled jobs.
+// accountArchive implements capabilities.AccountArchive for sites, their
+// scheduled jobs and uploaded certificates.
 type accountArchive struct{ m *Module }
 
 // Kinds implements capabilities.AccountArchive.
-func (a accountArchive) Kinds() []string { return []string{Site.Name()} }
+func (a accountArchive) Kinds() []string { return []string{Site.Name(), Certificate.Name()} }
 
 // Types implements capabilities.AccountArchive.
 func (a accountArchive) Types() []capabilities.ItemType {
-	return []capabilities.ItemType{capabilities.ItemSite, capabilities.ItemCronJob}
+	return []capabilities.ItemType{capabilities.ItemCertificate, capabilities.ItemSite, capabilities.ItemCronJob}
 }
 
 // siteItemKey is a site's key in archives.
@@ -286,6 +286,9 @@ func itemRuntime(s Stack) string {
 
 // Export implements capabilities.AccountArchive.
 func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Resource, dir string) (capabilities.ArchiveExport, error) {
+	if r.Kind == Certificate.Name() {
+		return a.exportCertificate(ctx, r, dir)
+	}
 	s, err := Site.Decode(r)
 	if err != nil {
 		return capabilities.ArchiveExport{}, err
@@ -395,6 +398,10 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 	if err != nil {
 		return plan, err
 	}
+	certNames, err := certificateNamesTaken(ctx, rd, req.Scope)
+	if err != nil {
+		return plan, err
+	}
 	jobs := map[string][]importJob{}
 	for _, it := range req.Items {
 		if it.Type == capabilities.ItemCronJob && it.CronJob.Site != "" {
@@ -414,6 +421,15 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 			if it.CronJob.Site == "" {
 				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: errJobWithoutSite.Error()})
 			}
+			continue
+		case capabilities.ItemCertificate:
+			change, err := a.importCertificate(ctx, it, req, certNames)
+			if err != nil {
+				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: err.Error()})
+				continue
+			}
+			plan.Changes = append(plan.Changes, change)
+			plan.IDs[it.Key] = change.ID
 			continue
 		case capabilities.ItemSite:
 		default:

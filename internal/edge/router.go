@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net"
 	"net/http"
@@ -118,7 +117,7 @@ func (h *caddyRouter) sync() {
 		// A preview has no handlers of its own: it is served by the route
 		// it shows.
 		if h.serves(r) && r.Handler.Type != HandlePreview {
-			want[r.key()] = r
+			want[r.key()] = h.edge.table.served(r)
 		}
 	}
 	h.mu.Lock()
@@ -173,7 +172,7 @@ func (h *caddyRouter) compiled(r Route) (*compiledRoute, error) {
 	fsName := ""
 	if root := h.edge.staticRoot(r); root != "" {
 		fsName = fsKey(r, hash)
-		ctx.FileSystems().Register(fsName, rootFS{dir: root, protected: h.edge.protectedDirs()})
+		ctx.FileSystems().Register(fsName, h.edge.staticFS(r))
 	}
 	cleanup := func() {
 		cancel()
@@ -221,9 +220,10 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	e := h.edge
 	route, ok := e.table.Match(r.Host, r.URL.Path)
 	if !ok || (route.Passive && e.table.Active() == 0) {
-		page(w, http.StatusNotFound, "No site here", "This address isn't set up on this server.")
+		writePage(w, r, e.table.Look(), http.StatusNotFound, PageNoSite)
 		return nil
 	}
+	route = e.table.served(route)
 	if !h.serves(route) {
 		h.redirect(w, r, route.tlsMode() != TLSOff)
 		return nil
@@ -237,15 +237,15 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	if route.Handler.Type == HandlePreview {
 		target, name, ok := e.previewTarget(route, r)
 		if !ok {
-			page(w, http.StatusNotFound, "Nothing to preview", "The site this address shows isn't on this server.")
+			writePage(w, r, e.table.lookOf(route), http.StatusNotFound, PageNoPreview)
 			return nil
 		}
-		served, r = target, previewRequest(r, name, route.Handler.Preview)
+		served, r = e.table.served(target), previewRequest(r, name, route.Handler.Preview)
 	}
 	c, err := h.compiled(served)
 	if err != nil {
 		h.logger.Error("serving a route", zap.String("route", served.key()), zap.Error(err))
-		page(w, http.StatusBadGateway, "The site isn't set up right", "Its configuration couldn't be loaded. The administrator can see why in the panel.")
+		writePage(w, r, e.table.lookOf(served), http.StatusBadGateway, PageMisconfigured)
 		return nil
 	}
 	e.activity.seen(route)
@@ -256,6 +256,9 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	start := time.Now()
 	tw := &trackingWriter{ResponseWriterWrapper: &caddyhttp.ResponseWriterWrapper{ResponseWriter: w}}
 	defer func() { e.logAccess(route, asked, tw, start) }()
+	// The access log keeps what answers from here on, so a page the edge
+	// answers with gets an ID a visitor can quote.
+	caddyhttp.SetVar(r.Context(), varPage, "")
 	if route.Handler.Type == HandlePreview {
 		pw := newPreviewWriter(tw, route.Handler.Preview, requestPort(asked.Host))
 		err = c.handler.ServeHTTP(pw, r)
@@ -283,16 +286,16 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 		io.WriteString(tw, body)
 		return nil
 	}
-	switch {
-	case status == http.StatusNotFound:
-		page(tw, status, "Not found", "There's nothing at this address.")
-	case status == http.StatusForbidden:
-		page(tw, status, "Not allowed", "This address can't be shown.")
-	case status == http.StatusBadGateway, status == http.StatusServiceUnavailable, status == http.StatusGatewayTimeout:
-		page(tw, status, "The site isn't answering", "The site's application didn't respond. Try again in a moment.")
-	default:
-		page(tw, status, http.StatusText(status), "The request couldn't be completed.")
+	page := PageError
+	switch status {
+	case http.StatusNotFound:
+		page = PageNotFound
+	case http.StatusForbidden:
+		page = PageForbidden
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		page = PageUnavailable
 	}
+	writePage(tw, r, e.table.lookOf(served), status, page)
 	return nil
 }
 
@@ -314,7 +317,7 @@ func (e *Edge) logAccess(route Route, r *http.Request, tw *trackingWriter, start
 		Time: start.UTC(), Route: route.ID, Host: NormalizeHost(r.Host), Method: r.Method, Path: r.URL.Path,
 		Status: status, Bytes: tw.bytes, DurationMS: float64(time.Since(start).Microseconds()) / 1000,
 		IP: clientIP(r), Referer: r.Referer(), UserAgent: r.UserAgent(),
-		Bot: bot, Cache: str(varCache), WAF: str(varWAF),
+		Bot: bot, Cache: str(varCache), WAF: str(varWAF), Page: str(varPage),
 	})
 }
 
@@ -366,14 +369,12 @@ func (t *trackingWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-func page(w http.ResponseWriter, code int, title, message string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(code)
-	fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>%s</title>"+
-		"<body style=\"font-family:system-ui,sans-serif;margin:4rem auto;max-width:32rem;padding:0 1rem\"><h1>%s</h1><p>%s</p></body></html>",
-		html.EscapeString(title), html.EscapeString(title), html.EscapeString(message))
+// look is the error template the route's pages are written in.
+func (r Route) look() string {
+	if r.Rules == nil {
+		return ""
+	}
+	return r.Rules.ErrorTemplate
 }
 
 // activity counts requests per route, for the panel to see which sites

@@ -124,11 +124,26 @@ func serveTLSWith(t *testing.T, creds Credentials, clock func() time.Time) (addr
 	return ln.Addr().String(), srv
 }
 
+// tlsClient calls the agent of server at addr with mutual TLS, as a panel
+// holding creds would call an agent's --listen-tls address.
 func tlsClient(t *testing.T, creds Credentials, server, addr string) *HTTPClient {
 	t.Helper()
-	cfg, err := ClientTLSConfig(creds, server)
+	cert, err := creds.TLSCertificate()
 	if err != nil {
 		t.Fatal(err)
+	}
+	pool, err := creds.Pool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{cert},
+		// The identity in the certificate is checked instead of a host
+		// name, so the agent can be reached at any address.
+		InsecureSkipVerify: true,
+		VerifyConnection:   verifyPeer(pool, RoleAgent, server),
+		NextProtos:         []string{"http/1.1"},
 	}
 	return NewHTTPClient("https://"+addr, &http.Client{Transport: &http.Transport{TLSClientConfig: cfg}, Timeout: 10 * time.Second})
 }

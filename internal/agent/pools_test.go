@@ -168,6 +168,340 @@ func TestParityOperations(t *testing.T) {
 	}
 }
 
+// SnapRAID runs as root and writes whatever parity and content files its
+// configuration names, so the configuration is out of reach of the
+// general file operations, which a compromised panel could otherwise use
+// to point root's syncs at any file on the server.
+func TestParityConfigurationIsTheAgentsAlone(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	files := m.Backend().Files
+	install(t, c, "snapraid")
+	legacy := legacySnapraidConfig("media")
+	if err := files.Mkdir(ctx, system.GeneratedDir+"/storage", 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, legacy, []byte("parity /root/.ssh/authorized_keys\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	parity := ParityInput{
+		Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity"},
+		Content: []string{"/mnt/racksail/media.disk1/.snapraid.content"}, Data: []system.SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}},
+		Sync: system.Schedule{Every: "daily", At: "02:30"}, Scrub: system.Schedule{Every: "weekly"}, ScrubPct: 8, ScrubAge: 10,
+	}
+	res, err := EnsureParity.Call(ctx, c, parity, CallOptions{})
+	if err != nil || !res.Changed {
+		t.Fatalf("parity = %+v, %v", res, err)
+	}
+	if !slices.ContainsFunc(res.Effects, func(e system.Effect) bool { return e.Action == "delete" && e.Target == legacy }) {
+		t.Errorf("the configuration an earlier release left in a write root stays: %+v", res.Effects)
+	}
+	if _, err := files.Stat(ctx, legacy); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the old configuration is still there: %v", err)
+	}
+	conf := system.SnapraidConfigPath("media")
+	if !strings.HasPrefix(conf, system.SnapraidConfigDir+"/") {
+		t.Fatalf("the configuration is at %s", conf)
+	}
+	if _, err := files.Stat(ctx, conf); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := m.Backend().Units.ReadUnit(ctx, system.SnapraidUnitName("media", "sync", "service"))
+	if err != nil || !strings.Contains(string(unit), "--conf "+conf+" sync") {
+		t.Fatalf("the sync service reads %q, %v", unit, err)
+	}
+	if err := CheckWrite(conf); err == nil {
+		t.Errorf("the general file operations may write %s", conf)
+	}
+	payload := WriteFileInput{Path: conf, Content: []byte("parity /root/.ssh/authorized_keys\n"), Mode: 0o644}
+	if _, err := WriteFile.Call(ctx, c, payload, CallOptions{}); err == nil {
+		t.Error("WriteFile replaced the configuration root's syncs read")
+	}
+	for _, in := range []any{
+		EnsureDirInput{Path: system.SnapraidConfigDir, Mode: 0o755, Owner: system.Owner{User: "racksail"}},
+		EnsureSymlinkInput{Path: conf, Target: "/var/lib/racksail/x.conf"},
+		RemovePathInput{Path: conf},
+	} {
+		if err := in.(Input).Validate(); err == nil {
+			t.Errorf("%T reaches the configuration: %+v", in, in)
+		}
+	}
+	if res, err := RemoveParity.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("remove = %+v, %v", res, err)
+	}
+	if _, err := files.Stat(ctx, conf); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the configuration is left: %v", err)
+	}
+}
+
+// mountParityDisks formats and mounts the disks of a parity pool media:
+// diskA as its data disk disk1 and diskB as its parity disk.
+func mountParityDisks(t *testing.T, c *Local) {
+	t.Helper()
+	ctx := context.Background()
+	for _, d := range []struct{ dev, name string }{{diskA, "media.disk1"}, {diskB, "media.parity1"}} {
+		if _, err := EnsureFilesystem.Call(ctx, c, FilesystemInput{Devices: []string{d.dev}, Type: "xfs", Label: "rs" + strings.ReplaceAll(d.name[6:], ".", "")}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := EnsurePoolMount.Call(ctx, c, PoolMountInput{Name: d.name, Description: "disk", Source: d.dev, FSType: "xfs"}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// unitDirective is the value a unit gives a directive, or "".
+func unitDirective(unit []byte, key string) string {
+	for _, line := range strings.Split(string(unit), "\n") {
+		if v, ok := strings.CutPrefix(line, key+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// Root's SnapRAID writes the parity and content files its configuration
+// names, and /mnt/racksail is a write root, where a panel that was broken
+// into could plant links: one at a disk's parity file, or a directory of
+// links standing in for disks, once led root's sync into restic's binary,
+// which root runs for every backup. Such a configuration is refused, and
+// the runs of one that is set up can reach nothing but the pool's disks,
+// whatever is planted after the check, to write or to read.
+func TestParityFollowsNoPlantedLink(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	files := m.Backend().Files
+	mountParityDisks(t, c)
+	install(t, c, "snapraid")
+	programIn(t, files, "snapraid")
+	restic := system.RuntimesDir + "/restic/0.19.1"
+
+	// Disks made of directories and links below /mnt/racksail.
+	if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: "/mnt/racksail/x", Mode: 0o755}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []EnsureSymlinkInput{{Path: "/mnt/racksail/x/g", Target: restic}, {Path: "/mnt/racksail/x/t", Target: "/run/racksail/x"}} {
+		if _, err := EnsureSymlink.Call(ctx, c, link, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	schedule := func(in ParityInput) ParityInput {
+		in.Sync, in.Scrub, in.ScrubPct, in.ScrubAge, in.Timers = system.Schedule{Every: "daily", At: "02:30"}, system.Schedule{Every: "weekly"}, 8, 10, true
+		return in
+	}
+	through := schedule(ParityInput{
+		Pool: "p", Parity: []string{"/mnt/racksail/x/g/restic"},
+		Content: []string{"/mnt/racksail/x/c1", "/mnt/racksail/x/t/c2"}, Data: []system.SnapraidData{{Name: "d1", Dir: "/mnt/racksail/x/t/data"}},
+	})
+	if _, err := EnsureParity.Call(ctx, c, through, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("parity on restic through a link: %v", err)
+	}
+
+	// Links at the files themselves, on the disks.
+	parity := schedule(ParityInput{
+		Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity"},
+		Content: []string{"/mnt/racksail/media.disk1/.snapraid.content", "/mnt/racksail/media.parity1/.snapraid.content"},
+		Data:    []system.SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}},
+	})
+	for _, link := range []EnsureSymlinkInput{
+		{Path: "/mnt/racksail/media.parity1/snapraid.parity", Target: restic + "/restic"},
+		{Path: "/mnt/racksail/media.disk1/.snapraid.content", Target: system.RuntimesDir + "/uv/0.13.1/uv"},
+	} {
+		if _, err := EnsureSymlink.Call(ctx, c, link, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := EnsureParity.Call(ctx, c, parity, CallOptions{}); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), link.Path) {
+			t.Errorf("with a link at %s: %v", link.Path, err)
+		}
+		if _, err := RemovePath.Call(ctx, c, RemovePathInput{Path: link.Path}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A disk's mount point that is a link instead, which the file
+	// operations never make but a restored backup might.
+	if err := files.Symlink(ctx, "/run/racksail", "/mnt/racksail/media.disk2"); err != nil {
+		t.Fatal(err)
+	}
+	withLink := parity
+	withLink.Data = append(slices.Clone(parity.Data), system.SnapraidData{Name: "disk2", Dir: "/mnt/racksail/media.disk2"})
+	if _, err := EnsureParity.Call(ctx, c, withLink, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("a data disk mounted at a link: %v", err)
+	}
+	for _, pool := range []string{"p", "media"} {
+		if _, err := files.Stat(ctx, system.SnapraidConfigPath(pool)); !errors.Is(err, system.ErrNotFound) {
+			t.Errorf("the refused configuration of %s was written: %v", pool, err)
+		}
+		if _, err := StartPoolRun.Call(ctx, c, PoolRunInput{Pool: pool, Run: "sync", Parity: true}, CallOptions{}); err == nil {
+			t.Errorf("a sync of %s started", pool)
+		}
+	}
+
+	// Set up as it should be, the runs bind to the disks' mounts and see
+	// nothing else of the machine but their programs and configuration, so
+	// a link planted later, here at the parity file through an account's
+	// own link, leads nowhere.
+	if _, err := EnsureParity.Call(ctx, c, parity, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	account := system.AccountsDir + "/bob"
+	if err := files.Mkdir(ctx, account, 0o750, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, "/etc/shadow", []byte("root:$y$secret:20000:0:99999:7:::\n"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Symlink(ctx, "/etc/shadow", account+"/p"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsureSymlink.Call(ctx, c, EnsureSymlinkInput{Path: parity.Parity[0], Target: account + "/p"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	film := "/mnt/racksail/media.disk1/film.mkv"
+	if _, err := WriteFile.Call(ctx, c, WriteFileInput{Path: film, Content: []byte("frames"), Mode: 0o644}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	mounts := "/mnt/racksail/media.disk1 /mnt/racksail/media.parity1"
+	units := `mnt-racksail-media.disk1.mount mnt-racksail-media.parity1.mount`
+	for _, run := range []string{"sync", "scrub"} {
+		unit, err := m.Backend().Units.ReadUnit(ctx, system.SnapraidUnitName("media", run, "service"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, want := range map[string]string{
+			"BindsTo": units, "After": units, "BindPaths": mounts, "RootDirectory": system.ConfinedRoot,
+			"BindReadOnlyPaths": "/usr -/bin -/lib -/lib64 " + system.SnapraidConfigPath("media"), "ProtectSystem": "strict", "PrivatePIDs": "yes",
+		} {
+			if got := unitDirective(unit, key); got != want {
+				t.Errorf("the %s service has %s=%q, want %q", run, key, got, want)
+			}
+		}
+		view := readConfinedView(t, files, unit)
+		if where, err := view.resolve(ctx, parity.Parity[0]); !errors.Is(err, system.ErrNotFound) {
+			t.Errorf("the %s reaches %q, %v, through the link at the parity file", run, where, err)
+		}
+		for _, p := range []string{system.SnapraidConfigPath("media"), film} {
+			if where, err := view.resolve(ctx, p); err != nil || where != p {
+				t.Errorf("the %s finds %s at %q, %v", run, p, where, err)
+			}
+		}
+	}
+
+	// Nor does one into the run's root where its runtime directory holds
+	// it, writable as systemd was making it, through a link on the disk,
+	// which whoever writes to the pool can make: in sight there, the sync
+	// would write the parity into the machine's own programs.
+	if err := files.Symlink(ctx, system.ConfinedRoot+"/bin/snapraid", "/mnt/racksail/media.parity1/q"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsureSymlink.Call(ctx, c, EnsureSymlinkInput{Path: parity.Parity[0], Target: "q"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := m.Backend().Units.ReadUnit(ctx, system.SnapraidUnitName("media", "sync", "service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exposed := readConfinedView(t, files, withoutHidingTheRoot(t, unit))
+	if where, err := exposed.resolve(ctx, parity.Parity[0]); err != nil || where != "/usr/bin/snapraid" {
+		t.Fatalf("with the root in sight in the runtime directory, the sync reaches %q, %v", where, err)
+	}
+	if where, err := readConfinedView(t, files, unit).resolve(ctx, parity.Parity[0]); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the sync reaches %q, %v, through its root in the runtime directory", where, err)
+	}
+}
+
+// A rebuild runs while a disk is gone, often more than one with two parity
+// disks, so it binds to the pool's disks that are mounted, which its
+// configuration names, and finds where the others were empty, whatever
+// was planted there. Status runs as root too, so it runs as a unit
+// confined the same way.
+func TestParityRebuildAndStatusAreKeptToThePoolsDisks(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	mountParityDisks(t, c)
+	install(t, c, "snapraid")
+	parity := ParityInput{
+		Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity"},
+		Content: []string{"/mnt/racksail/media.disk1/.snapraid.content", "/mnt/racksail/media.parity1/.snapraid.content"},
+		Data:    []system.SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}, {Name: "disk2", Dir: "/mnt/racksail/media.disk2"}},
+		Sync:    system.Schedule{Every: "daily"}, Scrub: system.Schedule{Every: "weekly"}, ScrubPct: 8, ScrubAge: 10,
+	}
+	fix := func(disk string) error {
+		_, err := StartPoolTask.Call(ctx, c, PoolTaskInput{Pool: "media", Task: "fix", Disk: disk}, CallOptions{})
+		return err
+	}
+	if err := fix("disk1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a fix of a pool with no parity: %v", err)
+	}
+	// A preview may come before the step that sets the parity up.
+	if res, err := StartPoolTask.Call(ctx, c, PoolTaskInput{Pool: "media", Task: "fix", Disk: "disk1"}, CallOptions{Check: true}); err != nil || !res.Changed {
+		t.Errorf("a preview of a fix before its parity = %+v, %v", res, err)
+	}
+	if _, err := EnsureParity.Call(ctx, c, parity, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fix("disk3"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a fix of a disk the pool doesn't have: %v", err)
+	}
+	if err := fix("disk2"); !errors.Is(err, ErrConflict) {
+		t.Errorf("a fix of a disk that isn't mounted: %v", err)
+	}
+	if err := fix("disk1"); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := m.Backend().Units.ReadUnit(ctx, system.PoolTaskUnit("media", "fix", "disk1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	units := "mnt-racksail-media.disk1.mount mnt-racksail-media.parity1.mount"
+	for key, want := range map[string]string{
+		"BindsTo": units, "BindPaths": "/mnt/racksail/media.disk1 /mnt/racksail/media.parity1", "RootDirectory": system.ConfinedRoot,
+		"TemporaryFileSystem": "/mnt/racksail/media.disk2", "ProtectSystem": "strict",
+	} {
+		if got := unitDirective(unit, key); got != want {
+			t.Errorf("the fix has %s=%q, want %q", key, got, want)
+		}
+	}
+	if where, err := readConfinedView(t, m.Backend().Files, unit).resolve(ctx, "/mnt/racksail/media.disk2/film.mkv"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the fix finds %q, %v, where the missing disk was", where, err)
+	}
+
+	var seen sim.TransientUnit
+	sim.RegisterTransient("racksail-snapraid-media-status-", func(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.Output, error) {
+		seen = u
+		return system.Output{Stdout: []byte("The oldest block was scrubbed 3 days ago, the median 2, the newest 0.\nNo sync is in progress.\nNo error detected.\n")}, nil
+	})
+	t.Cleanup(func() { sim.RegisterTransient("racksail-snapraid-media-status-", nil) })
+	report, err := ParityStatus.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{})
+	if err != nil || !report.Synced || report.OldestScrubDays != 3 {
+		t.Fatalf("status = %+v, %v", report, err)
+	}
+	if !seen.Wait || !seen.Pipe || strings.Join(seen.Command, " ") != "/usr/bin/snapraid --conf "+system.SnapraidConfigPath("media")+" status" {
+		t.Fatalf("status ran as %+v", seen)
+	}
+	for key, want := range map[string]string{
+		"RequiresMountsFor": "/mnt/racksail/media.disk1 /mnt/racksail/media.parity1", "BindPaths": "/mnt/racksail/media.disk1 /mnt/racksail/media.parity1",
+		"RootDirectory": system.ConfinedRoot, "RuntimeDirectory": "racksail-snapraid racksail-snapraid/root", "RuntimeDirectoryPreserve": "yes",
+		"BindReadOnlyPaths":   "/usr -/bin -/lib -/lib64 " + system.SnapraidConfigPath("media"),
+		"TemporaryFileSystem": "/mnt/racksail/media.disk2", "ProtectSystem": "strict", "PrivatePIDs": "yes", "DevicePolicy": "strict",
+	} {
+		if got := seen.Property(key); got != want {
+			t.Errorf("status ran with %s=%q, want %q", key, got, want)
+		}
+	}
+	var props []string
+	for key, values := range seen.Properties {
+		for _, v := range values {
+			props = append(props, key+"="+v)
+		}
+	}
+	view := readConfinedView(t, m.Backend().Files, []byte(strings.Join(props, "\n")))
+	if where, err := view.resolve(ctx, system.SnapraidConfigPath("media")); err != nil || where != system.SnapraidConfigPath("media") {
+		t.Errorf("status finds its configuration at %q, %v", where, err)
+	}
+	if where, err := view.resolve(ctx, system.SnapraidConfigDir+"/racksail-other.conf"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("status finds %q, %v, of another pool's configuration", where, err)
+	}
+}
+
 func TestSpinDownAndMonitoring(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)

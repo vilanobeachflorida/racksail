@@ -2,6 +2,7 @@ package system
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -41,7 +42,7 @@ func TestPoolRenderGolden(t *testing.T) {
 	content, err = conf.Render()
 	add(SnapraidConfigPath("media"), content, err)
 	units, err := ParitySchedule{
-		Pool: "media", Needs: []string{"/mnt/racksail/media.disk1", "/mnt/racksail/media.parity1"},
+		Pool: "media", Mounts: conf.Mounts(),
 		Sync: Schedule{Every: "daily", At: "02:30"}, Scrub: Schedule{Every: "weekly", At: "04:00", Weekday: "sat"},
 		ScrubPercent: 8, ScrubOlderThanDays: 10,
 	}.Units()
@@ -75,11 +76,19 @@ func TestPoolRenderGolden(t *testing.T) {
 		// gone is converted back afterwards.
 		{Pool: "solo", Kind: "remove", Type: PoolBtrfs, Device: "/dev/disk/by-id/ata-WDC_WD80_A2", Before: BtrfsProfiles{Metadata: "dup"}, Profiles: BtrfsProfiles{Data: "single", Metadata: "dup"}},
 		{Pool: "mirror", Kind: "remove", Type: PoolBtrfs, Device: "missing", Profiles: BtrfsProfiles{Data: "raid1", Metadata: "raid1"}},
-		{Pool: "media", Kind: "fix", Type: PoolParity, Disk: "disk2"},
+		// A fix while another disk is gone binds to the disks that are
+		// there and finds where the other one was empty.
+		{Pool: "media", Kind: "fix", Type: PoolParity, Disk: "disk2", Mounts: []string{"/mnt/racksail/media.disk2", "/mnt/racksail/media.parity1", "/mnt/racksail/media.parity2"},
+			Missing: []string{"/mnt/racksail/media.disk1"}},
 	} {
 		name, content, err := task.Unit()
 		add(name, content, err)
 	}
+	status, err := SnapraidStatus("media", "racksail-snapraid-media-status-0f3c", conf.Mounts()[1:], conf.Mounts()[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["systemd-run (snapraid status)"] = []byte(status.Path + " " + strings.Join(status.Args, " ") + "\n")
 	content, err = ScrubTimer("tank", Schedule{Every: "monthly", At: "03:00", Day: 1})
 	add(ScrubTimerUnit("tank"), content, err)
 	content, err = DegradedRule("tank", "0a1b2c3d-1111-2222-3333-444455556666")
@@ -139,7 +148,51 @@ func TestPoolRenderRefuses(t *testing.T) {
 			return err
 		},
 		"a schedule of every minute": func() error {
-			_, err := ParitySchedule{Pool: "p", Sync: Schedule{Every: "minutely"}, Scrub: Schedule{Every: "daily"}, ScrubPercent: 8}.Units()
+			_, err := ParitySchedule{Pool: "p", Mounts: []string{"/mnt/racksail/p.disk1"}, Sync: Schedule{Every: "minutely"}, Scrub: Schedule{Every: "daily"}, ScrubPercent: 8}.Units()
+			return err
+		},
+		"parity below a disk's mount point": func() error {
+			_, err := SnapraidConfig{Pool: "p", Parity: []string{"/mnt/racksail/x/g/restic"}, Content: []string{"/mnt/racksail/p.disk1/c"},
+				Data: []SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/p.disk1"}}}.Render()
+			return err
+		},
+		"a content file below a disk's mount point": func() error {
+			_, err := SnapraidConfig{Pool: "p", Parity: []string{"/mnt/racksail/p.parity1/p"}, Content: []string{"/mnt/racksail/x/t/c2"},
+				Data: []SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/p.disk1"}}}.Render()
+			return err
+		},
+		"a content file in /mnt/racksail itself": func() error {
+			_, err := SnapraidConfig{Pool: "p", Parity: []string{"/mnt/racksail/p.parity1/p"}, Content: []string{"/mnt/racksail/c"},
+				Data: []SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/p.disk1"}}}.Render()
+			return err
+		},
+		"a data disk that isn't a mount point": func() error {
+			_, err := SnapraidConfig{Pool: "p", Parity: []string{"/mnt/racksail/p.parity1/p"}, Content: []string{"/mnt/racksail/p.disk1/c"},
+				Data: []SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/x/t/data"}}}.Render()
+			return err
+		},
+		"runs bound to no disk": func() error {
+			_, err := ParitySchedule{Pool: "p", Sync: Schedule{Every: "daily"}, Scrub: Schedule{Every: "weekly"}, ScrubPercent: 8}.Units()
+			return err
+		},
+		"runs bound to a directory on a disk": func() error {
+			_, err := ParitySchedule{Pool: "p", Mounts: []string{"/mnt/racksail/x/g"}, Sync: Schedule{Every: "daily"}, Scrub: Schedule{Every: "weekly"}, ScrubPercent: 8}.Units()
+			return err
+		},
+		"a fix bound to no disk": func() error {
+			_, _, err := PoolTask{Pool: "media", Kind: "fix", Type: PoolParity, Disk: "disk1"}.Unit()
+			return err
+		},
+		"a fix that both has and misses a disk": func() error {
+			_, _, err := PoolTask{Pool: "media", Kind: "fix", Type: PoolParity, Disk: "disk1", Mounts: []string{"/mnt/racksail/media.disk1"}, Missing: []string{"/mnt/racksail/media.disk1"}}.Unit()
+			return err
+		},
+		"a status bound to no disk": func() error {
+			_, err := SnapraidStatus("media", "racksail-snapraid-media-status-1", nil, nil)
+			return err
+		},
+		"a status of another pool's unit": func() error {
+			_, err := SnapraidStatus("media", "racksail-backup-1", []string{"/mnt/racksail/media.disk1"}, nil)
 			return err
 		},
 		"spin-down by kernel name": func() error {
@@ -148,6 +201,14 @@ func TestPoolRenderRefuses(t *testing.T) {
 		},
 		"a mover onto itself": func() error {
 			_, err := Mover{Pool: "p", From: "/mnt/racksail/a", To: "/mnt/racksail/a/b", Schedule: Schedule{Every: "daily"}}.Units()
+			return err
+		},
+		"a mover onto the disk its cache is on": func() error {
+			_, err := Mover{Pool: "p", From: "/mnt/racksail/a/.cache/p", To: "/mnt/racksail/a", Schedule: Schedule{Every: "daily"}}.Units()
+			return err
+		},
+		"a mover onto a directory": func() error {
+			_, err := Mover{Pool: "p", From: "/mnt/racksail/fast/.cache/p", To: "/mnt/racksail/p.array/x", Schedule: Schedule{Every: "daily"}}.Units()
 			return err
 		},
 		"a warning hotter than critical": func() error {
@@ -282,5 +343,169 @@ func TestBtrfsUsable(t *testing.T) {
 		if got := BtrfsUsable(c.sizes, c.profile); got != c.want {
 			t.Errorf("BtrfsUsable(%v, %s) = %d, want %d", c.sizes, c.profile, got, c.want)
 		}
+	}
+}
+
+// unitValues are the values a unit gives a directive in a section.
+func unitValues(t *testing.T, unit []byte, section, key string) []string {
+	t.Helper()
+	u, err := ParseUnitFile(unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, s := range u.Sections {
+		if s.Name != section {
+			continue
+		}
+		for _, e := range s.Entries {
+			if e.Key == key {
+				out = append(out, e.Value)
+			}
+		}
+	}
+	return out
+}
+
+// SnapRAID, its rebuilds and the mover run as root on paths below
+// /mnt/racksail, where the file operations make links. A link planted
+// after the paths were checked once led root's sync into restic's binary,
+// and one at the mover's cache could have led it to read root's files, so
+// every run binds to exactly the mounts of its pool's disks, which can't
+// be links while mounted, in a root directory of its own that holds
+// nothing else of the machine but the programs and, for SnapRAID, the
+// pool's configuration, read-only. Only the mounts and its lock are
+// writable, and the root doesn't show again where systemd binds the
+// runtime directory it is in. That a link then leads nowhere is the
+// agent's tests' to show, which follow links through what a run sees.
+func TestRootsDiskRunsAreKeptToThePoolsDisks(t *testing.T) {
+	conf := SnapraidConfig{
+		Pool:    "my-media",
+		Parity:  []string{"/mnt/racksail/my-media.parity1/snapraid.parity"},
+		Content: []string{"/mnt/racksail/my-media.disk1/.snapraid.content", "/mnt/racksail/my-media.parity1/.snapraid.content"},
+		Data:    []SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/my-media.disk1"}, {Name: "disk2", Dir: "/mnt/racksail/my-media.disk2"}},
+	}
+	mounts := conf.Mounts()
+	if want := []string{"/mnt/racksail/my-media.disk1", "/mnt/racksail/my-media.disk2", "/mnt/racksail/my-media.parity1"}; !slices.Equal(mounts, want) {
+		t.Fatalf("mounts %q, want %q", mounts, want)
+	}
+	units, err := ParitySchedule{Pool: conf.Pool, Mounts: mounts, Sync: Schedule{Every: "daily"}, Scrub: Schedule{Every: "weekly"}, ScrubPercent: 8}.Units()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, fix, err := PoolTask{Pool: conf.Pool, Kind: "fix", Type: PoolParity, Disk: "disk2", Mounts: mounts[1:], Missing: mounts[:1]}.Unit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	movers, err := Mover{Pool: conf.Pool, From: "/mnt/racksail/fast/.cache/my-media", To: "/mnt/racksail/my-media.array", Schedule: Schedule{Every: "daily"}}.Units()
+	if err != nil {
+		t.Fatal(err)
+	}
+	programs := []string{"/usr", "-/bin", "-/lib", "-/lib64"}
+	for name, c := range map[string]struct {
+		unit                 []byte
+		mounts, hidden, read []string
+	}{
+		"sync":  {units[SnapraidUnitName(conf.Pool, "sync", "service")], mounts, nil, append(slices.Clone(programs), SnapraidConfigPath(conf.Pool))},
+		"scrub": {units[SnapraidUnitName(conf.Pool, "scrub", "service")], mounts, nil, append(slices.Clone(programs), SnapraidConfigPath(conf.Pool))},
+		"fix":   {fix, mounts[1:], mounts[:1], append(slices.Clone(programs), SnapraidConfigPath(conf.Pool))},
+		"mover": {movers[MoverUnitName(conf.Pool, "service")], []string{"/mnt/racksail/fast", "/mnt/racksail/my-media.array"}, nil, programs},
+	} {
+		var mountUnits []string
+		for _, m := range c.mounts {
+			mountUnits = append(mountUnits, UnitNameForPath(m)+".mount")
+		}
+		for _, key := range []string{"BindsTo", "After"} {
+			if got := unitValues(t, c.unit, "Unit", key); len(got) != 1 || !slices.Equal(strings.Fields(got[0]), mountUnits) {
+				t.Errorf("%s: %s=%q, want %q", name, key, got, mountUnits)
+			}
+		}
+		if got := unitValues(t, c.unit, "Service", "BindPaths"); len(got) != 1 || !slices.Equal(strings.Fields(got[0]), c.mounts) {
+			t.Errorf("%s binds %q, want only %q", name, got, c.mounts)
+		}
+		if got := unitValues(t, c.unit, "Service", "BindReadOnlyPaths"); len(got) != 1 || !slices.Equal(strings.Fields(got[0]), c.read) {
+			t.Errorf("%s reads %q, want only %q", name, got, c.read)
+		}
+		if got := unitValues(t, c.unit, "Service", "TemporaryFileSystem"); !slices.Equal(strings.Fields(strings.Join(got, " ")), c.hidden) {
+			t.Errorf("%s hides %q, want %q", name, got, c.hidden)
+		}
+		// With a root of its own, these name the machine's paths, outside
+		// the run's view, so nothing else may be opened to it this way.
+		for _, key := range []string{"ReadWritePaths", "ExecPaths"} {
+			if got := unitValues(t, c.unit, "Service", key); len(got) > 0 {
+				t.Errorf("%s: %s=%q", name, key, got)
+			}
+		}
+		if got := unitValues(t, c.unit, "Service", "ReadOnlyPaths"); !slices.Equal(got, []string{"+/dev"}) {
+			t.Errorf("%s: ReadOnlyPaths=%q, want only its own /dev", name, got)
+		}
+		// The runtime directory systemd binds in holds the root as systemd
+		// was making it, writable.
+		got := unitValues(t, c.unit, "Service", "InaccessiblePaths")
+		if len(got) != 1 || !slices.Contains(strings.Fields(got[0]), "+"+ConfinedRoot) {
+			t.Errorf("%s sees its root again in the runtime directory: InaccessiblePaths=%q", name, got)
+		}
+		if len(got) != 1 || !slices.Contains(strings.Fields(got[0]), "-+/dev/shm") {
+			t.Errorf("%s sees the machine's shared memory: InaccessiblePaths=%q", name, got)
+		}
+		if got := unitValues(t, c.unit, "Service", "DeviceAllow"); !slices.Equal(got, []string{"/dev/null rw", "/dev/zero rw", "/dev/full rw", "/dev/random r", "/dev/urandom r"}) {
+			t.Errorf("%s opens the devices %q", name, got)
+		}
+		for key, want := range map[string]string{
+			"RootDirectory": ConfinedRoot, "MountAPIVFS": "yes", "ProtectSystem": "strict", "PrivatePIDs": "yes", "ProtectProc": "invisible",
+			"ProcSubset": "pid", "PrivateNetwork": "yes", "DevicePolicy": "strict", "ProtectKernelTunables": "yes", "ProtectHome": "yes",
+			"NoNewPrivileges": "yes", "RuntimeDirectory": "racksail-snapraid racksail-snapraid/root", "RuntimeDirectoryPreserve": "yes",
+		} {
+			if got := unitValues(t, c.unit, "Service", key); !slices.Equal(got, []string{want}) {
+				t.Errorf("%s: %s=%q, want %s", name, key, got, want)
+			}
+		}
+		exec := unitValues(t, c.unit, "Service", "ExecStart")
+		if len(exec) != 1 || !strings.HasPrefix(exec[0], "/usr/bin/flock "+SnapraidLockDir+"/my-media.lock ") {
+			t.Errorf("%s runs %q, without the pool's lock in %s", name, exec, SnapraidLockDir)
+		}
+		if strings.Contains(string(c.unit), "RequiresMountsFor") {
+			t.Errorf("%s needs mounts by path, which binds to none that isn't there:\n%s", name, c.unit)
+		}
+	}
+	// A Btrfs pool's jobs act on the filesystem at its mount point.
+	_, balance, err := PoolTask{Pool: "my-tank", Kind: "balance", Type: PoolBtrfs, Profiles: BtrfsProfiles{Data: "raid1", Metadata: "raid1"}}.Unit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := unitValues(t, balance, "Unit", "BindsTo"); !slices.Equal(got, []string{`mnt-racksail-my\x2dtank.mount`}) {
+		t.Errorf("a balance binds to %q", got)
+	}
+}
+
+func TestParseSnapraidConfig(t *testing.T) {
+	conf := SnapraidConfig{
+		Pool:    "media",
+		Parity:  []string{"/mnt/racksail/media.parity1/snapraid.parity", "/mnt/racksail/media.parity2/snapraid.parity"},
+		Content: []string{"/mnt/racksail/media.disk1/.snapraid.content", "/mnt/racksail/media.parity1/.snapraid.content"},
+		Data:    []SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}, {Name: "disk2", Dir: "/mnt/racksail/media.disk2"}},
+		Exclude: []string{"*.part", "/downloads/incomplete/"},
+	}
+	rendered, err := conf.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseSnapraidConfig("media", rendered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Parity, conf.Parity) || !slices.Equal(got.Content, conf.Content) || !slices.Equal(got.Data, conf.Data) || !slices.Equal(got.Mounts(), conf.Mounts()) {
+		t.Errorf("read back %+v from:\n%s", got, rendered)
+	}
+	if dir, ok := got.DataDir("disk2"); !ok || dir != "/mnt/racksail/media.disk2" {
+		t.Errorf("disk2 is at %q, %v", dir, ok)
+	}
+	if _, ok := got.DataDir("disk3"); ok {
+		t.Error("a disk the pool doesn't have has a mount point")
+	}
+	// A configuration that names a file elsewhere is refused as Render
+	// refuses it.
+	if _, err := ParseSnapraidConfig("media", []byte("parity /etc/shadow\ncontent /mnt/racksail/media.disk1/c\ndata disk1 /mnt/racksail/media.disk1/\n")); !errors.Is(err, ErrInvalid) {
+		t.Errorf("parity in /etc: %v", err)
 	}
 }

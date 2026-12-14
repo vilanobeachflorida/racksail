@@ -11,11 +11,13 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
-// Where the storage module keeps what it renders.
+// Where the storage module keeps what it renders. Root runs what each of
+// these names, so none is in a location the agent's general file
+// operations write.
 const (
-	// StorageConfigDir holds generated storage configuration, such as each
-	// parity pool's SnapRAID configuration.
-	StorageConfigDir = GeneratedDir + "/storage"
+	// SnapraidConfigDir holds each parity pool's SnapRAID configuration,
+	// which names the files root's syncs, scrubs and rebuilds write.
+	SnapraidConfigDir = "/etc/snapraid"
 	// MDConfigDir is read by mdadm after mdadm.conf, so each array Racksail
 	// made or assembled is named the same at every boot.
 	MDConfigDir = "/etc/mdadm/mdadm.conf.d"
@@ -23,6 +25,14 @@ const (
 	SmartdConfigFile = "/etc/smartd.conf"
 	// SpinDownUnit runs hd-idle with the disks' idle times.
 	SpinDownUnit = "racksail-hd-idle.service"
+	// SnapraidLockDir holds the locks a parity pool's runs take in turn.
+	// It is root's alone: systemd makes it as a run starts, and keeps it.
+	SnapraidLockDir = "/run/racksail-snapraid"
+	// ConfinedRoot is the root directory SnapRAID's runs and the cache
+	// movers see: empty but for the mount points systemd makes in it for
+	// what each run's unit binds there. systemd makes it beside the locks
+	// as a run starts, and keeps it.
+	ConfinedRoot = SnapraidLockDir + "/root"
 )
 
 // Schedule is when a timer runs: every hour, day, week or month, at a
@@ -240,7 +250,119 @@ func dataPath(p string) error {
 	return nil
 }
 
-var mountNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+// dataFile checks a file kept at the top of a data disk, such as
+// SnapRAID's parity and content files: directly in a mount point
+// dataMountPoint allows, where nothing but the disk can be once it is
+// mounted.
+func dataFile(p string) error {
+	if err := dataPath(p); err != nil {
+		return err
+	}
+	if dataMountPoint(path.Dir(p)) != nil || !dataFileName.MatchString(path.Base(p)) {
+		return fmt.Errorf("file %q isn't at the top of a disk mounted in %s: %w", p, DataDisksDir, ErrInvalid)
+	}
+	return nil
+}
+
+var (
+	mountNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	dataFileName     = lazyregexp.New(`^[A-Za-z0-9_.-]{1,128}$`)
+)
+
+// checkMounts checks the mount points a run binds to: at least one, each
+// directly in /mnt/racksail, none twice.
+func checkMounts(mounts []string) error {
+	if len(mounts) == 0 || len(mounts) > 256 {
+		return fmt.Errorf("a run binds to between 1 and 256 mount points, not %d: %w", len(mounts), ErrInvalid)
+	}
+	seen := map[string]bool{}
+	for _, m := range mounts {
+		if err := dataMountPoint(m); err != nil {
+			return err
+		}
+		if seen[m] {
+			return fmt.Errorf("mount point %q is given twice: %w", m, ErrInvalid)
+		}
+		seen[m] = true
+	}
+	return nil
+}
+
+// Root runs SnapRAID and the mover on paths below /mnt/racksail, where the
+// file operations make links, so each run is kept to its pool's disks,
+// whether it writes or reads through a link planted after its paths were
+// checked: it binds to their mounts, which systemd won't mount on a link
+// and which can't become one while mounted, and sees them in a root
+// directory of its own, where nothing else of the machine is but its
+// programs, read-only, its lock and the kernel's own file systems. A link
+// to anywhere else leads nowhere. Its /proc shows its own processes alone,
+// since another process's root, open files and memory lead out of the
+// sandbox; the kernel's settings and /dev are read-only to it, it has no
+// network, and it opens no device beyond the harmless ones, nor what other
+// services keep in /dev.
+
+// mountUnits names the mount units of mount points.
+func mountUnits(mounts []string) string {
+	names := make([]string, len(mounts))
+	for i, m := range mounts {
+		names[i] = UnitNameForPath(m) + ".mount"
+	}
+	return strings.Join(names, " ")
+}
+
+// confinedSystem is what a confined run sees of the machine's own files,
+// read-only: the programs it runs and the libraries they load, wherever
+// the dynamic loader looks for them on either architecture, and the shell
+// SnapRAID asks about ZFS through.
+var confinedSystem = []string{"/usr", "-/bin", "-/lib", "-/lib64"}
+
+// diskConfinement are the settings that keep a run to its pool's disks.
+// The run's root directory is ConfinedRoot, where the mounts are bound to
+// their own paths, the only places it writes besides its lock, with the
+// system's programs and what read names, the pool's SnapRAID
+// configuration, bound read-only. hidden are mount points of the pool
+// whose disks aren't there: the run finds each an empty directory of its
+// own, as SnapRAID expects a missing disk's, which goes when it ends.
+func diskConfinement(mounts, hidden, read []string) []string {
+	run := strings.TrimPrefix(SnapraidLockDir, "/run/")
+	out := []string{
+		"RuntimeDirectory=" + run + " " + run + "/" + path.Base(ConfinedRoot), "RuntimeDirectoryPreserve=yes",
+		"RootDirectory=" + ConfinedRoot, "MountAPIVFS=yes",
+		"BindReadOnlyPaths=" + strings.Join(append(slices.Clone(confinedSystem), read...), " "),
+		"BindPaths=" + strings.Join(mounts, " "),
+	}
+	if len(hidden) > 0 {
+		out = append(out, "TemporaryFileSystem="+strings.Join(hidden, " "))
+	}
+	return append(out,
+		// systemd binds the runtime directory in with the root in it as
+		// far as it has mounted that, before making any of it read-only,
+		// so the root there would lead to the machine's programs and to
+		// files later runs load, writable. The machine's /dev, which
+		// SnapRAID finds disks' UUIDs in, holds what other services share
+		// in memory too, and stays as it is.
+		"InaccessiblePaths=+"+ConfinedRoot+" -+/dev/shm -+/dev/mqueue -+/dev/hugepages", "ReadOnlyPaths=+/dev",
+		"ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivatePIDs=yes", "ProtectProc=invisible", "ProcSubset=pid", "PrivateNetwork=yes",
+		"DevicePolicy=strict", "DeviceAllow=/dev/null rw", "DeviceAllow=/dev/zero rw", "DeviceAllow=/dev/full rw", "DeviceAllow=/dev/random r", "DeviceAllow=/dev/urandom r",
+		"ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes", "NoNewPrivileges=yes")
+}
+
+// confinedService renders a oneshot service that runs commands as root on
+// a pool's disks, bound to their mounts and confined to them, with the
+// directory of the pool's lock and what read names.
+func confinedService(title string, mounts, hidden, read []string, exec ...string) []byte {
+	var b bytes.Buffer
+	units := mountUnits(mounts)
+	fmt.Fprintf(&b, "[Unit]\nDescription=%s\nBindsTo=%s\nAfter=%s\n\n[Service]\nType=oneshot\n", title, units, units)
+	for _, e := range exec {
+		fmt.Fprintf(&b, "ExecStart=%s\n", e)
+	}
+	b.WriteString("Nice=19\nIOSchedulingClass=idle\n")
+	for _, s := range diskConfinement(mounts, hidden, read) {
+		b.WriteString(s + "\n")
+	}
+	return b.Bytes()
+}
 
 // SnapraidData is a data disk of a parity pool.
 type SnapraidData struct {
@@ -281,11 +403,13 @@ func (c SnapraidConfig) Validate() error {
 	if len(c.Data) == 0 || len(c.Data) > 64 {
 		return fmt.Errorf("a parity pool has between 1 and 64 data disks: %w", ErrInvalid)
 	}
-	if len(c.Content) == 0 {
-		return fmt.Errorf("a parity pool keeps at least one content file: %w", ErrInvalid)
+	if len(c.Content) == 0 || len(c.Content) > 70 {
+		return fmt.Errorf("a parity pool keeps between 1 and 70 content files, not %d: %w", len(c.Content), ErrInvalid)
 	}
+	// Root's runs write these, so each is on a disk's mount point, which
+	// they bind to.
 	for _, p := range slices.Concat(c.Parity, c.Content) {
-		if err := dataPath(p); err != nil {
+		if err := dataFile(p); err != nil {
 			return err
 		}
 	}
@@ -295,7 +419,7 @@ func (c SnapraidConfig) Validate() error {
 			return fmt.Errorf("data disk name %q: %w", d.Name, ErrInvalid)
 		}
 		names[d.Name] = true
-		if err := dataPath(d.Dir); err != nil {
+		if err := dataMountPoint(d.Dir); err != nil {
 			return err
 		}
 	}
@@ -344,14 +468,60 @@ func (c SnapraidConfig) Render() ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+// Mounts are the mount points of the disks the configuration names: its
+// data disks' and those its parity and content files are on.
+func (c SnapraidConfig) Mounts() []string {
+	var out []string
+	for _, d := range c.Data {
+		out = append(out, d.Dir)
+	}
+	for _, p := range slices.Concat(c.Parity, c.Content) {
+		out = append(out, path.Dir(p))
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// DataDir is where the data disk of a name is mounted.
+func (c SnapraidConfig) DataDir(name string) (string, bool) {
+	for _, d := range c.Data {
+		if d.Name == name {
+			return d.Dir, true
+		}
+	}
+	return "", false
+}
+
+// ParseSnapraidConfig reads back the disks of a configuration Render wrote
+// for a pool, checked as Render checks them.
+func ParseSnapraidConfig(pool string, data []byte) (SnapraidConfig, error) {
+	c := SnapraidConfig{Pool: pool}
+	for _, line := range strings.Split(string(data), "\n") {
+		f := strings.Fields(line)
+		switch {
+		case len(f) == 2 && slices.Contains(snapraidParityKeywords, f[0]):
+			c.Parity = append(c.Parity, f[1])
+		case len(f) == 2 && f[0] == "content":
+			c.Content = append(c.Content, f[1])
+		case len(f) == 3 && f[0] == "data":
+			c.Data = append(c.Data, SnapraidData{Name: f[1], Dir: strings.TrimSuffix(f[2], "/")})
+		}
+	}
+	if err := c.Validate(); err != nil {
+		return SnapraidConfig{}, err
+	}
+	return c, nil
+}
+
 // SnapraidConfigPath is where a parity pool's configuration is written.
-func SnapraidConfigPath(pool string) string { return StorageConfigDir + "/snapraid-" + pool + ".conf" }
+func SnapraidConfigPath(pool string) string { return SnapraidConfigDir + "/racksail-" + pool + ".conf" }
 
 // SnapraidLockPath is the lock a parity pool's sync, scrub, rebuild and
 // mover take in turn. SnapRAID refuses to start while another run holds its
 // own lock, so each waits here for the one before it to finish instead, and
-// the mover changes no data disk while SnapRAID reads them.
-func SnapraidLockPath(pool string) string { return "/run/lock/racksail-snapraid-" + pool + ".lock" }
+// the mover changes no data disk while SnapRAID reads them. Only root
+// makes files where it is, so nobody else can hold it.
+func SnapraidLockPath(pool string) string { return SnapraidLockDir + "/" + pool + ".lock" }
 
 // snapraidCommand runs SnapRAID on a pool's configuration once no other
 // run of the pool's holds its lock.
@@ -359,13 +529,46 @@ func snapraidCommand(pool string, args ...string) string {
 	return strings.Join(append([]string{"/usr/bin/flock", SnapraidLockPath(pool), "/usr/bin/snapraid", "--conf", SnapraidConfigPath(pool)}, args...), " ")
 }
 
+// SnapraidStatus renders the command that reports a parity pool's parity:
+// snapraid status, which systemd-run runs as a unit, confined as the pool's
+// runs are, and whose output it passes back. mounts are the mount points of
+// the pool's disks that are mounted, and hidden those of the disks that
+// aren't there. Status writes nothing but SnapRAID's own lock, beside the
+// first content file. The unit needs the disks by their mount points,
+// which, unlike the names of mount units, need no escaping on systemd-run's
+// command line.
+func SnapraidStatus(pool, unit string, mounts, hidden []string) (Command, error) {
+	if !snapraidNamePattern.MatchString(pool) {
+		return Command{}, fmt.Errorf("pool name %q: %w", pool, ErrInvalid)
+	}
+	if !ValidUnitName(unit+".service") || !strings.HasPrefix(unit, "racksail-snapraid-"+pool+"-") {
+		return Command{}, fmt.Errorf("unit %q: %w", unit, ErrInvalid)
+	}
+	if err := checkMounts(mounts); err != nil {
+		return Command{}, err
+	}
+	for _, h := range hidden {
+		if err := dataMountPoint(h); err != nil {
+			return Command{}, err
+		}
+	}
+	args := []string{"--wait", "--pipe", "--collect", "--quiet", "--service-type=exec", "--unit=" + unit,
+		"--description=Report the parity of the pool " + pool, "--property=RequiresMountsFor=" + strings.Join(mounts, " ")}
+	for _, p := range diskConfinement(mounts, hidden, []string{SnapraidConfigPath(pool)}) {
+		args = append(args, "--property="+p)
+	}
+	args = append(args, "--", "/usr/bin/snapraid", "--conf", SnapraidConfigPath(pool), "status")
+	return Command{Path: "/usr/bin/systemd-run", Args: args}, nil
+}
+
 // ParitySchedule is when a parity pool's parity is updated and checked.
 type ParitySchedule struct {
 	Pool string
-	// Needs are the mount points the runs need.
-	Needs []string
-	Sync  Schedule
-	Scrub Schedule
+	// Mounts are the mount points of the pool's disks, which the runs bind
+	// to and are kept to.
+	Mounts []string
+	Sync   Schedule
+	Scrub  Schedule
 	// ScrubPercent is how much of the array a scrub reads, and
 	// ScrubOlderThanDays how old a block's last check must be.
 	ScrubPercent       int
@@ -388,10 +591,8 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 			return nil, err
 		}
 	}
-	for _, n := range s.Needs {
-		if err := dataPath(n); err != nil {
-			return nil, err
-		}
+	if err := checkMounts(s.Mounts); err != nil {
+		return nil, err
 	}
 	if s.ScrubPercent < 1 || s.ScrubPercent > 100 || s.ScrubOlderThanDays < 0 || s.ScrubOlderThanDays > 365 {
 		return nil, fmt.Errorf("scrub of %d%% of blocks older than %d days: %w", s.ScrubPercent, s.ScrubOlderThanDays, ErrInvalid)
@@ -406,15 +607,9 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 		{"scrub", "Check the data of the pool " + s.Pool + " against its parity", []string{"scrub", "--plan", strconv.Itoa(s.ScrubPercent), "--older-than", strconv.Itoa(s.ScrubOlderThanDays)}, s.Scrub},
 	}
 	for _, r := range runs {
-		var svc bytes.Buffer
-		fmt.Fprintf(&svc, "[Unit]\nDescription=%s\n", r.title)
-		if len(s.Needs) > 0 {
-			fmt.Fprintf(&svc, "RequiresMountsFor=%s\n", strings.Join(s.Needs, " "))
-		}
 		// A sync and a scrub of one pool never run at once: one that starts
 		// while the other runs waits for it rather than stopping it.
-		fmt.Fprintf(&svc, "\n[Service]\nType=oneshot\nExecStart=%s\nNice=19\nIOSchedulingClass=idle\n", snapraidCommand(s.Pool, r.args...))
-		out[SnapraidUnitName(s.Pool, r.run, "service")] = svc.Bytes()
+		out[SnapraidUnitName(s.Pool, r.run, "service")] = confinedService(r.title, s.Mounts, nil, []string{SnapraidConfigPath(s.Pool)}, snapraidCommand(s.Pool, r.args...))
 		var timer bytes.Buffer
 		fmt.Fprintf(&timer, "[Unit]\nDescription=%s on schedule\n\n[Timer]\nOnCalendar=%s\nRandomizedDelaySec=10min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
 			r.title, r.sch.OnCalendar())
@@ -468,30 +663,46 @@ type Mover struct {
 // MoverUnitName names the service or timer of a pool's mover.
 func MoverUnitName(pool, suffix string) string { return "racksail-mover-" + pool + "." + suffix }
 
-// Units renders the mover's service and timer.
+// cacheMount is the mount point a path on a data disk is on, directly in
+// /mnt/racksail.
+func cacheMount(p string) string {
+	first, _, _ := strings.Cut(strings.TrimPrefix(p, DataDisksDir+"/"), "/")
+	return DataDisksDir + "/" + first
+}
+
+// Units renders the mover's service and timer. The service binds to the
+// mount the cache is on and to the pool's disks, and sees nothing else of
+// the machine but its programs, so whatever link the cache's directory
+// became since it was checked, rsync reads nothing but what those disks
+// hold.
 func (m Mover) Units() (map[string][]byte, error) {
 	if !snapraidNamePattern.MatchString(m.Pool) {
 		return nil, fmt.Errorf("pool name %q: %w", m.Pool, ErrInvalid)
 	}
-	for _, p := range []string{m.From, m.To} {
-		if err := dataPath(p); err != nil {
-			return nil, err
-		}
+	if err := dataPath(m.From); err != nil {
+		return nil, err
 	}
-	if m.From == m.To || strings.HasPrefix(m.To, m.From+"/") || strings.HasPrefix(m.From, m.To+"/") {
+	if err := dataMountPoint(m.To); err != nil {
+		return nil, err
+	}
+	cache := cacheMount(m.From)
+	if err := dataMountPoint(cache); err != nil {
+		return nil, err
+	}
+	if cache == m.To {
 		return nil, fmt.Errorf("the mover moves between two separate places, not %s and %s: %w", m.From, m.To, ErrInvalid)
 	}
 	if err := m.Schedule.Validate(); err != nil {
 		return nil, err
 	}
-	var svc bytes.Buffer
-	fmt.Fprintf(&svc, "[Unit]\nDescription=Move the files of the pool %s from its cache to its disks\nRequiresMountsFor=%s %s\n\n"+
-		"[Service]\nType=oneshot\nExecStart=/usr/bin/flock %s /usr/bin/rsync --archive --hard-links --acls --xattrs --remove-source-files -- %s/ %s/\nNice=19\nIOSchedulingClass=idle\n",
-		m.Pool, m.From, m.To, SnapraidLockPath(m.Pool), m.From, m.To)
+	// The run's root holds no user database, so files keep their owners
+	// by number, which are the same on both sides.
+	exec := fmt.Sprintf("/usr/bin/flock %s /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- %s/ %s/", SnapraidLockPath(m.Pool), m.From, m.To)
+	svc := confinedService("Move the files of the pool "+m.Pool+" from its cache to its disks", slices.Sorted(slices.Values([]string{cache, m.To})), nil, nil, exec)
 	var timer bytes.Buffer
 	fmt.Fprintf(&timer, "[Unit]\nDescription=Move the files of the pool %s from its cache on schedule\n\n[Timer]\nOnCalendar=%s\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
 		m.Pool, m.Schedule.OnCalendar())
-	return map[string][]byte{MoverUnitName(m.Pool, "service"): svc.Bytes(), MoverUnitName(m.Pool, "timer"): timer.Bytes()}, nil
+	return map[string][]byte{MoverUnitName(m.Pool, "service"): svc, MoverUnitName(m.Pool, "timer"): timer.Bytes()}, nil
 }
 
 // SmartdConfig is how smartd watches the disks.
@@ -595,6 +806,12 @@ type PoolTask struct {
 	// Device is the device a removal takes out of a Btrfs pool, by its
 	// link under /dev/disk, or missing for the devices that are gone.
 	Device string
+	// Mounts are the mount points of the parity pool's disks a fix binds
+	// to and writes, those mounted as it starts, and Missing those of its
+	// disks that aren't there, which it finds empty: SnapRAID rebuilds
+	// without them.
+	Mounts  []string
+	Missing []string
 }
 
 // convertArgs are a balance's arguments that convert chunks to profiles.
@@ -622,10 +839,23 @@ func PoolTaskUnit(pool, kind, disk string) string {
 	return "racksail-" + kind + "-" + pool + ".service"
 }
 
-// Unit renders the task's service.
-func (t PoolTask) Unit() (string, []byte, error) {
+// taskCommands are what a task's service runs: its title, and the
+// commands before, as and after its main one.
+type taskCommands struct {
+	title           string
+	pre, args, post []string
+}
+
+// Validate checks the task, but for the disks a fix binds to, which the
+// pool's configuration gives as it starts.
+func (t PoolTask) Validate() error {
+	_, err := t.commands()
+	return err
+}
+
+func (t PoolTask) commands() (taskCommands, error) {
 	if !snapraidNamePattern.MatchString(t.Pool) {
-		return "", nil, fmt.Errorf("pool name %q: %w", t.Pool, ErrInvalid)
+		return taskCommands{}, fmt.Errorf("pool name %q: %w", t.Pool, ErrInvalid)
 	}
 	mount := DataDisksDir + "/" + t.Pool
 	var title string
@@ -639,17 +869,17 @@ func (t PoolTask) Unit() (string, []byte, error) {
 		title, args = "Check the redundancy of the pool "+t.Pool, []string{"/usr/sbin/mdadm", "--action=check", "--", "/dev/md/" + t.Pool}
 	case t.Kind == "balance" && t.Type == PoolBtrfs:
 		if !btrfsProfile(t.Profiles.Data) || !btrfsProfile(t.Profiles.Metadata) {
-			return "", nil, fmt.Errorf("btrfs profiles %q and %q: %w", t.Profiles.Data, t.Profiles.Metadata, ErrInvalid)
+			return taskCommands{}, fmt.Errorf("btrfs profiles %q and %q: %w", t.Profiles.Data, t.Profiles.Metadata, ErrInvalid)
 		}
 		convert, err := convertArgs(t.Profiles)
 		if err != nil {
-			return "", nil, err
+			return taskCommands{}, err
 		}
 		title = "Convert the pool " + t.Pool + " to " + t.Profiles.Data
 		args = append(append([]string{"/usr/bin/btrfs", "balance", "start"}, convert...), "--", mount)
 	case t.Kind == "remove" && t.Type == PoolBtrfs:
 		if t.Device != "missing" && !StableDevicePath(t.Device) {
-			return "", nil, fmt.Errorf("device %q: %w", t.Device, ErrInvalid)
+			return taskCommands{}, fmt.Errorf("device %q: %w", t.Device, ErrInvalid)
 		}
 		title = "Move the data off a disk of the pool " + t.Pool + " and take it out"
 		args = []string{"/usr/bin/btrfs", "device", "remove", "--", t.Device, mount}
@@ -659,7 +889,7 @@ func (t PoolTask) Unit() (string, []byte, error) {
 		}{{t.Before, &pre}, {t.Profiles, &post}} {
 			convert, err := convertArgs(step.profiles)
 			if err != nil {
-				return "", nil, err
+				return taskCommands{}, err
 			}
 			if len(convert) > 0 {
 				*step.to = append(append([]string{"/usr/bin/btrfs", "balance", "start"}, convert...), "--", mount)
@@ -667,28 +897,57 @@ func (t PoolTask) Unit() (string, []byte, error) {
 		}
 	case t.Kind == "fix" && t.Type == PoolParity:
 		if !snapraidNamePattern.MatchString(t.Disk) {
-			return "", nil, fmt.Errorf("data disk name %q: %w", t.Disk, ErrInvalid)
+			return taskCommands{}, fmt.Errorf("data disk name %q: %w", t.Disk, ErrInvalid)
 		}
 		title = "Rebuild the disk " + t.Disk + " of the pool " + t.Pool + " from its parity"
 		args = []string{snapraidCommand(t.Pool, "fix", "-d", t.Disk)}
 	default:
-		return "", nil, fmt.Errorf("a %s pool has no %s task: %w", t.Type, t.Kind, ErrInvalid)
+		return taskCommands{}, fmt.Errorf("a %s pool has no %s task: %w", t.Type, t.Kind, ErrInvalid)
+	}
+	return taskCommands{title: title, pre: pre, args: args, post: post}, nil
+}
+
+// Unit renders the task's service. A Btrfs pool's tasks act on the
+// filesystem at its mount point, so they bind to its mount, without which
+// they would act on whatever is there instead. A fix is confined to the
+// parity pool's disks, as its sync is.
+func (t PoolTask) Unit() (string, []byte, error) {
+	cmd, err := t.commands()
+	if err != nil {
+		return "", nil, err
+	}
+	name := PoolTaskUnit(t.Pool, t.Kind, t.Disk)
+	if t.Type == PoolParity {
+		if err := checkMounts(t.Mounts); err != nil {
+			return "", nil, err
+		}
+		for _, m := range t.Missing {
+			if err := dataMountPoint(m); err != nil {
+				return "", nil, err
+			}
+			if slices.Contains(t.Mounts, m) {
+				return "", nil, fmt.Errorf("mount point %q is both there and missing: %w", m, ErrInvalid)
+			}
+		}
+		return name, confinedService(cmd.title, t.Mounts, t.Missing, []string{SnapraidConfigPath(t.Pool)}, strings.Join(cmd.args, " ")), nil
 	}
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "[Unit]\nDescription=%s\n", title)
-	if t.Type == PoolBtrfs || t.Type == PoolParity {
-		fmt.Fprintf(&b, "RequiresMountsFor=%s\n", mount)
+	fmt.Fprintf(&b, "[Unit]\nDescription=%s\n", cmd.title)
+	if t.Type == PoolBtrfs {
+		mount := DataDisksDir + "/" + t.Pool
+		unit := mountUnits([]string{mount})
+		fmt.Fprintf(&b, "RequiresMountsFor=%s\nBindsTo=%s\nAfter=%s\n", mount, unit, unit)
 	}
 	b.WriteString("\n[Service]\nType=oneshot\n")
-	if len(pre) > 0 {
-		fmt.Fprintf(&b, "ExecStartPre=%s\n", strings.Join(pre, " "))
+	if len(cmd.pre) > 0 {
+		fmt.Fprintf(&b, "ExecStartPre=%s\n", strings.Join(cmd.pre, " "))
 	}
-	fmt.Fprintf(&b, "ExecStart=%s\n", strings.Join(args, " "))
-	if len(post) > 0 {
-		fmt.Fprintf(&b, "ExecStartPost=%s\n", strings.Join(post, " "))
+	fmt.Fprintf(&b, "ExecStart=%s\n", strings.Join(cmd.args, " "))
+	if len(cmd.post) > 0 {
+		fmt.Fprintf(&b, "ExecStartPost=%s\n", strings.Join(cmd.post, " "))
 	}
 	b.WriteString("Nice=19\nIOSchedulingClass=idle\n")
-	return PoolTaskUnit(t.Pool, t.Kind, t.Disk), b.Bytes(), nil
+	return name, b.Bytes(), nil
 }
 
 // RemovalDevice is the device the service of a Btrfs pool's removal takes

@@ -61,6 +61,10 @@ func newPanelCommand() *cobra.Command {
 			if err := c.bootstrap(ctx, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
+			// The edge serves the panel at the server's addresses too, and
+			// the certificates it keeps for them reach the panel's port.
+			hosts := newPanelHosts(cfg, sockets.edge != nil, link, c.sharedAddresses, system.PublicAddress, log)
+			c.background(func(ctx context.Context) { hosts.run(ctx, panelRefresh) })
 			c.serveConsoleRequests(ctx)
 			apiServer, err := c.apiServer(c.identity, false)
 			if err != nil {
@@ -81,7 +85,7 @@ func newPanelCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+			srv.TLSConfig = hosts.tlsConfig(cert)
 			log.Info("panel listening", "address", "https://"+cfg.Panel.Listen)
 			return serveUntilDone(ctx, srv, true)
 		},
@@ -157,9 +161,9 @@ func servePanelSocket(ctx context.Context, ln net.Listener, handler http.Handler
 // edgeLink is how the panel reaches the edge, which systemd starts on the
 // first request to its socket: only once modules route something through
 // it. The panel then answers the edge's questions, such as which names may
-// have on-demand certificates, is served under its own hostname on 443, and
-// has the edge start at boot. socket says whether the panel answers the
-// edge on the socket systemd passed in.
+// have on-demand certificates, is served under its own hostname and at the
+// server's addresses on 443, and has the edge start at boot. socket says
+// whether the panel answers the edge on the socket systemd passed in.
 func edgeLink(ctx context.Context, cfg config.Config, agentClient agent.Client, socket bool, log *slog.Logger) *edge.Link {
 	opts := edge.LinkOptions{
 		Client: edge.DialAdmin(cfg.Edge.Socket), Responder: edge.DefaultAnswers, Log: log,
@@ -177,7 +181,9 @@ func edgeLink(ctx context.Context, cfg config.Config, agentClient agent.Client, 
 			return err
 		},
 	}
-	route, err := panelRoute(cfg, socket)
+	// The server's addresses join the hostname once the panel has read
+	// them; see panelHosts.
+	route, err := panelRoute(cfg, socket, hostnameOf(cfg))
 	if err != nil {
 		log.Warn("the edge won't serve the panel under its hostname", "hostname", cfg.Panel.Hostname, "error", err)
 	}
@@ -185,21 +191,21 @@ func edgeLink(ctx context.Context, cfg config.Config, agentClient agent.Client, 
 	return edge.NewLink(ctx, opts)
 }
 
-// panelRoute is the route that serves the panel under its hostname, or nil
-// without one. The edge reaches the panel over the Unix socket systemd
-// creates, when the panel answers on it, so the panel can tell the edge's
-// requests from a site's; otherwise over the panel's own port, which keeps
-// the hostname working for a panel started without the socket.
-func panelRoute(cfg config.Config, socket bool) (*edge.Route, error) {
-	hostname := cfg.Panel.Hostname
-	if hostname == "" || hostname == "localhost" {
+// panelRoute is the route that serves the panel at hosts, its hostname and
+// the server's addresses, or nil without any. The edge reaches the panel
+// over the Unix socket systemd creates, when the panel answers on it, so
+// the panel can tell the edge's requests from a site's; otherwise over the
+// panel's own port, which keeps the route working for a panel started
+// without the socket.
+func panelRoute(cfg config.Config, socket bool, hosts []string) (*edge.Route, error) {
+	if len(hosts) == 0 {
 		return nil, nil
 	}
 	path := ""
 	if socket {
 		path = system.PanelSocket
 	}
-	route, err := edge.PanelRoute(hostname, cfg.Panel.Listen, path, !cfg.Panel.Insecure)
+	route, err := edge.PanelRouteAt(hosts, cfg.Panel.Listen, path, !cfg.Panel.Insecure)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +213,8 @@ func panelRoute(cfg config.Config, socket bool) (*edge.Route, error) {
 }
 
 // panelCertificate loads the configured certificate, or the panel's own
-// self-signed one.
+// self-signed one, which the panel serves where the edge has no
+// certificate for it.
 func panelCertificate(certFile, keyFile, dir, hostname string) (tls.Certificate, error) {
 	if certFile != "" {
 		return tls.LoadX509KeyPair(certFile, keyFile)

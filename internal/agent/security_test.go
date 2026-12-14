@@ -160,6 +160,77 @@ func TestOnlyTheAgentsProcessMakesThePlatformsUsers(t *testing.T) {
 	}
 }
 
+// The core's own directories keep the owners and modes the installer and
+// the agent's unit gave them: a panel on the agent's socket can't take
+// /run/racksail, where the agent's socket and the panel's and the edge's
+// are, or make a missing one its own. The installer, in the agent's own
+// process, still makes them as it needs.
+func TestOnlyTheAgentsProcessChangesThePlatformsRoots(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: "platform-roots"})
+	b := m.Backend()
+	srv := NewServer(b, "test", nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	socket := NewHTTPClient(ts.URL, ts.Client())
+	panel := system.Owner{User: "racksail", Group: "racksail"}
+	for _, check := range []bool{true, false} {
+		for name, in := range map[string]EnsureDirInput{
+			"taking /run/racksail":      {Path: system.RunDir, Mode: 0o755, Owner: panel},
+			"opening /run/racksail":     {Path: system.RunDir, Mode: 0o777},
+			"opening the panel's state": {Path: system.StateDir, Mode: 0o777, Owner: panel},
+			"taking the data disks":     {Path: system.DataDisksDir, Mode: 0o755, Owner: panel},
+			"opening Racksail's logs":   {Path: "/var/log/racksail", Mode: 0o777},
+		} {
+			if _, err := EnsureDir.Call(ctx, socket, in, CallOptions{Check: check}); !errors.Is(err, ErrNotAllowed) {
+				t.Errorf("%s on the socket (check %v): %v", name, check, err)
+			}
+		}
+		// These tests keep a private directory below the accounts' parent,
+		// which refuses the change as it is asked for, before the rule for
+		// the core's roots is reached.
+		accounts := EnsureDirInput{Path: "/srv/racksail", Mode: 0o755, Owner: panel}
+		if _, err := EnsureDir.Call(ctx, socket, accounts, CallOptions{Check: check}); !errors.Is(err, ErrNotAllowed) && !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("taking the accounts' parent on the socket (check %v): %v", check, err)
+		}
+	}
+	if info, err := b.Files.Stat(ctx, system.RunDir); err != nil || info.Owner != "root" || info.Mode.Perm() != 0o755 {
+		t.Errorf("/run/racksail is now %+v, %v", info, err)
+	}
+	// What the installer asks again changes nothing, and what is below the
+	// roots is still the panel's to make.
+	if res, err := EnsureDir.Call(ctx, socket, EnsureDirInput{Path: system.StateDir, Mode: 0o750, Owner: panel}, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("the panel's state as installed, on the socket = %+v, %v", res, err)
+	}
+	if res, err := EnsureDir.Call(ctx, socket, EnsureDirInput{Path: system.RunDir + "/panel", Mode: 0o750, Owner: panel}, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("a directory in /run/racksail, on the socket = %+v, %v", res, err)
+	}
+
+	// A root that went missing is made again as root's only.
+	if err := b.Files.RemoveAll(ctx, system.StateDir); err != nil {
+		t.Fatal(err)
+	}
+	installed := EnsureDirInput{Path: system.StateDir, Mode: 0o750, Owner: panel}
+	if _, err := EnsureDir.Call(ctx, socket, installed, CallOptions{}); !errors.Is(err, ErrNotAllowed) {
+		t.Errorf("the panel's state made the panel's on the socket: %v", err)
+	}
+	if _, err := b.Files.Stat(ctx, system.StateDir); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the socket made the panel's state: %v", err)
+	}
+	if res, err := EnsureDir.Call(ctx, NewLocalRuntime(srv.Runtime()), installed, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("the panel's state in the agent's process = %+v, %v", res, err)
+	}
+	if info, err := b.Files.Stat(ctx, system.StateDir); err != nil || info.Owner != "racksail" || info.Mode.Perm() != 0o750 {
+		t.Errorf("the installer made the panel's state %+v, %v", info, err)
+	}
+	if err := b.Files.RemoveAll(ctx, "/var/log/racksail"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := EnsureDir.Call(ctx, socket, EnsureDirInput{Path: "/var/log/racksail", Mode: 0o750}, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("a missing root as root's, on the socket = %+v, %v", res, err)
+	}
+}
+
 // A new system user or group must take a racksail-* name, and a new account
 // an account-range ID, so a name a distribution package might take later
 // can't be claimed in advance with panel-chosen settings.
@@ -248,41 +319,6 @@ func TestPrimaryGroupIsTheUsersOwn(t *testing.T) {
 	}
 }
 
-// SetUnitProperties with runtime false writes its persistent drop-in even
-// when the effective value matches only because of an earlier runtime
-// override, so the limit survives a reboot.
-func TestSetUnitPropertiesPersistsOverRuntimeOverride(t *testing.T) {
-	ctx := context.Background()
-	m, c := newLocal(t)
-	newAccount(t, c, "blog", 20001)
-	slice, err := system.AccountSliceSpec("blog", system.ResourceLimits{MemoryMaxBytes: 1 << 30}).Render()
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := system.AccountSlice("blog")
-	if _, err := EnsureUnit.Call(ctx, c, EnsureUnitInput{Name: name, Content: slice}, CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	// A runtime change raises the live limit to 2G without persisting it.
-	if res, err := SetUnitProperties.Call(ctx, c, SetUnitPropertiesInput{Name: name, Runtime: true, Properties: []system.UnitProperty{{Name: "MemoryMax", Value: "2G"}}}, CallOptions{}); err != nil || !res.Changed {
-		t.Fatalf("runtime limit = %+v, %v", res, err)
-	}
-	// Asking for the same value persistently still counts as a change, since
-	// the persistent layer is still 1G, and it must write the drop-in.
-	if res, err := SetUnitProperties.Call(ctx, c, SetUnitPropertiesInput{Name: name, Properties: []system.UnitProperty{{Name: "MemoryMax", Value: "2G"}}}, CallOptions{}); err != nil || !res.Changed {
-		t.Fatalf("persistent limit after a runtime override = %+v, %v", res, err)
-	}
-	// After a reboot the runtime override is gone, but the persistent drop-in
-	// keeps the limit at 2G.
-	m.Reboot()
-	if v, _ := m.Property(name, "MemoryMax"); v != "2G" {
-		t.Errorf("persistent MemoryMax after reboot = %q", v)
-	}
-	if res, _ := SetUnitProperties.Call(ctx, c, SetUnitPropertiesInput{Name: name, Properties: []system.UnitProperty{{Name: "MemoryMax", Value: "2G"}}}, CallOptions{}); res.Changed {
-		t.Error("the persistent limit is already in place, so setting it again should change nothing")
-	}
-}
-
 // Racksail only changes the membership of groups it owns, and only adds
 // accounts to its own groups, so an account can't be slipped into a group
 // such as ssl-cert that reads private keys.
@@ -327,7 +363,8 @@ func TestDropInsRefusePrivilegedUnits(t *testing.T) {
 	for _, unit := range []string{
 		"nftables.service", "systemd-networkd.service", "systemd-timesyncd.service",
 		system.AgentUnit, system.PanelUnit, system.EdgeUnit, system.PlatformSlice, system.AccountsSlice,
-		"racksail-addon@site.service",
+		system.PanelSocketUnit, system.AddonsSocketUnit, system.EdgeSocketUnit,
+		"racksail-addon@site.service", "racksail-.slice", "racksail-accounts-.slice",
 	} {
 		in := DropInInput{Unit: unit, Name: "racksail-extra", Content: limit}
 		if _, err := EnsureDropIn.Call(ctx, c, in, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
@@ -350,49 +387,6 @@ func TestDropInsRefusePrivilegedUnits(t *testing.T) {
 	newAccount(t, c, "blog", 20001)
 	if _, err := EnsureDropIn.Call(ctx, c, DropInInput{Unit: "mariadb.service", Name: "racksail-limits", Content: limit}, CallOptions{Check: true}); err != nil {
 		t.Errorf("a drop-in for a managed service: %v", err)
-	}
-}
-
-// SetUnitProperties reports no change when the unit's limits already have the
-// asked values, so a plan that runs twice does nothing the second time.
-func TestSetUnitPropertiesIsIdempotent(t *testing.T) {
-	ctx := context.Background()
-	m, c := newLocal(t)
-	newAccount(t, c, "blog", 20001)
-	slice, err := system.AccountSliceSpec("blog", system.ResourceLimits{MemoryMaxBytes: 1 << 30, CPUQuotaPercent: 200, TasksMax: 512}).Render()
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := system.AccountSlice("blog")
-	if _, err := EnsureUnit.Call(ctx, c, EnsureUnitInput{Name: name, Content: slice}, CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-
-	// The slice already holds these limits, written in another spelling, so
-	// setting them again changes nothing.
-	for _, p := range []system.UnitProperty{{Name: "MemoryMax", Value: "1G"}, {Name: "CPUQuota", Value: "200%"}, {Name: "TasksMax", Value: "512"}} {
-		res, err := SetUnitProperties.Call(ctx, c, SetUnitPropertiesInput{Name: name, Properties: []system.UnitProperty{p}}, CallOptions{})
-		if err != nil || res.Changed {
-			t.Errorf("setting %s=%s again = %+v, %v", p.Name, p.Value, res, err)
-		}
-	}
-
-	// A different value is a change, and then setting it again is not.
-	if res, err := SetUnitProperties.Call(ctx, c, SetUnitPropertiesInput{Name: name, Properties: []system.UnitProperty{{Name: "MemoryMax", Value: "2G"}}}, CallOptions{}); err != nil || !res.Changed {
-		t.Errorf("a new memory limit = %+v, %v", res, err)
-	}
-	if res, _ := SetUnitProperties.Call(ctx, c, SetUnitPropertiesInput{Name: name, Properties: []system.UnitProperty{{Name: "MemoryMax", Value: "2G"}}}, CallOptions{}); res.Changed {
-		t.Error("the same memory limit again should change nothing")
-	}
-	if v, _ := m.Property(name, "MemoryMax"); v != "2G" {
-		t.Errorf("MemoryMax override = %q", v)
-	}
-
-	// A CPU set can't be compared with certainty, so it is always applied.
-	for range 2 {
-		if res, err := SetUnitProperties.Call(ctx, c, SetUnitPropertiesInput{Name: name, Properties: []system.UnitProperty{{Name: "AllowedCPUs", Value: "0-1"}}}, CallOptions{}); err != nil || !res.Changed {
-			t.Errorf("setting a CPU set = %+v, %v", res, err)
-		}
 	}
 }
 
@@ -536,83 +530,6 @@ func TestApplyingNetworkForGoodRefusesAPendingChange(t *testing.T) {
 	forGood := NetworkConfigInput{Files: map[string]string{"50-racksail-enp1s0.network": "[Match]\nName=enp1s0\n[Network]\nAddress=203.0.113.9/24\n"}}
 	if _, err := ApplyNetworkConfig.Call(ctx, c, forGood, CallOptions{}); !errors.Is(err, ErrConflict) {
 		t.Errorf("applying for good while a change is pending: %v", err)
-	}
-}
-
-// A persistent request for a limit the unit's configuration already keeps
-// still changes the live value when a runtime override holds another one,
-// as when a plan restores a limit it throttled at runtime: it reports a
-// change only when the asked limit isn't in effect or isn't kept.
-func TestSetUnitPropertiesRestoresTheLiveLimit(t *testing.T) {
-	ctx := context.Background()
-	m, c := newLocal(t)
-	newAccount(t, c, "blog", 20001)
-	slice, err := system.AccountSliceSpec("blog", system.ResourceLimits{MemoryMaxBytes: 1 << 30}).Render()
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := system.AccountSlice("blog")
-	if _, err := EnsureUnit.Call(ctx, c, EnsureUnitInput{Name: name, Content: slice}, CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	limit := func(v string) SetUnitPropertiesInput {
-		return SetUnitPropertiesInput{Name: name, Properties: []system.UnitProperty{{Name: "MemoryMax", Value: v}}}
-	}
-	throttle := limit("512M")
-	throttle.Runtime = true
-	if res, err := SetUnitProperties.Call(ctx, c, throttle, CallOptions{}); err != nil || !res.Changed {
-		t.Fatalf("throttling at runtime = %+v, %v", res, err)
-	}
-	// The persistent configuration still says 1G, but the live limit is
-	// 512M, so restoring 1G is a change, in check mode as when applied.
-	if res, err := SetUnitProperties.Call(ctx, c, limit("1G"), CallOptions{Check: true}); err != nil || !res.Changed {
-		t.Errorf("restoring in check mode = %+v, %v", res, err)
-	}
-	if res, err := SetUnitProperties.Call(ctx, c, limit("1G"), CallOptions{}); err != nil || !res.Changed {
-		t.Fatalf("restoring = %+v, %v", res, err)
-	}
-	if live, _ := m.Backend().Units.ResourceControl(ctx, name, true); live["MemoryMax"] != "1073741824" {
-		t.Errorf("live limits after restoring = %v", live)
-	}
-	if res, _ := SetUnitProperties.Call(ctx, c, limit("1G"), CallOptions{}); res.Changed {
-		t.Error("the restored limit is in effect and kept, so setting it again changes nothing")
-	}
-	// A runtime request only cares about the live value.
-	again := limit("1G")
-	again.Runtime = true
-	if res, _ := SetUnitProperties.Call(ctx, c, again, CallOptions{}); res.Changed {
-		t.Error("a runtime request for the live value changes nothing")
-	}
-}
-
-// Resource limits never reach Racksail's own units or the root system
-// services: a persistent set-property is kept as a drop-in, so it is held to
-// what drop-ins may adjust.
-func TestSetUnitPropertiesRefusesUnitsThePanelCantAdjust(t *testing.T) {
-	ctx := context.Background()
-	_, c := newLocal(t)
-	tiny := []system.UnitProperty{{Name: "TasksMax", Value: "1"}}
-	for _, unit := range []string{
-		system.AgentUnit, system.PanelUnit, system.PanelSocketUnit, system.AddonsSocketUnit, system.EdgeUnit, system.EdgeSocketUnit,
-		system.PlatformSlice, system.AccountsSlice, "racksail-addon@site.service",
-		"nftables.service", "systemd-networkd.service", "systemd-timesyncd.service",
-		"racksail-.slice", "racksail-accounts-.slice",
-	} {
-		for _, runtime := range []bool{false, true} {
-			in := SetUnitPropertiesInput{Name: unit, Runtime: runtime, Properties: tiny}
-			if _, err := SetUnitProperties.Call(ctx, c, in, CallOptions{Check: true}); !errors.Is(err, ErrInvalidInput) {
-				t.Errorf("limits for %s (runtime %v) should be refused: %v", unit, runtime, err)
-			}
-		}
-	}
-	newAccount(t, c, "blog", 20001)
-	slice, _ := system.AccountSliceSpec("blog", system.ResourceLimits{}).Render()
-	if _, err := EnsureUnit.Call(ctx, c, EnsureUnitInput{Name: system.AccountSlice("blog"), Content: slice}, CallOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	in := SetUnitPropertiesInput{Name: system.AccountSlice("blog"), Properties: tiny}
-	if res, err := SetUnitProperties.Call(ctx, c, in, CallOptions{Check: true}); err != nil || !res.Changed {
-		t.Errorf("limits for an account's slice = %+v, %v", res, err)
 	}
 }
 

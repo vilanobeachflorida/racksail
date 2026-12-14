@@ -35,7 +35,7 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	}
 	remove("Delete restic's cache", CacheDir)
 	remove("Delete what backups and restores put together", StagingDir)
-	remove("Delete what runs of restic kept while they ran", RunDir)
+	plan.Steps = append(plan.Steps, RemoveRunFiles.Titled("Delete what runs of restic kept while they ran", agent.Empty{}))
 	if req.KeepData {
 		return plan, nil
 	}

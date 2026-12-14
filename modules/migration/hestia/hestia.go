@@ -43,7 +43,7 @@ var ErrNotHestia = i18n.Define("migration.not_hestia", http.StatusUnprocessableE
 func init() {
 	source.Register(source.Source{
 		Name: Name, Title: "HestiaCP or VestaCP",
-		Description: "A user's sites, databases, mail, DNS zones, cron jobs and FTP users from a HestiaCP or VestaCP backup, uploaded or fetched over HTTPS.",
+		Description: "A user's sites, databases, mail, DNS zones, cron jobs, certificates and FTP users from a HestiaCP or VestaCP backup, uploaded or fetched over HTTPS.",
 		Reaches:     []source.Reach{source.ReachUpload, source.ReachDownload},
 		Open: func(_ context.Context, env source.Env) (hooks.Importer, error) {
 			if env.Archive == nil {

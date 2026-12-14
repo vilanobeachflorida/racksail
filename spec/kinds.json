@@ -49044,6 +49044,247 @@
       }
     },
     {
+      "name": "web.certificate",
+      "module": "web",
+      "title": "Certificate",
+      "plural": "certificates",
+      "description": "A certificate uploaded with its private key, such as one bought from a certificate authority. While it is valid, the account's sites serve the names it is for with it, in place of the certificates the edge obtains for them.",
+      "prefix": "cert",
+      "scope": "account",
+      "path": "/api/v1/web/certificates",
+      "risks": {
+        "create": "medium",
+        "update": "medium",
+        "delete": "medium"
+      },
+      "actions": [],
+      "indexes": [
+        {
+          "name": "name",
+          "path": "name",
+          "unique": true
+        }
+      ],
+      "events": [
+        "web.certificate.created",
+        "web.certificate.updated",
+        "web.certificate.deleted",
+        "web.certificate.failed",
+        "web.certificate.drifted"
+      ],
+      "ui": {
+        "icon": "shield-check",
+        "titleField": "name",
+        "columns": [
+          {
+            "field": "status.names"
+          },
+          {
+            "field": "status.notAfter",
+            "format": "date"
+          },
+          {
+            "field": "status.issuer"
+          },
+          {
+            "field": "status.phase",
+            "format": "status"
+          }
+        ],
+        "fields": {
+          "chain": {
+            "widget": "textarea",
+            "placeholder": "-----BEGIN CERTIFICATE-----",
+            "order": 1
+          },
+          "key": {
+            "widget": "textarea",
+            "placeholder": "-----BEGIN PRIVATE KEY-----",
+            "sensitive": true,
+            "order": 2
+          },
+          "name": {}
+        }
+      },
+      "backup": {
+        "covered": true
+      },
+      "spec": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "chain": {
+            "description": "The certificate and the intermediate certificates that vouch for it, in PEM, the certificate first",
+            "maxLength": 65536,
+            "minLength": 1,
+            "type": "string"
+          },
+          "key": {
+            "description": "The certificate's private key, in PEM, which is stored apart and never shown again",
+            "type": "string"
+          },
+          "name": {
+            "description": "What you call the certificate, such as the name it is for",
+            "examples": [
+              "shop.example.com"
+            ],
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "chain",
+          "key"
+        ],
+        "type": "object"
+      },
+      "status": {
+        "$defs": {
+          "Condition": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "description": "The error code that translates the message, when it has one",
+                "type": "string"
+              },
+              "lastTransitionTime": {
+                "description": "When the condition last turned from holding to not, or back",
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "description": "English explanation",
+                "type": "string"
+              },
+              "observedGeneration": {
+                "description": "The generation of the settings the condition was found for",
+                "format": "int64",
+                "type": "integer"
+              },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
+              "reason": {
+                "description": "Machine-readable reason in CamelCase",
+                "type": "string"
+              },
+              "status": {
+                "description": "Whether the condition holds, doesn't, or isn't known yet",
+                "enum": [
+                  "true",
+                  "false",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "description": "What the condition is about, in CamelCase",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "status",
+              "lastTransitionTime"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/$defs/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fingerprint": {
+            "description": "The SHA-256 fingerprint of the certificate",
+            "type": "string"
+          },
+          "installed": {
+            "description": "The name it is installed under in /etc/racksail/certs, once it is installed",
+            "type": "string"
+          },
+          "issuer": {
+            "description": "Who issued it",
+            "type": "string"
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "names": {
+            "description": "The names and addresses it is for",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notAfter": {
+            "description": "When it expires",
+            "format": "date-time",
+            "type": "string"
+          },
+          "notBefore": {
+            "description": "When it starts being valid",
+            "format": "date-time",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "sites": {
+            "description": "The account's sites that serve a name it is for, and so serve it while it is valid",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
       "name": "web.preview",
       "module": "web",
       "title": "Preview",

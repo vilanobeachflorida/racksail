@@ -44,8 +44,13 @@ type importer struct {
 	note  string
 }
 
-func (f *importer) Kinds() []string                { return nil }
-func (f *importer) Types() []capabilities.ItemType { return f.types }
+func (f *importer) Kinds() []string { return nil }
+
+func (f *importer) Types() []capabilities.ItemType {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.types)
+}
 func (f *importer) Export(context.Context, store.Reader, *store.Resource, string) (capabilities.ArchiveExport, error) {
 	return capabilities.ArchiveExport{}, nil
 }
@@ -201,12 +206,66 @@ func (f *flow) importAll(t *testing.T, id store.ID, names ...string) *changeset.
 		t.Fatal(err)
 	}
 	plan.req.Actor = f.Admin
+	// As the API does with an import applied as it is asked for: kept
+	// pending before its changes go in, then promoted to one of the
+	// migration's imports.
+	if err := f.m.addPending(ctx, id, plan.record); err != nil {
+		t.Fatal(err)
+	}
 	cs := f.MustApply(t, plan.req)
-	if err := f.m.recordImport(ctx, f.get(t, id), cs, plan.record, f.Admin); err != nil {
+	if err := f.m.promote(ctx, id, cs.ID, f.Admin, madeBy(plan.record)); err != nil {
 		t.Fatal(err)
 	}
 	f.Settle(t)
 	return cs
+}
+
+// With a module here that imports certificates, the CWP server's comes
+// over: the plan offers it, the copy stages its chain and keeps its key,
+// and the import hands both to that module.
+func TestCertificatesComeOverFromCWP(t *testing.T) {
+	f := newFlow(t, "192.0.2.111")
+	ctx := context.Background()
+	f.web.mu.Lock()
+	f.web.types = append(f.web.types, capabilities.ItemCertificate)
+	f.web.mu.Unlock()
+	id := f.create(t, CutoverSettings{})
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	if slices.ContainsFunc(mig.Status.Plan.Warnings, func(w Warning) bool { return w.Code == "no_importer" && w.Params["type"] == "certificate" }) {
+		t.Errorf("the plan says nothing imports certificates: %+v", mig.Status.Plan.Warnings)
+	}
+	mig.Spec.Selection.Accounts = []AccountChoice{{Source: "Old_User", Skip: true}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: KindMigration, ID: id, Spec: modulestest.JSON(t, mig.Spec)}}})
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	const key = "certificate:example.com"
+	pem := stagedPath(t, mig, key, "pem")
+	if !f.exists(t, pem) {
+		t.Fatalf("the certificate's chain wasn't staged at %s", pem)
+	}
+	if !slices.ContainsFunc(f.m.sourceSecrets(ctx, id), func(s capabilities.ArchiveSecret) bool {
+		return s.Item == key && s.Name == "key" && strings.Contains(s.Value, "PRIVATE KEY")
+	}) {
+		t.Fatal("the copy didn't keep the certificate's key")
+	}
+
+	f.importAll(t, id)
+	var got *capabilities.ArchiveImport
+	for _, req := range f.web.imports() {
+		if slices.ContainsFunc(req.Items, func(it capabilities.ArchiveItem) bool { return it.Key == key }) {
+			got = &req
+		}
+	}
+	if got == nil {
+		t.Fatal("the certificate wasn't offered to the module that imports certificates")
+	}
+	if d, ok := got.DataOf(key, "pem"); !ok || d.Path != pem {
+		t.Errorf("the certificate's chain came as %+v, not %s", d, pem)
+	}
+	if k, ok := got.Secret(key, "key"); !ok || !strings.Contains(k, "PRIVATE KEY") {
+		t.Error("the certificate's key didn't come with it")
+	}
 }
 
 // A migration from a CWP server, from its scan to its rollback, on the

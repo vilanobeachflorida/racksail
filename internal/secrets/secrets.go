@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -17,9 +16,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
-
-// Placeholder replaces secret values wherever they would be shown.
-const Placeholder = "••••••••"
 
 // KeySize is the size of a Box key.
 const KeySize = 32
@@ -176,16 +172,4 @@ func (m *Memory) List(ctx context.Context, owner store.ID) ([]Ref, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out, nil
-}
-
-// Redact replaces every occurrence of the given secret values in s with
-// Placeholder, for logs and assistant context.
-func Redact(s string, values ...string) string {
-	values = slices.DeleteFunc(slices.Clone(values), func(v string) bool { return len(v) < 4 })
-	// Longest first, so a secret containing another is replaced whole.
-	sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
-	for _, v := range values {
-		s = strings.ReplaceAll(s, v, Placeholder)
-	}
-	return s
 }

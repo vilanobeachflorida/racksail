@@ -189,7 +189,7 @@ Every value is escaped for where it stands: as text, in an attribute, or in a li
 | Template | Used for | Variables |
 |---|---|---|
 | `email` | Notification emails | `brandName`, `title`, `preheader`, `body`, `actionLabel`, `actionUrl`, `footer` |
-| `error` | The page visitors see when a site fails | `brandName`, `siteName`, `status`, `title`, `message`, `requestId` |
+| `error` | The page visitors see when a site fails; the server's theme's also when a name no site has, the panel's own address or something the panel publishes fails | `brandName`, `siteName`, `status`, `title`, `message`, `requestId` |
 | `maintenance` | The page shown while a site is in maintenance | `brandName`, `siteName`, `title`, `message`, `until` |
 | `suspended` | The page shown for a suspended account | `brandName`, `siteName`, `title`, `message`, `contact` |
 

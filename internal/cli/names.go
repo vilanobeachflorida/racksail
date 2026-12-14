@@ -120,6 +120,11 @@ var coreCommands = map[string]string{
 	"setNotificationPreferences": "notification set-preferences",
 	"sendTestNotification":       "notification test",
 
+	// racksail edge runs the edge, so its certificates have a group of
+	// their own.
+	"listEdgeCertificates": "certificate list",
+	"renewEdgeCertificate": "certificate renew",
+
 	"getSetupWizard":  "setup status",
 	"saveSetupWizard": "setup save",
 	"checkSetup":      "setup check",
@@ -174,6 +179,7 @@ var groupTitles = map[string]string{
 	"notification": "Read the notifications sent, and set your own preferences",
 	"panel-theme":  "Set the themes the panel applies, the server's and resellers', upload their packages and make catalog items of themes",
 	"docs":         "Search the panel's documentation",
+	"certificate":  "List the certificates the edge serves, and renew one",
 }
 
 // CommandPath is the words of the command for an operation, after

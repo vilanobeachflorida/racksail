@@ -1,8 +1,9 @@
 // Package secrets keeps passwords, keys and tokens encrypted at rest.
 //
 // Secrets are addressed by a Ref, "<owner id>/<name>", so a site's database
-// password is "site_01.../db-password". Specs store refs, never values; API
-// responses, logs and assistant context show Placeholder instead.
+// password is "site_01.../db-password". Specs store refs, never values, so
+// whatever shows a spec, such as a change set, its history or an API
+// response, shows the ref.
 //
 // Values are encrypted with AES-256-GCM by a Box, and the ref is
 // authenticated with every value, so encrypted values can't be swapped

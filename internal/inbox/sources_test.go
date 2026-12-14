@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -472,6 +473,56 @@ func TestCertificates(t *testing.T) {
 	}
 	if imap := byID["certificate:installed:imap"]; imap.Code != "certificate_expired" || imap.Severity != events.SeverityError {
 		t.Errorf("an expired certificate of the local CA = %+v", imap)
+	}
+}
+
+// A certificate uploaded for sites is installed for the edge under its
+// resource's ID: while the edge serves it, its expiry is one item, the
+// edge's, about the site that uses it, rather than one more for its
+// installed copy; once nothing serves it, the installed copy's item is
+// about the certificate, for whoever may read it. Both call it by the name
+// it is for.
+func TestAnUploadedCertificateIsOneItem(t *testing.T) {
+	ctx := t.Context()
+	now := time.Now()
+	st := store.NewMemory(kindsForTest(t))
+	acct := store.AccountScope(store.NewID("acct"))
+	site := putNote(t, st, acct, "shop", store.PhaseReady, "")
+	served := putNote(t, st, acct, "Shop's certificate", store.PhaseReady, "")
+	unused := putNote(t, st, acct, "Old shop's certificate", store.PhaseReady, "")
+	m := sim.New(sim.Options{})
+	client := agent.NewLocal(m.Backend(), quiet)
+	for id, name := range map[store.ID]string{served: "shop.example.com", unused: "old.example.com"} {
+		chain, key := selfSigned(t, name, now.Add(3*24*time.Hour))
+		if _, err := agent.InstallCertificate.Call(ctx, client, agent.CertificateInput{Name: string(id), Chain: chain, Key: key}, agent.CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := Certificates{
+		Edge: func(ctx context.Context) ([]edge.Certificate, error) {
+			return []edge.Certificate{{
+				Subject: string(served), Names: []string{"shop.example.com"}, Source: "uploaded", Status: edge.CertValid,
+				NotAfter: now.Add(3 * 24 * time.Hour), Owners: []store.ID{site},
+			}}, nil
+		},
+		Agent: client, Store: st,
+	}
+	items, err := src.Items(ctx, Query{All: true, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(items), []string{"certificate:" + string(served), "certificate:installed:" + string(unused)}; !slices.Equal(got, want) {
+		t.Fatalf("items = %v, want %v", got, want)
+	}
+	edgeItem, installed := items[0], items[1]
+	if edgeItem.Params["name"] != "shop.example.com" || !strings.Contains(edgeItem.Title, "shop.example.com") || edgeItem.Subject != site ||
+		edgeItem.Access.Resource == nil || edgeItem.Access.Resource.ID != site {
+		t.Errorf("the served certificate's item = %+v", edgeItem)
+	}
+	if installed.Params["name"] != "old.example.com" || strings.Contains(installed.Title, string(unused)) || installed.Subject != unused ||
+		installed.Scope != acct || installed.Access.Resource == nil || installed.Access.Resource.ID != unused ||
+		len(installed.Actions) != 1 || installed.Actions[0].Target != string(unused) {
+		t.Errorf("the unused certificate's item = %+v", installed)
 	}
 }
 

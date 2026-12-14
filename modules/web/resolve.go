@@ -72,6 +72,9 @@ type siteConfig struct {
 	// Binary is the racksail executable of the server the site runs on,
 	// which its wake proxies run.
 	Binary string
+	// Certificates are the account's uploaded ones, which serve the names
+	// they are for in place of the edge's own.
+	Certificates []installedCert
 }
 
 // siteDir names the site's directory for the agent's operations.
@@ -153,9 +156,12 @@ type siteInputs struct {
 	// installed yet, as when they come in the same change as the site.
 	Missing []RuntimeSpec
 	// Theme and Brand are whoever hosts the site's, for the pages its
-	// visitors see instead of it.
-	Theme *theme.Theme
+	// visitors see instead of it: the theme's package, with its templates
+	// and logo.
+	Theme *theme.Package
 	Brand string
+	// Certificates are the account's uploaded certificates that are valid.
+	Certificates []installedCert
 }
 
 // idleDefault is how long a sleeping site waits after its last request.
@@ -168,6 +174,7 @@ func resolveSite(id store.ID, spec SiteSpec, st SiteStatus, in siteInputs) (*sit
 		Dir: siteDirOf(in.Account, spec.Name), ConfigDir: configDirOf(id), Stack: spec.Stack, Source: spec.Source.Type,
 		Tools: map[string]*resolvedRuntime{}, Port: spec.Port, AlwaysOn: spec.AlwaysOn, Suspended: spec.Suspended != nil,
 		Release: spec.Release, Container: spec.Container, Incus: spec.Incus, Hints: st.Hints(), Binary: in.Binary,
+		Certificates: in.Certificates,
 	}
 	c.Framework = spec.Framework
 	if c.Framework == "auto" {

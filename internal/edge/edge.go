@@ -356,8 +356,10 @@ func (e *Edge) ask(ctx context.Context, q Question) error {
 const (
 	settingsFile = "settings.json"
 	routesFile   = "routes.json"
-	caddyDir     = "caddy"
-	accessDir    = "access"
+	// lookFile holds the table's look, kept with the routes.
+	lookFile  = "look.json"
+	caddyDir  = "caddy"
+	accessDir = "access"
 )
 
 func (e *Edge) saveJSON(name string, v any) error {
@@ -396,6 +398,11 @@ func (e *Edge) restore() error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	// Sites matter more than how the edge's own pages look: a look that
+	// can't be restored leaves Racksail's until the panel sets it again.
+	if err := e.restoreLook(); err != nil {
+		e.log.Warn("restoring the look of the edge's pages", "error", err)
+	}
 	f, err := os.Open(filepath.Join(e.opts.StateDir, routesFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -423,7 +430,44 @@ func (e *Edge) saveRoutes() error {
 	if err := e.table.save(&b); err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(e.opts.StateDir, routesFile), b.Bytes())
+	if err := writeFileAtomic(filepath.Join(e.opts.StateDir, routesFile), b.Bytes()); err != nil {
+		return err
+	}
+	return e.saveLook()
+}
+
+// restoreLook loads the look a previous run kept, unless the panel set
+// one before the edge ran, which the next run should find instead.
+func (e *Edge) restoreLook() error {
+	data, err := os.ReadFile(filepath.Join(e.opts.StateDir, lookFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var l Look
+	if err := json.Unmarshal(data, &l); err != nil {
+		return err
+	}
+	if err := e.table.restoreLook(l.ErrorTemplate); err != nil {
+		return err
+	}
+	if e.table.Look() != l.ErrorTemplate {
+		return e.saveLook()
+	}
+	return nil
+}
+
+// saveLook keeps the table's look, and no file for Racksail's.
+func (e *Edge) saveLook() error {
+	if l := e.table.Look(); l != "" {
+		return e.saveJSON(lookFile, Look{ErrorTemplate: l})
+	}
+	if err := os.Remove(filepath.Join(e.opts.StateDir, lookFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // One edge at a time runs Caddy, which is global to the process.

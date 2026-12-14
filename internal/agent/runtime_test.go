@@ -71,14 +71,6 @@ func TestEveryCallIsAudited(t *testing.T) {
 	if len(mine) != 1 || !mine[0].Check {
 		t.Errorf("filtered records = %v", mine)
 	}
-
-	trail, err := ReadAudit.Call(ctx, c, ReadAuditInput{Filter: AuditFilter{Op: "EnsureDir"}}, CallOptions{})
-	if err != nil || len(trail.Records) != 1 {
-		t.Errorf("ReadAudit = %+v, %v", trail, err)
-	}
-	if _, err := ReadAudit.Call(ctx, c, ReadAuditInput{Filter: AuditFilter{Limit: -1}}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
-		t.Errorf("a negative limit: %v", err)
-	}
 }
 
 func TestSensitiveInputsAreNotHashed(t *testing.T) {
