@@ -595,10 +595,9 @@ func agentRenderedUnit(name string) bool {
 	return slices.Contains(policy.rendered, name)
 }
 
-// checkAdjustableUnit validates a unit whose configuration the panel
-// adjusts, with a drop-in or with resource limits set-property keeps in one:
-// a unit Racksail manages, but never a unit the agent renders itself or a
-// root-running system service.
+// checkAdjustableUnit validates a unit the panel adjusts, with a drop-in or
+// by freezing what it runs: a unit Racksail manages, but never a unit the
+// agent renders itself or a root-running system service.
 func checkAdjustableUnit(name string) error {
 	if err := checkUnit(name); err != nil {
 		return err

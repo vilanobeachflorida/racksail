@@ -13,7 +13,7 @@ The operations cover:
 
 - users and groups, including picking free account IDs;
 - files and directories, archives (tar, tar.gz, tar.zst and zip) packed and unpacked without following links out of the directory;
-- systemd units, slices, sockets, timers and drop-ins, starting and stopping them, their status, resource limits and the journal;
+- systemd units, slices, sockets, timers and drop-ins, with the resource limits they set, starting and stopping them, their status and the journal;
 - packages from Debian and pinned vendor repositories, upgrades that leave held packages be, and vendor archives checked against a checksum or the vendor's signature before they are unpacked into a versioned directory under `/opt/racksail`;
 - Btrfs subvolumes, quotas, snapshots and send streams, mounts, disks and their SMART health;
 - the firewall, network configuration, sysctl, processes and certificates;

@@ -27,5 +27,8 @@
 //     error codes, kinds, prefixes and events these documents and the
 //     site's pages give as examples are ones the code has;
 //   - what these documents, the site's pages and the code's comments say
-//     of the agent protocol's versions is agent.ProtocolVersion's rule.
+//     of the agent protocol's versions is agent.ProtocolVersion's rule;
+//   - these documents, the site's pages and the comments of the code above
+//     the system layer speak of systemctl set-property only while Racksail
+//     uses it.
 package architecture
