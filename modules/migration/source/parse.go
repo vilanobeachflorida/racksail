@@ -221,7 +221,9 @@ var cryptSchemes = []struct{ prefix, scheme string }{
 }
 
 var (
-	schemePrefix = lazyregexp.New(`^\{[A-Z0-9.-]{2,32}\}\S+$`)
+	// \S alone would take control characters, such as a NUL, which have
+	// no place in a hash and would end up in the passwd file.
+	schemePrefix = lazyregexp.New(`^\{[A-Z0-9.-]{2,32}\}[^\s\x00-\x1f\x7f]+$`)
 	plainHash    = lazyregexp.New(`^[\x21-\x7e]{8,512}$`)
 )
 
