@@ -15,8 +15,8 @@ import { useLiveQuery } from "@/lib/live";
 import { messages } from "../messages";
 import { usePermission } from "../modules";
 import { certificateMessages as m } from "../screens/messages";
-import { kindOfId, resourcePath, resourceTitle, useKinds } from "../screens/resources/kinds";
-import { useResource } from "../screens/resources/queries";
+import { resourcePath, resourceTitle } from "../screens/resources/kinds";
+import { type ResourceNames, useResourceNames } from "../screens/resources/names";
 import { When } from "../screens/resources/values";
 
 type Certificate = Schemas["EdgeCertificate"];
@@ -61,25 +61,23 @@ function attention(c: Certificate, now: number): boolean {
  * when its kind has one. Its ID stands in while the panel can't name it,
  * as for a resource the person may not see.
  */
-function Named({ id }: { id: string }) {
+function Named({ id, naming }: { id: string; naming: ResourceNames }) {
   const intl = useIntl();
-  const kinds = useKinds();
-  const kind = id === panelOwner ? undefined : kindOfId(kinds.data ?? [], id);
-  const resource = useResource(kind, kind ? id : undefined);
   if (id === panelOwner) {
     return <>{intl.formatMessage(m.panel)}</>;
   }
-  if (kinds.isPending || (kind && resource.isPending)) {
+  const { kind, resource, pending } = naming(id);
+  if (pending) {
     return <Skeleton className="inline-block h-3 w-16 align-middle" aria-busy="true" />;
   }
-  if (!kind || !resource.data) {
+  if (!kind || !resource) {
     return (
       <code className="font-mono" translate="no">
         {id}
       </code>
     );
   }
-  const name = resourceTitle(kind, resource.data, intl);
+  const name = resourceTitle(kind, resource, intl);
   if (kind.ui.hidden) {
     return <span translate="no">{name}</span>;
   }
@@ -94,7 +92,15 @@ function Named({ id }: { id: string }) {
   );
 }
 
-function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
+function Row({
+  cert,
+  canRenew,
+  naming,
+}: {
+  cert: Certificate;
+  canRenew: boolean;
+  naming: ResourceNames;
+}) {
   const intl = useIntl();
   const api = useApi();
   const queryClient = useQueryClient();
@@ -155,7 +161,7 @@ function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
           <div className="flex gap-1">
             <dt>{intl.formatMessage(m.uploadedAs)}</dt>
             <dd>
-              <Named id={cert.subject} />
+              <Named id={cert.subject} naming={naming} />
             </dd>
           </div>
         ) : null}
@@ -164,7 +170,7 @@ function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
             <dt>{intl.formatMessage(m.usedBy)}</dt>
             {cert.owners.map((id) => (
               <dd key={id}>
-                <Named id={id} />
+                <Named id={id} naming={naming} />
               </dd>
             ))}
           </div>
@@ -192,6 +198,13 @@ export default function CertificateSettings() {
     stream: { url: "/api/v1/edge/certificates/stream", types: ["certificates"] },
     apply: (_current, event) => event.data,
   });
+  // What the certificates are about, named with one list of each kind
+  // however many there are, rather than a request for each.
+  const naming = useResourceNames(
+    (list.data?.certificates ?? [])
+      .flatMap((c) => [...(c.source === "uploaded" ? [c.subject] : []), ...(c.owners ?? [])])
+      .filter((id) => id !== panelOwner),
+  );
   const now = Date.now();
   // What needs a look comes first, then by name, as uploaded certificates'
   // subjects are their IDs.
@@ -229,6 +242,7 @@ export default function CertificateSettings() {
               key={`${c.subject} ${c.bundle ?? ""}`}
               cert={c}
               canRenew={allowed("core.certificate.renew")}
+              naming={naming}
             />
           ))}
         </ul>

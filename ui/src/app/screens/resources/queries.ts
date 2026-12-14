@@ -25,7 +25,7 @@ export interface Notice {
 export const resourcesKey = (kind: string) => ["resources", kind] as const;
 
 /** How long notices settle before what they touched loads again; applying a change writes a few at once. */
-const settle = 250;
+export const settle = 250;
 
 /**
  * Loads a kind's resources again when the panel says one of them changed,
@@ -65,7 +65,8 @@ export function useResourceUpdates(kind: string | undefined, id?: string) {
 
 /** At most this many resources load into a list, five pages of the largest the API gives. */
 export const listCap = 5000;
-const pageSize = 1000;
+/** The largest page of resources the API gives. */
+export const pageSize = 1000;
 
 export interface LoadedList {
   items: Resource[];
