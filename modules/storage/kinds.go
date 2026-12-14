@@ -330,6 +330,10 @@ type PoolStatus struct {
 	// onto its disks.
 	Cache    string   `json:"cache,omitempty" doc:"Where the cache in front of a parity pool keeps its new files"`
 	Draining []string `json:"draining,omitempty" doc:"Where caches the parity pool no longer uses still hold its files, which it keeps showing, never giving them new files, until the mover has moved them onto its disks"`
+	// Unread are those of Draining that couldn't be looked through when
+	// the pool was last read, which it keeps since what they hold isn't
+	// known.
+	Unread []string `json:"unread,omitempty" doc:"Which of the caches the parity pool no longer uses couldn't be looked through when it was last read, as when reading a directory in them failed: it keeps them, since what they hold isn't known"`
 	// Profiles are a Btrfs pool's.
 	Profiles *system.BtrfsProfiles `json:"profiles,omitempty" doc:"A Btrfs pool's data and metadata profiles"`
 	// ArrayUUID is an mdadm pool's array's.

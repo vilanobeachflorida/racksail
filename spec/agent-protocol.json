@@ -15230,25 +15230,34 @@
         "additionalProperties": false,
         "properties": {
           "from": {
-            "description": "The cache's directory",
+            "description": "The directory of the cache the pool uses, if it uses one",
             "type": "string"
           },
           "pool": {
-            "description": "The pool the cache is in front of",
+            "description": "The pool the caches are in front of",
             "type": "string"
+          },
+          "retired": {
+            "description": "The directories of caches the pool no longer uses that still hold its files, oldest first: the mover empties them first and removes the directories their moved files leave, so that one it has emptied holds nothing",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "schedule": {
             "$ref": "#/components/schemas/Schedule",
             "description": "When the mover runs"
           },
           "to": {
-            "description": "Where its files go, the pool's disks without the cache",
+            "description": "Where their files go, the pool's disks without the cache",
             "type": "string"
           }
         },
         "required": [
           "pool",
-          "from",
           "to",
           "schedule"
         ],
@@ -17586,6 +17595,16 @@
             "description": "The pool's services and timers",
             "items": {
               "$ref": "#/components/schemas/UnitState"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "unread": {
+            "description": "Which of the caches' directories asked about couldn't be looked through, as when reading a directory in them failed: they are among those that hold files, since what they hold isn't known",
+            "items": {
+              "type": "string"
             },
             "type": [
               "array",
@@ -29411,7 +29430,7 @@
     },
     "/v1/ops/EnsureMover": {
       "post": {
-        "description": "Writes the service that moves what a pool's cache holds onto the pool's disks with rsync, and its timer, and starts the timer. Files written meanwhile stay on the cache until the next run. The run sees nothing of the server but the two disks and its programs.",
+        "description": "Writes the service that moves what a pool's cache holds onto the pool's disks with rsync, and its timer, and starts the timer. Files written meanwhile stay on the cache until the next run. Every run first empties the caches the pool no longer uses, oldest first, removing the directories their moved files leave so that one it has emptied holds nothing, and then the cache it uses. The run sees nothing of the server but those disks and its programs.",
         "operationId": "EnsureMover",
         "parameters": [
           {
@@ -35381,7 +35400,7 @@
     },
     "/v1/ops/ReadPool": {
       "post": {
-        "description": "Reads whether a pool is mounted, its space, which of its devices are here, its Btrfs filesystem, array or ZFS pool, its parity and its services, and which of the directories caches a parity pool no longer uses kept its files in still hold any.",
+        "description": "Reads whether a pool is mounted, its space, which of its devices are here, its Btrfs filesystem, array or ZFS pool, its parity and its services, and which of the directories caches a parity pool no longer uses kept its files in still hold any, and which of those couldn't be looked through.",
         "operationId": "ReadPool",
         "parameters": [
           {

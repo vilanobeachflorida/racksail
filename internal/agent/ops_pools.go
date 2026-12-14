@@ -2263,34 +2263,48 @@ var ReadDiskState = Register(Def[DiskInput, DiskState]{
 
 // Cache movers
 
-// MoverInput is a cache's mover.
+// MoverInput is the mover of a pool's caches.
 type MoverInput struct {
-	Pool     string          `json:"pool" doc:"The pool the cache is in front of"`
-	From     string          `json:"from" doc:"The cache's directory"`
-	To       string          `json:"to" doc:"Where its files go, the pool's disks without the cache"`
+	Pool string `json:"pool" doc:"The pool the caches are in front of"`
+	From string `json:"from,omitempty" doc:"The directory of the cache the pool uses, if it uses one"`
+	// Retired are caches the pool no longer uses that still hold its
+	// files, which the mover empties first and removes the directories of
+	// that their files leave.
+	Retired  []string        `json:"retired,omitempty" doc:"The directories of caches the pool no longer uses that still hold its files, oldest first: the mover empties them first and removes the directories their moved files leave, so that one it has emptied holds nothing"`
+	To       string          `json:"to" doc:"Where their files go, the pool's disks without the cache"`
 	Schedule system.Schedule `json:"schedule" doc:"When the mover runs"`
 }
 
 func (in MoverInput) mover() system.Mover {
-	return system.Mover{Pool: in.Pool, From: in.From, To: in.To, Schedule: in.Schedule}
+	return system.Mover{Pool: in.Pool, From: in.From, Retired: in.Retired, To: in.To, Schedule: in.Schedule}
 }
 
 // Validate implements Input.
 func (in MoverInput) Validate() error {
+	if len(in.Retired) > 64 {
+		return fmt.Errorf("too many caches")
+	}
+	for _, dir := range in.Retired {
+		if err := checkCacheDir(dir, in.Pool); err != nil {
+			return err
+		}
+	}
 	_, err := in.mover().Units()
 	return err
 }
 
-// EnsureMover writes and schedules the mover that moves a cache's files
-// onto the disks of the pool behind it. rsync runs as root, so it binds to
-// the cache's and the pool's mounts and sees nothing else of the machine
-// but its programs: a link the cache's directory becomes after the check
-// leads it nowhere, rather than to root's files.
+// EnsureMover writes and schedules the mover that moves a pool's caches'
+// files onto the disks of the pool behind them. rsync runs as root, so it
+// binds to the caches' and the pool's mounts and sees nothing else of the
+// machine but its programs: a link a cache's directory becomes after the
+// check leads it nowhere, rather than to root's files.
 var EnsureMover = Register(Def[MoverInput, Result]{
 	Name:    "EnsureMover",
 	Summary: "Schedule a cache's mover",
 	Description: "Writes the service that moves what a pool's cache holds onto the pool's disks with rsync, and its timer, and starts the timer. " +
-		"Files written meanwhile stay on the cache until the next run. The run sees nothing of the server but the two disks and its programs.",
+		"Files written meanwhile stay on the cache until the next run. Every run first empties the caches the pool no longer uses, oldest first, " +
+		"removing the directories their moved files leave so that one it has emptied holds nothing, and then the cache it uses. " +
+		"The run sees nothing of the server but those disks and its programs.",
 	Effects: func(in MoverInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "schedule", Target: system.MoverUnitName(in.Pool, "timer")}}
 	},
@@ -2299,7 +2313,11 @@ var EnsureMover = Register(Def[MoverInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
-		for _, p := range []string{in.From, in.To} {
+		paths := append(slices.Clone(in.Retired), in.To)
+		if in.From != "" {
+			paths = append(paths, in.From)
+		}
+		for _, p := range paths {
 			if err := checkNoSymlinks(ctx, env, p); err != nil {
 				return Result{}, err
 			}

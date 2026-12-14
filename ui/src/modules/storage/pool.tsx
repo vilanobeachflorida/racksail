@@ -883,7 +883,11 @@ function PoolDetail() {
                 })
               : intl.formatMessage(m("storage.cache.off"))}
           </p>
-          {s?.draining?.length ? (
+          {s?.unread?.length ? (
+            <Alert tone="warning" className="mt-3">
+              {intl.formatMessage(m("storage.problem.cache_unreadable"))}
+            </Alert>
+          ) : s?.draining?.length ? (
             <Alert tone="info" className="mt-3">
               {intl.formatMessage(m("storage.cache.draining"))}
             </Alert>

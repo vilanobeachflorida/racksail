@@ -50010,6 +50010,8 @@ export interface components {
              * @description Its usable size, in bytes
              */
             sizeBytes?: number;
+            /** @description Which of the caches the parity pool no longer uses couldn't be looked through when it was last read, as when reading a directory in them failed: it keeps them, since what they hold isn't known */
+            unread?: string[] | null;
             /** @description The pool's space, measured once a day */
             usage?: components["schemas"]["StorageUsageSample"][] | null;
             /**

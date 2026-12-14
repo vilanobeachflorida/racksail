@@ -683,6 +683,49 @@ describe("the storage screens", () => {
     ).toBeInTheDocument();
   });
 
+  it("warn when a cache a parity pool no longer uses can't be read in full", async () => {
+    const unread = resource(
+      "pool_2",
+      "storage.pool",
+      {
+        name: "archive",
+        type: "parity",
+        fileSystem: "xfs",
+        disks: [
+          { serial: "H0003", role: "data", slot: "disk1" },
+          { serial: "P0001", role: "parity", slot: "parity1" },
+        ],
+      },
+      {
+        phase: "degraded",
+        health: "degraded",
+        problems: ["cache_draining", "cache_unreadable"],
+        mounted: true,
+        mount: "/mnt/racksail/archive",
+        redundancy: 1,
+        mover: "idle",
+        draining: ["/mnt/racksail/fast/.cache/archive"],
+        unread: ["/mnt/racksail/fast/.cache/archive"],
+        devices: [],
+      },
+    );
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_2",
+      api: api({
+        "GET /api/v1/storage/pools": () => json({ items: [unread] }),
+        "GET /api/v1/storage/pools/pool_2": () => json(unread),
+      }),
+    });
+    expect(
+      (await screen.findAllByText(/A cache it no longer uses couldn't be read in full/)).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.queryByText(/Some of the pool's files are still on a cache it no longer uses/),
+    ).not.toBeInTheDocument();
+  });
+
   it("explain the steps ZFS takes before it can be used, and allow it through a preview", async () => {
     let body: unknown;
     const user = userEvent.setup();

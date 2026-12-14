@@ -650,12 +650,15 @@ func SpinDownUnitFile(disks []SpinDownDisk) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// Mover moves what a cache holds onto the disks behind it.
+// Mover moves what a pool's caches hold onto the disks behind it.
 type Mover struct {
 	Pool string
-	// From is the cache's directory and To where its files go, both on
-	// data disks.
+	// From is the directory of the cache the pool uses, if it uses one,
+	// and Retired those of caches it no longer uses that still hold its
+	// files, oldest first; To is where their files go. All are on data
+	// disks.
 	From     string
+	Retired  []string
 	To       string
 	Schedule Schedule
 }
@@ -670,35 +673,89 @@ func cacheMount(p string) string {
 	return DataDisksDir + "/" + first
 }
 
+// retiredCache checks the directory of a cache the pool no longer uses,
+// whose emptied directories the mover removes: <mount>/.cache/<pool> on
+// another data disk or pool, and nothing else of it.
+func retiredCache(dir, pool string) error {
+	if err := dataPath(dir); err != nil {
+		return err
+	}
+	if path.Base(dir) != pool || path.Base(path.Dir(dir)) != ".cache" || dataMountPoint(path.Dir(path.Dir(dir))) != nil {
+		return fmt.Errorf("%s isn't where a cache keeps the files of the pool %s, %s/<pool>/.cache/%s: %w", dir, pool, DataDisksDir, pool, ErrInvalid)
+	}
+	return nil
+}
+
 // Units renders the mover's service and timer. The service binds to the
-// mount the cache is on and to the pool's disks, and sees nothing else of
-// the machine but its programs, so whatever link the cache's directory
+// mounts the caches are on and to the pool's disks, and sees nothing else
+// of the machine but its programs, so whatever link a cache's directory
 // became since it was checked, rsync reads nothing but what those disks
 // hold.
+//
+// It empties the caches the pool no longer uses first, oldest first, and
+// removes the directories their moved files leave behind, which rsync
+// keeps, so that one it has emptied holds nothing at all; then the cache
+// the pool uses, whose directories new files go back into. Every run goes
+// through all of them, so one that still holds a file never keeps the
+// files of the others from the disks.
 func (m Mover) Units() (map[string][]byte, error) {
 	if !snapraidNamePattern.MatchString(m.Pool) {
 		return nil, fmt.Errorf("pool name %q: %w", m.Pool, ErrInvalid)
 	}
-	if err := dataPath(m.From); err != nil {
-		return nil, err
-	}
 	if err := dataMountPoint(m.To); err != nil {
 		return nil, err
 	}
-	cache := cacheMount(m.From)
-	if err := dataMountPoint(cache); err != nil {
-		return nil, err
+	sources := slices.Clone(m.Retired)
+	for _, dir := range m.Retired {
+		if err := retiredCache(dir, m.Pool); err != nil {
+			return nil, err
+		}
 	}
-	if cache == m.To {
-		return nil, fmt.Errorf("the mover moves between two separate places, not %s and %s: %w", m.From, m.To, ErrInvalid)
+	if m.From != "" {
+		if err := dataPath(m.From); err != nil {
+			return nil, err
+		}
+		sources = append(sources, m.From)
+	}
+	if len(sources) == 0 {
+		return nil, fmt.Errorf("the mover of the pool %s has no cache to move from: %w", m.Pool, ErrInvalid)
+	}
+	mounts := []string{m.To}
+	for i, dir := range sources {
+		if slices.Contains(sources[:i], dir) {
+			return nil, fmt.Errorf("the mover moves from %s once: %w", dir, ErrInvalid)
+		}
+		cache := cacheMount(dir)
+		if err := dataMountPoint(cache); err != nil {
+			return nil, err
+		}
+		if cache == m.To {
+			return nil, fmt.Errorf("the mover moves between two separate places, not %s and %s: %w", dir, m.To, ErrInvalid)
+		}
+		if !slices.Contains(mounts, cache) {
+			mounts = append(mounts, cache)
+		}
 	}
 	if err := m.Schedule.Validate(); err != nil {
 		return nil, err
 	}
 	// The run's root holds no user database, so files keep their owners
 	// by number, which are the same on both sides.
-	exec := fmt.Sprintf("/usr/bin/flock %s /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- %s/ %s/", SnapraidLockPath(m.Pool), m.From, m.To)
-	svc := confinedService("Move the files of the pool "+m.Pool+" from its cache to its disks", slices.Sorted(slices.Values([]string{cache, m.To})), nil, nil, exec)
+	move := func(dir string) string {
+		return fmt.Sprintf("/usr/bin/flock %s /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- %s/ %s/", SnapraidLockPath(m.Pool), dir, m.To)
+	}
+	var exec []string
+	for _, dir := range m.Retired {
+		exec = append(exec, move(dir), "/usr/bin/find "+dir+" -xdev -mindepth 1 -type d -empty -delete")
+	}
+	if m.From != "" {
+		exec = append(exec, move(m.From))
+	}
+	title := "Move the files of the pool " + m.Pool + " from its cache to its disks"
+	if len(sources) > 1 {
+		title = "Move the files of the pool " + m.Pool + " from its caches to its disks"
+	}
+	svc := confinedService(title, slices.Sorted(slices.Values(mounts)), nil, nil, exec...)
 	var timer bytes.Buffer
 	fmt.Fprintf(&timer, "[Unit]\nDescription=Move the files of the pool %s from its cache on schedule\n\n[Timer]\nOnCalendar=%s\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
 		m.Pool, m.Schedule.OnCalendar())
