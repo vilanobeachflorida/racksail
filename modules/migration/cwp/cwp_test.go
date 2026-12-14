@@ -540,3 +540,45 @@ func TestAutoresponderDates(t *testing.T) {
 		t.Errorf("sales's reply = %+v", r)
 	}
 }
+
+// MariaDB before 10.4, as CentOS 7 and AlmaLinux 8 ship it, keeps a
+// database user's hash in mysql.user's Password and leaves
+// authentication_string empty, so the users come over with the hashes
+// from there and keep signing the sites in.
+func TestDatabaseHashesOnOlderMariaDB(t *testing.T) {
+	files := changed(t, map[string]string{
+		"mysql/version.tsv": "10.3.39-MariaDB\n",
+		"mysql/databaseUsers.tsv": "acme_shop\tlocalhost\t\nacme_wp\tlocalhost\t\nacme_wp\t%\t\nbluebird_site\tlocalhost\t\n" +
+			"root\tlocalhost\t\n",
+		"mysql/databaseUsersPassword.tsv": "acme_shop\tlocalhost\t*0F2E8E1B0C6C4A1E3A2C5D6B7A8F9E0D1C2B3A4F\n" +
+			"acme_wp\tlocalhost\t*6C8989366EAF75BB670AD8EA7A7FC1176A95CEF4\nacme_wp\t%\t*6C8989366EAF75BB670AD8EA7A7FC1176A95CEF4\n" +
+			"bluebird_site\tlocalhost\t\nroot\tlocalhost\t*81F5E21E35407D884A6CD4A731AEBFB6AF209E1B\n",
+	})
+	imp, _ := openOn(t, "192.0.2.15", files, Queries)
+	ctx := context.Background()
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets, err := imp.Secrets(ctx, inv.Accounts[0].Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range secrets {
+		got[s.Item+" "+s.Name] = s.Value
+	}
+	for user, want := range map[string]string{"acme_wp": "*6C8989366EAF75BB670AD8EA7A7FC1176A95CEF4", "acme_shop": "*0F2E8E1B0C6C4A1E3A2C5D6B7A8F9E0D1C2B3A4F"} {
+		if h := got["database_user:"+user+" passwordHash"]; h != want {
+			t.Errorf("%s's hash = %q, want %q", user, h, want)
+		}
+	}
+	for version, want := range map[string]string{
+		"5.5.68-MariaDB": "databaseUsersPassword", "10.3.39-MariaDB": "databaseUsersPassword", "10.4.31-MariaDB": "databaseUsers",
+		"10.11.6-MariaDB": "databaseUsers", "5.6.51": "databaseUsersPassword", "5.7.44": "databaseUsers", "8.0.36": "databaseUsers", "": "databaseUsers",
+	} {
+		if got := usersQuery(version); got != want {
+			t.Errorf("on %q the users are read with %s, want %s", version, got, want)
+		}
+	}
+}

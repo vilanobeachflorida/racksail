@@ -60,13 +60,16 @@ var Queries = map[string]string{
 	"databases":      "SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME FROM information_schema.SCHEMATA ORDER BY SCHEMA_NAME",
 	"databaseSizes":  "SELECT table_schema, SUM(data_length + index_length) FROM information_schema.TABLES GROUP BY table_schema",
 	"databaseUsers":  "SELECT User, Host, authentication_string FROM mysql.user ORDER BY User, Host",
-	"databaseGrants": "SELECT User, Host, Db, Select_priv, Insert_priv, Update_priv, Delete_priv, Create_priv, Drop_priv, Grant_priv, References_priv, Index_priv, Alter_priv, Create_tmp_table_priv, Lock_tables_priv, Create_view_priv, Show_view_priv, Create_routine_priv, Alter_routine_priv, Execute_priv, Event_priv, Trigger_priv FROM mysql.db ORDER BY User, Db",
+	// MariaDB before 10.4 and MySQL before 5.7 keep a password's hash in
+	// Password, and authentication_string only for other plugins.
+	"databaseUsersPassword": "SELECT User, Host, IF(Password <> '', Password, authentication_string) FROM mysql.user ORDER BY User, Host",
+	"databaseGrants":        "SELECT User, Host, Db, Select_priv, Insert_priv, Update_priv, Delete_priv, Create_priv, Drop_priv, Grant_priv, References_priv, Index_priv, Alter_priv, Create_tmp_table_priv, Lock_tables_priv, Create_view_priv, Show_view_priv, Create_routine_priv, Alter_routine_priv, Execute_priv, Event_priv, Trigger_priv FROM mysql.db ORDER BY User, Db",
 }
 
 // columns are how many columns each query answers with.
 var columns = map[string]int{
 	"version": 1, "accounts": 5, "packages": 9, "domains": 3, "subdomains": 4, "mailDomains": 1, "mailboxes": 6,
-	"aliases": 3, "autoresponders": 6, "databases": 2, "databaseSizes": 2, "databaseUsers": 3, "databaseGrants": 22,
+	"aliases": 3, "autoresponders": 6, "databases": 2, "databaseSizes": 2, "databaseUsers": 3, "databaseUsersPassword": 3, "databaseGrants": 22,
 }
 
 // ErrNotCWP is what a scan of a server that isn't CWP answers.
@@ -249,7 +252,11 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 	rows := map[string][][]string{}
 	for _, name := range []string{"version", "accounts", "packages", "domains", "subdomains", "mailDomains", "mailboxes", "aliases",
 		"autoresponders", "databases", "databaseSizes", "databaseUsers", "databaseGrants"} {
-		r, err := im.query(ctx, name)
+		q := name
+		if v := rows["version"]; name == "databaseUsers" && len(v) > 0 {
+			q = usersQuery(v[0][0])
+		}
+		r, err := im.query(ctx, q)
 		if err != nil {
 			if name == "accounts" {
 				return nil, ErrNotCWP.New("host", host, "reason", "its accounts can't be read: "+err.Error())
@@ -722,6 +729,27 @@ func majorMinor(v string) string {
 		return ""
 	}
 	return parts[0] + "." + minor
+}
+
+// usersQuery names the query of Queries that reads the database users'
+// hashes on a server of the version SELECT VERSION() answers with:
+// databaseUsersPassword on MariaDB before 10.4 and MySQL before 5.7, and
+// databaseUsers on later ones and those whose version doesn't read as one.
+func usersQuery(version string) string {
+	major, minor, _ := strings.Cut(majorMinor(version), ".")
+	x, err := strconv.Atoi(major)
+	y, err2 := strconv.Atoi(minor)
+	if err != nil || err2 != nil {
+		return "databaseUsers"
+	}
+	before := 5*100 + 7
+	if strings.Contains(strings.ToLower(version), "mariadb") {
+		before = 10*100 + 4
+	}
+	if x*100+y < before {
+		return "databaseUsersPassword"
+	}
+	return "databaseUsers"
 }
 
 func engineVersion(engine, version string) string {
