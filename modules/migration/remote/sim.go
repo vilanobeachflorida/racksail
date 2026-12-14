@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/netip"
 	"path"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -53,6 +55,9 @@ type SimSource struct {
 	Files fs.FS
 	// Links are its symbolic links, by their absolute paths, to what each
 	// points at; reads follow them as the source's own programs would.
+	// find and du see a link at a path Files lacks as a link, and one at a
+	// path Files has as what a scan saw there before it was swapped for
+	// the link.
 	Links map[string]string
 	// Owners say who owns its files, by path: an entry is that path's and
 	// what is below it, unless one below says otherwise, and root owns
@@ -189,6 +194,70 @@ func (s *SimSource) isDir(p string) bool {
 	}
 	info, err := fs.Stat(s.Files, rel)
 	return err == nil && info.IsDir()
+}
+
+// listed reports whether the source's files have a path, no link followed.
+func (s *SimSource) listed(p string) bool {
+	if s.Files == nil {
+		return false
+	}
+	rel := strings.TrimPrefix(path.Clean(p), "/")
+	if rel == "" {
+		rel = "."
+	}
+	_, err := fs.Stat(s.Files, rel)
+	return err == nil
+}
+
+// from is where find or du given p starts among the source's files: p
+// itself when they have it, as a scan sees a path before it is swapped for
+// a link, and otherwise where the links on its way lead, its own too when
+// follow says so, as a slash after it does for find and -D for du.
+func (s *SimSource) from(p string, follow bool) string {
+	c := path.Clean("/" + p)
+	switch {
+	case s.listed(c):
+		return c
+	case follow:
+		return s.resolve(c)
+	}
+	return path.Join(s.resolve(path.Dir(c)), path.Base(c))
+}
+
+// linksIn are the links Links has in a directory, a resolved path, that
+// the files lack, as find lists them; the others stand for paths a scan
+// saw before they were swapped for links.
+func (s *SimSource) linksIn(dir string) []simLink {
+	var out []simLink
+	for _, p := range slices.Sorted(maps.Keys(s.Links)) {
+		if path.Dir(p) == path.Clean(dir) && p != "/" && !s.listed(p) {
+			out = append(out, simLink{name: path.Base(p), target: s.Links[p]})
+		}
+	}
+	return out
+}
+
+// simLink is a link as find lists it, which it doesn't go into.
+type simLink struct{ name, target string }
+
+func (l simLink) Name() string               { return l.name }
+func (l simLink) IsDir() bool                { return false }
+func (l simLink) Type() fs.FileMode          { return fs.ModeSymlink }
+func (l simLink) Info() (fs.FileInfo, error) { return l, nil }
+func (l simLink) Size() int64                { return int64(len(l.target)) }
+func (l simLink) Mode() fs.FileMode          { return fs.ModeSymlink | 0o777 }
+func (l simLink) ModTime() time.Time         { return time.Time{} }
+func (l simLink) Sys() any                   { return nil }
+
+// typeOf is an entry's type as find's -type and %y name it: d, l or f.
+func typeOf(d fs.DirEntry) string {
+	switch {
+	case d.IsDir():
+		return "d"
+	case d.Type()&fs.ModeSymlink != 0:
+		return "l"
+	}
+	return "f"
 }
 
 // exists reports whether a resolved path is a file or directory of the
@@ -763,7 +832,9 @@ func (s *SimSource) walk(dir string, fn func(p string, d fs.DirEntry, depth int)
 // directories, then an expression of -type, -name, -size -Nk, -uid, -gid
 // and -perm -MODE tests, joined by -a, -o, ! and parentheses, with
 // -mindepth and -maxdepth, and the -print, -print0, -printf and -prune
-// actions; -print when the expression has none.
+// actions; -print when the expression has none. It starts where a
+// directory given leads, and lists the links in a directory it reads,
+// which it doesn't go into.
 func (s *SimSource) find(args []string) SimOutput {
 	var dirs []string
 	i := 0
@@ -789,7 +860,13 @@ func (s *SimSource) find(args []string) SimOutput {
 	}
 	var out SimOutput
 	for _, dir := range dirs {
-		err := s.walk(dir, func(p string, d fs.DirEntry, depth int) error {
+		// What find prints is below the directory as given, wherever it
+		// leads.
+		start := s.from(dir, strings.HasSuffix(dir, "/"))
+		shown := func(p string) string {
+			return path.Join("/"+dir, strings.TrimPrefix(strings.TrimPrefix(p, start), "/"))
+		}
+		err := s.walk(start, func(p string, d fs.DirEntry, depth int) error {
 			if depth > f.maxDepth {
 				if d.IsDir() {
 					return fs.SkipDir
@@ -798,7 +875,7 @@ func (s *SimSource) find(args []string) SimOutput {
 			}
 			f.prune = false
 			if depth >= f.minDepth {
-				expr(simEntry{path: p, d: d, start: dir})
+				expr(simEntry{path: shown(p), real: p, d: d, start: dir})
 			}
 			if f.prune && d.IsDir() {
 				return fs.SkipDir
@@ -809,6 +886,12 @@ func (s *SimSource) find(args []string) SimOutput {
 				out.Stderr = append(out.Stderr, "find: '"+p+"': Input/output error\n"...)
 				out.Code = 1
 				return fs.SkipDir
+			}
+			if d.IsDir() && depth < f.maxDepth && depth+1 >= f.minDepth {
+				for _, l := range s.linksIn(p) {
+					link := path.Join(p, l.name)
+					expr(simEntry{path: shown(link), real: link, d: l, start: dir})
+				}
 			}
 			return nil
 		})
@@ -821,12 +904,13 @@ func (s *SimSource) find(args []string) SimOutput {
 	return out
 }
 
-// simEntry is what find looks at: a path of the source and its entry,
-// and the starting point it was found under.
+// simEntry is what find looks at: a path of the source as find prints
+// it, below the starting point it was found under, and where that is
+// among the source's files, and its entry.
 type simEntry struct {
-	path  string
-	d     fs.DirEntry
-	start string
+	path, real string
+	d          fs.DirEntry
+	start      string
 }
 
 // simFind parses and runs one find expression.
@@ -937,7 +1021,7 @@ func (f *simFind) primary() (simTest, error) {
 		}
 		return always, nil
 	case "-type":
-		return func(e simEntry) bool { return (v == "d") == e.d.IsDir() }, nil
+		return func(e simEntry) bool { return typeOf(e.d) == v }, nil
 	case "-name":
 		return func(e simEntry) bool { ok, _ := path.Match(v, path.Base(e.path)); return ok }, nil
 	case "-size":
@@ -955,13 +1039,13 @@ func (f *simFind) primary() (simTest, error) {
 			return nil, err
 		}
 		// A user's group is their own, with the number of the user.
-		return func(e simEntry) bool { return f.s.uid(f.s.owner(e.path)) == n }, nil
+		return func(e simEntry) bool { return f.s.uid(f.s.owner(e.real)) == n }, nil
 	case "-perm":
 		bits, err := strconv.ParseInt(strings.TrimPrefix(v, "-"), 8, 32)
 		if err != nil || !strings.HasPrefix(v, "-") {
 			return nil, fmt.Errorf("the simulation answers -perm -MODE alone")
 		}
-		return func(e simEntry) bool { return f.s.mode(e.path, e.d.IsDir())&bits == bits }, nil
+		return func(e simEntry) bool { return f.s.modeOf(e)&bits == bits }, nil
 	case "-printf":
 		f.acts = true
 		return func(e simEntry) bool { f.out = append(f.out, f.printf(v, e)...); return true }, nil
@@ -969,10 +1053,18 @@ func (f *simFind) primary() (simTest, error) {
 	return nil, fmt.Errorf("unknown predicate %s", op)
 }
 
+// modeOf is an entry's permissions: a link's are all of them.
+func (s *SimSource) modeOf(e simEntry) int64 {
+	if typeOf(e.d) == "l" {
+		return 0o777
+	}
+	return s.mode(e.real, e.d.IsDir())
+}
+
 // printf writes an entry as find's -printf does, with %p, %P, %u, %U, %g,
-// %G, %m, %s and %y, and the escapes \n, \t and \0.
+// %G, %m, %s, %y and %Y, and the escapes \n, \t and \0.
 func (f *simFind) printf(format string, e simEntry) string {
-	owner := f.s.owner(e.path)
+	owner := f.s.owner(e.real)
 	id := strconv.Itoa(f.s.uid(owner))
 	var b strings.Builder
 	for i := 0; i < len(format); i++ {
@@ -993,7 +1085,7 @@ func (f *simFind) printf(format string, e simEntry) string {
 		case "%U", "%G":
 			b.WriteString(id)
 		case "%m":
-			b.WriteString(strconv.FormatInt(f.s.mode(e.path, e.d.IsDir()), 8))
+			b.WriteString(strconv.FormatInt(f.s.modeOf(e), 8))
 		case "%s":
 			var size int64
 			if info, err := e.d.Info(); err == nil && !e.d.IsDir() {
@@ -1001,7 +1093,19 @@ func (f *simFind) printf(format string, e simEntry) string {
 			}
 			b.WriteString(strconv.FormatInt(size, 10))
 		case "%y":
-			b.WriteString(map[bool]string{true: "d", false: "f"}[e.d.IsDir()])
+			b.WriteString(typeOf(e.d))
+		case "%Y":
+			// What a link leads to, N when it leads nowhere.
+			switch to := f.s.resolve(e.real); {
+			case typeOf(e.d) != "l":
+				b.WriteString(typeOf(e.d))
+			case f.s.isDir(to):
+				b.WriteString("d")
+			case f.s.exists(to):
+				b.WriteString("f")
+			default:
+				b.WriteString("N")
+			}
 		case "\\n":
 			b.WriteByte('\n')
 		case "\\t":
@@ -1015,14 +1119,29 @@ func (f *simFind) printf(format string, e simEntry) string {
 	return b.String()
 }
 
+// du answers du -sb: the bytes of the files below each path, through the
+// links on its way, and through a path that is a link itself only with
+// -D, -H or -L, without which it is the link's own few bytes.
 func (s *SimSource) du(args []string) SimOutput {
 	var out SimOutput
+	follow := false
+	for _, a := range args {
+		short := strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--")
+		if short && strings.ContainsAny(a, "DHL") || a == "--dereference-args" || a == "--dereference" {
+			follow = true
+		}
+	}
 	for _, p := range args {
 		if strings.HasPrefix(p, "-") {
 			continue
 		}
+		start := s.from(p, follow)
+		if target, link := s.Links[start]; link && !s.listed(start) {
+			out.Stdout = append(out.Stdout, strconv.Itoa(len(target))+"\t"+p+"\n"...)
+			continue
+		}
 		var total int64
-		err := s.walk(p, func(q string, d fs.DirEntry, _ int) error {
+		err := s.walk(start, func(q string, d fs.DirEntry, _ int) error {
 			if d.IsDir() && slices.Contains(s.Failing, q) {
 				out.Stderr = append(out.Stderr, "du: cannot read directory '"+q+"': Input/output error\n"...)
 				out.Code = 1

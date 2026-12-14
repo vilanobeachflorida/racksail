@@ -137,6 +137,53 @@ func TestSimulatedMbsync(t *testing.T) {
 	}
 }
 
+// A simulated source's links are what find and du see of them on a real
+// server, as of an Unraid share kept on a pool alone, which /mnt/user has
+// as a link to the pool's folder: find lists a link without going into
+// it, and goes on through one on the way to where it starts, and du
+// measures a link given it, unless told to follow it.
+func TestSimulatedLinks(t *testing.T) {
+	src := &SimSource{Files: fstest.MapFS{
+		"mnt/user/media/film.mkv":          {Data: []byte("a film\n")},
+		"mnt/cache/appdata/plex/prefs.xml": {Data: []byte("<Preferences/>\n")},
+	}, Links: map[string]string{"/mnt/user/appdata": "/mnt/cache/appdata", "/mnt/user/gone": "/mnt/cache/gone"}}
+	// What find prints comes in no order of its own.
+	run := func(argv ...string) string {
+		t.Helper()
+		out := src.run(argv, nil)
+		if out.Code != 0 {
+			t.Errorf("%q failed (%d): %s", argv, out.Code, out.Stderr)
+		}
+		if path.Base(argv[0]) != "find" {
+			return string(out.Stdout)
+		}
+		entries := strings.Split(strings.TrimSuffix(string(out.Stdout), "\x00"), "\x00")
+		slices.Sort(entries)
+		return strings.Join(entries, "|")
+	}
+	if got := run("find", "/mnt/user", "-mindepth", "1", "-maxdepth", "1", "-printf", `%y %p\0`); got != "d /mnt/user/media|l /mnt/user/appdata|l /mnt/user/gone" {
+		t.Errorf("find lists %q", got)
+	}
+	if got := run("find", "/mnt/user", "-mindepth", "1", "-maxdepth", "1", "-printf", `%Y %p\0`); got != "N /mnt/user/gone|d /mnt/user/appdata|d /mnt/user/media" {
+		t.Errorf("find lists %q of what the entries lead to", got)
+	}
+	if got := run("find", "/mnt/user", "-mindepth", "1", "-type", "d", "-print0"); got != "/mnt/user/media" {
+		t.Errorf("find lists %q as directories", got)
+	}
+	if got := run("find", "/mnt/user/appdata/plex/", "-printf", `%P %y\0`); got != " d|prefs.xml f" {
+		t.Errorf("find lists %q through the link", got)
+	}
+	if got := run("find", "/mnt/user/appdata/", "-mindepth", "1", "-type", "f", "-print0"); got != "/mnt/user/appdata/plex/prefs.xml" {
+		t.Errorf("find prints %q through the link", got)
+	}
+	if got := run("du", "-sb", "--", "/mnt/user/appdata", "/mnt/user/appdata/plex"); got != "18\t/mnt/user/appdata\n15\t/mnt/user/appdata/plex\n" {
+		t.Errorf("du measures %q", got)
+	}
+	if got := run("du", "-sbD", "--", "/mnt/user/appdata", "/mnt/user/media"); got != "15\t/mnt/user/appdata\n7\t/mnt/user/media\n" {
+		t.Errorf("du -D measures %q", got)
+	}
+}
+
 // A remote command reads back as the argument vector it was written from,
 // whatever the arguments hold.
 func TestRemoteCommandRoundTrip(t *testing.T) {
