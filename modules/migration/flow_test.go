@@ -107,10 +107,13 @@ func newFlowOf(t *testing.T, addr string, fixture fs.FS, queries map[string]stri
 // newFlowWith is a flow whose other modules stand in, those importing with
 // importers that keep what they are asked, unless a module is given with
 // the id, such as a stand-in with an importer of zones or the files of
-// accounts, or the module itself.
+// accounts, or the module itself. Modules given of other ids come too,
+// such as one a module given depends on.
 func newFlowWith(t *testing.T, addr string, fixture fs.FS, queries map[string]string, given ...modules.Module) *flow {
 	t.Helper()
+	used := map[string]bool{}
 	module := func(id string, standIn modules.Module) modules.Module {
+		used[id] = true
 		for _, s := range given {
 			if s.Manifest().ID == id {
 				return s
@@ -124,21 +127,26 @@ func newFlowWith(t *testing.T, addr string, fixture fs.FS, queries map[string]st
 	mail := &importer{types: []capabilities.ItemType{capabilities.ItemMailDomain, capabilities.ItemMailbox, capabilities.ItemMailAlias, capabilities.ItemAutoresponder}}
 	plans := &importer{types: []capabilities.ItemType{capabilities.ItemPlan}}
 	m := New()
-	e := modulestest.New(t, modulestest.Options{
-		// Accounts come with users for their owners.
-		Kinds: []store.Kind{identity.UserKind},
-		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
-			return []reconcile.Reconciler{account.Reconciler(svc.Kinds)}
-		},
-	},
+	mods := []modules.Module{
 		module("web", modulestest.StandIn("web", capabilities.Archive.Provide(web))),
 		module("databases", modulestest.StandIn("databases", capabilities.Archive.Provide(dbs))),
 		module("mail", modulestest.StandIn("mail", capabilities.Archive.Provide(mail))),
 		module("hosting", modulestest.StandIn("hosting", capabilities.Archive.Provide(plans))),
 		standIn("dns"), standIn("files"), standIn("storage"),
 		standIn("shares"), standIn("containers"), standIn("vms"), standIn("network"),
-		m,
-	)
+	}
+	for _, s := range given {
+		if !used[s.Manifest().ID] {
+			mods = append(mods, s)
+		}
+	}
+	e := modulestest.New(t, modulestest.Options{
+		// Accounts come with users for their owners.
+		Kinds: []store.Kind{identity.UserKind},
+		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
+			return []reconcile.Reconciler{account.Reconciler(svc.Kinds)}
+		},
+	}, append(mods, m)...)
 	table := edge.NewTable()
 	e.Services.Edge = table
 	for _, id := range []string{"web", "databases", "mail", "hosting", ID} {

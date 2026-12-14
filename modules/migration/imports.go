@@ -198,13 +198,10 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 	}
 
 	// The plans the accounts are on, at whoever sells them.
-	planScope := store.ServerScope()
-	if r := mig.Spec.Selection.Reseller; r != "" {
-		planScope = store.ResellerScope(r)
-	}
+	planScope := planScopeOf(mig.Spec)
 	maps.Copy(ids, mig.Spec.Selection.Plans)
 	var planItems []capabilities.ArchiveItem
-	for _, it := range c.plans {
+	for _, it := range c.copiedPlans(provs.on) {
 		if slices.ContainsFunc(accounts, func(a chosenAccount) bool { return a.plan == it.Key }) {
 			planItems = append(planItems, it)
 		}

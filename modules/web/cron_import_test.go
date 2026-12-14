@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 )
 
 // A command loses the redirections it ends with that throw its output away
@@ -88,5 +90,84 @@ func TestImportedJobs(t *testing.T) {
 	}
 	if checked := slices.SortedFunc(slices.Values(accountArchive{m: e.mod}.CheckItems(items)), byKey); !slices.Equal(checked, want) {
 		t.Errorf("the check says %+v, the import %+v", checked, want)
+	}
+}
+
+// The account's plan holds cron jobs back as it would a site's scheduled
+// jobs: on a plan without them, or one that keeps what the account runs
+// apart from the server, the jobs stay behind with the plan's reason and
+// the site comes over without them, so the import goes through. The
+// checks a migration's plan makes say the same before the import.
+func TestImportedJobsFollowTheAccountsPlan(t *testing.T) {
+	plans := capabilitiestest.NewPlans()
+	e := newTestEnvWith(t, testEnvOptions{Plans: plans})
+	arch := accountArchive{m: e.mod}
+	items := []capabilities.ArchiveItem{
+		{Type: capabilities.ItemSite, Key: "site:shop.example.com", Title: "shop.example.com", Site: &capabilities.SiteItem{Domain: "shop.example.com", Runtime: "static"}},
+		{Type: capabilities.ItemCronJob, Key: "cron_job:acme-1", Title: "wp-cron", CronJob: &capabilities.CronJobItem{
+			Schedule: "*/15 * * * *", Command: "/usr/local/bin/php /home/acme/public_html/wp-cron.php >/dev/null 2>&1", Site: "site:shop.example.com"}},
+		{Type: capabilities.ItemCronJob, Key: "cron_job:acme-2", Title: "report", CronJob: &capabilities.CronJobItem{
+			Schedule: "@daily", Command: "/usr/local/bin/php report.php | mail jo@example.com", Site: "site:shop.example.com"}},
+	}
+	shell := capabilities.SkippedItem{Key: "cron_job:acme-2", Reason: errJobShell.Error()}
+	if got := arch.PlanFeatures(items); !slices.Equal(got, []string{capabilities.FeatureCron}) {
+		t.Errorf("the jobs need %q of a plan", got)
+	}
+	if got := arch.PlanFeatures(items[2:]); got != nil {
+		t.Errorf("a job that stays behind anyway needs %q of a plan", got)
+	}
+
+	imported := func(plan capabilities.AccountPlan) (SiteSpec, []capabilities.SkippedItem) {
+		t.Helper()
+		plans.Put(e.scope.ID, plan)
+		out, err := arch.Import(context.Background(), e.Store, capabilities.ArchiveImport{
+			Scope: e.scope, Source: capabilities.ArchiveSource{Product: "cwp"}, Items: items,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Changes) != 1 {
+			t.Fatalf("the import's changes = %+v", out.Changes)
+		}
+		var spec SiteSpec
+		if err := json.Unmarshal(out.Changes[0].Spec, &spec); err != nil {
+			t.Fatal(err)
+		}
+		// What the import makes goes through the plan's checks.
+		if got := planRefusals(t, e, out.Changes[0]); got != nil {
+			t.Errorf("on %s the plan refuses the site: %v", plan.Name, got)
+		}
+		return spec, out.Skipped
+	}
+	byKey := func(a, b capabilities.SkippedItem) int { return cmp.Compare(a.Key, b.Key) }
+
+	cron := capabilities.AccountPlan{ID: "plan_pro", Name: "Pro", Isolation: capabilities.IsolationSandbox, Features: []string{capabilities.FeatureCron}}
+	spec, skipped := imported(cron)
+	if len(spec.Schedules) != 1 || !slices.Equal(skipped, []capabilities.SkippedItem{shell}) {
+		t.Errorf("on a plan with scheduled jobs: jobs %+v, left out %+v", spec.Schedules, skipped)
+	}
+	if got := arch.CheckPlanItems(cron, items); got != nil {
+		t.Errorf("a plan with scheduled jobs holds back %+v", got)
+	}
+
+	for _, plan := range []capabilities.AccountPlan{
+		{ID: "plan_basic", Name: "Basic", Isolation: capabilities.IsolationSandbox},
+		{ID: "plan_kept", Name: "Kept apart", Isolation: capabilities.IsolationContainer, Features: []string{capabilities.FeatureCron}},
+	} {
+		reason := jobsOutsidePlan(plan)
+		if reason == "" {
+			t.Fatalf("%s holds no jobs back", plan.Name)
+		}
+		spec, skipped := imported(plan)
+		want := []capabilities.SkippedItem{{Key: "cron_job:acme-1", Reason: reason}, shell}
+		if got := slices.SortedFunc(slices.Values(skipped), byKey); len(spec.Schedules) != 0 || !slices.Equal(got, want) {
+			t.Errorf("on %s: jobs %+v, left out %+v, want %+v", plan.Name, spec.Schedules, got, want)
+		}
+		if got := arch.CheckPlanItems(plan, items); !slices.Equal(got, want[:1]) {
+			t.Errorf("on %s the check says %+v, the import %+v", plan.Name, got, want[:1])
+		}
+	}
+	if reason := jobsOutsidePlan(capabilities.AccountPlan{Name: "Basic"}); !strings.Contains(reason, "scheduled jobs") {
+		t.Errorf("a plan without scheduled jobs says %q", reason)
 	}
 }

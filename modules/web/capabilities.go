@@ -258,6 +258,11 @@ func backups() []capabilities.Backup {
 // scheduled jobs and uploaded certificates.
 type accountArchive struct{ m *Module }
 
+var (
+	_ capabilities.ArchiveItemChecker = accountArchive{}
+	_ capabilities.ArchivePlanChecker = accountArchive{}
+)
+
 // Kinds implements capabilities.AccountArchive.
 func (a accountArchive) Kinds() []string { return []string{Site.Name(), Certificate.Name()} }
 
@@ -402,6 +407,10 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 	if err != nil {
 		return plan, err
 	}
+	held, err := a.jobsHeldBack(ctx, rd, req.Scope)
+	if err != nil {
+		return plan, err
+	}
 	jobs := map[string][]importJob{}
 	for _, it := range req.Items {
 		if it.Type == capabilities.ItemCronJob && it.CronJob.Site != "" {
@@ -443,11 +452,14 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 		}
 		for _, j := range jobs[it.Key] {
 			s, err := importedJob(j.Schedule)
-			if err != nil {
+			switch {
+			case err != nil:
 				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: j.key, Reason: err.Error()})
-				continue
+			case held != "":
+				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: j.key, Reason: held})
+			default:
+				spec.Schedules = append(spec.Schedules, s)
 			}
-			spec.Schedules = append(spec.Schedules, s)
 		}
 		delete(jobs, it.Key)
 		id := store.NewID("site")
@@ -487,13 +499,53 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 // jobs Import would leave out, as it does, so a migration's plan says so
 // before anything is imported.
 func (a accountArchive) CheckItems(items []capabilities.ArchiveItem) []capabilities.SkippedItem {
+	var out []capabilities.SkippedItem
+	eachJob(items, func(it capabilities.ArchiveItem, err error) {
+		if err != nil {
+			out = append(out, capabilities.SkippedItem{Key: it.Key, Reason: err.Error()})
+		}
+	})
+	return out
+}
+
+// PlanFeatures implements capabilities.ArchivePlanChecker: scheduled jobs,
+// when any cron job comes over.
+func (a accountArchive) PlanFeatures(items []capabilities.ArchiveItem) []string {
+	var out []string
+	eachJob(items, func(_ capabilities.ArchiveItem, err error) {
+		if err == nil && out == nil {
+			out = []string{capabilities.FeatureCron}
+		}
+	})
+	return out
+}
+
+// CheckPlanItems implements capabilities.ArchivePlanChecker: the scheduled
+// jobs that would come over that Import leaves out on the plan, as it
+// does.
+func (a accountArchive) CheckPlanItems(plan capabilities.AccountPlan, items []capabilities.ArchiveItem) []capabilities.SkippedItem {
+	reason := jobsOutsidePlan(plan)
+	if reason == "" {
+		return nil
+	}
+	var out []capabilities.SkippedItem
+	eachJob(items, func(it capabilities.ArchiveItem, err error) {
+		if err == nil {
+			out = append(out, capabilities.SkippedItem{Key: it.Key, Reason: reason})
+		}
+	})
+	return out
+}
+
+// eachJob calls fn for each cron job of items, with why Import would leave
+// it out for what it says, or nil when it comes over with its site.
+func eachJob(items []capabilities.ArchiveItem, fn func(capabilities.ArchiveItem, error)) {
 	sites := map[string]bool{}
 	for _, it := range items {
 		if it.Type == capabilities.ItemSite {
 			sites[it.Key] = true
 		}
 	}
-	var out []capabilities.SkippedItem
 	for _, it := range items {
 		if it.Type != capabilities.ItemCronJob || it.CronJob == nil {
 			continue
@@ -507,11 +559,41 @@ func (a accountArchive) CheckItems(items []capabilities.ArchiveItem) []capabilit
 		default:
 			_, err = importedJob(Schedule{When: it.CronJob.Schedule, Command: it.CronJob.Command})
 		}
-		if err != nil {
-			out = append(out, capabilities.SkippedItem{Key: it.Key, Reason: err.Error()})
-		}
+		fn(it, err)
 	}
-	return out
+}
+
+// jobsHeldBack says why the plan of the account an import goes to leaves
+// the cron jobs it brings out, or nothing when it doesn't: without the
+// hosting module, or for an account without hosting, no plan holds them
+// back.
+func (a accountArchive) jobsHeldBack(ctx context.Context, rd store.Reader, scope store.Scope) (string, error) {
+	if scope.Level != store.ScopeAccount {
+		return "", nil
+	}
+	plans, err := capabilities.Plans.Get(a.m.caps())
+	if err != nil {
+		return "", nil
+	}
+	p, has, err := plans.Plan(ctx, rd, scope.ID)
+	if err != nil || !has {
+		return "", err
+	}
+	return jobsOutsidePlan(p), nil
+}
+
+// jobsOutsidePlan is why a plan leaves imported scheduled jobs out, as
+// checkPlan would refuse the site that has them, or nothing when it
+// doesn't: a plan without scheduled jobs, or one that keeps what the
+// account's sites run in containers, or in a system container or VM.
+func jobsOutsidePlan(p capabilities.AccountPlan) string {
+	if !p.Has(capabilities.FeatureCron) {
+		return p.NotInPlan(capabilities.FeatureCron).Message
+	}
+	if p.Isolation.AtLeast(capabilities.IsolationContainer) {
+		return ErrPlanIsolation.New("plan", p.Name, "isolation", string(p.Isolation), "what", "schedules").Message
+	}
+	return ""
 }
 
 // importJob is a scheduled job an import brings, with the key of its item.
