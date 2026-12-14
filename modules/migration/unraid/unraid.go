@@ -568,9 +568,11 @@ func (r sshFiles) read(ctx context.Context) (Files, error) {
 }
 
 // top lists the top of /mnt/user, where each folder is one of the shares
-// the server serves.
+// the server serves. An exclusive share, which Unraid 6.12 and later serve
+// straight from the one pool it is kept on, is a link there to its folder
+// on the pool, so find says what each entry leads to.
 func (r sshFiles) top(ctx context.Context) (folders, loose map[string][]string, err error) {
-	res, err := r.s.Run(ctx, findBin, userDir, "-mindepth", "1", "-maxdepth", "1", "-printf", `%y %p\0`)
+	res, err := r.s.Run(ctx, findBin, userDir, "-mindepth", "1", "-maxdepth", "1", "-printf", `%Y %p\0`)
 	if err != nil || res.ExitCode != 0 {
 		return nil, nil, err
 	}
@@ -578,9 +580,10 @@ func (r sshFiles) top(ctx context.Context) (folders, loose map[string][]string, 
 	return folders, loose, nil
 }
 
-// parseTop reads what find printed of the top of /mnt/user, a type and a
-// path each. A stopped array serves no share, leaving /mnt/user gone or
-// empty, so a listing without a folder says nothing of the shares.
+// parseTop reads what find printed of the top of /mnt/user, the type of
+// what an entry leads to and its path each. A stopped array serves no
+// share, leaving /mnt/user gone or empty, so a listing without a folder
+// says nothing of the shares.
 func parseTop(out []byte) (folders, loose map[string][]string) {
 	var dirs, other []string
 	for entry := range strings.SplitSeq(string(out), "\x00") {
@@ -617,11 +620,13 @@ func (r sshFiles) measure(ctx context.Context, groups ...[]string) (map[string]i
 	return measurePaths(ctx, groups, r.du)
 }
 
-// du sizes paths with one du on the server. A path du can't read, as while
-// the array is stopped, has no size; a du that can't finish, as one of a
-// share of millions of files that takes longer than a command may, fails.
+// du sizes paths with one du on the server, following a path that is a
+// link, as an exclusive share is in /mnt/user, to what it leads to. A path
+// du can't read, as while the array is stopped, has no size; a du that
+// can't finish, as one of a share of millions of files that takes longer
+// than a command may, fails.
 func (r sshFiles) du(ctx context.Context, paths []string) (map[string]int64, error) {
-	res, err := r.s.Run(ctx, append([]string{duBin, "-sb", "--"}, paths...)...)
+	res, err := r.s.Run(ctx, append([]string{duBin, "-sbD", "--"}, paths...)...)
 	if err != nil {
 		return nil, err
 	}

@@ -603,6 +603,74 @@ func TestUnraidSharesMeasuredAlone(t *testing.T) {
 	}
 }
 
+// A share kept on a pool alone is exclusive on Unraid 6.12 and later,
+// which serves it from the pool itself: /mnt/user has it as a link to its
+// folder there. Read over SSH, it comes over whole, measured where the
+// link leads, with the apps' data and the VMs' disks in it.
+func TestMigrationFromUnraidExclusiveShares(t *testing.T) {
+	storage := newUnraidStorage()
+	fixture := withFiles(t, fixtures.Unraid(), fstest.MapFS{
+		"files/mnt/cache/appdata/plex/Preferences.xml": {Data: []byte("<Preferences/>\n")},
+		"files/mnt/cache/appdata/sonarr/config.xml":    {Data: []byte("<Config/>\n")},
+		"files/mnt/cache/domains/Windows11/vdisk1.img": {Data: []byte("a disk image\n")},
+	})
+	delete(fixture, "files/mnt/user/appdata/plex/Preferences.xml")
+	delete(fixture, "files/mnt/user/domains/Windows11/vdisk1.img")
+	f := newFlowWith(t, "192.0.2.178", fixture, nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	f.src.Sim.Links = map[string]string{"/mnt/user/appdata": "/mnt/cache/appdata", "/mnt/user/domains": "/mnt/cache/domains"}
+	f.src.Sim.Owners = map[string]string{"/mnt/cache/appdata/plex": "nobody"}
+	_, keys, err := remote.LookupHostKeys(context.Background(), f.Agent, f.src.Addr.String(), 0, nil)
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("host keys %+v: %v", keys, err)
+	}
+	id := createUnraidMigration(t, f, source.Settings{Reach: source.ReachSSH,
+		SSH: &source.SSHSettings{Host: f.src.Addr.String(), User: "root", HostKey: keys[0].Fingerprint}},
+		map[string]string{"settings.ssh.password": f.src.Info.Passwords["root"]})
+	f.act(t, id, ActionScan, nil)
+	inv := f.get(t, id).Status.Inventory
+	if inv == nil {
+		t.Fatal("the scan has no inventory")
+	}
+	sizes := map[string]int64{}
+	for _, it := range inv.Items {
+		for _, d := range it.Data {
+			sizes[it.Key+" "+d.Name] = d.SizeBytes
+		}
+	}
+	// The appdata share brings what the apps' own data doesn't: that of
+	// an app the server no longer has.
+	if sizes["share:appdata files"] != int64(len("<Config/>\n")) || sizes["app:plex-media-server config"] != int64(len("<Preferences/>\n")) ||
+		sizes["vm:Windows-11 disk0"] != int64(len("a disk image\n")) {
+		t.Errorf("the data's sizes are %v, warned of as %+v", sizes, inv.Warnings)
+	}
+	if slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+		return strings.Contains(w.Message, "comes over empty") || strings.Contains(w.Message, "/mnt/user/appdata/plex at /config, which doesn't come over") ||
+			strings.Contains(w.Message, "Windows 11 stays behind") || strings.Contains(w.Message, "is in no share")
+	}) {
+		t.Errorf("the plan leaves an exclusive share's files behind: %+v", inv.Warnings)
+	}
+
+	f.act(t, id, ActionSync, nil)
+	mig := f.get(t, id)
+	ctx := context.Background()
+	files := f.Machine.Backend().Files
+	config := serverStagedPath(t, mig, "app:plex-media-server", "config")
+	for p, want := range map[string]string{
+		config + "/Preferences.xml": "<Preferences/>\n",
+		serverStagedPath(t, mig, "share:appdata", "files") + "/sonarr/config.xml": "<Config/>\n",
+		serverStagedPath(t, mig, "vm:Windows-11", "disk0"):                        "a disk image\n",
+	} {
+		if got, err := files.ReadFile(ctx, p, 1<<20); err != nil || string(got) != want {
+			t.Errorf("the copy at %s is %q: %v", p, got, err)
+		}
+	}
+	if plex := transferOf(mig, "app:plex-media-server"); plex.Error != "" || plex.OwnersKept != 2 {
+		t.Errorf("Plex's data came over as %+v", plex)
+	}
+	checkOwners(t, f, map[string][2]int{config: {1000, 1000}, config + "/Preferences.xml": {1000, 1000}})
+}
+
 // setDiskOwners gives the old disks' files, by their paths below where
 // they are mounted, numeric owners, as Unraid's are.
 func setDiskOwners(t *testing.T, f *flow, owners map[string][2]int) {
