@@ -224,6 +224,13 @@ func (f *flow) importAll(t *testing.T, id store.ID, names ...string) *changeset.
 	if err := f.m.promote(ctx, id, cs.ID, f.Admin, madeBy(plan.record)); err != nil {
 		t.Fatal(err)
 	}
+	// The change set's applied event promotes it too, and whichever comes
+	// first starts the load: settling before its job is there would find
+	// nothing to wait for.
+	waitFor(t, f, id, func(st MigrationStatus) bool {
+		r := importRecord(&st, cs.ID)
+		return r != nil && (r.Job != "" || r.State != "loading")
+	})
 	f.Settle(t)
 	return cs
 }
