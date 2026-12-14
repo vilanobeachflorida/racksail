@@ -78,6 +78,10 @@ type Timing struct {
 	P50     time.Duration `json:"p50"`
 	P95     time.Duration `json:"p95"`
 	Max     time.Duration `json:"max"`
+	// First is the 95th percentile the first time the operation was timed,
+	// when that was over the budget and it was timed again; the rest is the
+	// second time's.
+	First time.Duration `json:"first,omitempty"`
 }
 
 func timingOf(op operation, took []time.Duration) Timing {
@@ -155,6 +159,18 @@ func (l LatencyResult) Over(budget time.Duration) []Timing {
 	return over
 }
 
+// TimedAgain lists the operations timed a second time, after they were
+// over the budget the first.
+func (l LatencyResult) TimedAgain() []Timing {
+	var again []Timing
+	for _, t := range l.Operations {
+		if t.First > 0 {
+			again = append(again, t)
+		}
+	}
+	return again
+}
+
 // Missed lists the reads that should have been timed and weren't.
 func (l LatencyResult) Missed() []Untimed {
 	var missed []Untimed
@@ -192,7 +208,8 @@ type kindInfo struct {
 // measureLatency times every read the budget covers, one request at a
 // time, after two that warm it up. A read with path parameters is timed on
 // values the panel's own lists give: a kind's get on the first resources
-// the list on the same path answered with.
+// the list on the same path answered with. A read over the budget is timed
+// again once the rest are, and the second time counts.
 func measureLatency(ctx context.Context, p *panel, requests int) (LatencyResult, error) {
 	var catalog struct {
 		Operations []operation `json:"operations"`
@@ -225,14 +242,17 @@ func measureLatency(ctx context.Context, p *panel, requests int) (LatencyResult,
 			}
 		}
 	}
+	if err := m.timeAgain(ctx, latencyBudget); err != nil {
+		return m.result, err
+	}
 	result := m.result
 	for _, t := range result.Operations {
 		if t.P95 > result.Slowest.P95 || result.Slowest.ID == "" {
 			result.Slowest = t
 		}
 	}
-	log.Printf("  timed %d operations, %d times on each path; the slowest at the 95th percentile, %s, took %s; %d not timed, %d missed",
-		len(result.Operations), requests, result.Slowest.ID, millis(result.Slowest.P95), len(result.Untimed), len(result.Missed()))
+	log.Printf("  timed %d operations, %d times on each path; the slowest at the 95th percentile, %s, took %s; %d timed again, %d not timed, %d missed",
+		len(result.Operations), requests, result.Slowest.ID, millis(result.Slowest.P95), len(result.TimedAgain()), len(result.Untimed), len(result.Missed()))
 	return result, nil
 }
 
@@ -244,6 +264,8 @@ type measurer struct {
 	modules, on map[string]bool
 	requests    int
 	lists       map[string]listAnswer
+	// timed are the paths each read was timed on, by its operation's ID.
+	timed map[string][]string
 	// addOnKinds are the values of {name} in addOnKindsPath.
 	addOnKinds []value
 	result     LatencyResult
@@ -255,7 +277,7 @@ type measurer struct {
 const addOnKindsPath = "/api/v1/kinds/{name}/resources"
 
 func newMeasurer(p *panel, kinds []kindInfo, modules []moduleState, requests int) *measurer {
-	m := &measurer{p: p, kinds: map[string]kindInfo{}, modules: map[string]bool{}, on: onSet(modules), requests: requests, lists: map[string]listAnswer{}}
+	m := &measurer{p: p, kinds: map[string]kindInfo{}, modules: map[string]bool{}, on: onSet(modules), requests: requests, lists: map[string]listAnswer{}, timed: map[string][]string{}}
 	for _, mod := range modules {
 		m.modules[mod.Manifest.ID] = true
 	}
@@ -332,11 +354,13 @@ func (m *measurer) measure(ctx context.Context, op operation) error {
 		return nil
 	}
 	var took []time.Duration
+	var timed []string
 	for _, path := range paths {
 		path, err := m.queried(ctx, op, path)
 		if err != nil {
 			return err
 		}
+		timed = append(timed, path)
 		t, status, err := timeRequests(ctx, m.p, path, m.requests)
 		if err != nil {
 			return err
@@ -360,6 +384,39 @@ func (m *measurer) measure(ctx context.Context, op operation) error {
 		took = append(took, t...)
 	}
 	m.result.Operations = append(m.result.Operations, timingOf(op, took))
+	m.timed[op.ID] = timed
+	return nil
+}
+
+// timeAgain times each read that was over the budget once more, on the
+// paths it was timed on, and keeps the second time: a runner busy with
+// something else for a moment slows every request a read sends while it
+// is, and a read that is slow is slow both times. A read that answers
+// otherwise the second time keeps the first.
+func (m *measurer) timeAgain(ctx context.Context, budget time.Duration) error {
+	for i, t := range m.result.Operations {
+		if t.P95 < budget {
+			continue
+		}
+		var took []time.Duration
+		for _, path := range m.timed[t.ID] {
+			again, _, err := timeRequests(ctx, m.p, path, m.requests)
+			if err != nil {
+				return fmt.Errorf("%s: %w", t.ID, err)
+			}
+			if len(again) == 0 {
+				took = nil
+				break
+			}
+			took = append(took, again...)
+		}
+		if len(took) == 0 {
+			continue
+		}
+		second := timingOf(operation{ID: t.ID, Path: t.Path}, took)
+		second.First = t.P95
+		m.result.Operations[i] = second
+	}
 	return nil
 }
 

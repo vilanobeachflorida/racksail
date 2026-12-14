@@ -69,7 +69,16 @@ func (r *Report) Text() string {
 		}
 		if s.Latency != nil {
 			for _, t := range s.Latency.Over(latencyBudget) {
-				fmt.Fprintf(&b, "  over budget: %s (%s), %s at the 95th percentile, %s at most\n", t.ID, t.Path, millis(t.P95), millis(t.Max))
+				fmt.Fprintf(&b, "  over budget: %s (%s), %s at the 95th percentile, %s at most", t.ID, t.Path, millis(t.P95), millis(t.Max))
+				if t.First > 0 {
+					fmt.Fprintf(&b, ", after %s the first time", millis(t.First))
+				}
+				b.WriteString("\n")
+			}
+			for _, t := range s.Latency.TimedAgain() {
+				if t.P95 < latencyBudget {
+					fmt.Fprintf(&b, "  timed again: %s (%s), %s at the 95th percentile the first time, %s the second\n", t.ID, t.Path, millis(t.First), millis(t.P95))
+				}
 			}
 			writeUntimed(&b, *s.Latency)
 		}

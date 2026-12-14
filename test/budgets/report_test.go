@@ -56,8 +56,8 @@ func sampleReport(t *testing.T) *Report {
 	t.Helper()
 	latency := LatencyResult{
 		Operations: []Timing{
-			{ID: "listJobs", Path: "/api/v1/jobs", P95: 120 * time.Millisecond, Max: 130 * time.Millisecond},
-			{ID: "getCoreAccount", Path: "/api/v1/core/accounts/{id}", P95: 4 * time.Millisecond, Max: 5 * time.Millisecond},
+			{ID: "listJobs", Path: "/api/v1/jobs", P95: 120 * time.Millisecond, Max: 130 * time.Millisecond, First: 125 * time.Millisecond},
+			{ID: "getCoreAccount", Path: "/api/v1/core/accounts/{id}", P95: 4 * time.Millisecond, Max: 5 * time.Millisecond, First: 140 * time.Millisecond},
 		},
 		Untimed: []Untimed{
 			{ID: "getCoreUser", Kind: "core.user", Reason: whyMissing, Detail: "it had nothing to get, though its module is on"},
@@ -107,7 +107,8 @@ func TestReportSaysWhatWasMissedAndWhatWasntTimed(t *testing.T) {
 		"data, jobs: failed through known faults, which don't fail the run: Make an archive of the account (backups.archive, job_1)",
 		"not held to the budget: not Linux",
 		"list and get, coverage: timed 2 of the 10 lists and gets in the catalog; missed getCoreUser",
-		"over budget: listJobs (/api/v1/jobs), 120.0 ms at the 95th percentile, 130.0 ms at most",
+		"over budget: listJobs (/api/v1/jobs), 120.0 ms at the 95th percentile, 130.0 ms at most, after 125.0 ms the first time\n",
+		"timed again: getCoreAccount (/api/v1/core/accounts/{id}), 140.0 ms at the 95th percentile the first time, 4.0 ms the second\n",
 		"MISSED: getCoreUser, of core.user: it had nothing to get, though its module is on",
 		"not timed, they ask beyond the server: getWebSiteDns (it asks outside name servers)",
 		"not timed, programs read them rather than screens: getMonitoringPrometheus (a Prometheus server scrapes it; no screen reads it)",
@@ -143,7 +144,7 @@ func TestReportWritesTextAndJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := back.Scenarios[0].Latency
-	if len(back.Scenarios) != 1 || l.Operations[0].P95 != 120*time.Millisecond || back.Binary != r.Binary ||
+	if len(back.Scenarios) != 1 || l.Operations[0].P95 != 120*time.Millisecond || l.Operations[1].First != 140*time.Millisecond || back.Binary != r.Binary ||
 		len(l.Untimed) != 8 || l.Untimed[0].Reason != whyMissing || !l.Untimed[0].Missed() {
 		t.Errorf("report.json = %s", data)
 	}

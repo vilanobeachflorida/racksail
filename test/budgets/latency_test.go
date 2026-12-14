@@ -318,6 +318,74 @@ func TestMeasureLatencyTimesWhatTheDataGivesAndSaysWhyNotTheRest(t *testing.T) {
 	}
 }
 
+func TestReadsOverTheBudgetAreTimedAgain(t *testing.T) {
+	var mu sync.Mutex
+	calls := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls[r.URL.Path]++
+		n := calls[r.URL.Path]
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/operations":
+			json.NewEncoder(w).Encode(map[string]any{"operations": []operation{
+				{ID: "getQuick", Method: "GET", Path: "/api/v1/quick"},
+				{ID: "getBusy", Method: "GET", Path: "/api/v1/busy"},
+				{ID: "getSlow", Method: "GET", Path: "/api/v1/slow"},
+			}})
+			return
+		case "/api/v1/kinds":
+			w.Write([]byte(`{"kinds":[]}`))
+			return
+		case "/api/v1/modules":
+			w.Write([]byte(`{"modules":[]}`))
+			return
+		case "/api/v1/slow":
+			time.Sleep(latencyBudget + 10*time.Millisecond)
+		case "/api/v1/busy":
+			// Slow while it's timed the first time: the request that asks
+			// whether it needs query parameters, two that warm it up and
+			// the two timed.
+			if n <= 5 {
+				time.Sleep(latencyBudget + 10*time.Millisecond)
+			}
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	p := &panel{base: srv.URL, client: srv.Client()}
+
+	result, err := measureLatency(context.Background(), p, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Timing{}
+	for _, op := range result.Operations {
+		got[op.ID] = op
+	}
+	if quick := got["getQuick"]; quick.First != 0 || quick.P95 >= latencyBudget {
+		t.Errorf("a quick read was timed again or over the budget: %+v", quick)
+	}
+	if busy := got["getBusy"]; busy.First < latencyBudget || busy.P95 >= latencyBudget || busy.Samples != 2 {
+		t.Errorf("a read slow only the first time doesn't keep the second time: %+v", busy)
+	}
+	if slow := got["getSlow"]; slow.First < latencyBudget || slow.P95 < latencyBudget {
+		t.Errorf("a slow read isn't over the budget both times: %+v", slow)
+	}
+	if over := result.Over(latencyBudget); len(over) != 1 || over[0].ID != "getSlow" || result.Slowest.ID != "getSlow" {
+		t.Errorf("over the budget: %+v; the slowest, %s", over, result.Slowest.ID)
+	}
+	if again := result.TimedAgain(); len(again) != 2 {
+		t.Errorf("timed again: %+v", again)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls["/api/v1/quick"] != 5 || calls["/api/v1/busy"] != 9 || calls["/api/v1/slow"] != 9 {
+		t.Errorf("calls = %v", calls)
+	}
+}
+
 func TestMeasureLatencyNeedsTheCatalog(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"code":"core.internal"}`, http.StatusInternalServerError)
