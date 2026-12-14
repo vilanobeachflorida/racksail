@@ -369,9 +369,10 @@ var (
 
 // readDisks reads emhttp's disks.ini into the array's slots and the
 // pools': every section is a slot, with the disk in it by its ID, model
-// and serial joined with an underscore. Empty slots are left out. A data
-// disk the file gives no file system, as one written by hand for a server
-// that no longer starts may not, has the one disk.cfg sets for its slot.
+// and serial joined with an underscore. Empty slots are left out. A disk
+// the file gives no file system, as one written by hand for a server that
+// no longer starts may not, has the one disk.cfg sets for its slot, or its
+// pool's file in config/pools, encrypted or not.
 func (c *Config) readDisks(data []byte, pools map[string]map[string]string, disks map[string]string) {
 	byPool := map[string]*Pool{}
 	var order []string
@@ -423,6 +424,10 @@ func (c *Config) readDisks(data []byte, pools map[string]map[string]string, disk
 			}
 			if p.FileSystem == "" && d.FileSystem != "" {
 				p.FileSystem = d.FileSystem
+			}
+			if cfg := pools[pool]; cfg != nil && v["fsType"] == "" {
+				_, enc := fileSystem(cfg["diskFsType"])
+				d.Encrypted = d.Encrypted || enc
 			}
 			p.Devices = append(p.Devices, d)
 		}

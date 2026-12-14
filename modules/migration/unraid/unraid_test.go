@@ -927,6 +927,17 @@ size="976762552"
 	if _, err := buildPlan(c, Options{Parity: []string{"NEWPAR01"}}); err != nil {
 		t.Errorf("the plan: %v", err)
 	}
+	// So is whether they are encrypted: a pool's disks are as its file in
+	// config/pools says, as the array's are as disk.cfg says.
+	f.Config["pools/cache.cfg"] = []byte("diskFsType=\"luks:btrfs\"\n")
+	f.Config["disk.cfg"] = []byte("diskFsType.2=\"luks:btrfs\"\n")
+	p := planOf(t, f, Options{Parity: []string{"NEWPAR01"}})
+	if cache := itemOf(t, p, "pool:cache").Pool; cache.Type != "btrfs" || !cache.Encrypted || !p.encrypted["pool:cache"] || !hasWarning(p, "The pool cache is encrypted") {
+		t.Errorf("the encrypted pool is %+v", cache)
+	}
+	if array := itemOf(t, p, "pool:array").Pool; array.Encrypted || array.Disks[0].Encrypted || !array.Disks[1].Encrypted {
+		t.Errorf("the array with an encrypted disk is %+v", array)
+	}
 }
 
 func TestExtraParams(t *testing.T) {
