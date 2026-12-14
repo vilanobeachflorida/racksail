@@ -598,7 +598,6 @@
   "app.certificates.issuer": "Issuer",
   "app.certificates.usedBy": "Used by",
   "app.certificates.uploadedAs": "Uploaded as",
-  "app.certificates.panel": "The panel",
   "app.theme.description": "Edit every token of a theme and see it on real components in light and dark mode. The contrast checker shows what the panel checks when a theme is saved.",
   "app.theme.startFrom": "Start from",
   "app.theme.current": "The current theme",

@@ -586,7 +586,6 @@ export const certificateMessages = {
   issuer: m("app.certificates.issuer"),
   usedBy: m("app.certificates.usedBy"),
   uploadedAs: m("app.certificates.uploadedAs"),
-  panel: m("app.certificates.panel"),
 };
 
 /** The update settings: Racksail's releases and Debian's packages. */
