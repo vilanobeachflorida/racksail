@@ -173,10 +173,12 @@ func (d *denials) plan(r *AuditRecord) (on *denialRecord, write *AuditRecord) {
 }
 
 // window returns the actor's current window, starting a new one when the
-// last has ended.
+// last has ended. Callers stamp their refusals before they take turns, so
+// one stamped a moment before the window began still counts in it; one a
+// whole window earlier, as after the clock was set back, starts another.
 func (d *denials) window(key string, at time.Time) *actorDenials {
 	a := d.actors[key]
-	if a != nil && at.Sub(a.since) < d.limits.Window && !at.Before(a.since) {
+	if a != nil && at.Sub(a.since) < d.limits.Window && a.since.Sub(at) < d.limits.Window {
 		return a
 	}
 	if a != nil {

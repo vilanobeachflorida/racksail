@@ -250,6 +250,34 @@ func TestRememberedRefusalsAreBounded(t *testing.T) {
 	})
 }
 
+// Callers stamp their refusals before they take turns, so a refusal can
+// come stamped a moment before the window it counts in began. One a whole
+// window earlier, as after the clock was set back, starts another.
+func TestRefusalsOutOfOrderCountInTheirWindow(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	forEachLog(t, Options{}, func(t *testing.T, l *Log) {
+		ctx := context.Background()
+		refusal := AuditRecord{Actor: auth.Actor{Type: auth.ActorUser, ID: store.NewID("user")}, Action: "web.site.read", Subject: store.NewID("site"), Outcome: OutcomeDenied}
+		record := func(at time.Time) {
+			t.Helper()
+			refusal.Time = at
+			if err := l.Record(ctx, refusal); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, at := range []time.Time{now, now.Add(-2 * time.Microsecond), now.Add(time.Minute)} {
+			record(at)
+		}
+		if got := denied(t, l, Query{}); len(got) != 1 || got[0].Repeats != 2 {
+			t.Fatalf("refusals a moment apart, out of order = %+v, want one record with two repeats", got)
+		}
+		record(now.Add(-2 * time.Hour))
+		if got := denied(t, l, Query{}); len(got) != 2 {
+			t.Errorf("a refusal two hours earlier makes %d records, want a second", len(got))
+		}
+	})
+}
+
 // Refusals that come at once still make one record each, with every one of
 // them counted.
 func TestConcurrentRefusalsCountOnce(t *testing.T) {
