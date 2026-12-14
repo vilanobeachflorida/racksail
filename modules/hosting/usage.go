@@ -378,7 +378,8 @@ func (m *Module) evaluate(ctx context.Context, sub *store.Object[CustomerSpec, C
 			gone = append(gone, &standing{meter: meter, st: states[meter]})
 		}
 	}
-	// The levels are saved before anything is done about them: lifting or
+	// The levels are saved, and the states of meters the plan no longer
+	// limits deleted, before anything is done about them: lifting or
 	// taking a slowdown or suspension changes the customer, whose reconcile
 	// puts these levels in its status, and one that read the last round's
 	// would write them over this round's.
@@ -390,6 +391,11 @@ func (m *Module) evaluate(ctx context.Context, sub *store.Object[CustomerSpec, C
 	for _, s := range round {
 		if s.keep {
 			save(s)
+		}
+	}
+	for _, s := range gone {
+		if err := usage.DeleteState(ctx, sub.Scope.ID, s.meter); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	release := func(s *standing) {
@@ -423,11 +429,6 @@ func (m *Module) evaluate(ctx context.Context, sub *store.Object[CustomerSpec, C
 	for _, s := range round {
 		if s.keep && s.changed {
 			save(s)
-		}
-	}
-	for _, s := range gone {
-		if err := usage.DeleteState(ctx, sub.Scope.ID, s.meter); err != nil {
-			errs = append(errs, err)
 		}
 	}
 	if err := m.writeUsage(ctx, sub, limits, now); err != nil {

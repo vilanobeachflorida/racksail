@@ -848,6 +848,46 @@ func TestTwoLimitsOver(t *testing.T) {
 	}
 }
 
+// An account slowed down for a limit its new plan doesn't have is let go
+// by the next round, and its usage no longer says it is over.
+func TestLimitTheNewPlanDoesntHave(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	plan := e.plan(t, store.ServerScope(), starter)
+	unmetered := starter
+	unmetered.Name, unmetered.Code = "Unmetered", "unmetered"
+	unmetered.Limits = map[string]int64{MeterDisk: 5 * gib, MeterSites: 2}
+	other := e.plan(t, store.ServerScope(), unmetered)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	e.edge.served(e.site(t, acct, "acme.example"), 60*gib)
+	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
+	if err := e.m.Round(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	c := e.get(t, cust)
+	if !c.Status.Throttled {
+		t.Fatalf("an account over its bandwidth = %+v", c.Status)
+	}
+	spec := c.Spec
+	spec.Plan = other
+	e.MustApply(t, changeset.Request{Title: "Move to a plan without a bandwidth limit", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Customer.Name(), ID: cust, Spec: modulestest.JSON(t, spec), Revision: c.Revision,
+	}}})
+	if err := e.m.Round(ctx, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	c = e.get(t, cust)
+	if c.Spec.Throttle != nil || c.Status.Throttled {
+		t.Errorf("the slowdown on the new plan = %+v", c.Spec.Throttle)
+	}
+	if line := usageLine(c.Status.Usage, MeterBandwidth); line == nil || line.Level != LevelOK || line.Limit != nil || line.Since != nil {
+		t.Errorf("the bandwidth on the new plan = %+v", line)
+	}
+}
+
 // Changing a plan that accounts are on keeps a reseller's customers within
 // its allocation, and brings what they and the reseller show up to date.
 func TestPlanChangeWithinAllocation(t *testing.T) {
