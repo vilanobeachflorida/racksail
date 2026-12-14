@@ -401,6 +401,21 @@ func TestNotCWP(t *testing.T) {
 	_ = remote.User
 }
 
+// A CWP release that keeps no version file is told apart by the script
+// its version is checked with, and its plan names no version.
+func TestCWPWithoutVersionFile(t *testing.T) {
+	files := changed(t, map[string]string{"files" + VersionScript: "#!/bin/sh\n"})
+	delete(files, "files"+VersionFile)
+	imp, _ := openOn(t, "192.0.2.19", files, Queries)
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("a scan of CWP without %s = %v", VersionFile, err)
+	}
+	if inv.Source.Product != Name || inv.Source.Version != "" || len(inv.Accounts) == 0 {
+		t.Errorf("the scan found %+v with %d accounts", inv.Source, len(inv.Accounts))
+	}
+}
+
 // changed is the CWP fixture with some of its files replaced or added, by
 // their paths in the fixture.
 func changed(t *testing.T, files map[string]string) remote.MemFS {

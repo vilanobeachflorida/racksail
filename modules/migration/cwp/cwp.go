@@ -33,16 +33,19 @@ const Name = "cwp"
 // Where CWP keeps things.
 const (
 	VersionFile = "/usr/local/cwpsrv/htdocs/resources/admin/include/version.php"
-	vhostDir    = "/usr/local/apache/conf.d/vhosts"
-	zoneDir     = "/var/named"
-	cronDir     = "/var/spool/cron"
-	certDir     = "/etc/pki/tls/certs"
-	keyDir      = "/etc/pki/tls/private"
-	vmailDir    = "/var/vmail"
-	ftpPasswd   = "/etc/pure-ftpd/pureftpd.passwd"
-	mysqlBin    = "/usr/bin/mysql"
-	dumpBin     = "/usr/bin/mysqldump"
-	phpBin      = "/usr/local/bin/php"
+	// VersionScript is the script CWP's version is checked with, which
+	// tells CWP apart where no version file says which release it is.
+	VersionScript = "/usr/local/cwpsrv/htdocs/resources/scripts/cwp_version"
+	vhostDir      = "/usr/local/apache/conf.d/vhosts"
+	zoneDir       = "/var/named"
+	cronDir       = "/var/spool/cron"
+	certDir       = "/etc/pki/tls/certs"
+	keyDir        = "/etc/pki/tls/private"
+	vmailDir      = "/var/vmail"
+	ftpPasswd     = "/etc/pure-ftpd/pureftpd.passwd"
+	mysqlBin      = "/usr/bin/mysql"
+	dumpBin       = "/usr/bin/mysqldump"
+	phpBin        = "/usr/local/bin/php"
 )
 
 // Queries are what the importer asks CWP's MariaDB, by name. They select
@@ -243,10 +246,19 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
-		return nil, ErrNotCWP.New("host", host, "reason", "it has no "+VersionFile)
+	if ok {
+		srv.version = ParseVersion(ver)
+	} else {
+		// A release that keeps no version file still has the script its
+		// version is checked with, and the plan names no version.
+		_, script, err := im.s.ReadFile(ctx, VersionScript)
+		if err != nil {
+			return nil, err
+		}
+		if !script {
+			return nil, ErrNotCWP.New("host", host, "reason", "it has neither "+VersionFile+" nor "+VersionScript)
+		}
 	}
-	srv.version = ParseVersion(ver)
 	basics, err := im.s.ReadFiles(ctx, []string{"/etc/hostname", "/etc/passwd", ftpPasswd})
 	if err != nil {
 		return nil, err
