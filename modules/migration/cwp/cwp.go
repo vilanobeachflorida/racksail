@@ -648,6 +648,7 @@ func (srv *server) inventory() (*hooks.ImportInventory, map[string]htaccess.Resu
 		*list = append(*list, it)
 		return true
 	}
+	srv.unowned()
 	plans := map[string]string{}
 	for _, p := range srv.packages {
 		limits := map[string]int64{}
@@ -713,6 +714,44 @@ func (srv *server) inventory() (*hooks.ImportInventory, map[string]htaccess.Resu
 		inv.Warnings = inv.Warnings[:500]
 	}
 	return inv, reports
+}
+
+// systemDatabases are MariaDB's own databases and CWP's, which belong to
+// no account.
+var systemDatabases = []string{"information_schema", "mysql", "performance_schema", "sys", "root_cwp", "postfix", "oauthv2", "roundcube"}
+
+// unowned warns of what CWP keeps that belongs to no account, and so
+// doesn't come over: databases with tables and the users of accounts'
+// databases whose names don't start with an account's name and an
+// underscore, as root's own may not, and mail domains no account has.
+func (srv *server) unowned() {
+	ownedBy := func(name string, exact bool) bool {
+		return slices.ContainsFunc(srv.accounts, func(a account) bool { return exact && name == a.name || strings.HasPrefix(name, a.name+"_") })
+	}
+	for _, d := range srv.databases {
+		if !ownedBy(d[0], false) && !slices.Contains(systemDatabases, d[0]) && srv.dbSizes[d[0]] > 0 {
+			srv.warn("", "The database %s belongs to no account, as its name doesn't start with an account's name and an underscore, so it doesn't come over; copy it by hand", d[0])
+		}
+	}
+	warned := map[string]bool{}
+	for _, g := range srv.grants {
+		if warned[g.user] || ownedBy(g.user, true) || !ownedBy(g.db, false) {
+			continue
+		}
+		warned[g.user] = true
+		srv.warn("", "The database user %s has grants on %s but belongs to no account, as its name doesn't start with an account's name and an underscore, "+
+			"so it doesn't come over; create it again here", g.user, g.db)
+	}
+	var domains []string
+	for d := range srv.mailDomains {
+		if srv.owner(d) == "" {
+			domains = append(domains, d)
+		}
+	}
+	slices.Sort(domains)
+	for _, d := range domains {
+		srv.warn("", "The mail domain %s belongs to no account, as no account has the domain, so it doesn't come over with its mailboxes", d)
+	}
 }
 
 func hostname(h string) string {

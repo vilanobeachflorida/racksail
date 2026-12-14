@@ -733,3 +733,51 @@ func TestMailboxWithoutMaildir(t *testing.T) {
 		t.Errorf("the transfers copy noreply@example.com's mail: %+v", ts)
 	}
 }
+
+// What belongs to no account doesn't come over, and the plan says so
+// rather than leaving it behind unmentioned: a database root made by
+// hand, without an account's name and an underscore before its own, the
+// user a site signs in to an account's database with that has no such
+// name either, and a mail domain whose web domain is gone. MariaDB's and
+// CWP's own databases and users, and databases without tables, go
+// unmentioned.
+func TestWhatBelongsToNoAccount(t *testing.T) {
+	read := func(p string) string {
+		data, err := fs.ReadFile(fixtures.CWP(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	all := strings.Repeat("\tY", 19) + "\n"
+	files := changed(t, map[string]string{
+		"mysql/databases.tsv": read("mysql/databases.tsv") + "wordpress\tutf8mb4\ntest\tlatin1\noauthv2\tutf8\nroundcube\tutf8\nsys\tutf8mb4\n",
+		"mysql/databaseSizes.tsv": read("mysql/databaseSizes.tsv") + "wordpress\t2097152\noauthv2\t16384\nroundcube\t425984\nsys\t16384\n" +
+			"mysql\t2424832\nroot_cwp\t163840\npostfix\t98304\n",
+		"mysql/databaseUsers.tsv": read("mysql/databaseUsers.tsv") + "roundcube\tlocalhost\t*0F2E8E1B0C6C4A1E3A2C5D6B7A8F9E0D1C2B3A4F\n" +
+			"wpuser\tlocalhost\t*6C8989366EAF75BB670AD8EA7A7FC1176A95CEF4\n",
+		"mysql/databaseGrants.tsv": read("mysql/databaseGrants.tsv") + "roundcube\tlocalhost\troundcube" + all + "wpuser\tlocalhost\tacme\\_wp" + all,
+		"mysql/mailDomains.tsv":    read("mysql/mailDomains.tsv") + "gone.example.org\t1\n",
+		"mysql/mailboxes.tsv": read("mysql/mailboxes.tsv") +
+			"info@gone.example.org\t$1$cwpsalt4$gGPBA94Hj/TESkhVd7J6g/\tInfo\tgone.example.org/info/\t0\tgone.example.org\t1\n",
+	})
+	imp, _ := openOn(t, "192.0.2.19", files, Queries)
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, w := range inv.Warnings {
+		if strings.Contains(w.Message, "belongs to no account") {
+			said = append(said, w.Message)
+		}
+	}
+	for _, want := range []string{"The database wordpress ", "The database user wpuser has grants on acme_wp ", "The mail domain gone.example.org "} {
+		if !slices.ContainsFunc(said, func(m string) bool { return strings.HasPrefix(m, want) }) {
+			t.Errorf("no warning starts %q: %q", want, said)
+		}
+	}
+	if len(said) != 3 {
+		t.Errorf("the warnings of what belongs to no account are %q", said)
+	}
+}

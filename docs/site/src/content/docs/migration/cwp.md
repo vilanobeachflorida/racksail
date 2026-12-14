@@ -38,6 +38,7 @@ Certificates come over while they are valid, so the sites keep theirs through th
 - **What stays behind.** Items no module here imports, such as DNS zones while the DNS module is off, are listed with their type.
 - **Owners.** An account whose owner's username is taken here comes over without a user for its owner, and the plan says so.
 - **Mail that was turned off.** Mail domains and mailboxes CWP had turned off come over receiving mail, and the plan says which.
+- **What belongs to no account.** A database or database user whose name doesn't start with an account's name and an underscore, such as one made by hand as root, and a mail domain no account has stay behind, and the plan lists them for you to copy or set up by hand.
 - **Records outside a zone**, and record types the archive doesn't carry, such as `HINFO`, are listed and left out.
 
 A site whose document root is inside another's, such as a subdomain in `public_html/shop`, is copied as a site of its own and left out of the other's copy.
