@@ -1,7 +1,6 @@
 package architecture
 
 import (
-	"os/exec"
 	"path"
 	"regexp"
 	"slices"
@@ -16,17 +15,11 @@ import (
 // in it doesn't count. A copy of the sources without git skips the test.
 func trackedFiles(t *testing.T) []string {
 	t.Helper()
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git isn't installed")
-	}
-	cmd := exec.Command(git, "ls-files", "-z")
-	cmd.Dir = repoRoot
-	out, err := cmd.Output()
+	out, err := gitInRepository(t)("ls-files", "-z")
 	if err != nil {
 		t.Skipf("git can't list the repository's files: %v", err)
 	}
-	return slices.DeleteFunc(strings.Split(string(out), "\x00"), func(s string) bool { return s == "" })
+	return slices.DeleteFunc(strings.Split(out, "\x00"), func(s string) bool { return s == "" })
 }
 
 // goPackages lists the directories of the tracked Go packages, as the go

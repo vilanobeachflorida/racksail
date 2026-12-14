@@ -96,16 +96,7 @@ func TestUnpushedCommitSubjectsAreShort(t *testing.T) {
 			t.Errorf("%s doesn't say subject lines are %s, the rule this test checks", doc, subjectRule)
 		}
 	}
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git isn't installed")
-	}
-	run := func(args ...string) (string, error) {
-		cmd := exec.Command(git, args...)
-		cmd.Dir = "../.."
-		out, err := cmd.Output()
-		return string(out), err
-	}
+	run := gitInRepository(t)
 	if _, err := run("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"); err != nil {
 		t.Skip("there's no origin/main to compare with")
 	}

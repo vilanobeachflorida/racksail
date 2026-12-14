@@ -13,7 +13,7 @@ The operations cover:
 
 - users and groups, including picking free account IDs;
 - files and directories, archives (tar, tar.gz, tar.zst and zip) packed and unpacked without following links out of the directory;
-- systemd units, slices, sockets, timers and drop-ins, starting and stopping them, their status, resource limits and the journal;
+- systemd units, slices, sockets, timers and drop-ins, with the resource limits they set, starting and stopping them, their status and the journal;
 - packages from Debian and pinned vendor repositories, upgrades that leave held packages be, and vendor archives checked against a checksum or the vendor's signature before they are unpacked into a versioned directory under `/opt/racksail`;
 - Btrfs subvolumes, quotas, snapshots and send streams, mounts, disks and their SMART health;
 - the firewall, network configuration, sysctl, processes and certificates;
@@ -35,7 +35,7 @@ A few rules keep a panel that was taken over from taking the server:
 
 Every operation can run in check mode, where it reports exactly what it would change, such as the packages and their download sizes, without changing anything. The panel's previews come from check mode. Operations are idempotent: running one again when the machine already matches changes nothing, so retries are always safe.
 
-The whole list, with every input and output, is the agent protocol, published as `spec/agent-protocol.json`. Its version, which the agent's health check reports, says what a panel of another release can expect: the major version changes when a panel of an earlier one can no longer call an operation as it did, such as when an operation's input gains a field it must send, and the minor version when operations or optional fields are added. A cluster part way through an upgrade refuses such calls from servers not yet upgraded, and says so, until they are.
+The whole list, with every input and output, is the agent protocol, published as `spec/agent-protocol.json`. Its version, which the agent's health check reports, says what a panel of another release can expect: the major version changes when a panel of an earlier one can no longer call an operation as it did, such as when an operation is gone or its input gains a field it must send, and the minor version when operations or optional fields are added. A cluster part way through an upgrade refuses such calls from servers not yet upgraded, and says so, until they are.
 
 ## The audit trail
 

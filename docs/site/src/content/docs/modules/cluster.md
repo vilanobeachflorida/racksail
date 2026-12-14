@@ -133,7 +133,7 @@ The command does each step through the agent's operations, in its own process, s
 
 ## Versions and upgrades
 
-Each server's release is checked against the panel's. Upgrade the panel first, then the servers one at a time: a server one minor release behind the panel keeps working meanwhile, since the agent protocol only ever adds operations, though accounts move only to servers on the panel's release. A server further behind, of another major release or newer than the panel shows **Too far apart** or **Newer than the panel**; placement passes it over, and the panel makes no calls to it but the upgrade until it is upgraded.
+Each server's release is checked against the panel's. Upgrade the panel first, then the servers one at a time: a server one minor release behind the panel keeps working meanwhile, though accounts move only to servers on the panel's release. A server further behind, of another major release or newer than the panel shows **Too far apart** or **Newer than the panel**; placement passes it over, and the panel makes no calls to it but the upgrade until it is upgraded.
 
 **Upgrade** on a server's screen installs the panel's own release there; its preview lists the download, the snapshots and the restart on that server. The server's agent downloads the binary for its architecture, checks it against the release's signed manifest, takes snapshots of the system first and puts the old binary back by itself if the new one doesn't come back healthy. The panel waits up to five minutes for the agent to reconnect on the new release. A panel running a development build can't upgrade servers, since only a published release can be installed.
 

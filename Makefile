@@ -154,8 +154,14 @@ lint: fmt-check vet staticcheck $(UI_DEPS)
 
 test: go-test ui-test
 
+# go test reuses a package's last result while its code and the files its
+# tests read stay the same, and what git answers from isn't among them. The
+# docs' tests ask git which commits aren't pushed yet and which files it
+# tracks, so they run afresh, or a commit made since their last run would
+# go unchecked.
 go-test:
 	$(GO) test ./...
+	$(GO) test -count=1 ./docs/architecture
 
 ui-test: $(UI_DEPS)
 	cd ui && $(NPM) test

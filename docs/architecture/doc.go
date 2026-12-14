@@ -6,7 +6,8 @@
 //   - the commit rules in conventions.md are those the Sign-off workflow
 //     enforces and the contributing guides repeat, and the commits that
 //     aren't pushed yet keep them: their subjects are short, and merges
-//     keep none of the conflict notes git adds;
+//     keep none of the conflict notes git adds. make check runs these
+//     tests afresh, since go test doesn't see the commits change;
 //   - decision R4 names every license the license check lets through, and
 //     decision D1 every directory of Racksail's the installer makes, the
 //     system disk mounts and the core names;
@@ -24,5 +25,10 @@
 //     internals.md says;
 //   - the paths of the API, the operations, the agent's operations, and the
 //     error codes, kinds, prefixes and events these documents and the
-//     site's pages give as examples are ones the code has.
+//     site's pages give as examples are ones the code has;
+//   - what these documents, the site's pages and the code's comments say
+//     of the agent protocol's versions is agent.ProtocolVersion's rule;
+//   - these documents, the site's pages and the comments of the code above
+//     the system layer speak of systemctl set-property only while Racksail
+//     uses it.
 package architecture
