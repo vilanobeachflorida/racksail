@@ -10,6 +10,7 @@ package publishingapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -148,7 +150,8 @@ func register(a huma.API, svc *modules.Services) {
 		Description: "Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after " +
 			"its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. " +
 			"Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from. " +
-			"A dry run checks that the edge would renew it.",
+			"The audit log records each renewal asked for, and each that couldn't start, as core.certificate.renew. " +
+			"A dry run checks that the edge would renew it, and records nothing.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermCertificateRenew), Risk: store.RiskLow})
 	huma.Register(a, op, func(ctx context.Context, in *renewInput) (*renewOutput, error) {
@@ -168,11 +171,16 @@ func register(a huma.API, svc *modules.Services) {
 			return nil, err
 		}
 		i := slices.IndexFunc(certs, func(c edge.Certificate) bool { return c.Subject == in.Subject && c.Bundle == "" })
-		switch {
-		case i < 0:
+		if i < 0 {
 			return nil, ErrNoCertificate.New("subject", in.Subject)
-		case !certs[i].Renewable:
-			return nil, ErrNotRenewable.New("subject", in.Subject)
+		}
+		cert := certs[i]
+		if !cert.Renewable {
+			err := ErrNotRenewable.New("subject", in.Subject)
+			if !in.DryRun {
+				auditRenewal(ctx, svc, cert, err)
+			}
+			return nil, err
 		}
 		return api.Keyed(ctx, "renewEdgeCertificate", in.KeyedParams, func() (*renewOutput, error) {
 			out := &renewOutput{}
@@ -180,13 +188,49 @@ func register(a huma.API, svc *modules.Services) {
 			if in.DryRun {
 				return out, nil
 			}
-			if err := renewer.RenewCertificate(ctx, in.Subject); err != nil {
-				if errors.Is(err, fs.ErrNotExist) {
-					return nil, ErrNoCertificate.Wrap(err, "subject", in.Subject)
-				}
-				return nil, ErrRenewFailed.Wrap(err, "subject", in.Subject, "reason", err.Error())
+			err := renewer.RenewCertificate(ctx, in.Subject)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				err = ErrNoCertificate.Wrap(err, "subject", in.Subject)
+			case err != nil:
+				err = ErrRenewFailed.Wrap(err, "subject", in.Subject, "reason", err.Error())
+			}
+			auditRenewal(ctx, svc, cert, err)
+			if err != nil {
+				return nil, err
 			}
 			return out, nil
 		})
 	})
+}
+
+// renewal is what the audit log keeps of a renewal: the certificate, the
+// names it is for and the resources whose routes use it.
+type renewal struct {
+	Subject string     `json:"subject"`
+	Names   []string   `json:"names,omitempty"`
+	Owners  []store.ID `json:"owners,omitempty"`
+}
+
+// auditRenewal records that someone had the edge renew a certificate, or
+// tried to: failed, with the reason, when cause isn't nil. The renewal
+// goes on by then, so a record that can't be written is logged rather
+// than failing the request.
+func auditRenewal(ctx context.Context, svc *modules.Services, cert edge.Certificate, cause error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if svc == nil || svc.Audit == nil || !ok {
+		return
+	}
+	details, _ := json.Marshal(renewal{Subject: cert.Subject, Names: cert.Names, Owners: cert.Owners})
+	rec := events.AuditRecord{
+		Actor: *actor, Action: string(PermCertificateRenew), Scope: store.ServerScope(), Outcome: events.OutcomeSuccess,
+		Summary: "Started renewing the certificate for " + cert.Subject, Details: details, RequestID: events.RequestID(ctx),
+	}
+	if cause != nil {
+		rec.Outcome, rec.Reason = events.OutcomeFailed, i18n.From(cause).Message
+		rec.Summary = "Renew the certificate for " + cert.Subject
+	}
+	if err := svc.Audit.Record(context.WithoutCancel(ctx), rec); err != nil && svc.Log != nil {
+		svc.Log.Error("writing an audit record", "action", rec.Action, "error", err)
+	}
 }

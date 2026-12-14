@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -52,7 +53,13 @@ func (k *keeping) RenewCertificate(_ context.Context, subject string) error {
 
 func server(t *testing.T, actor *auth.Actor, router edge.Router) http.Handler {
 	t.Helper()
-	svc := &modules.Services{Authorizer: auth.NewRoleAuthorizer(nil), Edge: router}
+	return serverAuditing(t, actor, router, nil)
+}
+
+// serverAuditing is server with an audit log.
+func serverAuditing(t *testing.T, actor *auth.Actor, router edge.Router, audit events.AuditLog) http.Handler {
+	t.Helper()
+	svc := &modules.Services{Authorizer: auth.NewRoleAuthorizer(nil), Edge: router, Audit: audit}
 	return api.New(api.Options{Auth: signedIn{actor}, Services: svc, Log: slog.New(slog.DiscardHandler)}).Handler()
 }
 
@@ -152,5 +159,77 @@ func TestNoEdgeNoCertificates(t *testing.T) {
 	}
 	if code, body := do(t, server(t, admin, edge.NewTable()), http.MethodGet, "/api/v1/edge/certificates"); code != http.StatusServiceUnavailable {
 		t.Errorf("a table alone = %d %s", code, body)
+	}
+}
+
+// Every renewal asked for is in the audit log, with the certificate and
+// the names it is for, and so is every one that couldn't start, with why;
+// a dry run changes nothing and records nothing.
+func TestRenewalsAreAudited(t *testing.T) {
+	site := store.NewID("site")
+	k := &keeping{Table: edge.NewTable(), certs: []edge.Certificate{
+		{Subject: "shop.example.com", Names: []string{"shop.example.com"}, Source: "acme", Status: edge.CertValid, Owners: []store.ID{site}, Renewable: true},
+		{Subject: "cert_01", Names: []string{"old.example.com"}, Source: "uploaded", Status: edge.CertValid},
+	}}
+	admin := person(auth.Grant{Role: auth.RoleAdmin, Scope: store.ServerScope()})
+	log := events.NewMemory(100)
+	h := serverAuditing(t, admin, k, log)
+	records := func() []events.AuditRecord {
+		t.Helper()
+		out, _, err := log.QueryAudit(context.Background(), events.Query{Types: []string{"core.certificate.renew"}, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	if code, body := do(t, h, http.MethodPost, "/api/v1/edge/certificates/shop.example.com/renew?dryRun=true"); code != http.StatusOK {
+		t.Fatalf("a dry run = %d %s", code, body)
+	}
+	if code, _ := do(t, h, http.MethodPost, "/api/v1/edge/certificates/cert_01/renew?dryRun=true"); code != http.StatusConflict {
+		t.Fatalf("a dry run of one the edge doesn't renew = %d", code)
+	}
+	if got := records(); len(got) != 0 {
+		t.Fatalf("dry runs recorded %+v", got)
+	}
+
+	if code, body := do(t, h, http.MethodPost, "/api/v1/edge/certificates/shop.example.com/renew"); code != http.StatusOK {
+		t.Fatalf("renew = %d %s", code, body)
+	}
+	got := records()
+	if len(got) != 1 {
+		t.Fatalf("records = %+v", got)
+	}
+	r := got[0]
+	if r.Outcome != events.OutcomeSuccess || r.Actor.ID != admin.ID || r.Scope != store.ServerScope() || !strings.Contains(r.Summary, "shop.example.com") {
+		t.Errorf("the renewal is recorded as %+v", r)
+	}
+	var details struct {
+		Subject string
+		Names   []string
+		Owners  []store.ID
+	}
+	if err := json.Unmarshal(r.Details, &details); err != nil || details.Subject != "shop.example.com" || len(details.Owners) != 1 || details.Owners[0] != site {
+		t.Errorf("the record's details: %s, %v", r.Details, err)
+	}
+
+	k.fail = errors.New("the edge isn't serving")
+	if code, _ := do(t, h, http.MethodPost, "/api/v1/edge/certificates/shop.example.com/renew"); code != http.StatusBadGateway {
+		t.Fatalf("a renewal the edge refuses = %d", code)
+	}
+	if code, _ := do(t, h, http.MethodPost, "/api/v1/edge/certificates/cert_01/renew"); code != http.StatusConflict {
+		t.Fatalf("renewing one the edge doesn't renew = %d", code)
+	}
+	got = records()
+	if len(got) != 3 {
+		t.Fatalf("records = %+v", got)
+	}
+	for _, r := range got[:2] {
+		if r.Outcome != events.OutcomeFailed || r.Reason == "" {
+			t.Errorf("a renewal that couldn't start is recorded as %+v", r)
+		}
+	}
+	if !strings.Contains(got[0].Summary, "cert_01") || !strings.Contains(got[1].Reason, "the edge isn't serving") {
+		t.Errorf("the failures are recorded as %+v", got[:2])
 	}
 }

@@ -1,7 +1,10 @@
 package hooks_test
 
 import (
+	"go/parser"
+	"go/token"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
@@ -11,8 +14,11 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/all"
 
-	// The core's operations beside what they serve are checked too.
+	// The core's operations beside what they serve are checked too, every
+	// package the binary adds them from (TestEveryExtensionIsChecked).
+	_ "github.com/vilanobeachflorida/racksail/internal/edge/publishing/publishingapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/hooks/hooksapi"
+	_ "github.com/vilanobeachflorida/racksail/internal/installer/setupapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/modules/modulesapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/notify/notifyapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/recipes/recipesapi"
@@ -40,6 +46,8 @@ var outsidePipeline = map[string]string{
 	"keepVmsUpload":        "puts an upload for import together in its owner's imports directory; a machine is made from the file when its vms.machine resource is created, through the pipeline",
 	"openMailWebmail":      "signs the caller in to a mailbox's webmail with a token that expires; nothing Racksail manages changes, and the audit log records it",
 	"enrollStorageZFSKey":  "asks the firmware to enroll the key ZFS's module is signed with, at the next start, with a one-time password, a credential; the audit log records it",
+	"renewEdgeCertificate": "has the edge renew a certificate it obtains and renews on its own anyway, ahead of its schedule; nothing Racksail manages changes, and the audit log records it",
+	"saveSetupWizard":      "marks the setup wizard's steps, which only say how far the wizard got; each step's settings go through the pipeline, and the audit log records each save",
 
 	// The web module: a site's files arrive before the deploy that uses
 	// them, and a Git host's push asks for changes the webhook submits.
@@ -208,6 +216,39 @@ func TestEveryOperationHasHookPoints(t *testing.T) {
 	for id := range outsidePipeline {
 		if !slices.ContainsFunc(srv.Catalog(), func(op api.Operation) bool { return op.ID == id }) {
 			t.Errorf("%s is allowed outside the pipeline but doesn't exist any more", id)
+		}
+	}
+}
+
+// The operations the binary adds beside what they serve are only checked
+// above if this test imports their packages, so it imports every package
+// the binary imports for them.
+func TestEveryExtensionIsChecked(t *testing.T) {
+	fset := token.NewFileSet()
+	imports := func(file string) []string {
+		t.Helper()
+		f, err := parser.ParseFile(fset, file, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, imp := range f.Imports {
+			path, err := strconv.Unquote(imp.Path.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, path)
+		}
+		return out
+	}
+	binary := imports("../../cmd/racksail/operations.go")
+	if len(binary) == 0 {
+		t.Fatal("the binary imports no operations")
+	}
+	checked := imports("coverage_test.go")
+	for _, path := range binary {
+		if !slices.Contains(checked, path) {
+			t.Errorf("the binary adds the operations of %s, which this test doesn't import", path)
 		}
 	}
 }

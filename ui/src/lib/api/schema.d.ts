@@ -7707,7 +7707,7 @@ export interface paths {
         put?: never;
         /**
          * Renew a certificate now
-         * @description Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from. A dry run checks that the edge would renew it.
+         * @description Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from. The audit log records each renewal asked for, and each that couldn't start, as core.certificate.renew. A dry run checks that the edge would renew it, and records nothing.
          */
         post: operations["renewEdgeCertificate"];
         delete?: never;
