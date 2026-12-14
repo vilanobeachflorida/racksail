@@ -562,6 +562,11 @@ func TestStoppedBuildsStartAgainAndCanceledOnesSaySo(t *testing.T) {
 	for {
 		jobs := buildJobs(t, e)
 		if len(jobs) == 1 && jobs[0].State.Done() {
+			// The builder hears how the job ended once its end is stored,
+			// and records then that the build is queued again.
+			if _, err := e.Queue.Wait(context.Background(), jobs[0].ID); err != nil {
+				t.Fatal(err)
+			}
 			break
 		}
 		if time.Now().After(deadline) {
