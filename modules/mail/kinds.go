@@ -68,6 +68,9 @@ type ServerStatus struct {
 	Hostname    string            `json:"hostname,omitempty" doc:"The mail hostname in use"`
 	Certificate ServerCertificate `json:"certificate,omitzero" doc:"The certificate in use"`
 	Services    []ServiceState    `json:"services,omitempty" doc:"The state of each of the mail services"`
+	// ZonesCheckedAt is when the mail hostname's records were last asked
+	// for in the zones made since; the next reconcile asks from then.
+	ZonesCheckedAt *time.Time `json:"zonesCheckedAt,omitempty" doc:"When the mail hostname's records last went into the zones made since they were looked for before"`
 }
 
 // ServiceState is how one service of the mail server is doing.
@@ -194,6 +197,9 @@ type DomainStatus struct {
 	// Elsewhere says.
 	Outbound  string `json:"outbound,omitempty" doc:"The server's address the domain's mail leaves from now: the one its settings name, its account's own or the server's for outgoing mail; empty when it leaves from the address of the default route"`
 	Elsewhere bool   `json:"outboundElsewhere,omitempty" doc:"Whether the address the domain's settings name carries another account's mail now, so the domain's mail leaves from another"`
+	// ZonesCheckedAt is when the domain last asked for its records in the
+	// zones made since it asked before; the next reconcile asks from then.
+	ZonesCheckedAt *time.Time `json:"zonesCheckedAt,omitempty" doc:"When the domain last put its records in the zones made since it looked before"`
 }
 
 // RotateOutput says what a DKIM rotation did.

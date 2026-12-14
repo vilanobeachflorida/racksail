@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -18,8 +19,11 @@ type DNS struct {
 	// Err, when set, is what every call answers.
 	Err error
 
-	mu       sync.Mutex
-	zones    []capabilities.DNSZone
+	mu    sync.Mutex
+	zones []capabilities.DNSZone
+	// created is when each zone was added, which requests for new zones go
+	// by.
+	created  map[store.ID]time.Time
 	owned    map[store.ID][]capabilities.DNSRecord
 	added    []capabilities.DNSRecord
 	public   []capabilities.DNSRecord
@@ -30,12 +34,9 @@ var _ capabilities.DNSRecords = (*DNS)(nil)
 
 // NewDNS returns a fake serving the zones named, with no records.
 func NewDNS(zones ...string) *DNS {
-	d := &DNS{owned: map[store.ID][]capabilities.DNSRecord{}}
+	d := &DNS{owned: map[store.ID][]capabilities.DNSRecord{}, created: map[store.ID]time.Time{}}
 	for _, z := range zones {
-		d.zones = append(d.zones, capabilities.DNSZone{
-			ID: store.NewID("zone"), Name: z, Scope: store.ServerScope(),
-			Nameservers: []string{"ns1." + z, "ns2." + z},
-		})
+		d.add(z, store.ServerScope())
 	}
 	return d
 }
@@ -44,10 +45,16 @@ func NewDNS(zones ...string) *DNS {
 func (d *DNS) AddZone(name string, scope store.Scope) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.zones = append(d.zones, capabilities.DNSZone{
+	d.add(name, scope)
+}
+
+func (d *DNS) add(name string, scope store.Scope) {
+	z := capabilities.DNSZone{
 		ID: store.NewID("zone"), Name: name, Scope: scope,
 		Nameservers: []string{"ns1." + name, "ns2." + name},
-	})
+	}
+	d.zones = append(d.zones, z)
+	d.created[z.ID] = time.Now()
 }
 
 // AddRecord adds a record as a person would, owned by nobody.
@@ -165,8 +172,8 @@ func (d *DNS) Ensure(ctx context.Context, rd store.Reader, req capabilities.DNSR
 		kept = append(kept, r)
 	}
 	if req.NewZones {
-		// Only the zones that hold none of the owner's records get them;
-		// its records elsewhere stay as they are.
+		// Only the zones created since the owner last asked that hold none
+		// of its records get them; its records elsewhere stay as they are.
 		held := map[store.ID]bool{}
 		for _, r := range d.owned[req.Owner.ID] {
 			if z, ok := d.zoneOf(r.Name); ok {
@@ -174,7 +181,7 @@ func (d *DNS) Ensure(ctx context.Context, rd store.Reader, req capabilities.DNSR
 			}
 		}
 		for _, r := range kept {
-			if z, _ := d.zoneOf(r.Name); !held[z.ID] {
+			if z, _ := d.zoneOf(r.Name); !held[z.ID] && (req.Since.IsZero() || d.created[z.ID].After(req.Since)) {
 				d.owned[req.Owner.ID] = append(d.owned[req.Owner.ID], r)
 			}
 		}

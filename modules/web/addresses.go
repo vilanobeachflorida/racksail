@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/netip"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -21,7 +22,8 @@ import (
 // cluster is reached at that server's public addresses instead, which a
 // move points its records at. A zone created after the sites it serves
 // gets their records too, which had nowhere to go before, and a site's
-// reconcile puts them there when the zone's creation went unheard.
+// reconcile puts them there when the zone's creation went unheard since it
+// last looked.
 
 // reachedAt are the addresses the world reaches an owner at: while its
 // account runs on another server of the cluster, that server's, and
@@ -187,13 +189,17 @@ func (m *Module) zoneCreated(ctx context.Context, zone store.ID) error {
 	return err
 }
 
-// fillRecords puts a site's records in the zones here that serve its names
-// but hold none of them, as a zone created after the site does when the
-// event that adds them went by unheard, while the panel restarted or was
-// too busy to keep up. The site's records in other zones are left to what
-// keeps them: the site's own changes, the addresses it is reached at and
-// moves between servers. The site's reconcile calls it.
-func (m *Module) fillRecords(ctx context.Context, s *store.Object[SiteSpec, SiteStatus]) error {
+// fillRecords puts a site's records in the zones here made since it last
+// asked that serve its names but hold none of them, as a zone created
+// after the site does when the event that adds them went by unheard,
+// while the panel restarted or was too busy to keep up. The site's records
+// in other zones are left to what keeps them: the site's own changes, the
+// addresses it is reached at and moves between servers. So is a zone made
+// before it last asked that holds none of them, as one whose record of the
+// site's address someone added before the site did, and then pointed the
+// name elsewhere with: the site's record would sit beside theirs. The
+// site's reconcile calls it.
+func (m *Module) fillRecords(ctx context.Context, s *store.Object[SiteSpec, SiteStatus], since time.Time) error {
 	svc := m.svc()
 	if svc == nil || svc.Store == nil || svc.Pipeline == nil {
 		return nil
@@ -204,13 +210,28 @@ func (m *Module) fillRecords(ctx context.Context, s *store.Object[SiteSpec, Site
 	}
 	owner := capabilities.Owner{ID: s.ID, Kind: Site.Name(), Scope: s.Scope}
 	plan, err := dns.Ensure(ctx, svc.Store, capabilities.DNSRecordsRequest{
-		Owner: owner, Records: m.addressRecords(ctx, svc.Store, owner, siteNames(s.Spec)), NewZones: true,
+		Owner: owner, Records: m.addressRecords(ctx, svc.Store, owner, siteNames(s.Spec)), NewZones: true, Since: since,
 	})
 	if err != nil || len(plan.Changes) == 0 {
 		return err
 	}
 	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: recordsActor(), Title: "Add the records of " + siteTitle(s.Spec) + " to the zones made after it", Changes: plan.Changes})
 	return err
+}
+
+// zonesSince is when a site last asked for its records in the zones made
+// since, which the next ask goes from. A site that never asked goes from
+// when it was made, as its records went into every zone there with it; one
+// that reconciled before sites kept the time had every zone there filled
+// already, so it goes from now.
+func zonesSince(s *store.Object[SiteSpec, SiteStatus], now time.Time) time.Time {
+	switch {
+	case s.Status.ZonesCheckedAt != nil:
+		return *s.Status.ZonesCheckedAt
+	case s.Status.ObservedGeneration == 0:
+		return s.CreatedAt
+	}
+	return now
 }
 
 // recordsActor is who changes the zones for the sites as their addresses

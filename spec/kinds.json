@@ -30012,6 +30012,11 @@
           "rotationDue": {
             "description": "Whether the DKIM key is older than the domain asks for",
             "type": "boolean"
+          },
+          "zonesCheckedAt": {
+            "description": "When the domain last put its records in the zones made since it looked before",
+            "format": "date-time",
+            "type": "string"
           }
         },
         "type": "object"
@@ -31643,6 +31648,11 @@
               "array",
               "null"
             ]
+          },
+          "zonesCheckedAt": {
+            "description": "When the mail hostname's records last went into the zones made since they were looked for before",
+            "format": "date-time",
+            "type": "string"
           }
         },
         "type": "object"
@@ -51949,6 +51959,11 @@
           },
           "url": {
             "description": "The site's temporary address, which works before any domain points here",
+            "type": "string"
+          },
+          "zonesCheckedAt": {
+            "description": "When the site last put its records in the zones made since it looked before",
+            "format": "date-time",
             "type": "string"
           }
         },

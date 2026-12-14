@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
@@ -151,6 +152,12 @@ type DNSRecordsRequest struct {
 	// move's shorter TTLs, stay. Consumers ask this way as they reconcile,
 	// which puts records in a zone whose creation they missed.
 	NewZones bool
+	// Since, with NewZones, leaves out the zones created before it, when
+	// the owner last asked: those had the owner's records then, or what
+	// stood in for them, such as a record of the same value someone added,
+	// and what people did with them since is theirs to keep, the record
+	// they point the name elsewhere with included. Zero leaves none out.
+	Since time.Time
 }
 
 // DNSRecordsPlan is what Ensure answers.

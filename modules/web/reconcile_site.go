@@ -810,10 +810,16 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 			}
 		}
 	}
-	// A zone that went up unheard gets the site's records before its
-	// domains are checked, which it then verifies.
-	if err := r.m.fillRecords(ctx, obj); err != nil && ctx.Err() == nil {
-		r.m.log().Warn("adding a site's records to the zones that hold none of them", "site", obj.ID, "error", err)
+	// A zone that went up unheard since the site last asked gets the
+	// site's records before its domains are checked, which it then
+	// verifies. One that failed is asked about again next time.
+	since := zonesSince(obj, now)
+	st.ZonesCheckedAt = &now
+	if err := r.m.fillRecords(ctx, obj, since); err != nil {
+		st.ZonesCheckedAt = &since
+		if ctx.Err() == nil {
+			r.m.log().Warn("adding a site's records to the zones that hold none of them", "site", obj.ID, "error", err)
+		}
 	}
 	if runErr == nil {
 		runErr = r.finish(ctx, obj, req, &st, now)

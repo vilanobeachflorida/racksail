@@ -416,6 +416,7 @@
   "web.kinds.site.status.uptime[].hour": "Hour",
   "web.kinds.site.status.uptime[].total": "Checks",
   "web.kinds.site.status.uptime[].up": "Found running",
+  "web.kinds.site.status.zonesCheckedAt": "New zones last looked for",
   "web.kinds.site.statusValues.domains[].method.zone": "Its zone here",
   "web.kinds.site.statusValues.domains[].method.dns": "A TXT record",
   "web.kinds.site.statusValues.domains[].method.http": "A file",
