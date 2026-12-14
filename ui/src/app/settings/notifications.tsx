@@ -239,6 +239,9 @@ function MyPreferences() {
   const [draft, setDraft] = useState<Preferences | null>(null);
   const [events, setEvents] = useState("");
   const [muted, setMuted] = useState("");
+  const [testing, setTesting] = useState(false);
+  // Why the last test couldn't be sent, which stays to fix it by.
+  const [failed, setFailed] = useState<string | null>(null);
   useResourceUpdates(watchedKinds, [["notifications", "preferences"]]);
   useEffect(() => {
     if (prefs.data && draft === null) {
@@ -286,11 +289,15 @@ function MyPreferences() {
     );
   };
   const test = async () => {
+    setTesting(true);
     try {
       await unwrap(api.POST("/api/v1/notifications/preferences/test"));
+      setFailed(null);
       toast.success(intl.formatMessage(m.notifyMineTestSent));
     } catch (error) {
-      toast.error(errorMessage(intl, error));
+      setFailed(errorMessage(intl, error));
+    } finally {
+      setTesting(false);
     }
   };
   return (
@@ -352,10 +359,21 @@ function MyPreferences() {
             <Button type="submit" variant={changed ? "default" : "outline"} busy={flow.busy}>
               {intl.formatMessage(m.notifySave)}
             </Button>
-            <Button type="button" variant="outline" disabled={!draft.email} onClick={test}>
+            <Button
+              type="button"
+              variant="outline"
+              busy={testing}
+              disabled={!draft.email}
+              onClick={test}
+            >
               {intl.formatMessage(m.notifyMineTest)}
             </Button>
           </div>
+          {failed !== null ? (
+            <Alert tone="danger" title={intl.formatMessage(m.notifyMineTestFailed)}>
+              {failed}
+            </Alert>
+          ) : null}
         </Form>
       </CardContent>
       <ChangeDialog flow={flow} />
@@ -512,6 +530,10 @@ function Channels() {
   const flow = useChangeFlow();
   const typeTitle = useChannelTypeTitle();
   const [adding, setAdding] = useState(false);
+  const [testing, setTesting] = useState<string | null>(null);
+  // Why each channel's last test didn't get through, by the channel's ID,
+  // which stays to fix it by.
+  const [unreached, setUnreached] = useState<Record<string, string>>({});
   const channels = useQuery({
     queryKey: ["notifications", "channels"],
     queryFn: () => unwrap(api.GET("/api/v1/core/notification-channels")),
@@ -529,6 +551,8 @@ function Channels() {
     />
   ) : null;
   const test = async (id: string) => {
+    setTesting(id);
+    let reason: string | null;
     try {
       const cs = await unwrap(
         api.POST("/api/v1/core/notification-channels/{id}/actions/test", {
@@ -536,17 +560,20 @@ function Channels() {
         }),
       );
       const out = (cs.changes?.[0]?.output ?? {}) as { notification?: Schemas["Notification"] };
-      if (out.notification?.state === "sent") {
-        toast.success(intl.formatMessage(m.notifyTestSent));
-      } else {
-        toast.error(
-          intl.formatMessage(m.notifyTestFailed, {
-            reason: out.notification ? sendingFailure(intl, out.notification) : "",
-          }),
-        );
-      }
+      reason =
+        out.notification?.state === "sent"
+          ? null
+          : out.notification
+            ? sendingFailure(intl, out.notification)
+            : "";
     } catch (error) {
-      toast.error(errorMessage(intl, error));
+      reason = errorMessage(intl, error);
+    } finally {
+      setTesting(null);
+    }
+    setUnreached(({ [id]: _, ...rest }) => (reason === null ? rest : { ...rest, [id]: reason }));
+    if (reason === null) {
+      toast.success(intl.formatMessage(m.notifyTestSent));
     }
   };
   const remove = (id: string) =>
@@ -623,7 +650,12 @@ function Channels() {
                     : intl.formatMessage(m.notifyNever)}
                 </TableCell>
                 <TableCell className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => test(c.id)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    busy={testing === c.id}
+                    onClick={() => void test(c.id)}
+                  >
                     {intl.formatMessage(m.notifyTest)}
                   </Button>
                   <Button
@@ -640,6 +672,17 @@ function Channels() {
           </TableBody>
         </Table>
       )}
+      {items
+        .filter((c) => unreached[c.id] !== undefined)
+        .map((c) => (
+          <Alert
+            key={c.id}
+            tone="danger"
+            title={intl.formatMessage(m.notifyTestFailed, { channel: c.spec.name })}
+          >
+            {unreached[c.id]}
+          </Alert>
+        ))}
       <ChangeDialog flow={flow} />
     </section>
   );
@@ -661,6 +704,10 @@ function Relay() {
   const [spec, setSpec] = useState<Schemas["RelaySpec"]>(() => JSON.parse(blankRelay));
   const [password, setPassword] = useState("");
   const [to, setTo] = useState("");
+  const [testing, setTesting] = useState(false);
+  // Why the last test email didn't get through, which stays to fix it by
+  // until the relay's settings change.
+  const [failed, setFailed] = useState<{ to: string; reason: string } | null>(null);
   // The form follows the relay's settings when they change, not every
   // time its status does, such as after each email sent.
   const saved = JSON.stringify(current?.spec ?? null);
@@ -669,6 +716,7 @@ function Relay() {
     if (next) {
       setSpec(next);
     }
+    setFailed(null);
   }, [saved]);
   if (relays.isError && forbidden(relays.error)) {
     return null;
@@ -704,29 +752,33 @@ function Relay() {
     if (!current) {
       return;
     }
+    const address = to;
+    setTesting(true);
     try {
       const cs = await unwrap(
         api.POST("/api/v1/core/mail-relays/{id}/actions/test", {
           params: { path: { id: current.id } },
-          body: { to },
+          body: { to: address },
         }),
       );
       const out = (cs.changes?.[0]?.output ?? {}) as Schemas["RelayTestOutput"];
       if (out.sent) {
-        toast.success(intl.formatMessage(m.notifyRelaySent, { to }));
+        setFailed(null);
+        toast.success(intl.formatMessage(m.notifyRelaySent, { to: address }));
       } else {
-        toast.error(
-          intl.formatMessage(m.notifyTestFailed, {
-            reason: codedText(intl, {
-              code: out.errorCode,
-              message: out.error,
-              params: out.errorParams,
-            }),
+        setFailed({
+          to: address,
+          reason: codedText(intl, {
+            code: out.errorCode,
+            message: out.error,
+            params: out.errorParams,
           }),
-        );
+        });
       }
     } catch (error) {
-      toast.error(errorMessage(intl, error));
+      setFailed({ to: address, reason: errorMessage(intl, error) });
+    } finally {
+      setTesting(false);
     }
   };
   return (
@@ -746,7 +798,8 @@ function Relay() {
           <Skeleton className="h-48 w-full" />
         ) : (
           <>
-            {current?.status?.lastError ? (
+            {/* A test that failed says the same as the relay's status, under the test. */}
+            {failed ? null : current?.status?.lastError ? (
               <Alert tone="warning" title={intl.formatMessage(m.notifyRelayLastError)}>
                 {sendingFailure(intl, current.status)}
               </Alert>
@@ -858,13 +911,27 @@ function Relay() {
                         onChange={(e) => setTo(e.target.value)}
                       />
                     </div>
-                    <Button type="button" variant="outline" disabled={to === ""} onClick={test}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      busy={testing}
+                      disabled={to === ""}
+                      onClick={test}
+                    >
                       {intl.formatMessage(m.notifyRelayTest)}
                     </Button>
                   </>
                 ) : null}
               </div>
             </Form>
+            {failed ? (
+              <Alert
+                tone="danger"
+                title={intl.formatMessage(m.notifyRelayTestFailed, { to: failed.to })}
+              >
+                {failed.reason}
+              </Alert>
+            ) : null}
           </>
         )}
       </CardContent>
