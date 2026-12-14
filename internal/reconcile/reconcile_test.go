@@ -581,7 +581,7 @@ func TestDependentsFollowTheStatusTheyRead(t *testing.T) {
 	if err := r.Reconcile(ctx, follower, nil); err != nil {
 		t.Fatal(err)
 	}
-	if queued, _ := r.queue.counts(); queued != 0 {
+	if queued, _, _ := r.queue.counts(); queued != 0 {
 		t.Fatalf("a note nobody follows queued %d", queued)
 	}
 
@@ -595,7 +595,7 @@ func TestDependentsFollowTheStatusTheyRead(t *testing.T) {
 	if err := r.Reconcile(ctx, followed, nil); err != nil {
 		t.Fatal(err)
 	}
-	if queued, _ := r.queue.counts(); queued != 0 {
+	if queued, _, _ := r.queue.counts(); queued != 0 {
 		t.Errorf("a reconcile that stored the same status queued %d", queued)
 	}
 
@@ -904,6 +904,46 @@ func TestQueueHealthAndStats(t *testing.T) {
 	}
 }
 
+// The queue counts a resource it took up as running from the moment it did,
+// while it waits its turn too, and until the retry its failure called for is
+// queued, so it never looks idle with a resource in hand.
+func TestQueueCountsWhatItTookUp(t *testing.T) {
+	r, m, s := setup(t)
+	r.Backoff, r.Log = time.Hour, slog.New(slog.DiscardHandler)
+	turn := make(chan struct{})
+	r.Registry.AddGate(func(ctx context.Context, read store.Reader, res *store.Resource) error {
+		if obj, err := noteKind.Decode(res); err == nil && obj.Spec.Text == "held" {
+			select {
+			case <-turn:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	})
+	run(t, r, time.Hour)
+	waitFor(t, "finished the first pass", func() bool { st := r.Stats(); return st.Resyncs == 1 && st.Queued == 0 && st.Running == 0 })
+
+	r.Enqueue(createNote(t, s, "held"), "test")
+	waitFor(t, "took up the note", func() bool { return r.Stats().Queued == 0 })
+	if st := r.Stats(); st.Running != 1 {
+		t.Errorf("while the note waits its turn, the queue shows %+v", st)
+	}
+	close(turn)
+	waitFor(t, "reconciled the note", func() bool { return r.Stats().Running == 0 })
+	if st := r.Stats(); st.Reconciles != 1 || st.Queued != 0 {
+		t.Errorf("once the note is done with, the queue shows %+v", st)
+	}
+
+	failing := createNote(t, s, "failing")
+	m.FailNext("files.write", notePath(failing), errors.New("disk full"))
+	r.Enqueue(failing, "test")
+	waitFor(t, "tried the note", func() bool { st := r.Stats(); return st.Failures == 1 && st.Running == 0 })
+	if st := r.Stats(); st.Queued != 1 || st.Retrying != 1 {
+		t.Errorf("once the failed note is done with, the queue shows %+v", st)
+	}
+}
+
 // holdReconciler holds a reconcile until the test lets it go.
 type holdReconciler struct {
 	entered chan<- struct{}
@@ -1094,7 +1134,7 @@ func TestMergedStatusKeepsWhatOthersWrote(t *testing.T) {
 	if obj.Status.Path != "/written/by/a/job" || obj.Status.Phase != store.PhaseReady || obj.Status.ObservedGeneration != obj.Generation {
 		t.Errorf("status = %+v", obj.Status)
 	}
-	if queued, _ := r.queue.counts(); queued != 1 {
+	if queued, _, _ := r.queue.counts(); queued != 1 {
 		t.Errorf("%d resources were queued again", queued)
 	}
 

@@ -73,7 +73,9 @@ func (r *Runner) work(ctx context.Context) {
 		if item == nil {
 			return
 		}
-		if err := r.reconcile(ctx, item.id, nil, true, item.drift); err != nil && ctx.Err() == nil {
+		err := r.reconcile(ctx, item.id, nil, true, item.drift)
+		r.queue.finished()
+		if err != nil && ctx.Err() == nil {
 			r.log().Debug("a queued reconcile failed", "resource", item.id, "reason", item.reason, "error", err)
 		}
 	}
@@ -212,7 +214,11 @@ type workQueue struct {
 	failures map[store.ID]int
 	seq      int64
 	running  bool
-	wake     chan struct{}
+	// taken counts the resources workers took off the queue and aren't
+	// done with: waiting their turn, being reconciled or having a retry
+	// queued.
+	taken int
+	wake  chan struct{}
 }
 
 type queued struct {
@@ -248,12 +254,12 @@ func (q *workQueue) isRunning() bool {
 	return q.running
 }
 
-// counts returns how many resources are queued, and how many failed their
-// last reconciles.
-func (q *workQueue) counts() (queued, retrying int) {
+// counts returns how many resources are queued, how many failed their
+// last reconciles, and how many workers took up and aren't done with.
+func (q *workQueue) counts() (queued, retrying, taken int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return len(q.items), len(q.failures)
+	return len(q.items), len(q.failures), q.taken
 }
 
 // push queues a resource for due, or moves it up when it is already queued
@@ -302,6 +308,7 @@ func (q *workQueue) next(ctx context.Context, now func() time.Time) *queued {
 			if top := q.order[0]; !top.due.After(now()) {
 				item = heap.Pop(&q.order).(*queued)
 				delete(q.items, item.id)
+				q.taken++
 				// Another worker may take the next one.
 				if len(q.order) > 0 && !q.order[0].due.After(now()) {
 					q.signal()
@@ -325,6 +332,13 @@ func (q *workQueue) next(ctx context.Context, now func() time.Time) *queued {
 		case <-timer.C:
 		}
 	}
+}
+
+// finished tells the queue a worker is done with a resource it took.
+func (q *workQueue) finished() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.taken--
 }
 
 // failed counts a failure in a row and returns how many there are now.

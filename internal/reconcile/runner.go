@@ -72,7 +72,8 @@ type Runner struct {
 	stats  counters
 }
 
-// counters count what the runner did since the panel started.
+// counters count what the runner did since the panel started, and running
+// how many reconciles change sets' jobs run now; the queue counts its own.
 type counters struct {
 	running                              atomic.Int64
 	reconciles, failures, drift, resyncs atomic.Int64
@@ -83,8 +84,10 @@ type Stats struct {
 	// Queued resources wait to be reconciled, now or after a wait;
 	// Retrying is how many resources failed their last reconciles.
 	Queued, Retrying int
-	// Running is how many reconciles run now, for the queue and for change
-	// sets' jobs.
+	// Running is how many reconciles run now, for change sets' jobs and for
+	// the queue, which counts each from the moment it takes the resource up,
+	// while it waits its turn too, until any retry it calls for is queued,
+	// so a resource it has is always queued or running.
 	Running int
 	// Reconciles, Failures and Drift count, since the panel started, the
 	// reconciles that ran, those that failed, and the times the machine was
@@ -97,9 +100,9 @@ type Stats struct {
 
 // Stats describes the queue for the panel's metrics.
 func (r *Runner) Stats() Stats {
-	queued, retrying := r.queue.counts()
+	queued, retrying, taken := r.queue.counts()
 	return Stats{
-		Queued: queued, Retrying: retrying, Running: int(r.stats.running.Load()),
+		Queued: queued, Retrying: retrying, Running: taken + int(r.stats.running.Load()),
 		Reconciles: r.stats.reconciles.Load(), Failures: r.stats.failures.Load(), Drift: r.stats.drift.Load(),
 		Resyncs: r.stats.resyncs.Load(),
 	}
@@ -243,13 +246,17 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	r.stats.running.Add(1)
+	if !background {
+		r.stats.running.Add(1)
+	}
 	err = r.reconcileResource(ctx, res, rec, progress, findDrift, nil, false)
 	var broken *brokenBy
 	if errors.As(err, &broken) {
 		err = r.withoutContributions(ctx, res.ID, rec, progress, broken)
 	}
-	r.stats.running.Add(-1)
+	if !background {
+		r.stats.running.Add(-1)
+	}
 	r.stats.reconciles.Add(1)
 	if err != nil {
 		r.stats.failures.Add(1)
