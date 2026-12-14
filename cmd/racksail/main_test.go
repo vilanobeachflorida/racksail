@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,8 +19,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/all"
 )
@@ -73,6 +76,26 @@ func TestOpenAPIMatchesTheCommittedDocuments(t *testing.T) {
 		if out != string(committed) {
 			t.Errorf("spec/%s is out of date; run make gen", tc.file)
 		}
+	}
+}
+
+// The panel serves the document in spec/openapi.json, byte for byte, though
+// its own server leaves the documentation of kinds' operations out and
+// builds the document when it is asked for.
+func TestPanelServesTheCommittedDocument(t *testing.T) {
+	committed, err := os.ReadFile(filepath.Join("..", "..", "spec", "openapi.json"))
+	if err != nil {
+		t.Fatalf("%v (run make gen)", err)
+	}
+	panel := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Log: slog.New(slog.DiscardHandler)})
+	rec := httptest.NewRecorder()
+	panel.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/openapi.json = %d", rec.Code)
+	}
+	// racksail openapi ends the document with a newline.
+	if rec.Body.String()+"\n" != string(committed) {
+		t.Error("the panel serves a document other than spec/openapi.json; run make gen")
 	}
 }
 
