@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -43,25 +42,10 @@ type AuditRecord struct {
 // Failed reports whether the operation failed.
 func (r AuditRecord) Failed() bool { return r.Code != "" || r.Error != "" }
 
-// AuditFilter narrows what Recent returns. Empty fields match everything.
-type AuditFilter struct {
-	Op     string    `json:"op,omitempty"`
-	Owner  store.ID  `json:"owner,omitempty"`
-	Since  time.Time `json:"since,omitzero"`
-	Failed bool      `json:"failed,omitempty" doc:"Only failed operations"`
-	Limit  int       `json:"limit,omitempty"`
-}
-
-func (f AuditFilter) matches(r AuditRecord) bool {
-	return (f.Op == "" || f.Op == r.Op) && (f.Owner == "" || f.Owner == r.Owner) &&
-		(f.Since.IsZero() || !r.Time.Before(f.Since)) && (!f.Failed || r.Failed())
-}
-
-// Auditor keeps the agent's audit trail.
+// Auditor keeps the agent's audit trail, which root reads on the server
+// and nothing reads back through the agent.
 type Auditor interface {
 	Record(r AuditRecord) error
-	// Recent returns matching records, newest first.
-	Recent(f AuditFilter) ([]AuditRecord, error)
 }
 
 // MemoryAudit keeps the latest records in memory.
@@ -90,32 +74,11 @@ func (m *MemoryAudit) Record(r AuditRecord) error {
 	return nil
 }
 
-// Recent implements Auditor.
-func (m *MemoryAudit) Recent(f AuditFilter) ([]AuditRecord, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return newestMatching(m.records, f), nil
-}
-
-func newestMatching(records []AuditRecord, f AuditFilter) []AuditRecord {
-	limit := f.Limit
-	if limit <= 0 {
-		limit = 200
-	}
-	out := []AuditRecord{}
-	for i := len(records) - 1; i >= 0 && len(out) < limit; i-- {
-		if f.matches(records[i]) {
-			out = append(out, records[i])
-		}
-	}
-	return out
-}
-
 // FileAudit appends records to a file as JSON lines, starting a new file
-// when it reaches its size limit and keeping one previous file. Recent reads
-// both, newest first. The file is never reached through a symbolic link,
-// and a file that was moved or removed under it is started again, so
-// records never go to a file nobody can find.
+// when it reaches its size limit and keeping one previous file. The file is
+// never reached through a symbolic link, and a file that was moved or
+// removed under it is started again, so records never go to a file nobody
+// can find.
 type FileAudit struct {
 	mu      sync.Mutex
 	path    string
@@ -205,42 +168,6 @@ func (a *FileAudit) rotate() error {
 		return err
 	}
 	return a.open()
-}
-
-// Recent implements Auditor.
-func (a *FileAudit) Recent(f AuditFilter) ([]AuditRecord, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var all []AuditRecord
-	for _, p := range []string{a.path + ".1", a.path} {
-		records, err := readAuditFile(p)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, records...)
-	}
-	return newestMatching(all, f), nil
-}
-
-func readAuditFile(p string) ([]AuditRecord, error) {
-	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var out []AuditRecord
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	for sc.Scan() {
-		var r AuditRecord
-		if json.Unmarshal(sc.Bytes(), &r) == nil {
-			out = append(out, r)
-		}
-	}
-	return out, sc.Err()
 }
 
 // Close closes the file.

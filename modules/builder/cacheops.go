@@ -306,7 +306,7 @@ func runningBuilds(ctx context.Context, env *agent.Env) (map[string]bool, error)
 			mark(string(data))
 		}
 	}
-	procs, err := env.System.Processes.List(ctx, system.ProcessFilter{})
+	procs, err := env.System.Processes.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing the processes that may run builds: %w", err)
 	}

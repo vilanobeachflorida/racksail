@@ -45,7 +45,7 @@ func TestUpgradesSnapshotFirstAndSkipHeldPackages(t *testing.T) {
 	}
 	// A package someone held with apt-mark stays at its version.
 	held := "sudo"
-	if err := m.Backend().Packages.SetHold(ctx, true, held); err != nil {
+	if err := m.HoldPackages(held); err != nil {
 		t.Fatal(err)
 	}
 

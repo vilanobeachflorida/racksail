@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -187,7 +188,8 @@ func litestreamRuns(t *testing.T, e *modulestest.Env) bool {
 	if err != nil || !st.Active() {
 		return false
 	}
-	procs, err := backend.Processes.List(t.Context(), system.ProcessFilter{Unit: LitestreamUnit})
+	procs, err := backend.Processes.List(t.Context())
+	procs = slices.DeleteFunc(procs, func(p system.Process) bool { return p.Unit != LitestreamUnit })
 	return err == nil && len(procs) == 1 && procs[0].User == panelUser
 }
 

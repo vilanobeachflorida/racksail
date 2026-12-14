@@ -330,15 +330,23 @@ func TestUnitsAndPolicy(t *testing.T) {
 		t.Errorf("a drop-in for the agent: %v", err)
 	}
 	limits := DropInInput{Unit: unit.Name, Name: "racksail-limits", Content: []byte("[Service]\nMemoryMax=1G\nTasksMax=64\n")}
+	m.ResetCalls()
 	if res, err := EnsureDropIn.Call(ctx, c, limits, CallOptions{}); err != nil || !res.Changed {
 		t.Errorf("drop-in = %+v, %v", res, err)
 	}
-	// The drop-in's limits are in effect at once and across reboots.
-	if live, _ := m.Backend().Units.ResourceControl(ctx, unit.Name, true); live["MemoryMax"] != "1073741824" {
-		t.Errorf("live limits = %v", live)
+	// The drop-in's limits are in effect at once, as systemd loads it again
+	// once it is written, and across reboots, from /etc.
+	var calls []string
+	for _, call := range m.Calls() {
+		if call.Area == "units" {
+			calls = append(calls, call.String())
+		}
 	}
-	if kept, _ := m.Backend().Units.ResourceControl(ctx, unit.Name, false); kept["MemoryMax"] != "1073741824" || kept["TasksMax"] != "64" {
-		t.Errorf("kept limits = %v", kept)
+	if want := []string{"units.write_dropin " + unit.Name + "/racksail-limits", "units.daemon_reload "}; !slices.Equal(calls, want) {
+		t.Errorf("calls = %q, not %q", calls, want)
+	}
+	if kept, err := m.Backend().Files.ReadFile(ctx, system.UnitDir+"/"+unit.Name+".d/racksail-limits.conf", 0); err != nil || !bytes.Equal(kept, limits.Content) {
+		t.Errorf("kept limits = %q, %v", kept, err)
 	}
 	if res, err := RemoveUnit.Call(ctx, c, UnitInput{Name: unit.Name}, CallOptions{}); err != nil || !res.Changed {
 		t.Errorf("remove = %+v, %v", res, err)
@@ -906,7 +914,7 @@ func TestNetworkAndSystemOps(t *testing.T) {
 	if _, err := SetSysctl.Call(ctx, c, SysctlInput{Name: "x", Values: map[string]string{"kernel.modules_disabled": "1"}}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("a parameter outside the allowlist: %v", err)
 	}
-	procs, _ := m.Backend().Processes.List(ctx, system.ProcessFilter{})
+	procs, _ := m.Backend().Processes.List(ctx)
 	var sshPID int
 	for _, p := range procs {
 		if p.Unit == "ssh.service" {

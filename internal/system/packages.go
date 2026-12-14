@@ -35,10 +35,8 @@ type Packages interface {
 	// Upgrade installs every available update that isn't held; full also
 	// takes updates that add or remove packages, such as a new kernel.
 	Upgrade(ctx context.Context, full bool) error
-	// SetHold keeps packages at their installed versions, or releases
-	// them, so automatic and scheduled upgrades leave them alone.
-	SetHold(ctx context.Context, hold bool, names ...string) error
-	// Held lists the held packages.
+	// Held lists the packages someone held at their installed versions,
+	// as apt-mark hold does, which upgrades leave alone.
 	Held(ctx context.Context) ([]string, error)
 	// AddSource writes an apt source with its signing key and pin. Call
 	// UpdateIndex afterwards.

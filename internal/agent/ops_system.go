@@ -131,7 +131,7 @@ var SignalProcess = Register(Def[SignalInput, Result]{
 		return []system.Effect{{Type: system.EffectProcess, Action: "signal", Target: fmt.Sprint(in.PID), Detail: string(in.Signal)}}
 	},
 	Run: func(ctx context.Context, env *Env, in SignalInput) (Result, error) {
-		procs, err := env.System.Processes.List(ctx, system.ProcessFilter{})
+		procs, err := env.System.Processes.List(ctx)
 		if err != nil {
 			return Result{}, err
 		}

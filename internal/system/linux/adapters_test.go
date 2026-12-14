@@ -725,19 +725,12 @@ func TestUpgradesAndHolds(t *testing.T) {
 	if err := b.Packages.Upgrade(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Packages.SetHold(ctx, true, "mariadb-server"); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Packages.SetHold(ctx, false, "--bad"); !errors.Is(err, system.ErrInvalid) {
-		t.Errorf("a bad name: %v", err)
-	}
 	held, err := b.Packages.Held(ctx)
 	if err != nil || !slices.Equal(held, []string{"mariadb-server", "postgresql-17"}) {
 		t.Errorf("held = %v, %v", held, err)
 	}
 	want := []string{
 		"/usr/bin/apt-get full-upgrade -y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold",
-		"/usr/bin/apt-mark hold -- mariadb-server",
 		"/usr/bin/apt-mark showhold",
 	}
 	if got := runner.argv(); !slices.Equal(got, want) {

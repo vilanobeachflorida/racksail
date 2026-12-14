@@ -195,7 +195,7 @@ func TestUpgradesHoldsAndReboot(t *testing.T) {
 	m.OfferUpgrade("mariadb-server", "1:11.8.4-0+deb13u1")
 	m.OfferUpgrade("linux-image-amd64", "6.12.57-1")
 	m.OfferUpgrade("sudo", "1.9.16p2-4")
-	if err := pk.SetHold(ctx, true, "mariadb-server"); err != nil {
+	if err := m.HoldPackages("mariadb-server"); err != nil {
 		t.Fatal(err)
 	}
 	if held, _ := pk.Held(ctx); !slices.Equal(held, []string{"mariadb-server"}) {
@@ -226,7 +226,7 @@ func TestUpgradesHoldsAndReboot(t *testing.T) {
 	if st, _ := b.Units.Status(ctx, "racksail-edge.service"); st.Active() {
 		t.Error("the edge isn't started at boot")
 	}
-	if err := pk.SetHold(ctx, true, "not-installed"); !errors.Is(err, system.ErrNotFound) {
+	if err := m.HoldPackages("not-installed"); !errors.Is(err, system.ErrNotFound) {
 		t.Errorf("holding a missing package: %v", err)
 	}
 }

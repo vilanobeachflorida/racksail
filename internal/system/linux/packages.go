@@ -233,23 +233,6 @@ func (p *packages) Upgrade(ctx context.Context, full bool) error {
 	return nil
 }
 
-func (p *packages) SetHold(ctx context.Context, hold bool, names ...string) error {
-	if err := checkPackages(names); err != nil {
-		return err
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	verb := "unhold"
-	if hold {
-		verb = "hold"
-	}
-	if _, err := p.h.exec(ctx, progAptMark, append([]string{verb, "--"}, names...)...); err != nil {
-		return fmt.Errorf("%s packages: %w", verb, err)
-	}
-	return nil
-}
-
 func (p *packages) Held(ctx context.Context) ([]string, error) {
 	out, err := p.h.exec(ctx, progAptMark, "showhold")
 	if err != nil {

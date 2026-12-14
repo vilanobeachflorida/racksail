@@ -148,7 +148,7 @@ func (h *host) bootTime() (time.Time, error) {
 	return bt, nil
 }
 
-func (p *processes) List(ctx context.Context, filter system.ProcessFilter) ([]system.Process, error) {
+func (p *processes) List(ctx context.Context) ([]system.Process, error) {
 	entries, err := os.ReadDir(p.h.path("/proc"))
 	if err != nil {
 		return nil, fmt.Errorf("reading /proc: %w", err)
@@ -189,12 +189,6 @@ func (p *processes) List(ctx context.Context, filter system.ProcessFilter) ([]sy
 		}
 		if cg, err := os.ReadFile(p.h.path(path.Join(dir, "cgroup"))); err == nil {
 			proc.Unit = unitFromCgroup(cg)
-		}
-		if filter.User != "" && proc.User != filter.User {
-			continue
-		}
-		if filter.Unit != "" && proc.Unit != filter.Unit {
-			continue
 		}
 		out = append(out, proc)
 	}

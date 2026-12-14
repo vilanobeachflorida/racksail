@@ -153,9 +153,6 @@ func NewRuntime(backend *system.Backend, opts RuntimeOptions) *Runtime {
 	}
 }
 
-// Audit returns the audit trail.
-func (rt *Runtime) Audit() Auditor { return rt.audit }
-
 // Start recovers what an earlier run left: a network change that wasn't
 // confirmed in time is rolled back now, one still waiting gets its timer
 // back, and the modules' start hooks put back what a boot took away. Then

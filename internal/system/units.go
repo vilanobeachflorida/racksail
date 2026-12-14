@@ -8,6 +8,16 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
+// Where systemd keeps the drop-ins `systemctl set-property` writes, one per
+// property, which removing a unit clears with its own drop-ins, so a unit
+// made later under its name doesn't inherit what an earlier one was set.
+const (
+	ControlDir = "/etc/systemd/system.control"
+	// RuntimeControlDir holds those of `set-property --runtime`, which a
+	// reboot empties.
+	RuntimeControlDir = "/run/systemd/system.control"
+)
+
 // Units manages systemd units: services, slices, sockets, timers, mounts and
 // paths. Unit files live in /etc/systemd/system.
 type Units interface {
@@ -32,19 +42,6 @@ type Units interface {
 	// List returns units whose names match any of the glob patterns, such as
 	// "racksail-*".
 	List(ctx context.Context, patterns ...string) ([]UnitState, error)
-	// SetProperties changes resource-control properties of a running unit,
-	// such as MemoryMax on an account slice. runtime changes don't persist
-	// across reboots.
-	SetProperties(ctx context.Context, name string, runtime bool, props ...UnitProperty) error
-	// ResourceControl returns the unit's resource-control limits, each value
-	// reduced to the base-unit form CanonicalLimit produces, so a caller can
-	// tell whether a limit it would set is already in place. With runtime
-	// true it returns the effective live values; with runtime false the
-	// values that survive a reboot, so a persistent change still writes its
-	// drop-in when a runtime override is the only thing that currently
-	// matches. Limits that aren't set, or can't be reduced with certainty,
-	// are left out.
-	ResourceControl(ctx context.Context, name string, runtime bool) (map[string]string, error)
 	Kill(ctx context.Context, name string, signal Signal) error
 	ResetFailed(ctx context.Context, name string) error
 	// Freeze suspends every process of an active unit and of the units
@@ -95,12 +92,6 @@ func (s UnitState) Failed() bool { return s.ActiveState == "failed" }
 
 // Frozen reports whether the unit's processes are frozen, or being frozen.
 func (s UnitState) Frozen() bool { return s.FreezerState == "frozen" || s.FreezerState == "freezing" }
-
-// UnitProperty is one property for SetProperties, such as MemoryMax=512M.
-type UnitProperty struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
-}
 
 var unitNamePattern = lazyregexp.New(`^[A-Za-z0-9:_.@-]{1,250}\.(service|socket|slice|timer|mount|automount|path|target|scope|swap)$`)
 
