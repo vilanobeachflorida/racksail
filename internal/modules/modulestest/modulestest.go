@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,6 +67,9 @@ type Env struct {
 	mu sync.Mutex
 	// off are the providers of fakes that SetAvailable turned off.
 	off map[string]bool
+	// pass is the last of the reconcile queue's passes over every resource
+	// that Settle saw done.
+	pass atomic.Int64
 }
 
 // Options adjust the panel and the server.
@@ -253,32 +257,58 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 }
 
 // Settle waits until no job is queued or running, the type of each job
-// that ended has heard how, and no observe hook has a call left, so what
-// the last change set set off is done.
+// that ended has heard how and no observe hook has a call left, so what
+// the last change set set off is done. While the reconcile queue runs, it
+// also waits for the queue's latest pass over every resource to be done.
 func (e *Env) Settle(t testing.TB) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	for {
-		// Observe hooks run in the background and may queue jobs, as one
-		// that submits a change set does once it has written the settings,
-		// so the jobs count as settled only with no hook call left before
-		// or after.
-		if !e.Hooks.Observing() {
-			idle, err := e.Queue.Idle(ctx)
-			if err != nil && ctx.Err() == nil {
-				t.Fatal(err)
-			}
-			if idle && !e.Hooks.Observing() {
-				return
-			}
-		}
+	for !e.settled(ctx, t) {
 		select {
 		case <-ctx.Done():
 			t.Fatal("jobs are still running")
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
+}
+
+// settled reports whether nothing is left to run. Observe hooks run in the
+// background and may queue jobs, as one that submits a change set does
+// once it has written the settings, so the jobs count as settled only with
+// no hook call left before and after.
+//
+// A pass of the reconcile queue that started after a module made a
+// resource reconciles it again, writing its status meanwhile, so a pass
+// counts as done only once nothing is running and nothing in the queue is
+// due but what waits for a later time, as a retry does, with no reconcile
+// finishing between the looks. A pass seen done is done: what the queue
+// takes up next, a test may be holding up on purpose.
+func (e *Env) settled(ctx context.Context, t testing.TB) bool {
+	t.Helper()
+	before := e.Runner.Stats()
+	pass := e.Runner.Check(ctx) == nil && (before.Resyncs == 0 || before.Resyncs != e.pass.Load())
+	quiet := func(st reconcile.Stats) bool {
+		return st.Resyncs > 0 && st.Queued == st.Waiting && st.Running == 0
+	}
+	if e.Hooks.Observing() || pass && !quiet(before) {
+		return false
+	}
+	idle, err := e.Queue.Idle(ctx)
+	if err != nil && ctx.Err() == nil {
+		t.Fatal(err)
+	}
+	if !idle || e.Hooks.Observing() {
+		return false
+	}
+	if pass {
+		after := e.Runner.Stats()
+		if !quiet(after) || after.Reconciles != before.Reconciles || after.Resyncs != before.Resyncs {
+			return false
+		}
+		e.pass.Store(after.Resyncs)
+	}
+	return true
 }
 
 // Submit sends a request through the change pipeline as the admin and
