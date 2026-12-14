@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +85,7 @@ func TestTheEdgesCertificatesAreListedAndRenewed(t *testing.T) {
 		{Subject: "shop.example.com", Names: []string{"shop.example.com"}, Source: "acme", Issuer: "R11", NotAfter: expires, Status: edge.CertValid, Owners: []store.ID{site}, Renewable: true},
 		{Subject: "cert_01", Names: []string{"old.example.com"}, Source: "uploaded", Status: edge.CertValid, Owners: []store.ID{site}},
 		{Subject: "mail.example.com", Bundle: "svccert_01/bundle", Source: "acme", Status: edge.CertFailed, Error: "rate limited"},
+		{Subject: "panel.example.com", Names: []string{"panel.example.com"}, Source: "acme", Status: edge.CertValid, Owners: []store.ID{edge.PanelOwner, site}, Renewable: true},
 	}}
 	admin := person(auth.Grant{Role: auth.RoleAdmin, Scope: store.ServerScope()})
 	h := server(t, admin, k)
@@ -96,14 +98,21 @@ func TestTheEdgesCertificatesAreListedAndRenewed(t *testing.T) {
 	if err := json.Unmarshal(body, &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Certificates) != 3 {
+	if len(list.Certificates) != 4 {
 		t.Fatalf("listed %+v", list.Certificates)
 	}
-	if c := list.Certificates[0]; c.Subject != "shop.example.com" || !c.NotAfter.Equal(expires) || c.Status != "valid" || !c.Renewable || c.Owners[0] != site || c.Issuer != "R11" {
+	if c := list.Certificates[0]; c.Subject != "shop.example.com" || !c.NotAfter.Equal(expires) || c.Status != "valid" || !c.Renewable || c.Owners[0] != site || c.Issuer != "R11" || c.Panel {
 		t.Errorf("the site's certificate is listed as %+v", c)
 	}
 	if c := list.Certificates[2]; c.Bundle != "svccert_01/bundle" || c.Status != "failed" || c.Error != "rate limited" {
 		t.Errorf("the service's certificate is listed as %+v", c)
+	}
+	// The panel's own routes are no resource's: the panel uses it.
+	if c := list.Certificates[3]; !c.Panel || !slices.Equal(c.Owners, []store.ID{site}) {
+		t.Errorf("the panel's certificate is listed as %+v", c)
+	}
+	if !slices.Equal(k.certs[3].Owners, []store.ID{edge.PanelOwner, site}) {
+		t.Errorf("listing changed what the edge keeps: %v", k.certs[3].Owners)
 	}
 
 	// A dry run checks the edge would renew it without asking it to.

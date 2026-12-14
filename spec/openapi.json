@@ -25218,6 +25218,10 @@
               "null"
             ]
           },
+          "panel": {
+            "description": "Whether the panel's own routes use it, as at the panel's host name; the panel is no resource, so it isn't among the owners",
+            "type": "boolean"
+          },
           "renewable": {
             "description": "Whether the edge obtains and renews it ahead of any visit, and so renews it when asked",
             "type": "boolean"

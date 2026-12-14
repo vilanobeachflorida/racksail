@@ -1,19 +1,34 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
-import { Badge } from "@/design/components/ui/display";
+import {
+  Badge,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState, type Status, StatusDot } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
+import { designMessages } from "@/design/messages";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { messages } from "../messages";
 import { usePermission } from "../modules";
 import { certificateMessages as m } from "../screens/messages";
-import { useKinds } from "../screens/resources/kinds";
+import { getResource } from "../screens/resources/api";
+import {
+  type Kind,
+  kindOfId,
+  resourcePath,
+  resourceTitle,
+  useKinds,
+} from "../screens/resources/kinds";
+import { resourcesKey } from "../screens/resources/queries";
 import { ResourceLink, When } from "../screens/resources/values";
 
 type Certificate = Schemas["EdgeCertificate"];
@@ -43,6 +58,34 @@ function attention(c: Certificate, now: number): boolean {
     return c.status !== "obtaining";
   }
   return c.source !== "local" && !!c.notAfter && Date.parse(c.notAfter) - now < soon;
+}
+
+/**
+ * A resource a certificate is for or was uploaded as, by what it's called,
+ * as a link to it; by its ID while the panel can't read it, as for someone
+ * who may not, or has no screen for its kind.
+ */
+function Holder({ id, kinds }: { id: string; kinds: readonly Kind[] }) {
+  const intl = useIntl();
+  const api = useApi();
+  const kind = kindOfId(kinds, id);
+  const found = useQuery({
+    queryKey: [...resourcesKey(kind?.name ?? ""), "one", id],
+    queryFn: () => getResource(api, kind as Kind, id),
+    enabled: kind !== undefined && !kind.ui.hidden,
+    retry: false,
+  });
+  if (!kind || kind.ui.hidden || !found.data) {
+    return <ResourceLink id={id} kinds={kinds} />;
+  }
+  return (
+    <Link
+      to={resourcePath(kind, id)}
+      className="rounded-sm text-primary underline-offset-4 hover:underline focus-visible:focus-ring"
+    >
+      {resourceTitle(kind, found.data, intl)}
+    </Link>
+  );
 }
 
 function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
@@ -82,7 +125,13 @@ function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
           label={intl.formatMessage(m.status, { status: cert.status })}
         />
         {canRenew && cert.renewable ? (
-          <Button size="sm" variant="outline" disabled={renewing} onClick={() => void renew()}>
+          <Button
+            size="sm"
+            variant="outline"
+            busy={renewing}
+            aria-label={intl.formatMessage(m.renewLabel, { names: names.join(", ") })}
+            onClick={() => void renew()}
+          >
             <RefreshCw aria-hidden="true" />
             {intl.formatMessage(m.renew)}
           </Button>
@@ -108,22 +157,42 @@ function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
           <div className="flex gap-1">
             <dt>{intl.formatMessage(m.uploadedAs)}</dt>
             <dd>
-              <ResourceLink id={cert.subject} kinds={kinds.data ?? []} />
+              <Holder id={cert.subject} kinds={kinds.data ?? []} />
             </dd>
           </div>
         ) : null}
-        {cert.owners?.length ? (
+        {cert.panel || cert.owners?.length ? (
           <div className="flex flex-wrap gap-1">
             <dt>{intl.formatMessage(m.usedBy)}</dt>
-            {cert.owners.map((id) => (
+            {cert.panel ? <dd>{intl.formatMessage(m.panel)}</dd> : null}
+            {(cert.owners ?? []).map((id) => (
               <dd key={id}>
-                <ResourceLink id={id} kinds={kinds.data ?? []} />
+                <Holder id={id} kinds={kinds.data ?? []} />
               </dd>
             ))}
           </div>
         ) : null}
       </dl>
-      {cert.error ? <p className="text-danger text-xs">{cert.error}</p> : null}
+      {cert.error ? (
+        // The error the edge got, in its own words, is there for whoever
+        // asks.
+        <div className="flex flex-col gap-1 text-xs">
+          <p className="text-danger">{intl.formatMessage(m.failed, { status: cert.status })}</p>
+          <Collapsible>
+            <CollapsibleTrigger className="text-muted-foreground text-xs">
+              {intl.formatMessage(designMessages.details)}
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <pre
+                className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface-sunken p-2 font-mono"
+                translate="no"
+              >
+                {cert.error}
+              </pre>
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
+      ) : null}
     </li>
   );
 }

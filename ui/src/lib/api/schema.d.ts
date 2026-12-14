@@ -30945,6 +30945,8 @@ export interface components {
             notBefore?: string;
             /** @description The resources whose routes use it, such as sites */
             owners?: string[] | null;
+            /** @description Whether the panel's own routes use it, as at the panel's host name; the panel is no resource, so it isn't among the owners */
+            panel?: boolean;
             /** @description Whether the edge obtains and renews it ahead of any visit, and so renews it when asked */
             renewable?: boolean;
             /**

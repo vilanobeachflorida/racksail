@@ -75,6 +75,7 @@ type EdgeCertificate struct {
 	Status    string     `json:"status" enum:"obtaining,valid,failed,missing,expired" doc:"Whether the edge has it: being obtained, valid, failing to be obtained, not there yet, or expired"`
 	Error     string     `json:"error,omitempty" doc:"Why the last attempt to obtain it failed"`
 	Owners    []store.ID `json:"owners,omitempty" doc:"The resources whose routes use it, such as sites"`
+	Panel     bool       `json:"panel,omitempty" doc:"Whether the panel's own routes use it, as at the panel's host name; the panel is no resource, so it isn't among the owners"`
 	Bundle    string     `json:"bundle,omitempty" doc:"The route whose names share it, as owner/route, for a service's certificate"`
 	Renewable bool       `json:"renewable,omitempty" doc:"Whether the edge obtains and renews it ahead of any visit, and so renews it when asked"`
 }
@@ -136,9 +137,11 @@ func register(a huma.API, svc *modules.Services) {
 			return nil, err
 		}
 		for _, c := range certs {
+			// The panel's own routes go by an owner that names no resource.
+			owners := slices.DeleteFunc(slices.Clone(c.Owners), func(id store.ID) bool { return id == edge.PanelOwner })
 			out.Body.Certificates = append(out.Body.Certificates, EdgeCertificate{
 				Subject: c.Subject, Names: c.Names, Source: c.Source, Issuer: c.Issuer, NotBefore: c.NotBefore, NotAfter: c.NotAfter,
-				Status: c.Status, Error: c.Error, Owners: c.Owners, Bundle: c.Bundle, Renewable: c.Renewable,
+				Status: c.Status, Error: c.Error, Owners: owners, Panel: len(owners) < len(c.Owners), Bundle: c.Bundle, Renewable: c.Renewable,
 			})
 		}
 		return out, nil
