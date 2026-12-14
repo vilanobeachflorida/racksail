@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io/fs"
 	"reflect"
 	"slices"
@@ -903,5 +904,17 @@ func TestMailWhenDuDoesntFinish(t *testing.T) {
 	}
 	if !slices.ContainsFunc(ts, func(tr hooks.ImportTransfer) bool { return tr.Item == "mailbox:jo@example.com" && tr.Data == "mail" }) {
 		t.Errorf("the transfers leave jo@example.com's mail behind: %+v", ts)
+	}
+}
+
+// An answer that fills what is kept of it fails rather than coming back
+// without its last rows, and accounts too many to read are no sign the
+// server isn't CWP.
+func TestAnswerCutShort(t *testing.T) {
+	defer func(n int) { queryOutput = n }(queryOutput)
+	queryOutput = 64
+	imp, _ := open(t)
+	if _, err := imp.Scan(context.Background()); !errors.Is(err, remote.ErrOutputCut) || ErrNotCWP.Is(err) || !strings.Contains(err.Error(), "accounts") {
+		t.Errorf("scan = %v", err)
 	}
 }

@@ -216,16 +216,10 @@ func (e *ExitError) Error() string {
 }
 
 // Output runs a command on the source and returns what it printed, or an
-// *ExitError when it failed.
+// *ExitError when it failed. Like OutputUpTo, it fails with ErrOutputCut
+// when the command printed as much as is kept of it by default.
 func (s *Session) Output(ctx context.Context, argv ...string) ([]byte, error) {
-	out, err := s.Run(ctx, argv...)
-	if err != nil {
-		return nil, err
-	}
-	if out.ExitCode != 0 {
-		return out.Stdout, &ExitError{Argv: argv, Code: out.ExitCode, Stderr: out.Stderr}
-	}
-	return out.Stdout, nil
+	return s.OutputUpTo(ctx, 0, argv...)
 }
 
 // MaxOutput is the most of a command's output a read of the source keeps.

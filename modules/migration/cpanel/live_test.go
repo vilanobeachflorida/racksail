@@ -1118,3 +1118,21 @@ func TestLiveCertificateChain(t *testing.T) {
 		t.Errorf("writing a certificate's chain had pkgacct pack %d archives", n-started)
 	}
 }
+
+// An answer of the server's MySQL that fills what is kept of it fails
+// rather than coming back without its last rows, and the plan says the
+// databases come over without their users.
+func TestLiveAnswerCutShort(t *testing.T) {
+	defer func(every time.Duration) { pollEvery = every }(pollEvery)
+	pollEvery = time.Millisecond
+	defer func(n int) { queryOutput = n }(queryOutput)
+	queryOutput = 16
+	l := newLiveServer(t, nil)
+	inv, err := l.open(t, 1<<30).Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !warned(inv, "cut short") || !warned(inv, "database users don't come over") {
+		t.Errorf("warnings = %+v", inv.Warnings)
+	}
+}

@@ -1,8 +1,10 @@
 package remote_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -31,5 +33,32 @@ func TestOutputUpTo(t *testing.T) {
 	var exit *remote.ExitError
 	if _, err := s.OutputUpTo(ctx, 0, "/usr/bin/cat", "/etc/missing"); !errors.As(err, &exit) {
 		t.Errorf("a command that failed = %v", err)
+	}
+}
+
+// What a command prints past what is kept of it by default fails rather
+// than coming back cut short, as with OutputUpTo.
+func TestOutputCutShort(t *testing.T) {
+	ctx := context.Background()
+	files := remote.MemFS{}
+	err := fs.WalkDir(fixtures.Generic(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		files[p], err = fs.ReadFile(fixtures.Generic(), p)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["files/srv/big.txt"] = bytes.Repeat([]byte("racksail\n"), 1<<20)
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.166", files, nil)
+	s := env.Dial(t, src, store.NewID("mig"))
+	if out, err := s.Output(ctx, "/usr/bin/cat", "/srv/big.txt"); !errors.Is(err, remote.ErrOutputCut) {
+		t.Errorf("an answer past what is kept = %d bytes, %v", len(out), err)
+	}
+	if out, err := s.Output(ctx, "/usr/bin/cat", "/etc/hostname"); err != nil || string(out) != "web1.example.org\n" {
+		t.Errorf("a whole answer = %q, %v", out, err)
 	}
 }

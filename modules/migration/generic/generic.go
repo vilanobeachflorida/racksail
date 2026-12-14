@@ -35,6 +35,11 @@ const (
 	phpBin     = "/usr/bin/php"
 )
 
+// queryOutput is the most of a database's answer the importer keeps. An
+// answer that fills it fails, rather than coming back without its last
+// rows.
+var queryOutput = remote.MaxOutput
+
 // Queries are what the importer asks the source's database servers, by
 // name.
 var Queries = map[string]string{
@@ -95,7 +100,7 @@ var (
 func (im *Importer) Htaccess() map[string]htaccess.Result { return im.htaccess }
 
 func (im *Importer) query(ctx context.Context, name string, cols int) ([][]string, error) {
-	out, err := im.s.Output(ctx, mysqlBin, "--batch", "--skip-column-names", "-e", Queries[name])
+	out, err := im.s.OutputUpTo(ctx, queryOutput, mysqlBin, "--batch", "--skip-column-names", "-e", Queries[name])
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +114,7 @@ func (im *Importer) pgQuery(ctx context.Context, name string, cols int) ([][]str
 // pgQueryIn runs a query in one database, as what a database keeps of its
 // tables only its own connections see.
 func (im *Importer) pgQueryIn(ctx context.Context, db, name string, cols int) ([][]string, error) {
-	out, err := im.s.Output(ctx, runuserBin, "-u", "postgres", "--", psqlBin, "-XAt", "-F", "\t", "-d", db, "-c", Queries[name])
+	out, err := im.s.OutputUpTo(ctx, queryOutput, runuserBin, "-u", "postgres", "--", psqlBin, "-XAt", "-F", "\t", "-d", db, "-c", Queries[name])
 	if err != nil {
 		return nil, err
 	}

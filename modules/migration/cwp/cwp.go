@@ -10,6 +10,7 @@ package cwp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"path"
@@ -68,6 +69,11 @@ var Queries = map[string]string{
 	"databaseUsersPassword": "SELECT User, Host, IF(Password <> '', Password, authentication_string) FROM mysql.user ORDER BY User, Host",
 	"databaseGrants":        "SELECT User, Host, Db, Select_priv, Insert_priv, Update_priv, Delete_priv, Create_priv, Drop_priv, Grant_priv, References_priv, Index_priv, Alter_priv, Create_tmp_table_priv, Lock_tables_priv, Create_view_priv, Show_view_priv, Create_routine_priv, Alter_routine_priv, Execute_priv, Event_priv, Trigger_priv FROM mysql.db ORDER BY User, Db",
 }
+
+// queryOutput is the most of a database's answer the importer keeps. An
+// answer that fills it fails, rather than coming back without its last
+// rows.
+var queryOutput = remote.MaxOutput
 
 // columns are how many columns each query answers with.
 var columns = map[string]int{
@@ -226,7 +232,7 @@ func (srv *server) warn(item, format string, args ...any) {
 // query runs one of Queries in UTF-8, which CWP's tables keep names and
 // automatic replies in, whatever the client would talk in otherwise.
 func (im *Importer) query(ctx context.Context, name string) ([][]string, error) {
-	out, err := im.s.Output(ctx, mysqlBin, "--batch", "--skip-column-names", "--default-character-set=utf8mb4", "-e", Queries[name])
+	out, err := im.s.OutputUpTo(ctx, queryOutput, mysqlBin, "--batch", "--skip-column-names", "--default-character-set=utf8mb4", "-e", Queries[name])
 	if err != nil {
 		return nil, err
 	}
@@ -276,6 +282,10 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 		}
 		r, err := im.query(ctx, q)
 		if err != nil {
+			if name == "accounts" && errors.Is(err, remote.ErrOutputCut) {
+				// Too many to read is no sign the server isn't CWP.
+				return nil, fmt.Errorf("CWP's accounts can't be read: %w", err)
+			}
 			if name == "accounts" {
 				return nil, ErrNotCWP.New("host", host, "reason", "its accounts can't be read: "+err.Error())
 			}

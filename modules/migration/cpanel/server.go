@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
@@ -36,6 +37,11 @@ var Queries = map[string]string{
 	"tables":         "SELECT User, Host, Db, Table_name FROM mysql.tables_priv",
 	"postgres":       "SELECT datname FROM pg_database",
 }
+
+// queryOutput is the most of a database's answer the importer keeps. An
+// answer that fills it fails, rather than coming back without its last
+// rows.
+var queryOutput = remote.MaxOutput
 
 // queryColumns are how many columns each query answers with.
 var queryColumns = map[string]int{"version": 1, "databases": 3, "users": 3, "users_password": 3, "grants": 22, "tables": 4}
@@ -84,7 +90,7 @@ func (im *Importer) mysql(ctx context.Context) *mysqlServer {
 			}
 			q = srv.usersQuery
 		}
-		out, err := im.live.session.Output(ctx, mysqlBin, "--batch", "--skip-column-names", "-e", Queries[q])
+		out, err := im.live.session.OutputUpTo(ctx, queryOutput, mysqlBin, "--batch", "--skip-column-names", "-e", Queries[q])
 		if err != nil {
 			srv.err = fmt.Errorf("the server's MySQL can't be read over SSH: %w", err)
 			break
@@ -96,7 +102,7 @@ func (im *Importer) mysql(ctx context.Context) *mysqlServer {
 	}
 	// Most cPanel servers have no PostgreSQL, so psql failing says only
 	// that there is nothing of it to look at.
-	if out, err := im.live.session.Output(ctx, runuserBin, "-u", "postgres", "--", psqlBin, "-XAt", "-c", Queries["postgres"]); err == nil {
+	if out, err := im.live.session.OutputUpTo(ctx, queryOutput, runuserBin, "-u", "postgres", "--", psqlBin, "-XAt", "-c", Queries["postgres"]); err == nil {
 		for _, r := range source.ParseTSV(out, 1) {
 			srv.postgres = append(srv.postgres, r[0])
 		}
@@ -187,7 +193,7 @@ func (im *Importer) liveUsers(ctx context.Context) []MySQLUser {
 	if srv.err != nil {
 		return nil
 	}
-	out, err := im.live.session.Output(ctx, mysqlBin, "--batch", "--skip-column-names", "-e", Queries[srv.usersQuery])
+	out, err := im.live.session.OutputUpTo(ctx, queryOutput, mysqlBin, "--batch", "--skip-column-names", "-e", Queries[srv.usersQuery])
 	if err != nil {
 		return nil
 	}
