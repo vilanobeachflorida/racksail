@@ -9,9 +9,10 @@ import (
 )
 
 // The module's background work records what UPSes, VPN peers and sensors
-// say in their status, and waking a machine records it, while a reconcile
-// of the same resource may run, so the runner merges what a reconcile
-// returns into the status stored by then rather than writing over it.
+// say in their status, checking a dynamic DNS name the address it found,
+// and waking a machine records it, while a reconcile of the same resource
+// may run, so the runner merges what a reconcile returns into the status
+// stored by then rather than writing over it.
 
 // merged is a reconciler as the runner sees it, whose status is merged by
 // m, keeping the actions and the limit of the reconciler it wraps.
@@ -135,4 +136,28 @@ func (r *wakeReconciler) MergeStatus(_ context.Context, stored *store.Resource, 
 	st.LastWokenAt, st.Sent = cur.Status.LastWokenAt, cur.Status.Sent
 	out, err := json.Marshal(st)
 	return out, false, err
+}
+
+// MergeStatus implements reconcile.StatusMerger. A reconcile owns the
+// fields every status has and what publishing the name says, where its
+// records are and whether they are current; the addresses are what
+// checking it found, which stay as the last check recorded them. A check
+// that found other addresses than those the reconcile published has the
+// name reconciled again, so what it says of the records follows.
+func (r *ddnsReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	if stored.Deleted() {
+		return applied, false, nil
+	}
+	var st DynamicDNSStatus
+	if err := json.Unmarshal(applied, &st); err != nil {
+		return nil, false, err
+	}
+	cur, err := DynamicDNS.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	again := st.IPv4 != cur.Status.IPv4 || st.IPv6 != cur.Status.IPv6
+	checked(&st, cur.Status)
+	out, err := json.Marshal(st)
+	return out, again, err
 }

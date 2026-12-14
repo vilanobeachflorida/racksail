@@ -103,3 +103,35 @@ func TestStatusKeepsWhatWasSeenMeanwhile(t *testing.T) {
 		t.Errorf("the wake-ups were lost: %+v, again %v", wgot, again)
 	}
 }
+
+// A name keeps the address its last check found when a reconcile that
+// published another is stored, and is reconciled again to publish it.
+func TestNameKeepsTheAddressChecked(t *testing.T) {
+	var rec reconcile.Reconciler
+	for _, r := range New().Reconcilers() {
+		if r.Kind() == DynamicDNS.Name() {
+			rec = r
+		}
+	}
+	_, plans := rec.(reconcile.ActionPlanner)
+	_, applies := rec.(reconcile.ActionApplier)
+	if !plans || !applies {
+		t.Fatal("names can no longer be checked")
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	name := DynamicDNS.New(store.ServerScope(), DynamicDNSSpec{Name: "vpn.example.net", Provider: "cloudflare-dns"})
+	name.Status.IPv4, name.Status.CheckedAt, name.Status.ChangedAt = "198.51.100.20", now, now
+	applied := DynamicDNSStatus{Status: store.Status{Phase: store.PhaseReady, ObservedGeneration: 1}, IPv4: "203.0.113.10", Zone: "example.net", CheckedAt: now.Add(-time.Minute)}
+	got, again := mergeStatus(t, rec, DynamicDNS, name, applied)
+	if !again || got.IPv4 != "198.51.100.20" || !got.CheckedAt.Equal(now) || !got.ChangedAt.Equal(now) {
+		t.Errorf("a name checked meanwhile: %+v, again %v", got, again)
+	}
+	if got.Zone != "example.net" || got.Phase != store.PhaseReady {
+		t.Errorf("what the reconcile said was lost: %+v", got)
+	}
+	// Published at the address the last check found, it needs nothing more.
+	applied.IPv4 = "198.51.100.20"
+	if got, again := mergeStatus(t, rec, DynamicDNS, name, applied); again || got.IPv4 != "198.51.100.20" {
+		t.Errorf("a name published where it was checked: %+v, again %v", got, again)
+	}
+}

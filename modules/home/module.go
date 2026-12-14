@@ -96,6 +96,7 @@ func (m *Module) Kinds() []store.Kind { return kinds }
 // Reconcilers implements modules.ReconcilerProvider.
 func (m *Module) Reconcilers() []reconcile.Reconciler {
 	upses, peers, wakes, sensors := &upsReconciler{m: m}, &peerReconciler{m: m}, &wakeReconciler{m: m}, &sensorsReconciler{m: m}
+	names := &ddnsReconciler{m: m}
 	return []reconcile.Reconciler{
 		merged(reconcile.Typed(UPS, upses), upses),
 		reconcile.Typed(VPN, &vpnReconciler{m: m}),
@@ -103,7 +104,7 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 		reconcile.Typed(Mesh, &meshReconciler{m: m}),
 		reconcile.Typed(MeshUser, &meshUserReconciler{m: m}),
 		merged(reconcile.Typed(WakeDevice, wakes), wakes),
-		reconcile.Typed(DynamicDNS, &ddnsReconciler{m: m}),
+		merged(reconcile.Typed(DynamicDNS, names), names),
 		merged(reconcile.Typed(Sensors, sensors), sensors),
 		reconcile.Typed(SSOApp, &ssoReconciler{m: m}),
 		reconcile.Typed(OIDCClient, &clientReconciler{m: m}),

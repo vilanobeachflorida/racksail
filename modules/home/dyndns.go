@@ -162,6 +162,27 @@ func (m *Module) publishName(ctx context.Context, obj *store.Object[DynamicDNSSp
 	return nil
 }
 
+// publishChecked publishes a name at the addresses its last check found,
+// which may be newer than those of the name the reconcile read. Checks
+// wait meanwhile, so none points the name elsewhere while it is published.
+func (m *Module) publishChecked(ctx context.Context, obj *store.Object[DynamicDNSSpec, DynamicDNSStatus], st *DynamicDNSStatus) error {
+	m.namesMu.Lock()
+	defer m.namesMu.Unlock()
+	if svc := m.services(); svc != nil {
+		if cur, err := DynamicDNS.Get(ctx, svc.Store, obj.ID); err == nil {
+			checked(st, cur.Status)
+		}
+	}
+	return m.publishName(ctx, obj, st)
+}
+
+// checked copies what checking a name records, the addresses it found and
+// when and how it looked, from one status to another.
+func checked(to *DynamicDNSStatus, from DynamicDNSStatus) {
+	to.IPv4, to.IPv6, to.CarrierNAT = from.IPv4, from.IPv6, from.CarrierNAT
+	to.CheckedAt, to.ChangedAt = from.CheckedAt, from.ChangedAt
+}
+
 // racksailZone finds the zone this server serves that a name is in.
 // Without the DNS module, or a zone of its own, the name waits for one,
 // with the records to make by hand meanwhile.

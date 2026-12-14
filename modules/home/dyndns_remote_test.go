@@ -7,10 +7,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -138,5 +140,55 @@ func TestDynamicDNSAtAnAddonsProvider(t *testing.T) {
 	te.apply(t, "Stop keeping it", remove(DynamicDNS.Name(), name))
 	if recs, _ := remote.provider().Records(ctx, "example.net"); len(recs) != 0 {
 		t.Errorf("the add-on kept %+v", recs)
+	}
+}
+
+// noSteps runs the steps of plans that have none.
+type noSteps struct{}
+
+func (noSteps) Run(context.Context, []agent.Step) ([]agent.StepResult, error) { return nil, nil }
+
+// A reconcile publishes a name at the address its last check found, which
+// may be newer than the one of the name as the reconcile read it, rather
+// than pointing the name back at the old one.
+func TestNamePublishedWhereLastChecked(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	remote := &addonDNS{p: capabilitiestest.NewDNSProvider("example.net")}
+	if err := te.Hooks.Registry.Register(hooks.Registration{
+		Point: hooks.ProvideDNS, Kind: hooks.Provide, Owner: "addon:cloudflare-dns",
+		Provider: &hooks.Provider{Name: "cloudflare-dns", Title: "Cloudflare", Open: func(context.Context, json.RawMessage) (any, error) {
+			return remote, nil
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	name := store.NewID(DynamicDNS.Info().Prefix)
+	te.apply(t, "Keep vpn.example.net current at Cloudflare", create(t, DynamicDNS.Name(), name,
+		DynamicDNSSpec{Name: "vpn.example.net", Provider: "cloudflare-dns"}, map[string]string{"secret": "api-token"}))
+	eventually(t, "the first check", func() bool { return len(te.eventsOf(t, EventAddressChanged)) == 1 })
+	read, err := te.Store.Get(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.Machine.SetDownload(addressServices[4][0], []byte("198.51.100.20\n"))
+	if _, err := te.m.checkName(ctx, name); err != nil {
+		t.Fatal(err)
+	}
+	var rec reconcile.Reconciler
+	for _, r := range te.m.Reconcilers() {
+		if r.Kind() == DynamicDNS.Name() {
+			rec = r
+		}
+	}
+	got, err := rec.Apply(ctx, reconcile.Request{Resource: read, Read: te.Store}, reconcile.Plan{}, noSteps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := got.(DynamicDNSStatus); st.IPv4 != "198.51.100.20" {
+		t.Errorf("the reconcile's status: %+v", st)
+	}
+	if recs, _ := remote.provider().Records(ctx, "example.net"); len(recs) != 1 || recs[0].Value != "198.51.100.20" {
+		t.Errorf("the add-on's records after the reconcile: %+v", recs)
 	}
 }

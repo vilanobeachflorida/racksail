@@ -153,7 +153,7 @@ func (r *ddnsReconciler) Apply(ctx context.Context, obj *store.Object[DynamicDNS
 	if obj.Deleted() {
 		err = r.m.forgetName(ctx, obj)
 	} else {
-		err = r.m.publishName(ctx, obj, &st)
+		err = r.m.publishChecked(ctx, obj, &st)
 	}
 	if err != nil {
 		failed(&st.Status, obj.Generation, err, now)
