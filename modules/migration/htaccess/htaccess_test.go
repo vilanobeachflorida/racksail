@@ -174,13 +174,16 @@ func FuzzCheckPasswordFile(f *testing.F) {
 		if CheckPasswordFile(data) != nil {
 			return
 		}
-		// Whatever passes is text of lines with one colon each.
+		// Whatever passes is text of lines with one colon each, or two for
+		// a user of digest authentication, their realm and their hash.
 		for _, line := range strings.Split(string(data), "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" || strings.HasPrefix(line, "#") {
 				continue
 			}
-			if strings.Count(line, ":") != 1 || strings.ContainsRune(line, 0) {
+			colons := strings.Count(line, ":")
+			digest := colons == 2 && digestHash.MatchString(line[strings.LastIndex(line, ":")+1:])
+			if colons != 1 && !digest || strings.ContainsRune(line, 0) {
 				t.Fatalf("%q passed", line)
 			}
 		}
