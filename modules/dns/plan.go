@@ -292,6 +292,11 @@ func (r zoneReconciler) Apply(ctx context.Context, req reconcile.Request, _ reco
 		return nil, err
 	}
 	st := z.Status
+	if waiting(z) {
+		if err := r.m.markApplying(ctx, z.ID); err != nil {
+			return st, failWith(&st.Status, z.Generation, err)
+		}
+	}
 	plan, done, err := r.m.replan(ctx, req, r.Plan)
 	if err != nil {
 		r.m.handOn(ctx, req.Read, z)
@@ -337,6 +342,35 @@ func (r zoneReconciler) Apply(ctx context.Context, req reconcile.Request, _ reco
 	}
 	r.m.keysChanged(ctx, z, before, signed)
 	return st, nil
+}
+
+// MergeStatus implements reconcile.StatusMerger. A zone's reconcile owns
+// its status, but republish and republishZones mark a ready zone to be
+// published again when something beyond its settings changes, which can
+// be while the zone is reconciled, after its file was built without the
+// change. Apply has a zone that waits marked as being applied before it
+// reads anything (see markApplying), so a zone that waits when its status
+// is stored was marked after the reconcile read it: the mark stays, with
+// what the reconcile found, and the zone is reconciled again. A reconcile
+// that carried nothing out, as while the module is off, returns the status
+// it read, which says pending; the mark stays then too, but the zone isn't
+// reconciled again for it.
+func (zoneReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	cur, err := Zone.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	if !waiting(cur) {
+		return applied, false, nil
+	}
+	var st ZoneStatus
+	if err := json.Unmarshal(applied, &st); err != nil {
+		return nil, false, err
+	}
+	carried := st.Phase != store.PhasePending
+	st.Phase, st.Message, st.Code, st.Params = cur.Status.Phase, cur.Status.Message, cur.Status.Code, cur.Status.Params
+	out, err := json.Marshal(st)
+	return out, carried, err
 }
 
 // readKeys asks Knot DNS for a zone's keys and DS records, and the serial

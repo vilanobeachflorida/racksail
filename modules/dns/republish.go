@@ -31,6 +31,35 @@ func waiting(z *store.Object[ZoneSpec, ZoneStatus]) bool {
 		!z.Deleted() && z.Spec.mode() == ModePrimary
 }
 
+// markApplying marks a zone that waits to be published again as being
+// applied, as its reconcile is about to publish it from what it reads from
+// then on. A zone marked to be published again while the reconcile runs is
+// then told apart from it (see zoneReconciler.MergeStatus), and republish
+// and republishZones have a zone being applied reconciled again rather
+// than mark it.
+func (m *Module) markApplying(ctx context.Context, zone store.ID) error {
+	svc := m.services()
+	if svc == nil || svc.Store == nil {
+		return nil
+	}
+	return svc.Store.Write(ctx, store.WriteMeta{Actor: "system:dns"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, zone)
+		if err != nil {
+			return err
+		}
+		z, err := Zone.Decode(r)
+		if err != nil || !waiting(z) {
+			return err
+		}
+		z.Status.Phase = store.PhaseApplying
+		raw, err := json.Marshal(z.Status)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, zone, raw)
+	})
+}
+
 // waitingOn keeps the servers where zones may wait to be published again,
 // so zone reconciles look for them only there and then.
 type waitingOn struct {

@@ -2,14 +2,18 @@ package dns
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -188,6 +192,123 @@ func TestZonesElsewhereArePublishedTogether(t *testing.T) {
 	}
 	if conf := readFile(t, e, KnotConfigFile); !strings.Contains(conf, "catalog-role: generate") {
 		t.Errorf("knot.conf doesn't generate the catalog the secondary reads:\n%s", conf)
+	}
+}
+
+// A zone marked to be published again while its own reconcile runs, for a
+// change that reconcile didn't see, is published again for it: here a
+// reseller's new names for the name servers, which came once the zone's
+// file was published with the old ones. The first zone carries the zones
+// marked with it, so the second is published again only for its mark.
+func TestZoneMarkedWhileItIsReconciledIsPublished(t *testing.T) {
+	e, _ := newResellerEnv(t)
+	brightweb := newReseller(t, e, "ns1.brightweb.example", "ns2.brightweb.example")
+	scope := customerOf(t, e, brightweb)
+	first, second := zoneChange(t, scope, ZoneSpec{Name: "one.example"}), zoneChange(t, scope, ZoneSpec{Name: "two.example"})
+	e.MustApply(t, changeset.Request{Title: "Create the zones", Changes: []changeset.Change{first, second}})
+	idle := func() bool { st := e.Runner.Stats(); return st.Running == 0 && st.Queued == 0 }
+	waitFor(t, idle)
+
+	// The second zone's reconcile reads its keys once its file is
+	// published, and holds there until the reseller's change marked it.
+	published, marked := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	done := make(chan error, 1)
+	go func() {
+		done <- e.Runner.Reconcile(context.Background(), second.ID, func(_ store.ID, _ int, s agent.Step) {
+			if s.Op == ZoneKeys.Name() {
+				once.Do(func() {
+					close(published)
+					<-marked
+				})
+			}
+		})
+	}()
+	<-published
+	renameNameservers(t, e, brightweb, "ns1.brightweb.example", "ns3.brightweb.example")
+	waitFor(t, func() bool { return waiting(getZone(t, e, second.ID)) })
+	close(marked)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	renamed := []string{"ns1.brightweb.example", "ns3.brightweb.example"}
+	waitFor(t, func() bool {
+		z := getZone(t, e, first.ID)
+		return idle() && z.Status.Phase == store.PhaseReady && slices.Equal(z.Status.Nameservers, renamed)
+	})
+	if z := getZone(t, e, second.ID); z.Status.Phase != store.PhaseReady || !slices.Equal(z.Status.Nameservers, renamed) {
+		t.Errorf("the zone marked while it was reconciled is %s, naming %v", z.Status.Phase, z.Status.Nameservers)
+	}
+	if file := readFile(t, e, zoneFilePath("two.example")); !strings.Contains(file, "IN\tNS\tns3.brightweb.example.") {
+		t.Errorf("the zone marked while it was reconciled wasn't published with the new names:\n%s", file)
+	}
+}
+
+// A zone's reconcile stores the status it worked out, unless the zone was
+// marked to be published again while it ran: the mark stays, with what the
+// reconcile found, and the zone is reconciled again, once.
+func TestZoneStatusKeepsAMarkThatCameWhileItWasReconciled(t *testing.T) {
+	ctx := context.Background()
+	var merger reconcile.StatusMerger
+	for _, rec := range New().Reconcilers() {
+		if rec.Kind() != Zone.Name() {
+			continue
+		}
+		mg, ok := rec.(reconcile.StatusMerger)
+		if !ok {
+			t.Fatal("the zones' reconciler doesn't merge their status")
+		}
+		merger = mg
+	}
+	if merger == nil {
+		t.Fatal("no reconciler for zones")
+	}
+	obj := Zone.New(store.AccountScope(store.NewID("acct")), ZoneSpec{Name: "example.com"})
+	obj.Generation = 2
+	// What the reconcile returned: the zone published.
+	applied := obj.Status
+	applied.Phase, applied.ObservedGeneration = store.PhaseReady, 2
+	applied.Records, applied.Nameservers = 3, []string{"ns1.example.net", "ns2.example.net"}
+	merge := func() (ZoneStatus, bool) {
+		t.Helper()
+		stored, err := Zone.Encode(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, again, err := merger.MergeStatus(ctx, stored, modulestest.JSON(t, applied))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got ZoneStatus
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got, again
+	}
+
+	// The zone waited and its reconcile took that on.
+	obj.Status.Phase, obj.Status.ObservedGeneration, obj.Status.Message = store.PhaseApplying, 2, "The name servers of its reseller changed."
+	if got, again := merge(); again || got.Phase != store.PhaseReady || got.Message != "" || got.Records != 3 {
+		t.Errorf("with nothing marked since: %+v, again %v", got, again)
+	}
+
+	// The zone was marked while it was reconciled.
+	obj.Status.Phase = store.PhasePending
+	got, again := merge()
+	if !again || got.Phase != store.PhasePending || got.Message != obj.Status.Message {
+		t.Errorf("the mark was lost: %+v, again %v", got, again)
+	}
+	if got.Records != 3 || !slices.Equal(got.Nameservers, applied.Nameservers) || got.ObservedGeneration != 2 {
+		t.Errorf("what the reconcile found was lost: %+v", got)
+	}
+
+	// A reconcile that carried nothing out, as while the module is off,
+	// returns the status it read, which waited already: the zone isn't
+	// reconciled again for it, or it would be over and over.
+	applied.Phase, applied.Message = store.PhasePending, "Its secondaries changed."
+	if got, again := merge(); again || got.Phase != store.PhasePending || got.Message != obj.Status.Message {
+		t.Errorf("with nothing carried out: %+v, again %v", got, again)
 	}
 }
 
