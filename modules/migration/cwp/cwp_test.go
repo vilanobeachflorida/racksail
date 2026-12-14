@@ -757,9 +757,9 @@ func TestWhatBelongsToNoAccount(t *testing.T) {
 		"mysql/databaseUsers.tsv": read("mysql/databaseUsers.tsv") + "roundcube\tlocalhost\t*0F2E8E1B0C6C4A1E3A2C5D6B7A8F9E0D1C2B3A4F\n" +
 			"wpuser\tlocalhost\t*6C8989366EAF75BB670AD8EA7A7FC1176A95CEF4\n",
 		"mysql/databaseGrants.tsv": read("mysql/databaseGrants.tsv") + "roundcube\tlocalhost\troundcube" + all + "wpuser\tlocalhost\tacme\\_wp" + all,
-		"mysql/mailDomains.tsv":    read("mysql/mailDomains.tsv") + "gone.example.org\t1\n",
+		"mysql/mailDomains.tsv":    read("mysql/mailDomains.tsv") + "gone.racksail.com\t1\n",
 		"mysql/mailboxes.tsv": read("mysql/mailboxes.tsv") +
-			"info@gone.example.org\t$1$cwpsalt4$gGPBA94Hj/TESkhVd7J6g/\tInfo\tgone.example.org/info/\t0\tgone.example.org\t1\n",
+			"info@gone.racksail.com\t$1$cwpsalt4$gGPBA94Hj/TESkhVd7J6g/\tInfo\tgone.racksail.com/info/\t0\tgone.racksail.com\t1\n",
 	})
 	imp, _ := openOn(t, "192.0.2.19", files, Queries)
 	inv, err := imp.Scan(context.Background())
@@ -772,7 +772,7 @@ func TestWhatBelongsToNoAccount(t *testing.T) {
 			said = append(said, w.Message)
 		}
 	}
-	for _, want := range []string{"The database wordpress ", "The database user wpuser has grants on acme_wp ", "The mail domain gone.example.org "} {
+	for _, want := range []string{"The database wordpress ", "The database user wpuser has grants on acme_wp ", "The mail domain gone.racksail.com "} {
 		if !slices.ContainsFunc(said, func(m string) bool { return strings.HasPrefix(m, want) }) {
 			t.Errorf("no warning starts %q: %q", want, said)
 		}
@@ -793,8 +793,8 @@ func TestMailboxForwards(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := changed(t, map[string]string{"mysql/aliases.tsv": strings.Replace(string(aliases),
-		"jo@example.com\tjo@example.com\texample.com\n", "jo@example.com\tjo@example.com,jo.example@outside.example\texample.com\n"+
-			"sales@example.com\tsales#example.com@autoreply.cwp.example.net,sales@example.com\texample.com\n", 1)})
+		"jo@example.com\tjo@example.com\texample.com\n", "jo@example.com\tjo@example.com,jo.doe@racksail.com\texample.com\n"+
+			"sales@example.com\tsales#example.com@autoreply.racksail.com,sales@example.com\texample.com\n", 1)})
 	imp, _ := openOn(t, "192.0.2.20", files, Queries)
 	inv, err := imp.Scan(context.Background())
 	if err != nil {
@@ -807,7 +807,7 @@ func TestMailboxForwards(t *testing.T) {
 		}
 	}
 	if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
-		return w.Item == "mailbox:jo@example.com" && strings.Contains(w.Message, "jo.example@outside.example") && strings.Contains(w.Message, "doesn't come over")
+		return w.Item == "mailbox:jo@example.com" && strings.Contains(w.Message, "jo.doe@racksail.com") && strings.Contains(w.Message, "doesn't come over")
 	}) {
 		t.Errorf("no warning says jo's forward doesn't come over: %+v", inv.Warnings)
 	}
