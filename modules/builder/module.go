@@ -245,6 +245,9 @@ func (m *Module) cleaned(ctx context.Context, out CacheOutput) {
 // ownerMoved has what a recipe was made for reconciled again once the
 // build its link leads to changed, or failed to: a site waiting for its
 // first build starts on it, and one that switches sees what it runs on.
+// Its reconcile reads that from the recipe's status, so it is called once
+// the status saying so is stored, not before: one that read the status
+// before would go on waiting, or on the build before, until the resync.
 func (m *Module) ownerMoved(obj *store.Object[RecipeSpec, RecipeStatus]) {
 	svc := m.services()
 	owner := store.ID(obj.Labels[capabilities.OwnerLabel])

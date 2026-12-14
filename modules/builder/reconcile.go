@@ -143,6 +143,9 @@ func (r recipeReconciler) Apply(ctx context.Context, obj *store.Object[RecipeSpe
 	if werr := r.m.writeStatus(context.WithoutCancel(ctx), Recipe.Name(), obj.ID, st); werr != nil {
 		err = errors.Join(err, werr)
 	}
+	if linkMoved(obj.Status, st) {
+		r.m.ownerMoved(obj)
+	}
 	return st, err
 }
 
@@ -356,7 +359,6 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 				Message: fmt.Sprintf("%s switched to a new build.", recipeTitle(c)),
 			}, SwitchEvent{Hash: hash, Previous: hashOf(st.Previous)})
 		}
-		m.ownerMoved(obj)
 	}
 	if f := st.Failed; f != nil && f.Hash == hash && f.Generation == obj.Generation {
 		// Back on the build before, what runs on the recipe works; on a
@@ -439,7 +441,6 @@ func (m *Module) switchBack(ctx context.Context, obj *store.Object[RecipeSpec, R
 			Message: failed.Message,
 		}, SwitchEvent{Hash: a.to.Hash, Previous: hashOf(a.before), Reason: reason})
 	}
-	m.ownerMoved(obj)
 	return failed
 }
 
@@ -463,6 +464,16 @@ func hashOf(r *BuildRef) string {
 		return ""
 	}
 	return r.Hash
+}
+
+// linkMoved reports whether applying a recipe changed the build its link
+// leads to, or failed to switch it to a new one, from the status before to
+// the one after.
+func linkMoved(before, after RecipeStatus) bool {
+	if hashOf(before.Active) != hashOf(after.Active) {
+		return true
+	}
+	return after.Failed != nil && (before.Failed == nil || !after.Failed.Time.Equal(before.Failed.Time))
 }
 
 // SwitchEvent is the data of the events of switching builds.

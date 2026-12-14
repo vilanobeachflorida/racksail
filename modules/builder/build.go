@@ -405,8 +405,12 @@ func (m *Module) activate(ctx context.Context, job, id store.ID, hash string, re
 		return agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{Owner: id}, func(_ int, s agent.Step) { log(slog.LevelInfo, s.Title) })
 	}
 	st, applyErr := m.applyRecipe(ctx, obj, m.recipeSteps(obj, archOf(facts), cache, slice, replaced), run, queue)
-	if err := m.writeStatus(ctx, Recipe.Name(), id, st); err != nil {
-		return err
+	werr := m.writeStatus(ctx, Recipe.Name(), id, st)
+	if linkMoved(obj.Status, st) {
+		m.ownerMoved(obj)
+	}
+	if werr != nil {
+		return werr
 	}
 	if applyErr != nil {
 		return applyErr
