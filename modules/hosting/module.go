@@ -96,13 +96,14 @@ func (m *Module) Kinds() []store.Kind {
 
 // Reconcilers implements modules.ReconcilerProvider.
 func (m *Module) Reconcilers() []reconcile.Reconciler {
+	resellers, notices, billing := &resellerReconciler{m: m}, &noticeReconciler{m: m}, &billingReconciler{m: m}
 	return []reconcile.Reconciler{
 		reconcile.Typed(Plan, &planReconciler{m: m}),
 		reconcile.Typed(Customer, &customerReconciler{m: m}),
-		reconcile.Typed(Reseller, &resellerReconciler{m: m}),
-		reconcile.Typed(Notice, &noticeReconciler{m: m}),
+		merged(reconcile.Typed(Reseller, resellers), resellers),
+		merged(reconcile.Typed(Notice, notices), notices),
 		reconcile.Typed(EmailTemplate, storedReconciler[EmailTemplateSpec, EmailTemplateStatus]{}),
-		reconcile.Typed(Billing, &billingReconciler{m: m}),
+		merged(reconcile.Typed(Billing, billing), billing),
 	}
 }
 
