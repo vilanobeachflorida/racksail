@@ -1,4 +1,5 @@
-import { screen } from "@testing-library/react";
+import { useMutation } from "@tanstack/react-query";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -116,6 +117,56 @@ function Rename({ onSubmit }: { onSubmit: () => void }) {
   );
 }
 
+/** A form whose screen says as people type that two fields differ, and won't send it while they do. */
+function NewPassword({ onSubmit }: { onSubmit: () => void }) {
+  const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
+  const mismatch = again !== "" && again !== password;
+  return (
+    <Form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!mismatch) {
+          onSubmit();
+        }
+      }}
+    >
+      <Field label="Password">
+        <Input required value={password} onChange={(e) => setPassword(e.target.value)} />
+      </Field>
+      <Field label="Again" error={mismatch ? "The two aren't the same." : undefined}>
+        <Input required value={again} onChange={(e) => setAgain(e.target.value)} />
+      </Field>
+      <button type="submit">Save</button>
+    </Form>
+  );
+}
+
+/**
+ * A form whose screen shows its last request's error under the field for
+ * as long as the mutation keeps it, and empties itself once one goes
+ * through.
+ */
+function Invite({ invite }: { invite: (email: string) => Promise<void> }) {
+  const [email, setEmail] = useState("");
+  const send = useMutation({ mutationFn: invite, onSuccess: () => setEmail("") });
+  const reason = send.error?.message;
+  return (
+    <Form
+      problems={reason ? { email: reason } : undefined}
+      onSubmit={(e) => {
+        e.preventDefault();
+        send.mutate(email);
+      }}
+    >
+      <Field label="Email" error={reason}>
+        <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+      </Field>
+      <button type="submit">Invite</button>
+    </Form>
+  );
+}
+
 describe("Form", () => {
   it("holds back a form with problems, says how many and takes focus to the first", async () => {
     const user = userEvent.setup();
@@ -221,6 +272,11 @@ describe("Form", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(await screen.findByText("One field needs attention.")).toBeInTheDocument();
     expect(screen.getByLabelText("Slug")).toHaveFocus();
+    // Sent again as it is, it's held back again, for the same reason.
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(await screen.findByText("One field needs attention.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Slug")).toHaveFocus();
 
     await user.clear(screen.getByLabelText("Slug"));
     await user.type(screen.getByLabelText("Slug"), "shop");
@@ -228,6 +284,20 @@ describe("Form", () => {
     await user.click(screen.getByRole("button", { name: "Rename" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("counts a reason the screen showed before it was sent, which holds it back", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    renderWithProviders(<NewPassword onSubmit={onSubmit} />);
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.type(screen.getByLabelText("Again"), "correct hose");
+    expect(screen.getByText("The two aren't the same.")).toBeInTheDocument();
+    expect(screen.queryByText(/need attention/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(await screen.findByText("One field needs attention.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Again")).toHaveFocus();
   });
 
   it("takes focus to the first of the server's reasons when they arrive", () => {
@@ -253,5 +323,41 @@ describe("Form", () => {
     expect(screen.getByLabelText("Email")).toHaveFocus();
     rerender(<Signup onSubmit={onSubmit} />);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("doesn't take the server's reasons from the time before for the screen holding it back", async () => {
+    const user = userEvent.setup();
+    const invited: string[] = [];
+    renderWithProviders(
+      <Invite
+        invite={async (email) => {
+          if (email === "ada@example.com") {
+            throw new Error("Someone has this address already.");
+          }
+          invited.push(email);
+        }}
+      />,
+    );
+    const email = screen.getByLabelText("Email");
+    await user.type(email, "ada@example.com");
+    await user.click(screen.getByRole("button", { name: "Invite" }));
+    expect(await screen.findByText("Someone has this address already.")).toBeInTheDocument();
+    expect(await screen.findByText("One field needs attention.")).toBeInTheDocument();
+    await waitFor(() => expect(email).toHaveFocus());
+
+    await user.clear(email);
+    await user.type(email, "bob@example.com");
+    const invite = screen.getByRole("button", { name: "Invite" });
+    await user.click(invite);
+    // The mutation keeps its error till a moment after it starts again,
+    // which leaves focus where it was.
+    await waitFor(() => expect(invited).toEqual(["bob@example.com"]));
+    await waitFor(() => expect(email).toHaveValue(""));
+    expect(invite).toHaveFocus();
+    // Emptied once the invitation went through, the form says nothing.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(email).not.toHaveAttribute("aria-invalid");
+    expect(invite).toHaveFocus();
   });
 });

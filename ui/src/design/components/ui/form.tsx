@@ -16,7 +16,10 @@ export interface FormProps extends Omit<ComponentProps<"form">, "noValidate" | "
   ref?: Ref<HTMLFormElement>;
   /**
    * The server's reasons, by field, which the fields show themselves: when
-   * new ones arrive, focus goes to the first field that has one.
+   * new ones arrive, focus goes to the first field that has one. A screen
+   * clears them as it sends the form again, or as its request starts, as a
+   * mutation clears its error: those still shown then count as the screen
+   * holding the form back.
    */
   problems?: Readonly<Record<string, unknown>> | undefined;
 }
@@ -29,7 +32,8 @@ export interface FormProps extends Omit<ComponentProps<"form">, "noValidate" | "
  * isn't sent; it says how many fields need attention and takes focus to the
  * first of them. A form that is sent starts over, since the screen may empty
  * it or go on to its next step, unless the screen holds it back itself with
- * reasons it shows as it's sent.
+ * reasons it shows as it's sent, but for the server's from the time before,
+ * which go once the next request starts.
  */
 export function Form({ onSubmit, problems, className, children, ref, ...props }: FormProps) {
   const intl = useDesignIntl();
@@ -78,12 +82,21 @@ export function Form({ onSubmit, problems, className, children, ref, ...props }:
     }
   }, [reasons]);
   // A screen that holds the form back itself shows its reasons as the form
-  // is sent, which then counts as held back too.
+  // is sent, which then counts as held back too. The form looks for them
+  // once what sending it set off straight away has rendered: a mutation
+  // clears the server's reasons from the time before a moment after it
+  // starts, and those aren't the screen holding the form back.
   useEffect(() => {
-    if (round > 0 && own.current && needingAttention(own.current, false).length > 0) {
-      setTried(true);
-      setFocus({ all: true });
+    if (round === 0) {
+      return;
     }
+    const look = setTimeout(() => {
+      if (own.current && needingAttention(own.current, false).length > 0) {
+        setTried(true);
+        setFocus({ all: true });
+      }
+    }, 0);
+    return () => clearTimeout(look);
   }, [round]);
 
   const attach = useCallback(
