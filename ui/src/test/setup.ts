@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach } from "vitest";
 import { failOnConsole } from "./console";
 
@@ -126,6 +127,12 @@ if (typeof window !== "undefined") {
 
 afterEach(() => {
   cleanup();
+  // Sonner keeps its toasts in the module and shows a new toaster those
+  // still up, so a toast showing as a test ends came back in the next test
+  // that renders the shell, its timers started over, and they could run out
+  // once the test file's window was gone. With no toaster left on the page,
+  // dismissing them only forgets them.
+  toast.dismiss();
   if (typeof window !== "undefined") {
     window.localStorage.clear();
     for (const attr of [
