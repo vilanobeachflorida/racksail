@@ -1605,15 +1605,6 @@ func (e *Engine) Undo(ctx context.Context, req UndoRequest) (*ChangeSet, error) 
 		e.settle(ctx, key, "")
 		return nil, err
 	}
-	undoable := func(cs *ChangeSet) bool {
-		return !cs.DryRun && (cs.State == StateApplied || cs.State == StateFailed)
-	}
-	notUndoable := func(cs *ChangeSet) error {
-		if cs.State == StateApplying {
-			return ErrApplying.New("title", cs.Title)
-		}
-		return ErrNotApplied.New()
-	}
 	orig, err := e.Get(ctx, req.ChangeSet)
 	if err != nil {
 		return refuse(err)
@@ -1650,6 +1641,22 @@ func (e *Engine) Undo(ctx context.Context, req UndoRequest) (*ChangeSet, error) 
 	}
 	p.cs.ChangedSince = changedSince(orig, p.cs)
 	return e.finish(ctx, p, request, key, false)
+}
+
+// undoable reports whether a change set can be undone: it was applied, or
+// failed part way, and isn't a preview.
+func undoable(cs *ChangeSet) bool {
+	return !cs.DryRun && (cs.State == StateApplied || cs.State == StateFailed)
+}
+
+// notUndoable says why a change set can't be undone. One being carried
+// out, as by a retry, says so, whether the undo is asked for or applied
+// from its preview.
+func notUndoable(cs *ChangeSet) error {
+	if cs.State == StateApplying {
+		return ErrApplying.New("title", cs.Title)
+	}
+	return ErrNotApplied.New()
 }
 
 // markUndone marks a change set as undone, for an undo about to be
@@ -1919,8 +1926,8 @@ func (e *Engine) Apply(ctx context.Context, req ApplyRequest) (*ChangeSet, error
 				return refuse(err)
 			}
 		}
-		if orig.State != StateApplied && orig.State != StateFailed {
-			return refuse(ErrNotApplied.New())
+		if !undoable(orig) {
+			return refuse(notUndoable(orig))
 		}
 	}
 	if stored.Outside {

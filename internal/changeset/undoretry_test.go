@@ -169,6 +169,50 @@ func TestUndoOfAChangeSetBeingRetriedFails(t *testing.T) {
 	}
 }
 
+// Applying the preview of an undo while a retry carries out the change set
+// it undoes answers as asking for the undo does: the change set is being
+// applied. Nothing of the undo is written.
+func TestApplyingAnUndoPreviewWhileRetriedFails(t *testing.T) {
+	for _, mode := range storageModes {
+		t.Run(mode.name, func(t *testing.T) {
+			ctx := context.Background()
+			e := mode.env(t)
+			open := gate(t, "previewed")
+			defer open()
+			cs := failedHalfway(t, e, "previewed")
+			preview, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID, DryRun: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// As a retry's job does once it takes the change set.
+			if _, err := e.engine.storage.Update(ctx, cs.ID, func(s *ChangeSet) error {
+				s.State, s.Job = StateApplying, store.NewID("job")
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			_, undoErr := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID})
+			if !errors.Is(undoErr, ErrApplying) {
+				t.Fatalf("undoing a change set a retry carries out: %v", undoErr)
+			}
+			for _, dryRun := range []bool{true, false} {
+				_, err := e.engine.Apply(ctx, ApplyRequest{Actor: e.owner, ChangeSet: preview.ID, DryRun: dryRun})
+				if !errors.Is(err, ErrApplying) || err.Error() != undoErr.Error() {
+					t.Errorf("applying the undo's preview, dry run %v: %v, where undoing says %v", dryRun, err, undoErr)
+				}
+			}
+			for _, c := range cs.Changes {
+				if r, err := e.store.Get(ctx, c.ID); err != nil || r.Deleted() {
+					t.Errorf("the undo deleted %s: %v", c.ID, err)
+				}
+			}
+			if got, _ := e.engine.Get(ctx, preview.ID); !got.DryRun {
+				t.Errorf("the preview = %+v", got)
+			}
+		})
+	}
+}
+
 // An undo whose writes fail, as when what it puts back changed after it
 // was planned, leaves the change set it undoes as it was: applied, with no
 // one told it was undone, so it can still be undone. With separate writes,
