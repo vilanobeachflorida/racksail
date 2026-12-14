@@ -216,8 +216,10 @@ func (srv *server) warn(item, format string, args ...any) {
 	srv.warnings = append(srv.warnings, hooks.ImportWarning{Item: item, Message: msg})
 }
 
+// query runs one of Queries in UTF-8, which CWP's tables keep names and
+// automatic replies in, whatever the client would talk in otherwise.
 func (im *Importer) query(ctx context.Context, name string) ([][]string, error) {
-	out, err := im.s.Output(ctx, mysqlBin, "--batch", "--skip-column-names", "-e", Queries[name])
+	out, err := im.s.Output(ctx, mysqlBin, "--batch", "--skip-column-names", "--default-character-set=utf8mb4", "-e", Queries[name])
 	if err != nil {
 		return nil, err
 	}

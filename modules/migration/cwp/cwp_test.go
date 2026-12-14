@@ -626,3 +626,30 @@ func TestCertificateChain(t *testing.T) {
 		t.Errorf("example.net's key = %q", k)
 	}
 }
+
+// Queries ask for UTF-8, as the dumps do. The mysql client otherwise talks
+// in the character set it was built with or the one of the shell's
+// locale, latin1 when SSH runs it without one, and CWP keeps mailboxes'
+// names and automatic replies in utf8 columns: a name the server couldn't
+// write in latin1 came as question marks, and one it could came as bytes
+// that aren't UTF-8, which kept the mailbox with all its mail from coming
+// over.
+func TestQueriesAskForUTF8(t *testing.T) {
+	imp, src := open(t)
+	if _, err := imp.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, argv := range src.Sim.Ran() {
+		if argv[0] != mysqlBin {
+			continue
+		}
+		n++
+		if !slices.Contains(argv, "--default-character-set=utf8mb4") {
+			t.Errorf("%q asks for no character set", argv)
+		}
+	}
+	if n == 0 {
+		t.Error("the scan ran no query")
+	}
+}
