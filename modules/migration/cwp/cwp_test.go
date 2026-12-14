@@ -398,3 +398,145 @@ func TestNotCWP(t *testing.T) {
 	}
 	_ = remote.User
 }
+
+// changed is the CWP fixture with some of its files replaced or added, by
+// their paths in the fixture.
+func changed(t *testing.T, files map[string]string) remote.MemFS {
+	t.Helper()
+	out := remote.MemFS{}
+	err := fs.WalkDir(fixtures.CWP(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		out[p], err = fs.ReadFile(fixtures.CWP(), p)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p, data := range files {
+		out[p] = []byte(data)
+	}
+	return out
+}
+
+// openOn opens the importer on a server of files, reached at addr, which
+// answers queries.
+func openOn(t *testing.T, addr string, files fs.FS, queries map[string]string) (*Importer, *remotetest.Source) {
+	t.Helper()
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, addr, files, queries)
+	id := store.NewID("mig")
+	s, _ := source.Lookup(Name)
+	imp, err := s.Open(context.Background(), source.Env{Migration: id, Session: env.Dial(t, src, id),
+		Settings: source.Settings{SSH: &source.SSHSettings{Host: addr, User: "root", HostKey: src.Fingerprint}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return imp.(*Importer), src
+}
+
+// cwpTables are the columns of CWP's own tables the importer reads, as
+// CWP's installer creates them from its root_cwp.sql and postfix.sql.
+var cwpTables = map[string][]string{
+	"root_cwp.user":       {"id", "username", "domain", "ip_address", "email", "setup_date", "package", "backup", "reseller", "last_access", "bandwidth"},
+	"root_cwp.domains":    {"id", "domain", "user", "path", "setup_time"},
+	"root_cwp.subdomains": {"id", "subdomain", "domain", "user", "path", "setup_time"},
+	"root_cwp.packages": {"id", "package_name", "disk_quota", "bandwidth", "ftp_accounts", "email_accounts", "email_lists", "databases", "sub_domains",
+		"parked_domains", "addons_domains", "hourly_emails", "reseller", "accounts", "cgroups", "nproc", "apache_nproc", "inode", "nofile"},
+	"postfix.domain": {"domain", "description", "aliases", "mailboxes", "maxquota", "quota", "transport", "backupmx", "created", "modified", "active"},
+	"postfix.mailbox": {"username", "password", "name", "maildir", "quota", "local_part", "domain", "uid", "gid", "created", "modified", "active",
+		"phone", "email_other", "token", "token_validity"},
+	"postfix.alias": {"address", "goto", "domain", "created", "modified", "active"},
+	"postfix.vacation": {"email", "subject", "body", "cache", "domain", "created", "active", "start_date", "end_date", "send_date_range", "interval",
+		"fromname", "charset", "username"},
+}
+
+// sqlWords are the words of the queries that name no column.
+var sqlWords = []string{"select", "from", "left", "join", "on", "where", "and", "or", "order", "by", "as", "asc", "desc", "is", "not", "null"}
+
+// queryColumns lists the tables a query reads, by the names it calls them,
+// and the columns it names, as table.column for those it qualifies.
+func queryColumns(q string) (tables map[string]string, cols []string) {
+	words := strings.FieldsFunc(q, func(r rune) bool {
+		return !(r == '_' || r == '.' || r == '`' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9')
+	})
+	tables = map[string]string{}
+	for i, w := range words {
+		low := strings.ToLower(w)
+		if low != "from" && low != "join" || i+1 >= len(words) {
+			continue
+		}
+		table := words[i+1]
+		tables[table] = table
+		if i+2 < len(words) && !slices.Contains(sqlWords, strings.ToLower(words[i+2])) {
+			tables[words[i+2]] = table
+		}
+	}
+	for _, w := range words {
+		w = strings.Trim(w, "`")
+		if _, ok := tables[w]; ok || w == "" || w[0] >= '0' && w[0] <= '9' || slices.Contains(sqlWords, strings.ToLower(w)) {
+			continue
+		}
+		cols = append(cols, w)
+	}
+	return tables, cols
+}
+
+// Every query of CWP's own tables names columns those tables have, so none
+// fails on a CWP server, as one naming postfixadmin's activefrom did: CWP's
+// vacation table has start_date and end_date.
+func TestQueriesNameCWPColumns(t *testing.T) {
+	checked := 0
+	for name, q := range Queries {
+		tables, cols := queryColumns(q)
+		var mine []string
+		for _, table := range tables {
+			if _, ok := cwpTables[table]; ok {
+				mine = append(mine, table)
+			}
+		}
+		if len(mine) == 0 {
+			continue
+		}
+		checked++
+		for _, c := range cols {
+			table := mine[0]
+			if as, col, ok := strings.Cut(c, "."); ok {
+				table, c = tables[as], col
+			} else if len(slices.Compact(slices.Sorted(slices.Values(mine)))) > 1 {
+				t.Errorf("the %s query names %s without saying of which table", name, c)
+				continue
+			}
+			if !slices.Contains(cwpTables[table], c) {
+				t.Errorf("the %s query names %s, which CWP's %s doesn't have: %s", name, c, table, q)
+			}
+		}
+	}
+	if checked < 8 {
+		t.Errorf("only %d queries read CWP's own tables", checked)
+	}
+}
+
+// An automatic reply comes over with the dates CWP keeps for it only when
+// it is set to reply between them; otherwise it replies while it is on,
+// and the dates are CWP's defaults.
+func TestAutoresponderDates(t *testing.T) {
+	files := changed(t, map[string]string{"mysql/autoresponders.tsv": "" +
+		"jo@example.com\tAway\tBack on Monday.\t2000-01-01 00:00:00\t2000-01-01 00:00:00\t0\n" +
+		"sales@example.com\tThanks for writing\tWe got your message.\\nThe sales team\t2024-01-01 00:00:00\t2030-01-01 00:00:00\t1\n"})
+	imp, _ := openOn(t, "192.0.2.14", files, Queries)
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	acme := inv.Accounts[0]
+	if r := find(acme.Items, "autoresponder:jo@example.com"); r == nil || !r.Autoresponder.Start.IsZero() || !r.Autoresponder.End.IsZero() ||
+		r.Autoresponder.Body != "Back on Monday." {
+		t.Errorf("jo's reply = %+v", r)
+	}
+	if r := find(acme.Items, "autoresponder:sales@example.com"); r == nil || r.Autoresponder.Start.Year() != 2024 || r.Autoresponder.End.Year() != 2030 ||
+		r.Autoresponder.Body != "We got your message.\nThe sales team" {
+		t.Errorf("sales's reply = %+v", r)
+	}
+}

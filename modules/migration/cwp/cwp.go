@@ -56,7 +56,7 @@ var Queries = map[string]string{
 	"mailDomains":    "SELECT domain FROM postfix.domain WHERE active = 1 ORDER BY domain",
 	"mailboxes":      "SELECT username, password, name, maildir, quota, domain FROM postfix.mailbox WHERE active = 1 ORDER BY username",
 	"aliases":        "SELECT address, goto, domain FROM postfix.alias WHERE active = 1 ORDER BY address",
-	"autoresponders": "SELECT email, subject, body, activefrom, activeuntil FROM postfix.vacation WHERE active = 1 ORDER BY email",
+	"autoresponders": "SELECT email, subject, body, start_date, end_date, send_date_range FROM postfix.vacation WHERE active = 1 ORDER BY email",
 	"databases":      "SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME FROM information_schema.SCHEMATA ORDER BY SCHEMA_NAME",
 	"databaseSizes":  "SELECT table_schema, SUM(data_length + index_length) FROM information_schema.TABLES GROUP BY table_schema",
 	"databaseUsers":  "SELECT User, Host, authentication_string FROM mysql.user ORDER BY User, Host",
@@ -66,7 +66,7 @@ var Queries = map[string]string{
 // columns are how many columns each query answers with.
 var columns = map[string]int{
 	"version": 1, "accounts": 5, "packages": 9, "domains": 3, "subdomains": 4, "mailDomains": 1, "mailboxes": 6,
-	"aliases": 3, "autoresponders": 5, "databases": 2, "databaseSizes": 2, "databaseUsers": 3, "databaseGrants": 22,
+	"aliases": 3, "autoresponders": 6, "databases": 2, "databaseSizes": 2, "databaseUsers": 3, "databaseGrants": 22,
 }
 
 // ErrNotCWP is what a scan of a server that isn't CWP answers.
@@ -134,7 +134,12 @@ type mailbox struct {
 
 type alias struct{ address, gotos, domain string }
 
-type vacation struct{ address, subject, body, from, until string }
+// vacation is an automatic reply, which replies between from and until
+// when dated, and whenever it is on otherwise.
+type vacation struct {
+	address, subject, body, from, until string
+	dated                               bool
+}
 
 type dbUser struct{ user, host, hash string }
 
@@ -283,7 +288,7 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 		srv.aliases = append(srv.aliases, alias{address: strings.ToLower(r[0]), gotos: r[1], domain: strings.ToLower(r[2])})
 	}
 	for _, r := range rows["autoresponders"] {
-		srv.vacations = append(srv.vacations, vacation{address: strings.ToLower(r[0]), subject: r[1], body: r[2], from: r[3], until: r[4]})
+		srv.vacations = append(srv.vacations, vacation{address: strings.ToLower(r[0]), subject: r[1], body: r[2], from: r[3], until: r[4], dated: source.Int(r[5]) > 0})
 	}
 	for _, r := range rows["databases"] {
 		srv.databases = append(srv.databases, [2]string{r[0], r[1]})
@@ -891,7 +896,10 @@ func (srv *server) mailItems(a account, items *[]capabilities.ArchiveItem, keep 
 		if !boxes[v.address] {
 			continue
 		}
-		ar := &capabilities.AutoresponderItem{Address: v.address, Subject: oneLine(v.subject, 200), Body: v.body, Start: dateOf(v.from), End: dateOf(v.until)}
+		ar := &capabilities.AutoresponderItem{Address: v.address, Subject: oneLine(v.subject, 200), Body: v.body}
+		if v.dated {
+			ar.Start, ar.End = dateOf(v.from), dateOf(v.until)
+		}
 		if ar.Subject == "" {
 			ar.Subject = "Automatic reply"
 		}
