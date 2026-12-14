@@ -43,7 +43,7 @@ test("creates a database server, a database and its user, and opens the database
   await test.step("a user with all access to it", async () => {
     await page.getByRole("tab", { name: "Connect" }).click();
     await expect(page.getByRole("region", { name: "Users" })).toContainText("No user may use this database yet.");
-    await page.getByRole("region", { name: "Users" }).getByRole("link", { name: "New user" }).click();
+    await page.getByRole("region", { name: "Users" }).getByRole("link", { name: "Add a user" }).click();
     await choose(page, field(page, "combobox", "Account"), "Acme");
     await page.getByRole("button", { name: "Add to Databases" }).click();
     await choose(page, field(page, "combobox", "Access"), "all");

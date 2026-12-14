@@ -33,7 +33,7 @@ test("adds a mail domain and a mailbox, and checks and fixes the domain's delive
   });
 
   await test.step("a mailbox", async () => {
-    await page.getByRole("link", { name: "New mailbox" }).click();
+    await page.getByRole("link", { name: "Add a mailbox" }).click();
     await expect(page.getByRole("combobox", { name: "Domain" })).toHaveText("example.com");
     await page.getByRole("textbox", { name: "Address" }).fill("jo");
     await page.getByRole("textbox", { name: "Name" }).fill("Jo Example");

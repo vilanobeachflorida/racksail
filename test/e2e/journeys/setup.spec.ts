@@ -139,7 +139,7 @@ test("walks a new server through every step of the setup wizard", async ({ page,
     expect(key.length).toBeGreaterThan(20);
     await page.getByRole("button", { name: "I saved it" }).click();
     // Dashes, spaces and case don't matter when it's typed back.
-    await page.getByRole("textbox", { name: "The backup key" }).fill(key.toLowerCase());
+    await page.getByRole("textbox", { name: "The key you saved" }).fill(key.toLowerCase());
     await page.getByRole("button", { name: "Preview and keep the key" }).click();
     await applyPreview(page);
     await expect(page.getByText(/The backup key \S+ is kept\./)).toBeVisible({ timeout: 60_000 });
