@@ -121,7 +121,7 @@ describe("security scanning", () => {
   it("names the new scan's route as its page is headed", () => {
     const route = (security.routes ?? []).find((r) => r.path === "/scans/new");
     const words: Record<string, string> = entryWords;
-    expect(route && words[route.title.id]).toBe(screens["security.scans.add"]);
+    expect(words[route?.title.id ?? ""]).toBe(screens["security.scans.add"]);
   });
 
   it("lists findings a page at a time", async () => {
