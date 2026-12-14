@@ -268,7 +268,7 @@ func TestSecondaryPools(t *testing.T) {
 	if placeOfData(p, "share:media", "files") != "fast/media" || placeOfData(p, "share:vault", "files") != "cache/vault" {
 		t.Errorf("listed: %v", p.places)
 	}
-	if !hasWarning(p, "The share media has files on the pool cache as well as on the pool fast", "run the mover", "moves them there") || hasWarning(p, "share vault") {
+	if !hasWarning(p, "The share media has files on the pool cache as well as on the pool fast", "run the mover", "moves them there") || hasWarning(p, "share vault", "pool") {
 		t.Errorf("listed: warnings %+v", p.inv.Warnings)
 	}
 	listed.Folders["fast"] = []string{"notes"}
@@ -364,6 +364,30 @@ func TestShareExports(t *testing.T) {
 		}
 		if hasWarning(p, "The share backups was hidden") != c.hidden || hasWarning(p, "Macs backed up to the share backups") != c.backup {
 			t.Errorf("%s: warnings %+v", c.export, p.inv.Warnings)
+		}
+	}
+}
+
+// A share Unraid didn't export over SMB, as the synthetic server's
+// appdata, domains and system aren't, was reached by nobody over SMB.
+// Every share here is reached over SMB, so one that wasn't lets nobody
+// in, guests and the users its settings name alike, until people are
+// given access on its page.
+func TestSharesNotExported(t *testing.T) {
+	base := fixtureFiles(t)
+	base.Config["shares/vault.cfg"] = []byte("shareUseCache=\"no\"\nshareExport=\"-\"\nshareSecurity=\"private\"\nshareReadList=\"sam\"\nshareWriteList=\"jo\"\nshareExportNFS=\"-\"\n")
+	for _, opts := range []Options{{}, {Copy: true}, {Network: true}} {
+		p := planOf(t, withShares(base, sharesIni+"[\"vault\"]\nname=\"vault\"\nuseCache=\"no\"\n", nil, nil), opts)
+		for _, key := range []string{"share:appdata", "share:domains", "share:system", "share:vault"} {
+			if s := itemOf(t, p, key).Share; s.Guest || len(s.Users) != 0 || slices.Contains(s.Protocols, "smb") {
+				t.Errorf("%+v: %s comes over as %+v", opts, key, s)
+			}
+		}
+		if !hasWarning(p, "The share appdata wasn't shared over SMB on the old server", "lets nobody in") || !hasWarning(p, "The share vault wasn't shared over SMB") {
+			t.Errorf("%+v: warnings %+v", opts, p.inv.Warnings)
+		}
+		if media := itemOf(t, p, "share:media").Share; !media.Guest || media.Users["share_user:jo"] != "write" || hasWarning(p, "The share media wasn't shared") {
+			t.Errorf("%+v: media comes over as %+v", opts, media)
 		}
 	}
 }

@@ -665,22 +665,27 @@ func (b *builder) shareItems() {
 			taken[key] = true
 		}
 		si := &capabilities.ShareItem{Name: s.Name, TimeMachine: s.TimeMachine}
-		if s.Export != "-" && s.Export != "" {
+		smb := s.Export != "-" && s.Export != ""
+		if smb {
 			si.Protocols = append(si.Protocols, "smb")
 		}
 		if s.NFS {
 			si.Protocols = append(si.Protocols, "nfs")
 		}
 		access := map[string]string{}
-		switch s.Security {
-		case "private":
+		switch {
+		case !smb:
+			// Nobody reached it over SMB, which every share here is
+			// reached over, so it lets nobody in until people are given
+			// access to it.
+		case s.Security == "private":
 			for _, u := range s.ReadList {
 				access[u] = "read"
 			}
 			for _, u := range s.WriteList {
 				access[u] = "write"
 			}
-		case "secure":
+		case s.Security == "secure":
 			si.Guest = true
 			for _, u := range s.WriteList {
 				access[u] = "write"
@@ -765,7 +770,9 @@ func (b *builder) shareWarnings(key string, s Share, si *capabilities.ShareItem)
 	switch {
 	case s.Defaults:
 		b.warn(key, "No settings of the share %s were ever saved on the old server, which serves such a share to everyone over SMB, guests changing its files: here guests only read them, until you set who may reach it on its page.", s.Name)
-	case s.Security == "public" && smb:
+	case !smb:
+		b.warn(key, "The share %s wasn't shared over SMB on the old server: here every share is, and it lets nobody in until you give people access to it on its page.", s.Name)
+	case s.Security == "public":
 		b.warn(key, "Guests could change the files of the share %s on the old server; here they only read them, until you give its users write access or let guests write on its page.", s.Name)
 	}
 	if s.Hidden {
