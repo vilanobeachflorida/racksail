@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell } from "@/test/render";
-import { accountKind, changeSet } from "@/test/resources";
+import { accountKind, changeSet, hiddenKind, webhookKind } from "@/test/resources";
 import marketplace from "./index";
 import messagesEntry from "./messages/en.json";
 import messagesRest from "./messages/rest/en.json";
@@ -443,6 +443,49 @@ describe("the marketplace's screens", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "It isn't installed any more" }),
     ).toBeInTheDocument();
+  });
+
+  it("lead to what an installation made, but not to what has no screen of its own", async () => {
+    // A site has screens; a DNS record's kind is hidden, and its zone shows it.
+    const siteKind = {
+      ...webhookKind,
+      name: "web.site",
+      module: "web",
+      title: "Site",
+      plural: "sites",
+      prefix: "site",
+    };
+    const recordKind = {
+      ...hiddenKind,
+      name: "dns.record",
+      module: "dns",
+      title: "DNS record",
+      plural: "records",
+      prefix: "rec",
+    };
+    const site = "site_01k70000000000000000000001";
+    show(`/marketplace/installed/${installation.id}`, {
+      "GET /api/v1/kinds": () => json({ kinds: [accountKind, siteKind, recordKind] }),
+      [`GET /api/v1/marketplace/installations/${installation.id}`]: () =>
+        json({
+          ...installation,
+          resources: [
+            { name: "site", kind: "web.site", id: site, phase: "ready" },
+            {
+              name: "mx",
+              kind: "dns.record",
+              id: "rec_01k70000000000000000000001",
+              phase: "ready",
+            },
+          ],
+        }),
+    });
+    expect(await screen.findByRole("link", { name: "Site" })).toHaveAttribute(
+      "href",
+      `/web/sites/${site}`,
+    );
+    expect(screen.getByText("DNS record")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "DNS record" })).not.toBeInTheDocument();
   });
 
   it("upgrade and uninstall what is installed, each previewed", async () => {

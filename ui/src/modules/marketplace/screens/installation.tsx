@@ -274,7 +274,11 @@ function Uninstall({ inst }: { inst: Installation }) {
   );
 }
 
-/** What an installation made, each leading to its own screen. */
+/**
+ * What an installation made, each leading to its own screen when its kind
+ * has screens. A hidden kind has none, as the DNS records a DNS template
+ * adds don't: their zone's screen shows them.
+ */
 function MadeList({ inst, kinds }: { inst: Installation; kinds: readonly Kind[] }) {
   const intl = useIntl();
   const labels = useKindLabels();
@@ -293,7 +297,7 @@ function MadeList({ inst, kinds }: { inst: Installation; kinds: readonly Kind[] 
         return (
           <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="flex min-w-0 flex-col gap-0.5">
-              {kind && !r.gone ? (
+              {kind && !kind.ui.hidden && !r.gone ? (
                 <Link to={resourcePath(kind, r.id)} className="text-primary hover:underline">
                   {labels.kind(r.kind)}
                 </Link>
