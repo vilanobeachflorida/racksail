@@ -252,22 +252,18 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 	return e
 }
 
-// Settle waits until no job is queued or running, so what the last change
-// set set off is done.
+// Settle waits until no job is queued or running and the type of each job
+// that ended has heard how, so what the last change set set off is done.
 func (e *Env) Settle(t testing.TB) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for {
-		busy := false
-		for _, state := range []jobs.State{jobs.StateQueued, jobs.StateRunning} {
-			list, _, err := e.Queue.List(ctx, jobs.Filter{State: state, Limit: 1})
-			if err != nil {
-				t.Fatal(err)
-			}
-			busy = busy || len(list) > 0
+		idle, err := e.Queue.Idle(ctx)
+		if err != nil && ctx.Err() == nil {
+			t.Fatal(err)
 		}
-		if !busy {
+		if idle {
 			return
 		}
 		select {

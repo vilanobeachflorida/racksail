@@ -493,6 +493,94 @@ func TestStats(t *testing.T) {
 	})
 }
 
+// A queue is idle once nothing is queued, even for later, or running, and
+// the type of each job that ended has heard how. A job shows as done before
+// then, and what its type does on hearing, such as queueing another job,
+// counts too, as do the retries a failed job calls for.
+func TestIdle(t *testing.T) {
+	forEachQueue(t, ManagerOptions{}, func(t *testing.T, q *Manager) {
+		ctx := context.Background()
+		hearing, heard := make(chan struct{}), make(chan struct{})
+		done := func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) { return "done", nil }
+		for _, typ := range []Type{
+			{Name: "idle.first", Run: done, Ended: func(ctx context.Context, job *Job) {
+				close(hearing)
+				<-heard
+				if _, err := q.Enqueue(ctx, "idle.next", nil, Options{}); err != nil {
+					t.Error(err)
+				}
+			}},
+			{Name: "idle.next", Run: done},
+		} {
+			if err := q.Handle(typ); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !isIdle(t, q) {
+			t.Fatal("a new queue is busy")
+		}
+
+		first, err := q.Enqueue(ctx, "idle.first", nil, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if isIdle(t, q) {
+			t.Error("a queue with a job to run is idle")
+		}
+		<-hearing
+		if got, _ := q.Get(ctx, first.ID); got.State != StateSucceeded {
+			t.Fatalf("while its type hears how it ended, the job is %s", got.State)
+		}
+		if isIdle(t, q) {
+			t.Error("a queue whose job's type is hearing how it ended is idle")
+		}
+		close(heard)
+		waitIdle(t, q)
+		if next, _, _ := q.List(ctx, Filter{Type: "idle.next"}); len(next) != 1 || next[0].State != StateSucceeded {
+			t.Errorf("once the queue is idle, the job queued on hearing is %+v", next)
+		}
+
+		// test.stubborn fails twice, and each retry waits a little.
+		if _, err := q.Enqueue(ctx, "test.stubborn", nil, Options{}); err != nil {
+			t.Fatal(err)
+		}
+		waitIdle(t, q)
+		if tries, _, _ := q.List(ctx, Filter{Type: "test.stubborn"}); len(tries) != 3 || tries[0].State != StateSucceeded {
+			t.Errorf("once the queue is idle, the tries are %+v", tries)
+		}
+
+		later, err := q.Enqueue(ctx, "test.count", 1, Options{RunAfter: time.Now().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if isIdle(t, q) {
+			t.Error("a queue with a job to run later is idle")
+		}
+		if _, err := q.Cancel(ctx, later.ID); err != nil {
+			t.Fatal(err)
+		}
+		waitIdle(t, q)
+	})
+}
+
+func isIdle(t *testing.T, q *Manager) bool {
+	t.Helper()
+	idle, err := q.Idle(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return idle
+}
+
+func waitIdle(t *testing.T, q *Manager) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !isIdle(t, q); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the queue is still busy")
+		}
+	}
+}
+
 func TestTimeouts(t *testing.T) {
 	forEachQueue(t, ManagerOptions{}, func(t *testing.T, q *Manager) {
 		job, _ := q.Enqueue(context.Background(), "test.slow", nil, Options{Title: "The import"})

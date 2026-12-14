@@ -45,7 +45,14 @@ type Manager struct {
 	dropped map[store.ID]int
 	// ending counts the ends being recorded, which Wait waits for, so a
 	// job's type has heard how it ended before Wait returns it.
-	ending   map[store.ID]int
+	ending map[store.ID]int
+	// busy counts the jobs started here that aren't over: from when one is
+	// registered as running until its end is recorded, its type has heard
+	// how it ended and any retry it called for is queued.
+	busy int
+	// moves counts the jobs queued, started and ended, so Idle can tell
+	// whether one moved while it looked at the queue.
+	moves    int64
 	waiters  map[store.ID]*waiter
 	watchers map[store.ID]map[*watcher]bool
 	counts   Stats
@@ -180,6 +187,30 @@ func (m *Manager) Stats(ctx context.Context) (Stats, error) {
 		st.OldestQueued = now.Sub(oldest)
 	}
 	return st, nil
+}
+
+// Idle reports whether the queue has nothing left to do: no job is queued,
+// even for later, or running here, and the type of each job that ended has
+// heard how, with any retry it called for queued. A job shows as done
+// before its type hears, so this is how tests wait for what they set off.
+func (m *Manager) Idle(ctx context.Context) (bool, error) {
+	m.mu.Lock()
+	busy, moves := m.busy > 0 || len(m.ending) > 0, m.moves
+	m.mu.Unlock()
+	if busy {
+		return false, nil
+	}
+	ready, waiting, _, err := m.storage.backlog(ctx, m.now())
+	if err != nil || ready+waiting > 0 {
+		return false, err
+	}
+	// A job queued when the counts were read may have started and ended
+	// since, queueing others after the backlog was counted. No job is
+	// queued, starts or ends without a move, so the queue is idle if none
+	// was made meanwhile.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.moves == moves, nil
 }
 
 // Check is the queue's health check: it fails when the queue isn't running
@@ -384,6 +415,8 @@ func (m *Manager) start(job *Job) {
 		return
 	}
 	m.running[job.ID] = r
+	m.busy++
+	m.moves++
 	m.mu.Unlock()
 	// A cancel that ended the job since the dispatcher read it wins.
 	started, err := m.storage.transition(ctx, job, StateQueued)
@@ -393,6 +426,7 @@ func (m *Manager) start(job *Job) {
 		}
 		m.mu.Lock()
 		delete(m.running, job.ID)
+		m.busy--
 		canceled := r.canceled
 		// Waits look at the job again, in case one saw it in between.
 		m.wakeWaiters(job.ID)
@@ -420,6 +454,9 @@ func (m *Manager) start(job *Job) {
 		// handler, which learns from its context that it was asked to stop.
 		result, err := m.safeRun(runCtx, typ, job.clone(), &reporter{m: m, r: r, id: job.ID})
 		m.finish(job, r, result, err)
+		m.mu.Lock()
+		m.busy--
+		m.mu.Unlock()
 		m.signal()
 	}()
 }
@@ -505,6 +542,7 @@ func (m *Manager) end(job *Job, from State) bool {
 	ctx := context.WithoutCancel(m.base)
 	m.mu.Lock()
 	m.ending[job.ID]++
+	m.moves++
 	m.mu.Unlock()
 	recorded, err := m.storage.transition(ctx, job, from)
 	if err != nil {
@@ -596,7 +634,13 @@ func (m *Manager) insert(ctx context.Context, job *Job) (*Job, error) {
 	if err := m.storage.insert(ctx, job); err != nil {
 		return nil, fmt.Errorf("jobs: queueing %s: %w", job.Type, err)
 	}
-	m.storage.afterCommit(ctx, m.signal)
+	// The job counts as queued once others can see it.
+	m.storage.afterCommit(ctx, func() {
+		m.mu.Lock()
+		m.moves++
+		m.mu.Unlock()
+		m.signal()
+	})
 	return job.clone(), nil
 }
 

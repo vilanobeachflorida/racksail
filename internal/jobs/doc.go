@@ -21,7 +21,8 @@
 // returns the job, and Retryable can refuse a retry, so work that keeps
 // records of its own keeps them in line with its jobs. A job is retried once;
 // a retry request can carry an idempotency key. Stop stops the queue and
-// waits for the jobs running here.
+// waits for the jobs running here. Idle tells whether nothing is left to
+// run or to hear, which is how tests wait for the jobs they set off.
 //
 // Watchers get a job's updates in order. One that falls behind is told so
 // with an update that has Missed set, and reads the log lines it missed back
