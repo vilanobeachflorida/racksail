@@ -79,8 +79,9 @@ func (m *Module) Kinds() []store.Kind { return []store.Kind{Share, User, Group} 
 
 // Reconcilers implements modules.ReconcilerProvider.
 func (m *Module) Reconcilers() []reconcile.Reconciler {
+	shares := &shareReconciler{m: m}
 	return []reconcile.Reconciler{
-		reconcile.Typed(Share, &shareReconciler{m: m}),
+		mergingShares{Reconciler: reconcile.Typed(Share, shares), r: shares},
 		reconcile.Typed(User, &userReconciler{m: m}),
 		reconcile.Typed(Group, &groupReconciler{m: m}),
 	}

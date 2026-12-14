@@ -520,6 +520,56 @@ func (r *shareReconciler) ApplyAction(ctx context.Context, req reconcile.ActionR
 	return SnapshotOutput{Name: obj.Status.Snapshots[0].Name}, nil
 }
 
+// MergeStatus implements reconcile.StatusMerger. A share's reconcile owns
+// most of its status, but the housekeeping records when it last took a
+// scheduled snapshot, emptied the recycle bin and measured the share, why
+// the snapshot failed and that the share takes most of its quota, which
+// can be while the share is reconciled: what it recorded stays. The
+// reconcile may have looked at the share before a snapshot or a clean the
+// housekeeping recorded then, so the share is reconciled again, to say
+// what it holds now.
+func (r *shareReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	if stored.Deleted() {
+		return applied, false, nil
+	}
+	var st ShareStatus
+	if err := json.Unmarshal(applied, &st); err != nil {
+		return nil, false, err
+	}
+	cur, err := Share.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	kept := cur.Status
+	again := !st.SnapshotTriedAt.Equal(kept.SnapshotTriedAt) || !st.RecycleCleanedAt.Equal(kept.RecycleCleanedAt)
+	st.SnapshotError, st.SnapshotTriedAt, st.RecycleCleanedAt = kept.SnapshotError, kept.SnapshotTriedAt, kept.RecycleCleanedAt
+	st.MeasuredAt, st.QuotaWarned = kept.MeasuredAt, kept.QuotaWarned
+	out, err := json.Marshal(st)
+	return out, again, err
+}
+
+// mergingShares is the shares' reconciler as the runner sees it, with its
+// actions and its limit, whose status is merged into the one stored (see
+// MergeStatus).
+type mergingShares struct {
+	reconcile.Reconciler
+	r *shareReconciler
+}
+
+func (w mergingShares) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	return w.r.PlanAction(ctx, req)
+}
+
+func (w mergingShares) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	return w.r.ApplyAction(ctx, req)
+}
+
+func (w mergingShares) Concurrency() int { return w.r.Concurrency() }
+
+func (w mergingShares) MergeStatus(ctx context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	return w.r.MergeStatus(ctx, stored, applied)
+}
+
 type userReconciler struct{ m *Module }
 
 // Concurrency keeps the share users' plans, which each write the username

@@ -2,6 +2,7 @@ package shares
 
 import (
 	"context"
+	"encoding/json"
 	"path"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -79,6 +81,128 @@ func TestHousekeeping(t *testing.T) {
 	}
 	if s = te.share(t, docs); reached != 1 || !s.Status.QuotaWarned || s.Status.UsedBytes != 95 {
 		t.Errorf("quota warnings: %d, status %+v", reached, s.Status)
+	}
+}
+
+// What the housekeeping records of a share while the share is reconciled
+// stays: the share that takes most of its quota is told so once.
+func TestHousekeepingWhileAShareIsReconciled(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	docs := store.NewID("share")
+	te.apply(t, "Share Docs", create(t, Share.Name(), docs, store.ServerScope(), ShareSpec{Name: "Docs", QuotaBytes: 100}, nil))
+	te.makeVolumes(t, docs)
+	te.storage.SetUsed(docs, 95)
+
+	// The share's reconcile looks at what the share holds last, and holds
+	// there until the housekeeping has measured it.
+	inspecting, measured := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	done := make(chan error, 1)
+	go func() {
+		done <- te.Runner.Reconcile(ctx, docs, func(_ store.ID, _ int, s agent.Step) {
+			if s.Op == InspectShare.Name() {
+				once.Do(func() {
+					close(inspecting)
+					<-measured
+				})
+			}
+		})
+	}()
+	<-inspecting
+	now := time.Now().UTC()
+	if err := te.m.housekeepOnce(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	close(measured)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if s := te.share(t, docs); !s.Status.QuotaWarned || !s.Status.MeasuredAt.Equal(now) {
+		t.Errorf("after the reconcile: %+v", s.Status)
+	}
+	if err := te.m.housekeepOnce(ctx, now.Add(11*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	reached := 0
+	for _, e := range te.events(t, docs) {
+		if e == EventQuotaReached {
+			reached++
+		}
+	}
+	if reached != 1 {
+		t.Errorf("told %d times that the share takes most of its quota", reached)
+	}
+}
+
+// A share's reconcile stores the status it worked out but for what the
+// housekeeping records, which stays as stored. When the housekeeping took
+// a snapshot or emptied the recycle bin meanwhile, the share is reconciled
+// again, to look at what it holds since.
+func TestShareStatusKeepsWhatTheHousekeepingRecorded(t *testing.T) {
+	ctx := context.Background()
+	var merger reconcile.StatusMerger
+	for _, rec := range New().Reconcilers() {
+		if rec.Kind() != Share.Name() {
+			continue
+		}
+		mg, merges := rec.(reconcile.StatusMerger)
+		_, plans := rec.(reconcile.ActionPlanner)
+		_, applies := rec.(reconcile.ActionApplier)
+		l, limited := rec.(reconcile.Limiter)
+		if !merges || !plans || !applies || !limited || l.Concurrency() != 1 {
+			t.Fatalf("the shares' reconciler merges %v, plans actions %v, applies them %v, is limited %v", merges, plans, applies, limited)
+		}
+		merger = mg
+	}
+	if merger == nil {
+		t.Fatal("no reconciler for shares")
+	}
+	obj := Share.New(store.ServerScope(), ShareSpec{Name: "Docs", QuotaBytes: 100})
+	before := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	obj.Status.MeasuredAt, obj.Status.SnapshotTriedAt, obj.Status.RecycleCleanedAt = before, before, before
+	// What the reconcile returned, from the status it read.
+	applied := obj.Status
+	applied.Phase, applied.ObservedGeneration, applied.UsedBytes, applied.Suspended = store.PhaseReady, 1, 95, true
+	merge := func() (ShareStatus, bool) {
+		t.Helper()
+		stored, err := Share.Encode(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, again, err := merger.MergeStatus(ctx, stored, modulestest.JSON(t, applied))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got ShareStatus
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got, again
+	}
+
+	// The housekeeping recorded nothing meanwhile.
+	if got, again := merge(); again || got.Phase != store.PhaseReady || got.UsedBytes != 95 || !got.Suspended || !got.MeasuredAt.Equal(before) {
+		t.Errorf("with nothing recorded since: %+v, again %v", got, again)
+	}
+
+	// It measured the share, which takes most of its quota.
+	now := before.Add(time.Hour)
+	obj.Status.MeasuredAt, obj.Status.QuotaWarned = now, true
+	if got, again := merge(); again || !got.MeasuredAt.Equal(now) || !got.QuotaWarned || got.UsedBytes != 95 || got.Phase != store.PhaseReady {
+		t.Errorf("what the measure recorded was lost: %+v, again %v", got, again)
+	}
+
+	// It tried a scheduled snapshot, which failed.
+	obj.Status.SnapshotTriedAt, obj.Status.SnapshotError = now, "The pool is full."
+	if got, again := merge(); !again || !got.SnapshotTriedAt.Equal(now) || got.SnapshotError != "The pool is full." || !got.QuotaWarned {
+		t.Errorf("what the snapshot recorded was lost: %+v, again %v", got, again)
+	}
+
+	// It emptied the recycle bin.
+	obj.Status.SnapshotTriedAt, obj.Status.SnapshotError, obj.Status.RecycleCleanedAt = before, "", now
+	if got, again := merge(); !again || !got.RecycleCleanedAt.Equal(now) || got.SnapshotError != "" {
+		t.Errorf("what the clean recorded was lost: %+v, again %v", got, again)
 	}
 }
 
