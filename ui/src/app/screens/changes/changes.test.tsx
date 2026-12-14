@@ -346,6 +346,7 @@ describe("the changes screens", () => {
           },
           409,
         ),
+      [`GET /api/v1/core/webhooks/${webhook().id}`]: () => json(webhook()),
     });
     const { router } = renderShell({
       modules: [],
@@ -363,6 +364,15 @@ describe("the changes screens", () => {
     await user.click(within(alert).getByRole("link", { name: "Make the change again" }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(`/core/webhooks/${webhook().id}/edit`),
+    );
+    // The edit page loads the resource screens and the form the first time
+    // it opens, which can take seconds on a busy machine, longer than the two
+    // short tests left: the router would then render the page once the test
+    // file's window is gone, which fails the run.
+    await screen.findByRole(
+      "heading",
+      { level: 1, name: "Edit https://hooks.example.com/racksail" },
+      { timeout: 15_000 },
     );
   });
 
