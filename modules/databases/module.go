@@ -69,9 +69,10 @@ func (m *Module) Kinds() []store.Kind { return kinds }
 
 // Reconcilers implements modules.ReconcilerProvider.
 func (m *Module) Reconcilers() []reconcile.Reconciler {
+	servers, databases := &serverReconciler{m: m}, &databaseReconciler{m: m}
 	return []reconcile.Reconciler{
-		reconcile.Typed(Server, &serverReconciler{m: m}),
-		reconcile.Typed(Database, &databaseReconciler{m: m}),
+		merged(reconcile.Typed(Server, servers), servers),
+		merged(reconcile.Typed(Database, databases), databases),
 		reconcile.Typed(User, &userReconciler{m: m}),
 		reconcile.Typed(Adminer, &adminerReconciler{m: m}),
 	}
