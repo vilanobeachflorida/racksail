@@ -46,8 +46,14 @@ export interface FormChecks {
    * control, "" when nothing is, and undefined for what they don't check.
    */
   problem: (control: EventTarget) => string | undefined;
-  /** Whether the form was sent, after which every field shows its problem. */
+  /** Whether the form was held back, after which every field shows its problem. */
   tried: boolean;
+  /**
+   * How many times the form was sent: each time, its fields forget they
+   * were left and what the browser's checks found, since the screen may
+   * empty the form or go on to its next step.
+   */
+  round: number;
   /** Holds the form back while a field's own check finds a problem. */
   hold: (field: object) => () => void;
 }
@@ -119,10 +125,14 @@ export function Field({
 }: FieldProps) {
   const generated = useId();
   const form = useContext(FormContext);
-  const [left, setLeft] = useState(false);
+  const round = form?.round ?? 0;
+  // Both hold only for the round they were found in.
+  const [leftIn, setLeftIn] = useState<number | null>(null);
+  const [found, setFound] = useState({ round, problem: "" });
+  const left = leftIn === round;
   // What the browser's checks find, in the panel's words: a form's fields
   // show it under themselves rather than in the browser's bubble.
-  const [own, setOwn] = useState("");
+  const own = found.round === round ? found.problem : "";
   const checked = filled(check);
   useEffect(() => (checked && form ? form.hold({}) : undefined), [checked, form]);
   const shown = filled(error) ? error : checked && (left || form?.tried) ? check : own;
@@ -137,7 +147,7 @@ export function Field({
   const recheck = (e: SyntheticEvent) => {
     const problem = form?.problem(e.target);
     if (problem !== undefined) {
-      setOwn(problem);
+      setFound({ round, problem });
     }
   };
   return (
@@ -147,7 +157,7 @@ export function Field({
         data-slot="field"
         className={cn("flex flex-col gap-1.5", className)}
         onBlur={(e) => {
-          setLeft(true);
+          setLeftIn(round);
           recheck(e);
         }}
         onInvalid={(e) => {

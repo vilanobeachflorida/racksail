@@ -515,6 +515,7 @@ export const notifySettingsMessages = {
   notifyMineEventsHelp: m("app.notifications.mineEventsHelp"),
   notifyMineTest: m("app.notifications.mineTest"),
   notifyMineTestSent: m("app.notifications.mineTestSent"),
+  notifyMineTestFailed: m("app.notifications.mineTestFailed"),
   notifyEvents: m("app.notifications.events"),
   notifyChannelEventsHelp: m("app.notifications.channelEventsHelp"),
   notifyChannelEventsDefault: m("app.notifications.channelEventsDefault"),
@@ -559,6 +560,7 @@ export const notifySettingsMessages = {
   notifyRelayTestTo: m("app.notifications.relayTestTo"),
   notifyRelayTest: m("app.notifications.relayTest"),
   notifyRelaySent: m("app.notifications.relaySent"),
+  notifyRelayTestFailed: m("app.notifications.relayTestFailed"),
   notifyLog: m("app.notifications.log"),
   notifyLogFailed: m("app.notifications.logFailed"),
   notifyLogWhen: m("app.notifications.logWhen"),
@@ -581,6 +583,7 @@ export const certificateMessages = {
   issuer: m("app.certificates.issuer"),
   usedBy: m("app.certificates.usedBy"),
   uploadedAs: m("app.certificates.uploadedAs"),
+  panel: m("app.certificates.panel"),
 };
 
 /** The update settings: Racksail's releases and Debian's packages. */

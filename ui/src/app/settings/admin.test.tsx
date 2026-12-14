@@ -888,6 +888,199 @@ describe("the notifications page", () => {
     expect(screen.queryByText(/The panel's/)).toBeNull();
   });
 
+  it("keeps why a test didn't get through on the page, to fix it by", async () => {
+    const user = userEvent.setup();
+    let channelWorks = false;
+    let relayWorks = false;
+    const notSent = (reason: string, where: string) => ({
+      code: "notify.not_sent",
+      params: { reason, where },
+      message: `It couldn't be sent: ${reason}. Check the ${where === "relay" ? "mail relay's" : "channel's"} settings.`,
+    });
+    const answered = (output: unknown) =>
+      json({ ...preview("Send a test", { risk: "low" }), dryRun: false, changes: [{ output }] });
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/notifications/preferences": () => json({ email: true }),
+      "POST /api/v1/notifications/preferences/test": () =>
+        json(
+          {
+            type: "about:blank",
+            status: 409,
+            code: "notify.no_address",
+            detail: "Your profile has no email address to send it to.",
+          },
+          409,
+        ),
+      "GET /api/v1/core/notification-channels": () =>
+        json({
+          items: [
+            {
+              id: "nch_1",
+              kind: "core.notification_channel",
+              revision: 1,
+              generation: 1,
+              scope: { level: "server" },
+              createdAt: "2026-10-15T12:00:00Z",
+              updatedAt: "2026-10-15T12:00:00Z",
+              spec: { name: "Ops on ntfy", type: "ntfy" },
+            },
+          ],
+        }),
+      "POST /api/v1/core/notification-channels/nch_1/actions/test": () => {
+        if (channelWorks) {
+          return answered({ notification: { id: "ntf_2", state: "sent" } });
+        }
+        const failure = notSent("the server answered 401 Unauthorized", "channel");
+        return answered({
+          notification: {
+            id: "ntf_1",
+            state: "failed",
+            lastError: failure.message,
+            lastErrorCode: failure.code,
+            lastErrorParams: failure.params,
+          },
+        });
+      },
+      "GET /api/v1/core/mail-relays": () =>
+        json({
+          items: [
+            {
+              id: "smtp_1",
+              kind: "core.smtp_relay",
+              revision: 1,
+              generation: 1,
+              scope: { level: "server" },
+              createdAt: "2026-10-15T12:00:00Z",
+              updatedAt: "2026-10-15T12:00:00Z",
+              spec: { host: "smtp.example.com", from: "panel@example.com", security: "starttls" },
+              status: {},
+            },
+          ],
+        }),
+      "POST /api/v1/core/mail-relays/smtp_1/actions/test": () => {
+        if (relayWorks) {
+          return answered({ sent: true });
+        }
+        const failure = notSent("the relay refused the connection", "relay");
+        return answered({
+          sent: false,
+          error: failure.message,
+          errorCode: failure.code,
+          errorParams: failure.params,
+        });
+      },
+      "GET /api/v1/notifications": () => json({ notifications: [] }),
+      "GET /api/v1/notifications/types": () => json({ types: [] }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/settings/notifications" });
+
+    await user.click(await screen.findByRole("button", { name: "Email me a test" }));
+    expect(
+      await screen.findByText("The test couldn't be sent to your email address"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Your profile has no email address to send it to."),
+    ).toBeInTheDocument();
+
+    const channels = await screen.findByRole("table", { name: "Channels" });
+    await user.click(within(channels).getByRole("button", { name: "Send a test" }));
+    const reached = await screen.findByText("The test didn't reach Ops on ntfy");
+    const channelAlert = reached.closest("[role=alert]");
+    expect(channelAlert).toHaveTextContent(
+      "It couldn't be sent: the server answered 401 Unauthorized. Check the channel's settings.",
+    );
+    expect(channelAlert).not.toHaveTextContent(/: It/);
+
+    await user.type(screen.getByRole("textbox", { name: "Send a test to" }), "ada@example.com");
+    await user.click(screen.getByRole("button", { name: "Send a test email" }));
+    const relayAlert = (
+      await screen.findByText("The relay didn't take the test email for ada@example.com")
+    ).closest("[role=alert]");
+    expect(relayAlert).toHaveTextContent(
+      "It couldn't be sent: the relay refused the connection. Check the mail relay's settings.",
+    );
+
+    // Each stays until a test gets through.
+    channelWorks = true;
+    relayWorks = true;
+    await user.click(within(channels).getByRole("button", { name: "Send a test" }));
+    await waitFor(() =>
+      expect(screen.queryByText("The test didn't reach Ops on ntfy")).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText("The test went through.")).toBeInTheDocument();
+    expect(
+      screen.getByText("The relay didn't take the test email for ada@example.com"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Send a test email" }));
+    expect(
+      await screen.findByText("The relay took the test email for ada@example.com."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("The relay didn't take the test email for ada@example.com"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("The test couldn't be sent to your email address")).toBeInTheDocument();
+  });
+
+  it("keeps each channel busy until its own test is done", async () => {
+    const user = userEvent.setup();
+    const answers = new Map<string, (response: Response) => void>();
+    const channel = (id: string, name: string) => ({
+      id,
+      kind: "core.notification_channel",
+      revision: 1,
+      generation: 1,
+      scope: { level: "server" },
+      createdAt: "2026-10-15T12:00:00Z",
+      updatedAt: "2026-10-15T12:00:00Z",
+      spec: { name, type: "ntfy" },
+    });
+    const waiting = (id: string) => () =>
+      new Promise<Response>((resolve) => {
+        answers.set(id, resolve);
+      });
+    const sent = (id: string) =>
+      json({
+        ...preview("Send a test", { risk: "low" }),
+        dryRun: false,
+        changes: [{ output: { notification: { id, state: "sent" } } }],
+      });
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/notifications/preferences": () => json({ email: true }),
+      "GET /api/v1/core/notification-channels": () =>
+        json({ items: [channel("nch_1", "Ops on ntfy"), channel("nch_2", "On call on ntfy")] }),
+      "POST /api/v1/core/notification-channels/nch_1/actions/test": waiting("nch_1"),
+      "POST /api/v1/core/notification-channels/nch_2/actions/test": waiting("nch_2"),
+      "GET /api/v1/core/mail-relays": () => json({ items: [] }),
+      "GET /api/v1/notifications": () => json({ notifications: [] }),
+      "GET /api/v1/notifications/types": () => json({ types: [] }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/settings/notifications" });
+    const channels = await screen.findByRole("table", { name: "Channels" });
+    const [ops, onCall] = within(channels).getAllByRole("button", { name: "Send a test" });
+    if (!ops || !onCall) {
+      throw new Error("a channel has no test");
+    }
+    await user.click(ops);
+    await waitFor(() => expect(answers.has("nch_1")).toBe(true));
+    await user.click(onCall);
+    await waitFor(() => expect(answers.has("nch_2")).toBe(true));
+    // The first is still under way, and can't be sent a second time.
+    expect(ops).toBeDisabled();
+    expect(ops).toHaveAttribute("aria-busy", "true");
+    expect(onCall).toBeDisabled();
+
+    answers.get("nch_1")?.(sent("ntf_1"));
+    await waitFor(() => expect(ops).toBeEnabled());
+    // The second waits for its own answer.
+    expect(onCall).toBeDisabled();
+    expect(onCall).toHaveAttribute("aria-busy", "true");
+    answers.get("nch_2")?.(sent("ntf_2"));
+    await waitFor(() => expect(onCall).toBeEnabled());
+    expect(ops).not.toHaveAttribute("aria-busy");
+  });
+
   it("says when personal notifications aren't available, and hides what you may not see", async () => {
     const forbidden = () =>
       json(

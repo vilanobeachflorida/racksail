@@ -32,7 +32,7 @@ Each channel chooses what it sends:
 - **Quiet hours**, below.
 - **Language**: the language of the words the panel adds to its messages, such as how urgent one is, the lines saying when it happened and what it's about and the link back to the panel, as `locale`, such as `de` or `pt-BR`, with dates and numbers written as that language does. English unless set, and wherever a translation leaves something out.
 
-Tokens, passwords, signing secrets and webhook URLs are kept in the secret store, never in the channel's settings or the audit log. **Send a test** sends a test notification at once and says what the other side answered, or why nothing got there, such as a name that doesn't resolve, a service that refused the connection or a token it turned down, and where to look to fix it. Adding or changing a channel is a change you preview first.
+Tokens, passwords, signing secrets and webhook URLs are kept in the secret store, never in the channel's settings or the audit log. **Send a test** sends a test notification at once and says what the other side answered, or why nothing got there, such as a name that doesn't resolve, a service that refused the connection or a token it turned down, and where to look to fix it, which stays on the page until a test gets through. Adding or changing a channel is a change you preview first.
 
 ### Webhooks
 
@@ -86,7 +86,7 @@ Email goes out through a mail relay: your provider's submission server, or this 
 | User name and password | If the relay wants a sign-in. The password is only ever sent over an encrypted connection, or to a relay on the server itself |
 | Sender address and name | Who email comes from; the name is the panel's brand name unless set |
 
-**Send a test email** sends a short email and says what the relay answered. Emails are laid out with the email template of the panel's theme, with a plain-text version for mail programs that want one; sign-in alerts and messages to customers go through the same relay.
+**Send a test email** sends a short email and says what the relay answered; why the relay didn't take it stays under the test until a test goes out or the relay's settings change. Emails are laid out with the email template of the panel's theme, with a plain-text version for mail programs that want one; sign-in alerts and messages to customers go through the same relay.
 
 ## From the API
 

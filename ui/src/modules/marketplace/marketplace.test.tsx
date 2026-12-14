@@ -381,6 +381,28 @@ describe("the marketplace's screens", () => {
     });
   });
 
+  it("check the settings of a later step as people leave them, not as they type", async () => {
+    show(`/marketplace/items/${catalog}/notes/install`);
+    expect(await screen.findByRole("heading", { name: "Install Notes 1.0.0" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Into an account" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const pages = await screen.findByRole("spinbutton", { name: /Pages/ });
+    await userEvent.clear(pages);
+    await userEvent.type(pages, "0");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(pages).not.toHaveAttribute("aria-invalid");
+    await userEvent.tab();
+    expect(await screen.findByText("Use 1 or more.")).toBeInTheDocument();
+    expect(screen.queryByText(/need attention/)).not.toBeInTheDocument();
+
+    // The step holds back what the recipe needs, counted, with focus on the first.
+    await userEvent.clear(pages);
+    await userEvent.type(pages, "5");
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("2 fields need attention.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Title/ })).toHaveFocus();
+  });
+
   it("show the notice of software that isn't open source, and install it only once accepted", async () => {
     const { sent } = show(`/marketplace/items/${catalog}/shop/install`);
     const notice = await screen.findByText(/Shop isn't open source/);

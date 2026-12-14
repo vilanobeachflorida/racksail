@@ -16,7 +16,10 @@ export interface FormProps extends Omit<ComponentProps<"form">, "noValidate" | "
   ref?: Ref<HTMLFormElement>;
   /**
    * The server's reasons, by field, which the fields show themselves: when
-   * new ones arrive, focus goes to the first field that has one.
+   * new ones arrive, focus goes to the first field that has one. A screen
+   * clears them as it sends the form again, or as its request starts, as a
+   * mutation clears its error: those still shown then count as the screen
+   * holding the form back.
    */
   problems?: Readonly<Record<string, unknown>> | undefined;
 }
@@ -27,48 +30,74 @@ export interface FormProps extends Omit<ComponentProps<"form">, "noValidate" | "
  * panel's words under each field rather than in the browser's bubbles, and
  * the screen's own, which fields take as their check. A form with problems
  * isn't sent; it says how many fields need attention and takes focus to the
- * first of them.
+ * first of them. A form that is sent starts over, since the screen may empty
+ * it or go on to its next step, unless the screen holds it back itself with
+ * reasons it shows as it's sent, but for the server's from the time before,
+ * which go once the next request starts.
  */
 export function Form({ onSubmit, problems, className, children, ref, ...props }: FormProps) {
   const intl = useDesignIntl();
   const own = useRef<HTMLFormElement | null>(null);
   const held = useRef(new Set<object>());
+  // Whether the form was held back, until it's sent.
   const [tried, setTried] = useState(false);
+  // How many times it was sent.
+  const [round, setRound] = useState(0);
   const [count, setCount] = useState(0);
-  // Bumped to take focus to the first problem once it has rendered.
-  const [focus, setFocus] = useState(0);
+  // Set to take focus to the first problem once it has rendered: of all of
+  // them when the form was held back, of those the fields show otherwise.
+  const [focus, setFocus] = useState<{ all: boolean } | null>(null);
+  // Only new reasons move focus, not the screen rendering again.
+  const reasons = JSON.stringify(Object.keys(problems ?? {}).sort());
+  const summed = tried || reasons !== "[]";
 
   const checks = useMemo<FormChecks>(
     () => ({
       problem: (control) => problemOf(intl, control),
       tried,
+      round,
       hold: (field) => {
         held.current.add(field);
         return () => held.current.delete(field);
       },
     }),
-    [intl, tried],
+    [intl, tried, round],
   );
 
-  // Once it was sent, the summary counts what still needs attention, as
-  // people fix it.
+  // Once it was held back, or the server's reasons arrived, the summary
+  // counts what still needs attention, as people fix it.
   useEffect(() => {
-    if (tried && own.current) {
-      setCount(needingAttention(own.current).length);
+    if (own.current) {
+      setCount(summed ? needingAttention(own.current, tried).length : 0);
     }
   });
   useEffect(() => {
-    if (focus > 0 && own.current) {
-      needingAttention(own.current)[0]?.focus();
+    if (focus && own.current) {
+      needingAttention(own.current, focus.all)[0]?.focus();
     }
   }, [focus]);
-  // Only new reasons move focus, not the screen rendering again.
-  const reasons = JSON.stringify(Object.keys(problems ?? {}).sort());
   useEffect(() => {
     if (reasons !== "[]") {
-      setFocus((n) => n + 1);
+      setFocus({ all: false });
     }
   }, [reasons]);
+  // A screen that holds the form back itself shows its reasons as the form
+  // is sent, which then counts as held back too. The form looks for them
+  // once what sending it set off straight away has rendered: a mutation
+  // clears the server's reasons from the time before a moment after it
+  // starts, and those aren't the screen holding the form back.
+  useEffect(() => {
+    if (round === 0) {
+      return;
+    }
+    const look = setTimeout(() => {
+      if (own.current && needingAttention(own.current, false).length > 0) {
+        setTried(true);
+        setFocus({ all: true });
+      }
+    }, 0);
+    return () => clearTimeout(look);
+  }, [round]);
 
   const attach = useCallback(
     (form: HTMLFormElement | null) => {
@@ -84,21 +113,23 @@ export function Form({ onSubmit, problems, className, children, ref, ...props }:
   );
 
   const submit = (e: SubmitEvent<HTMLFormElement>) => {
-    setTried(true);
     // Runs the browser's checks, whose findings the fields word themselves.
     const valid = e.currentTarget.checkValidity();
     if (!valid || held.current.size > 0) {
       e.preventDefault();
-      setFocus((n) => n + 1);
+      setTried(true);
+      setFocus({ all: true });
       return;
     }
+    setTried(false);
+    setRound((n) => n + 1);
     onSubmit?.(e);
   };
 
   return (
     <form ref={attach} noValidate onSubmit={submit} className={className} {...props}>
       <FormContext value={checks}>
-        {tried && count > 0 ? (
+        {summed && count > 0 ? (
           <p
             role="alert"
             className="rounded-md border border-danger/40 bg-danger-subtle px-3 py-2 text-sm"
@@ -124,13 +155,16 @@ function isChecked(el: unknown): el is Checked {
 
 /**
  * The fields of a form that need attention, in the order they appear: those
- * showing a problem, and controls the browser's checks fail outside a field.
+ * showing a problem and, with all, controls the browser's checks fail
+ * outside a field.
  */
-function needingAttention(form: HTMLFormElement): HTMLElement[] {
+function needingAttention(form: HTMLFormElement, all: boolean): HTMLElement[] {
   const found = new Set<HTMLElement>(form.querySelectorAll<HTMLElement>('[aria-invalid="true"]'));
-  for (const el of form.elements) {
-    if (isChecked(el) && el.willValidate && !el.validity.valid) {
-      found.add(el);
+  if (all) {
+    for (const el of form.elements) {
+      if (isChecked(el) && el.willValidate && !el.validity.valid) {
+        found.add(el);
+      }
     }
   }
   return [...found].sort((a, b) =>

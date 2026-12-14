@@ -7696,6 +7696,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/edge/certificates/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow the edge's certificates
+         * @description Streams the certificates the edge serves, as Server-Sent Events: all of them once the stream opens, as the list describes them, and all of them again whenever one changes, as when it's obtained, renewed, fails, expires, or comes or goes with what uses it. The stream asks the edge every few seconds while it's open.
+         */
+        get: operations["streamEdgeCertificates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/edge/certificates/{subject}/renew": {
         parameters: {
             query?: never;
@@ -30961,6 +30981,10 @@ export interface components {
             status: "obtaining" | "valid" | "failed" | "missing" | "expired";
             /** @description What the edge keeps it under: a host name, an address, or an uploaded certificate's name */
             subject: string;
+        };
+        EdgeCertificatesChange: {
+            /** @description The certificates the edge serves, by subject */
+            certificates: components["schemas"]["EdgeCertificate"][] | null;
         };
         EdgeUpstream: {
             /**
@@ -76803,6 +76827,45 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamEdgeCertificates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events, one JSON document per event */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        /** @description What the event says, as JSON */
+                        data: components["schemas"]["EdgeCertificatesChange"];
+                        /**
+                         * @description The event's name
+                         * @constant
+                         */
+                        event: "certificates";
+                        /** @description Send it back as Last-Event-ID to resume after this event */
+                        id?: string;
+                    }[];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

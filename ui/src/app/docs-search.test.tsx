@@ -144,7 +144,9 @@ describe("the documentation's search", () => {
     const input = within(bar).getByRole("combobox");
     // What matches keeps Enter.
     await user.type(input, "appearance");
-    expect(await within(bar).findByRole("option", { name: "Appearance" })).toBeInTheDocument();
+    expect(
+      await within(bar).findByRole("option", { name: "Appearance Settings" }),
+    ).toBeInTheDocument();
     expect(
       within(bar).queryByRole("option", { name: /^Search the documentation for/ }),
     ).not.toBeInTheDocument();

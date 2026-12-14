@@ -1,19 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import {
-  Bell,
   Blocks,
   ChevronRight,
-  FileKey,
   KeyRound,
   Laptop,
   LogIn,
-  Paintbrush,
-  Palette,
   Puzzle,
-  RefreshCw,
-  ScrollText,
   ShieldCheck,
-  SlidersHorizontal,
   Terminal,
   UserRound,
   UsersRound,
@@ -25,7 +18,8 @@ import { addonEntryKey, addonScreenPath, useAddonEntries } from "../addons";
 import { useSession } from "../identity/session";
 import { messages } from "../messages";
 import { useActiveModules, usePermission } from "../modules";
-import { generalMessages, panelMessages, peopleMessages as pm } from "../screens/messages";
+import { panelMessages, peopleMessages as pm } from "../screens/messages";
+import { type OwnSettingsPage, ownSettingsPages } from "./own-pages";
 
 function Entry({
   to,
@@ -93,6 +87,18 @@ export default function SettingsIndex() {
       permission: "core.signin_policy.read",
     },
   ].filter((e) => allowed(e.permission));
+  const own = (group: OwnSettingsPage["group"]) =>
+    ownSettingsPages
+      .filter((p) => p.group === group && allowed(p.permission))
+      .map((p) => (
+        <Entry
+          key={p.to}
+          to={p.to}
+          icon={<p.icon aria-hidden="true" />}
+          title={intl.formatMessage(p.title)}
+          description={intl.formatMessage(p.teaser, { kept: session ? "account" : "browser" })}
+        />
+      ));
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-8">
       <div className="flex flex-col gap-1">
@@ -160,73 +166,13 @@ export default function SettingsIndex() {
         <h2 id="settings-panel" className="font-semibold text-lg">
           {intl.formatMessage(panelMessages.settingsPanel)}
         </h2>
-        <ul className="flex flex-col gap-2">
-          <Entry
-            to="/settings/general"
-            icon={<SlidersHorizontal aria-hidden="true" />}
-            title={intl.formatMessage(messages.generalTitle)}
-            description={intl.formatMessage(generalMessages.teaser)}
-          />
-          <Entry
-            to="/settings/appearance"
-            icon={<Palette aria-hidden="true" />}
-            title={intl.formatMessage(messages.appearanceTitle)}
-            description={intl.formatMessage(panelMessages.appearanceDescription, {
-              kept: session ? "account" : "browser",
-            })}
-          />
-          <Entry
-            to="/settings/appearance/theme"
-            icon={<Paintbrush aria-hidden="true" />}
-            title={intl.formatMessage(messages.themeEditorTitle)}
-            description={intl.formatMessage(panelMessages.themeEditorTeaser)}
-          />
-          <Entry
-            to="/settings/notifications"
-            icon={<Bell aria-hidden="true" />}
-            title={intl.formatMessage(messages.notifyTitle)}
-            description={intl.formatMessage(panelMessages.notifyTeaser)}
-          />
-        </ul>
+        <ul className="flex flex-col gap-2">{own("panel")}</ul>
       </section>
       <section className="flex flex-col gap-3" aria-labelledby="settings-server">
         <h2 id="settings-server" className="font-semibold text-lg">
           {intl.formatMessage(panelMessages.settingsServer)}
         </h2>
-        <ul className="flex flex-col gap-2">
-          {allowed("core.module.read") ? (
-            <Entry
-              to="/settings/modules"
-              icon={<Blocks aria-hidden="true" />}
-              title={intl.formatMessage(messages.modulesTitle)}
-              description={intl.formatMessage(panelMessages.modulesTeaser)}
-            />
-          ) : null}
-          {allowed("core.policy.read") ? (
-            <Entry
-              to="/settings/rules"
-              icon={<ScrollText aria-hidden="true" />}
-              title={intl.formatMessage(messages.rulesTitle)}
-              description={intl.formatMessage(panelMessages.rulesTeaser)}
-            />
-          ) : null}
-          {allowed("core.update_settings.read") ? (
-            <Entry
-              to="/settings/updates"
-              icon={<RefreshCw aria-hidden="true" />}
-              title={intl.formatMessage(messages.updatesTitle)}
-              description={intl.formatMessage(panelMessages.updatesTeaser)}
-            />
-          ) : null}
-          {allowed("core.certificate.read") ? (
-            <Entry
-              to="/settings/certificates"
-              icon={<FileKey aria-hidden="true" />}
-              title={intl.formatMessage(messages.certificatesTitle)}
-              description={intl.formatMessage(panelMessages.certificatesTeaser)}
-            />
-          ) : null}
-        </ul>
+        <ul className="flex flex-col gap-2">{own("server")}</ul>
       </section>
       {withPages.map(({ module, Icon, pages }) => (
         <section
