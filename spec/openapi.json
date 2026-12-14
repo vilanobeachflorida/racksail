@@ -77557,7 +77557,7 @@
     },
     "/api/v1/ai/mcp": {
       "post": {
-        "description": "The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use. Each JSON-RPC message is answered with JSON. Tools whose changes are change sets take dryRun, to preview the change first, and a tool without it doesn't run when asked for a preview; those that route mail or reach an address they name, run a command, let in a key, a person or an address they name, change who may reach the server or what it serves, write an account's files, set a secret, or bring back what the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link that signs in and those that write files, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.",
+        "description": "The Model Context Protocol server, over its streamable HTTP transport: outside assistant apps list the API's tools and call them with the permissions of the API token they send, which needs ai.mcp.use, as far as the assistant's rules allow: on the account the request names, or the token's first, or for a reseller's token on the accounts whose rules don't keep outside apps away. An account whose assistant is turned off, or kept to local models or some providers, keeps apps away. Each JSON-RPC message is answered with JSON. Tools whose changes are change sets take dryRun, to preview the change first, and a tool without it doesn't run when asked for a preview; those that route mail or reach an address they name, run a command, let in a key, a person or an address they name, change who may reach the server or what it serves, write an account's files, set a secret, or bring back what the call doesn't show, are only previewed, and those of them that can't be previewed, such as those that answer with a key or a link that signs in and those that write files, don't run. A preview that carries secret values, which previews don't keep, can't be applied: the person makes the change from its form in the panel. Tools that send email or requests of someone's choosing, open a terminal or run a command the call names, or submit, apply or undo change sets are never offered.",
         "operationId": "callAiMcp",
         "parameters": [
           {
@@ -77570,12 +77570,12 @@
             }
           },
           {
-            "description": "The account whose plan the tools' use counts against, when the token's person is one of the people of several or resells it; the first of theirs when left out",
+            "description": "The account the tools reach, whose plan and rules for the assistant their use is held to, when the token's person is one of the people of several or resells it; the first of theirs when left out",
             "explode": false,
             "in": "query",
             "name": "account",
             "schema": {
-              "description": "The account whose plan the tools' use counts against, when the token's person is one of the people of several or resells it; the first of theirs when left out",
+              "description": "The account the tools reach, whose plan and rules for the assistant their use is held to, when the token's person is one of the people of several or resells it; the first of theirs when left out",
               "type": "string"
             }
           }

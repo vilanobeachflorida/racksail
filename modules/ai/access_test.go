@@ -258,6 +258,140 @@ func TestResellersReachTheAccountsThatAllowTheModel(t *testing.T) {
 	}
 }
 
+// mcpAs sends one JSON-RPC request to the MCP server as an actor, for the
+// account it names if any, and returns the status and the answer's result.
+func mcpAs(t *testing.T, te *testEnv, actor string, account store.ID, method string, params any) (int, json.RawMessage) {
+	t.Helper()
+	path := "/api/v1/ai/mcp"
+	if account != "" {
+		path += "?account=" + string(account)
+	}
+	c, body := te.do(actor, http.MethodPost, path, map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	if c != http.StatusOK {
+		return c, body
+	}
+	var out struct {
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil || len(out.Result) == 0 {
+		t.Fatalf("%s over MCP as %s = %d %s", method, actor, c, body)
+	}
+	return c, out.Result
+}
+
+// mcpCallAs calls a tool over MCP as an actor, for the account it names
+// if any, and returns what the app reads and whether the call failed.
+func mcpCallAs(t *testing.T, te *testEnv, actor string, account store.ID, name string, args map[string]any) (string, bool) {
+	t.Helper()
+	c, raw := mcpAs(t, te, actor, account, "tools/call", map[string]any{"name": name, "arguments": args})
+	var res struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal(raw, &res); c != http.StatusOK || err != nil || len(res.Content) != 1 {
+		t.Fatalf("calling %s over MCP as %s = %d %s", name, actor, c, raw)
+	}
+	return res.Content[0].Text, res.IsError
+}
+
+// An outside app reaches through the MCP server only what the rules were
+// checked for, as a conversation does: a token of one of the people of
+// two accounts reaches the account it names, or its first, and none of
+// the other, whose plan and rules weren't checked, such as one with the
+// assistant turned off or whose plan leaves it out.
+func TestMCPReachesOnlyItsAccount(t *testing.T) {
+	te := newTestEnv(t)
+	other := te.e.Account(t).ID
+	te.actors["both"] = &auth.Actor{Type: auth.ActorToken, ID: "tok_both", Name: "editor", User: "usr_both", UserName: "Bea",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(te.account)}, {Role: auth.RoleOwner, Scope: store.AccountScope(other)}}}
+	reaches := func(what string) {
+		t.Helper()
+		if text, failed := mcpCallAs(t, te, "both", te.account, "getCoreAccount", map[string]any{"id": string(te.account)}); failed || !strings.Contains(text, string(te.account)) {
+			t.Errorf("%s: reading its own account over MCP = %t %s", what, failed, text)
+		}
+		if text, failed := mcpCallAs(t, te, "both", te.account, "getCoreAccount", map[string]any{"id": string(other)}); !failed || strings.Contains(text, "Test account") {
+			t.Errorf("%s: reading the other account over MCP = %t %s", what, failed, text)
+		}
+		text, failed := mcpCallAs(t, te, "both", te.account, "listCoreAccounts", map[string]any{})
+		if failed || !strings.Contains(text, string(te.account)) || strings.Contains(text, string(other)) {
+			t.Errorf("%s: listing the accounts over MCP = %t %s", what, failed, text)
+		}
+	}
+
+	reaches("before any rules")
+	setAccessOf(t, te, other, AccessSpec{Disabled: true})
+	if c, body := mcpAs(t, te, "both", other, "initialize", map[string]any{"protocolVersion": mcpVersions[0]}); c != http.StatusForbidden || code(t, body) != "ai.access_disabled" {
+		t.Errorf("naming the account with the assistant off = %d %s", c, body)
+	}
+	reaches("with the other's assistant off")
+	setAccessOf(t, te, other, AccessSpec{})
+	te.plans.Put(other, capabilities.AccountPlan{ID: "plan_basic", Name: "Basic"})
+	reaches("with the other's plan leaving the assistant out")
+}
+
+// An app's model is none the panel runs, so an account whose rules keep
+// the assistant to local models or to some providers keeps outside apps
+// away, as one that turns it off does: its own token is refused, and a
+// reseller's reaches the reseller's other accounts alone, and nothing of
+// the reseller's own, which the app is told.
+func TestMCPKeepsAwayFromAccountsItsRulesDont(t *testing.T) {
+	te := newTestEnv(t)
+	kept := te.e.Account(t).ID
+	te.e.Services.Authorizer.(*auth.RoleAuthorizer).SetOwnership(resold{"rsl_1": {te.account, kept}})
+	te.actors["reseller"] = &auth.Actor{Type: auth.ActorToken, ID: "tok_reseller", Name: "laptop", User: "usr_reseller", UserName: "Rei",
+		Grants: []auth.Grant{{Role: auth.RoleReseller, Scope: store.ResellerScope("rsl_1")}}}
+	te.actors["kept"] = &auth.Actor{Type: auth.ActorToken, ID: "tok_kept", Name: "editor", User: "usr_kept", UserName: "Kai",
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(kept)}}}
+	initialize := map[string]any{"protocolVersion": mcpVersions[0]}
+	instructions := func() string {
+		t.Helper()
+		c, raw := mcpAs(t, te, "reseller", "", "initialize", initialize)
+		var res struct{ Instructions string }
+		if err := json.Unmarshal(raw, &res); c != http.StatusOK || err != nil {
+			t.Fatalf("the reseller's MCP = %d %s", c, raw)
+		}
+		return res.Instructions
+	}
+	if text, failed := mcpCallAs(t, te, "reseller", "", "listCoreAccounts", map[string]any{}); failed || !strings.Contains(text, string(te.account)) || !strings.Contains(text, string(kept)) {
+		t.Fatalf("listing the accounts before any rules = %t %s", failed, text)
+	}
+	if strings.Contains(instructions(), "keep outside apps away") {
+		t.Error("the app was told accounts are out of reach while none is")
+	}
+
+	for what, rules := range map[string]AccessSpec{
+		"kept to local models":   {LocalOnly: true},
+		"kept to some providers": {Providers: []string{"openai"}},
+		"with the assistant off": {Disabled: true},
+	} {
+		setAccessOf(t, te, kept, rules)
+		refusal := "ai.apps_kept_away"
+		if rules.Disabled {
+			refusal = "ai.access_disabled"
+		}
+		if c, body := mcpAs(t, te, "kept", "", "initialize", initialize); c != http.StatusForbidden || code(t, body) != refusal {
+			t.Errorf("%s: the account's own token = %d %s", what, c, body)
+		}
+		if c, body := mcpAs(t, te, "reseller", kept, "initialize", initialize); c != http.StatusForbidden || code(t, body) != refusal {
+			t.Errorf("%s: the reseller naming the account = %d %s", what, c, body)
+		}
+		if text, failed := mcpCallAs(t, te, "reseller", "", "getCoreAccount", map[string]any{"id": string(kept)}); !failed || strings.Contains(text, "Test account") {
+			t.Errorf("%s: the reseller reading the account = %t %s", what, failed, text)
+		}
+		if text, failed := mcpCallAs(t, te, "reseller", "", "getCoreAccount", map[string]any{"id": string(te.account)}); failed || !strings.Contains(text, string(te.account)) {
+			t.Errorf("%s: the reseller reading its other account = %t %s", what, failed, text)
+		}
+		if text, failed := mcpCallAs(t, te, "reseller", "", "listCoreAccounts", map[string]any{}); failed || !strings.Contains(text, string(te.account)) || strings.Contains(text, string(kept)) {
+			t.Errorf("%s: the reseller listing the accounts = %t %s", what, failed, text)
+		}
+		if !strings.Contains(instructions(), "keep outside apps away") {
+			t.Errorf("%s: the app wasn't told why an account is out of reach", what)
+		}
+	}
+}
+
 // A route or default model that local-only mode or an account's
 // providers don't allow is passed over for one they do, the local model
 // last; only a model asked for by name is refused.
