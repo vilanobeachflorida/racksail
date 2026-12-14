@@ -238,6 +238,12 @@ func TestIdleCheckWithoutClamAV(t *testing.T) {
 	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
 	e.TurnOn(t, "files")
 	e.TurnOn(t, "security")
+	// The scheduler stops an idle scanner too, first as it starts, holding
+	// the scanner's lock meanwhile; stopped, it leaves the test's calls the
+	// only ones.
+	if err := m.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
 	idleSince := func() time.Time {
 		m.mu.Lock()
 		defer m.mu.Unlock()
