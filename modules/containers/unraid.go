@@ -182,7 +182,16 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 		// br0 and other custom networks give the app an address on the
 		// LAN, which a container network here does.
 		s.Network.Mode = NetworkCustom
-		s.Network.IPv4 = strings.TrimSpace(t.MyIP)
+		// MyIP names the app's addresses, split at spaces and commas,
+		// as dockerMan reads it, one with a colon an IPv6 address.
+		for _, a := range strings.Fields(strings.ReplaceAll(t.MyIP, ",", " ")) {
+			switch {
+			case strings.Contains(a, ":") && s.Network.IPv6 == "":
+				s.Network.IPv6 = a
+			case !strings.Contains(a, ":") && s.Network.IPv4 == "":
+				s.Network.IPv4 = a
+			}
+		}
 		warn("unraid.custom_network", "network", mode)
 	}
 	env := map[string]string{}

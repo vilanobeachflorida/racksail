@@ -356,3 +356,35 @@ func TestAnAccountsImportJoinsNoNetworkOfItsOwn(t *testing.T) {
 		t.Errorf("vaultwarden %+v, skipped %+v", v, plan.Skipped)
 	}
 }
+
+// dockerMan gives a container on the LAN every address its template's
+// MyIP names, split at spaces and commas, one with a colon as its IPv6
+// address: an app with both keeps both here, on the LAN network whose
+// range has its IPv4 address.
+func TestUnraidAddressesOfBothFamilies(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	archive := &appArchive{m: moduleOf(t, e)}
+	create(t, e, NetworkKind.Name(), store.ServerScope(), NetworkSpec{
+		Name: "iot", Driver: "macvlan", Subnet: "192.168.20.0/24", Gateway: "192.168.20.1",
+	}, nil)
+	lan := create(t, e, NetworkKind.Name(), store.ServerScope(), NetworkSpec{
+		Name: "lan", Driver: "macvlan", Subnet: "192.168.1.0/24", Gateway: "192.168.1.1", IPRange: "192.168.1.192/27",
+		IPv6: true, Subnet6: "fd00:1::/64",
+	}, nil)
+	for _, addrs := range []string{"192.168.1.53 fd00:1::53", "fd00:1::53,192.168.1.53", " 192.168.1.53 , fd00:1::53 "} {
+		tmpl := `<Container version="2"><Name>adguard</Name><Repository>adguard/adguardhome:v0.107.55</Repository>` +
+			`<Network>br0</Network><MyIP>` + addrs + `</MyIP></Container>`
+		plan, err := archive.Import(ctx, e.Store, capabilities.ArchiveImport{
+			Scope: store.ServerScope(), Source: capabilities.ArchiveSource{Product: "unraid"},
+			Items: []capabilities.ArchiveItem{templateItem("app:adguard", "adguard", "adguard/adguardhome:v0.107.55", tmpl)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a := importedApps(t, plan)["adguard"]; a.Network.Network != lan || a.Network.IPv4 != "192.168.1.53" || a.Network.IPv6 != "fd00:1::53" {
+			t.Errorf("%q: adguard joins %+v", addrs, a.Network)
+		}
+	}
+}

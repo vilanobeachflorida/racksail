@@ -408,6 +408,18 @@ func TestMeasureKeepsTheTimeOfTheBatchesToCome(t *testing.T) {
 	}
 }
 
+// An app on the LAN may have an IPv6 address beside its IPv4 one, which
+// its template's MyIP names after a space or a comma: the plan names both.
+func TestAppsWithAddressesOfBothFamilies(t *testing.T) {
+	f := fixtureFiles(t)
+	pihole := templateDir + "/my-pihole.xml"
+	f.Config[pihole] = []byte(strings.Replace(string(f.Config[pihole]), "<MyIP>192.0.2.53</MyIP>", "<MyIP>192.0.2.53,2001:db8::53</MyIP>", 1))
+	p := planOf(t, f, Options{Copy: true})
+	if !hasWarning(p, "pihole has its own addresses 192.0.2.53 and 2001:db8::53 on the old server's network br0", "joins it at those addresses") {
+		t.Errorf("warnings %+v", p.inv.Warnings)
+	}
+}
+
 // An app whose traffic went through one of Unraid's WireGuard tunnels
 // comes over stopped and reached by no port, rather than on a bridge of
 // the tunnel's name, from which its traffic would leave unseen through

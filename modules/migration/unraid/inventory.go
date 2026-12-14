@@ -1038,9 +1038,14 @@ func (b *builder) apps() {
 // lanWords says how an app with an address of its own on the old server's
 // LAN gets one here.
 func (b *builder) lanWords(t Template) string {
-	addr := "an address of its own"
-	if t.MyIP != "" {
-		addr = "its own address " + t.MyIP
+	// MyIP names its addresses, IPv4 and IPv6, split at spaces and commas.
+	addrs := strings.Fields(strings.ReplaceAll(t.MyIP, ",", " "))
+	addr, at := "an address of its own", "that address"
+	switch {
+	case len(addrs) == 1:
+		addr = "its own address " + addrs[0]
+	case len(addrs) > 1:
+		addr, at = "its own addresses "+joinWords(addrs), "those addresses"
 	}
 	network := "a macvlan network on this server's LAN interface"
 	if n, ok := b.c.LANNetworks[strings.ToLower(t.Network)]; ok {
@@ -1049,7 +1054,7 @@ func (b *builder) lanWords(t Template) string {
 			network += " and the gateway " + n.Gateway
 		}
 	}
-	return fmt.Sprintf("%s has %s on the old server's network %s. Make a container network with addresses on the LAN in Containers before the import, %s, and it joins it at that address; without one it comes over stopped and reached by no port, until you put it on one.", t.Name, addr, t.Network, network)
+	return fmt.Sprintf("%s has %s on the old server's network %s. Make a container network with addresses on the LAN in Containers before the import, %s, and it joins it at %s; without one it comes over stopped and reached by no port, until you put it on one.", t.Name, addr, t.Network, network, at)
 }
 
 // extraParams is what the plan makes of a template's extra docker run
