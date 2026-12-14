@@ -283,6 +283,47 @@ func TestCertificatesComeOverFromCWP(t *testing.T) {
 	}
 }
 
+// A mailbox that has never received mail has no Maildir on CWP yet, as
+// one used only to send a site's mail, and it comes over empty: copying
+// a Maildir that isn't there failed, and held back the import of its
+// whole account.
+func TestMailboxWithoutMaildirFromCWP(t *testing.T) {
+	boxes, err := fs.ReadFile(fixtures.CWP(), "mysql/mailboxes.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	boxes = append(boxes, "noreply@example.com\t$1$cwpsalt3$gGPBA94Hj/TESkhVd7J6g/\tWebsite\texample.com/noreply/\t0\texample.com\t1\n"...)
+	f := newFlowWith(t, "192.0.2.118", overlay{FS: fixtures.CWP(), files: fstest.MapFS{"mysql/mailboxes.tsv": {Data: boxes}}}, cwp.Queries)
+	id := f.create(t, CutoverSettings{})
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	if !slices.ContainsFunc(mig.Status.Plan.Warnings, func(w Warning) bool {
+		return w.Item == "mailbox:noreply@example.com" && strings.Contains(w.Message, "comes over empty")
+	}) {
+		t.Errorf("the plan doesn't say noreply@example.com comes over empty: %+v", mig.Status.Plan.Warnings)
+	}
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	for _, tr := range mig.Status.Transfers {
+		if tr.Error != "" || tr.Item == "mailbox:noreply@example.com" {
+			t.Errorf("%s %s was copied: %s", tr.Item, tr.Data, tr.Error)
+		}
+	}
+	f.importAll(t, id, "acme")
+	var got *capabilities.ArchiveImport
+	for _, req := range f.mail.imports() {
+		if slices.ContainsFunc(req.Items, func(it capabilities.ArchiveItem) bool { return it.Key == "mailbox:noreply@example.com" }) {
+			got = &req
+		}
+	}
+	if got == nil {
+		t.Fatal("noreply@example.com wasn't imported")
+	}
+	if _, ok := got.DataOf("mailbox:noreply@example.com", "mail"); ok {
+		t.Error("noreply@example.com came with mail")
+	}
+}
+
 // A migration from a CWP server, from its scan to its rollback, on the
 // simulated server, with the modules that import standing in.
 func TestMigrationFromCWP(t *testing.T) {

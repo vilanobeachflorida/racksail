@@ -895,13 +895,20 @@ func (srv *server) mailItems(a account, items *[]capabilities.ArchiveItem, keep 
 		dir, ok := maildirPath(m.maildir)
 		it := capabilities.ArchiveItem{Type: capabilities.ItemMailbox, Key: source.Key(capabilities.ItemMailbox, m.address), Title: m.address,
 			Mailbox: &capabilities.MailboxItem{Address: m.address, Name: oneLine(m.name, 200), QuotaBytes: m.quota}}
-		if ok {
-			it.Data = []capabilities.ItemData{{Name: "mail", Type: capabilities.ContentMailbox, Format: capabilities.FormatMaildir, SizeBytes: srv.sizes[dir]}}
+		// du sized every Maildir that is there; a mailbox has none until
+		// mail first comes to it.
+		size, there := srv.sizes[dir]
+		if ok && there {
+			it.Data = []capabilities.ItemData{{Name: "mail", Type: capabilities.ContentMailbox, Format: capabilities.FormatMaildir, SizeBytes: size}}
 		}
 		if keep(items, it) {
 			boxes[m.address] = true
 			if _, err := source.PasswordHash(m.hash); err != nil {
 				srv.warn(it.Key, "%s's password hash isn't one Racksail knows, so its owner sets a new password", m.address)
+			}
+			if ok && !there {
+				srv.warn(it.Key, "%s has no Maildir at %s, as a mailbox has none until mail first comes to it, so it comes over empty; "+
+					"scan again if mail comes to it before the switch", m.address, dir)
 			}
 			if m.off {
 				srv.warn(it.Key, "%s was turned off on CWP; it comes over receiving mail", m.address)
@@ -1076,7 +1083,7 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 					"--default-character-set=utf8mb4", "--no-tablespaces", it.Database.Name}})
 		case capabilities.ItemMailbox:
 			dir, ok := maildirPath(boxes[it.Key])
-			if !ok {
+			if _, has := it.DataNamed("mail"); !ok || !has {
 				continue
 			}
 			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "mail", Method: hooks.TransferRsync, SSH: ep, Path: dir, SizeBytes: sizeOf(it, "mail")})

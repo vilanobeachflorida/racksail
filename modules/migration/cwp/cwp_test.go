@@ -692,3 +692,44 @@ func TestMailTurnedOff(t *testing.T) {
 		t.Error("a mailbox CWP kept on was said to be turned off")
 	}
 }
+
+// A mailbox whose Maildir isn't there, as before mail first comes to it,
+// comes over without mail, and nothing asks to copy what isn't there.
+func TestMailboxWithoutMaildir(t *testing.T) {
+	boxes, err := fs.ReadFile(fixtures.CWP(), "mysql/mailboxes.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := changed(t, map[string]string{
+		"mysql/mailboxes.tsv": string(boxes) + "noreply@example.com\t$1$cwpsalt3$gGPBA94Hj/TESkhVd7J6g/\tWebsite\texample.com/noreply/\t0\texample.com\t1\n",
+	})
+	imp, _ := openOn(t, "192.0.2.18", files, Queries)
+	ctx := context.Background()
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := inv.Accounts[0].Items
+	box := find(items, "mailbox:noreply@example.com")
+	if box == nil {
+		t.Fatal("noreply@example.com isn't in the scan")
+	}
+	if _, has := box.DataNamed("mail"); has {
+		t.Errorf("noreply@example.com has mail to copy: %+v", box.Data)
+	}
+	if jo := find(items, "mailbox:jo@example.com"); jo == nil || len(jo.Data) != 1 {
+		t.Errorf("jo's mailbox = %+v", jo)
+	}
+	if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+		return w.Item == "mailbox:noreply@example.com" && strings.Contains(w.Message, "/var/vmail/example.com/noreply")
+	}) {
+		t.Errorf("no warning says noreply@example.com has no Maildir: %+v", inv.Warnings)
+	}
+	ts, err := imp.Transfers(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(ts, func(tr hooks.ImportTransfer) bool { return tr.Item == "mailbox:noreply@example.com" }) {
+		t.Errorf("the transfers copy noreply@example.com's mail: %+v", ts)
+	}
+}
