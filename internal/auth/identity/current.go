@@ -14,10 +14,12 @@ import (
 // acts, and otherwise with the grants it would act with, which may have
 // changed since. What goes on acting for someone after the request that
 // signed them in, as a live stream does, asks it, and asks again when
-// Changed says to. Like SignedIn, asking isn't the session's activity.
+// Changed says to. What can't be read just now is the error, never nil,
+// so the asker can tell a busy database from the person signing out. Like
+// SignedIn, asking isn't the session's activity.
 func (s *Service) Current(ctx context.Context, actor *auth.Actor) (*auth.Actor, error) {
-	if !(directory{s}).SignedIn(ctx, actor) {
-		return nil, nil
+	if ok, err := s.stillSignedIn(ctx, actor); err != nil || !ok {
+		return nil, err
 	}
 	person := actor.Person()
 	if person == "" {

@@ -2,7 +2,9 @@ package identity
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -171,10 +173,25 @@ func TestCurrent(t *testing.T) {
 	changed = h.svc.Changed()
 	h.svc.SetPolicy(SignInPolicySpec{AllowFrom: []string{"192.0.2.0/24"}})
 	announced(t, "a new sign-in policy", changed)
-	if now, _ := h.svc.Current(ctx, bob); now != nil {
-		t.Errorf("bob from outside the allowed networks = %+v", now)
+	if now, err := h.svc.Current(ctx, bob); err != nil || now != nil {
+		t.Errorf("bob from outside the allowed networks = %+v, %v", now, err)
 	}
 	h.svc.SetPolicy(SignInPolicySpec{})
+	// Nor is one their own allowed addresses leave out.
+	changed = h.svc.Changed()
+	if _, err := h.update(root(), bob.ID, func(s *UserSpec) { s.AllowFrom = []string{"192.0.2.0/24"} }); err != nil {
+		t.Fatal(err)
+	}
+	announced(t, "a change of where bob may sign in from", changed)
+	if now, err := h.svc.Current(ctx, bob); err != nil || now != nil {
+		t.Errorf("bob from outside his allowed addresses = %+v, %v", now, err)
+	}
+	if _, err := h.update(root(), bob.ID, func(s *UserSpec) { s.AllowFrom = nil }); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := h.svc.Current(ctx, bob); err != nil || now == nil {
+		t.Errorf("bob allowed anywhere again = %+v, %v", now, err)
+	}
 
 	changed = h.svc.Changed()
 	if err := h.svc.RevokeMyToken(ctx, bob, created.ID); err != nil {
@@ -248,4 +265,129 @@ func TestRecordActivity(t *testing.T) {
 		t.Error("working in a session brought it back once it was signed out of")
 	}
 	recorder.RecordActivity(ctx, nil)
+
+	// Working from an address an address rule now keeps out, as in a
+	// terminal opened from there, doesn't keep the session from going
+	// idle.
+	actor, _ = h.signIn("ada")
+	h.svc.SetPolicy(SignInPolicySpec{AllowFrom: []string{"192.0.2.0/24"}})
+	h.clock.add(40 * time.Minute)
+	recorder.RecordActivity(ctx, actor)
+	h.svc.SetPolicy(SignInPolicySpec{})
+	h.clock.add(21 * time.Minute)
+	if checker.SignedIn(ctx, actor) {
+		t.Error("working from an address kept out kept the session from going idle")
+	}
+}
+
+// busyStore is a credential store whose reads fail while it is busy, as
+// the panel's database's do for a moment now and then.
+type busyStore struct {
+	Store
+	mu   sync.Mutex
+	busy map[string]bool
+}
+
+var errBusy = errors.New("the database is busy")
+
+// failing says what reading what fails with now.
+func (b *busyStore) failing(what string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.busy[what] {
+		return errBusy
+	}
+	return nil
+}
+
+// set makes reading what fail, or not.
+func (b *busyStore) set(what string, busy bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.busy[what] = busy
+}
+
+func (b *busyStore) Session(ctx context.Context, id store.ID) (*Session, error) {
+	if err := b.failing("sessions"); err != nil {
+		return nil, err
+	}
+	return b.Store.Session(ctx, id)
+}
+
+func (b *busyStore) Token(ctx context.Context, id store.ID) (*Token, error) {
+	if err := b.failing("tokens"); err != nil {
+		return nil, err
+	}
+	return b.Store.Token(ctx, id)
+}
+
+func (b *busyStore) Credentials(ctx context.Context, user store.ID) (*Credentials, error) {
+	if err := b.failing("credentials"); err != nil {
+		return nil, err
+	}
+	return b.Store.Credentials(ctx, user)
+}
+
+// busy puts a store that can be busy in front of the service's, before
+// anything signs in.
+func (h *harness) busy() *busyStore {
+	b := &busyStore{Store: h.store, busy: map[string]bool{}}
+	h.svc.opts.Store = endingStore{Store: b, changes: &h.svc.changes}
+	return b
+}
+
+// A store that can't be read just now says nothing of whether someone is
+// still signed in: Current says it couldn't tell rather than that they
+// signed out, so what follows them, as a terminal does, asks again later.
+// SignedIn, for what can't wait, counts them out.
+func TestCurrentWhileTheStoreIsBusy(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	busy := h.busy()
+	h.admin("ada")
+	ada, _ := h.signIn("ada")
+	created, err := h.svc.CreateToken(ctx, ada, TokenInput{Name: "deploys"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := h.bearer(created.Token, client.IP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := h.svc.Directory()
+	follower, ok := dir.(auth.SignInFollower)
+	if !ok {
+		t.Fatal("the directory of users doesn't follow sign-ins")
+	}
+	checker := dir.(auth.SignInChecker)
+	actors := map[string]*auth.Actor{"a session": ada, "a token": token}
+	for _, what := range []string{"sessions", "tokens", "credentials"} {
+		busy.set(what, true)
+		for name, actor := range actors {
+			if what == "sessions" && actor == token || what == "tokens" && actor == ada {
+				continue
+			}
+			if now, err := follower.Current(ctx, actor); !errors.Is(err, errBusy) || now != nil {
+				t.Errorf("%s while %s can't be read = %+v, %v", name, what, now, err)
+			}
+			if checker.SignedIn(ctx, actor) {
+				t.Errorf("%s counts as signed in while %s can't be read", name, what)
+			}
+		}
+		busy.set(what, false)
+	}
+	for name, actor := range actors {
+		if now, err := follower.Current(ctx, actor); err != nil || now == nil {
+			t.Errorf("%s once the store can be read again = %+v, %v", name, now, err)
+		}
+	}
+	// The service announces its changes through the directory too.
+	changed := follower.Changed()
+	if err := h.svc.SignOut(ctx, ada); err != nil {
+		t.Fatal(err)
+	}
+	announced(t, "signing out", changed)
+	if now, err := follower.Current(ctx, ada); err != nil || now != nil {
+		t.Errorf("a session signed out of = %+v, %v", now, err)
+	}
 }
