@@ -678,8 +678,8 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 	}
 	if err != nil {
 		// The status recorded keeps the state it was in.
-		m.remember(&store.Object[ModuleSpec, ModuleStatus]{Meta: obj.Meta, Spec: obj.Spec, Status: obj.Status})
 		st.Servers = m.serversOf(id)
+		m.recordStatus(ctx, obj, st)
 		return st, err
 	}
 	st.Uninstalled = obj.Spec.Removed
@@ -699,7 +699,7 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 			st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
 			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "StartFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: obj.Generation}, now)
 			st.State, st.Started = StateOff, false
-			m.recordStatus(obj, st)
+			m.recordStatus(ctx, obj, st)
 			return st, err
 		}
 		to = StateOn
@@ -709,7 +709,7 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 	} else if err := m.stop(ctx, id); err != nil {
 		e := i18n.From(err)
 		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
-		m.recordStatus(obj, st)
+		m.recordStatus(ctx, obj, st)
 		return st, err
 	}
 	st.Started = m.Started(id)
@@ -725,7 +725,7 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 		st.Since = &now
 	}
 	st.State = to
-	m.recordStatus(obj, st)
+	m.recordStatus(ctx, obj, st)
 	switch {
 	case to.IsOn() && !from.IsOn():
 		m.notify(ctx, hooks.ModuleOn(id), Transition{Module: id, From: from, To: to})
@@ -736,8 +736,19 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 	return st, nil
 }
 
-// recordStatus updates the cache from a status Apply returns.
-func (m *Manager) recordStatus(obj *store.Object[ModuleSpec, ModuleStatus], st ModuleStatus) {
+// recordStatus stores a status Apply returns, as the runner does again
+// once Apply returns, and only then updates the cache from it, under the
+// lock counting what uses the module takes. Counting puts the state it
+// finds stored in the cache: one between the cache taking the new state
+// and the status saying so put the old state back, where it stayed.
+func (m *Manager) recordStatus(ctx context.Context, obj *store.Object[ModuleSpec, ModuleStatus], st ModuleStatus) {
+	if s := m.opts.Services.Store; s != nil {
+		m.statusMu.Lock()
+		defer m.statusMu.Unlock()
+		if err := store.SetStatus(context.WithoutCancel(ctx), s, obj.ID, st); err != nil {
+			m.opts.Log.Warn("recording a module's state", "module", obj.Spec.Module, "error", err)
+		}
+	}
 	m.remember(&store.Object[ModuleSpec, ModuleStatus]{Meta: obj.Meta, Spec: obj.Spec, Status: st})
 }
 
