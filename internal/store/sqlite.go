@@ -323,17 +323,23 @@ func (tx *sqliteTx) Create(ctx context.Context, r *Resource) error {
 	if err := checkNewID(info, r); err != nil {
 		return err
 	}
-	var exists int
-	switch err := tx.tx.QueryRowContext(ctx, `SELECT 1 FROM resources WHERE id = ?`, r.ID).Scan(&exists); {
+	// A resource still being removed is there until it is purged.
+	removing, err := getResource(ctx, tx.tx, r.ID)
+	switch {
 	case err == nil:
-		return ErrExists.New("what", string(r.ID))
-	case !errors.Is(err, sql.ErrNoRows):
+		if !removing.Deleted() {
+			return ErrExists.New("what", string(r.ID))
+		}
+	case ErrNotFound.Is(err):
+		removing = nil
+	default:
 		return err
 	}
 	if err := checkMeta(info, r); err != nil {
 		return err
 	}
 	if info.Singleton {
+		var exists int
 		err := tx.tx.QueryRowContext(ctx, `SELECT 1 FROM resources WHERE kind = ? AND scope_level = ? AND scope_id = ? AND deleted_at IS NULL LIMIT 1`,
 			info.Name, r.Scope.Level, r.Scope.ID).Scan(&exists)
 		switch {
@@ -358,6 +364,9 @@ func (tx *sqliteTx) Create(ctx context.Context, r *Resource) error {
 		return err
 	}
 	if err := CheckReuse(versions, r, tx.meta.UndoOf); err != nil {
+		if removing != nil {
+			return ErrExists.New("what", string(r.ID))
+		}
 		return err
 	}
 	// A resource brought back under its ID, as when a delete is undone,
@@ -367,6 +376,13 @@ func (tx *sqliteTx) Create(ctx context.Context, r *Resource) error {
 		r.Generation = versions[len(versions)-1].Generation + 1
 	}
 	r.CreatedAt, r.UpdatedAt, r.DeletedAt = tx.now, tx.now, nil
+	if removing != nil {
+		comeBack(r, removing)
+		// The row is written again whole; its index values go with it.
+		if err := tx.exec(ctx, `DELETE FROM resources WHERE id = ?`, r.ID); err != nil {
+			return fmt.Errorf("store: bringing back %s: %w", r.ID, err)
+		}
+	}
 	labels, err := encodeLabels(r.Labels)
 	if err != nil {
 		return err

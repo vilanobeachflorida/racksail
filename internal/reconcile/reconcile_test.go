@@ -1195,3 +1195,72 @@ func TestGatesHoldResourcesBack(t *testing.T) {
 	})
 	waitFor(t, "the gate could tell", func() bool { return r.Failures(cant) == 0 })
 }
+
+// removingNotes writes notes, as noteReconciler does, and holds each
+// removal until the test lets it go.
+type removingNotes struct {
+	noteReconciler
+	removing chan<- struct{}
+	removed  <-chan struct{}
+}
+
+func (n removingNotes) Apply(ctx context.Context, obj *store.Object[noteSpec, noteStatus], plan Plan, ex Executor) (noteStatus, error) {
+	if obj.Deleted() {
+		n.removing <- struct{}{}
+		<-n.removed
+	}
+	return n.noteReconciler.Apply(ctx, obj, plan, ex)
+}
+
+// A resource whose delete is undone while it is being removed isn't
+// purged when the removal ends: it is reconciled again, which sets up what
+// the removal took away.
+func TestResourcesThatComeBackWhileRemovedStay(t *testing.T) {
+	ctx := context.Background()
+	reg := store.NewKindRegistry()
+	if err := reg.Register(noteKind); err != nil {
+		t.Fatal(err)
+	}
+	s := store.NewMemory(reg)
+	m := sim.New(sim.Options{})
+	removing, removed := make(chan struct{}), make(chan struct{})
+	recs := NewRegistry()
+	if err := recs.Register(Typed(noteKind, removingNotes{removing: removing, removed: removed})); err != nil {
+		t.Fatal(err)
+	}
+	r := &Runner{Store: s, Agent: agent.NewLocal(m.Backend(), nil), Registry: recs, Log: slog.New(slog.DiscardHandler)}
+	id := createNote(t, s, "hello")
+	run(t, r, time.Hour)
+	waitFor(t, "wrote the note", func() bool {
+		got, _ := noteKind.Get(ctx, s, id)
+		st := r.Stats()
+		return got.Status.Phase == store.PhaseReady && st.Running == 0 && st.Queued == 0
+	})
+
+	deletedBy := store.NewID(store.PrefixChangeSet)
+	if err := s.Write(ctx, store.WriteMeta{ChangeSet: deletedBy}, func(tx store.Tx) error { return tx.Delete(ctx, id, 0) }); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- r.Reconcile(ctx, id, nil) }()
+	<-removing
+	back, _ := noteKind.Encode(noteKind.New(store.ServerScope(), noteSpec{Text: "hello again"}))
+	back.ID = id
+	if err := s.Write(ctx, store.WriteMeta{ChangeSet: store.NewID(store.PrefixChangeSet), UndoOf: deletedBy}, func(tx store.Tx) error {
+		return tx.Create(ctx, back)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	close(removed)
+	if err := <-done; err != nil {
+		t.Fatalf("the removal: %v", err)
+	}
+	if got, err := s.Get(ctx, id); err != nil || got.Deleted() {
+		t.Fatalf("the note that came back = %+v, %v", got, err)
+	}
+	waitFor(t, "set the note up again", func() bool {
+		data, err := m.Backend().Files.ReadFile(ctx, notePath(id), 0)
+		got, _ := noteKind.Get(ctx, s, id)
+		return err == nil && string(data) == "hello again" && got.Status.Phase == store.PhaseReady && got.Status.ObservedGeneration == got.Generation
+	})
+}

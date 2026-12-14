@@ -32,7 +32,6 @@ var (
 	ErrConflicts         = i18n.Define("changeset.conflicts", http.StatusConflict, "The change has {count} conflicting contributions from hooks. Resolve them before applying it.")
 	ErrNotApplied        = i18n.Define("changeset.not_applied", http.StatusConflict, "Only applied changes can be undone.")
 	ErrUnknownAction     = i18n.Define("changeset.unknown_action", http.StatusNotFound, "{kind} has no action called {action}.")
-	ErrStillRemoving     = i18n.Define("changeset.still_removing", http.StatusConflict, "{what} is still being removed. Try again when the removal has finished.")
 	ErrEmpty             = i18n.Define("changeset.empty", http.StatusUnprocessableEntity, "The request doesn't ask for any changes.")
 	ErrNothingToUndo     = i18n.Define("changeset.nothing_to_undo", http.StatusConflict, "{title} can't be undone because it didn't change any settings.")
 	ErrUndoing           = i18n.Define("changeset.undoing", http.StatusConflict, "{title} is already being undone.")
@@ -360,7 +359,9 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 		if len(next.Spec) == 0 {
 			next.Spec = json.RawMessage("{}")
 		}
-		if unfit = kind.Default(ctx, next); unfit == nil && next.Server == "" && e.opts.Place != nil {
+		// What an undo brings back goes where it was, which its change
+		// names; none is the panel's own server, as it was then.
+		if unfit = kind.Default(ctx, next); unfit == nil && next.Server == "" && e.opts.Place != nil && p.undoOf == "" {
 			server, err := e.opts.Place(ctx, p.view, next)
 			if err != nil {
 				return err
@@ -1786,9 +1787,9 @@ func (e *Engine) undoChanges(ctx context.Context, orig *ChangeSet) ([]Change, er
 			}
 			out = append(out, ch)
 		case OpDelete:
-			if exists {
-				return nil, ErrStillRemoving.New("what", string(c.ID))
-			}
+			// A resource still being removed, as one whose removal a gate
+			// holds back, comes back in its place, its removal left off
+			// (store.Tx.Create); a purged one comes back under its ID.
 			// Kinds that come and go, as add-ons' do, may have gone with
 			// what was removed.
 			if _, ok := e.opts.Kinds.Get(c.Kind); !ok {

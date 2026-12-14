@@ -171,7 +171,9 @@ func (tx *memTx) Create(ctx context.Context, r *Resource) error {
 	if err := checkNewID(info, r); err != nil {
 		return err
 	}
-	if _, exists := tx.state.resources[r.ID]; exists {
+	// A resource still being removed is there until it is purged.
+	removing, exists := tx.state.resources[r.ID]
+	if exists && !removing.Deleted() {
 		return ErrExists.New("what", string(r.ID))
 	}
 	if err := checkMeta(info, r); err != nil {
@@ -193,9 +195,31 @@ func (tx *memTx) Create(ctx context.Context, r *Resource) error {
 	}
 	h := tx.state.history[r.ID]
 	if err := CheckReuse(h, r, tx.meta.UndoOf); err != nil {
+		if exists {
+			return ErrExists.New("what", string(r.ID))
+		}
 		return err
 	}
+	// What the resource being removed holds is let go, as a purge would,
+	// so it holds only what it comes back with.
+	var held []string
+	if exists {
+		was, err := uniqueKeys(info, removing)
+		if err != nil {
+			return err
+		}
+		for _, key := range was {
+			if tx.state.unique[key.String()] == r.ID {
+				delete(tx.state.unique, key.String())
+				held = append(held, key.String())
+			}
+		}
+	}
 	if err := tx.claim(info, keys, r.ID); err != nil {
+		// Keep the transaction consistent in case the caller carries on.
+		for _, key := range held {
+			tx.state.unique[key] = r.ID
+		}
 		return err
 	}
 	// A resource brought back under its ID, as when a delete is undone,
@@ -205,6 +229,9 @@ func (tx *memTx) Create(ctx context.Context, r *Resource) error {
 		r.Generation = h[len(h)-1].Generation + 1
 	}
 	r.CreatedAt, r.UpdatedAt, r.DeletedAt = tx.now, tx.now, nil
+	if exists {
+		comeBack(r, removing)
+	}
 	stored := r.Clone()
 	tx.state.resources[r.ID] = stored
 	tx.record(stored, false)
