@@ -104,7 +104,11 @@ function NameCell({ name, zone }: { name: string; zone: string }) {
   );
 }
 
-/** The resource that keeps a record, linked when the panel knows its kind. */
+/**
+ * The resource that keeps a record, linked when its kind has screens. A
+ * hidden kind has none, as the publications that keep a mesh's records
+ * don't.
+ */
 function KeptBy({ owner }: { owner: string }) {
   const intl = useIntl();
   const kinds = useKinds().data ?? [];
@@ -113,7 +117,7 @@ function KeptBy({ owner }: { owner: string }) {
   return (
     <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
       <Lock className="size-3" aria-hidden="true" />
-      {kind ? (
+      {kind && !kind.ui.hidden ? (
         <Link
           to={resourcePath(kind, owner)}
           className="rounded-sm text-primary underline-offset-4 hover:underline focus-visible:focus-ring"

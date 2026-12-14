@@ -6,7 +6,7 @@ import type { PanelSession } from "@/lib/api/session";
 import { shellMessages } from "@/lib/i18n";
 import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, json, renderShell } from "@/test/render";
-import { changeSet } from "@/test/resources";
+import { changeSet, hiddenKind, webhookKind } from "@/test/resources";
 import type { DnsRecord, Zone } from "./api";
 import dns from "./index";
 import entryWords from "./messages/en.json";
@@ -373,6 +373,56 @@ describe("a zone's records", () => {
     expect(await screen.findByText("1 error")).toBeInTheDocument();
     expect(screen.getByText("Fix the error first.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Preview the change" })).toBeDisabled();
+  });
+
+  it("say when another resource keeps them, leading to it only when it has a screen", async () => {
+    // A site has screens; the publication that keeps a mesh's records
+    // doesn't, as its kind is hidden.
+    const siteKind = {
+      ...webhookKind,
+      name: "web.site",
+      module: "web",
+      title: "Site",
+      plural: "sites",
+      prefix: "site",
+    };
+    const publicationKind = {
+      ...hiddenKind,
+      name: "core.publication",
+      title: "Publication",
+      plural: "publications",
+      prefix: "pub",
+    };
+    const site = "site_01jq0000000000000000000001";
+    const kept = (id: string, owner: string, spec: Partial<DnsRecord["spec"]>): DnsRecord => ({
+      ...record(id, spec),
+      labels: { "racksail.com/owner": owner },
+    });
+    const { api } = panel({
+      "GET /api/v1/kinds": () => json({ kinds: [siteKind, publicationKind] }),
+      "GET /api/v1/dns/records": () =>
+        json({
+          items: [
+            ...records,
+            kept("rec_01jq0000000000000000000004", site, { name: "shop", value: "203.0.113.20" }),
+            kept("rec_01jq0000000000000000000005", "pub_01jq0000000000000000000001", {
+              name: "mesh",
+              value: "203.0.113.30",
+            }),
+          ],
+        }),
+    });
+    render(`/dns/zones/${zoneId}`, api);
+    const table = await screen.findByRole("table", { name: "Records of example.com" });
+    const row = (name: string) => within(table).getByText(name).closest("tr") as HTMLElement;
+    expect(
+      await within(row("shop")).findByRole("link", { name: "Kept for another resource" }),
+    ).toHaveAttribute("href", `/web/sites/${site}`);
+    expect(within(row("mesh")).getByText("Kept for another resource")).toBeInTheDocument();
+    expect(
+      within(row("mesh")).queryByRole("link", { name: "Kept for another resource" }),
+    ).not.toBeInTheDocument();
+    expect(within(row("www")).queryByText("Kept for another resource")).not.toBeInTheDocument();
   });
 });
 
