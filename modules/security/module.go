@@ -144,9 +144,10 @@ func (m *Module) Kinds() []store.Kind { return kinds }
 
 // Reconcilers implements modules.ReconcilerProvider.
 func (m *Module) Reconcilers() []reconcile.Reconciler {
+	integrity := &integrityReconciler{m: m}
 	return []reconcile.Reconciler{
 		reconcile.Typed(Scan, &scanReconciler{m: m}),
-		reconcile.Typed(Integrity, &integrityReconciler{m: m}),
+		merging{Reconciler: reconcile.Typed(Integrity, integrity), r: integrity},
 	}
 }
 

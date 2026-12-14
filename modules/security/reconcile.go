@@ -1,6 +1,7 @@
 package security
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"slices"
@@ -270,6 +271,69 @@ func (r *integrityReconciler) Apply(ctx context.Context, obj *store.Object[Integ
 		st.Next = &next
 	}
 	return st, nil
+}
+
+// MergeStatus implements reconcile.StatusMerger. A reconcile owns the
+// fields every status has; the jobs record the baseline and how the last
+// check went, which can be while a reconcile runs, as the first baseline
+// is recorded as soon as the files are watched. What they recorded
+// meanwhile stays, with when the files are checked next as they worked it
+// out from it.
+func (r *integrityReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	var got IntegrityStatus
+	if err := json.Unmarshal(applied, &got); err != nil {
+		return nil, false, err
+	}
+	cur, err := Integrity.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	before, err := checkFields(got)
+	if err != nil {
+		return nil, false, err
+	}
+	now, err := checkFields(cur.Status)
+	if err != nil {
+		return nil, false, err
+	}
+	if bytes.Equal(before, now) {
+		return applied, false, nil
+	}
+	st := cur.Status
+	st.Status = got.Status
+	out, err := json.Marshal(st)
+	return out, false, err
+}
+
+// checkFields are what integrity monitoring's jobs record: the baseline
+// and how the last check went.
+func checkFields(st IntegrityStatus) ([]byte, error) {
+	st.Status, st.Next = store.Status{}, nil
+	return json.Marshal(st)
+}
+
+// merging is the reconciler of a kind with actions as the runner sees it,
+// whose status is merged into the one stored, as its typed reconciler r
+// merges it.
+type merging struct {
+	reconcile.Reconciler
+	r interface {
+		reconcile.ActionPlanner
+		reconcile.ActionApplier
+		reconcile.StatusMerger
+	}
+}
+
+func (w merging) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	return w.r.PlanAction(ctx, req)
+}
+
+func (w merging) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	return w.r.ApplyAction(ctx, req)
+}
+
+func (w merging) MergeStatus(ctx context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	return w.r.MergeStatus(ctx, stored, applied)
 }
 
 // PlanAction implements reconcile.ActionPlanner.

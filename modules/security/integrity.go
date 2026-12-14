@@ -343,30 +343,39 @@ func withoutDigests(files []FileHash) []FileHash {
 }
 
 // writeIntegrityStatus changes integrity monitoring's status as the store
-// has it now.
+// has it now, read in the write that changes it, so what a reconcile
+// stored meanwhile stays.
 func (m *Module) writeIntegrityStatus(ctx context.Context, id store.ID, change func(*IntegrityStatus)) {
 	svc := m.services()
 	if svc == nil || svc.Store == nil {
 		return
 	}
-	cur, err := Integrity.Get(ctx, svc.Store, id)
-	if err != nil || cur.Deleted() {
-		return
-	}
-	st := cur.Status
-	change(&st)
-	var last = st.Baseline
-	st.Next = nil
-	at := cur.CreatedAt
-	if st.Last != nil {
-		at = st.Last.At
-	} else if last != nil {
-		at = last.Taken
-	}
-	if next := cur.Spec.Schedule.due(at, cur.Spec.Hour, m.clock()); !next.IsZero() {
-		st.Next = &next
-	}
-	if err := store.SetStatus(ctx, svc.Store, id, st); err != nil {
+	now := m.clock()
+	err := svc.Store.Write(ctx, store.WriteMeta{Actor: "system:security"}, func(tx store.Tx) error {
+		cur, err := Integrity.Get(ctx, tx, id)
+		if err != nil || cur.Deleted() {
+			return err
+		}
+		st := cur.Status
+		change(&st)
+		var last = st.Baseline
+		st.Next = nil
+		at := cur.CreatedAt
+		if st.Last != nil {
+			at = st.Last.At
+		} else if last != nil {
+			at = last.Taken
+		}
+		if next := cur.Spec.Schedule.due(at, cur.Spec.Hour, now); !next.IsZero() {
+			st.Next = &next
+		}
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, id, raw)
+	})
+	if err != nil && !store.ErrNotFound.Is(err) {
 		m.log().Warn("writing integrity monitoring's status", "error", err)
 	}
 }
