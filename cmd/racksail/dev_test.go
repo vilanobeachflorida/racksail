@@ -28,11 +28,13 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
 
 // racksail dev's newly installed simulated server has the kernel and clock
@@ -174,6 +176,17 @@ func TestPanelAgentAndEdgeInOneProcess(t *testing.T) {
 	}
 	if !slices.ContainsFunc(res.Items, func(it inbox.Item) bool { return it.ID == "suggestion:storage" }) {
 		t.Errorf("inbox = %+v", res)
+	}
+
+	// The panel's publishing follows the resellers' themes, which dress
+	// the edge's pages for what their customers publish.
+	for _, op := range []string{"create", "update", "delete"} {
+		point := hooks.KindPoint(themes.Kind.Name(), op, changeset.StageApplied)
+		if !slices.ContainsFunc(d.core.services.Hooks.Registry.For(point, hooks.Observe), func(r hooks.Registration) bool {
+			return r.Owner == hooks.OwnerCore+":publishing"
+		}) {
+			t.Errorf("publishing doesn't follow %s", point)
+		}
 	}
 }
 
