@@ -99,9 +99,22 @@ func (m *Module) runShell(ctx context.Context, svc *modules.Services, conv store
 	result.Tool.Risk = store.RiskHigh
 	command := shellCommand(call)
 	red := m.chat.redactorOf(conv)
+	// A command whose run panics, which fails the answer, is in the audit
+	// log as failed too, as every command is.
+	audited := false
+	defer func() {
+		if p := recover(); p != nil {
+			if !audited {
+				audited = true
+				m.auditShell(ctx, svc, conv, command, nil, i18n.ErrInternal.New())
+			}
+			panic(p)
+		}
+	}()
 	didntRun := func(err error) Message {
 		result.Tool.State, result.Tool.Error = CallFailed, err.Error()
 		result.Text = "The command didn't run: " + wrapData("error", red.Text(err.Error()))
+		audited = true
 		m.auditShell(ctx, svc, conv, command, nil, err)
 		return result
 	}
@@ -112,6 +125,7 @@ func (m *Module) runShell(ctx context.Context, svc *modules.Services, conv store
 	if err != nil {
 		return didntRun(err)
 	}
+	audited = true
 	m.auditShell(ctx, svc, conv, command, &out, nil)
 	text := fmt.Sprintf("exit code %d\n--- stdout\n%s\n--- stderr\n%s", out.ExitCode, red.Text(out.Stdout), red.Text(out.Stderr))
 	result.Tool.State = CallDone

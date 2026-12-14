@@ -3,9 +3,13 @@ package ai
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 )
@@ -367,15 +371,183 @@ func TestRedactorReplacesWhatSettingsFilesHold(t *testing.T) {
 	}
 }
 
+// An environment's fields named as settings are, such as a site's APP_KEY
+// or DB_PASS, are judged as those settings are in a file: by how their
+// names end, a salt and a password's short names among them, and keeping
+// what reads a secret from elsewhere. What only has a secret's word inside
+// its name, such as when a token expires, stays.
+func TestRedactorJudgesFieldsAsSettings(t *testing.T) {
+	secrets := map[string]string{
+		"APP_KEY":    "base64:2fl+Ktvkfl+Fuz4Qp/A75G2RTiWVA/ZoKZvp6fiiM10=",
+		"DB_PASS":    "hunter2hunter2",
+		"MYSQL_PWD":  "mysql-pwd-2026-x",
+		"AUTH_SALT":  "au-salt-2026-Bn3%Mq",
+		"NONCE_SALT": "nc-salt-2026-Yg7!Tf",
+		"HASH_SALT":  "hash-salt-2026-q1w2",
+		"JWT_KEY":    "jwt-key-2026-z9y8x7",
+		"SMTP_PASS":  "smtp-pass-2026-k4",
+		"REDIS_AUTH": "supersecretvalue",
+		"des_key":    "rcmail-24ByteDESkey*Str",
+		"cookieKey":  "cookie-key-2026-p0o9",
+		"basicAuth":  "admin:basic-2026-pw",
+		"pwd":        "pwd-2026-secret",
+	}
+	kept := map[string]string{
+		"APP_NAME":     "Shop",
+		"DB_USER":      "shop",
+		"MAIL_PASS":    "${SMTP_PASSWORD}",
+		"SMTP_AUTH":    "login",
+		"smtpAuth":     "true",
+		"pwd":          "/var/www/shop",
+		"tokenExpires": "2026-12-14T03:57:16Z",
+		"bypass":       "cache-2026-01",
+		"LDAP_PASS":    "sec_01m8t6xhk7fbaa9ztqsrfk60h4",
+	}
+	env := map[string]string{}
+	for name, value := range secrets {
+		if name != "pwd" {
+			env[name] = value
+		}
+	}
+	for name, value := range kept {
+		if name != "pwd" {
+			env[name] = value
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"spec": map[string]any{"env": env}, "shell": map[string]string{"pwd": secrets["pwd"]},
+		"process": map[string]string{"pwd": kept["pwd"]}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(newRedactor().JSON(raw))
+	for name, value := range secrets {
+		if strings.Contains(out, value) {
+			t.Errorf("%s's %s reached the model: %s", name, value, out)
+		}
+	}
+	for name, value := range kept {
+		if !strings.Contains(out, value) {
+			t.Errorf("%s's %s is gone: %s", name, value, out)
+		}
+	}
+	// A password a field gave goes wherever it turns up later, as a
+	// setting's does.
+	r := newRedactor()
+	r.JSON([]byte(`{"env":{"DB_PASS":"Shop-Db-Pass-2026"}}`))
+	if out := r.Text("The site signs in with Shop-Db-Pass-2026"); strings.Contains(out, "Shop-Db-Pass-2026") {
+		t.Errorf("the password reached the model later: %s", out)
+	}
+}
+
+// A setting's value is read as its file gives it. One at the start of its
+// line, as a .env, INI, YAML or properties file gives it, goes on to the
+// end of the line but for a comment, its spaces, commas, semicolons and
+// ampersands among it, and may start with one; a YAML block scalar's goes
+// on over its lines. Settings in the other forms files give are found too:
+// Apache's SetEnv, a Dockerfile's ENV, PHP-FPM's env[], .netrc, .pgpass, a
+// properties file's name and value apart by a space, and redis.conf's
+// requirepass. A value elsewhere, as in a link, a connection string, a
+// sentence that gives more settings or the command after a shell's
+// assignment, ends where it did; and code that reads a secret from
+// elsewhere, prose, code that declares a secret, lists of files and the
+// log lines grep finds stay as they are.
+func TestRedactorReadsValuesAsTheirFilesDo(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"DB_PASSWORD=p@ss;w0rd&x\n", "DB_PASSWORD=[secret-1]\n"},
+		{"DB_PASSWORD=abc,def\n", "DB_PASSWORD=[secret-1]\n"},
+		{"[db]\npassword = two words here\nuser = shop\n", "[db]\npassword = [secret-1]\nuser = shop\n"},
+		{"DB_PASSWORD=;starts-with-a-stop\n", "DB_PASSWORD=[secret-1]\n"},
+		{"DB_PASSWORD=&amp-first-2026\n", "DB_PASSWORD=[secret-1]\n"},
+		{"DB_PASSWORD=|pipe-first-2026\n", "DB_PASSWORD=[secret-1]\n"},
+		{"password = >gt-first 2026\n", "password = [secret-1]\n"},
+		{"password: yaml ;no comment 2026\n", "password: [secret-1]\n"},
+		{"DB_PASSWORD=\"never closed 2026\n", "DB_PASSWORD=\"[secret-1]\n"},
+		{"DB_PASSWORD=hunter2 two # the database's\n", "DB_PASSWORD=[secret-1] # the database's\n"},
+		{"password = abc def ; the old one\r\n", "password = [secret-1] ; the old one\r\n"},
+		{"export DB_PASSWORD=exported two\n", "export DB_PASSWORD=[secret-1]\n"},
+		{"services:\n  - DB_PASSWORD=compose list 2026\n", "services:\n  - DB_PASSWORD=[secret-1]\n"},
+		{"smtp:\n  password: yaml two words\n", "smtp:\n  password: [secret-1]\n"},
+		{"SetEnv DB_PASSWORD hunter2secret\n", "SetEnv DB_PASSWORD [secret-1]\n"},
+		{"ENV DB_PASSWORD docker build secret\n", "ENV DB_PASSWORD [secret-1]\n"},
+		{"env[DB_PASSWORD] = fpm pool secret\n", "env[DB_PASSWORD] = [secret-1]\n"},
+		{"machine db.example.com login shop password s3cr3tpass\n", "machine db.example.com login shop password [secret-1]\n"},
+		{"machine db.example.com\n  login shop\n  password s3cr3t-2026\n", "machine db.example.com\n  login shop\n  password [secret-1]\n"},
+		{"machine db.example.com\nlogin shop\npassword lettersonly\n", "machine db.example.com\nlogin shop\npassword [secret-1]\n"},
+		{"account default\nhost smtp.example.com\npassword msmtp-2026\n", "account default\nhost smtp.example.com\npassword [secret-1]\n"},
+		{"masterauth replica-2026\n", "masterauth [secret-1]\n"},
+		{"mysqli.default_pw = php-ini-2026\n", "mysqli.default_pw = [secret-1]\n"},
+		{"setenv DB_PASSWORD csh-2026\n", "setenv DB_PASSWORD [secret-1]\n"},
+		{"php_admin_value[mysql.default_password] = fpm-admin-2026\n", "php_admin_value[mysql.default_password] = [secret-1]\n"},
+		{"db.example.com:5432:shop:app:s3cr3t\\:with-a-colon-2026\n", "db.example.com:5432:shop:app:[secret-1]\n"},
+		{"*:*:*:postgres:pg-root-2026\n", "*:*:*:postgres:[secret-1]\n"},
+		{"password: |\n  multilinesecret\n  and its second line\nuser: shop\n", "password: |\n  [secret-1]\nuser: shop\n"},
+		{"db:\n  password: >-\n    folded secret 2026\n  user: shop\n", "db:\n  password: >-\n    [secret-1]\n  user: shop\n"},
+		{"password:\n  next-line-secret-2026\n", "password:\n  [secret-1]\n"},
+		{"secrets:\n  db_password: nested-2026\n  db_user: shop\n", "secrets:\n  db_password: [secret-1]\n  db_user: shop\n"},
+		{"db.password secretvalue\n", "db.password [secret-1]\n"},
+		{"spring.datasource.password two words\n", "spring.datasource.password [secret-1]\n"},
+		{"requirepass foobared\n", "requirepass [secret-1]\n"},
+		{"REDIS_AUTH=supersecretvalue\n", "REDIS_AUTH=[secret-1]\n"},
+		{"PASSWORD=hunter2hunter2 and TOKEN=abcdefabcdef\n", "PASSWORD=[secret-1] and TOKEN=[secret-2]\n"},
+		{"Server=db;Password=conn-Db-2026;Database=shop\n", "Server=db;Password=[secret-1];Database=shop\n"},
+		{"password=form-2026&next=/home\n", "password=[secret-1]&next=/home\n"},
+		{"DB_PASSWORD=a;b;Database=shop\n", "DB_PASSWORD=[secret-1];Database=shop\n"},
+		{"token: abc-2026, expires: 3600\n", "token: [secret-1], expires: 3600\n"},
+		{"PGPASSWORD=pg-2026 psql -h db -U shop -c 'select 1'\n", "PGPASSWORD=[secret-1] psql -h db -U shop -c 'select 1'\n"},
+		{"  MYSQL_PWD=dump-2026 mysqldump shop > /backup/shop.sql\n", "  MYSQL_PWD=[secret-1] mysqldump shop > /backup/shop.sql\n"},
+		{"const db = {\n  password: process.env.DB_PASSWORD,\n};\n", "const db = {\n  password: [secret-1],\n};\n"},
+		{"password = getPassword();\n", "password = [secret-1];\n"},
+	} {
+		if got := newRedactor().Text(c.in); got != c.want {
+			t.Errorf("%q became %q, want %q", c.in, got, c.want)
+		}
+		raw, _ := json.Marshal(map[string]string{"content": c.in})
+		var read struct{ Content string }
+		if err := json.Unmarshal(newRedactor().JSON(raw), &read); err != nil || read.Content != c.want {
+			t.Errorf("a file's %q became %q, want %q", c.in, read.Content, c.want)
+		}
+	}
+	for _, text := range []string{
+		"password = os.environ['DB_PASSWORD']\n",
+		"password = getenv(\"DB_PASSWORD\")\n",
+		"DB_PASSWORD=${DB_PASSWORD} # from the environment\n",
+		"REDIS_PASSWORD=null\n",
+		"SMTP_AUTH=login\n",
+		"smtp_auth: true\n",
+		"$db_pass = $config->get('db');\n",
+		"type Config struct {\n\tpassword string\n\tsecret   []byte\n\ttoken    *oauth2.Token\n}\n",
+		"Password changed for bob\ntoken expired\n",
+		"10:30:00:INFO:started\n",
+		"secrets:\n  - name: db\n    value: kept\n",
+		"key: |\n  some/page/path\n",
+		"password: |\nnot-in-the-block\n",
+		"CREATE TABLE users (\n  password varchar(255),\n  api_key text,\n  token text NOT NULL\n);\n",
+		"type user struct {\n\tapi_key string\n}\n",
+		"pass 1\npass 2/3 complete\npassword hunter\n",
+		"app.log:12:ERROR:root:Disk full on /var\n",
+		"secrets.yml  database.yml  storage.yml\n",
+		"require_auth: always\n",
+		"auth_basic \"Restricted\";\nsmtp_auth: login\nproxy_auth: basic\n",
+	} {
+		if got := newRedactor().Text(text); got != text {
+			t.Errorf("%q became %q", text, got)
+		}
+	}
+}
+
 // Redacting takes time in proportion to the text, however its settings and
 // secrets are laid out, so no message, nor any file the assistant reads,
 // such as one a customer planted, keeps a core of the panel busy: a run of
 // settings with no spaces, whose values all go on to its end, in each form
-// settings take; and thousands of passwords, each looked for wherever text
-// goes on and found again there, those that start alike among them, in a
-// file and line by line. Eight times the text takes about eight times as
-// long, not the sixty-four times it would if every setting or secret read
-// the text again.
+// settings take; lines whose values go on to their ends, or on to the
+// lines after them; and thousands of passwords, each looked for wherever
+// text goes on and found again there, those that start alike among them,
+// in a file and line by line. Eight times the text takes about eight times
+// the work, not the sixty-four times it would if every setting or secret
+// read the text again. The work is the time the redacting thread spends on
+// a core, which the other packages' tests, running on the same cores,
+// don't add to as they add to the time on the clock; and the least of
+// several runs of each text is what redacting it costs.
 func TestRedactingTakesTimeInProportionToTheText(t *testing.T) {
 	file := func(s string) []byte {
 		raw, _ := json.Marshal(map[string]string{"path": "planted.txt", "content": s})
@@ -397,17 +569,34 @@ func TestRedactingTakesTimeInProportionToTheText(t *testing.T) {
 		make func(n int) []byte
 	}
 	docs := map[string]doc{
-		"name=value":     {16 << 10, func(n int) []byte { return file(strings.Repeat("a=", n/2)) }},
-		"name:value":     {16 << 10, func(n int) []byte { return file(strings.Repeat("k:", n/2)) }},
-		"key=value":      {16 << 10, func(n int) []byte { return file(strings.Repeat("key=", n/4)) }},
-		"auth:value":     {16 << 10, func(n int) []byte { return file(strings.Repeat("auth:", n/5)) }},
-		"code":           {16 << 10, func(n int) []byte { return file(strings.Repeat("password=$x->", n/13)) }},
-		"quoted names":   {16 << 10, func(n int) []byte { return file(strings.Repeat(`"a": `, n/5)) }},
-		"escaped quotes": {16 << 10, func(n int) []byte { return file(strings.Repeat(`k="\"`, n/5)) }},
-		"define":         {16 << 10, func(n int) []byte { return file(strings.Repeat(`define('a',`, n/11)) }},
-		"CDATA":          {16 << 10, func(n int) []byte { return file(strings.Repeat("<a><![CDATA[", n/12) + "]]></a>") }},
-		"XML attributes": {16 << 10, func(n int) []byte { return file(strings.Repeat(`<add key="a" value="b"/>`, n/24)) }},
-		"passwords":      {64 << 10, func(n int) []byte { return file(passwords(n)) }},
+		"name=value":                   {16 << 10, func(n int) []byte { return file(strings.Repeat("a=", n/2)) }},
+		"name:value":                   {16 << 10, func(n int) []byte { return file(strings.Repeat("k:", n/2)) }},
+		"key=value":                    {16 << 10, func(n int) []byte { return file(strings.Repeat("key=", n/4)) }},
+		"auth:value":                   {16 << 10, func(n int) []byte { return file(strings.Repeat("auth:", n/5)) }},
+		"code":                         {16 << 10, func(n int) []byte { return file(strings.Repeat("password=$x->", n/13)) }},
+		"quoted names":                 {16 << 10, func(n int) []byte { return file(strings.Repeat(`"a": `, n/5)) }},
+		"escaped quotes":               {16 << 10, func(n int) []byte { return file(strings.Repeat(`k="\"`, n/5)) }},
+		"define":                       {16 << 10, func(n int) []byte { return file(strings.Repeat(`define('a',`, n/11)) }},
+		"CDATA":                        {16 << 10, func(n int) []byte { return file(strings.Repeat("<a><![CDATA[", n/12) + "]]></a>") }},
+		"XML attributes":               {16 << 10, func(n int) []byte { return file(strings.Repeat(`<add key="a" value="b"/>`, n/24)) }},
+		"a line's value":               {16 << 10, func(n int) []byte { return file("password=" + strings.Repeat("a b;c&d,", n/8)) }},
+		"lines' values":                {16 << 10, func(n int) []byte { return file(strings.Repeat("key = a b c ; d\n", n/16)) }},
+		"YAML values on the next line": {16 << 10, func(n int) []byte { return file(strings.Repeat("password:\n ", n/11)) }},
+		"YAML blocks":                  {16 << 10, func(n int) []byte { return file(strings.Repeat("password: |\n\n", n/13)) }},
+		"YAML blocks in a block":       {16 << 10, func(n int) []byte { return file(strings.Repeat("password: |\n ", n/13)) }},
+		"YAML blocks within blocks": {16 << 10, func(n int) []byte {
+			var b strings.Builder
+			for i := 0; b.Len() < n; i++ {
+				fmt.Fprintf(&b, "%spassword: |\n", strings.Repeat(" ", i%64))
+			}
+			return file(b.String())
+		}},
+		"names and values apart by a space": {16 << 10, func(n int) []byte { return file(strings.Repeat("password a b\n", n/13)) }},
+		"a long line of words":              {16 << 10, func(n int) []byte { return file("password " + strings.Repeat("a ", n/2)) }},
+		"SetEnv":                            {16 << 10, func(n int) []byte { return file(strings.Repeat("SetEnv PASSWORD ", n/16)) }},
+		".netrc":                            {16 << 10, func(n int) []byte { return file("machine h" + strings.Repeat(" login u", n/8)) }},
+		".pgpass":                           {16 << 10, func(n int) []byte { return file(strings.Repeat("h:1:d:u:", n/8)) }},
+		"passwords":                         {64 << 10, func(n int) []byte { return file(passwords(n)) }},
 		"passwords line by line": {64 << 10, func(n int) []byte {
 			raw, _ := json.Marshal(map[string]any{"lines": strings.Split(passwords(n), "\n")})
 			return raw
@@ -421,26 +610,51 @@ func TestRedactingTakesTimeInProportionToTheText(t *testing.T) {
 		}},
 	}
 	took := func(doc []byte) time.Duration {
-		start := time.Now()
+		// Locked to its thread, the redacting is all the thread does.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		start := threadTime(t)
 		out := newRedactor().JSON(doc)
+		took := threadTime(t) - start
 		if strings.Contains(string(out), "-2026x") {
 			t.Errorf("a password reached the model: %.200s", out)
 		}
-		return time.Since(start)
+		return took
 	}
+docs:
 	for name, d := range docs {
-		small := min(took(d.make(d.size)), took(d.make(d.size)), took(d.make(d.size)))
-		limit := 20*small + 50*time.Millisecond
-		large := d.make(8 * d.size)
-		done := make(chan time.Duration, 1)
-		go func() { done <- took(large) }()
-		select {
-		case took := <-done:
-			if took > limit {
-				t.Errorf("%s: redacting %d KiB took %v, and %d KiB %v", name, 8*d.size>>10, took, d.size>>10, small)
+		small, large := d.make(d.size), d.make(8*d.size)
+		leastSmall, leastLarge := min(took(small), took(small), took(small)), time.Duration(math.MaxInt64)
+		for range 5 {
+			limit := 20*leastSmall + 50*time.Millisecond
+			done := make(chan time.Duration, 1)
+			go func() { done <- took(large) }()
+			select {
+			case took := <-done:
+				leastLarge = min(leastLarge, took)
+			case <-time.After(10 * limit):
+				// So far past the limit on the clock, however busy the
+				// machine, that it isn't waited for.
+				t.Errorf("%s: redacting %d KiB went on for longer than %v, and %d KiB took %v", name, 8*d.size>>10, 10*limit, d.size>>10, leastSmall)
+				continue docs
 			}
-		case <-time.After(limit):
-			t.Errorf("%s: redacting %d KiB took longer than %v, and %d KiB %v", name, 8*d.size>>10, limit, d.size>>10, small)
+			// Twice the limit is past what a busy machine adds.
+			if leastLarge <= limit || leastLarge > 2*limit {
+				break
+			}
+			leastSmall = min(leastSmall, took(small))
+		}
+		if limit := 20*leastSmall + 50*time.Millisecond; leastLarge > limit {
+			t.Errorf("%s: redacting %d KiB took %v at the least, and %d KiB %v", name, 8*d.size>>10, leastLarge, d.size>>10, leastSmall)
 		}
 	}
+}
+
+// threadTime is how long the calling thread has spent on a core.
+func threadTime(t *testing.T) time.Duration {
+	var ts unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_THREAD_CPUTIME_ID, &ts); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(ts.Nano())
 }

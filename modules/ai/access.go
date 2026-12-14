@@ -306,6 +306,11 @@ func keptAway(ctx context.Context, rd store.Reader, model resolvedModel) (map[st
 	}
 }
 
+// outsideApp is the model of an outside assistant app, as accounts' rules
+// hold the MCP server to them: one the panel doesn't run, so neither the
+// local model nor one of its providers'.
+var outsideApp = resolvedModel{Ref: "outside app"}
+
 // allowsModel says whether an account's access lets a model reach the
 // account: none while the assistant is off for it, only the local model
 // while it is kept to local models, and only its providers' models while

@@ -856,6 +856,15 @@ func checkShell(ctx context.Context, svc *modules.Services, call ToolCall) error
 func (m *Module) carryOn(h *hold, t *turn, call ToolCall, approve bool, msgs []Message) {
 	defer h.release()
 	ctx, st := context.WithoutCancel(h.ctx), h.st
+	// A panic fails the answer, as one while writing it does. A call that
+	// panicked before its result was kept is kept as failed, so it doesn't
+	// wait to be approved, and run, again.
+	decided := false
+	defer m.chat.failOnPanic("carrying on after a decision", t, st, func() {
+		if !decided {
+			m.keepFailed(ctx, st, t.conv.ID, call)
+		}
+	})
 	result := Message{Role: RoleTool, Created: m.clock(), Tool: &ToolResult{CallID: call.ID, Name: call.Name, Risk: store.RiskRead}}
 	if approve {
 		st.publish(StreamEvent{Type: "state", State: "tool", Tool: call.Name, Model: t.model.Ref})
@@ -864,6 +873,7 @@ func (m *Module) carryOn(h *hold, t *turn, call ToolCall, approve bool, msgs []M
 		result.Tool.State, result.Text = CallDenied, "The person refused this, so it didn't run."
 	}
 	result, kept, err := m.keepDecided(ctx, t.conv.ID, result)
+	decided = true
 	switch {
 	case err != nil:
 		st.publish(StreamEvent{Type: "state", State: "failed", Model: t.model.Ref, Error: streamError(err)})
@@ -942,6 +952,27 @@ func (m *Module) keepDecided(ctx context.Context, conv store.ID, msg Message) (M
 		return msg, false, rec.DeleteConversation(ctx, conv)
 	}
 	return msg, true, nil
+}
+
+// keepFailed keeps a decided call that panicked as failed and sends it on
+// the stream. Keeping it may go wrong too, which is logged rather than
+// left to end the panel.
+func (m *Module) keepFailed(ctx context.Context, st *convStream, conv store.ID, call ToolCall) {
+	defer func() {
+		if p := recover(); p != nil {
+			m.logger().Error("keeping a call that panicked as failed panicked", "conversation", conv, "call", call.ID, "panic", p)
+		}
+	}()
+	reason := i18n.ErrInternal.New().Error()
+	msg := Message{Role: RoleTool, Created: m.clock(), Text: failureText(m.chat.redactorOf(conv), reason),
+		Tool: &ToolResult{CallID: call.ID, Name: call.Name, Risk: store.RiskRead, State: CallFailed, Error: reason}}
+	msg, kept, err := m.keepDecided(ctx, conv, msg)
+	switch {
+	case err != nil:
+		m.logger().Error("keeping a call that panicked as failed", "conversation", conv, "call", call.ID, "error", err)
+	case kept:
+		st.publish(StreamEvent{Type: "message", Message: &msg})
+	}
 }
 
 // lastAsked is the person's latest message in a conversation.

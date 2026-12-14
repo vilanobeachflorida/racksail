@@ -29,6 +29,7 @@ var (
 	ErrLocalOnly          = i18n.Define("ai.local_only", http.StatusForbidden, "Only local models may be used here, and {model} isn't one.")
 	ErrBudgetSpent        = i18n.Define("ai.budget_spent", http.StatusTooManyRequests, "The account used its {budget} assistant tokens for this month.")
 	ErrAccessDisabled     = i18n.Define("ai.access_disabled", http.StatusForbidden, "The assistant is turned off for this account.")
+	ErrAppsKeptAway       = i18n.Define("ai.apps_kept_away", http.StatusForbidden, "This account's assistant is kept to local models or some providers, which an outside app's model isn't, so outside apps can't use its tools.")
 	ErrConversationGone   = i18n.Define("ai.conversation_not_found", http.StatusNotFound, "There is no such conversation.")
 	ErrBusy               = i18n.Define("ai.busy", http.StatusConflict, "The assistant is still answering in this conversation. Wait for it, or stop it.")
 	ErrNoApproval         = i18n.Define("ai.approval_not_found", http.StatusNotFound, "Nothing is waiting for your approval with that ID.")

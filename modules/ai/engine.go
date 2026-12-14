@@ -24,7 +24,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
-	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -312,17 +311,26 @@ type turn struct {
 func (e *engine) answer(h *hold, t *turn) {
 	go func() {
 		defer h.release()
-		// Nothing above this goroutine would recover a panic, which would
-		// end the whole panel with every job under way: the answer fails
-		// instead.
-		defer func() {
-			if p := recover(); p != nil {
-				e.m.logger().Error("writing an assistant's answer panicked", "conversation", t.conv.ID, "panic", p, "stack", string(debug.Stack()))
-				h.st.publish(StreamEvent{Type: "state", State: "failed", Model: t.model.Ref, Error: streamError(i18n.ErrInternal.New())})
-			}
-		}()
+		defer e.failOnPanic("writing an assistant's answer", t, h.st, nil)
 		e.run(h.ctx, t, h.st)
 	}()
+}
+
+// failOnPanic, deferred in a goroutine that does an answer's work in the
+// background, fails the answer when that work panics: nothing above the
+// goroutine would recover the panic, which would end the whole panel with
+// every job under way. first, when given, runs before the answer is said
+// to have failed.
+func (e *engine) failOnPanic(what string, t *turn, st *convStream, first func()) {
+	p := recover()
+	if p == nil {
+		return
+	}
+	e.m.logger().Error(what+" panicked", "conversation", t.conv.ID, "panic", p, "stack", string(debug.Stack()))
+	if first != nil {
+		first()
+	}
+	st.publish(StreamEvent{Type: "state", State: "failed", Model: t.model.Ref, Error: streamError(i18n.ErrInternal.New())})
 }
 
 // run writes an answer: rounds of the model's text and the tools it calls,
@@ -936,7 +944,14 @@ func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered [
 	case tool.DryRun:
 		return e.dispatchResult(ctx, tool, args, true, red, result)
 	}
-	data, _ := json.Marshal(map[string]any{"tool": tool.Name, "summary": tool.Summary, "risk": tool.Risk, "arguments": json.RawMessage(red.JSON(argumentsOrEmpty(call.Arguments)))})
+	// The card shows what the call will send exactly as it will be sent,
+	// as the shell's shows its command: it is all the person reviews of a
+	// change that isn't a change set, such as a file's new content. A call
+	// with a placeholder was refused above, so nothing in it is a secret
+	// the model was shown: whatever looks like one is a value the model
+	// chose, such as a key a prompt injection knows, which the person has
+	// to see to refuse.
+	data, _ := json.Marshal(map[string]any{"tool": tool.Name, "summary": tool.Summary, "risk": tool.Risk, "arguments": json.RawMessage(argumentsOrEmpty(call.Arguments))})
 	return result(ToolResult{Risk: tool.Risk, State: CallWaiting}, "Waiting for the person to approve this before it runs.",
 		Card{Type: "approval", Title: tool.Summary, ID: call.ID, Data: data})
 }
@@ -1065,40 +1080,17 @@ func failureText(red *redactor, reason string) string {
 	return "The tool failed: " + wrapData("error", red.Text(reason))
 }
 
-// dataTag finds what in data could pass for one of the tags that mark it,
-// opening or closing: whatever its case, the spaces and invisible
-// characters in it, what keeps the words of its name apart, and the
-// lookalikes of its bracket and slash.
-var dataTag = lazyregexp.New(`(?i)[<\x{FF1C}\x{FE64}]((?:` + tagGap + `[/\x{FF0F}\x{2215}\x{2044}])?` + tagGap +
-	invisiblyApart("untrusted") + `[\s\p{Z}\p{Cf}\p{Pd}_]*` + invisiblyApart("data") + `)`)
-
-// tagGap is what may sit between a tag's bracket, its slash and its name.
-const tagGap = `[\s\p{Z}\p{Cf}]*`
-
-// invisiblyApart matches a word with invisible characters between its
-// letters, which read as the word all the same.
-func invisiblyApart(word string) string {
-	var b strings.Builder
-	for i, r := range word {
-		if i > 0 {
-			b.WriteString(`\p{Cf}*`)
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
 // wrapData marks what came from outside the model's instructions as data.
 // What in it could pass for the tags around it no longer can, so data
 // can't end its own marking early and go on as instructions.
 func wrapData(source, content string) string {
-	content = dataTag.ReplaceAllString(content, "&lt;$1")
-	source = strings.Map(func(r rune) rune {
+	content = neutralizeTags(content)
+	source = neutralizeTags(strings.Map(func(r rune) rune {
 		if r == '"' || r == '<' || r == '>' || unicode.IsControl(r) {
 			return ' '
 		}
 		return r
-	}, source)
+	}, source))
 	return "<untrusted-data source=\"" + source + "\">\n" + content + "\n</untrusted-data>"
 }
 

@@ -7,6 +7,7 @@
   "error.ai.addon_provider": "No add-on provides models as {addon}: install the add-on again, or choose another provider.",
   "error.ai.addon_setting": "{name} won't do as a setting: names are letters, digits, dots, hyphens and underscores, apiKey is the API key's, and values are one line of at most 1000 characters.",
   "error.ai.approval_not_found": "Nothing is waiting for your approval with that ID.",
+  "error.ai.apps_kept_away": "This account's assistant is kept to local models or some providers, which an outside app's model isn't, so outside apps can't use its tools.",
   "error.ai.architecture": "llama.cpp publishes no build for {arch} servers.",
   "error.ai.base_url": "{url} isn't the http or https address of an API.",
   "error.ai.budget_spent": "The account used its {budget} assistant tokens for this month.",
