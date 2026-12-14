@@ -147,7 +147,7 @@ func TestStagesPutTheFirstAccountInAlone(t *testing.T) {
 	if got := titles(stages[3]); !slices.Equal(got, []string{"Add cust002", "Add cust003", "Add cust004"}) {
 		t.Errorf("the fourth stage = %v, want the other accounts", got)
 	}
-	if got := titles(stages[4]); !slices.Equal(got, []string{"Tune cust001's sites", "Archive cust001"}) {
+	if got := titles(stages[4]); !slices.Equal(got, []string{"Tune cust001's sites", "Archive cust001", "Upload cust001's shop certificate"}) {
 		t.Errorf("the last stage = %v, want the first account's extras", got)
 	}
 	for _, c := range stages[0][0].Changes {

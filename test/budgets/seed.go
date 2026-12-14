@@ -3,10 +3,17 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log"
+	"math/big"
 	"net/url"
 	"slices"
 	"strings"
@@ -222,9 +229,9 @@ type seeding struct {
 
 // firstAccount is what of the first account the last stage refers to.
 type firstAccount struct {
-	id, slug string
-	sites    []string
-	shop     string
+	id, slug, domain string
+	sites            []string
+	shop             string
 }
 
 func (s *seeding) has(module string) bool { return module == "" || s.on[module] }
@@ -515,7 +522,7 @@ func (s *seeding) account(a int) changeSet {
 		changes = append(changes, create("ai.access", serverScope, fields{"account": id, "monthlyTokens": 100000}))
 	}
 	if a == 1 {
-		s.first = firstAccount{id: id, slug: slug, sites: sites}
+		s.first = firstAccount{id: id, slug: slug, domain: domain, sites: sites}
 		changes = append(changes, create("core.account_policy", owned, fields{
 			"name": "Small sites", "type": "validate", "kinds": []string{"core.user"}, "expression": "true", "message": "Keep the team small",
 		}))
@@ -533,8 +540,8 @@ func (s *seeding) account(a int) changeSet {
 }
 
 // firstAccountExtras are what one account has that few do: its first
-// site's performance work and an archive of it, each in a change set of
-// its own, as each is someone's request.
+// site's performance work, an archive of it and a certificate bought for
+// its shop, each in a change set of its own, as each is someone's request.
 func (s *seeding) firstAccountExtras() []changeSet {
 	f := s.first
 	if f.id == "" {
@@ -560,7 +567,41 @@ func (s *seeding) firstAccountExtras() []changeSet {
 			create("backups.archive", owned, fields{"description": "Before the move"}),
 		}})
 	}
+	if f.shop != "" {
+		name := "shop." + f.domain
+		chain, key := boughtCertificate(name)
+		sets = append(sets, changeSet{Title: "Upload " + f.slug + "'s shop certificate", Changes: []change{
+			create("web.certificate", owned, fields{"name": name, "chain": chain}).withSecrets(map[string]string{"key": key}),
+		}})
+	}
 	return sets
+}
+
+// boughtCertificate makes a certificate for a name and its key, in PEM,
+// as one bought from an authority would come: a site's own, valid now and
+// for a year. Who signed it doesn't matter to the panel, which serves it
+// as it is.
+func boughtCertificate(name string) (chain, key string) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(now.UnixNano()), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.AddDate(1, 0, 0),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &priv.PublicKey, priv)
+	if err != nil {
+		panic(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		panic(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
 }
 
 // brandTheme is a hosting company's theme: the compact built-in one under
