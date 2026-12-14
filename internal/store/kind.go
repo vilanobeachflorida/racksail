@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -657,8 +658,116 @@ func (k *KindOf[S, T]) Default(ctx context.Context, r *Resource) error {
 	if err != nil {
 		return err
 	}
-	r.Spec = spec
+	r.Spec = keepEmpty(r.Spec, spec)
 	return nil
+}
+
+// keepEmpty puts back into a spec encoded from S the empty lists and
+// objects that the spec it was decoded from gave and the encoding dropped,
+// as omitempty does. An empty list says none, where one left out gets the
+// kind's default, and an update starts from the settings stored, so
+// dropping it would bring the default back with the next change. Where
+// both have a value, it looks inside: in objects by key, and in lists of
+// the same length item by item.
+func keepEmpty(in, out json.RawMessage) json.RawMessage {
+	if inMembers, ok := objectMembers(in); ok {
+		outMembers, ok := objectMembers(out)
+		if !ok {
+			return out
+		}
+		at := make(map[string]int, len(outMembers))
+		for i, m := range outMembers {
+			at[m.key] = i
+		}
+		changed := false
+		for _, m := range inMembers {
+			i, found := at[m.key]
+			switch {
+			case found:
+				if kept := keepEmpty(m.value, outMembers[i].value); !bytes.Equal(kept, outMembers[i].value) {
+					outMembers[i].value, changed = kept, true
+				}
+			case emptyJSON(m.value):
+				// A key given twice is put back once.
+				at[m.key] = len(outMembers)
+				outMembers = append(outMembers, member{key: m.key, value: m.value})
+				changed = true
+			}
+		}
+		if !changed {
+			return out
+		}
+		var b bytes.Buffer
+		b.WriteByte('{')
+		for i, m := range outMembers {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			key, _ := json.Marshal(m.key)
+			b.Write(key)
+			b.WriteByte(':')
+			if err := json.Compact(&b, m.value); err != nil {
+				return out
+			}
+		}
+		b.WriteByte('}')
+		return b.Bytes()
+	}
+	var inItems, outItems []json.RawMessage
+	if json.Unmarshal(in, &inItems) != nil || json.Unmarshal(out, &outItems) != nil || len(inItems) != len(outItems) {
+		return out
+	}
+	changed := false
+	for i := range outItems {
+		if kept := keepEmpty(inItems[i], outItems[i]); !bytes.Equal(kept, outItems[i]) {
+			outItems[i], changed = kept, true
+		}
+	}
+	if !changed {
+		return out
+	}
+	raw, err := json.Marshal(outItems)
+	if err != nil {
+		return out
+	}
+	return raw
+}
+
+// member is one member of a JSON object.
+type member struct {
+	key   string
+	value json.RawMessage
+}
+
+// objectMembers returns the members of a JSON object in their order; ok is
+// false when raw is no object.
+func objectMembers(raw json.RawMessage) (members []member, ok bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, false
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		key, _ := tok.(string)
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, false
+		}
+		members = append(members, member{key: key, value: value})
+	}
+	return members, true
+}
+
+// emptyJSON reports whether raw is an empty list or object.
+func emptyJSON(raw json.RawMessage) bool {
+	v := bytes.TrimSpace(raw)
+	if len(v) < 2 || (v[0] != '[' && v[0] != '{') {
+		return false
+	}
+	return len(bytes.TrimSpace(v[1:len(v)-1])) == 0
 }
 
 // Previous returns the settings a resource had before the update whose new
