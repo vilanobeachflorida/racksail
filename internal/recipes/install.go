@@ -1551,6 +1551,35 @@ func (r installationReconciler) Apply(ctx context.Context, obj *store.Object[Ins
 	return st, nil
 }
 
+// Notify names what the installation lists once it is in place where it
+// wasn't, as when an upgrade it refused is retried or undone: the gate
+// held them back meanwhile, saying so in their status, and those its
+// change set doesn't carry out after the installation, such as what the
+// upgrade left as it was, would go on saying so until the resync.
+func (installationReconciler) Notify(ctx context.Context, before *store.Resource, applied json.RawMessage) []reconcile.Dependent {
+	if before.Deleted() {
+		return nil
+	}
+	inst, err := installationOf(before)
+	if err != nil || inPlace(inst) {
+		return nil
+	}
+	var st InstallationStatus
+	if err := json.Unmarshal(applied, &st); err != nil {
+		return nil
+	}
+	if inst.Status = st; !inPlace(inst) {
+		return nil
+	}
+	var out []reconcile.Dependent
+	for _, res := range inst.Spec.Resources {
+		if !changeset.AppliesLater(ctx, res.ID) {
+			out = append(out, reconcile.Dependent{ID: res.ID, Reason: "its installation is in place"})
+		}
+	}
+	return out
+}
+
 func (installationReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
 	return reconcile.ActionPlan{}, nil
 }

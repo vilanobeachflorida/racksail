@@ -1093,7 +1093,7 @@ func (e *Engine) runApply(ctx context.Context, job *jobs.Job, args json.RawMessa
 			failure = err
 			break
 		}
-		output, err := e.applyChange(ctx, c, r)
+		output, err := e.applyChange(ctx, c, laterThan(cs.Changes, i), r)
 		if stopped := jobs.Stopped(ctx); stopped != nil {
 			if jobs.ErrInterrupted.Is(stopped) {
 				// The panel is stopping: the job is reported as interrupted
@@ -1167,10 +1167,24 @@ func (e *Engine) runApply(ctx context.Context, job *jobs.Job, args json.RawMessa
 
 type applyingKey struct{}
 
-// applying is the change a change set's job carries out.
+// applying is the change a change set's job carries out, and the resources
+// the changes it carries out next are of.
 type applying struct {
-	id store.ID
-	op Op
+	id    store.ID
+	op    Op
+	later map[store.ID]bool
+}
+
+// laterThan returns the resources of the changes after the i-th that
+// aren't done yet.
+func laterThan(changes []ResourceChange, i int) map[store.ID]bool {
+	later := map[store.ID]bool{}
+	for _, c := range changes[i+1:] {
+		if c.State != ChangeDone {
+			later[c.ID] = true
+		}
+	}
+	return later
 }
 
 // Applying returns the resource and the operation of the change a change
@@ -1180,6 +1194,15 @@ type applying struct {
 func Applying(ctx context.Context) (store.ID, Op, bool) {
 	a, ok := ctx.Value(applyingKey{}).(applying)
 	return a.id, a.op, ok
+}
+
+// AppliesLater reports whether the change set's job carrying out a change
+// in ctx carries out a change of the resource id after it, and so
+// reconciles the resource then: what the resource waits for needn't have
+// it reconciled on its own.
+func AppliesLater(ctx context.Context, id store.ID) bool {
+	a, ok := ctx.Value(applyingKey{}).(applying)
+	return ok && a.later[id]
 }
 
 // errNotClaimed is the update of a change set a job no longer carries out.
@@ -1327,9 +1350,9 @@ func (e *Engine) applyEnded(ctx context.Context, job *jobs.Job) {
 // resource's reconcile, which verifies its result with the plan's checks,
 // then the panel's own part of an action, then the checks of the action.
 // It returns the action's output.
-func (e *Engine) applyChange(ctx context.Context, c ResourceChange, r jobs.Reporter) (json.RawMessage, error) {
+func (e *Engine) applyChange(ctx context.Context, c ResourceChange, later map[store.ID]bool, r jobs.Reporter) (json.RawMessage, error) {
 	runner := e.opts.Runner
-	ctx = context.WithValue(ctx, applyingKey{}, applying{id: c.ID, op: c.Op})
+	ctx = context.WithValue(ctx, applyingKey{}, applying{id: c.ID, op: c.Op, later: later})
 	// The change's steps are numbered in the order they run, the action's
 	// own first and then those of every plan the reconcile runs, so steps
 	// with the same title in different plans still read apart in the log.

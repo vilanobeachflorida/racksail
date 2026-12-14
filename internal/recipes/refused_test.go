@@ -49,6 +49,36 @@ func (p *panel) resync(t *testing.T) {
 	<-done
 }
 
+// running starts the reconcile queue for the rest of the test, as the
+// panel runs it, and waits until its first pass went over every resource;
+// the next one is an hour away.
+func (p *panel) running(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	before := p.runner.Stats().Resyncs
+	go func() {
+		defer close(done)
+		p.runner.Run(ctx, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	quiet := 0
+	for deadline := time.Now().Add(20 * time.Second); quiet < 5; {
+		if time.Now().After(deadline) {
+			t.Fatalf("the first pass didn't finish: %+v", p.runner.Stats())
+		}
+		time.Sleep(20 * time.Millisecond)
+		if s := p.runner.Stats(); s.Resyncs > before && s.Queued <= s.Retrying && s.Running == 0 {
+			quiet++
+		} else {
+			quiet = 0
+		}
+	}
+}
+
 // retry retries a change set's job, as the panel's retry does, and returns
 // the change set once the retry ended.
 func (p *panel) retry(t *testing.T, cs *changeset.ChangeSet) *changeset.ChangeSet {
@@ -563,4 +593,49 @@ func TestUndoingARefusedUpgradePutsBackWhatItDrops(t *testing.T) {
 	p.resync(t)
 	u.asBefore(t, "after the resync")
 	stats("after the resync")
+}
+
+// What an upgrade the installation refused leaves as it was, as the site,
+// waits for the installation as the rest does, saying so in its status,
+// but stops waiting as soon as the installation is in place again,
+// whether the upgrade is undone or retried, rather than at the next
+// resync: the undo leaves out an update that changed nothing, so nothing
+// else would reconcile it.
+func TestWhatARefusedUpgradeLeavesStopsWaiting(t *testing.T) {
+	for _, way := range []string{"undone", "retried"} {
+		t.Run(way, func(t *testing.T) {
+			u := newUpgrade(t)
+			p := u.p
+			u.upstream.setDown(true)
+			refused := p.submit(t, u.req)
+			if refused.State != changeset.StateFailed {
+				t.Fatalf("an upgrade whose file is out of reach: %s %s", refused.State, refused.Error)
+			}
+			p.running(t)
+			if st, _ := p.statusOf(t, u.site); !waits(st) {
+				t.Fatalf("the site while the upgrade is refused = %+v", st)
+			}
+			u.upstream.setDown(false)
+			var cs *changeset.ChangeSet
+			if way == "undone" {
+				cs = p.undo(t, refused)
+			} else {
+				cs = p.retry(t, refused)
+			}
+			if cs.State != changeset.StateApplied {
+				t.Fatalf("the upgrade %s: %s %s", way, cs.State, cs.Error)
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				st, gen := p.statusOf(t, u.site)
+				if st.Phase == store.PhaseReady && st.ObservedGeneration == gen && st.Code == "" {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("the site once the upgrade was %s = %+v", way, st)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+	}
 }
