@@ -108,12 +108,15 @@ func (m *Module) moreFindings(ctx context.Context, fq recordQuery, last recordRo
 				worst = Severity(sev)
 			}
 		}
+		if more == 0 {
+			continue
+		}
 		q.Limit = 1
 		newest, err := m.records().list(ctx, q)
 		if err != nil {
 			return nil, err
 		}
-		if more == 0 || len(newest) == 0 {
+		if len(newest) == 0 {
 			continue
 		}
 		out = append(out, inbox.Item{
