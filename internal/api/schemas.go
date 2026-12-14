@@ -229,11 +229,12 @@ func vowelSound(word string) bool {
 	return strings.ContainsRune("aeiou", rune(lower[0]))
 }
 
-// forgetAnswers drops the schemas of answers from a server that serves
-// requests: only the document reads them, and the document comes from a
-// documented server (documentation). Huma checks parameters and request
-// bodies against the registry's schemas as requests come, so theirs stay,
-// with every schema they refer to.
+// forgetAnswers drops the answers from the operations of a server that
+// serves requests, and their schemas from its registry: only the document
+// reads them, and the document comes from a documented server
+// (documentation). Huma checks parameters and request bodies against the
+// registry's schemas as requests come, so theirs stay, with every schema
+// they refer to.
 func (s *Server) forgetAnswers() {
 	doc := s.api.OpenAPI()
 	reg := doc.Components.Schemas
@@ -282,6 +283,7 @@ func (s *Server) forgetAnswers() {
 					walk(mt.Schema)
 				}
 			}
+			op.Responses = nil
 		}
 	}
 	for name := range reg.Map() {

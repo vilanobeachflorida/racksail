@@ -60,7 +60,7 @@ func TestCoreSchemasDescribeEveryField(t *testing.T) {
 
 // The panel's server keeps only the schemas Huma checks requests against,
 // those of parameters and bodies with every schema they refer to, and
-// leaves those of answers to the document.
+// leaves answers and their schemas to the document.
 func TestServingServerKeepsWhatRequestsAreCheckedAgainst(t *testing.T) {
 	s := newStack(t, RateLimit{}).server
 	reg := s.api.OpenAPI().Components.Schemas
@@ -87,6 +87,9 @@ func TestServingServerKeepsWhatRequestsAreCheckedAgainst(t *testing.T) {
 		for _, op := range []*huma.Operation{item.Get, item.Head, item.Post, item.Put, item.Patch, item.Delete} {
 			if op == nil {
 				continue
+			}
+			if op.Responses != nil {
+				t.Errorf("%s keeps its answers", op.OperationID)
 			}
 			for _, p := range op.Parameters {
 				refer(path+" "+p.Name, p.Schema)

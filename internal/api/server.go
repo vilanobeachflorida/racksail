@@ -358,7 +358,7 @@ func (s *Server) OpenAPI() ([]byte, error) {
 // 85 MiB of heap at their height, so whatever asks while they are under
 // way waits for them, and requests that come at once cost one of each.
 //
-// Nothing keeps either. The server holds about 25 MiB, four times the rest
+// Nothing keeps either. The server holds about 25 MiB, five times the rest
 // of the panel's API, and nearly every panel builds one when its home
 // screen first loads the catalog, which keeps only what it needs of it, as
 // the tools do; the document, nearly 6 MB, is seldom asked for. Keeping
