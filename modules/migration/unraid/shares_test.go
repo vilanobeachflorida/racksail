@@ -342,3 +342,28 @@ func TestParseTop(t *testing.T) {
 		t.Errorf("with the array stopped: %+v", p.inv.Warnings)
 	}
 }
+
+// A share's SMB export is one of the five Unraid's settings offer: not
+// exported, exported, hidden from the shares people browse, for Time
+// Machine, or both, eth. A share Macs back up to, taken in place, waits
+// for its pool to be made writable to take their backups.
+func TestShareExports(t *testing.T) {
+	for _, c := range []struct {
+		export              string
+		smb, hidden, backup bool
+	}{
+		{"-", false, false, false}, {"e", true, false, false}, {"eh", true, true, false},
+		{"et", true, false, true}, {"eth", true, true, true},
+	} {
+		f := fixtureFiles(t)
+		f.Config["shares/backups.cfg"] = []byte(strings.Replace(string(f.Config["shares/backups.cfg"]), `shareExport="et"`, `shareExport="`+c.export+`"`, 1))
+		p := planOf(t, f, Options{})
+		backups := itemOf(t, p, "share:backups").Share
+		if slices.Contains(backups.Protocols, "smb") != c.smb || backups.TimeMachine != c.backup {
+			t.Errorf("%s: backups comes over as %+v", c.export, backups)
+		}
+		if hasWarning(p, "The share backups was hidden") != c.hidden || hasWarning(p, "Macs backed up to the share backups") != c.backup {
+			t.Errorf("%s: warnings %+v", c.export, p.inv.Warnings)
+		}
+	}
+}

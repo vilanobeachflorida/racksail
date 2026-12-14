@@ -103,8 +103,8 @@ type Share struct {
 	// Defaults says no settings of the share were ever saved, so the
 	// server serves it with Unraid's defaults: to everyone over SMB.
 	Defaults bool
-	// Export is -, e, eh or es: not over SMB, exported, hidden or shown,
-	// with a t after it for Time Machine.
+	// Export is -, e, eh, et or eth: not over SMB, exported, hidden from
+	// the shares a client browses, for Time Machine, or both.
 	Export string
 	// Hidden says the share was left out of the shares a client browses.
 	Hidden bool
@@ -603,9 +603,10 @@ func (c *Config) readShares(config map[string][]byte, ini []byte, folders map[st
 			Export: v["shareExport"], Security: strings.ToLower(v["shareSecurity"]),
 			ReadList: splitList(v["shareReadList"]), WriteList: splitList(v["shareWriteList"]),
 			NFS: strings.HasPrefix(v["shareExportNFS"], "e"),
-			// Unraid exports a share for Time Machine as et, or eht hidden.
-			TimeMachine: strings.HasPrefix(v["shareExport"], "e") && strings.HasSuffix(v["shareExport"], "t"),
-			Hidden:      strings.HasPrefix(v["shareExport"], "eh"),
+		}
+		// Unraid exports a share for Time Machine as et, or eth hidden.
+		if flags, ok := strings.CutPrefix(s.Export, "e"); ok {
+			s.TimeMachine, s.Hidden = strings.Contains(flags, "t"), strings.Contains(flags, "h")
 		}
 		if s.UseCache == "" || !c.ShareSettings.CacheEnabled {
 			// Without pools for shares every share's files are on the
