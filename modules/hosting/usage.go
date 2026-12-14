@@ -284,6 +284,9 @@ type standing struct {
 	st    meterState
 	keep  bool
 	due   OverLimitAction
+	// changed says this round lifted or took what Racksail did about
+	// the meter, which is saved again once it is done.
+	changed bool
 }
 
 // holder finds another meter still over its limit that a slowdown or
@@ -375,12 +378,26 @@ func (m *Module) evaluate(ctx context.Context, sub *store.Object[CustomerSpec, C
 			gone = append(gone, &standing{meter: meter, st: states[meter]})
 		}
 	}
+	// The levels are saved before anything is done about them: lifting or
+	// taking a slowdown or suspension changes the customer, whose reconcile
+	// puts these levels in its status, and one that read the last round's
+	// would write them over this round's.
+	save := func(s *standing) {
+		if err := usage.SetState(ctx, sub.Scope.ID, s.meter, s.st); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	for _, s := range round {
+		if s.keep {
+			save(s)
+		}
+	}
 	release := func(s *standing) {
 		if err := m.lift(ctx, sub, s.meter, s.st.Acted, holder(round, s.meter, s.st.Acted)); err != nil {
 			errs = append(errs, err)
 			return
 		}
-		s.st.Acted = ""
+		s.st.Acted, s.changed = "", true
 	}
 	for _, s := range round {
 		if s.st.Acted != "" && s.st.Level != LevelOver {
@@ -401,14 +418,11 @@ func (m *Module) evaluate(ctx context.Context, sub *store.Object[CustomerSpec, C
 			errs = append(errs, err)
 			continue
 		}
-		s.st.Acted = acted
+		s.st.Acted, s.changed = acted, true
 	}
 	for _, s := range round {
-		if !s.keep {
-			continue
-		}
-		if err := usage.SetState(ctx, sub.Scope.ID, s.meter, s.st); err != nil {
-			errs = append(errs, err)
+		if s.keep && s.changed {
+			save(s)
 		}
 	}
 	for _, s := range gone {
