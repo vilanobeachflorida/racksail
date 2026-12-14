@@ -149,6 +149,63 @@ describe("the command bar", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/core/webhooks"));
   });
 
+  it("opens every settings page of the panel the person may see", async () => {
+    const user = userEvent.setup();
+    const { api } = panel();
+    const { router } = renderShell({ modules: [], messages: shellMessages, api });
+    await screen.findByRole("navigation", { name: "Main" });
+    const bar = await openBar(user);
+    await within(bar).findByRole("option", { name: "Settings" });
+    for (const page of [
+      "General",
+      "Appearance",
+      "Theme editor",
+      "Notifications",
+      "Modules",
+      "Rules",
+      "Updates",
+      "Certificates",
+    ]) {
+      expect(within(bar).getByRole("option", { name: `${page} Settings` })).toBeInTheDocument();
+    }
+    await user.type(within(bar).getByRole("combobox"), "certificates");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/certificates"));
+
+    // A word a page is known by finds it too.
+    const again = await openBar(user);
+    await user.type(within(again).getByRole("combobox"), "mail relay");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/notifications"));
+  });
+
+  it("leaves out the settings pages of the server the person may not see", async () => {
+    const user = userEvent.setup();
+    const { api } = panel();
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      can: (p) =>
+        ![
+          "core.module.read",
+          "core.policy.read",
+          "core.update_settings.read",
+          "core.certificate.read",
+        ].includes(p),
+    });
+    await screen.findByRole("navigation", { name: "Main" });
+    const bar = await openBar(user);
+    expect(
+      await within(bar).findByRole("option", { name: "Notifications Settings" }),
+    ).toBeInTheDocument();
+    for (const page of ["Modules", "Rules", "Updates", "Certificates"]) {
+      expect(
+        within(bar).queryByRole("option", { name: `${page} Settings` }),
+      ).not.toBeInTheDocument();
+    }
+  });
+
   it("starts a new resource of a kind", async () => {
     const user = userEvent.setup();
     const { api } = panel();

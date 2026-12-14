@@ -20,7 +20,7 @@ Every screen works with the keyboard alone. <kbd>Tab</kbd> reaches every control
 
 Press <kbd>⌘K</kbd>, or <kbd>Ctrl+K</kbd> on Windows and Linux, from anywhere. Type to:
 
-- go to any screen: "jobs", "events", "webhooks", "settings"
+- go to any screen: "jobs", "events", "webhooks", "settings", and any settings page: "notifications", "certificates"
 - find a resource of any kind by its name, address or ID, and **See every result** on the search screen
 - start a new resource of any kind you may create: "new webhook"
 - run what the resource on screen offers, such as editing it, an action of its kind or deleting it

@@ -12,13 +12,11 @@ import {
   ListTree,
   Monitor,
   Moon,
-  Palette,
   Pencil,
   Play,
   Plus,
   Search,
   Settings,
-  SlidersHorizontal,
   Sparkles,
   Sun,
   Trash2,
@@ -78,6 +76,7 @@ import {
 import { useKindsFor } from "./screens/resources/operations";
 import { useResource } from "./screens/resources/queries";
 import { minSearch, useResourceSearch, useSettledText } from "./screens/search/api";
+import { ownSettingsPages } from "./settings/own-pages";
 import { useShell } from "./shell-state";
 import { ariaKeyShortcuts, ShortcutKeys } from "./shortcuts";
 
@@ -135,14 +134,15 @@ function Entry({ entry }: { entry: CommandEntry }) {
 }
 
 /**
- * The command bar (⌘K): go anywhere, find resources of any kind, start a
- * new one, run what the screen's resource offers and the actions modules
- * add, reach people and access and your own account, open what was opened
- * recently, undo the last change, change the appearance, search the
- * documentation, for what was typed when nothing else matches it, and,
- * with the assistant on, ask a question or run one of its / commands from
- * the same input. What matches what was typed comes first, as
- * command-match ranks it, and the groups follow their best matches.
+ * The command bar (⌘K): go anywhere, every settings page included, find
+ * resources of any kind, start a new one, run what the screen's resource
+ * offers and the actions modules add, reach people and access and your own
+ * account, open what was opened recently, undo the last change, change the
+ * appearance, search the documentation, for what was typed when nothing
+ * else matches it, and, with the assistant on, ask a question or run one of
+ * its / commands from the same input. What matches what was typed comes
+ * first, as command-match ranks it, and the groups follow their best
+ * matches.
  */
 export default function CommandBar() {
   const intl = useIntl();
@@ -438,18 +438,16 @@ export default function CommandBar() {
           icon: <Settings aria-hidden="true" />,
           onSelect: () => go("/settings"),
         },
-        {
-          key: "settings.general",
-          label: intl.formatMessage(messages.generalTitle),
-          icon: <SlidersHorizontal aria-hidden="true" />,
-          onSelect: () => go("/settings/general"),
-        },
-        {
-          key: "settings.appearance",
-          label: intl.formatMessage(messages.appearanceTitle),
-          icon: <Palette aria-hidden="true" />,
-          onSelect: () => go("/settings/appearance"),
-        },
+        ...ownSettingsPages
+          .filter((p) => allowed(p.permission))
+          .map((p) => ({
+            key: `settings.${p.to}`,
+            label: intl.formatMessage(p.title),
+            detail: intl.formatMessage(messages.navSettings),
+            keywords: p.keywords,
+            icon: <p.icon aria-hidden="true" />,
+            onSelect: () => go(p.to),
+          })),
         ...settingsPages.map((p) => ({
           key: `settings.${p.key}`,
           label: intl.formatMessage(p.title),
