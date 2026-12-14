@@ -161,7 +161,7 @@ func TestTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	printTable(&out, v, nil)
+	printTable(&out, v, nil, nil)
 	lines := strings.Split(out.String(), "\n")
 	if !strings.HasPrefix(lines[0], "ID") || !strings.Contains(lines[0], "USERNAME") || strings.Contains(lines[0], "GRANTS") || strings.Contains(lines[0], "BIO") {
 		t.Errorf("header = %q", lines[0])
@@ -172,7 +172,7 @@ func TestTables(t *testing.T) {
 
 	v, _ = decodeOrdered([]byte(`{"id":"x","spec":{"name":"n","limits":{"memoryMax":5}},"progress":{"done":3,"total":7},"items":[{"id":"a"},{"id":"b"}]}`))
 	out.Reset()
-	printTable(&out, v, nil)
+	printTable(&out, v, nil, nil)
 	for _, s := range []string{"spec.name:", "spec.limits.memoryMax:", "progress:", "3/7", "ITEMS:"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("detail lacks %q:\n%s", s, out.String())
@@ -181,7 +181,7 @@ func TestTables(t *testing.T) {
 	// Lists of objects further in are counted.
 	v, _ = decodeOrdered([]byte(`{"id":"user_1","owner":{"grants":[{"role":"owner"}],"keys":[{"id":"k1"},{"id":"k2"}]}}`))
 	out.Reset()
-	printTable(&out, v, nil)
+	printTable(&out, v, nil, nil)
 	for _, s := range []string{"owner.grants:  1 item\n", "owner.keys:    2 items\n"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("detail lacks %q:\n%s", s, out.String())
@@ -196,7 +196,7 @@ func TestTables(t *testing.T) {
 	v, _ = decodeOrdered([]byte(`{"items":[{"id":"site_1","spec":{"name":"blog","domains":[{"name":"blog.example"},{"name":"www.blog.example"}]},
 		"status":{"name":"blog-1","phase":"ready"}},{"id":"site_2","spec":{"name":"shop","domains":[]},"status":{"phase":"pending"}}]}`))
 	out.Reset()
-	printTable(&out, v, site)
+	printTable(&out, v, site, nil)
 	lines = strings.Split(out.String(), "\n")
 	if got := strings.Join(strings.Fields(lines[0]), " "); got != "ID NAME DOMAINS STATUS NAME PHASE" {
 		t.Errorf("header = %q", got)
@@ -211,7 +211,7 @@ func TestTables(t *testing.T) {
 	// Text of several lines keeps them, as a configuration file does.
 	v, _ = decodeOrdered([]byte(`{"peer":"phone","config":"[Interface]\nAddress = 10.8.0.2/32\n\n[Peer]\nEndpoint = vpn.example:51820\n","qr":"x"}`))
 	out.Reset()
-	printTable(&out, v, nil)
+	printTable(&out, v, nil, nil)
 	if want := "peer:  phone\nconfig:\n  [Interface]\n  Address = 10.8.0.2/32\n\n  [Peer]\n  Endpoint = vpn.example:51820\nqr:  x\n"; out.String() != want {
 		t.Errorf("detail =\n%s\nwant\n%s", out.String(), want)
 	}

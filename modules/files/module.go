@@ -164,20 +164,36 @@ type settings struct {
 // defaultSettings are the settings before anyone changes them.
 var defaultSettings = settings{TerminalIdleMinutes: 15, RootTerminal: true, SessionLogDays: 90, TrashDays: 30}
 
-// settingsOf reads the module's settings, with their defaults.
+// settingsOf reads the module's settings, with their defaults, which also
+// stand in for settings that can't be read.
 func (m *Module) settingsOf(ctx context.Context) settings {
+	s, err := m.readSettings(ctx)
+	if err != nil {
+		return defaultSettings
+	}
+	return s
+}
+
+// readSettings reads the module's settings, with their defaults, and
+// fails when they can't be read just now rather than taking the defaults
+// for them, for what the defaults would decide wrongly, such as closing a
+// terminal idle for less than the settings allow.
+func (m *Module) readSettings(ctx context.Context) (settings, error) {
 	s := defaultSettings
 	svc := m.services()
 	if svc == nil || svc.Modules == nil || svc.Store == nil {
-		return s
+		return s, nil
 	}
 	id, ok := svc.Modules.Resource("files")
 	if !ok {
-		return s
+		return s, nil
 	}
 	mod, err := modules.Kind.Get(ctx, svc.Store, id)
-	if err != nil {
-		return s
+	switch {
+	case store.ErrNotFound.Is(err):
+		return s, nil
+	case err != nil:
+		return s, err
 	}
 	if raw, err := json.Marshal(mod.Spec.Settings); err == nil {
 		_ = json.Unmarshal(raw, &s)
@@ -185,7 +201,7 @@ func (m *Module) settingsOf(ctx context.Context) settings {
 	s.TerminalIdleMinutes = min(max(s.TerminalIdleMinutes, 1), 480)
 	s.SessionLogDays = min(max(s.SessionLogDays, 1), 3650)
 	s.TrashDays = min(max(s.TrashDays, 1), 365)
-	return s
+	return s, nil
 }
 
 // idleTimeout is how long a terminal nobody types in stays open.

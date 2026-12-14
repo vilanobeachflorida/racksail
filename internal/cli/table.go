@@ -25,13 +25,32 @@ type column struct {
 	format string
 }
 
+// operationColumns are the columns of the lists some operations answer,
+// whose items columnsOf would pick the wrong fields of: the modules', whose
+// commands take a module by the id inside its manifest, which also says
+// what the module costs, as the modules page shows.
+var operationColumns = map[string][]column{
+	"listModules": {
+		{path: []string{"manifest", "id"}, header: "ID"},
+		{path: []string{"manifest", "name"}, header: "NAME"},
+		{path: []string{"state"}, header: "STATE"},
+		{path: []string{"needs"}, header: "NEEDS"},
+		{path: []string{"manifest", "cost", "idleMemoryMB"}, header: "IDLE MEMORY", format: "megabytes"},
+		{path: []string{"manifest", "cost", "activeMemoryMB"}, header: "ACTIVE MEMORY", format: "megabytes"},
+		{path: []string{"manifest", "cost", "diskMB"}, header: "DISK", format: "megabytes"},
+		{path: []string{"usage", "resources"}, header: "RESOURCES"},
+	},
+}
+
 // printTable writes an answer for people: lists as tables, one object as
-// its fields, with the lists inside it as tables of their own.
-func printTable(w io.Writer, v any, kind *store.KindInfo) error {
+// its fields, with the lists inside it as tables of their own. cols, when
+// there are any, are the columns of the list answered, in place of those
+// picked from its items.
+func printTable(w io.Writer, v any, kind *store.KindInfo, cols []column) error {
 	switch t := v.(type) {
 	case *object:
 		if items, next, ok := pageOf(t); ok {
-			listTable(w, items, kind)
+			listTable(w, items, kind, cols)
 			if next != "" {
 				fmt.Fprintln(w, "\n"+Say("cli.table.more", "cursor", next))
 			}
@@ -40,7 +59,7 @@ func printTable(w io.Writer, v any, kind *store.KindInfo) error {
 		detailTable(w, t, kind)
 	case []any:
 		if len(t) > 0 && allObjects(t) {
-			listTable(w, t, kind)
+			listTable(w, t, kind, cols)
 			return nil
 		}
 		for _, item := range t {
@@ -101,8 +120,9 @@ func allObjects(list []any) bool {
 	return true
 }
 
-// listTable writes a list of objects as a table, and a log as its lines.
-func listTable(w io.Writer, items []any, kind *store.KindInfo) {
+// listTable writes a list of objects as a table, with the columns given or
+// else those of the kind or picked from the items, and a log as its lines.
+func listTable(w io.Writer, items []any, kind *store.KindInfo, cols []column) {
 	if len(items) == 0 {
 		fmt.Fprintln(w, Say("cli.table.empty"))
 		return
@@ -117,7 +137,9 @@ func listTable(w io.Writer, items []any, kind *store.KindInfo) {
 		}
 		return
 	}
-	cols := kindColumns(items, kind)
+	if cols == nil {
+		cols = kindColumns(items, kind)
+	}
 	if cols == nil {
 		cols = columnsOf(items)
 	}
@@ -382,7 +404,7 @@ func detailTable(w io.Writer, o *object, kind *store.KindInfo) {
 	tw.Flush()
 	for _, k := range lists {
 		fmt.Fprintf(w, "\n%s:\n", heading(k))
-		listTable(w, o.values[k].([]any), kind)
+		listTable(w, o.values[k].([]any), kind, nil)
 	}
 }
 
@@ -443,9 +465,16 @@ func cell(v any, format string) string {
 		}
 		return t
 	case json.Number:
-		if format == "bytes" {
+		switch format {
+		case "bytes":
 			if n, err := t.Int64(); err == nil {
 				return humanBytes(n)
+			}
+		case "megabytes":
+			// The panel's megabytes are of 1024 KiB, as the modules page
+			// reads a module's costs.
+			if n, err := t.Int64(); err == nil {
+				return humanBytes(n << 20)
 			}
 		}
 		return t.String()

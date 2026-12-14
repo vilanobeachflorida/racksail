@@ -4,19 +4,23 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -182,21 +186,26 @@ func TestIdleTerminalsClose(t *testing.T) {
 }
 
 // people is the panel's directory of users as far as open terminals ask
-// it: whether the sign-in a terminal was opened with still works, the
-// grants its person has now, and that they worked in it.
+// it: whether the sign-in a terminal was opened with still works, from
+// where it was opened, the grants its person has now, and that they worked
+// in it. It announces every change a test makes, as the panel's identity
+// does.
 type people struct {
 	mu     sync.Mutex
 	ended  map[string]bool
 	grants map[store.ID][]auth.Grant
 	worked int
-	// gone are the people removed, and failing what reading anyone
-	// fails with, as when the directory is busy for a moment.
+	// gone are the people removed, keptOut the addresses an address rule
+	// keeps out, and failing what reading anyone fails with, as when the
+	// directory is busy for a moment.
 	gone    map[store.ID]bool
+	keptOut map[string]bool
 	failing error
+	changed chan struct{}
 }
 
 func newPeople(actors ...*auth.Actor) *people {
-	p := &people{ended: map[string]bool{}, grants: map[store.ID][]auth.Grant{}, gone: map[store.ID]bool{}}
+	p := &people{ended: map[string]bool{}, grants: map[store.ID][]auth.Grant{}, gone: map[store.ID]bool{}, keptOut: map[string]bool{}}
 	for _, a := range actors {
 		p.grants[a.ID] = a.Grants
 	}
@@ -219,10 +228,35 @@ func (p *people) Members(context.Context, store.ID) ([]auth.DirectoryUser, error
 
 func (p *people) SSHKeys(context.Context, store.ID) ([]auth.SSHKey, error) { return nil, nil }
 
+// SignedIn counts what it can't read as signed out, as the panel's
+// directory does.
 func (p *people) SignedIn(_ context.Context, actor *auth.Actor) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return !p.ended[actor.SessionID]
+	return p.failing == nil && !p.ended[actor.SessionID] && !p.gone[actor.Person()]
+}
+
+func (p *people) Current(_ context.Context, actor *auth.Actor) (*auth.Actor, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case p.failing != nil:
+		return nil, p.failing
+	case p.ended[actor.SessionID], p.gone[actor.Person()], p.keptOut[actor.IP]:
+		return nil, nil
+	}
+	now := actor.Clone()
+	now.Grants = p.grants[actor.Person()]
+	return now, nil
+}
+
+func (p *people) Changed() <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.changed == nil {
+		p.changed = make(chan struct{})
+	}
+	return p.changed
 }
 
 func (p *people) RecordActivity(context.Context, *auth.Actor) {
@@ -231,10 +265,15 @@ func (p *people) RecordActivity(context.Context, *auth.Actor) {
 	p.worked++
 }
 
+// set changes the directory and announces the change.
 func (p *people) set(f func(p *people)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	f(p)
+	if p.changed != nil {
+		close(p.changed)
+		p.changed = nil
+	}
 }
 
 // watched is an open terminal whose output a test reads as it comes.
@@ -305,6 +344,26 @@ func (w *watched) closedWith(t *testing.T) string {
 	return ""
 }
 
+// openTerminal asks the panel at url for a terminal, the test account's
+// shell or the root terminal, and joins it.
+func (e *testEnv) openTerminal(t *testing.T, url string, root bool) (*websocket.Conn, *watched) {
+	t.Helper()
+	var tk TerminalTicket
+	path, body := "/api/v1/files/terminals", map[string]any{"account": e.scope.ID}
+	if root {
+		path, body = "/api/v1/files/terminals/root", map[string]any{}
+	}
+	if code := call(t, http.MethodPost, url+path, body, &tk); code != http.StatusOK {
+		t.Fatalf("ticket = %d", code)
+	}
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(url, "http")+tk.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn, watch(conn)
+}
+
 // setFilesSettings changes the module's settings, as an admin would.
 func (e *testEnv) setFilesSettings(t *testing.T, values map[string]any) {
 	t.Helper()
@@ -327,9 +386,10 @@ func (e *testEnv) setFilesSettings(t *testing.T, values map[string]any) {
 // An open terminal closes once it couldn't be opened any more: the root
 // terminal once it is turned off or its person loses the permission, an
 // account's shell once its person loses the permission, signs out or has
-// the session ended, or once the account's shell access goes. Each says
-// why, in its close frame and in the terminal log. Typing in a terminal
-// counts as working in the session it was opened with.
+// the session ended, an address rule keeps out the address it was opened
+// from, or once the account's shell access goes. Each says why, in its
+// close frame and in the terminal log. Typing in a terminal counts as
+// working in the session it was opened with.
 func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 	e := newEnv(t)
 	e.mod.terminals.idleCheck = 5 * time.Millisecond
@@ -339,21 +399,7 @@ func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 	e.apply(t, changeset.Change{Op: changeset.OpCreate, Kind: kindShell, Scope: e.scope, Spec: modulestest.JSON(t, ShellSpec{})})
 	open := func(actor *auth.Actor, root bool) (*websocket.Conn, *watched) {
 		t.Helper()
-		srv := e.apiServer(t, actor)
-		var tk TerminalTicket
-		path, body := "/api/v1/files/terminals", map[string]any{"account": e.scope.ID}
-		if root {
-			path, body = "/api/v1/files/terminals/root", map[string]any{}
-		}
-		if code := call(t, http.MethodPost, srv.URL+path, body, &tk); code != http.StatusOK {
-			t.Fatalf("ticket = %d", code)
-		}
-		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+tk.URL, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { conn.Close() })
-		return conn, watch(conn)
+		return e.openTerminal(t, e.apiServer(t, actor).URL, root)
 	}
 
 	// The root terminal, turned off in the settings.
@@ -391,6 +437,18 @@ func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 	}
 	dir.set(func(p *people) { delete(p.ended, owner.SessionID) })
 
+	// An account's shell opened from an address an address rule then
+	// keeps out.
+	from := owner.Clone()
+	from.IP = "203.0.113.7"
+	_, w = open(from, false)
+	w.open(t, "at first")
+	dir.set(func(p *people) { p.keptOut[from.IP] = true })
+	if got := w.closedWith(t); got != msgKeptOut(from.IP) {
+		t.Errorf("keeping its address out closed the shell with %q", got)
+	}
+	dir.set(func(p *people) { delete(p.keptOut, from.IP) })
+
 	// An account's shell whose person lost the permission.
 	_, w = open(owner, false)
 	w.open(t, "at first")
@@ -423,7 +481,7 @@ func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 				ended++
 			}
 		}
-		if ended == 5 || time.Now().After(deadline) {
+		if ended == 6 || time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -433,9 +491,29 @@ func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 		reasons = append(reasons, s.Reason)
 	}
 	slices.Sort(reasons)
-	if want := []string{reasonDenied, reasonDenied, reasonNoShell, reasonRootOff, reasonSignedOut}; !slices.Equal(reasons, want) {
+	if want := []string{reasonDenied, reasonDenied, reasonKeptOut, reasonNoShell, reasonRootOff, reasonSignedOut}; !slices.Equal(reasons, want) {
 		t.Errorf("the log says the terminals closed for %v", reasons)
 	}
+}
+
+// owners says which reseller the test's account belongs to, and can fail to
+// tell for a moment, as when the store is busy.
+type owners struct {
+	mu       sync.Mutex
+	reseller store.ID
+	failing  error
+}
+
+func (o *owners) ResellerOf(context.Context, store.ID) (store.ID, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.reseller, o.failing
+}
+
+func (o *owners) set(reseller store.ID, failing error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.reseller, o.failing = reseller, failing
 }
 
 // A check that can't read who opened a terminal, as when the directory of
@@ -443,7 +521,8 @@ func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 // and takes that for neither the person signing out nor their keeping the
 // grants they had: once the directory answers again, the terminal closes
 // as denied when they lost the permission meanwhile, and as signed out
-// once they are gone.
+// once they are gone. So does a check that can't tell whether a reseller's
+// grant still reaches the account.
 func TestTerminalsWaitForTheirPersonToBeRead(t *testing.T) {
 	e := newEnv(t)
 	e.mod.terminals.idleCheck = 5 * time.Millisecond
@@ -452,21 +531,8 @@ func TestTerminalsWaitForTheirPersonToBeRead(t *testing.T) {
 	e.Services.Identity = dir
 	e.apply(t, changeset.Change{Op: changeset.OpCreate, Kind: kindShell, Scope: e.scope, Spec: modulestest.JSON(t, ShellSpec{})})
 	srv := e.apiServer(t, owner)
-	open := func() *watched {
-		t.Helper()
-		var tk TerminalTicket
-		if code := call(t, http.MethodPost, srv.URL+"/api/v1/files/terminals", map[string]any{"account": e.scope.ID}, &tk); code != http.StatusOK {
-			t.Fatalf("ticket = %d", code)
-		}
-		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+tk.URL, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { conn.Close() })
-		return watch(conn)
-	}
 
-	w := open()
+	_, w := e.openTerminal(t, srv.URL, false)
 	w.open(t, "at first")
 	dir.set(func(p *people) {
 		p.failing = errors.New("the directory is busy")
@@ -479,34 +545,293 @@ func TestTerminalsWaitForTheirPersonToBeRead(t *testing.T) {
 	}
 
 	dir.set(func(p *people) { p.grants[owner.ID] = owner.Grants })
-	w = open()
+	_, w = e.openTerminal(t, srv.URL, false)
 	w.open(t, "at first")
 	dir.set(func(p *people) { p.gone[owner.ID] = true })
 	if got := w.closedWith(t); got != msgSignedOut {
 		t.Errorf("removing the person closed the shell with %q", got)
 	}
+
+	// A reseller's shell in their customer's account, while whose the
+	// account is can't be read.
+	authz, ok := e.Services.Authorizer.(*auth.RoleAuthorizer)
+	if !ok {
+		t.Fatalf("the panel's authorizer is a %T", e.Services.Authorizer)
+	}
+	rsl := store.NewID("rsl")
+	accounts := &owners{reseller: rsl}
+	authz.SetOwnership(accounts)
+	reseller := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "reseller", Source: auth.SourceUI, SessionID: "s4",
+		Grants: []auth.Grant{{Role: auth.RoleReseller, Scope: store.ResellerScope(rsl)}}}
+	dir.set(func(p *people) { p.grants[reseller.ID] = reseller.Grants })
+	_, w = e.openTerminal(t, e.apiServer(t, reseller).URL, false)
+	w.open(t, "at first")
+	accounts.set("", errors.New("the store is busy"))
+	w.open(t, "while whose the account is couldn't be read")
+	accounts.set(store.NewID("rsl"), nil)
+	if got := w.closedWith(t); got != msgDenied {
+		t.Errorf("once the account turned out to be another reseller's, the shell closed with %q", got)
+	}
 }
 
-// grantsFailing is an authorizer that can't tell what an account's grants
-// reach, as when the store is busy for a moment.
-type grantsFailing struct{ auth.Authorizer }
-
-func (grantsFailing) CanGrant(context.Context, *auth.Actor, auth.Grant) error { return nil }
-
-func (grantsFailing) Covers(context.Context, store.Scope, store.Scope) (bool, error) {
-	return false, errors.New("the store is busy")
+// credentials keeps the panel's sign-ins in memory, as its identity keeps
+// them in the panel's database, and fails to read sessions while busy, as
+// the database does for a moment now and then.
+type credentials struct {
+	identity.Store
+	busy atomic.Bool
 }
 
-// The person a terminal was opened for is read as they are now, and what
-// keeps them from being read, whether the directory or narrowing an API
-// token's grants to its accounts, is told apart from their having signed
-// out, been turned off or removed, and from their keeping the grants they
-// had.
+func (c *credentials) Session(ctx context.Context, id store.ID) (*identity.Session, error) {
+	if c.busy.Load() {
+		return nil, errors.New("the panel's database is busy")
+	}
+	return c.Store.Session(ctx, id)
+}
+
+// panelIdentity is the panel's identity with the test's people, whose
+// sign-ins open terminals follow.
+type panelIdentity struct {
+	*identity.Service
+	creds *credentials
+}
+
+// useIdentity gives the panel its identity, with the people in its store.
+func (e *testEnv) useIdentity() *panelIdentity {
+	creds := &credentials{Store: identity.NewMemory()}
+	svc := identity.New(identity.Options{Store: creds, Resources: e.Store, Authorizer: e.Services.Authorizer, Log: slog.New(slog.DiscardHandler)})
+	e.Services.Identity = svc.Directory()
+	return &panelIdentity{Service: svc, creds: creds}
+}
+
+// signIn adds someone with a grant, at home in scope, and signs them in
+// with their password from address, returning them as the panel signs in
+// their requests.
+func (p *panelIdentity) signIn(t *testing.T, e *testEnv, name, address string, home store.Scope, grant auth.Grant) *auth.Actor {
+	t.Helper()
+	const password = "tangerine kettle orbit"
+	id := store.NewID(identity.UserKind.Info().Prefix)
+	spec := identity.UserSpec{Username: name, Grants: []auth.Grant{grant}}
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: id, Kind: identity.UserKind.Name(), Scope: home}, Spec: modulestest.JSON(t, spec)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := auth.HashPassword(ctx, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.creds.SetPassword(ctx, id, hash, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	client := auth.Client{IP: address}
+	res, err := p.SignIn(ctx, identity.SignInInput{Username: name, Password: password}, "", client)
+	if err != nil || res.Issued == nil {
+		t.Fatalf("signing in as %s = %+v, %v", name, res, err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/session", nil)
+	r.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: res.Issued.Secret})
+	actor, err := p.Authenticate(auth.WithClient(ctx, client), r)
+	if err != nil || actor == nil {
+		t.Fatalf("authenticating %s = %+v, %v", name, actor, err)
+	}
+	return actor
+}
+
+// An open terminal follows the sign-in it was opened with as the panel's
+// identity has live streams follow theirs: soon after the sign-in policy
+// comes to keep out the address it was opened from, or its person signs
+// out, it closes without waiting for its next look; and it closes once the
+// person's own allowed addresses leave that address out. Each says why.
+func TestTerminalsFollowTheirSignIn(t *testing.T) {
+	const from = "198.51.100.7"
+	keptOut := identity.SignInPolicySpec{AllowFrom: []string{"192.0.2.0/24"}}
+
+	t.Run("announced", func(t *testing.T) {
+		e := newEnv(t)
+		// Only the identity announcing a change closes a terminal in time.
+		e.mod.terminals.idleCheck, e.mod.terminals.settle = time.Hour, 5*time.Millisecond
+		ids := e.useIdentity()
+		e.apply(t, changeset.Change{Op: changeset.OpCreate, Kind: kindShell, Scope: e.scope, Spec: modulestest.JSON(t, ShellSpec{})})
+		pat := ids.signIn(t, e, "pat", from, e.scope, auth.Grant{Role: auth.RoleOwner, Scope: e.scope})
+		ada := ids.signIn(t, e, "ada", from, store.ServerScope(), auth.Grant{Role: auth.RoleAdmin, Scope: store.ServerScope()})
+		shell, root := e.apiServer(t, pat), e.apiServer(t, ada)
+		// A terminal that shows something follows the sign-in already.
+		answered := func(conn *websocket.Conn, w *watched) {
+			t.Helper()
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"input","data":"pwd\r"}`)); err != nil {
+				t.Fatal(err)
+			}
+			w.until(t, "/srv/racksail/accounts/"+e.slug)
+		}
+
+		conn, w := e.openTerminal(t, shell.URL, false)
+		_, rw := e.openTerminal(t, root.URL, true)
+		rw.until(t, "login: ")
+		answered(conn, w)
+		ids.SetPolicy(keptOut)
+		for name, w := range map[string]*watched{"shell": w, "root terminal": rw} {
+			if got := w.closedWith(t); got != msgKeptOut(from) {
+				t.Errorf("a sign-in policy keeping its address out closed the %s with %q", name, got)
+			}
+		}
+		ids.SetPolicy(identity.SignInPolicySpec{})
+
+		conn, w = e.openTerminal(t, shell.URL, false)
+		answered(conn, w)
+		if err := ids.SignOut(ctx, pat); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.closedWith(t); got != msgSignedOut {
+			t.Errorf("signing out closed the shell with %q", got)
+		}
+	})
+
+	t.Run("the person's allowed addresses", func(t *testing.T) {
+		e := newEnv(t)
+		e.mod.terminals.idleCheck = 5 * time.Millisecond
+		ids := e.useIdentity()
+		e.apply(t, changeset.Change{Op: changeset.OpCreate, Kind: kindShell, Scope: e.scope, Spec: modulestest.JSON(t, ShellSpec{})})
+		pat := ids.signIn(t, e, "pat", from, e.scope, auth.Grant{Role: auth.RoleOwner, Scope: e.scope})
+		_, w := e.openTerminal(t, e.apiServer(t, pat).URL, false)
+		w.open(t, "at first")
+		u, err := identity.UserKind.Get(ctx, e.Store, pat.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.Spec.AllowFrom = keptOut.AllowFrom
+		r, err := identity.UserKind.Encode(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.Update(ctx, r) }); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.closedWith(t); got != msgKeptOut(from) {
+			t.Errorf("leaving its address out of the person's own closed the shell with %q", got)
+		}
+	})
+
+	t.Run("can't tell", func(t *testing.T) {
+		e := newEnv(t)
+		e.mod.terminals.idleCheck = 5 * time.Millisecond
+		ids := e.useIdentity()
+		e.apply(t, changeset.Change{Op: changeset.OpCreate, Kind: kindShell, Scope: e.scope, Spec: modulestest.JSON(t, ShellSpec{})})
+		pat := ids.signIn(t, e, "pat", from, e.scope, auth.Grant{Role: auth.RoleOwner, Scope: e.scope})
+		_, w := e.openTerminal(t, e.apiServer(t, pat).URL, false)
+		w.open(t, "at first")
+		ids.creds.busy.Store(true)
+		w.open(t, "while the panel's database is busy")
+		ids.creds.busy.Store(false)
+		w.open(t, "once the panel's database answers again")
+		if err := ids.SignOut(ctx, pat); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.closedWith(t); got != msgSignedOut {
+			t.Errorf("signing out closed the shell with %q", got)
+		}
+	})
+}
+
+// An open terminal closes when the panel stops, saying so, and the log
+// says it was stopped.
+func TestTerminalsCloseWhenThePanelStops(t *testing.T) {
+	e := newEnv(t)
+	e.apply(t, changeset.Change{Op: changeset.OpCreate, Kind: kindShell, Scope: e.scope, Spec: modulestest.JSON(t, ShellSpec{})})
+	panel := api.New(api.Options{Auth: auth.DevAuthenticator{}, Log: slog.New(slog.DiscardHandler)})
+	e.mod.RegisterAPI(panel.API(), e.Services)
+	srv := httptest.NewServer(panel.Handler())
+	t.Cleanup(srv.Close)
+	_, w := e.openTerminal(t, srv.URL, false)
+	w.open(t, "at first")
+	panel.Close()
+	if got := w.closedWith(t); got != msgStopping {
+		t.Errorf("the panel stopping closed the shell with %q", got)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		log, err := e.mod.sessionLog().List(ctx, sessionQuery{All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(log) == 1 && log[0].Reason == reasonStopped {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the log says %+v", log)
+		}
+	}
+}
+
+// busySettings is the panel's store, whose reads of the module's settings
+// fail while it is busy, as the panel's database's do for a moment now and
+// then.
+type busySettings struct {
+	store.Store
+	module store.ID
+	busy   atomic.Bool
+}
+
+func (b *busySettings) Get(ctx context.Context, id store.ID) (*store.Resource, error) {
+	if id == b.module && b.busy.Load() {
+		return nil, errors.New("the panel's database is busy")
+	}
+	return b.Store.Get(ctx, id)
+}
+
+// Settings that can't be read say nothing of an open terminal's idle time:
+// it waits for them, rather than taking the default for theirs.
+func TestTerminalsWaitForTheirIdleTime(t *testing.T) {
+	e := newEnv(t)
+	clock := &handClock{now: time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)}
+	e.mod.terminals.now, e.mod.terminals.idleCheck = clock.Now, 5*time.Millisecond
+	e.setFilesSettings(t, map[string]any{"terminalIdleMinutes": 60})
+	id, ok := e.Manager.Resource("files")
+	if !ok {
+		t.Fatal("the module has no resource")
+	}
+	srv := e.apiServer(t, e.admin())
+	// The module reads its settings through the services it was given
+	// last, which serving its operations gives it too.
+	settings := &busySettings{Store: e.Store, module: id}
+	svc := *e.Services
+	svc.Store = settings
+	e.mod.use(&svc)
+
+	_, w := e.openTerminal(t, srv.URL, true)
+	w.until(t, "login: ")
+	settings.busy.Store(true)
+	clock.Add(defaultSettings.idleTimeout() + time.Minute)
+	w.open(t, "past the default idle time while the settings couldn't be read")
+	settings.busy.Store(false)
+	w.open(t, "once the settings could be read again")
+	clock.Add(time.Hour)
+	if got := w.closedWith(t); !strings.Contains(got, "idle for 60 minutes") {
+		t.Errorf("the terminal closed with %q", got)
+	}
+}
+
+// plainDirectory knows the panel's users but not their sign-ins.
+type plainDirectory struct{}
+
+func (plainDirectory) User(_ context.Context, id store.ID) (auth.DirectoryUser, error) {
+	return auth.DirectoryUser{}, store.ErrNotFound.New("what", string(id))
+}
+
+func (plainDirectory) Members(context.Context, store.ID) ([]auth.DirectoryUser, error) {
+	return nil, nil
+}
+
+func (plainDirectory) SSHKeys(context.Context, store.ID) ([]auth.SSHKey, error) { return nil, nil }
+
+// The person a terminal was opened for is who the panel's identity says
+// signing in again would make them now, as it says for live streams: with
+// the grants they have now, and nobody once they signed out, were removed
+// or an address rule keeps out where the terminal was opened from. What
+// keeps that from being told is told apart from all of those. Without the
+// identity to ask, they are as they were.
 func TestTerminalsReadTheirPersonAsTheyAreNow(t *testing.T) {
-	user := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "pat", SessionID: "s1",
+	user := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "pat", SessionID: "s1", IP: "203.0.113.7",
 		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope("acct_1")}}}
-	token := &auth.Actor{Type: auth.ActorToken, ID: store.NewID("token"), Name: "deploys", User: user.ID,
-		Accounts: []store.ID{"acct_1"}, Grants: user.Grants}
 	dir := newPeople(user)
 	svc := &modules.Services{Identity: dir}
 	read := func(actor *auth.Actor) (*auth.Actor, error) {
@@ -540,11 +865,18 @@ func TestTerminalsReadTheirPersonAsTheyAreNow(t *testing.T) {
 	if now, err := read(user); err != nil || now != nil {
 		t.Errorf("someone signed out = %+v, %v", now, err)
 	}
+	dir.set(func(p *people) {
+		delete(p.ended, user.SessionID)
+		p.keptOut[user.IP] = true
+	})
+	if now, err := read(user); err != nil || now != nil {
+		t.Errorf("someone an address rule keeps out = %+v, %v", now, err)
+	}
 
-	dir.set(func(p *people) { p.grants[user.ID] = user.Grants })
-	svc.Authorizer = grantsFailing{}
-	if now, err := read(token); err == nil || now != nil {
-		t.Errorf("a token whose grants couldn't be narrowed to its accounts = %+v, %v", now, err)
+	for name, svc := range map[string]*modules.Services{"no directory": {}, "a directory that doesn't follow sign-ins": {Identity: plainDirectory{}}} {
+		if now, err := current(ctx, svc, user); err != nil || now != user {
+			t.Errorf("with %s, someone = %+v, %v", name, now, err)
+		}
 	}
 }
 

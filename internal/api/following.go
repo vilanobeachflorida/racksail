@@ -47,6 +47,19 @@ func Following(ctx context.Context) (context.Context, context.CancelFunc) {
 	return f.follow(ctx)
 }
 
+// Closing returns a channel that is closed once the server serving ctx's
+// request closes, as when the panel stops. A connection an operation took
+// over that follows the sign-in of whoever opened it by itself, rather than
+// with Following, as the files module's terminals do, ends with it too and
+// can say the panel is stopping. Outside a request of the server it is
+// never closed.
+func Closing(ctx context.Context) <-chan struct{} {
+	if f, _ := ctx.Value(followingKey{}).(*following); f != nil {
+		return f.closing.Done()
+	}
+	return nil
+}
+
 // follow returns a context that ends with ctx, when the server closes, and
 // once whoever ctx is signed in as couldn't open the stream again as they
 // did: they signed out, their session ended, expired or went idle, their

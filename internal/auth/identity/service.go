@@ -683,60 +683,113 @@ var _ auth.SignInChecker = directory{}
 // routes does, and that mustn't keep a session from going idle with nobody
 // at the computer. A token's use is recorded, which extends nothing. An
 // actor signed in without either, as racksail dev signs in its developer,
-// has nothing to sign out of.
+// has nothing to sign out of. What can't be read, as when the database is
+// busy for a moment, counts as not signed in; Current tells it apart.
 func (d directory) SignedIn(ctx context.Context, actor *auth.Actor) bool {
-	s := d.s
+	ok, err := d.s.stillSignedIn(ctx, actor)
+	return err == nil && ok
+}
+
+// stillSignedIn is SignedIn with what kept it from telling as the error:
+// reading the session, token or person failed other than by their being
+// gone.
+func (s *Service) stillSignedIn(ctx context.Context, actor *auth.Actor) (bool, error) {
 	if actor == nil {
-		return false
+		return false, nil
 	}
 	now := s.now()
-	active := func(id store.ID) bool {
+	// gone says what isn't there any more, and passes on what couldn't be
+	// read.
+	gone := func(err error) (bool, error) {
+		if store.ErrNotFound.Is(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	active := func(id store.ID) (bool, error) {
 		u, err := s.User(ctx, id)
-		return err == nil && !u.Disabled
+		if err != nil {
+			return gone(err)
+		}
+		return !u.Disabled, nil
 	}
 	switch {
 	case actor.Type == auth.ActorToken:
 		t, err := s.opts.Store.Token(ctx, actor.ID)
-		if err != nil || t.Expired(now) || !active(t.User) {
-			return false
+		if err != nil {
+			return gone(err)
+		}
+		if t.Expired(now) {
+			return false, nil
+		}
+		if ok, err := active(t.User); !ok {
+			return false, err
 		}
 		if s.due(string(t.ID), now) {
 			if err := s.opts.Store.TouchToken(ctx, t.ID, now, t.LastUsedIP); err != nil && !store.ErrNotFound.Is(err) {
 				s.opts.Log.Warn("recording a token's use", "token", t.ID, "error", err)
 			}
 		}
-		return true
+		return true, nil
 	case actor.SessionID != "":
 		x, err := s.opts.Store.Session(ctx, store.ID(actor.SessionID))
-		if err != nil || now.After(x.ExpiresAt) || now.After(x.LastSeenAt.Add(s.Policy().Idle())) || !active(x.User) {
-			return false
+		if err != nil {
+			return gone(err)
+		}
+		if now.After(x.ExpiresAt) || now.After(x.LastSeenAt.Add(s.Policy().Idle())) {
+			return false, nil
+		}
+		if ok, err := active(x.User); !ok {
+			return false, err
 		}
 		if x.Impersonator != "" {
 			parent, err := s.opts.Store.Session(ctx, x.Parent)
-			if err != nil || now.After(parent.ExpiresAt) {
-				return false
+			if err != nil {
+				return gone(err)
+			}
+			if now.After(parent.ExpiresAt) {
+				return false, nil
 			}
 			target, err := s.User(ctx, x.User)
 			if err != nil {
-				return false
+				return gone(err)
 			}
 			if _, err := s.viewerOf(ctx, x, target); err != nil {
-				return false
+				if refusal(err) {
+					return false, nil
+				}
+				return false, err
 			}
 		}
-		return true
+		return true, nil
 	}
-	return actor.Type == auth.ActorUser
+	return actor.Type == auth.ActorUser, nil
 }
+
+var _ auth.SignInFollower = directory{}
+
+// Current implements auth.SignInFollower with Service.Current.
+func (d directory) Current(ctx context.Context, actor *auth.Actor) (*auth.Actor, error) {
+	return d.s.Current(ctx, actor)
+}
+
+// Changed implements auth.SignInFollower with Service.Changed.
+func (d directory) Changed() <-chan struct{} { return d.s.Changed() }
 
 var _ auth.ActivityRecorder = directory{}
 
-// RecordActivity implements auth.ActivityRecorder: a session SignedIn still
-// finds signed in is written as used, at most once a minute, as its
-// requests write it, from the address it was last used from.
+// RecordActivity implements auth.ActivityRecorder: a session that would
+// still sign its person in as it did, from where it acts (Current), is
+// written as used, at most once a minute, as its requests write it, from
+// the address it was last used from. A session an address rule now keeps
+// out isn't, so typing in a terminal opened from there doesn't keep it
+// from going idle.
 func (d directory) RecordActivity(ctx context.Context, actor *auth.Actor) {
 	s := d.s
-	if actor == nil || actor.SessionID == "" || !d.SignedIn(ctx, actor) {
+	if actor == nil || actor.SessionID == "" {
+		return
+	}
+	if now, err := s.Current(ctx, actor); err != nil || now == nil {
 		return
 	}
 	id := store.ID(actor.SessionID)

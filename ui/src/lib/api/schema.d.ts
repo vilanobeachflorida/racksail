@@ -8509,7 +8509,7 @@ export interface paths {
         };
         /**
          * Connect to the server's sign-in prompt
-         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it.
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it. The terminal closes once it couldn't be opened any more, as when that sign-in ends or no longer works from where it was opened, and when the panel stops, saying why in its close message.
          */
         get: operations["connectFilesRootTerminal"];
         put?: never;
@@ -8529,7 +8529,7 @@ export interface paths {
         };
         /**
          * Connect to a shell in an account's sandbox
-         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it.
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it. The terminal closes once it couldn't be opened any more, as when that sign-in ends or no longer works from where it was opened, and when the panel stops, saying why in its close message.
          */
         get: operations["connectFilesTerminal"];
         put?: never;
@@ -31994,10 +31994,10 @@ export interface components {
              */
             out: number;
             /**
-             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, an error, the sign-in it was opened with ended, its person lost the permission, the root terminal was turned off, or the account's shell access went
+             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, an error, the sign-in it was opened with ended, an address rule came to keep out the address it was opened from, its person lost the permission, the root terminal was turned off, or the account's shell access went
              * @enum {string}
              */
-            reason?: "closed" | "idle" | "exited" | "suspended" | "stopped" | "interrupted" | "error" | "signed_out" | "denied" | "root_off" | "no_shell" | "";
+            reason?: "closed" | "idle" | "exited" | "suspended" | "stopped" | "interrupted" | "error" | "signed_out" | "kept_out" | "denied" | "root_off" | "no_shell" | "";
             /** @description The account's short name */
             slug?: string;
             /**

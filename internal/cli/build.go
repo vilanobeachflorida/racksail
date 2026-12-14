@@ -767,7 +767,7 @@ func (oc *opCommand) answer(ctx context.Context, c *Client, cmd *cobra.Command, 
 			}
 		}
 	default:
-		if err := printTable(out, v, oc.listKind()); err != nil {
+		if err := printTable(out, v, oc.listKind(), operationColumns[oc.op.ID]); err != nil {
 			return err
 		}
 	}

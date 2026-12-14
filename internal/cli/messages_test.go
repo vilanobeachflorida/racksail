@@ -125,7 +125,7 @@ func TestTheCommandSpeaksTheTerminalsLanguage(t *testing.T) {
 		}
 	}
 	out.Reset()
-	listTable(&out, nil, nil)
+	listTable(&out, nil, nil, nil)
 	if out.String() != "Nichts zu zeigen.\n" {
 		t.Errorf("an empty list = %q", out.String())
 	}

@@ -136,7 +136,9 @@ type SSHKey struct {
 // session it came with, or the API token it is. What goes on acting for a
 // person after the request that signed them in, as the frames of add-ons'
 // screens do, asks it, so signing out, ending the session or revoking the
-// token ends that too. The panel's directory of users is one.
+// token ends that too. What can't be read just now counts as not signed in;
+// SignInFollower tells the two apart. The panel's directory of users is
+// one.
 type SignInChecker interface {
 	SignedIn(ctx context.Context, actor *Actor) bool
 }
@@ -145,9 +147,26 @@ type SignInChecker interface {
 // signed in with, outside the panel's requests, as typing in a terminal
 // they opened is: it counts as the session's activity, as their requests
 // do, so the session doesn't go idle while they work. A session already
-// idle or ended stays so. The panel's directory of users is one.
+// idle or ended stays so, and so does one its person may no longer use
+// from where it acts. The panel's directory of users is one.
 type ActivityRecorder interface {
 	RecordActivity(ctx context.Context, actor *Actor)
+}
+
+// SignInFollower is what something acting for a person long after the
+// request that signed them in, as a terminal they opened does, asks to
+// last only while they could open it again. Current is the actor as
+// signing in again with what it signed in with, its session or API token,
+// would make it now: nil once that no longer works or its person may no
+// longer use the panel from where it acts, as when an address rule keeps
+// them out, and otherwise with the grants it would act with. An error
+// says only that it couldn't tell just now, as when the panel's database
+// is busy for a moment, not that the person signed out. Changed is closed
+// the next time what Current answers may change other than with time. The
+// panel's directory of users is one.
+type SignInFollower interface {
+	Current(ctx context.Context, actor *Actor) (*Actor, error)
+	Changed() <-chan struct{}
 }
 
 // Directory answers what modules need to know about the panel's users,

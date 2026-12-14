@@ -64,3 +64,36 @@ func TestFollowingEndsWhenTheServerCloses(t *testing.T) {
 		t.Fatal("the context outlived its parent")
 	}
 }
+
+// What follows the sign-in of whoever opened it by itself, as a terminal
+// does, learns when the server serving its request closes, so it can say
+// the panel is stopping.
+func TestClosingSaysWhenTheServerCloses(t *testing.T) {
+	s := New(Options{Auth: auth.DevAuthenticator{}, Log: slog.New(slog.DiscardHandler)})
+	closing := make(chan (<-chan struct{}), 1)
+	huma.Register(s.API(), huma.Operation{OperationID: "watchClosing", Method: http.MethodGet, Path: Prefix + "/test/closing",
+		Summary: "Watch the server close", Description: "Hands over the channel that says the server closes."}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		closing <- Closing(ctx)
+		return nil, nil
+	})
+	s.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, Prefix+"/test/closing", nil))
+	ch := <-closing
+	if ch == nil {
+		t.Fatal("a request of the server can't tell when it closes")
+	}
+	select {
+	case <-ch:
+		t.Fatal("the server said it closed before it did")
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.Close()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatal("closing the server wasn't said")
+	}
+	// Outside a request of the server, it never says so.
+	if Closing(context.Background()) != nil {
+		t.Error("a context outside the server's requests can tell when it closes")
+	}
+}
