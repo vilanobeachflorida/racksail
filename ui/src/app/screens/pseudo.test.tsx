@@ -223,18 +223,24 @@ const api = fakeApi({
     }),
 });
 
-async function visit(path: string, ready: () => Promise<unknown>) {
+/**
+ * How long a page has to show: the first loads the whole app in the
+ * pseudo-locale, its catalogs made from the English ones, and each then
+ * loads what it shows itself, which can take seconds on a busy machine.
+ */
+const loading = { timeout: 15_000 };
+
+async function visit(path: string, shown: string | RegExp) {
   const result = renderApp(api, path, { locale: "en-XA" });
-  // The first page loads the whole app in the pseudo-locale, its catalogs
-  // made from the English ones, which can take seconds on a busy machine.
-  await screen.findByRole("heading", { level: 1 }, { timeout: 15_000 });
-  await ready();
+  await screen.findByRole("heading", { level: 1 }, loading);
+  await screen.findAllByText(shown, undefined, loading);
   return result;
 }
 
-describe("the screens in a pseudo-locale", () => {
+// Each test goes through one page or more, each of which may take that long.
+describe("the screens in a pseudo-locale", { timeout: 60_000 }, () => {
   it("take every word on the home screen's inbox from the catalogs", async () => {
-    const { unmount } = await visit("/", () => screen.findByText(/Αποτυχία/));
+    const { unmount } = await visit("/", /Αποτυχία/);
     await screen.findByRole("button", { name: (name) => name.includes(x("How updates work")) });
     expect(untranslatedText()).toEqual([]);
     unmount();
@@ -242,11 +248,11 @@ describe("the screens in a pseudo-locale", () => {
 
   it("take every word of a kind's list, form and resource from the catalogs", async () => {
     const user = userEvent.setup();
-    let page = await visit("/core/webhooks", () => screen.findByText("παράδειγμα.ελ/άγκιστρο"));
+    let page = await visit("/core/webhooks", "παράδειγμα.ελ/άγκιστρο");
     expect(untranslatedText()).toEqual([]);
     page.unmount();
 
-    page = await visit(`/core/webhooks/${id}`, () => screen.findByText("Αποτυχία"));
+    page = await visit(`/core/webhooks/${id}`, "Αποτυχία");
     expect(untranslatedText()).toEqual([]);
     for (const tab of ["Status", "History", "Events"]) {
       await user.click(screen.getByRole("tab", { name: x(tab) }));
@@ -258,13 +264,11 @@ describe("the screens in a pseudo-locale", () => {
     }
     page.unmount();
 
-    page = await visit("/core/webhooks/new", () => screen.findByText(x("Preview the change")));
+    page = await visit("/core/webhooks/new", x("Preview the change"));
     expect(untranslatedText()).toEqual([]);
     page.unmount();
 
-    page = await visit(`/core/webhooks/${id}/edit`, () =>
-      screen.findByText(x("Preview the change")),
-    );
+    page = await visit(`/core/webhooks/${id}/edit`, x("Preview the change"));
     expect(untranslatedText()).toEqual([]);
     page.unmount();
   });
@@ -283,7 +287,7 @@ describe("the screens in a pseudo-locale", () => {
       ["/settings/appearance", x("Your theme")],
     ];
     for (const [path, text] of screens) {
-      const { unmount } = await visit(path, () => screen.findAllByText(text));
+      const { unmount } = await visit(path, text);
       expect(untranslatedText(), path).toEqual([]);
       unmount();
     }

@@ -552,12 +552,17 @@ const api = fakeApi({
 // sizes, and the record types DNS names in capitals.
 const formatted = ["2 kB", "4.1 kB", "4 kB", "52 MB", "1 GiB", "2 GiB", "MX", "TXT", "CNAME"];
 
-async function visit(path: string, ready: () => Promise<unknown>) {
+/**
+ * How long a page has to show: the first loads the whole app in the
+ * pseudo-locale, its catalogs made from the English ones, and each then
+ * loads what it shows itself, which can take seconds on a busy machine.
+ */
+const loading = { timeout: 15_000 };
+
+async function visit(path: string, shown: string | RegExp) {
   const result = renderApp(api, path, { locale: "en-XA" });
-  // The first page loads the whole app in the pseudo-locale, its catalogs
-  // made from the English ones, which can take seconds on a busy machine.
-  await screen.findByRole("heading", { level: 1 }, { timeout: 15_000 });
-  await ready();
+  await screen.findByRole("heading", { level: 1 }, loading);
+  await screen.findAllByText(shown, undefined, loading);
   // Let the parts that load on their own, such as counts, settle.
   await new Promise((resolve) => setTimeout(resolve, 50));
   return result;
@@ -578,11 +583,9 @@ async function openTab(
   expect(untranslatedText(document.body, formatted), tab).toEqual([]);
 }
 
-// Each page goes through every one of its tabs in a single test, which on
-// a busy machine can take longer than the twenty seconds other tests have.
-const throughTabs = { timeout: 60_000 };
-
-describe("the mail screens in a pseudo-locale", () => {
+// Each test goes through a page or more, some through every tab of one, each
+// of which may take that long.
+describe("the mail screens in a pseudo-locale", { timeout: 60_000 }, () => {
   it.each<[string, string | RegExp]>([
     ["/mail", domainName],
     ["/mail/mailboxes", address],
@@ -595,14 +598,14 @@ describe("the mail screens in a pseudo-locale", () => {
     ["/mail/queue", "πέτρος@μακριά.ελ"],
     ["/mail/reports", "παραλήπτης.ελ"],
   ])("take every word of the list or tool at %s from the catalogs", async (path, text) => {
-    const { unmount } = await visit(path, () => screen.findAllByText(text));
+    const { unmount } = await visit(path, text);
     expect(untranslatedText(document.body, formatted)).toEqual([]);
     unmount();
   });
 
-  it("take every word of a domain's page from the catalogs", throughTabs, async () => {
+  it("take every word of a domain's page from the catalogs", async () => {
     const user = userEvent.setup();
-    const page = await visit(`/mail/domains/${domain.id}`, () => screen.findAllByText(address));
+    const page = await visit(`/mail/domains/${domain.id}`, address);
     expect(untranslatedText(document.body, formatted), "domain").toEqual([]);
     const domainTabs: [string, string][] = [
       ["DNS records", `_μτσ.${domainName}`],
@@ -616,9 +619,9 @@ describe("the mail screens in a pseudo-locale", () => {
     page.unmount();
   });
 
-  it("take every word of a mailbox's page from the catalogs", throughTabs, async () => {
+  it("take every word of a mailbox's page from the catalogs", async () => {
     const user = userEvent.setup();
-    const page = await visit(`/mail/mailboxes/${mailbox.id}`, () => screen.findAllByText(address));
+    const page = await visit(`/mail/mailboxes/${mailbox.id}`, address);
     expect(untranslatedText(document.body, formatted), "mailbox").toEqual([]);
     const mailboxTabs: [string, string | RegExp][] = [
       ["Quarantine", x("A bounce")],
@@ -642,7 +645,7 @@ describe("the mail screens in a pseudo-locale", () => {
     "/mail/autoresponders/new",
     "/mail/filters/new",
   ])("take every word of the form at %s from the catalogs", async (path) => {
-    const { unmount } = await visit(path, () => screen.findByText(x("Preview the change")));
+    const { unmount } = await visit(path, x("Preview the change"));
     expect(untranslatedText(document.body, formatted)).toEqual([]);
     unmount();
   });
@@ -653,13 +656,13 @@ describe("the mail screens in a pseudo-locale", () => {
     ["/settings/mail/webmail", "Colors"],
     ["/settings/notifications", "Mail server settings"],
   ])("take every word of the mail settings at %s from the catalogs", async (path, text) => {
-    const { unmount } = await visit(path, () => screen.findAllByText(x(text)));
+    const { unmount } = await visit(path, x(text));
     expect(untranslatedText(document.body, formatted)).toEqual([]);
     unmount();
   });
 
   it("take every word of the home screen's card from the catalogs", async () => {
-    const { unmount } = await visit("/", () => screen.findByText(x("Open mail")));
+    const { unmount } = await visit("/", x("Open mail"));
     await screen.findByText(x("1 mail domain with 2 mailboxes"));
     expect(untranslatedText(document.body, formatted)).toEqual([]);
     unmount();
@@ -667,16 +670,14 @@ describe("the mail screens in a pseudo-locale", () => {
 
   it("take every word of an account's mail tab from the catalogs", async () => {
     const user = userEvent.setup();
-    const { unmount } = await visit(`/core/accounts/${account.id}`, () =>
-      screen.findAllByText("Άννα"),
-    );
+    const { unmount } = await visit(`/core/accounts/${account.id}`, "Άννα");
     await openTab(user, "Mail", address);
     unmount();
   });
 
   it("take every word of a held message from the catalogs", async () => {
     const user = userEvent.setup();
-    const { unmount } = await visit("/mail/queue", () => screen.findAllByText(address));
+    const { unmount } = await visit("/mail/queue", address);
     await user.click(screen.getByRole("button", { name: x("Read 7180293746") }));
     await screen.findByText("Κείμενο");
     expect(untranslatedText(document.body, formatted)).toEqual([]);
