@@ -21,6 +21,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
 
 // hookOwner is who the module's hooks are, in previews and the audit log.
@@ -43,7 +44,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	modify := func(point string, fn func(ctx context.Context, c *hooks.Context) error) hooks.Registration {
 		return hooks.Registration{Point: hooks.Point(point), Kind: hooks.Modify, Owner: hookOwner, Failure: hooks.Block, Deadline: 5 * time.Second, OnModify: fn}
 	}
-	return []hooks.Registration{
+	regs := []hooks.Registration{
 		validate("*.*.create.validate", m.checkCountLimits),
 		validate("*.*.*.validate", m.checkSuspended),
 		validate("hosting.plan.delete.validate", m.checkPlanUnused),
@@ -62,6 +63,14 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		modify("hosting.reseller.delete.plan", m.resellerReleased),
 		{Point: "hosting.customer.*.applied", Kind: hooks.Observe, Owner: hookOwner, OnObserve: m.customerApplied},
 	}
+	// A reseller's panel follows a change of its theme, where the panel
+	// keeps themes.
+	if svc != nil && svc.Kinds != nil {
+		if _, ok := svc.Kinds.Get(themes.Kind.Name()); ok {
+			regs = append(regs, themes.ChangedHooks(hookOwner, "Hosting", m.resellerThemesChanged)...)
+		}
+	}
+	return regs
 }
 
 // checkCountLimits refuses creating a resource an account's plan has no
