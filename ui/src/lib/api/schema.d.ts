@@ -52663,7 +52663,7 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-            /** @description The account's sites that serve a name it is for, and so serve it while it is valid */
+            /** @description The account's sites that serve it, or a name it is for, and so serve it while it is valid */
             sites?: string[] | null;
         };
         /** @description New settings for a certificate. */
@@ -53912,6 +53912,8 @@ export interface components {
         WebSiteStatus: {
             /** @description The checksum of the app's release the site last deployed by itself, or tried to */
             attempted?: string;
+            /** @description The uploaded certificates the site serves some of its names with */
+            certificates?: string[] | null;
             /** @description Whether a staging site has been filled from its production site */
             cloned?: boolean;
             /** @description The error code that translates the message, when it has one */

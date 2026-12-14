@@ -205,6 +205,99 @@ func TestAnUploadedCertificateServesASitesNames(t *testing.T) {
 	}
 }
 
+// A certificate's status lists every site that serves it, those that took
+// it up after it last changed included, so replacing it with one for
+// other names, or deleting it, has them all let it go at once, through
+// the queue, rather than at their next resync.
+func TestSitesThatTookACertificateUpLetItGo(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	run, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Runner.Run(run, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	wait := func(what string, cond func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for !cond() {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	wait("the first pass of the queue", func() bool {
+		st := e.Runner.Stats()
+		return st.Resyncs > 0 && st.Queued == 0 && st.Running == 0
+	})
+
+	c := e.upload(t, "Shop", valid(t, "shop.example.com", "blog.example.com"))
+	if len(c.Status.Sites) != 0 {
+		t.Fatalf("before any site, the certificate lists %v", c.Status.Sites)
+	}
+	// One site is made after the upload, another gains one of its names.
+	late := e.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackStatic}, nil)
+	grown := e.create(t, SiteSpec{Name: "blog", Domains: []SiteDomain{{Name: "blog.example.org"}}, Stack: StackStatic}, nil)
+	e.update(t, grown.ID, func(s *SiteSpec) { s.Domains = append(s.Domains, SiteDomain{Name: "blog.example.com"}) })
+	served := func(site store.ID, host string) string { return tlsOf(e.edge.routesOf(site))[host] }
+	if served(late.ID, "shop.example.com") != string(c.ID) || served(grown.ID, "blog.example.com") != string(c.ID) {
+		t.Fatalf("the sites serve %q and %q", served(late.ID, "shop.example.com"), served(grown.ID, "blog.example.com"))
+	}
+	lists := func(want ...store.ID) func() bool {
+		return func() bool {
+			got := slices.Clone(e.certificate(t, c.ID).Status.Sites)
+			slices.Sort(got)
+			slices.Sort(want)
+			return slices.Equal(got, want)
+		}
+	}
+	wait("the certificate to list the sites that took it up", lists(late.ID, grown.ID))
+	for _, id := range []store.ID{late.ID, grown.ID} {
+		if got := e.site(t, id).Status.Certificates; !slices.Equal(got, []store.ID{c.ID}) {
+			t.Errorf("%s says it serves %v", id, got)
+		}
+	}
+
+	// Replaced with one for other names, it no longer serves theirs.
+	other := valid(t, "other.example.net")
+	cur := e.certificate(t, c.ID)
+	e.MustApply(t, changeset.Request{Title: "Replace Shop", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Certificate.Name(), ID: c.ID, Revision: cur.Revision,
+		Spec: modulestest.JSON(t, CertificateSpec{Name: "Shop", Chain: other.chain}), Secrets: map[string]string{"key": other.key},
+	}}})
+	wait("the sites to let the replaced certificate go", func() bool {
+		return served(late.ID, "shop.example.com") != string(c.ID) && served(grown.ID, "blog.example.com") != string(c.ID)
+	})
+	wait("the certificate to list no site", lists())
+
+	// For their names again, they take it up; deleted, they let it go.
+	again := valid(t, "shop.example.com", "blog.example.com")
+	cur = e.certificate(t, c.ID)
+	e.MustApply(t, changeset.Request{Title: "Replace Shop again", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Certificate.Name(), ID: c.ID, Revision: cur.Revision,
+		Spec: modulestest.JSON(t, CertificateSpec{Name: "Shop", Chain: again.chain}), Secrets: map[string]string{"key": again.key},
+	}}})
+	wait("the sites to take the certificate up again", func() bool {
+		return served(late.ID, "shop.example.com") == string(c.ID) && served(grown.ID, "blog.example.com") == string(c.ID)
+	})
+	cur = e.certificate(t, c.ID)
+	e.MustApply(t, changeset.Request{Title: "Delete Shop", Changes: []changeset.Change{{
+		Op: changeset.OpDelete, Kind: Certificate.Name(), ID: c.ID, Revision: cur.Revision,
+	}}})
+	wait("the sites to let the deleted certificate go", func() bool {
+		return served(late.ID, "shop.example.com") != string(c.ID) && served(grown.ID, "blog.example.com") != string(c.ID)
+	})
+	wait("the sites to say they serve no certificate", func() bool {
+		return len(e.site(t, late.ID).Status.Certificates) == 0 && len(e.site(t, grown.ID).Status.Certificates) == 0
+	})
+}
+
 // storedCertificate is a certificate as it was stored, with its status
 // changed as given, as a reconcile reads it before applying.
 func (e *testEnv) storedCertificate(t *testing.T, id store.ID, change func(*CertificateStatus)) *store.Resource {

@@ -71713,7 +71713,7 @@
             "type": "string"
           },
           "sites": {
-            "description": "The account's sites that serve a name it is for, and so serve it while it is valid",
+            "description": "The account's sites that serve it, or a name it is for, and so serve it while it is valid",
             "items": {
               "type": "string"
             },
@@ -74555,6 +74555,16 @@
           "attempted": {
             "description": "The checksum of the app's release the site last deployed by itself, or tried to",
             "type": "string"
+          },
+          "certificates": {
+            "description": "The uploaded certificates the site serves some of its names with",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "cloned": {
             "description": "Whether a staging site has been filled from its production site",
