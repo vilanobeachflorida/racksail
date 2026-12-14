@@ -588,7 +588,14 @@ describe("the storage screens", () => {
     await user.click(screen.getByRole("button", { name: "Take in a disk" }));
     const dialog = await screen.findByRole("dialog");
     const preview = within(dialog).getByRole("button", { name: "Preview the change" });
-    expect(preview).toBeDisabled();
+    // Without the key, it says so and goes to it rather than sending.
+    await user.click(preview);
+    expect(within(dialog).getByText("One field needs attention.")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Enter the passphrase, or choose its key file."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Key")).toHaveFocus();
+    expect(body).toBeUndefined();
     await user.type(within(dialog).getByLabelText("Key"), "old server passphrase");
     await user.click(preview);
     await waitFor(() =>
@@ -729,8 +736,14 @@ describe("the storage screens", () => {
         },
       }),
     });
+    // Passwords that differ aren't sent; the form says so and goes there.
     await user.type(await screen.findByLabelText("One-time password"), "blue screen");
-    await user.type(screen.getByLabelText("The password again"), "blue screen");
+    await user.type(screen.getByLabelText("The password again"), "blue scree");
+    await user.click(screen.getByRole("button", { name: "Enroll the key" }));
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+    expect(screen.getByLabelText("The password again")).toHaveFocus();
+    expect(calls).toEqual([]);
+    await user.type(screen.getByLabelText("The password again"), "n");
     await user.click(screen.getByRole("button", { name: "Enroll the key" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/until then, ZFS doesn't load/)).toBeInTheDocument();

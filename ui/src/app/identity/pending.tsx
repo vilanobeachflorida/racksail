@@ -63,6 +63,7 @@ function NewPassword({ onDone }: { onDone: () => void }) {
       <Field
         label={intl.formatMessage(t.fieldPasswordAgain)}
         error={mismatch ? intl.formatMessage(t.passwordMismatch) : undefined}
+        check={mismatch ? intl.formatMessage(t.passwordMismatch) : undefined}
       >
         <PasswordInput
           value={again}
@@ -72,7 +73,7 @@ function NewPassword({ onDone }: { onDone: () => void }) {
         />
       </Field>
       {error ? <Alert tone="danger">{failureMessage(intl, error)}</Alert> : null}
-      <Button type="submit" busy={busy} disabled={mismatch}>
+      <Button type="submit" busy={busy}>
         {intl.formatMessage(t.passwordSave)}
       </Button>
     </Form>

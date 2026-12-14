@@ -448,6 +448,11 @@ function ZFSSettings() {
                       label={intl.formatMessage(m("storage.zfs.password"))}
                       description={intl.formatMessage(m("storage.zfs.passwordHelp"))}
                       error={short ? intl.formatMessage(m("storage.zfs.passwordShort")) : undefined}
+                      check={
+                        password.length < 8
+                          ? intl.formatMessage(m("storage.zfs.passwordShort"))
+                          : undefined
+                      }
                     >
                       <Input
                         type="password"
@@ -462,6 +467,11 @@ function ZFSSettings() {
                       error={
                         differ ? intl.formatMessage(m("storage.zfs.passwordDiffer")) : undefined
                       }
+                      check={
+                        again !== password
+                          ? intl.formatMessage(m("storage.zfs.passwordDiffer"))
+                          : undefined
+                      }
                     >
                       <Input
                         type="password"
@@ -471,12 +481,7 @@ function ZFSSettings() {
                         className="max-w-xs"
                       />
                     </Field>
-                    <Button
-                      type="submit"
-                      className="w-fit"
-                      busy={busy}
-                      disabled={password.length < 8 || again !== password}
-                    >
+                    <Button type="submit" className="w-fit" busy={busy}>
                       <KeyRound aria-hidden="true" />
                       {intl.formatMessage(m("storage.zfs.enroll"))}
                     </Button>

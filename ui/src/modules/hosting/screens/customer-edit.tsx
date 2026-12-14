@@ -17,6 +17,7 @@ import {
 } from "@/design/components/ui/select";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import {
   type CustomerSpec,
@@ -53,6 +54,7 @@ export function plansFor(plans: readonly Plan[], seller: string, current: string
 export default function CustomerEditor() {
   const intl = useIntl();
   const t = intl.formatMessage;
+  const design = useDesignIntl();
   const api = useApi();
   const navigate = useNavigate();
   const { customerId } = useParams({ strict: false }) as { customerId: string };
@@ -160,7 +162,7 @@ export default function CustomerEditor() {
             {t(m("hosting.customerEdit.description"))}
           </p>
         </div>
-        <Button type="submit" form={formId} disabled={!draft.plan}>
+        <Button type="submit" form={formId}>
           {t(m("hosting.preview"))}
         </Button>
       </header>
@@ -169,7 +171,12 @@ export default function CustomerEditor() {
           title={t(m("hosting.customer.plan"))}
           description={t(m("hosting.customerEdit.planHelp"))}
         >
-          <Field label={t(m("hosting.customers.plan"))} required>
+          <Field
+            label={t(m("hosting.customers.plan"))}
+            check={draft.plan ? undefined : design.formatMessage(designWords.formEnum)}
+            required
+            requiredLabel={design.formatMessage(designWords.formRequiredMark)}
+          >
             {(control) => (
               <Select value={draft.plan} onValueChange={(plan) => set({ plan })}>
                 <SelectTrigger {...control}>

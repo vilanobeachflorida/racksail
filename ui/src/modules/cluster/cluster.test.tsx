@@ -447,7 +447,16 @@ describe("a server's screen", () => {
 describe("adding a server", () => {
   it("previews what the form describes, then shows the command once", async () => {
     const { sent } = show("/cluster/servers/new");
-    await userEvent.type(await screen.findByLabelText(/^Name/), "web4");
+    // Sent with a name it can't take and labels it can't read, it says so.
+    await userEvent.type(await screen.findByLabelText(/^Name/), "web 4");
+    await userEvent.type(screen.getByLabelText(/^Labels/), "region");
+    await userEvent.click(screen.getByRole("button", { name: /Add and make a join token/ }));
+    expect(screen.getByText("2 fields need attention.")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Name/)).toHaveFocus();
+    expect(sent.filter((r) => r.path === "/api/v1/cluster/servers/add")).toHaveLength(0);
+    await userEvent.clear(screen.getByLabelText(/^Name/));
+    await userEvent.clear(screen.getByLabelText(/^Labels/));
+    await userEvent.type(screen.getByLabelText(/^Name/), "web4");
     await userEvent.type(screen.getByLabelText(/Address in the cluster/), "10.0.0.14");
     await userEvent.click(screen.getByLabelText("DNS"));
     await userEvent.type(screen.getByLabelText(/^Labels/), "region=eu");
@@ -682,7 +691,12 @@ describe("account moves", () => {
         json(changeSet({ id: "chg_move", title: "Move an account", dryRun: true })),
     });
     await user.click(await screen.findByRole("button", { name: /Move an account/ }));
-    await user.click(await screen.findByRole("combobox", { name: /^Account/ }));
+    // Sent before anything is chosen, it says what needs attention.
+    await user.click(await screen.findByRole("button", { name: "Preview the move" }));
+    expect(screen.getByText("2 fields need attention.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Account/ })).toHaveFocus();
+    expect(posted(sent, "/api/v1/cluster/moves")).toHaveLength(0);
+    await user.click(screen.getByRole("combobox", { name: /^Account/ }));
     await user.click(await screen.findByRole("option", { name: "Acme (acme)" }));
     await user.click(screen.getByRole("combobox", { name: /^Move to/ }));
     // web3 hasn't joined, so nothing can move there yet, and web4 runs an

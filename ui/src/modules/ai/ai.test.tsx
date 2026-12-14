@@ -1136,6 +1136,31 @@ describe("an assistant without a model", () => {
   });
 });
 
+describe("an account's rules", () => {
+  it("say which account they're for is missing when they're sent without one", async () => {
+    const user = userEvent.setup();
+    const sent: string[] = [];
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/ai/access",
+      api: api({
+        "GET /api/v1/ai/access-rules": () => json({ items: [] }),
+        "POST /api/v1/ai/access-rules": () => {
+          sent.push("create");
+          return json(changeSet({ title: "Set Acme's rules" }));
+        },
+      }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Set an account's rules" }));
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+    expect(screen.getByText("Choose one of the options.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Account/ })).toHaveFocus();
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("the models screen", () => {
   it("recommends a model by the server's memory and downloads it through its preview", async () => {
     const user = userEvent.setup();

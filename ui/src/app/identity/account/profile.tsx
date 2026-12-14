@@ -241,6 +241,7 @@ function Password({ me }: { me: Me }) {
         <Field
           label={intl.formatMessage(t.fieldPasswordAgain)}
           error={mismatch ? intl.formatMessage(t.passwordMismatch) : undefined}
+          check={mismatch ? intl.formatMessage(t.passwordMismatch) : undefined}
         >
           <PasswordInput
             value={again}
@@ -265,7 +266,6 @@ function Password({ me }: { me: Me }) {
           type="submit"
           variant={next !== "" ? "default" : "outline"}
           busy={busy}
-          disabled={mismatch}
           className="self-start"
         >
           {intl.formatMessage(me.passwordSet ? t.passwordChange : t.passwordAdd)}

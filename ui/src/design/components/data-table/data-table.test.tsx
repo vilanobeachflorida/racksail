@@ -272,7 +272,21 @@ describe("the data table", () => {
     await userEvent.type(screen.getByRole("searchbox", { name: "Filter rows" }), "shop");
     await userEvent.click(screen.getByRole("button", { name: "Views" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Save this view" }));
-    await userEvent.type(await screen.findByRole("textbox", { name: "View name" }), "Shops");
+    // Saved without a name, it says the name is missing.
+    const name = await screen.findByRole("textbox", { name: "View name" });
+    await userEvent.type(name, " ");
+    await userEvent.click(screen.getByRole("button", { name: "Save this view" }));
+    expect(screen.getByText("Fill in this field.")).toBeInTheDocument();
+    expect(name).toHaveFocus();
+    expect(
+      loadViews(
+        "sites",
+        columns.map((c) => c.id),
+        window.localStorage,
+      ),
+    ).toEqual([]);
+    await userEvent.clear(name);
+    await userEvent.type(name, "Shops");
     await userEvent.keyboard("{Enter}");
     expect(await screen.findByRole("button", { name: "Shops" })).toBeInTheDocument();
     expect(

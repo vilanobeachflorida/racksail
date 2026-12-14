@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import {
   type Access,
@@ -67,6 +68,7 @@ function AccessForm({
   onCancel: () => void;
 }) {
   const intl = useIntl();
+  const design = useDesignIntl();
   const [draft, setDraft] = useState(initial);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const submit = (e: FormEvent) => {
@@ -77,7 +79,12 @@ function AccessForm({
   };
   return (
     <Form className="flex flex-col gap-4 rounded-md border border-border p-4" onSubmit={submit}>
-      <Field label={intl.formatMessage(m("ai.access.account"))}>
+      <Field
+        label={intl.formatMessage(m("ai.access.account"))}
+        check={draft.account ? undefined : design.formatMessage(designWords.formEnum)}
+        required
+        requiredLabel={design.formatMessage(designWords.formRequiredMark)}
+      >
         <Select value={draft.account} onValueChange={(v) => set("account", v)} disabled={editing}>
           <SelectTrigger>
             <SelectValue placeholder={intl.formatMessage(m("ai.access.chooseAccount"))} />
@@ -158,9 +165,7 @@ function AccessForm({
         <Button variant="ghost" onClick={onCancel}>
           {intl.formatMessage(m("ai.cancel"))}
         </Button>
-        <Button type="submit" disabled={!draft.account}>
-          {intl.formatMessage(m("ai.access.save"))}
-        </Button>
+        <Button type="submit">{intl.formatMessage(m("ai.access.save"))}</Button>
       </div>
     </Form>
   );

@@ -13,6 +13,7 @@ import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { type EmailTemplate, useTemplates } from "../api";
@@ -162,6 +163,18 @@ function Editor({
   const [subject, setSubject] = useState(editing.existing?.spec.subject ?? "");
   const [body, setBody] = useState(editing.existing?.spec.body ?? "");
   const unknown = unknownVariables(`${subject} ${body}`, editing.template);
+  const design = useDesignIntl();
+  // What's wrong with the subject or the body: left empty, or with
+  // variables the email doesn't have.
+  const problem = (text: string) => {
+    if (!text.trim()) {
+      return design.formatMessage(designWords.formRequired);
+    }
+    const names = unknownVariables(text, editing.template);
+    return names.length > 0
+      ? t(m("hosting.emails.unknown"), { names: names.map((n) => `{${n}}`).join(", ") })
+      : undefined;
+  };
   const owner = scope.level === "reseller" ? `reseller:${scope.id}` : "server";
   // New words start from those the email has now.
   const current = usePreview(owner, {
@@ -218,15 +231,28 @@ function Editor({
           className="max-w-40"
         />
       </Field>
-      <Field label={t(m("hosting.emails.subject"))} required>
-        <Input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} />
+      <Field
+        label={t(m("hosting.emails.subject"))}
+        check={problem(subject)}
+        required
+        requiredLabel={design.formatMessage(designWords.formRequiredMark)}
+      >
+        <Input
+          required
+          value={subject}
+          onChange={(e) => setSubject(e.target.value)}
+          maxLength={200}
+        />
       </Field>
       <Field
         label={t(m("hosting.emails.body"))}
         description={t(m("hosting.emails.bodyHelp"))}
+        check={problem(body)}
         required
+        requiredLabel={design.formatMessage(designWords.formRequiredMark)}
       >
         <Textarea
+          required
           value={body}
           onChange={(e) => setBody(e.target.value)}
           rows={8}
@@ -244,20 +270,13 @@ function Editor({
             </li>
           ))}
         </ul>
-        {unknown.length > 0 ? (
-          <p className="text-danger text-xs" role="alert">
-            {t(m("hosting.emails.unknown"), { names: unknown.map((n) => `{${n}}`).join(", ") })}
-          </p>
-        ) : null}
       </div>
       <Reading owner={owner} draft={draft} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onClose}>
           {t(m("hosting.cancel"))}
         </Button>
-        <Button type="submit" disabled={!subject.trim() || !body.trim() || unknown.length > 0}>
-          {t(m("hosting.preview"))}
-        </Button>
+        <Button type="submit">{t(m("hosting.preview"))}</Button>
       </div>
     </Form>
   );

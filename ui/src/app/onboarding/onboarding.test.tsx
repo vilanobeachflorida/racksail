@@ -767,6 +767,11 @@ describe("the setup wizard", () => {
     for (const other of ["Endpoint", "Bucket", "Server", "User"]) {
       expect(screen.queryByRole("textbox", { name: other })).not.toBeInTheDocument();
     }
+    // Sent without a name, it says what needs attention and goes there.
+    await user.click(screen.getByRole("button", { name: "Preview and add" }));
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+    expect(name).toHaveFocus();
+    expect(sent).toEqual([]);
     await user.type(name, "offsite");
     await user.click(screen.getByRole("radio", { name: /S3-compatible storage/ }));
     expect(screen.queryByRole("textbox", { name: "Folder" })).not.toBeInTheDocument();

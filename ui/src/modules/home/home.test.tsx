@@ -303,6 +303,14 @@ describe("a VPN's peers", () => {
     expect(screen.getByText("Connected from 198.51.100.20:51000")).toBeInTheDocument();
     expect(screen.getByText(/Peers connect to home.example.com:51820/)).toBeInTheDocument();
 
+    // Sent without a name, or with only spaces, it says the name is missing.
+    await userEvent.type(screen.getByLabelText("What is it?"), "  ");
+    await userEvent.click(screen.getByRole("button", { name: "Add the peer" }));
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+    expect(screen.getByText("Fill in this field.")).toBeInTheDocument();
+    expect(screen.getByLabelText("What is it?")).toHaveFocus();
+    expect(sent).toEqual([]);
+    await userEvent.clear(screen.getByLabelText("What is it?"));
     await userEvent.type(screen.getByLabelText("What is it?"), "Laptop");
     await userEvent.click(screen.getByRole("button", { name: "Add the peer" }));
     const dialog = await screen.findByRole("dialog");

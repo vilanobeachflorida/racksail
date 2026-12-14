@@ -593,10 +593,13 @@ function ViewsMenu({
             }
           }}
         >
-          <Field label={intl.formatMessage(m.tableViewName)}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          <Field
+            label={intl.formatMessage(m.tableViewName)}
+            check={name.trim() === "" ? intl.formatMessage(m.formRequired) : undefined}
+          >
+            <Input required value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           </Field>
-          <Button type="submit" size="sm" className="self-end" disabled={name.trim() === ""}>
+          <Button type="submit" size="sm" className="self-end">
             {intl.formatMessage(m.tableSaveView)}
           </Button>
         </Form>

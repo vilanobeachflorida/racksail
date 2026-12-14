@@ -201,7 +201,7 @@ function NewDestinationScreen() {
           <Button
             type="submit"
             variant={key.data?.exists === false ? "outline" : "default"}
-            disabled={!kind || name.trim() === "" || key.data?.exists === false || problem !== null}
+            disabled={!kind || key.data?.exists === false}
           >
             {intl.formatMessage(m("backups.form.preview"))}
           </Button>

@@ -552,6 +552,7 @@ export function DestinationFields({
             label={intl.formatMessage(m("backups.dest.provider"))}
             description={chosen?.description ?? intl.formatMessage(m("backups.dest.providerHelp"))}
             error={problemAt("provider.name")}
+            check={f.provider ? undefined : intl.formatMessage(m("backups.dest.chooseProvider"))}
           >
             <Select value={f.provider ?? ""} onValueChange={(v) => set("provider", v)}>
               <SelectTrigger>
@@ -572,6 +573,8 @@ export function DestinationFields({
             error={
               badSettings ? intl.formatMessage(m("backups.dest.badSettings")) : settingsProblem
             }
+            // Shown as it's typed, and holds the form back meanwhile.
+            check={badSettings ? intl.formatMessage(m("backups.dest.badSettings")) : undefined}
           >
             <Textarea
               rows={4}

@@ -145,6 +145,7 @@ function NameForm({
           path: `/mnt/racksail/${name}`,
         })}
         error={error}
+        check={error}
       >
         <Input
           value={name}
@@ -178,7 +179,7 @@ function NameForm({
         {intl.formatMessage(m("storage.import.readOnlyHelp"))}
       </Alert>
       <DialogFooter>
-        <Button type="submit" busy={busy} disabled={error !== undefined || (encrypted && !key)}>
+        <Button type="submit" busy={busy}>
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>

@@ -29,6 +29,11 @@ export function KeyFields({ onChange }: { onChange: (key: Uint8Array | null) => 
       <Field
         label={intl.formatMessage(m("storage.import.key"))}
         description={intl.formatMessage(m("storage.import.keyHelp"))}
+        check={
+          file === null && passphrase === ""
+            ? intl.formatMessage(m("storage.import.keyMissing"))
+            : undefined
+        }
       >
         <Input
           type="password"

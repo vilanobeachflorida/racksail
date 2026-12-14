@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import { moveKind, type Server, useClusterKind } from "./api";
 import { m } from "./m";
@@ -42,6 +43,9 @@ export function MoveForm({
 }) {
   const intl = useIntl();
   const t = intl.formatMessage;
+  const design = useDesignIntl();
+  const choose = design.formatMessage(designWords.formEnum);
+  const requiredLabel = design.formatMessage(designWords.formRequiredMark);
   const api = useApi();
   const kind = useClusterKind(moveKind);
   const change = useChange();
@@ -101,7 +105,12 @@ export function MoveForm({
     <>
       <Form className="flex flex-col gap-5" onSubmit={submit}>
         {fixed === undefined ? (
-          <Field label={t(m("cluster.moves.account"))} required>
+          <Field
+            label={t(m("cluster.moves.account"))}
+            check={account ? undefined : choose}
+            required
+            requiredLabel={requiredLabel}
+          >
             {(control) => (
               <Select value={account} onValueChange={setAccount}>
                 <SelectTrigger {...control}>
@@ -118,7 +127,12 @@ export function MoveForm({
             )}
           </Field>
         ) : null}
-        <Field label={t(m("cluster.moves.to"))} required>
+        <Field
+          label={t(m("cluster.moves.to"))}
+          check={to ? undefined : choose}
+          required
+          requiredLabel={requiredLabel}
+        >
           {(control) => (
             <Select value={to} onValueChange={setTo}>
               <SelectTrigger {...control}>
@@ -172,7 +186,7 @@ export function MoveForm({
           </Field>
         </div>
         <div>
-          <Button type="submit" disabled={!kind || account === "" || to === "" || ttlBad}>
+          <Button type="submit" disabled={!kind}>
             {t(m("cluster.moves.submit"))}
           </Button>
         </div>

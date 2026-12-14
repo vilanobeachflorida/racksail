@@ -184,6 +184,7 @@
   "storage.import.keyFile": "Or its key file",
   "storage.import.keyFileHelp": "The key file the old server opened them with, such as Unraid's keyfile, in place of a passphrase.",
   "storage.import.keyHelp": "The passphrase the old server opened the encrypted disks with. The pool keeps it as a secret, to open them again after every restart.",
+  "storage.import.keyMissing": "Enter the passphrase, or choose its key file.",
   "storage.import.open": "Take in disks",
   "storage.import.parityDisks": "Parity disks",
   "storage.import.parityDisksHelp": "The old array's parity disks, if it had any. Their old parity stays until you make the pool writable, which builds it anew.",
