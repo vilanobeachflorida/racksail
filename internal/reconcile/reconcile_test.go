@@ -353,7 +353,7 @@ func TestResyncPutsBackWhatDrifted(t *testing.T) {
 	drifts := bus.Subscribe(events.Filter{Types: []string{"test.note.drifted"}}, 4)
 	defer drifts.Close()
 	id := createNote(t, s, "drifted")
-	run(t, r, 20*time.Millisecond)
+	run(t, r, 100*time.Millisecond)
 	path := notePath(id)
 	ctx := context.Background()
 	// The first pass runs at once and writes the note nobody reconciled yet.
@@ -365,6 +365,10 @@ func TestResyncPutsBackWhatDrifted(t *testing.T) {
 		got, err := noteKind.Get(ctx, s, id)
 		return err == nil && got.Status.Phase == store.PhaseReady
 	})
+	// A pass while the note was being written queues it again as
+	// unfinished, and that reconcile puts back what is missing without
+	// calling it drift, so the machine changes once the queue is done.
+	waitFor(t, "finished what the passes queued", func() bool { st := r.Stats(); return st.Queued == 0 && st.Running == 0 })
 	select {
 	case e := <-drifts.C:
 		t.Fatalf("writing a note for the first time isn't drift: %+v", e)
