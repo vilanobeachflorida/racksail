@@ -1022,6 +1022,65 @@ describe("the notifications page", () => {
     expect(screen.getByText("The test couldn't be sent to your email address")).toBeInTheDocument();
   });
 
+  it("keeps each channel busy until its own test is done", async () => {
+    const user = userEvent.setup();
+    const answers = new Map<string, (response: Response) => void>();
+    const channel = (id: string, name: string) => ({
+      id,
+      kind: "core.notification_channel",
+      revision: 1,
+      generation: 1,
+      scope: { level: "server" },
+      createdAt: "2026-10-15T12:00:00Z",
+      updatedAt: "2026-10-15T12:00:00Z",
+      spec: { name, type: "ntfy" },
+    });
+    const waiting = (id: string) => () =>
+      new Promise<Response>((resolve) => {
+        answers.set(id, resolve);
+      });
+    const sent = (id: string) =>
+      json({
+        ...preview("Send a test", { risk: "low" }),
+        dryRun: false,
+        changes: [{ output: { notification: { id, state: "sent" } } }],
+      });
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/notifications/preferences": () => json({ email: true }),
+      "GET /api/v1/core/notification-channels": () =>
+        json({ items: [channel("nch_1", "Ops on ntfy"), channel("nch_2", "On call on ntfy")] }),
+      "POST /api/v1/core/notification-channels/nch_1/actions/test": waiting("nch_1"),
+      "POST /api/v1/core/notification-channels/nch_2/actions/test": waiting("nch_2"),
+      "GET /api/v1/core/mail-relays": () => json({ items: [] }),
+      "GET /api/v1/notifications": () => json({ notifications: [] }),
+      "GET /api/v1/notifications/types": () => json({ types: [] }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/settings/notifications" });
+    const channels = await screen.findByRole("table", { name: "Channels" });
+    const [ops, onCall] = within(channels).getAllByRole("button", { name: "Send a test" });
+    if (!ops || !onCall) {
+      throw new Error("a channel has no test");
+    }
+    await user.click(ops);
+    await waitFor(() => expect(answers.has("nch_1")).toBe(true));
+    await user.click(onCall);
+    await waitFor(() => expect(answers.has("nch_2")).toBe(true));
+    // The first is still under way, and can't be sent a second time.
+    expect(ops).toBeDisabled();
+    expect(ops).toHaveAttribute("aria-busy", "true");
+    expect(onCall).toBeDisabled();
+
+    answers.get("nch_1")?.(sent("ntf_1"));
+    await waitFor(() => expect(ops).toBeEnabled());
+    // The second waits for its own answer.
+    expect(onCall).toBeDisabled();
+    expect(onCall).toHaveAttribute("aria-busy", "true");
+    answers.get("nch_2")?.(sent("ntf_2"));
+    await waitFor(() => expect(onCall).toBeEnabled());
+    expect(ops).not.toHaveAttribute("aria-busy");
+  });
+
   it("says when personal notifications aren't available, and hides what you may not see", async () => {
     const forbidden = () =>
       json(

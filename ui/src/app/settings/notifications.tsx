@@ -530,7 +530,8 @@ function Channels() {
   const flow = useChangeFlow();
   const typeTitle = useChannelTypeTitle();
   const [adding, setAdding] = useState(false);
-  const [testing, setTesting] = useState<string | null>(null);
+  // The channels whose tests are under way, each busy until its own is done.
+  const [testing, setTesting] = useState<ReadonlySet<string>>(() => new Set());
   // Why each channel's last test didn't get through, by the channel's ID,
   // which stays to fix it by.
   const [unreached, setUnreached] = useState<Record<string, string>>({});
@@ -551,7 +552,7 @@ function Channels() {
     />
   ) : null;
   const test = async (id: string) => {
-    setTesting(id);
+    setTesting((under) => new Set(under).add(id));
     let reason: string | null;
     try {
       const cs = await unwrap(
@@ -569,7 +570,7 @@ function Channels() {
     } catch (error) {
       reason = errorMessage(intl, error);
     } finally {
-      setTesting(null);
+      setTesting((under) => new Set([...under].filter((other) => other !== id)));
     }
     setUnreached(({ [id]: _, ...rest }) => (reason === null ? rest : { ...rest, [id]: reason }));
     if (reason === null) {
@@ -653,7 +654,7 @@ function Channels() {
                   <Button
                     size="sm"
                     variant="outline"
-                    busy={testing === c.id}
+                    busy={testing.has(c.id)}
                     onClick={() => void test(c.id)}
                   >
                     {intl.formatMessage(m.notifyTest)}
