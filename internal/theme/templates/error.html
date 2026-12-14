@@ -13,6 +13,8 @@ main { max-width: 34rem; padding: 2rem 1rem; }
 h1 { font-size: 1.75rem; line-height: 1.25; margin: 0.25rem 0 0.75rem; }
 p { margin: 0 0 1rem; }
 .meta { color: var(--rs-text-muted); font-size: 0.875rem; }
+.meta span:empty, .meta code:empty { display: none; }
+.meta span:not(:empty) + code:not(:empty)::before { content: " · "; font-family: var(--rs-font-sans); }
 code { font-family: var(--rs-font-mono); }
 </style>
 </head>
@@ -22,7 +24,7 @@ code { font-family: var(--rs-font-mono); }
 <p class="status">{{status}}</p>
 <h1>{{title}}</h1>
 <p>{{message}}</p>
-<p class="meta">{{siteName}} · <code>{{requestId}}</code></p>
+<p class="meta"><span>{{siteName}}</span><code>{{requestId}}</code></p>
 <p class="meta">{{brandName}}</p>
 </main>
 </body>

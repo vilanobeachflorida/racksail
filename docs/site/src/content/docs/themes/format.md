@@ -195,20 +195,23 @@ Every value is escaped for where it stands: as text, in an attribute, or in a li
 
 Every template also has `lang` and `dir` for the reader's language and direction, `style` with the theme's colors as CSS for a `<style>` element, and `logo`, an image of the theme's logo, or nothing. The panel fills in the text in the reader's language. A theme without a template uses Racksail's, in the theme's colors.
 
+Some variables can be empty. On the server's page for a name no site has, `siteName` is, so the page doesn't repeat back whatever name was asked for, and `requestId` is wherever no access log keeps the request. Put each in an element of its own and hide it with `:empty` rather than writing words around it that would be left standing.
+
 ```html
 <!doctype html>
 <html lang="{{lang}}" dir="{{dir}}">
   <head>
     <meta charset="utf-8">
-    <title>{{title}} · {{siteName}}</title>
-    <style>{{style}}</style>
+    <title>{{title}}</title>
+    <style>{{style}} .muted:empty { display: none; }</style>
   </head>
   <body>
     <main>
       {{logo}}
       <h1>{{title}}</h1>
       <p>{{message}}</p>
-      <p class="muted">Request {{requestId}}</p>
+      <p class="muted">{{siteName}}</p>
+      <p class="muted">{{requestId}}</p>
     </main>
   </body>
 </html>

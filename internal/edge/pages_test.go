@@ -105,16 +105,21 @@ func TestPagesInTheVisitorsLanguageAndTheRoutesLook(t *testing.T) {
 		t.Errorf("a page in a language written right to left:\n%s", body)
 	}
 
-	// No access log keeps a name no route serves, so its page has no ID.
+	// No access log keeps a name no route serves, so its page has no ID,
+	// and it names no site; nothing is left standing between the two.
 	resp, body = ask("http://nowhere.test/", "en")
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "No site here") || !strings.Contains(body, "Racksail") ||
-		strings.Contains(body, "nowhere.test") || strings.Contains(body, "@@racksail") || pageIDIn.MatchString(body) {
+		strings.Contains(body, "nowhere.test") || strings.Contains(body, "@@racksail") || pageIDIn.MatchString(body) ||
+		strings.Contains(pageStyles.ReplaceAllString(body, ""), "·") {
 		t.Errorf("a name no route serves: %d\n%s", resp.StatusCode, body)
 	}
 }
 
 // pageIDIn finds the ID in a page of Racksail's error template.
 var pageIDIn = regexp.MustCompile(`<code>([a-z2-7]{10})</code>`)
+
+// pageStyles finds a page's style elements, which visitors don't read.
+var pageStyles = regexp.MustCompile(`(?s)<style>.*?</style>`)
 
 // logged waits for at least n entries of an owner's access log that grep
 // finds, as the edge logs a request once it has answered it.
