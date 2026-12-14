@@ -656,11 +656,19 @@ func TestTerminalsFollowTheirSignIn(t *testing.T) {
 		pat := ids.signIn(t, e, "pat", from, e.scope, auth.Grant{Role: auth.RoleOwner, Scope: e.scope})
 		ada := ids.signIn(t, e, "ada", from, store.ServerScope(), auth.Grant{Role: auth.RoleAdmin, Scope: store.ServerScope()})
 		shell, root := e.apiServer(t, pat), e.apiServer(t, ada)
+		// A terminal that shows something follows the sign-in already.
+		answered := func(conn *websocket.Conn, w *watched) {
+			t.Helper()
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"input","data":"pwd\r"}`)); err != nil {
+				t.Fatal(err)
+			}
+			w.until(t, "/srv/racksail/accounts/"+e.slug)
+		}
 
-		_, w := e.openTerminal(t, shell.URL, false)
+		conn, w := e.openTerminal(t, shell.URL, false)
 		_, rw := e.openTerminal(t, root.URL, true)
 		rw.until(t, "login: ")
-		w.open(t, "at first")
+		answered(conn, w)
 		ids.SetPolicy(keptOut)
 		for name, w := range map[string]*watched{"shell": w, "root terminal": rw} {
 			if got := w.closedWith(t); got != msgKeptOut(from) {
@@ -669,8 +677,8 @@ func TestTerminalsFollowTheirSignIn(t *testing.T) {
 		}
 		ids.SetPolicy(identity.SignInPolicySpec{})
 
-		_, w = e.openTerminal(t, shell.URL, false)
-		w.open(t, "at first")
+		conn, w = e.openTerminal(t, shell.URL, false)
+		answered(conn, w)
 		if err := ids.SignOut(ctx, pat); err != nil {
 			t.Fatal(err)
 		}

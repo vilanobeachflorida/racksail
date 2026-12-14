@@ -576,10 +576,12 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 		checked = now
 		return "", ""
 	}
+	// Taken before the terminal shows anything, so no change announced
+	// once it does is missed.
+	changed := changes()
 	go func() {
 		ticker := time.NewTicker(m.terminals.idleCheck)
 		defer ticker.Stop()
-		changed := changes()
 		var settled <-chan time.Time
 		for {
 			select {
