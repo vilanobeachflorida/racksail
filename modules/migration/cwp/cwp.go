@@ -205,6 +205,8 @@ type server struct {
 	// source when it was read, links followed.
 	resolved map[string]string
 	sizes    map[string]int64
+	// missing are the paths du finished without finding.
+	missing  map[string]bool
 	phpRoots map[string]bool
 	warnings []hooks.ImportWarning
 }
@@ -232,7 +234,7 @@ func (im *Importer) query(ctx context.Context, name string) ([][]string, error) 
 // scan needs: sizes, .htaccess files, which sites run PHP and which
 // database WordPress uses.
 func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
-	srv := &server{vhosts: map[string]Vhost{}, dbSizes: map[string]int64{}, mailDomains: map[string]bool{}, sizes: map[string]int64{}}
+	srv := &server{vhosts: map[string]Vhost{}, dbSizes: map[string]int64{}, mailDomains: map[string]bool{}, sizes: map[string]int64{}, missing: map[string]bool{}}
 	host := ""
 	if im.env.Settings.SSH != nil {
 		host = im.env.Settings.SSH.Host
@@ -425,12 +427,23 @@ func (im *Importer) readSites(ctx context.Context, srv *server) error {
 	}
 	srv.phpRoots, srv.configs, srv.htaccess = map[string]bool{}, map[string][]byte{}, map[string][]htaccess.File{}
 	for start := 0; start < len(sized); start += 200 {
-		res, err := im.s.Run(ctx, append([]string{"/usr/bin/du", "-sb"}, sized[start:min(start+200, len(sized))]...)...)
+		batch := sized[start:min(start+200, len(sized))]
+		res, err := im.s.Run(ctx, append([]string{"/usr/bin/du", "-sb"}, batch...)...)
 		if err != nil {
 			return err
 		}
 		for p, n := range source.ParseDu(res.Stdout) {
 			srv.sizes[p] = n
+		}
+		// du sizes every path that is there and exits with 1 when one
+		// isn't. One that didn't finish, as one ended by the time limit,
+		// may not have got to a path that is there.
+		if res.ExitCode == 0 || res.ExitCode == 1 {
+			for _, p := range batch {
+				if _, ok := srv.sizes[p]; !ok {
+					srv.missing[p] = true
+				}
+			}
 		}
 	}
 	if len(roots) == 0 {
@@ -935,11 +948,10 @@ func (srv *server) mailItems(a account, items *[]capabilities.ArchiveItem, keep 
 		dir, ok := maildirPath(m.maildir)
 		it := capabilities.ArchiveItem{Type: capabilities.ItemMailbox, Key: source.Key(capabilities.ItemMailbox, m.address), Title: m.address,
 			Mailbox: &capabilities.MailboxItem{Address: m.address, Name: oneLine(m.name, 200), QuotaBytes: m.quota}}
-		// du sized every Maildir that is there; a mailbox has none until
-		// mail first comes to it.
-		size, there := srv.sizes[dir]
+		// A mailbox has no Maildir until mail first comes to it.
+		there := !srv.missing[dir]
 		if ok && there {
-			it.Data = []capabilities.ItemData{{Name: "mail", Type: capabilities.ContentMailbox, Format: capabilities.FormatMaildir, SizeBytes: size}}
+			it.Data = []capabilities.ItemData{{Name: "mail", Type: capabilities.ContentMailbox, Format: capabilities.FormatMaildir, SizeBytes: srv.sizes[dir]}}
 		}
 		if keep(items, it) {
 			boxes[m.address] = true

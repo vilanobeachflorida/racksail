@@ -848,3 +848,45 @@ func TestNoApacheVirtualHosts(t *testing.T) {
 		t.Errorf("no warning says what the sites come over without: %+v", inv.Warnings)
 	}
 }
+
+// A du that doesn't finish, as one ended by the time a command has on a
+// server with much mail, leaves the Maildirs it didn't get to unsized,
+// and those still come over with their mail: only a Maildir du finished
+// without finding comes over empty.
+func TestMailWhenDuDoesntFinish(t *testing.T) {
+	imp, src := openOn(t, "192.0.2.22", fixtures.CWP(), Queries)
+	exec := src.Sim.Exec
+	src.Sim.Exec = func(argv []string, stdin []byte) (remote.SimOutput, bool) {
+		if strings.HasSuffix(argv[0], "/du") {
+			// ssh ended by the time limit before du printed a line.
+			return remote.SimOutput{Code: -1}, true
+		}
+		if exec == nil {
+			return remote.SimOutput{}, false
+		}
+		return exec(argv, stdin)
+	}
+	ctx := context.Background()
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := inv.Accounts[0].Items
+	jo := find(items, "mailbox:jo@example.com")
+	if jo == nil {
+		t.Fatal("jo@example.com isn't in the scan")
+	}
+	if _, has := jo.DataNamed("mail"); !has {
+		t.Errorf("jo@example.com has no mail to copy: %+v", jo.Data)
+	}
+	if slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.Contains(w.Message, "comes over empty") }) {
+		t.Errorf("a warning says a mailbox comes over empty: %+v", inv.Warnings)
+	}
+	ts, err := imp.Transfers(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(ts, func(tr hooks.ImportTransfer) bool { return tr.Item == "mailbox:jo@example.com" && tr.Data == "mail" }) {
+		t.Errorf("the transfers leave jo@example.com's mail behind: %+v", ts)
+	}
+}
