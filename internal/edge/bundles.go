@@ -376,11 +376,14 @@ func (k *certKeeper) bundleCertificates() []Certificate {
 	out := make([]Certificate, 0, len(k.bundles))
 	for _, b := range k.bundles {
 		c := Certificate{
-			Subject: b.hosts[0], Bundle: b.key, Names: slices.Clone(b.hosts), Source: "acme",
+			Subject: b.hosts[0], Bundle: b.key, Names: slices.Clone(b.hosts), Source: sourceOf(k.magic, b.hosts...),
 			Status: b.status, Error: b.err, Owners: []store.ID{b.owner},
 		}
-		if b.local {
+		switch {
+		case b.cert != nil && b.local:
 			c.Source = "local"
+		case b.cert != nil:
+			c.Source = "acme"
 		}
 		if b.cert != nil && b.cert.Leaf != nil {
 			leaf := b.cert.Leaf

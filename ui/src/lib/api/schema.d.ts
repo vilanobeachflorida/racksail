@@ -30948,10 +30948,10 @@ export interface components {
             /** @description Whether the edge obtains and renews it ahead of any visit, and so renews it when asked */
             renewable?: boolean;
             /**
-             * @description Where it comes from: a public authority over ACME, the edge's local authority, or an upload
+             * @description Where it comes from: a public authority over ACME, the edge's local authority, or an upload; left out while the edge doesn't know which authority takes its names
              * @enum {string}
              */
-            source: "acme" | "local" | "uploaded";
+            source?: "acme" | "local" | "uploaded";
             /**
              * @description Whether the edge has it: being obtained, valid, failing to be obtained, not there yet, or expired
              * @enum {string}

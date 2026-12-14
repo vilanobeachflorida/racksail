@@ -68,7 +68,7 @@ var tags = []string{"Edge"}
 type EdgeCertificate struct {
 	Subject   string     `json:"subject" doc:"What the edge keeps it under: a host name, an address, or an uploaded certificate's name"`
 	Names     []string   `json:"names,omitempty" doc:"The names and addresses it is for"`
-	Source    string     `json:"source" enum:"acme,local,uploaded" doc:"Where it comes from: a public authority over ACME, the edge's local authority, or an upload"`
+	Source    string     `json:"source,omitempty" enum:"acme,local,uploaded" doc:"Where it comes from: a public authority over ACME, the edge's local authority, or an upload; left out while the edge doesn't know which authority takes its names"`
 	Issuer    string     `json:"issuer,omitempty" doc:"Who issued it"`
 	NotBefore time.Time  `json:"notBefore,omitzero" doc:"When it starts being valid"`
 	NotAfter  time.Time  `json:"notAfter,omitzero" doc:"When it expires"`

@@ -20,9 +20,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/caddyserver/certmagic"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -1094,5 +1097,75 @@ func TestWakeProxy(t *testing.T) {
 	}
 	if err := (&WakeProxy{Upstream: "nowhere", IdleTimeout: time.Second, StartTimeout: time.Second}).Validate(); err == nil {
 		t.Error("an upstream that is neither a path nor host:port must be refused")
+	}
+}
+
+// A certificate the edge doesn't have yet comes from the first of its
+// issuers that takes its names, as certmagic picks it: the local CA for
+// names no public CA certifies, such as localhost and private addresses,
+// and a public CA over ACME for the rest. The list says so before the
+// certificate is there, and says nothing while the edge has no issuers,
+// or for names no one issuer takes together.
+func TestCertificatesComeFromTheIssuerThatTakesTheirNames(t *testing.T) {
+	ctx := context.Background()
+	owner := store.NewID("site")
+	routes := []Route{
+		{ID: "shop", Hosts: []string{"shop.example.com"}, Handler: Handler{Type: HandleRespond, Body: "shop"}},
+		{ID: "local", Hosts: []string{"localhost"}, Handler: Handler{Type: HandleRespond, Body: "local"}},
+	}
+	sources := func(certs []Certificate) map[string]string {
+		out := map[string]string{}
+		for _, c := range certs {
+			out[c.Subject] = c.Source
+		}
+		return out
+	}
+
+	idle, err := New(Options{StateDir: t.TempDir(), HTTP: "127.0.0.1:0", HTTPS: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := idle.table.SetRoutes(ctx, owner, routes); err != nil {
+		t.Fatal(err)
+	}
+	if got := sources(idle.Certificates(ctx)); len(got) != 2 || got["shop.example.com"] != "" || got["localhost"] != "" {
+		t.Errorf("an edge with no issuers yet says where certificates come from: %v", got)
+	}
+
+	// No public CA answers here, so the public name's certificate never
+	// comes.
+	te := startEdge(t, Options{Settings: Settings{CA: "https://127.0.0.1:1/directory"}})
+	if err := te.admin.SetRoutes(ctx, owner, routes); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	var magic *certmagic.Config
+	for deadline := time.Now().Add(10 * time.Second); magic == nil; time.Sleep(10 * time.Millisecond) {
+		if _, magic = te.tls(); magic == nil && time.Now().After(deadline) {
+			t.Fatal("the edge never set up its issuers")
+		}
+	}
+	for names, want := range map[string]string{
+		"localhost": "local", "10.0.0.5": "local", "printer.home.arpa": "local",
+		"shop.example.com": "acme", "*.example.com": "acme",
+		"shop.example.com localhost": "", "mail.example.com imap.example.com": "acme",
+	} {
+		if got := sourceOf(magic, strings.Fields(names)...); got != want {
+			t.Errorf("%s comes from %q, not %q", names, got, want)
+		}
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		certs := te.Certificates(ctx)
+		got := sources(certs)
+		if got["shop.example.com"] != "acme" || got["localhost"] != "local" {
+			t.Fatalf("sources = %v", got)
+		}
+		i := slices.IndexFunc(certs, func(c Certificate) bool { return c.Subject == "localhost" })
+		if certs[i].Status == CertValid {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("localhost never got its certificate: %+v", certs)
+		}
 	}
 }

@@ -74,7 +74,9 @@ function Row({ cert, canRenew }: { cert: Certificate; canRenew: boolean }) {
         <span className="min-w-0 flex-1 break-all font-medium text-sm" translate="no">
           {names.join(", ")}
         </span>
-        <Badge variant="neutral">{intl.formatMessage(m.source, { source: cert.source })}</Badge>
+        {cert.source ? (
+          <Badge variant="neutral">{intl.formatMessage(m.source, { source: cert.source })}</Badge>
+        ) : null}
         <StatusDot
           status={statusDots[cert.status]}
           label={intl.formatMessage(m.status, { status: cert.status })}

@@ -25223,7 +25223,7 @@
             "type": "boolean"
           },
           "source": {
-            "description": "Where it comes from: a public authority over ACME, the edge's local authority, or an upload",
+            "description": "Where it comes from: a public authority over ACME, the edge's local authority, or an upload; left out while the edge doesn't know which authority takes its names",
             "enum": [
               "acme",
               "local",
@@ -25249,7 +25249,6 @@
         },
         "required": [
           "subject",
-          "source",
           "status"
         ],
         "type": "object"

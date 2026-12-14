@@ -106,6 +106,32 @@ describe("the certificates page", () => {
     expect(within(list).queryByRole("button", { name: "Renew now" })).toBeNull();
   });
 
+  it("names where a certificate comes from only when the edge knows", async () => {
+    const api = fakeApi({
+      ...shell,
+      "GET /api/v1/edge/certificates": () =>
+        json({
+          certificates: [
+            { subject: "localhost", source: "local", status: "obtaining", renewable: true },
+            {
+              subject: "mail.example.com",
+              bundle: "svccert_01/bundle",
+              names: ["mail.example.com", "localhost"],
+              status: "failed",
+              error: "no issuer could certify mail.example.com, localhost",
+            },
+          ],
+        }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/settings/certificates" });
+    const list = await screen.findByRole("list", { name: "Certificates" });
+    const [mixed, local] = within(list).getAllByRole("listitem") as HTMLElement[];
+    expect(within(local as HTMLElement).getByText("Local authority")).toBeInTheDocument();
+    for (const source of ["Public authority", "Local authority", "Uploaded"]) {
+      expect(within(mixed as HTMLElement).queryByText(source)).toBeNull();
+    }
+  });
+
   it("says when the edge has none yet", async () => {
     const api = fakeApi({
       ...shell,
