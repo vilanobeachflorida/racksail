@@ -781,3 +781,40 @@ func TestWhatBelongsToNoAccount(t *testing.T) {
 		t.Errorf("the warnings of what belongs to no account are %q", said)
 	}
 }
+
+// A mailbox that forwards its mail, which CWP keeps as an alias of the
+// mailbox's own address, has the plan say the forward doesn't come over,
+// rather than come over as an alias the import leaves out, since the
+// address is a mailbox here. The address postfixadmin's automatic
+// replies go through is no forward.
+func TestMailboxForwards(t *testing.T) {
+	aliases, err := fs.ReadFile(fixtures.CWP(), "mysql/aliases.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := changed(t, map[string]string{"mysql/aliases.tsv": strings.Replace(string(aliases),
+		"jo@example.com\tjo@example.com\texample.com\n", "jo@example.com\tjo@example.com,jo.example@outside.example\texample.com\n"+
+			"sales@example.com\tsales#example.com@autoreply.cwp.example.net,sales@example.com\texample.com\n", 1)})
+	imp, _ := openOn(t, "192.0.2.20", files, Queries)
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	acme := inv.Accounts[0]
+	for _, key := range []string{"mail_alias:jo@example.com", "mail_alias:sales@example.com"} {
+		if a := find(acme.Items, key); a != nil {
+			t.Errorf("%s came over: %+v", key, a.MailAlias)
+		}
+	}
+	if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+		return w.Item == "mailbox:jo@example.com" && strings.Contains(w.Message, "jo.example@outside.example") && strings.Contains(w.Message, "doesn't come over")
+	}) {
+		t.Errorf("no warning says jo's forward doesn't come over: %+v", inv.Warnings)
+	}
+	if slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.Contains(w.Message, "autoreply") }) {
+		t.Errorf("a warning names the automatic replies' address: %+v", inv.Warnings)
+	}
+	if a := find(acme.Items, "mail_alias:billing@example.com"); a == nil {
+		t.Error("the forwarder billing@example.com didn't come over")
+	}
+}

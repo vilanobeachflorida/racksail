@@ -961,7 +961,7 @@ func (srv *server) mailItems(a account, items *[]capabilities.ArchiveItem, keep 
 		var dests []string
 		for _, g := range strings.Split(al.gotos, ",") {
 			g = strings.ToLower(strings.TrimSpace(g))
-			if g == al.address || g == "" {
+			if g == al.address || g == "" || autoreplyAddress(g) {
 				continue
 			}
 			if !capabilities.ValidEmail(g) {
@@ -973,6 +973,13 @@ func (srv *server) mailItems(a account, items *[]capabilities.ArchiveItem, keep 
 		if len(dests) == 0 {
 			// A mailbox's alias to itself, which postfixadmin keeps for
 			// every mailbox.
+			continue
+		}
+		if boxes[al.address] {
+			// A mailbox's forward, which an alias of the mailbox's own
+			// address can't be here.
+			srv.warn(source.Key(capabilities.ItemMailbox, al.address), "%s forwards its mail to %s, which doesn't come over; set the forward up again in the mailbox's settings",
+				al.address, strings.Join(dests, ", "))
 			continue
 		}
 		keep(items, capabilities.ArchiveItem{Type: capabilities.ItemMailAlias, Key: source.Key(capabilities.ItemMailAlias, al.address), Title: al.address,
@@ -991,6 +998,15 @@ func (srv *server) mailItems(a account, items *[]capabilities.ArchiveItem, keep 
 		}
 		keep(items, capabilities.ArchiveItem{Type: capabilities.ItemAutoresponder, Key: source.Key(capabilities.ItemAutoresponder, v.address), Title: v.address, Autoresponder: ar})
 	}
+}
+
+// autoreplyAddress reports whether an alias's destination is the address
+// postfixadmin's automatic replies go through, jo#example.com at its
+// autoreply domain for jo@example.com. The reply comes over as one of its
+// own, so that address is no forward.
+func autoreplyAddress(a string) bool {
+	local, domain, _ := strings.Cut(a, "@")
+	return strings.Contains(local, "#") && strings.HasPrefix(domain, "autoreply.")
 }
 
 func oneLine(s string, n int) string {
