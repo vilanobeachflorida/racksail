@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -130,5 +132,71 @@ func TestServingServerServesTheWholeDocument(t *testing.T) {
 	}
 	if n == 0 {
 		t.Fatal("the document has no operations")
+	}
+}
+
+// Whatever asks for the document while it is being written, or for the
+// server that documents every operation while it is being built, as the
+// operations catalog does, gets that one: requests that come at once build
+// it once. Nothing keeps it, so a request that comes after builds it again.
+func TestDocumentationIsBuiltOnceForWhateverAsksMeanwhile(t *testing.T) {
+	s := newServer()
+	build := s.documented.build
+	var builds atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	s.documented.build = func() *Server {
+		if builds.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		return build()
+	}
+	const requests = 8
+	served := make([]string, requests)
+	var wg sync.WaitGroup
+	serve := func(i int) {
+		defer wg.Done()
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("request %d for the document: %d", i, rec.Code)
+		}
+		served[i] = rec.Body.String()
+	}
+	var catalog []Operation
+	wg.Add(1)
+	go serve(0)
+	<-started
+	wg.Add(requests)
+	for i := 1; i < requests; i++ {
+		go serve(i)
+	}
+	go func() {
+		defer wg.Done()
+		catalog = s.Catalog()
+	}()
+	waited := waiting(&s.document, requests-1) && waiting(&s.documented, 1)
+	close(release)
+	wg.Wait()
+	if !waited {
+		t.Fatal("what asked while the document was being built didn't wait for it")
+	}
+	if n := builds.Load(); n != 1 {
+		t.Errorf("%d requests and the catalog built %d documented servers, want 1", requests, n)
+	}
+	doc, err := build().OpenAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, body := range served {
+		if body != string(doc) {
+			t.Errorf("request %d got a document other than a documented server's", i)
+		}
+	}
+	if len(catalog) == 0 {
+		t.Error("the catalog is empty")
+	}
+	if again, err := s.OpenAPI(); err != nil || string(again) != string(doc) || builds.Load() != 2 {
+		t.Errorf("a request after the build got the same document %t (%v) from %d builds, want it from a second", string(again) == string(doc), err, builds.Load())
 	}
 }

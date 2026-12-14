@@ -158,6 +158,10 @@ type Server struct {
 	// operations is the operations catalog, built the first time it is
 	// asked for.
 	operations func() []Operation
+	// documented builds the server that documents every operation, and
+	// document the API document, when they are asked for (documentation).
+	documented shared[*Server]
+	document   shared[openAPIDocument]
 	// catalog is the answer of GET /events/types.
 	catalog eventCatalog
 	// crossOrigin keeps other sites' pages from changing anything with the
@@ -237,6 +241,13 @@ func New(opts Options) *Server {
 	}
 	s.following = &following{closing: closing, ids: opts.Identity}
 	s.operations = sync.OnceValue(func() []Operation { return Catalog(s.documentation().api.OpenAPI()) })
+	s.documented.build = func() *Server {
+		return New(Options{Modules: opts.Modules, Services: &modules.Services{Kinds: kinds}, Documented: true})
+	}
+	s.document.build = func() openAPIDocument {
+		doc, err := json.MarshalIndent(s.documentation().api.OpenAPI(), "", "  ")
+		return openAPIDocument{doc, err}
+	}
 	if noSignIn && opts.Services.Store != nil {
 		opts.Log.Error("the panel has no way to sign anyone in, so it refuses every request that needs a signed-in user")
 	}
@@ -322,20 +333,42 @@ func (s *Server) unmatched(w http.ResponseWriter, r *http.Request) {
 // API returns the Huma API, for registering operations.
 func (s *Server) API() huma.API { return s.api }
 
-// OpenAPI returns the OpenAPI document.
+// openAPIDocument is the API document as it is served, or why it couldn't
+// be written.
+type openAPIDocument struct {
+	doc []byte
+	err error
+}
+
+// OpenAPI returns the OpenAPI document. Whatever asks for it while it is
+// being written gets the same one, so callers mustn't change it.
 func (s *Server) OpenAPI() ([]byte, error) {
-	return json.MarshalIndent(s.documentation().api.OpenAPI(), "", "  ")
+	d := s.document.get()
+	return d.doc, d.err
 }
 
 // documentation returns a server that documents every operation: this one
 // when it does, otherwise one built like it. Modules don't use their
 // services while they register operations, and only keep services that
 // hold a store, so it needs none but the kinds.
+//
+// The panel's server builds it when something asks: the API document, the
+// operations catalog its screens load, or the assistant's tools. Building
+// it and writing the document out take a fraction of a second and about
+// 85 MiB of heap at their height, so whatever asks while they are under
+// way waits for them, and requests that come at once cost one of each.
+//
+// Nothing keeps either. The server holds about 25 MiB, four times the rest
+// of the panel's API, and nearly every panel builds one when its home
+// screen first loads the catalog, which keeps only what it needs of it, as
+// the tools do; the document, nearly 6 MB, is seldom asked for. Keeping
+// them would hold that memory for as long as the panel runs, to spare a
+// rare later request a fraction of a second.
 func (s *Server) documentation() *Server {
 	if s.opts.Documented {
 		return s
 	}
-	return New(Options{Modules: s.opts.Modules, Services: &modules.Services{Kinds: s.kinds}, Documented: true})
+	return s.documented.get()
 }
 
 // moduleAPI is the API a server gives modules to register their operations
