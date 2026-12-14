@@ -101,7 +101,8 @@ var EnsureFilesystem = Register(Def[FilesystemInput, Result]{
 	Name:    "EnsureFilesystem",
 	Summary: "Make a pool's filesystem on its devices",
 	Description: "Wipes devices nothing uses and makes a filesystem with the given label on them, one Btrfs filesystem across several or XFS or ext4 on one. " +
-		"Devices that already hold the filesystem with that label are left as they are, so a pool's disks are only ever formatted once.",
+		"Devices that already hold the filesystem with that label are left as they are, so a pool's disks are only ever formatted once, and a device " +
+		"that holds a filesystem with that label of another type is refused rather than formatted again.",
 	Effects: func(in FilesystemInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectStorage, Action: "format", Target: strings.Join(in.Devices, ","), Detail: in.Type, Destructive: true}}
 	},
@@ -116,9 +117,17 @@ var EnsureFilesystem = Register(Def[FilesystemInput, Result]{
 			if err != nil {
 				return Result{}, err
 			}
-			if st.found && st.fsType == in.Type && st.label == in.Label {
+			switch {
+			case st.found && st.fsType == in.Type && st.label == in.Label:
 				ours++
 				uuids[strings.ToLower(st.uuid)] = true
+			case st.found && st.fsType != "" && st.label == in.Label:
+				// The label is the pool's own name for the device, so the
+				// device was formatted for this very place already: another
+				// type asked for it means the settings changed, and
+				// formatting it again would erase what it holds.
+				return Result{}, ErrConflict.New("op", "EnsureFilesystem", "reason",
+					d+" holds the filesystem "+in.Label+" as "+st.fsType+", which formatting it as "+in.Type+" would erase")
 			}
 		}
 		if ours == len(in.Devices) && (in.Type != "btrfs" || len(uuids) == 1) {

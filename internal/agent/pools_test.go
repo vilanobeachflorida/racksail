@@ -582,6 +582,49 @@ func TestVolumeOperations(t *testing.T) {
 	}
 }
 
+// A device that holds a pool's filesystem keeps it: asked for another
+// type under the same label, as settings that changed would ask, the
+// operation refuses rather than wipe what the device holds, in a preview
+// too.
+func TestEnsureFilesystemFormatsADeviceOnlyOnce(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	ext4 := FilesystemInput{Devices: []string{diskA}, Type: "ext4", Label: "rs0123456789"}
+	if res, err := EnsureFilesystem.Call(ctx, c, ext4, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("format = %+v, %v", res, err)
+	}
+	uuidOf := func() string {
+		disks, err := m.Backend().Disks.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range disks {
+			if d.ByID == diskA {
+				return d.FSType + " " + d.UUID
+			}
+		}
+		t.Fatal("no disk A")
+		return ""
+	}
+	before := uuidOf()
+	xfs := ext4
+	xfs.Type = "xfs"
+	for _, check := range []bool{true, false} {
+		if _, err := EnsureFilesystem.Call(ctx, c, xfs, CallOptions{Check: check}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "would erase") {
+			t.Errorf("formatting it again as xfs (check %v): %v", check, err)
+		}
+	}
+	if after := uuidOf(); after != before {
+		t.Errorf("the device went from %s to %s", before, after)
+	}
+	// Under another label it is a device nothing claims, which a new pool
+	// formats.
+	xfs.Label = "rs9876543210"
+	if res, err := EnsureFilesystem.Call(ctx, c, xfs, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("format under another label = %+v, %v", res, err)
+	}
+}
+
 func TestDegradedBtrfsMount(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)

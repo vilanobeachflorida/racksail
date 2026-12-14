@@ -29056,7 +29056,7 @@
     },
     "/v1/ops/EnsureFilesystem": {
       "post": {
-        "description": "Wipes devices nothing uses and makes a filesystem with the given label on them, one Btrfs filesystem across several or XFS or ext4 on one. Devices that already hold the filesystem with that label are left as they are, so a pool's disks are only ever formatted once.",
+        "description": "Wipes devices nothing uses and makes a filesystem with the given label on them, one Btrfs filesystem across several or XFS or ext4 on one. Devices that already hold the filesystem with that label are left as they are, so a pool's disks are only ever formatted once, and a device that holds a filesystem with that label of another type is refused rather than formatted again.",
         "operationId": "EnsureFilesystem",
         "parameters": [
           {

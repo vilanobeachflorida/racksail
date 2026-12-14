@@ -468,6 +468,7 @@ var (
 
 func poolDefaults(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus]) error {
 	s := &obj.Spec
+	keepWhatWasMade(ctx, obj)
 	data := 0
 	for i := range s.Disks {
 		if s.Disks[i].Role == "" {
@@ -521,6 +522,42 @@ func poolDefaults(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus]) 
 		s.Scrub = defaultScrub
 	}
 	return nil
+}
+
+// keepWhatWasMade fills in, for new settings that leave them out, what the
+// pool was made with and can't change: the filesystem its disks were
+// formatted with, how it keeps its data across them, whether it took disks
+// in, and each disk's role and, in a parity pool, its name, which is where
+// it is mounted and how SnapRAID knows it. Choosing them again from the
+// settings as they are now would format a parity pool's disks with
+// another filesystem, or swap their names, which formats them too.
+func keepWhatWasMade(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus]) {
+	was, ok := store.Previous(ctx, obj)
+	s := &obj.Spec
+	if !ok || was.Type != s.Type {
+		return
+	}
+	if s.FileSystem == "" {
+		s.FileSystem = was.FileSystem
+	}
+	if s.Layout == "" {
+		s.Layout = was.Layout
+	}
+	if s.Import == nil {
+		s.Import = was.Import
+	}
+	for i := range s.Disks {
+		j := slices.IndexFunc(was.Disks, func(d PoolDisk) bool { return d.Serial == s.Disks[i].Serial })
+		if j < 0 {
+			continue
+		}
+		if s.Disks[i].Role == "" {
+			s.Disks[i].Role = was.Disks[j].Role
+		}
+		if s.Disks[i].Slot == "" && s.Type == TypeParity {
+			s.Disks[i].Slot = was.Disks[j].Slot
+		}
+	}
 }
 
 func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStatus]) error {
@@ -680,8 +717,15 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 		if (s.Import == nil) != (old.Spec.Import == nil) {
 			bad("spec.import", "whether a pool took disks in can't change")
 		}
-		if s.Type != TypeParity && s.FileSystem != old.Spec.FileSystem {
+		switch {
+		case s.FileSystem == old.Spec.FileSystem:
+		case s.Type != TypeParity:
 			bad("spec.fileSystem", "the filesystem on an array can't change")
+		case !(old.Spec.ReadOnly && s.ReadOnly):
+			// A parity pool formats its disks and its parity disks with it,
+			// so another one would format them again. A pool taken in that
+			// is still read-only has formatted none of them yet.
+			bad("spec.fileSystem", "the filesystem on a parity pool's disks can't change")
 		}
 		if !old.Spec.ReadOnly && s.ReadOnly && s.Import == nil {
 			bad("spec.readOnly", "only a pool that took disks in is read-only")
@@ -706,6 +750,16 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 			o := old.Spec.Disks[j]
 			if d.FileSystem != o.FileSystem || d.Partition != o.Partition || d.Encrypted != o.Encrypted || d.ZPool != o.ZPool || d.Joined != o.Joined {
 				bad(fmt.Sprintf("spec.disks[%d]", i), "a disk's filesystem, partition and encryption can't change")
+			}
+			// A parity pool's disk is mounted, labelled and known to SnapRAID
+			// by its name, and holds files or parity by its role: another
+			// name would have it formatted, and another role would put
+			// parity among the files or the files among the parity.
+			if s.Type == TypeParity && d.Slot != o.Slot {
+				bad(fmt.Sprintf("spec.disks[%d].slot", i), "a parity pool's disk keeps its name, "+o.Slot)
+			}
+			if s.Type == TypeParity && d.Role != o.Role {
+				bad(fmt.Sprintf("spec.disks[%d].role", i), "a parity pool's disk keeps its role, "+o.Role)
 			}
 		}
 	} else if s.ReadOnly && s.Import == nil {
