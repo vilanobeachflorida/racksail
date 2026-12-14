@@ -75,7 +75,7 @@ func (m *Module) agentOf(ctx context.Context, server store.ID) (agent.Client, er
 	// which could mean something else there than here, until it is
 	// upgraded; only upgrading it reaches it then.
 	if !upgrading(ctx) && (s.Status.Skew == SkewUnsupported || s.Status.Skew == SkewAhead) {
-		_, reason := SkewOf(updates.Build().Version, s.Status.Version)
+		_, reason := SkewOf(updates.Build().Version, s.Status.Version, s.Status.Protocol)
 		return nil, ErrSkew.New("server", s.Spec.Name, "version", s.Status.Version, "panel", updates.Build().Version, "reason", reason)
 	}
 	h, _ := m.running()
@@ -174,14 +174,21 @@ func measure(ctx context.Context, client agent.Client, st *ServerStatus) error {
 
 // versionOf asks a server's agent which release it runs.
 func versionOf(ctx context.Context, client agent.Client) string {
+	health, _ := healthOf(ctx, client)
+	return health.Version
+}
+
+// healthOf asks a server's agent which release it runs and which version of
+// the agent protocol it speaks, and false when it doesn't say.
+func healthOf(ctx context.Context, client agent.Client) (agent.Health, bool) {
 	if h, ok := client.(interface {
 		Health(ctx context.Context) (agent.Health, error)
 	}); ok {
 		if health, err := h.Health(ctx); err == nil {
-			return health.Version
+			return health, true
 		}
 	}
-	return ""
+	return agent.Health{}, false
 }
 
 // serverReconciler keeps the hub running while the cluster has servers,
@@ -264,12 +271,12 @@ func (r *serverReconciler) Apply(ctx context.Context, obj *store.Object[ServerSp
 		if err == nil {
 			callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			err = measure(callCtx, client, &st)
-			if v := versionOf(callCtx, client); v != "" {
-				st.Version = v
+			if health, ok := healthOf(callCtx, client); ok && health.Version != "" {
+				st.Version, st.Protocol = health.Version, health.Protocol
 			}
 			cancel()
 		}
-		skew, reason := SkewOf(updates.Build().Version, st.Version)
+		skew, reason := SkewOf(updates.Build().Version, st.Version, st.Protocol)
 		st.Skew = skew
 		switch {
 		case err != nil:

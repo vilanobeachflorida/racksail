@@ -685,6 +685,34 @@ func TestPairWithServerRemoved(t *testing.T) {
 	}
 }
 
+// A server whose agent speaks another major version of the agent protocol
+// gets no calls but the upgrade, even on a release the panel otherwise
+// works with, and the refusal says why.
+func TestServerOfAnotherProtocolGetsNoCalls(t *testing.T) {
+	ctx := t.Context()
+	e, m := apiEnv(t)
+	web2 := store.NewID(Server.Info().Prefix)
+	joined := time.Now().UTC()
+	version := updates.Build().Version
+	skew, reason := SkewOf(version, version, "2.2.0")
+	if skew != SkewUnsupported {
+		t.Fatalf("a server of the panel's release whose agent speaks protocol 2.2.0 stands %q", skew)
+	}
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{
+			Meta:   store.Meta{ID: web2, Kind: Server.Name(), Scope: store.ServerScope()},
+			Spec:   modulestest.JSON(t, ServerSpec{Name: "web2", Address: "10.0.0.12", Roles: []string{RoleWeb}}),
+			Status: modulestest.JSON(t, ServerStatus{JoinedAt: &joined, Online: true, Version: version, Protocol: "2.2.0", Skew: skew}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := m.agentOf(ctx, web2)
+	if !ErrSkew.Is(err) || !strings.Contains(err.Error(), reason) || !strings.Contains(reason, "agent protocol") {
+		t.Errorf("calling a server whose agent speaks another protocol: %v", err)
+	}
+}
+
 // An account moves only to a server on the panel's release, which can put
 // its copies in place.
 func TestMoveRefusesServerBehind(t *testing.T) {

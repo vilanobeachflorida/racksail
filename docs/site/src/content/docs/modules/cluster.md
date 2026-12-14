@@ -61,7 +61,7 @@ Monitoring records whether each server answers and how much room it has (`racksa
 
 ## Placement
 
-**Multi-server → Placement** shows where the next account goes and every server ranked for it, with why the others can't take one. When none can, it says which server comes closest and what keeps it from taking one. A server is passed over while it is drained, doesn't answer, lacks the role or a label the settings ask for, has as many accounts as it may, or has less free memory or disk than the settings keep in reserve, 10% and 15% unless you change them. Its release must also be the panel's or one minor release behind.
+**Multi-server → Placement** shows where the next account goes and every server ranked for it, with why the others can't take one. When none can, it says which server comes closest and what keeps it from taking one. A server is passed over while it is drained, doesn't answer, lacks the role or a label the settings ask for, has as many accounts as it may, or has less free memory or disk than the settings keep in reserve, 10% and 15% unless you change them. Its release must also be the panel's or one minor release behind, with an agent that speaks the panel's major version of the agent protocol.
 
 The placement settings, under **Settings → Placement** or **Placement settings** on the placement screen, choose how accounts are spread:
 
@@ -133,7 +133,7 @@ The command does each step through the agent's operations, in its own process, s
 
 ## Versions and upgrades
 
-Each server's release is checked against the panel's. Upgrade the panel first, then the servers one at a time: a server one minor release behind the panel keeps working meanwhile, since the agent protocol only ever adds operations, though accounts move only to servers on the panel's release. A server further behind, of another major release or newer than the panel shows **Too far apart** or **Newer than the panel**; placement passes it over, and the panel makes no calls to it but the upgrade until it is upgraded.
+Each server's release is checked against the panel's, and the version of the agent protocol its agent speaks against the panel's. Upgrade the panel first, then the servers one at a time: a server one minor release behind the panel keeps working meanwhile, though accounts move only to servers on the panel's release. Within a major version the agent protocol only adds operations, and where a server's agent lacks one the panel needs, the panel makes do with what that agent has, as uploads do. A server whose agent speaks another major version of the protocol, whatever its release, and one further behind, of another major release or newer than the panel, shows **Too far apart** or **Newer than the panel**; placement passes it over, and the panel makes no calls to it but the upgrade until it is upgraded.
 
 **Upgrade** on a server's screen installs the panel's own release there; its preview lists the download, the snapshots and the restart on that server. The server's agent downloads the binary for its architecture, checks it against the release's signed manifest, takes snapshots of the system first and puts the old binary back by itself if the new one doesn't come back healthy. The panel waits up to five minutes for the agent to reconnect on the new release. A panel running a development build can't upgrade servers, since only a published release can be installed.
 

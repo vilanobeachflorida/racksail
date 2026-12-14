@@ -48,7 +48,7 @@ func (m *Module) upgrade(ctx context.Context, obj *store.Object[ServerSpec, Serv
 	}
 	if current := versionOf(ctx, client); current != "" {
 		out.From = current
-		if skew, _ := SkewOf(panel, current); skew == SkewSame && strings.TrimPrefix(current, "v") == strings.TrimPrefix(panel, "v") {
+		if skew, _ := SkewOf(panel, current, ""); skew == SkewSame && strings.TrimPrefix(current, "v") == strings.TrimPrefix(panel, "v") {
 			out.To = current
 			return out, nil
 		}
