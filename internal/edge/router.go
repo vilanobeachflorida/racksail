@@ -286,17 +286,34 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 		io.WriteString(tw, body)
 		return nil
 	}
-	page := PageError
-	switch status {
-	case http.StatusNotFound:
-		page = PageNotFound
-	case http.StatusForbidden:
-		page = PageForbidden
-	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		page = PageUnavailable
-	}
-	writePage(tw, r, e.table.lookOf(served), status, page)
+	writePage(tw, r, e.table.lookOf(served), status, pageFor(status))
 	return nil
+}
+
+// pageFor picks the page that says what went wrong when a route's handler
+// fails with status: the problem's own where the edge's handlers have one,
+// or else whether the request or the site was at fault.
+func pageFor(status int) string {
+	switch status {
+	case http.StatusNotFound, http.StatusGone:
+		return PageNotFound
+	case http.StatusForbidden:
+		return PageForbidden
+	case http.StatusUnauthorized:
+		return PagePassword
+	case http.StatusMethodNotAllowed:
+		return PageMethod
+	case http.StatusRequestEntityTooLarge:
+		return PageTooLarge
+	case http.StatusTooManyRequests:
+		return PageRateLimited
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return PageUnavailable
+	}
+	if status < 500 {
+		return PageBadRequest
+	}
+	return PageError
 }
 
 // logAccess writes a request a route answered to its owner's access log.
