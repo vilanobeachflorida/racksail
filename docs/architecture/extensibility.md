@@ -50,7 +50,7 @@ Authentication, authorization checks, the audit log, minimum sandbox settings an
 
 Rules are one-line policies written in CEL (Common Expression Language), stored as `core.policy` resources and evaluated inside the panel. CEL has no loops, side effects or network access, and every evaluation has a cost limit.
 
-- **Validate rules** deny a change with a message: `resource.kind == "web.site" && resource.spec.domains.exists(d, d.endsWith(".invalid"))`.
+- **Validate rules** deny a change with a message: `resource.kind == "web.site" && resource.spec.domains.exists(d, d.name.endsWith(".invalid"))`.
 - **Default rules** fill or override fields on create: every new site gets security headers; every mailbox gets a 5 GB quota unless the plan says otherwise.
 - Variables: `request` (operation, actor, source), `resource`, `oldResource`, `account`, `plan`, `user`, `server`.
 - Scopes: server-wide (admins), reseller, or account.

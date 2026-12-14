@@ -66,7 +66,7 @@ permissions:
 name: No .invalid domains
 type: validate
 kinds: [web.site]
-expression: 'resource.spec.domains.exists(d, d.endsWith(".invalid"))'
+expression: 'resource.spec.domains.exists(d, d.name.endsWith(".invalid"))'
 message: Sites can't use .invalid domains.
 `,
 		Answers: `

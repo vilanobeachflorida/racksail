@@ -32,7 +32,7 @@ Refuse sites on `.invalid` domains:
 name: No .invalid domains
 type: validate
 kinds: [web.site]
-expression: resource.spec.domains.exists(d, d.endsWith(".invalid"))
+expression: resource.spec.domains.exists(d, d.name.endsWith(".invalid"))
 message: Sites can't use .invalid domains.
 enabled: true
 ```
@@ -60,7 +60,7 @@ enabled: true
 | `user` | Who makes the change: `type`, `id`, `name`, `user`, `source` and `roles` |
 | `server` | The machine: `hostname`, `fqdn`, `arch`, `memoryBytes`, `cpus`, `kernel`, `os` and `virtualization` |
 
-Specs are JSON documents, so every variable is dynamic: `resource.spec.domains` is whatever list the kind keeps there. The [API reference](../../api/reference/) shows what each kind's spec holds. Besides CEL's standard functions and macros (`exists`, `all`, `filter`, `map` and the rest), expressions can use CEL's string, list, set and math extensions, and optional values: `resource.spec.?quota.orValue(0)`.
+Specs are JSON documents, so every variable is dynamic: `resource.spec.domains` is whatever list the kind keeps there, which for a site is a list of objects that each have the domain's `name`. The [API reference](../../api/reference/) shows what each kind's spec holds, and trying a rule on a spec of that shape shows whether it reads each field the right way. Besides CEL's standard functions and macros (`exists`, `all`, `filter`, `map` and the rest), expressions can use CEL's string, list, set and math extensions, and optional values: `resource.spec.?quota.orValue(0)`.
 
 A validate rule's expression must give `true` or `false`. A default rule's expressions give the value of their field; `field` is a dotted path into the spec, and the objects on the way are created. Unless `override` is set, a field the request already gave a value keeps it.
 
@@ -94,19 +94,22 @@ A rule that doesn't compile can't be saved: the panel says which part of the exp
 The tester is in the API too:
 
 ```sh
-curl -H "Authorization: Bearer $RACKSAIL_TOKEN" -X POST https://panel.example.com:8443/api/v1/rules/test -d '{
+curl -X POST https://panel.example.com:8443/api/v1/rules/test \
+  -H "Authorization: Bearer $RACKSAIL_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
   "rule": {"name": "No .invalid domains", "type": "validate", "kinds": ["web.site"],
-           "expression": "resource.spec.domains.exists(d, d.endsWith(\".invalid\"))",
+           "expression": "resource.spec.domains.exists(d, d.name.endsWith(\".invalid\"))",
            "message": "Sites can'\''t use .invalid domains."},
   "owner": {"level": "server"},
   "operation": "create", "kind": "web.site", "scope": {"level": "account", "id": "acct_..."},
-  "spec": {"domains": ["shop.example.com", "shop.invalid"]}
+  "spec": {"domains": [{"name": "shop.example.com"}, {"name": "shop.invalid"}]}
 }'
 ```
 
 ```json
 {"applies": true, "refused": true, "message": "Sites can't use .invalid domains.",
- "cost": 16, "costLimit": 100000, "points": ["web.site.*.validate"]}
+ "cost": 18, "costLimit": 100000, "points": ["web.site.*.validate"]}
 ```
 
 ## Managing rules
