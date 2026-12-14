@@ -246,7 +246,7 @@ func printOutputs(w io.Writer, raw []byte, format string) error {
 			if err != nil {
 				return err
 			}
-			if err := printTable(w, v, nil); err != nil {
+			if err := printTable(w, v, nil, nil); err != nil {
 				return err
 			}
 			continue

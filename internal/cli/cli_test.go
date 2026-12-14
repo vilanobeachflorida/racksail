@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -842,6 +843,82 @@ func TestEveryPage(t *testing.T) {
 
 // Tables put the most telling columns first; YAML and JSON keep the
 // panel's order.
+// The list of modules names each by the id the module commands take, and
+// says what it needs and costs, as the modules page does, rather than the
+// fields a list of anything else would show.
+func TestModuleList(t *testing.T) {
+	isolate(t)
+	p := newPanel(t)
+	p.json("GET /api/v1/modules", http.StatusOK, `{"modules":[
+		{"manifest":{"id":"ai","name":"Assistant","cost":{"idleMemoryMB":0,"activeMemoryMB":1536,"diskMB":4096}},"resource":"mod_1",
+			"enabled":false,"state":"off","usage":{"resources":0},"needs":["containers"],"arch":"arm64"},
+		{"manifest":{"id":"mail","name":"Mail","cost":{"idleMemoryMB":64,"activeMemoryMB":512,"diskMB":300}},"resource":"mod_2",
+			"enabled":true,"state":"active","usage":{"resources":12,"kinds":{"mail.mailbox":12}},"suspends":true,"arch":"arm64"}]}`)
+	out, err := runWith(t, binaryDocument, "", "module", "list", "--server", p.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 3 || fields(lines[0]) != "ID NAME STATE NEEDS IDLE MEMORY ACTIVE MEMORY DISK RESOURCES" {
+		t.Fatalf("table =\n%s", out)
+	}
+	for i, want := range []string{"ai Assistant off containers 0 B 1.5 GiB 4 GiB 0", "mail Mail active 64 MiB 512 MiB 300 MiB 12"} {
+		if got := fields(lines[i+1]); got != want {
+			t.Errorf("row %d = %q, want %q", i+1, got, want)
+		}
+	}
+
+	// What the list names a module is what its commands take.
+	p.json("GET /api/v1/modules/ai", http.StatusOK, `{"manifest":{"id":"ai","name":"Assistant"},"enabled":false,"state":"off","usage":{"resources":0}}`)
+	if out, err := runWith(t, binaryDocument, "", "module", "get", strings.Fields(lines[1])[0], "--server", p.URL); err != nil || !strings.Contains(out, "Assistant") {
+		t.Errorf("getting the module listed = %q, %v", out, err)
+	}
+}
+
+// The columns an operation's list is given are fields of the items it
+// answers, so renaming either can't leave the list showing nothing.
+func TestOperationColumnsAreAnswered(t *testing.T) {
+	raw, err := binaryDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, cols := range operationColumns {
+		i := slices.IndexFunc(doc.Operations, func(op *Operation) bool { return op.ID == id })
+		if i < 0 {
+			t.Errorf("columns are given to %s, which no operation is", id)
+			continue
+		}
+		answer, _ := doc.Operations[i].Success()
+		answer = doc.Resolve(answer)
+		var item *Schema
+		for _, field := range answer.Properties {
+			if field = doc.Resolve(field); field.Types.Is("array") {
+				item = doc.Resolve(field.Items)
+			}
+		}
+		if item == nil {
+			t.Errorf("%s answers no list", id)
+			continue
+		}
+		for _, c := range cols {
+			s := item
+			for _, part := range c.path {
+				if s = doc.Resolve(s.Properties[part]); s == nil {
+					break
+				}
+			}
+			if s == nil {
+				t.Errorf("the items %s answers have no %s, which its %s column shows", id, strings.Join(c.path, "."), c.header)
+			}
+		}
+	}
+}
+
 func TestOutputFormats(t *testing.T) {
 	isolate(t)
 	p := newPanel(t)
