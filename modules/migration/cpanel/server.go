@@ -109,20 +109,9 @@ func (im *Importer) mysql(ctx context.Context) *mysqlServer {
 
 // usersQuery names the query of Queries that reads the users' hashes on
 // a server of the version SELECT VERSION() answers with: users_password
-// on MariaDB before 10.4 and MySQL before 5.7, and users on later ones
-// and those whose version doesn't read as one.
+// where the hashes are in Password, and users elsewhere.
 func usersQuery(version string) string {
-	major, minor, _ := strings.Cut(majorMinor(version), ".")
-	x, err := strconv.Atoi(major)
-	y, err2 := strconv.Atoi(minor)
-	if err != nil || err2 != nil {
-		return "users"
-	}
-	before := 5*100 + 7
-	if strings.Contains(strings.ToLower(version), "mariadb") {
-		before = 10*100 + 4
-	}
-	if x*100+y < before {
+	if source.HashInPassword(version) {
 		return "users_password"
 	}
 	return "users"

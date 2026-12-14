@@ -1,10 +1,17 @@
 package generic
 
 import (
+	"context"
+	"io/fs"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote/remotetest"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
+	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration"
 )
 
 func TestGuessDomain(t *testing.T) {
@@ -47,4 +54,39 @@ func FuzzPHPMajorMinor(f *testing.F) {
 			t.Fatalf("%q read as %q", out, v)
 		}
 	})
+}
+
+// MariaDB before 10.4 and MySQL before 5.7 keep a database user's hash in
+// Password, where its secrets read it.
+func TestHashesInPassword(t *testing.T) {
+	const addr, hash = "192.0.2.121", "*0F2E8E1B0C6C4A1E3A2C5D6B7A8F9E0D1C2B3A4F"
+	files := remote.MemFS{}
+	err := fs.WalkDir(fixtures.Generic(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		files[p], err = fs.ReadFile(fixtures.Generic(), p)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["mysql/version.tsv"] = []byte("5.5.68-MariaDB\n")
+	files["mysql/databaseUsers.tsv"] = []byte("shop\tlocalhost\t\n")
+	files["mysql/databaseUsersPassword.tsv"] = []byte("shop\tlocalhost\t" + hash + "\n")
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, addr, files, Queries)
+	id := store.NewID("mig")
+	s, _ := source.Lookup(Name)
+	imp, err := s.Open(context.Background(), source.Env{Migration: id, Session: env.Dial(t, src, id),
+		Settings: source.Settings{SSH: &source.SSHSettings{Host: addr, User: "root", HostKey: src.Fingerprint}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := capabilities.ArchiveItem{Type: capabilities.ItemDatabaseUser, Key: source.Key(capabilities.ItemDatabaseUser, "shop"),
+		DatabaseUser: &capabilities.DatabaseUserItem{Engine: "mariadb", Username: "shop"}}
+	secrets, err := imp.(*Importer).Secrets(context.Background(), []capabilities.ArchiveItem{user})
+	if err != nil || len(secrets) != 1 || secrets[0].Name != "passwordHash" || secrets[0].Value != hash {
+		t.Errorf("shop's secrets = %+v, %v", secrets, err)
+	}
 }

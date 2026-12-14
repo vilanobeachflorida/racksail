@@ -106,6 +106,9 @@ var Queries = map[string]string{
 	"databaseUsersByDatabase": "SELECT u.login, u.db_id, a.type, a.password, b.dom_id, b.db_server_id, s.type FROM db_users u " +
 		"LEFT JOIN accounts a ON a.id = u.account_id LEFT JOIN data_bases b ON b.id = u.db_id LEFT JOIN DatabaseServers s ON s.id = b.db_server_id ORDER BY u.login",
 	"mysqlUsers": "SELECT User, Host, authentication_string FROM mysql.user ORDER BY User, Host",
+	// MariaDB before 10.4 and MySQL before 5.7 keep a password's hash in
+	// Password, and authentication_string only for other plugins.
+	"mysqlUsersPassword": "SELECT User, Host, IF(Password <> '', Password, authentication_string) FROM mysql.user ORDER BY User, Host",
 	"grants": "SELECT User, Host, Db, Select_priv, Insert_priv, Update_priv, Delete_priv, Create_priv, Drop_priv, Grant_priv, References_priv, Index_priv, " +
 		"Alter_priv, Create_tmp_table_priv, Lock_tables_priv, Create_view_priv, Show_view_priv, Create_routine_priv, Alter_routine_priv, Execute_priv, " +
 		"Event_priv, Trigger_priv FROM mysql.db ORDER BY User, Db",
@@ -121,7 +124,7 @@ var columns = map[string]int{
 	"version": 1, "subscriptions": 8, "plans": 2, "planLimits": 3, "domains": 9, "aliases": 4, "mail": 10, "forwards": 2,
 	"mailAliases": 2, "autoresponders": 4, "autorespondersWithoutEnd": 4, "catchAll": 3, "catchAllService": 3, "databases": 6, "databaseSizes": 2,
 	"databaseUsers": 7, "databaseUsersByDatabase": 7,
-	"mysqlUsers": 3, "grants": 22, "zones": 6, "records": 6, "certificates": 4, "certificateKeys": 2, "ftpUsers": 3,
+	"mysqlUsers": 3, "mysqlUsersPassword": 3, "grants": 22, "zones": 6, "records": 6, "certificates": 4, "certificateKeys": 2, "ftpUsers": 3,
 	"pgVersion": 1, "pgDatabases": 2, "pgPasswords": 2, "pgRoleHashes": 2,
 }
 
@@ -574,7 +577,11 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 
 	rows := map[string][][]string{}
 	for _, name := range scanQueries {
-		r, err := im.query(ctx, name)
+		asked := name
+		if v := rows["version"]; name == "mysqlUsers" && len(v) > 0 && source.HashInPassword(v[0][0]) {
+			asked = "mysqlUsersPassword"
+		}
+		r, err := im.query(ctx, asked)
 		if fb := fallbacks[name]; err != nil && fb != "" && !errors.Is(err, remote.ErrOutputCut) {
 			if older, ferr := im.query(ctx, fb); ferr == nil {
 				r, err = older, nil

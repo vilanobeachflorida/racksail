@@ -262,6 +262,29 @@ func DatabaseHash(h string) (string, bool) {
 	return "", false
 }
 
+// HashInPassword reports whether a MySQL or MariaDB server of the version
+// SELECT VERSION() answers with keeps a password's hash in mysql.user's
+// Password column, as MariaDB before 10.4 and MySQL before 5.7 do, with
+// authentication_string only for other plugins. One whose version doesn't
+// read as one counts as a later server, which on MySQL has no Password
+// column to ask for.
+func HashInPassword(version string) bool {
+	parts := strings.SplitN(strings.TrimSpace(version), ".", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	x, err := strconv.Atoi(parts[0])
+	y, err2 := strconv.Atoi(strings.TrimRightFunc(parts[1], func(r rune) bool { return r < '0' || r > '9' }))
+	if err != nil || err2 != nil {
+		return false
+	}
+	before := 5*100 + 7
+	if strings.Contains(strings.ToLower(version), "mariadb") {
+		before = 10*100 + 4
+	}
+	return x*100+y < before
+}
+
 var (
 	postgresSCRAM = lazyregexp.New(`^SCRAM-SHA-256\$[0-9]{1,7}:[A-Za-z0-9+/]{4,88}={0,2}\$[A-Za-z0-9+/]{4,88}={0,2}:[A-Za-z0-9+/]{4,88}={0,2}$`)
 	postgresMD5   = lazyregexp.New(`^md5[0-9a-f]{32}$`)

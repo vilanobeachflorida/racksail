@@ -38,11 +38,14 @@ const (
 // Queries are what the importer asks the source's database servers, by
 // name.
 var Queries = map[string]string{
-	"version":        "SELECT VERSION()",
-	"databases":      "SELECT s.SCHEMA_NAME, COALESCE(SUM(t.data_length + t.index_length), 0) FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.table_schema = s.SCHEMA_NAME WHERE s.SCHEMA_NAME NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys') GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME",
-	"databaseUsers":  "SELECT User, Host, authentication_string FROM mysql.user ORDER BY User, Host",
-	"databaseGrants": "SELECT User, Host, Db, Select_priv, Insert_priv, Update_priv, Delete_priv, Create_priv, Drop_priv, Grant_priv, References_priv, Index_priv, Alter_priv, Create_tmp_table_priv, Lock_tables_priv, Create_view_priv, Show_view_priv, Create_routine_priv, Alter_routine_priv, Execute_priv, Event_priv, Trigger_priv FROM mysql.db ORDER BY User, Db",
-	"pgDatabases":    "SELECT datname, pg_database_size(datname) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' ORDER BY datname",
+	"version":       "SELECT VERSION()",
+	"databases":     "SELECT s.SCHEMA_NAME, COALESCE(SUM(t.data_length + t.index_length), 0) FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.table_schema = s.SCHEMA_NAME WHERE s.SCHEMA_NAME NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys') GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME",
+	"databaseUsers": "SELECT User, Host, authentication_string FROM mysql.user ORDER BY User, Host",
+	// MariaDB before 10.4 and MySQL before 5.7 keep a password's hash in
+	// Password, and authentication_string only for other plugins.
+	"databaseUsersPassword": "SELECT User, Host, IF(Password <> '', Password, authentication_string) FROM mysql.user ORDER BY User, Host",
+	"databaseGrants":        "SELECT User, Host, Db, Select_priv, Insert_priv, Update_priv, Delete_priv, Create_priv, Drop_priv, Grant_priv, References_priv, Index_priv, Alter_priv, Create_tmp_table_priv, Lock_tables_priv, Create_view_priv, Show_view_priv, Create_routine_priv, Alter_routine_priv, Execute_priv, Event_priv, Trigger_priv FROM mysql.db ORDER BY User, Db",
+	"pgDatabases":           "SELECT datname, pg_database_size(datname) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' ORDER BY datname",
 	// Roles that sign in and own a database or were granted something on
 	// it, with what: ALL for its owner, CREATE, or CONNECT alone.
 	"pgDatabaseRoles": "SELECT r.rolname, d.datname, CASE WHEN d.datdba = r.oid THEN 'ALL' WHEN has_database_privilege(r.oid, d.oid, 'CREATE') THEN 'CREATE' ELSE 'CONNECT' END FROM pg_database d JOIN pg_roles r ON r.rolcanlogin AND NOT r.rolsuper WHERE NOT d.datistemplate AND (d.datdba = r.oid OR EXISTS (SELECT 1 FROM aclexplode(d.datacl) a WHERE a.grantee = r.oid)) ORDER BY r.rolname, d.datname",
@@ -663,7 +666,11 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 			}
 		}
 	}
-	if rows, err := im.query(ctx, "databaseUsers", 3); err == nil {
+	users := "databaseUsers"
+	if v, err := im.query(ctx, "version", 1); err == nil && len(v) > 0 && source.HashInPassword(v[0][0]) {
+		users = "databaseUsersPassword"
+	}
+	if rows, err := im.query(ctx, users, 3); err == nil {
 		for i := range rows {
 			rows[i] = []string{rows[i][0], rows[i][2]}
 		}

@@ -1371,3 +1371,50 @@ func BenchmarkInventory(b *testing.B) {
 		srv.inventory()
 	}
 }
+
+// MariaDB before 10.4 and MySQL before 5.7 keep a database user's hash in
+// Password, where it is read rather than made from the password Plesk
+// keeps.
+func TestHashesInPassword(t *testing.T) {
+	const hash = "*0F2E8E1B0C6C4A1E3A2C5D6B7A8F9E0D1C2B3A4F"
+	files := tree(t)
+	var blank, kept strings.Builder
+	for _, r := range source.ParseTSV(files["mysql/mysqlUsers.tsv"], 3) {
+		h := r[2]
+		if r[0] == "blog_user" {
+			h = hash
+		}
+		blank.WriteString(r[0] + "\t" + r[1] + "\t\n")
+		kept.WriteString(r[0] + "\t" + r[1] + "\t" + h + "\n")
+	}
+	files["mysql/version.tsv"] = []byte("10.3.39-MariaDB\n")
+	files["mysql/mysqlUsers.tsv"] = []byte(blank.String())
+	files["mysql/mysqlUsersPassword.tsv"] = []byte(kept.String())
+	imp, _ := openTree(t, "192.0.2.53", files)
+	ctx := context.Background()
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []capabilities.ArchiveItem
+	for _, a := range inv.Accounts {
+		items = append(items, a.Items...)
+	}
+	if u := find(items, "database_user:wp_user"); u == nil || !slices.Equal(u.DatabaseUser.Hosts, []string{"127.0.0.1", "localhost"}) {
+		t.Errorf("wp_user = %+v", u)
+	}
+	secrets, err := imp.Secrets(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range secrets {
+		got[s.Item+" "+s.Name] = s.Value
+	}
+	if h := got["database_user:blog_user passwordHash"]; h != hash {
+		t.Errorf("blog_user's hash = %q", h)
+	}
+	if h := got["database_user:wp_user passwordHash"]; h != "*B7B772FFE48A3D94B394E0F00371FFCD9B67D5E6" {
+		t.Errorf("wp_user's hash = %q", h)
+	}
+}

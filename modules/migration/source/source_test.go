@@ -222,3 +222,17 @@ func TestReadsHtaccess(t *testing.T) {
 		}
 	}
 }
+
+// MariaDB before 10.4 and MySQL before 5.7 keep a password's hash in
+// mysql.user's Password, and later ones in authentication_string.
+func TestHashInPassword(t *testing.T) {
+	for version, want := range map[string]bool{
+		"5.5.68-MariaDB": true, "10.3.39-MariaDB-0+deb10u2": true, "10.4.32-MariaDB-log": false, "10.11.6-MariaDB-0+deb12u1": false,
+		"11.4.2-MariaDB": false, "5.6.51": true, "5.6.51-91.0": true, "5.7.44-log": false, "8.0.36": false, "8.4.3": false,
+		"": false, "unknown": false, "10": false,
+	} {
+		if got := HashInPassword(version); got != want {
+			t.Errorf("HashInPassword(%q) = %v, want %v", version, got, want)
+		}
+	}
+}

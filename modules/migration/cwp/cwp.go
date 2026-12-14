@@ -804,20 +804,10 @@ func majorMinor(v string) string {
 
 // usersQuery names the query of Queries that reads the database users'
 // hashes on a server of the version SELECT VERSION() answers with:
-// databaseUsersPassword on MariaDB before 10.4 and MySQL before 5.7, and
-// databaseUsers on later ones and those whose version doesn't read as one.
+// databaseUsersPassword where the hashes are in Password, and
+// databaseUsers elsewhere.
 func usersQuery(version string) string {
-	major, minor, _ := strings.Cut(majorMinor(version), ".")
-	x, err := strconv.Atoi(major)
-	y, err2 := strconv.Atoi(minor)
-	if err != nil || err2 != nil {
-		return "databaseUsers"
-	}
-	before := 5*100 + 7
-	if strings.Contains(strings.ToLower(version), "mariadb") {
-		before = 10*100 + 4
-	}
-	if x*100+y < before {
+	if source.HashInPassword(version) {
 		return "databaseUsersPassword"
 	}
 	return "databaseUsers"
