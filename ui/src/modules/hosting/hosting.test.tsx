@@ -22,6 +22,7 @@ import { worstLine } from "./screens/customers";
 import { codeFrom, fromInput, toInput, withMeterAction } from "./screens/plan";
 import { words } from "./screens/reseller-edit";
 import EmailSettings, { emailTemplates, unknownVariables } from "./settings/emails";
+import AccountTab from "./tabs/account";
 import { loadHostingWords } from "./words";
 
 const messages = { ...messagesEntry, ...messagesRest };
@@ -753,6 +754,17 @@ describe("rewording a customer email", () => {
       owner: "server",
       subject: "Welcome, {name}",
     });
+
+    // Words with a variable the email doesn't have, or none at all, aren't sent.
+    await userEvent.type(subject, " {{plan} {{nope}");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview the change" }));
+    expect(within(dialog).getByText("One field needs attention.")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("This email has no {nope}. Use the variables above."),
+    ).toBeInTheDocument();
+    expect(subject).toHaveFocus();
+    await userEvent.clear(subject);
+    expect(within(dialog).getByText("Fill in this field.")).toBeInTheDocument();
   });
 });
 
@@ -1015,6 +1027,11 @@ describe("the plan and reseller editors", () => {
       },
     });
     renderShell({ modules: [hosting], messages: allMessages, path: "/hosting/plans/new", api });
+    // Sent before it's named, it says its name and code are missing.
+    await userEvent.click(await screen.findByRole("button", { name: "Preview the change" }));
+    expect(screen.getByText("2 fields need attention.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /^Name/ })).toHaveFocus();
+    expect(sent).toHaveLength(0);
     await userEvent.type(await screen.findByRole("textbox", { name: /^Name/ }), "Starter");
     await userEvent.type(await screen.findByRole("spinbutton", { name: "Disk space (GiB)" }), "10");
     await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
@@ -1138,5 +1155,104 @@ describe("the shell's new customer", () => {
   it("opens an account on a plan rather than a customer named new", async () => {
     show("/hosting/customers/new");
     expect(await screen.findByRole("heading", { name: "Open an account" })).toBeInTheDocument();
+  });
+
+  it("says what a new account still needs when it's sent without it", async () => {
+    const sent: unknown[] = [];
+    renderShell({
+      modules: [hosting],
+      messages: allMessages,
+      path: "/hosting/customers/new",
+      api: panel({
+        "POST /api/v1/hosting/provisioning/accounts": async (request) => {
+          sent.push(await request.json());
+          return json({ changeSet: changeSet({ title: "Open Acme" }) });
+        },
+      }),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Open an account" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /^Customer name/ }), "  ");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Preview the change" }));
+    expect(within(dialog).getByText("3 fields need attention.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: /^Customer name/ })).toHaveFocus();
+    expect(within(dialog).getByText("Choose one of the options.")).toBeInTheDocument();
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("an account without a plan", () => {
+  it("says to choose one when it's sent without one", async () => {
+    const sent: unknown[] = [];
+    const api = panel({
+      "GET /api/v1/kinds": () =>
+        json({
+          kinds: [
+            {
+              ...webhookKind,
+              name: "hosting.customer",
+              module: "hosting",
+              plural: "customers",
+              prefix: "cust",
+              scope: "account",
+              path: "/api/v1/hosting/customers",
+              actions: [],
+            },
+          ],
+        }),
+      "GET /api/v1/hosting/customers": () => json({ items: [] }),
+      "POST /api/v1/hosting/customers": async (request) => {
+        sent.push(await request.json());
+        return json(changeSet({ title: "Put New on a plan" }));
+      },
+    });
+    renderWithProviders(
+      <AccountTab
+        kind="core.account"
+        resource={{ ...account("acct_new", "New", "new"), scope: { level: "server" } }}
+      />,
+      { api, messages: { ...allMessages, ...screenCatalog } },
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Preview the change" }));
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Plan/ })).toHaveFocus();
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("a new reseller", () => {
+  it("says its name is missing when it's sent without one", async () => {
+    const sent: unknown[] = [];
+    renderShell({
+      modules: [hosting],
+      messages: allMessages,
+      path: "/hosting/resellers/new",
+      api: panel({
+        "GET /api/v1/kinds": () =>
+          json({
+            kinds: [
+              {
+                ...webhookKind,
+                name: "hosting.reseller",
+                module: "hosting",
+                plural: "resellers",
+                prefix: "rsl",
+                scope: "reseller",
+                path: "/api/v1/hosting/resellers",
+                actions: [],
+              },
+            ],
+          }),
+        "GET /api/v1/hosting/meters": () => json({ meters: [] }),
+        "POST /api/v1/hosting/resellers": async (request) => {
+          sent.push(await request.json());
+          return json(changeSet({ title: "Add the reseller" }));
+        },
+      }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Preview the change" }));
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+    // Its name comes first, before its name servers.
+    expect(screen.getAllByRole("textbox", { name: /^Name/ })[0]).toHaveFocus();
+    expect(sent).toEqual([]);
   });
 });

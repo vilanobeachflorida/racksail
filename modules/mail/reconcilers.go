@@ -107,8 +107,15 @@ func (r *serverReconciler) Apply(ctx context.Context, obj *store.Object[ServerSp
 	}
 	if !obj.Deleted() {
 		owner := capabilities.Owner{ID: obj.ID, Kind: kindServer, Scope: store.ServerScope()}
-		if err := r.m.fillRecords(ctx, "Add the mail hostname's records to the zones made after it", owner, r.m.hostRecords(ctx, svc.Store, obj.Spec)); err != nil && ctx.Err() == nil && svc.Log != nil {
-			svc.Log.Warn("adding the mail hostname's records to the zones that hold none of them", "error", err)
+		now := time.Now()
+		since := zonesSince(obj.Status.ZonesCheckedAt, obj.Status.Status, obj.CreatedAt, now)
+		st.ZonesCheckedAt = &now
+		if err := r.m.fillRecords(ctx, "Add the mail hostname's records to the zones made after it", owner, r.m.hostRecords(ctx, svc.Store, obj.Spec), since); err != nil {
+			// Asked about again next time.
+			st.ZonesCheckedAt = &since
+			if ctx.Err() == nil && svc.Log != nil {
+				svc.Log.Warn("adding the mail hostname's records to the zones that hold none of them", "error", err)
+			}
 		}
 	}
 	st.Hostname = hostnameOf(p.spec, r.m.cachedFacts(ctx))
@@ -403,8 +410,15 @@ func (r *domainReconciler) Apply(ctx context.Context, obj *store.Object[DomainSp
 	if obj.Spec.DNS != "manual" {
 		owner := capabilities.Owner{ID: obj.ID, Kind: obj.Kind, Scope: obj.Scope}
 		title := "Add the records of " + obj.Spec.Name + " to the zones made after it"
-		if err := r.m.fillRecords(ctx, title, owner, dnsRecords(render.Records(info.dns))); err != nil && ctx.Err() == nil && svc.Log != nil {
-			svc.Log.Warn("adding a mail domain's records to the zones that hold none of them", "domain", obj.Spec.Name, "error", err)
+		now := time.Now()
+		since := zonesSince(obj.Status.ZonesCheckedAt, obj.Status.Status, obj.CreatedAt, now)
+		st.ZonesCheckedAt = &now
+		if err := r.m.fillRecords(ctx, title, owner, dnsRecords(render.Records(info.dns)), since); err != nil {
+			// Asked about again next time.
+			st.ZonesCheckedAt = &since
+			if ctx.Err() == nil && svc.Log != nil {
+				svc.Log.Warn("adding a mail domain's records to the zones that hold none of them", "domain", obj.Spec.Name, "error", err)
+			}
 		}
 	}
 	st.DKIM = info.keys

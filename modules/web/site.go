@@ -468,6 +468,12 @@ type SiteStatus struct {
 	MeasuredAt *time.Time `json:"measuredAt,omitempty" doc:"When the site's disk use was last measured"`
 	// IncusAddress is where an Incus site's instance answers.
 	IncusAddress string `json:"incusAddress,omitempty" doc:"The address an Incus site's instance answers on"`
+	// Certificates are the uploaded certificates the site's routes serve
+	// names with, which a change to one of them reconciles the site for.
+	Certificates []store.ID `json:"certificates,omitempty" doc:"The uploaded certificates the site serves some of its names with"`
+	// ZonesCheckedAt is when the site last asked for its records in the
+	// zones made since it asked before; the next reconcile asks from then.
+	ZonesCheckedAt *time.Time `json:"zonesCheckedAt,omitempty" doc:"When the site last put its records in the zones made since it looked before"`
 }
 
 // RuntimeStatus is the runtime a site runs on.

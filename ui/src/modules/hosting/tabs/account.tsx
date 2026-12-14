@@ -16,6 +16,7 @@ import {
 } from "@/design/components/ui/select";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import type { ResourceContext } from "@/modules/types";
 import { customerState, useCustomerOf, usePlans, useUsage } from "../api";
@@ -35,6 +36,7 @@ function PutOnPlan({
 }) {
   const intl = useIntl();
   const t = intl.formatMessage;
+  const design = useDesignIntl();
   const api = useApi();
   const kind = useHostingKind("hosting.customer");
   const plans = usePlans(reseller ? `reseller:${reseller}` : "server");
@@ -73,7 +75,12 @@ function PutOnPlan({
     <Form className="flex flex-col gap-4" onSubmit={submit}>
       <p className="text-muted-foreground text-sm">{t(m("hosting.tab.noPlan"))}</p>
       <div className="grid gap-4 md:grid-cols-2">
-        <Field label={t(m("hosting.open.plan"))} required>
+        <Field
+          label={t(m("hosting.open.plan"))}
+          check={plan ? undefined : design.formatMessage(designWords.formEnum)}
+          required
+          requiredLabel={design.formatMessage(designWords.formRequiredMark)}
+        >
           {(control) => (
             <Select value={plan} onValueChange={setPlan}>
               <SelectTrigger {...control}>
@@ -95,7 +102,7 @@ function PutOnPlan({
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
       </div>
-      <Button type="submit" className="self-start" disabled={!plan}>
+      <Button type="submit" className="self-start">
         {t(m("hosting.preview"))}
       </Button>
       <ChangeDialog

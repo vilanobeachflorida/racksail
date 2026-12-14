@@ -11,6 +11,7 @@ import { Form } from "@/design/components/ui/form";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import type { Schemas } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { type Unit, useMeters, useReseller } from "../api";
@@ -43,6 +44,7 @@ export function words(text: string): string[] {
 export default function ResellerEditor() {
   const intl = useIntl();
   const t = intl.formatMessage;
+  const design = useDesignIntl();
   const api = useApi();
   const navigate = useNavigate();
   const params = useParams({ strict: false }) as { resellerId?: string };
@@ -150,15 +152,21 @@ export default function ResellerEditor() {
           </h1>
           <p className="text-muted-foreground text-sm">{t(m("hosting.reseller.editHelp"))}</p>
         </div>
-        <Button type="submit" form={formId} disabled={!draft.name.trim()}>
+        <Button type="submit" form={formId}>
           {t(m("hosting.preview"))}
         </Button>
       </header>
       <Form id={formId} className="flex flex-col gap-6" onSubmit={save}>
         <Section title={t(m("hosting.reseller.who"))}>
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label={t(m("hosting.reseller.name"))} required>
+            <Field
+              label={t(m("hosting.reseller.name"))}
+              check={draft.name.trim() ? undefined : design.formatMessage(designWords.formRequired)}
+              required
+              requiredLabel={design.formatMessage(designWords.formRequiredMark)}
+            >
               <Input
+                required
                 value={draft.name}
                 maxLength={128}
                 onChange={(e) => set({ name: e.target.value })}

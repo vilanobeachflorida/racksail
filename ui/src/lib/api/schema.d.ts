@@ -37468,6 +37468,11 @@ export interface components {
             records?: components["schemas"]["MailExpectedRecord"][] | null;
             /** @description Whether the DKIM key is older than the domain asks for */
             rotationDue?: boolean;
+            /**
+             * Format: date-time
+             * @description When the domain last put its records in the zones made since it looked before
+             */
+            zonesCheckedAt?: string;
         };
         /** @description New settings for a mail domain. */
         MailDomainUpdateRequest: {
@@ -38297,6 +38302,11 @@ export interface components {
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
             /** @description The state of each of the mail services */
             services?: components["schemas"]["MailServiceState"][] | null;
+            /**
+             * Format: date-time
+             * @description When the mail hostname's records last went into the zones made since they were looked for before
+             */
+            zonesCheckedAt?: string;
         };
         /** @description New settings for a mail server. */
         MailServerUpdateRequest: {
@@ -52653,7 +52663,7 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-            /** @description The account's sites that serve a name it is for, and so serve it while it is valid */
+            /** @description The account's sites that serve it, or a name it is for, and so serve it while it is valid */
             sites?: string[] | null;
         };
         /** @description New settings for a certificate. */
@@ -53902,6 +53912,8 @@ export interface components {
         WebSiteStatus: {
             /** @description The checksum of the app's release the site last deployed by itself, or tried to */
             attempted?: string;
+            /** @description The uploaded certificates the site serves some of its names with */
+            certificates?: string[] | null;
             /** @description Whether a staging site has been filled from its production site */
             cloned?: boolean;
             /** @description The error code that translates the message, when it has one */
@@ -53972,6 +53984,11 @@ export interface components {
             uptime?: components["schemas"]["WebUptimeSample"][] | null;
             /** @description The site's temporary address, which works before any domain points here */
             url?: string;
+            /**
+             * Format: date-time
+             * @description When the site last put its records in the zones made since it looked before
+             */
+            zonesCheckedAt?: string;
         };
         /** @description New settings for a site. */
         WebSiteUpdateRequest: {

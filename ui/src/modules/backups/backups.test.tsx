@@ -640,14 +640,23 @@ describe("the backups screens", () => {
         },
       }),
     });
-    await user.type(await screen.findByRole("textbox", { name: "Name" }), "vault");
     await user.click(await screen.findByRole("radio", { name: /An add-on's/ }));
+    // Sent with nothing filled in, it says what needs attention instead.
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    expect(screen.getByText("2 fields need attention.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+    expect(screen.getAllByText("Choose a provider").length).toBeGreaterThan(1);
+    expect(body).toBeUndefined();
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "vault");
     await user.click(screen.getByRole("combobox", { name: "Provider" }));
     await user.click(await screen.findByRole("option", { name: "Vault" }));
     expect(screen.getByText("Keeps backups in the vault.")).toBeInTheDocument();
     const settings = screen.getByRole("textbox", { name: "Settings" });
     await user.type(settings, "[[1]");
-    expect(screen.getByRole("button", { name: "Preview the change" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+    expect(settings).toHaveFocus();
+    expect(body).toBeUndefined();
     await user.clear(settings);
     await user.type(settings, '{{"folder": "web1"}');
     await user.type(screen.getByLabelText("Secret"), "open sesame");

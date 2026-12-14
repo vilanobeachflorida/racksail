@@ -214,11 +214,14 @@ function AddDiskForm({
           {intl.formatMessage(m("storage.pool.addErasesHelp"))}
         </Alert>
       ) : null}
-      <DialogFooter>
-        <Button type="submit" busy={busy} disabled={!serial}>
-          {intl.formatMessage(m("storage.action.preview"))}
-        </Button>
-      </DialogFooter>
+      {/* Without a disk to add there's nothing to preview, as the choice says. */}
+      {disks.length > 0 ? (
+        <DialogFooter>
+          <Button type="submit" busy={busy}>
+            {intl.formatMessage(m("storage.action.preview"))}
+          </Button>
+        </DialogFooter>
+      ) : null}
     </Form>
   );
 }
@@ -262,11 +265,13 @@ function ReplaceForm({
           {intl.formatMessage(m("storage.pool.replaceErasesHelp"))}
         </Alert>
       ) : null}
-      <DialogFooter>
-        <Button type="submit" busy={busy} disabled={!choice}>
-          {intl.formatMessage(m("storage.action.preview"))}
-        </Button>
-      </DialogFooter>
+      {disks.length > 0 ? (
+        <DialogFooter>
+          <Button type="submit" busy={busy}>
+            {intl.formatMessage(m("storage.action.preview"))}
+          </Button>
+        </DialogFooter>
+      ) : null}
     </Form>
   );
 }
@@ -399,7 +404,7 @@ function KeyForm({ preview, busy }: { preview: (key: string) => void; busy: bool
     <Form className="flex flex-col gap-4" onSubmit={submit}>
       <KeyFields onChange={setKey} />
       <DialogFooter>
-        <Button type="submit" busy={busy} disabled={!key}>
+        <Button type="submit" busy={busy}>
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>

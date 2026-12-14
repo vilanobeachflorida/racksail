@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import { provision, usePlans } from "./api";
@@ -59,6 +60,8 @@ export function OpenAccount({
   const api = useApi();
   const navigate = useNavigate();
   const t = intl.formatMessage;
+  const design = useDesignIntl();
+  const requiredLabel = design.formatMessage(designWords.formRequiredMark);
   // The account is opened as a customer of whoever opens it, the server's
   // own or a reseller's, so only their plans can take it.
   const { session } = useSession();
@@ -116,8 +119,14 @@ export function OpenAccount({
 
   const form = (
     <Form className="flex flex-col gap-4" onSubmit={submit}>
-      <Field label={t(m("hosting.open.name"))} required>
+      <Field
+        label={t(m("hosting.open.name"))}
+        check={draft.name.trim() ? undefined : design.formatMessage(designWords.formRequired)}
+        required
+        requiredLabel={requiredLabel}
+      >
         <Input
+          required
           value={draft.name}
           maxLength={128}
           onChange={(e) =>
@@ -128,8 +137,14 @@ export function OpenAccount({
           }
         />
       </Field>
-      <Field label={t(m("hosting.open.slug"))} description={t(m("hosting.open.slugHelp"))} required>
+      <Field
+        label={t(m("hosting.open.slug"))}
+        description={t(m("hosting.open.slugHelp"))}
+        required
+        requiredLabel={requiredLabel}
+      >
         <Input
+          required
           value={draft.slug}
           maxLength={16}
           pattern="[a-z][a-z0-9]{2,15}"
@@ -139,7 +154,12 @@ export function OpenAccount({
           }}
         />
       </Field>
-      <Field label={t(m("hosting.open.plan"))} required>
+      <Field
+        label={t(m("hosting.open.plan"))}
+        check={draft.plan ? undefined : design.formatMessage(designWords.formEnum)}
+        required
+        requiredLabel={requiredLabel}
+      >
         {(control) => (
           <Select value={draft.plan} onValueChange={(plan) => set({ plan })}>
             <SelectTrigger {...control}>
@@ -169,9 +189,7 @@ export function OpenAccount({
         <Button type="button" variant="outline" onClick={() => close(false)}>
           {t(m("hosting.cancel"))}
         </Button>
-        <Button type="submit" disabled={!draft.name.trim() || !draft.slug || !draft.plan}>
-          {t(m("hosting.preview"))}
-        </Button>
+        <Button type="submit">{t(m("hosting.preview"))}</Button>
       </div>
     </Form>
   );

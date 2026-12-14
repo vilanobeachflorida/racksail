@@ -781,6 +781,11 @@ describe("SFTP users", () => {
     });
     await user.click(await screen.findByRole("button", { name: "New SFTP user" }));
     const form = await screen.findByRole("dialog");
+    // Sent without a name, it says so and goes to it.
+    await user.click(within(form).getByRole("button", { name: "Preview the change" }));
+    expect(within(form).getByText("One field needs attention.")).toBeInTheDocument();
+    expect(within(form).getByRole("textbox", { name: "Name" })).toHaveFocus();
+    expect(sent.some((s) => s.method === "POST")).toBe(false);
     await user.type(within(form).getByRole("textbox", { name: "Name" }), "backup");
     expect(within(form).getByText("Signs in as shop-backup.")).toBeInTheDocument();
     await user.type(within(form).getByRole("textbox", { name: "Folder" }), "/backups/");

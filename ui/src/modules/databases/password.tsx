@@ -103,6 +103,11 @@ function Password({ resource }: ResourceContext) {
                     error: intl.formatMessage(m("databases.password.tooShort"), { min: minLength }),
                   }
                 : {})}
+              check={
+                tooShort
+                  ? intl.formatMessage(m("databases.password.tooShort"), { min: minLength })
+                  : undefined
+              }
             >
               {(control) => (
                 <Input
@@ -115,7 +120,7 @@ function Password({ resource }: ResourceContext) {
               )}
             </Field>
           ) : null}
-          <Button type="submit" className="self-start" disabled={tooShort}>
+          <Button type="submit" className="self-start">
             <KeyRound aria-hidden="true" />
             {intl.formatMessage(m("databases.password.submit"))}
           </Button>

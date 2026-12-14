@@ -290,6 +290,151 @@ func TestSitesGetRecordsInAZoneTheyDidntHearOf(t *testing.T) {
 	}
 }
 
+// A zone there before a site last looked is left to the people who keep
+// it, though it holds none of the site's records: the zone's own address
+// record, which stood in for the site's, keeps the address someone points
+// the name at instead, and the site's records someone deleted for one of
+// their own stay deleted, however often the site is reconciled. Only
+// their address answers for the name, never the site's beside it.
+func TestSitesLeaveZonesTheyKnewToTheirPeople(t *testing.T) {
+	ctx := context.Background()
+	shared := netip.MustParseAddr("203.0.113.10")
+	elsewhere := "198.51.100.7"
+	for _, empty := range []bool{false, true} {
+		addrs := capabilitiestest.NewAddresses(capabilities.NetworkAddress{ID: "addr_shared", IP: shared, Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared})
+		e := modulestest.New(t, modulestest.Options{},
+			modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall()), capabilities.Addresses.Provide(addrs)),
+			dns.New(), web.New())
+		running(t, e)
+		e.TurnOn(t, "dns")
+		e.TurnOn(t, "web")
+		scope := e.Account(t)
+		acct, err := account.Kind.Get(ctx, e.Store, scope.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		steps, err := account.Steps(acct.Spec, system.AccountUIDMin+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := agent.Execute(ctx, e.Agent, steps, agent.CallOptions{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		zone := store.NewID("zone")
+		e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: dns.Zone.Name(), ID: zone, Scope: scope, Spec: modulestest.JSON(t, dns.ZoneSpec{Name: "example.com", Empty: empty}),
+		}}})
+		e.Settle(t)
+		site := store.NewID(web.Site.Info().Prefix)
+		e.MustApply(t, changeset.Request{Title: "Create shop", Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: web.Site.Name(), ID: site, Scope: scope,
+			Spec: modulestest.JSON(t, web.SiteSpec{Name: "shop", Stack: web.StackStatic, Domains: []web.SiteDomain{{Name: "example.com"}}}),
+		}}})
+		e.Settle(t)
+		list, _, err := dns.Record.List(ctx, e.Store, store.Query{Kind: dns.Record.Name(), Scopes: []store.Scope{scope}, Limit: store.MaxLimit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var changes []changeset.Change
+		for _, r := range list {
+			switch {
+			case r.Deleted():
+			case empty && r.Labels[capabilities.OwnerLabel] == string(site):
+				// Someone takes the site's records out, through the API.
+				changes = append(changes, changeset.Change{Op: changeset.OpDelete, Kind: dns.Record.Name(), ID: r.ID, Scope: r.Scope})
+			case !empty && r.Spec.Name == dns.Apex && r.Spec.Type == dns.TypeA:
+				if r.Labels[capabilities.OwnerLabel] != "" {
+					t.Fatalf("the zone's own address record is kept for %s", r.Labels[capabilities.OwnerLabel])
+				}
+				r.Spec.Value = elsewhere
+				changes = append(changes, changeset.Change{Op: changeset.OpUpdate, Kind: dns.Record.Name(), ID: r.ID, Scope: r.Scope, Spec: modulestest.JSON(t, r.Spec), Labels: r.Labels})
+			}
+		}
+		if empty {
+			changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: dns.Record.Name(), Scope: scope,
+				Spec: modulestest.JSON(t, dns.RecordSpec{Zone: zone, Name: dns.Apex, Type: dns.TypeA, Value: elsewhere})})
+		}
+		if len(changes) == 0 {
+			t.Fatalf("nothing to point elsewhere among %d records", len(list))
+		}
+		e.MustApply(t, changeset.Request{Title: "Point example.com elsewhere", Changes: changes})
+		e.Settle(t)
+		for range 2 {
+			if err := e.Runner.Reconcile(ctx, site, nil); err != nil {
+				t.Fatal(err)
+			}
+			e.Settle(t)
+		}
+		records, err := capabilities.DNS.Get(e.Capabilities)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer, _, err := records.Answer(ctx, e.Store, "example.com", capabilities.DNSA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(answer) != 1 || answer[0].Value != elsewhere {
+			t.Errorf("with the default records %v, example.com answers %+v", !empty, answer)
+		}
+		if owned, err := capabilities.OwnedBy(ctx, e.Store, dns.Record.Name(), site); err != nil || len(owned) != 0 {
+			t.Errorf("with the default records %v, the site has %d records again: %v", !empty, len(owned), err)
+		}
+	}
+}
+
+// A mail domain whose records someone took out of a zone it knew, to send
+// its mail elsewhere, doesn't put them back as it is reconciled: where the
+// domain's mail goes is theirs to say.
+func TestMailDomainsLeaveZonesTheyKnewToTheirPeople(t *testing.T) {
+	ctx := context.Background()
+	shared := netip.MustParseAddr("203.0.113.10")
+	addrs := capabilitiestest.NewAddresses(capabilities.NetworkAddress{ID: "addr_shared", IP: shared, Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared})
+	e := modulestest.New(t, modulestest.Options{},
+		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall()), capabilities.Addresses.Provide(addrs)),
+		modulestest.StandIn("web"), dns.New(), mail.New())
+	running(t, e)
+	e.TurnOn(t, "dns")
+	e.TurnOn(t, "mail")
+	scope := e.Account(t)
+	zone := store.NewID("zone")
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: dns.Zone.Name(), ID: zone, Scope: scope, Spec: modulestest.JSON(t, dns.ZoneSpec{Name: "example.com"}),
+	}}})
+	e.Settle(t)
+	domain := store.NewID(mail.Domain.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: mail.Domain.Name(), ID: domain, Scope: scope, Spec: modulestest.JSON(t, mail.DomainSpec{Name: "example.com"}),
+	}}})
+	e.Settle(t)
+	owned, err := capabilities.OwnedBy(ctx, e.Store, dns.Record.Name(), domain)
+	if err != nil || len(owned) == 0 {
+		t.Fatalf("the domain's records: %d, %v", len(owned), err)
+	}
+	changes := []changeset.Change{{Op: changeset.OpCreate, Kind: dns.Record.Name(), Scope: scope,
+		Spec: modulestest.JSON(t, dns.RecordSpec{Zone: zone, Name: dns.Apex, Type: dns.TypeMX, Value: "10 mx.elsewhere.example.net."})}}
+	for _, r := range owned {
+		changes = append(changes, changeset.Change{Op: changeset.OpDelete, Kind: dns.Record.Name(), ID: r.ID, Scope: r.Scope})
+	}
+	e.MustApply(t, changeset.Request{Title: "Send example.com's mail elsewhere", Changes: changes})
+	e.Settle(t)
+	for range 2 {
+		if err := e.Runner.Reconcile(ctx, domain, nil); err != nil {
+			t.Fatal(err)
+		}
+		e.Settle(t)
+	}
+	if owned, err := capabilities.OwnedBy(ctx, e.Store, dns.Record.Name(), domain); err != nil || len(owned) != 0 {
+		t.Errorf("the domain has %d records again: %v", len(owned), err)
+	}
+	records, err := capabilities.DNS.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer, _, err := records.Answer(ctx, e.Store, "example.com", capabilities.DNSMX); err != nil || len(answer) != 1 || !strings.Contains(answer[0].Value, "elsewhere") {
+		t.Errorf("example.com's mail goes to %+v, %v", answer, err)
+	}
+}
+
 // A zone whose creation the mail module didn't hear of still gets a mail
 // domain's records as the domain is reconciled, and the mail hostname's
 // as the mail server is, once each.

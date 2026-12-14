@@ -102,6 +102,42 @@ func (c chosen) allItems() []capabilities.ArchiveItem {
 	return out
 }
 
+// copiedPlans are the source's plans that come over as copies, each with
+// the plan features the items of the chosen accounts on it need here, as
+// the importers say, such as scheduled jobs for their cron jobs: the
+// source let those accounts have them.
+func (c chosen) copiedPlans(archives map[string]capabilities.AccountArchive) []capabilities.ArchiveItem {
+	out := make([]capabilities.ArchiveItem, 0, len(c.plans))
+	for _, it := range c.plans {
+		if it.Plan == nil {
+			out = append(out, it)
+			continue
+		}
+		var items []capabilities.ArchiveItem
+		for _, a := range c.accounts {
+			if a.plan == it.Key {
+				items = append(items, a.items...)
+			}
+		}
+		p := *it.Plan
+		p.Features = slices.Clone(p.Features)
+		for _, id := range slices.Sorted(maps.Keys(archives)) {
+			checker, ok := archives[id].(capabilities.ArchivePlanChecker)
+			if !ok {
+				continue
+			}
+			for _, f := range checker.PlanFeatures(items) {
+				if !slices.Contains(p.Features, f) {
+					p.Features = append(p.Features, f)
+				}
+			}
+		}
+		it.Plan = &p
+		out = append(out, it)
+	}
+	return out
+}
+
 // accountOf returns the source's account an item belongs to.
 func (c chosen) accountOf(key string) string {
 	for _, a := range c.accounts {
@@ -296,6 +332,32 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 				Message: fmt.Sprintf("%s doesn't come over: %s", title, sk.Reason)})
 		}
 	}
+	// What the plans the accounts go on here hold back, such as cron jobs
+	// on a plan without scheduled jobs, which the import would leave out.
+	onPlans, err := accountPlans(ctx, rd, caps, provs, mig.Spec, inv.Source, c)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range c.accounts {
+		p, ok := onPlans[a.source]
+		if !ok {
+			continue
+		}
+		for _, id := range slices.Sorted(maps.Keys(provs.every)) {
+			checker, ok := provs.every[id].(capabilities.ArchivePlanChecker)
+			if !ok {
+				continue
+			}
+			for _, sk := range checker.CheckPlanItems(p, a.items) {
+				title, chosen := chosenKeys[sk.Key]
+				if !chosen {
+					continue
+				}
+				warn(Warning{Code: "item_left_out", Item: sk.Key, Account: a.source, Params: map[string]string{"item": title, "reason": sk.Reason},
+					Message: fmt.Sprintf("%s doesn't come over: %s", title, sk.Reason)})
+			}
+		}
+	}
 	// What the sites' .htaccess files came to: the sites that read them
 	// run on the Apache-compatible stack, and those whose runtime doesn't
 	// read them lose what only Apache does.
@@ -382,6 +444,73 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 		warn(Warning{Code: "nothing_selected", Severity: SeverityBlocking, Message: "Nothing is chosen to come over"})
 	}
 	return plan, nil
+}
+
+// accountPlans is what the plan each chosen account goes on here gives it,
+// worked out as the import puts the account there, against an overlay that
+// writes nothing: the hosting module imports the plans that come over as
+// copies, reusing a plan of the same code, and makes each account its
+// customer on its plan, the one the selection names here or the copy, and
+// hosting.plans reads that back. Accounts on no plan, and every account
+// while the hosting module is off, are left out, as no plan holds them
+// back.
+func accountPlans(ctx context.Context, rd store.Reader, caps *capabilities.Registry, provs providers, spec MigrationSpec,
+	src capabilities.ArchiveSource, c chosen) (map[string]capabilities.AccountPlan, error) {
+	if caps == nil {
+		return nil, nil
+	}
+	plans, err := capabilities.Plans.Get(caps)
+	if err != nil {
+		return nil, nil
+	}
+	hosting, on := providerOf(provs, capabilities.ItemPlan)
+	if on == "" {
+		return nil, nil
+	}
+	overlay := store.NewOverlay(rd, store.Kinds())
+	ids := map[string]store.ID{}
+	maps.Copy(ids, spec.Selection.Plans)
+	if copies := c.copiedPlans(provs.every); len(copies) > 0 {
+		out, err := hosting.Import(ctx, overlay, capabilities.ArchiveImport{Scope: planScopeOf(spec), Source: src, Items: copies})
+		if err != nil {
+			return nil, err
+		}
+		for _, ch := range out.Changes {
+			overlayPut(overlay, ch)
+		}
+		maps.Copy(ids, out.IDs)
+	}
+	got := map[string]capabilities.AccountPlan{}
+	for _, a := range c.accounts {
+		if a.plan == "" || ids[a.plan] == "" {
+			continue
+		}
+		acct := store.NewID(account.Kind.Info().Prefix)
+		out, err := hosting.Import(ctx, overlay, capabilities.ArchiveImport{Scope: store.AccountScope(acct), Source: src, IDs: map[string]store.ID{a.plan: ids[a.plan]}})
+		if err != nil {
+			return nil, err
+		}
+		for _, ch := range out.Changes {
+			overlayPut(overlay, ch)
+		}
+		p, has, err := plans.Plan(ctx, overlay, acct)
+		if err != nil {
+			return nil, err
+		}
+		if has {
+			got[a.source] = p
+		}
+	}
+	return got, nil
+}
+
+// planScopeOf is where the plans the accounts are on come over: at the
+// reseller the accounts go to, or the server.
+func planScopeOf(spec MigrationSpec) store.Scope {
+	if r := spec.Selection.Reseller; r != "" {
+		return store.ResellerScope(r)
+	}
+	return store.ServerScope()
 }
 
 // lanBridged reports whether a VM's card on the local network can be

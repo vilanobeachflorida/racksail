@@ -54,9 +54,10 @@ type CertificateStatus struct {
 	// Installed names the files the edge reads, once they are there; the
 	// fields above describe what is installed.
 	Installed string `json:"installed,omitempty" doc:"The name it is installed under in /etc/racksail/certs, once it is installed"`
-	// Sites are the account's sites that serve a name it is for, which
-	// serve it while it is valid.
-	Sites []store.ID `json:"sites,omitempty" doc:"The account's sites that serve a name it is for, and so serve it while it is valid"`
+	// Sites are the account's sites that serve it, as their status says,
+	// or a name it is for, which serve it while it is valid: those a
+	// change to it reconciles.
+	Sites []store.ID `json:"sites,omitempty" doc:"The account's sites that serve it, or a name it is for, and so serve it while it is valid"`
 }
 
 // ErrCertificateNameTaken refuses a second certificate of one name.
@@ -187,6 +188,10 @@ func validateCertificate(ctx context.Context, obj, old *store.Object[Certificate
 // /etc/racksail/certs: its resource's ID.
 func installedName(id store.ID) string { return string(id) }
 
+// installedCertificate is the resource whose files an installed name
+// names.
+func installedCertificate(name string) store.ID { return store.ID(name) }
+
 // checkKeyPair makes sure a key is the private key of a chain's
 // certificate, as the edge needs it.
 func checkKeyPair(chain string, key []byte) error {
@@ -239,7 +244,15 @@ func (r *certificateReconciler) Apply(ctx context.Context, req reconcile.Request
 	st := obj.Status
 	now := time.Now()
 	if obj.Deleted() {
-		err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, now)
+		// The sites that serve it are found before its files go, so all of
+		// them let it go at once, those that took it up since it last
+		// changed included.
+		sites, err := sitesFor(ctx, req.Read, obj.Scope, obj.ID, st.Names)
+		if err != nil {
+			return st, fmt.Errorf("finding the sites that serve it: %w", err)
+		}
+		st.Sites = sites
+		err = reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, now)
 		return st, err
 	}
 	fail := func(err error) (any, error) {
@@ -270,7 +283,9 @@ func (r *certificateReconciler) Apply(ctx context.Context, req reconcile.Request
 	sum := sha256.Sum256(leaf.Raw)
 	st.Names, st.NotBefore, st.NotAfter = certificateNames(leaf), leaf.NotBefore, leaf.NotAfter
 	st.Issuer, st.Fingerprint, st.Installed = issuerName(leaf), hex.EncodeToString(sum[:]), installedName(obj.ID)
-	sites, err := sitesFor(ctx, req.Read, obj.Scope, st.Names)
+	// The sites that serve the names it was for before are among those
+	// that serve it, so a chain for other names has them let it go.
+	sites, err := sitesFor(ctx, req.Read, obj.Scope, obj.ID, st.Names)
 	if err != nil {
 		return st, fmt.Errorf("finding the sites that serve its names: %w", err)
 	}
@@ -315,14 +330,16 @@ func issuerName(c *x509.Certificate) string {
 	return c.Issuer.String()
 }
 
-// sitesFor are the sites of an account that serve any of names.
-func sitesFor(ctx context.Context, rd store.Reader, scope store.Scope, names []string) ([]store.ID, error) {
+// sitesFor are the sites of an account that serve an uploaded
+// certificate, as their status says, or any of the names it is for.
+func sitesFor(ctx context.Context, rd store.Reader, scope store.Scope, cert store.ID, names []string) ([]store.ID, error) {
 	var out []store.ID
 	err := eachSite(ctx, rd, store.Query{Scope: &scope}, func(s *store.Object[SiteSpec, SiteStatus]) {
 		if s.Deleted() {
 			return
 		}
-		if slices.ContainsFunc(s.Status.Hosts, func(h string) bool { return coveringName(names, h) != "" }) ||
+		if slices.Contains(s.Status.Certificates, cert) ||
+			slices.ContainsFunc(s.Status.Hosts, func(h string) bool { return coveringName(names, h) != "" }) ||
 			slices.ContainsFunc(s.Spec.Domains, func(d SiteDomain) bool { return coveringName(names, d.Name) != "" }) {
 			out = append(out, s.ID)
 		}
@@ -411,7 +428,7 @@ func certificateTurns(ctx context.Context, rd store.Reader, since, now time.Time
 			} {
 				switch {
 				case turn.at.After(since) && !turn.at.After(now):
-					sites, err := sitesFor(ctx, rd, c.Scope, st.Names)
+					sites, err := sitesFor(ctx, rd, c.Scope, c.ID, st.Names)
 					if err != nil {
 						return time.Time{}, err
 					}
@@ -501,4 +518,20 @@ func byCertificate(certs []installedCert, hosts []string) (rest []string, upload
 // uploadedTLS is how routes serve names with an uploaded certificate.
 func uploadedTLS(installed string) edge.TLS {
 	return edge.TLS{Mode: edge.TLSCertificate, Certificate: installed}
+}
+
+// servedCertificates are the uploaded certificates of certs that routes
+// serve names with, by their resources' IDs.
+func servedCertificates(certs []installedCert, routes []edge.Route) []store.ID {
+	var out []store.ID
+	for _, rt := range routes {
+		if rt.TLS.Mode != edge.TLSCertificate || !slices.ContainsFunc(certs, func(c installedCert) bool { return c.Installed == rt.TLS.Certificate }) {
+			continue
+		}
+		if id := installedCertificate(rt.TLS.Certificate); !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

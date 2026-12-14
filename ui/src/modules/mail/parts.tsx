@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, AtSign, Check, Copy, Inbox, Plus } from "lucide-react";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type IntlShape, useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
@@ -220,6 +220,37 @@ export function fieldProblems(
   return { fields, other };
 }
 
+/** Whether a problem's path is a field's or that of something in it, such as a list's line. */
+function within(path: string, field: string): boolean {
+  return path === field || path.startsWith(`${field}.`) || path.startsWith(`${field}[`);
+}
+
+/** The panel's problem with a field, or with something in it, such as one of a list's lines. */
+export function problemAt(
+  problems: Readonly<Record<string, string>>,
+  field: string,
+): string | undefined {
+  return problems[field] ?? Object.entries(problems).find(([path]) => within(path, field))?.[1];
+}
+
+/**
+ * Whether a form's Advanced section is open. People open and close it, and
+ * it opens by itself when the panel's problems are with fields in it, which
+ * it would hide otherwise. The fields are a constant of the form's.
+ */
+export function useAdvanced(
+  problems: Readonly<Record<string, string>>,
+  fields: readonly string[],
+): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (Object.keys(problems).some((path) => fields.some((field) => within(path, field)))) {
+      setOpen(true);
+    }
+  }, [problems, fields]);
+  return [open, setOpen];
+}
+
 /**
  * A change a form makes, through the preview: a dry run first, then
  * applying what it showed. Problems with the form's fields come back for
@@ -331,6 +362,7 @@ export function DomainSelect({
   label,
   className,
   allLabel,
+  check,
 }: {
   domains: readonly MailDomain[];
   value: string | undefined;
@@ -338,10 +370,12 @@ export function DomainSelect({
   label: string;
   className?: string;
   allLabel?: string;
+  /** What's wrong with the choice, for a form that needs one. */
+  check?: string | undefined;
 }) {
   const intl = useIntl();
   return (
-    <Field label={label} className={className ?? "max-w-sm"}>
+    <Field label={label} className={className ?? "max-w-sm"} check={check}>
       {(control) => (
         <Select value={value || none} onValueChange={(v) => v !== none && onChange(v)}>
           <SelectTrigger {...control}>

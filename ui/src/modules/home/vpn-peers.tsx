@@ -28,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import type { ResourceContext } from "@/modules/types";
@@ -62,6 +63,7 @@ function routesOf(text: string): string[] {
  */
 function Peers({ resource }: ResourceContext) {
   const intl = useIntl();
+  const design = useDesignIntl();
   const api = useApi();
   const format = useFormat();
   const allowed = usePermission();
@@ -206,6 +208,7 @@ function Peers({ resource }: ResourceContext) {
               <Field
                 label={intl.formatMessage(m("home.peers.newName"))}
                 description={intl.formatMessage(m("home.peers.newNameHelp"))}
+                check={name.trim() ? undefined : design.formatMessage(designWords.formRequired)}
               >
                 {(control) => (
                   <Input
@@ -261,7 +264,7 @@ function Peers({ resource }: ResourceContext) {
                   )}
                 </Field>
               ) : null}
-              <Button type="submit" className="self-start" disabled={!ready || name.trim() === ""}>
+              <Button type="submit" className="self-start" disabled={!ready}>
                 <UserPlus aria-hidden="true" />
                 {intl.formatMessage(m("home.peers.submit"))}
               </Button>

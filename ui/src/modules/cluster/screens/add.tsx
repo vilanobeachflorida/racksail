@@ -48,6 +48,9 @@ function AddServer() {
   const [ticket, setTicket] = useState<JoinTicket | null>(null);
   const nameBad = name !== "" && !namePattern.test(name);
   const parsedLabels = parseLabels(labels);
+  // Shown as they're typed, and hold the form back meanwhile.
+  const nameProblem = nameBad ? t(m("cluster.add.nameBad")) : undefined;
+  const labelsProblem = parsedLabels === null ? t(m("cluster.add.labelsBad")) : undefined;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -113,7 +116,8 @@ function AddServer() {
               <Field
                 label={t(m("cluster.add.name"))}
                 description={t(m("cluster.add.nameHelp"))}
-                error={nameBad ? t(m("cluster.add.nameBad")) : undefined}
+                error={nameProblem}
+                check={nameProblem}
                 required
               >
                 <Input
@@ -154,7 +158,8 @@ function AddServer() {
               <Field
                 label={t(m("cluster.add.labels"))}
                 description={t(m("cluster.add.labelsHelp"))}
-                error={parsedLabels === null ? t(m("cluster.add.labelsBad")) : undefined}
+                error={labelsProblem}
+                check={labelsProblem}
               >
                 <Textarea value={labels} onChange={(e) => setLabels(e.target.value)} rows={3} />
               </Field>
@@ -184,9 +189,7 @@ function AddServer() {
                 </Field>
               </div>
               <div>
-                <Button type="submit" disabled={nameBad || name === "" || parsedLabels === null}>
-                  {t(m("cluster.add.submit"))}
-                </Button>
+                <Button type="submit">{t(m("cluster.add.submit"))}</Button>
               </div>
             </Form>
           </CardContent>

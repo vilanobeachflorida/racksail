@@ -107,6 +107,7 @@ function AliasEditor({
                 value={domain}
                 onChange={setDomain}
                 label={intl.formatMessage(t("mail.aliases.domain"))}
+                check={chosen ? undefined : intl.formatMessage(t("mail.common.chooseDomain"))}
               />
             )}
             <Field
@@ -150,7 +151,7 @@ function AliasEditor({
               <Button type="button" variant="outline" onClick={onClose}>
                 {intl.formatMessage(t("mail.form.cancel"))}
               </Button>
-              <Button type="submit" busy={flow.busy} disabled={!kind || !chosen}>
+              <Button type="submit" busy={flow.busy} disabled={!kind}>
                 {intl.formatMessage(t("mail.form.review"))}
               </Button>
             </DialogFooter>

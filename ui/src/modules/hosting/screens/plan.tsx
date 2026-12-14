@@ -22,6 +22,7 @@ import {
 } from "@/design/components/ui/select";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import {
   customerState,
@@ -173,6 +174,8 @@ function NumberField({
 export default function PlanEditor() {
   const intl = useIntl();
   const t = intl.formatMessage;
+  const design = useDesignIntl();
+  const requiredLabel = design.formatMessage(designWords.formRequiredMark);
   const api = useApi();
   const navigate = useNavigate();
   const can = usePermission();
@@ -337,7 +340,7 @@ export default function PlanEditor() {
             </Button>
           ) : null}
           {editable ? (
-            <Button type="submit" form={formId} disabled={!draft.name.trim() || !draft.code}>
+            <Button type="submit" form={formId}>
               {t(m("hosting.preview"))}
             </Button>
           ) : null}
@@ -348,8 +351,16 @@ export default function PlanEditor() {
         <fieldset disabled={!editable} className="flex flex-col gap-6">
           <Section title={t(m("hosting.plan.basics"))}>
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label={t(m("hosting.plan.name"))} required>
+              <Field
+                label={t(m("hosting.plan.name"))}
+                check={
+                  draft.name.trim() ? undefined : design.formatMessage(designWords.formRequired)
+                }
+                required
+                requiredLabel={requiredLabel}
+              >
                 <Input
+                  required
                   value={draft.name}
                   maxLength={64}
                   onChange={(e) =>
@@ -364,8 +375,10 @@ export default function PlanEditor() {
                 label={t(m("hosting.plan.code"))}
                 description={t(m("hosting.plan.codeHelp"))}
                 required
+                requiredLabel={requiredLabel}
               >
                 <Input
+                  required
                   value={draft.code}
                   maxLength={48}
                   className="font-mono"

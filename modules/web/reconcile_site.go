@@ -31,7 +31,38 @@ import (
 // again to work out its routes once it knows what the machine said.
 type siteReconciler struct{ m *Module }
 
+var _ reconcile.Notifier = (*siteReconciler)(nil)
+
 func (r *siteReconciler) Kind() string { return Site.Name() }
+
+// Notify has the uploaded certificates the site took up or let go
+// reconciled again, so their status lists the sites that serve them, which
+// a change to one of them reconciles.
+func (r *siteReconciler) Notify(_ context.Context, before *store.Resource, applied json.RawMessage) []reconcile.Dependent {
+	var was, now struct {
+		Certificates []store.ID `json:"certificates"`
+	}
+	if len(before.Status) > 0 {
+		if err := json.Unmarshal(before.Status, &was); err != nil {
+			return nil
+		}
+	}
+	if err := json.Unmarshal(applied, &now); err != nil {
+		return nil
+	}
+	var out []reconcile.Dependent
+	for _, id := range was.Certificates {
+		if !slices.Contains(now.Certificates, id) {
+			out = append(out, reconcile.Dependent{ID: id, Reason: "a site that served it no longer does"})
+		}
+	}
+	for _, id := range now.Certificates {
+		if !slices.Contains(was.Certificates, id) {
+			out = append(out, reconcile.Dependent{ID: id, Reason: "a site serves it now"})
+		}
+	}
+	return out
+}
 
 // Sites reconcile a few at a time: deploys and measuring take a while.
 func (r *siteReconciler) Concurrency() int { return 4 }
@@ -787,6 +818,7 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 	if obj.Deleted() {
 		if runErr == nil {
 			r.dropRoutes(ctx, obj.Server, obj.ID)
+			st.Certificates = nil
 		}
 		err := reconcile.ApplySteps(ctx, obj.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
 		return st, err
@@ -810,10 +842,16 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 			}
 		}
 	}
-	// A zone that went up unheard gets the site's records before its
-	// domains are checked, which it then verifies.
-	if err := r.m.fillRecords(ctx, obj); err != nil && ctx.Err() == nil {
-		r.m.log().Warn("adding a site's records to the zones that hold none of them", "site", obj.ID, "error", err)
+	// A zone that went up unheard since the site last asked gets the
+	// site's records before its domains are checked, which it then
+	// verifies. One that failed is asked about again next time.
+	since := zonesSince(obj, now)
+	st.ZonesCheckedAt = &now
+	if err := r.m.fillRecords(ctx, obj, since); err != nil {
+		st.ZonesCheckedAt = &since
+		if ctx.Err() == nil {
+			r.m.log().Warn("adding a site's records to the zones that hold none of them", "site", obj.ID, "error", err)
+		}
 	}
 	if runErr == nil {
 		runErr = r.finish(ctx, obj, req, &st, now)
@@ -1015,6 +1053,7 @@ func (r *siteReconciler) finish(ctx context.Context, obj *store.Object[SiteSpec,
 	if err := r.setRoutes(ctx, obj.Server, obj.ID, out.Routes); err != nil {
 		return err
 	}
+	st.Certificates = servedCertificates(c.Certificates, out.Routes)
 	st.URL = "https://" + c.Temp
 	st.Hosts = append(append(slices.Clone(c.Hosts.Serve), c.Hosts.ServeAsk...), append(c.Hosts.Redirect, c.Hosts.RedirectAsk...)...)
 	st.Dir = c.Dir

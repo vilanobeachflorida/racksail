@@ -33,10 +33,13 @@ import {
 } from "../forms";
 import { withMessages } from "../i18n";
 import { t } from "../messages";
-import { MailPage, Section, useKind, useMailFlow } from "../parts";
+import { MailPage, problemAt, Section, useAdvanced, useKind, useMailFlow } from "../parts";
 
 type Policy = NonNullable<NonNullable<DomainSpec["dmarc"]>["policy"]>;
 type STSMode = NonNullable<NonNullable<DomainSpec["mtaSts"]>["mode"]>;
+
+/** The spec's fields the Advanced section holds. */
+const advancedFields = ["dmarc", "mtaSts", "dkim", "defaultQuotaMB"];
 
 /** /mail/domains/new: a domain that receives mail, with the records it needs. */
 function NewDomain() {
@@ -68,6 +71,7 @@ function NewDomain() {
     },
   });
   const p = flow.problems;
+  const [advanced, setAdvanced] = useAdvanced(p, advancedFields);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!kind || !owner) {
@@ -146,7 +150,7 @@ function NewDomain() {
               className="max-w-md"
             />
           </Section>
-          <Collapsible>
+          <Collapsible open={advanced} onOpenChange={setAdvanced}>
             <CollapsibleTrigger>{intl.formatMessage(t("mail.form.advanced"))}</CollapsibleTrigger>
             <CollapsibleContent className="mt-4">
               <Section title={intl.formatMessage(t("mail.newDomain.security"))}>
@@ -154,7 +158,7 @@ function NewDomain() {
                   <Field
                     label={intl.formatMessage(t("mail.newDomain.dmarc"))}
                     description={intl.formatMessage(t("mail.newDomain.dmarcHelp"))}
-                    error={p["dmarc.policy"]}
+                    error={problemAt(p, "dmarc.policy")}
                   >
                     {(control) => (
                       <Select value={policy} onValueChange={(v) => setPolicy(v as Policy)}>
@@ -174,6 +178,7 @@ function NewDomain() {
                   <Field
                     label={intl.formatMessage(t("mail.newDomain.mtaSts"))}
                     description={intl.formatMessage(t("mail.newDomain.mtaStsHelp"))}
+                    error={problemAt(p, "mtaSts")}
                   >
                     {(control) => (
                       <Select value={sts} onValueChange={(v) => setSTS(v as STSMode)}>
@@ -193,6 +198,7 @@ function NewDomain() {
                   <Field
                     label={intl.formatMessage(t("mail.newDomain.dkim"))}
                     description={intl.formatMessage(t("mail.newDomain.dkimHelp"))}
+                    error={problemAt(p, "dkim")}
                   >
                     {(control) => (
                       <Select
@@ -217,7 +223,7 @@ function NewDomain() {
                     description={intl.formatMessage(t("mail.newDomain.quotaHelp"))}
                     value={quota}
                     onChange={setQuota}
-                    error={p.defaultQuotaMB}
+                    error={problemAt(p, "defaultQuotaMB")}
                     inputMode="numeric"
                   />
                 </div>
@@ -226,7 +232,7 @@ function NewDomain() {
                   description={intl.formatMessage(t("mail.newDomain.reportsToHelp"))}
                   values={reportsTo}
                   onChange={setReportsTo}
-                  error={p["dmarc.reportsTo"]}
+                  error={problemAt(p, "dmarc.reportsTo")}
                   placeholder={intl.formatMessage(t("mail.placeholder.reportsAddress"))}
                   addLabel={intl.formatMessage(t("mail.form.addAddress"))}
                   itemLabel={(n) => intl.formatMessage(t("mail.form.address"), { n })}

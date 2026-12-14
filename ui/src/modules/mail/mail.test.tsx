@@ -386,7 +386,118 @@ describe("a new mailbox", () => {
   });
 });
 
+describe("a new mailbox's Advanced settings", () => {
+  it("open by themselves when the panel's problems are with them", async () => {
+    const user = userEvent.setup();
+    const { api } = panel({
+      "POST /api/v1/mail/mailboxes": () =>
+        json(
+          {
+            type: "about:blank",
+            status: 422,
+            code: "validation.failed",
+            errors: [
+              {
+                location: "body.spec.sendPerHour",
+                code: "mail.some_later_problem",
+                message: "This plan sends at most 100 an hour.",
+              },
+            ],
+          },
+          422,
+        ),
+    });
+    render("/mail/mailboxes/new", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Address/ }), "pat");
+    await user.type(screen.getByLabelText(/^Password/), "correct-horse-battery");
+    expect(screen.queryByRole("textbox", { name: /^Messages it may send/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    expect(await screen.findByText("This plan sends at most 100 an hour.")).toBeInTheDocument();
+    const perHour = screen.getByRole("textbox", { name: /^Messages it may send/ });
+    expect(perHour).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => expect(perHour).toHaveFocus());
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("count a problem with one of the addresses it forwards to, and go there", async () => {
+    const user = userEvent.setup();
+    const { api } = panel({
+      "POST /api/v1/mail/mailboxes": () =>
+        json(
+          {
+            type: "about:blank",
+            status: 422,
+            code: "validation.failed",
+            errors: [
+              {
+                location: "body.spec.forwardTo[0]",
+                code: "mail.some_later_problem",
+                message: "Mail can't be forwarded to itself.",
+              },
+            ],
+          },
+          422,
+        ),
+    });
+    render("/mail/mailboxes/new", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Address/ }), "pat");
+    await user.type(screen.getByLabelText(/^Password/), "correct-horse-battery");
+    await user.click(screen.getByRole("button", { name: "Advanced" }));
+    await user.type(screen.getByRole("textbox", { name: "Address 1" }), "pat@example.com");
+    await user.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(screen.queryByRole("textbox", { name: "Address 1" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    expect(await screen.findByText("Mail can't be forwarded to itself.")).toBeInTheDocument();
+    const first = screen.getByRole("textbox", { name: "Address 1" });
+    expect(first).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => expect(first).toHaveFocus());
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+  });
+});
+
 describe("adding a mail domain", () => {
+  it("opens its Advanced settings when the panel's problems are with them", async () => {
+    const user = userEvent.setup();
+    const { api } = panel({
+      "POST /api/v1/mail/domains": () =>
+        json(
+          {
+            type: "about:blank",
+            status: 422,
+            code: "validation.failed",
+            errors: [
+              {
+                location: "body.spec.defaultQuotaMB",
+                code: "mail.some_later_problem",
+                message: "The plan's mailboxes hold at most 2048 MB.",
+              },
+              {
+                location: "body.spec.dmarc.reportsTo[1]",
+                code: "mail.some_later_problem",
+                message: "Reports go to an address, such as dmarc@example.com.",
+              },
+            ],
+          },
+          422,
+        ),
+    });
+    render("/mail/domains/new", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Domain/ }), "example.org");
+    expect(screen.queryByRole("textbox", { name: /^Default quota/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Preview the change" }));
+    expect(
+      await screen.findByText("The plan's mailboxes hold at most 2048 MB."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Reports go to an address, such as dmarc@example.com."),
+    ).toBeInTheDocument();
+    const quota = screen.getByRole("textbox", { name: /^Default quota/ });
+    expect(quota).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => expect(quota).toHaveFocus());
+    expect(screen.getByText("2 fields need attention.")).toBeInTheDocument();
+  });
+
   it("leads to opening an account first, while there's none", async () => {
     const { api } = panel({ "GET /api/v1/core/accounts": () => json({ items: [] }) });
     render("/mail/domains/new", api);

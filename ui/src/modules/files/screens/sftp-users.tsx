@@ -174,12 +174,16 @@ function UserForm({
                 login: `${slug}-${name || "…"}`,
               })}
               {...(name !== "" && !nameValid
-                ? { error: intl.formatMessage(m("files.sftp.nameInvalid")) }
+                ? {
+                    error: intl.formatMessage(m("files.sftp.nameInvalid")),
+                    check: intl.formatMessage(m("files.sftp.nameInvalid")),
+                  }
                 : {})}
             >
               {(control) => (
                 <Input
                   {...control}
+                  required
                   value={name}
                   disabled={user !== null}
                   autoComplete="off"
@@ -269,7 +273,7 @@ function UserForm({
             <Button variant="ghost" onClick={onClose}>
               {intl.formatMessage(m("files.ask.cancel"))}
             </Button>
-            <Button type="submit" form={formId} disabled={!nameValid}>
+            <Button type="submit" form={formId}>
               {intl.formatMessage(m("files.sftp.review"))}
             </Button>
           </DialogFooter>

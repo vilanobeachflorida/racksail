@@ -208,6 +208,11 @@ describe("signing in", () => {
     await userEvent.type(await screen.findByLabelText("New password"), "correct horse battery");
     await userEvent.type(screen.getByLabelText("New password again"), "correct horse batterz");
     expect(screen.getByText("The two passwords aren't the same.")).toBeInTheDocument();
+    // Sent like that, it says what needs attention and goes there instead.
+    await userEvent.click(screen.getByRole("button", { name: "Save the password and sign in" }));
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+    expect(screen.getByLabelText("New password again")).toHaveFocus();
+    expect(body).toBeUndefined();
     await userEvent.clear(screen.getByLabelText("New password again"));
     await userEvent.type(screen.getByLabelText("New password again"), "correct horse battery");
     await userEvent.click(screen.getByRole("button", { name: "Save the password and sign in" }));

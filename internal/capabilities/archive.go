@@ -64,6 +64,24 @@ type ArchiveItemChecker interface {
 	CheckItems(items []ArchiveItem) []SkippedItem
 }
 
+// ArchivePlanChecker is the part of a module's archive that says what the
+// plan an account goes on here holds back of the items it takes, as
+// Import's Skipped would, such as cron jobs on a plan without scheduled
+// jobs. A migration copies the source's plans with the features their
+// accounts' items need, since the source let those accounts have them,
+// and its plan warns of what the plans the accounts go on still hold
+// back. Modules whose importers hold items back by the account's plan
+// implement it beside AccountArchive.
+type ArchivePlanChecker interface {
+	// PlanFeatures returns the plan features the items need here, of those
+	// CheckItems doesn't leave out, such as FeatureCron for cron jobs.
+	PlanFeatures(items []ArchiveItem) []string
+	// CheckPlanItems returns the items of one account's import, of every
+	// type, that Import would leave out on plan, apart from those
+	// CheckItems leaves out for what they say.
+	CheckPlanItems(plan AccountPlan, items []ArchiveItem) []SkippedItem
+}
+
 // ArchiveRestorer is the part of a module's archive that puts the settings
 // of a resource still there back as an archive has them, such as a zone's
 // records, which restoring its data from a backup leaves as they are now.

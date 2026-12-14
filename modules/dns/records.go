@@ -132,7 +132,8 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 			plan.Manual = append(plan.Manual, rec)
 			continue
 		}
-		if held[z.ID] {
+		// A zone there before the owner last asked had its records then.
+		if held[z.ID] || req.NewZones && !req.Since.IsZero() && !z.CreatedAt.After(req.Since) {
 			continue
 		}
 		// Records go only in the owner's own zones; the server's own

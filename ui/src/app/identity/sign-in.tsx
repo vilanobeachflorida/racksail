@@ -676,6 +676,7 @@ function Activate({ code, onSignedIn }: { code: string; onSignedIn: () => void }
         <Field
           label={intl.formatMessage(t.fieldPasswordAgain)}
           error={mismatch ? intl.formatMessage(t.passwordMismatch) : undefined}
+          check={mismatch ? intl.formatMessage(t.passwordMismatch) : undefined}
         >
           <PasswordInput
             value={again}
@@ -685,7 +686,7 @@ function Activate({ code, onSignedIn }: { code: string; onSignedIn: () => void }
           />
         </Field>
         <Problem error={error} />
-        <Button type="submit" busy={busy} disabled={mismatch}>
+        <Button type="submit" busy={busy}>
           {intl.formatMessage(t.activateButton)}
         </Button>
       </Form>

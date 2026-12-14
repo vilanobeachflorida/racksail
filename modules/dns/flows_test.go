@@ -239,6 +239,38 @@ func TestRecordsForNewZonesLeaveTheOwnersOthersAlone(t *testing.T) {
 	}
 }
 
+// A request for new zones' records leaves out the zones made before the
+// owner last asked, which had its records then or something standing in
+// for them: a name a person pointed elsewhere since doesn't get the
+// owner's address back beside theirs.
+func TestRecordsForNewZonesLeaveOlderZonesAlone(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	ctx := context.Background()
+	scope := e.Account(t)
+	before := time.Now()
+	zc := zoneChange(t, scope, ZoneSpec{Name: "example.com"})
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{
+		zc, recordChange(t, scope, RecordSpec{Zone: zc.ID, Name: "@", Type: TypeA, Value: "198.51.100.7"}),
+	}})
+	asked := time.Now()
+	dns, err := capabilities.DNS.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := capabilities.DNSRecordsRequest{
+		Owner:    capabilities.Owner{ID: store.NewID("shopsite"), Kind: siteKind.Name(), Scope: scope},
+		Records:  []capabilities.DNSRecord{{Name: "example.com", Type: capabilities.DNSA, Value: "203.0.113.10"}},
+		NewZones: true, Since: asked,
+	}
+	if plan, err := dns.Ensure(ctx, e.Store, req); err != nil || len(plan.Changes) != 0 {
+		t.Errorf("a zone made before the owner asked gets %+v, %v", plan.Changes, err)
+	}
+	req.Since = before
+	if plan, err := dns.Ensure(ctx, e.Store, req); err != nil || len(plan.Changes) != 1 {
+		t.Errorf("a zone made since the owner asked gets %+v, %v", plan.Changes, err)
+	}
+}
+
 // A zone answers for a name as its name server does: with the records at
 // it; for a name it has nothing at or below, with the wildcard of the
 // closest name above it that it has, named as the name, or with nothing

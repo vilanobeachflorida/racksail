@@ -115,12 +115,7 @@ function DestinationForm() {
           }}
         />
         <div>
-          <Button
-            type="submit"
-            aria-haspopup="dialog"
-            busy={flow.busy}
-            disabled={!kind || name.trim() === "" || blocked !== null}
-          >
+          <Button type="submit" aria-haspopup="dialog" busy={flow.busy} disabled={!kind}>
             {intl.formatMessage(m.backupsAddDestination)}
           </Button>
         </div>

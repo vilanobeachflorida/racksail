@@ -134,6 +134,32 @@ func TestDNS(t *testing.T) {
 	}
 }
 
+// A request for new zones' records puts them only in the zones made since
+// the owner last asked that hold none of its records.
+func TestDNSNewZones(t *testing.T) {
+	d := NewDNS("example.com")
+	site := owner("web.site")
+	asked := time.Now()
+	d.AddZone("example.net", store.ServerScope())
+	req := capabilities.DNSRecordsRequest{Owner: site, NewZones: true, Since: asked, Records: []capabilities.DNSRecord{
+		{Name: "example.com", Type: capabilities.DNSA, Value: "203.0.113.10"},
+		{Name: "example.net", Type: capabilities.DNSA, Value: "203.0.113.10"},
+	}}
+	if _, err := d.Ensure(ctx, nil, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Owned(site.ID); len(got) != 1 || got[0].Name != "example.net" {
+		t.Errorf("owned = %+v", got)
+	}
+	req.Since = time.Time{}
+	if _, err := d.Ensure(ctx, nil, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Owned(site.ID); len(got) != 2 {
+		t.Errorf("asked from the start, owned = %+v", got)
+	}
+}
+
 func TestDatabases(t *testing.T) {
 	d := NewDatabases()
 	site := owner("web.site")

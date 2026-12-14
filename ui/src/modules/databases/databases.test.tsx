@@ -623,7 +623,11 @@ describe("a user's Password tab", () => {
     const field = screen.getByLabelText("New password");
     await userEvent.type(field, "too short");
     expect(screen.getByText("Use at least 12 characters.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Preview the change" })).toBeDisabled();
+    // Sent as it is, it says what needs attention and goes there instead.
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
+    expect(screen.getByText("One field needs attention.")).toBeInTheDocument();
+    expect(field).toHaveFocus();
+    expect(sent).toHaveLength(0);
     await userEvent.type(field, " but now long enough");
     await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() => expect(sent).toHaveLength(1));
