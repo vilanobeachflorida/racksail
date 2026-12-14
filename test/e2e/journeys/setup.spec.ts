@@ -121,10 +121,20 @@ test("walks a new server through every step of the setup wizard", async ({ page,
     await page.getByRole("button", { name: "Preview and turn on the assistant" }).click();
     await applyPreview(page);
     await expect.poll(() => moduleOn(page.request, "ai"), { timeout: 60_000 }).toBe(true);
-    // A new server's catalogs have no models yet, so the assistant uses a
-    // provider, which its own journey connects, and the step is left for
-    // later.
-    await expect(page.getByText("No catalog that is on offers local models")).toBeVisible();
+    // The profile turned the marketplace on, which fetches the official
+    // catalog at once, so the step offers the catalog's local models.
+    const models = await localModels(page.request);
+    if (models.length > 0) {
+      const offered = page.getByRole("radiogroup", { name: "Local models" });
+      await expect(offered.getByRole("radio")).toHaveCount(models.length);
+      for (const name of models) {
+        await expect(offered).toContainText(name);
+      }
+    } else {
+      await expect(page.getByText("No catalog that is on offers local models")).toBeVisible();
+    }
+    // The assistant's own journey connects a provider instead, so the step
+    // is left for later.
     await expect(railEntryFor(page, "/ai")).toBeVisible();
     await page.getByRole("button", { name: "Skip this step" }).click();
     await expect(page.getByRole("button", { name: "Assistant skipped" })).toBeVisible();
@@ -187,4 +197,33 @@ test("walks a new server through every step of the setup wizard", async ({ page,
 
 function railEntryFor(page: Page, to: string) {
   return page.getByRole("navigation", { name: "Main" }).locator(`a[href="${to}"]`).first();
+}
+
+/** A catalog as the panel lists it, as far as the journey reads one. */
+interface Catalog {
+  spec: { name: string };
+  status?: { syncedAt?: string; syncError?: string };
+}
+
+/**
+ * The names of the local models the catalogs offer once the official
+ * catalog's first fetch is over. racksail dev fetches it from where it is
+ * published, so a panel that can't reach it, as on a machine offline, has
+ * none.
+ */
+async function localModels(request: APIRequestContext): Promise<string[]> {
+  await expect
+    .poll(
+      async () => {
+        const answer = await request.get("/api/v1/core/catalogs");
+        const catalogs = ((await answer.json()) as { items?: Catalog[] }).items ?? [];
+        const official = catalogs.find((c) => c.spec.name === "official");
+        return Boolean(official?.status?.syncedAt || official?.status?.syncError);
+      },
+      { timeout: 60_000, message: "turning the marketplace on fetches the official catalog" },
+    )
+    .toBe(true);
+  const answer = await request.get("/api/v1/catalog/items", { params: { kind: "model" } });
+  expect(answer.ok(), await answer.text()).toBe(true);
+  return (((await answer.json()) as { items?: { name: string }[] }).items ?? []).map((item) => item.name);
 }
