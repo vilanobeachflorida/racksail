@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"path"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -206,52 +205,6 @@ func (m *Module) diskLimit(ctx context.Context, f fileOp) (int64, bool, error) {
 	return limit, ok, nil
 }
 
-// checkUploadRoom refuses an upload the account has too many of under way;
-// one that doesn't fit, beside what its other uploads under way bring once
-// finished, in what its files' quota leaves or what its plan's limit on
-// their space leaves, as they take it now, whichever is less; and one the
-// server has no room for: its pieces and the file they are put together
-// into take twice its size until the pieces go, beside what the other
-// uploads under way still take. Uploads let go are left out, as they take
-// no more pieces, but for those being finished. The caller holds
-// m.uploadsMu.
-func (m *Module) checkUploadRoom(ctx context.Context, f fileOp, p string, size int64) error {
-	planLimit, byPlan, err := m.diskLimit(ctx, f)
-	if err != nil {
-		return err
-	}
-	room, err := UploadRoom.Call(ctx, f.client, UploadRoomInput{accountInput: f.input(), Measure: byPlan}, agent.CallOptions{})
-	if err != nil {
-		return err
-	}
-	var mine int
-	var promised, coming int64
-	for _, u := range room.Uploads {
-		if !time.Now().Before(uploadDeadline(u.CreatedAt, u.ActiveAt)) && m.finishing[u.ID] == 0 {
-			continue
-		}
-		if u.Account == string(f.acct.ID) {
-			mine++
-			promised += u.Size
-		}
-		coming += max(2*u.Size-u.Bytes, 0)
-	}
-	if mine >= maxAccountUploads {
-		return ErrTooManyUploads.New("count", mine)
-	}
-	limit, limited := room.QuotaBytes, room.QuotaBytes > 0
-	if byPlan && (!limited || planLimit < limit) {
-		limit, limited = planLimit, true
-	}
-	if left := limit - room.UsedBytes - promised; limited && size > left {
-		return ErrUploadQuota.New("path", p, "size", sizeText(size), "room", sizeText(max(left, 0)))
-	}
-	if left := room.RoomBytes - coming; room.RoomKnown && 2*size > left {
-		return ErrUploadRoom.New("path", p, "need", sizeText(2*size), "room", sizeText(max(left, 0)))
-	}
-	return nil
-}
-
 // sizeText writes a size as people read it.
 func sizeText(n int64) string {
 	switch {
@@ -374,29 +327,21 @@ func (m *Module) registerUploads(a huma.API) {
 				}
 			}
 			return api.Keyed(ctx, "startFilesUpload", in.KeyedParams, func() (*uploadOutput, error) {
-				// One upload is checked and started at a time, so two at once
-				// can't both take the last of the room.
-				m.uploadsMu.Lock()
-				defer m.uploadsMu.Unlock()
-				if err := m.checkUploadRoom(ctx, f, p, in.Body.Size); err != nil {
+				id := randomHex(16)
+				settle, err := m.admitUpload(ctx, f, id, p, in.Body.Size, in.DryRun)
+				if err != nil {
 					return nil, err
 				}
-				u := uploadManifest{ID: randomHex(16), Account: f.acct.ID, Path: p, Size: in.Body.Size, Replace: in.Body.Replace, Actor: f.actor.String(), CreatedAt: time.Now().UTC()}
+				u := uploadManifest{ID: id, Account: f.acct.ID, Path: p, Size: in.Body.Size, Replace: in.Body.Replace, Actor: f.actor.String(), CreatedAt: time.Now().UTC()}
 				if in.DryRun {
 					return &uploadOutput{Body: &Upload{
 						ID: u.ID, Path: p, Size: u.Size, Replace: u.Replace, PieceBytes: uploadPieceBytes, Pieces: u.pieces(), Received: []int{},
 						CreatedAt: u.CreatedAt, ExpiresAt: uploadDeadline(u.CreatedAt, u.CreatedAt),
 					}}, nil
 				}
-				raw, err := json.Marshal(u)
+				err = writeUpload(ctx, f, u)
+				settle(err == nil)
 				if err != nil {
-					return nil, err
-				}
-				steps := []agent.Step{
-					agent.EnsureDir.Step(agent.EnsureDirInput{Path: UploadDir(u.ID), Mode: 0o700, Parents: true}),
-					WriteUploadManifest.Step(WriteUploadManifestInput{Upload: u.ID, Manifest: raw}),
-				}
-				if _, err := agent.Execute(ctx, f.client, steps, agent.CallOptions{}, nil); err != nil {
 					return nil, err
 				}
 				out, err := uploadStatus(ctx, f, u)
@@ -467,8 +412,12 @@ func (m *Module) registerUploads(a huma.API) {
 			}
 			// The upload is marked as being finished before it is read, so it
 			// isn't let go while its pieces are put together, however long
-			// that takes.
+			// that takes; one being removed for being let go is gone.
 			m.uploadsMu.Lock()
+			if m.uploads.removing[in.Upload] {
+				m.uploadsMu.Unlock()
+				return nil, store.ErrNotFound.New("what", in.Upload)
+			}
 			m.finishing[in.Upload]++
 			m.uploadsMu.Unlock()
 			defer func() {
@@ -489,9 +438,14 @@ func (m *Module) registerUploads(a huma.API) {
 					err = ErrUpload.New("reason", fmt.Sprintf("the server has %d of its %d pieces", len(st.Received), st.Pieces))
 				}
 				if err == nil {
+					landed := func(bool) {}
+					if !in.DryRun {
+						landed = m.land(f, u)
+					}
 					e, err = FinishUpload.Call(ctx, f.client, FinishUploadInput{
 						accountInput: f.input(), Upload: u.ID, Pieces: u.pieces(), Size: u.Size, Path: u.Path, Replace: u.Replace,
 					}, agent.CallOptions{Check: in.DryRun})
+					landed(err == nil)
 				}
 				if !in.DryRun {
 					m.audit(ctx, f, "files.file.write", "Uploaded "+u.Path, err)
@@ -547,45 +501,39 @@ func (m *Module) forgetUploads(ctx context.Context) {
 		return
 	}
 	for _, c := range serverAgents(ctx, svc) {
-		list, err := agent.ListDir.Call(ctx, c, agent.PathInput{Path: UploadsDir}, agent.CallOptions{})
+		uploads, err := listUploads(ctx, c)
 		if err != nil {
 			continue
 		}
-		for _, e := range list.Entries {
-			id := path.Base(e.Path)
-			if !e.IsDir() || !uploadIDPattern.MatchString(id) {
-				continue
-			}
-			started, active := e.ModTime, e.ModTime
-			if raw, err := agent.ReadFile.Call(ctx, c, agent.ReadFileInput{Path: uploadManifestPath(id), MaxBytes: maxManifest}, agent.CallOptions{}); err == nil {
-				var u uploadManifest
-				if json.Unmarshal(raw.Content, &u) == nil && u.ID == id && !u.CreatedAt.IsZero() {
-					started, active = u.CreatedAt, u.CreatedAt
-					if pieces, err := agent.ListDir.Call(ctx, c, agent.PathInput{Path: e.Path}, agent.CallOptions{}); err == nil {
-						for _, p := range pieces.Entries {
-							if p.Mode.IsRegular() && strings.HasSuffix(p.Path, ".part") && p.ModTime.After(active) {
-								active = p.ModTime
-							}
-						}
-					}
-				}
+		for _, u := range uploads {
+			started, active := u.folder, u.folder
+			if u.read {
+				started, active = u.manifest.CreatedAt, u.active
 			}
 			if time.Now().Before(uploadDeadline(started, active)) {
 				continue
 			}
-			m.removeUpload(ctx, c, id)
+			m.removeUpload(ctx, c, u.id)
 		}
 	}
 }
 
 // removeUpload removes an upload that was let go, unless it is being
-// finished now.
+// finished now. It is marked as being removed meanwhile, so it can't be
+// finished, rather than holding m.uploadsMu while the agent removes it.
 func (m *Module) removeUpload(ctx context.Context, c agent.Client, id string) {
 	m.uploadsMu.Lock()
-	defer m.uploadsMu.Unlock()
-	if m.finishing[id] > 0 {
+	if m.finishing[id] > 0 || m.uploads.removing[id] {
+		m.uploadsMu.Unlock()
 		return
 	}
+	m.uploads.removing[id] = true
+	m.uploadsMu.Unlock()
+	defer func() {
+		m.uploadsMu.Lock()
+		defer m.uploadsMu.Unlock()
+		delete(m.uploads.removing, id)
+	}()
 	if _, err := agent.RemovePath.Call(ctx, c, agent.RemovePathInput{Path: UploadDir(id), Recursive: true}, agent.CallOptions{}); err != nil {
 		m.log().Warn("removing an upload that was let go", "upload", id, "error", err)
 	}

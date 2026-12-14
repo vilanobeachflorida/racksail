@@ -39,17 +39,18 @@ type Module struct {
 	// started is when this run of the panel began: a terminal the log
 	// has open from before then was cut off.
 	started time.Time
-	// uploadsMu is held while an upload is checked and started, marked as
-	// being finished, or removed for being let go; finishing counts the
-	// requests putting each upload together now, which is never let go
-	// meanwhile, however long that takes.
+	// uploadsMu guards what the module keeps in memory of uploads, and is
+	// never held while an agent is called. finishing counts the requests
+	// putting each upload together now, which is never let go meanwhile,
+	// however long that takes; uploads has the rest (see room.go).
 	uploadsMu sync.Mutex
 	finishing map[string]int
+	uploads   uploadBook
 }
 
 // New returns the module.
 func New() *Module {
-	return &Module{Base: modules.NewBase(manifest), terminals: newTerminals(), started: time.Now(), finishing: map[string]int{}}
+	return &Module{Base: modules.NewBase(manifest), terminals: newTerminals(), started: time.Now(), finishing: map[string]int{}, uploads: newUploadBook()}
 }
 
 func init() {
