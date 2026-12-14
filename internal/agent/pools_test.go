@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -582,6 +583,49 @@ func TestVolumeOperations(t *testing.T) {
 	}
 }
 
+// A device that holds a pool's filesystem keeps it: asked for another
+// type under the same label, as settings that changed would ask, the
+// operation refuses rather than wipe what the device holds, in a preview
+// too.
+func TestEnsureFilesystemFormatsADeviceOnlyOnce(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	ext4 := FilesystemInput{Devices: []string{diskA}, Type: "ext4", Label: "rs0123456789"}
+	if res, err := EnsureFilesystem.Call(ctx, c, ext4, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("format = %+v, %v", res, err)
+	}
+	uuidOf := func() string {
+		disks, err := m.Backend().Disks.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range disks {
+			if d.ByID == diskA {
+				return d.FSType + " " + d.UUID
+			}
+		}
+		t.Fatal("no disk A")
+		return ""
+	}
+	before := uuidOf()
+	xfs := ext4
+	xfs.Type = "xfs"
+	for _, check := range []bool{true, false} {
+		if _, err := EnsureFilesystem.Call(ctx, c, xfs, CallOptions{Check: check}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "would erase") {
+			t.Errorf("formatting it again as xfs (check %v): %v", check, err)
+		}
+	}
+	if after := uuidOf(); after != before {
+		t.Errorf("the device went from %s to %s", before, after)
+	}
+	// Under another label it is a device nothing claims, which a new pool
+	// formats.
+	xfs.Label = "rs9876543210"
+	if res, err := EnsureFilesystem.Call(ctx, c, xfs, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("format under another label = %+v, %v", res, err)
+	}
+}
+
 func TestDegradedBtrfsMount(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)
@@ -744,6 +788,102 @@ func TestEncryptedDiskOperations(t *testing.T) {
 // uses kept its files in still hold any: a file or a link anywhere below
 // counts, the directories the mover leaves don't, and one that isn't there
 // holds nothing.
+// unreadableDir is a filesystem where reading one directory fails, as on
+// a failing disk.
+type unreadableDir struct {
+	system.Files
+	dir string
+}
+
+func (u unreadableDir) ReadDir(ctx context.Context, p string) ([]system.FileInfo, error) {
+	if p == u.dir {
+		return nil, fmt.Errorf("reading %s: input/output error", p)
+	}
+	return u.Files.ReadDir(ctx, p)
+}
+
+// A cache that holds only the directories its moved files left holds
+// nothing, while one with a directory that can't be read counts as
+// holding files and says why, so the pool keeps it and its owner is told
+// rather than it draining unseen forever.
+func TestHoldsFilesTellsWhatItCouldntRead(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newLocal(t)
+	files := m.Backend().Files
+	cache := "/mnt/racksail/fast/.cache/media"
+	for _, d := range []string{"/mnt/racksail/fast", "/mnt/racksail/fast/.cache", cache, cache + "/a", cache + "/a/b", cache + "/c"} {
+		if err := files.Mkdir(ctx, d, 0o755, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if held, err := holdsFiles(ctx, files, cache); held || err != nil {
+		t.Errorf("a cache of empty directories: held %v, %v", held, err)
+	}
+	if held, err := holdsFiles(ctx, unreadableDir{files, cache + "/a"}, cache); !held || err == nil {
+		t.Errorf("a cache with a directory that can't be read: held %v, %v", held, err)
+	}
+	if held, err := holdsFiles(ctx, unreadableDir{files, cache}, cache); !held || err == nil {
+		t.Errorf("a cache that can't be read: held %v, %v", held, err)
+	}
+	if held, err := holdsFiles(ctx, files, "/mnt/racksail/quick/.cache/media"); held || err != nil {
+		t.Errorf("a cache that isn't there: held %v, %v", held, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if held, err := holdsFiles(cancelled, files, cache); !held || err == nil {
+		t.Errorf("a look that was cancelled: held %v, %v", held, err)
+	}
+}
+
+// The mover goes through the caches a pool no longer uses before the one
+// it uses, and removes the directories their moved files leave, but only
+// in where a cache keeps that pool's files.
+func TestTheMoverEmptiesRetiredCachesFirst(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	install(t, c, "rsync")
+	in := MoverInput{
+		Pool: "media", From: "/mnt/racksail/quick/.cache/media", Retired: []string{"/mnt/racksail/fast/.cache/media"},
+		To: "/mnt/racksail/media.array", Schedule: system.Schedule{Every: "daily"},
+	}
+	if _, err := EnsureMover.Call(ctx, c, in, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	unit, err := m.Backend().Units.ReadUnit(ctx, system.MoverUnitName("media", "service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var runs []string
+	for _, line := range strings.Split(string(unit), "\n") {
+		if run, ok := strings.CutPrefix(line, "ExecStart="); ok {
+			runs = append(runs, run)
+		}
+	}
+	if len(runs) != 3 || !strings.HasSuffix(runs[0], " -- /mnt/racksail/fast/.cache/media/ /mnt/racksail/media.array/") ||
+		runs[1] != "/usr/bin/find /mnt/racksail/fast/.cache/media -xdev -mindepth 1 -type d -empty -delete" ||
+		!strings.HasSuffix(runs[2], " -- /mnt/racksail/quick/.cache/media/ /mnt/racksail/media.array/") {
+		t.Fatalf("the mover runs %q", runs)
+	}
+	without := in
+	without.From = ""
+	if err := without.Validate(); err != nil {
+		t.Errorf("a mover of a pool that uses no cache: %v", err)
+	}
+	for name, dir := range map[string]string{
+		"another pool's cache": "/mnt/racksail/fast/.cache/photos",
+		"a whole pool":         "/mnt/racksail/fast",
+		"a folder of a pool":   "/mnt/racksail/fast/films",
+		"the pool's own disks": "/mnt/racksail/media/.cache/media",
+		"the cache it uses":    in.From,
+	} {
+		bad := in
+		bad.Retired = []string{dir}
+		if err := bad.Validate(); err == nil {
+			t.Errorf("a mover took %s, %s, as a cache the pool no longer uses", name, dir)
+		}
+	}
+}
+
 func TestReadPoolFindsWhatCachesHold(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)
@@ -773,8 +913,8 @@ func TestReadPoolFindsWhatCachesHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"/mnt/racksail/linked/.cache/media", "/mnt/racksail/quick/.cache/media"}; !slices.Equal(st.Cached, want) {
-		t.Fatalf("cached = %v, not %v", st.Cached, want)
+	if want := []string{"/mnt/racksail/linked/.cache/media", "/mnt/racksail/quick/.cache/media"}; !slices.Equal(st.Cached, want) || len(st.Unread) > 0 {
+		t.Fatalf("cached = %v, not %v; unread %v", st.Cached, want, st.Unread)
 	}
 	for _, dir := range []string{
 		"/mnt/racksail/fast/.cache/other", "/mnt/racksail/media/.cache/media", "/mnt/racksail/fast/cache/media",

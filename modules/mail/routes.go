@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 	"github.com/vilanobeachflorida/racksail/modules/mail/render"
 )
 
@@ -144,7 +145,64 @@ func (m *Module) domainRoutes(ctx context.Context, rd store.Reader, d *store.Obj
 			routes = append(routes, webmailRoute("webmail", d.ID, []string{"webmail." + name}))
 		}
 	}
+	// The edge's own pages at the domain's names, such as its missing
+	// page, wear the theme of whoever hosts the domain's account.
+	if svc := m.services(); svc != nil && svc.Themes != nil && len(routes) > 0 {
+		page, err := svc.Themes.ErrorTemplate(ctx, rd, d.Scope)
+		if err != nil && svc.Log != nil {
+			svc.Log.Warn("dressing a mail domain's error pages in its host's theme", "domain", name, "error", err)
+		}
+		if page != "" {
+			for i := range routes {
+				routes[i].Rules = &edge.Rules{ErrorTemplate: page}
+			}
+		}
+	}
 	return routes, nil
+}
+
+// resellerThemesChanged has the domains of the accounts whose resellers'
+// themes changed reconciled again, so the edge's pages at their names
+// wear them as they are now.
+func (m *Module) resellerThemesChanged(ctx context.Context, resellers []store.ID) {
+	svc := m.services()
+	if svc == nil || svc.Store == nil || svc.Modules == nil {
+		return
+	}
+	warn := func(msg string, args ...any) {
+		if svc.Log != nil {
+			svc.Log.Warn(msg, args...)
+		}
+	}
+	hosts := map[store.Scope]store.ID{}
+	q := store.Query{Limit: store.MaxLimit}
+	for {
+		domains, next, err := Domain.List(ctx, svc.Store, q)
+		if err != nil {
+			warn("finding the mail domains a reseller's theme dresses", "error", err)
+			return
+		}
+		for _, d := range domains {
+			if d.Deleted() {
+				continue
+			}
+			reseller, ok := hosts[d.Scope]
+			if !ok {
+				if reseller, err = themes.ResellerOf(ctx, svc.Store, d.Scope); err != nil {
+					warn("finding who hosts a mail domain", "domain", d.Spec.Name, "error", err)
+					continue
+				}
+				hosts[d.Scope] = reseller
+			}
+			if reseller != "" && slices.Contains(resellers, reseller) {
+				svc.Modules.Enqueue(d.ID, "the theme of its pages changed")
+			}
+		}
+		if next == "" {
+			return
+		}
+		q.Cursor = next
+	}
 }
 
 // reverseDNS writes a domain backwards, as Apple's identifiers are.

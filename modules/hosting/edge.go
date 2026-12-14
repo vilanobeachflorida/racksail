@@ -181,6 +181,17 @@ func (m *Module) panelRoute(ctx context.Context, owner store.ID, hostname string
 	if err != nil {
 		return edge.Route{}, err
 	}
+	// The edge's own pages there, such as the one for a panel that doesn't
+	// answer, wear the reseller's theme, as the panel's sign-in there does.
+	if svc.Themes != nil {
+		page, err := svc.Themes.ErrorTemplate(ctx, svc.Store, store.ResellerScope(owner))
+		if err != nil {
+			m.log().Warn("dressing a reseller's panel's error pages in its theme", "reseller", owner, "error", err)
+		}
+		if page != "" {
+			route.Rules = &edge.Rules{ErrorTemplate: page}
+		}
+	}
 	for _, r := range routes {
 		if r.Owner == edge.PanelOwner && r.ID == "panel" {
 			route.Handler = r.Handler
@@ -197,4 +208,17 @@ func (m *Module) panelRoute(ctx context.Context, owner store.ID, hostname string
 	}
 	route.Handler = base.Handler
 	return route, route.Validate()
+}
+
+// resellerThemesChanged has the resellers whose themes changed reconciled
+// again, so the edge's pages at their panels' host names wear them as they
+// are now.
+func (m *Module) resellerThemesChanged(ctx context.Context, resellers []store.ID) {
+	svc := m.services()
+	if svc == nil || svc.Modules == nil {
+		return
+	}
+	for _, id := range resellers {
+		svc.Modules.Enqueue(id, "the theme of its panel's pages changed")
+	}
 }

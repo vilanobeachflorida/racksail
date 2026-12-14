@@ -138,6 +138,10 @@ const (
 	PageForbidden     = "forbidden"
 	PageUnavailable   = "unavailable"
 	PageError         = "error"
+	PageBadRequest    = "bad_request"
+	PagePassword      = "password"
+	PageMethod        = "method"
+	PageTooLarge      = "too_large"
 	PageBots          = "bots"
 	PageRateLimited   = "rate_limited"
 	PageFirewall      = "firewall"
@@ -206,18 +210,24 @@ func newPageID() string {
 
 // fillPage writes in a page's marks for a request: the words of page in
 // the language the request asks for, the status, the name asked for when
-// a route serves it, and the page's ID.
+// a route serves it, and the page's ID. Words may tell whether the page
+// shows an ID with {id, select, shown {…} other {…}}, so they only ask a
+// visitor to quote one that is there.
 func fillPage(src string, r *http.Request, status int, page, id string) (body string, locale i18n.Locale) {
 	words, _ := pageMessages()
 	locale = i18n.English
 	if words != nil {
 		locale = i18n.Negotiate(r.Header.Get("Accept-Language"), words.Locales())
 	}
+	shown := map[string]any{"id": "none"}
+	if id != "" {
+		shown["id"] = "shown"
+	}
 	say := func(key string) string {
 		if words == nil {
 			return key
 		}
-		return words.Message(locale, "edge.page."+page+"."+key, nil)
+		return words.Message(locale, "edge.page."+page+"."+key, shown)
 	}
 	dir := "ltr"
 	if slices.Contains(rtlLanguages, string(locale.Base())) {

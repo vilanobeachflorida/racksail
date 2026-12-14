@@ -2,6 +2,8 @@ package backups
 
 import (
 	"errors"
+	"log/slog"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -179,7 +181,7 @@ func TestBackUpAndRestorePrivateDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	staging := StagingDir + "/kept-keys"
-	if _, err := RestoreFiles.Call(ctx, te.Agent, RestoreInput{Repo: repo, Snapshot: res.Summary.SnapshotID, Include: []string{keptKeys}, Target: staging}, agent.CallOptions{}); err != nil {
+	if _, err := RestoreFiles.Call(ctx, te.Agent, RestoreInput{Repo: repo, Snapshot: res.Summary.SnapshotID, Include: []string{keptKeys}, Target: staging, PutBack: true}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := PlaceFiles.Call(ctx, te.Agent, PlaceInput{From: staging + keptKeys, To: keptKeys, Replace: true}, agent.CallOptions{}); err != nil {
@@ -192,3 +194,178 @@ func TestBackUpAndRestorePrivateDirectories(t *testing.T) {
 		t.Errorf("reading the key with the file operations: %v", err)
 	}
 }
+
+// The staging a restore brings data back into is within the reach of the
+// panel's file operations, so a private directory goes back only from
+// what the restore kept aside of it, where they don't reach: a key the
+// panel stages, or the backup's key the panel changed in the staging, is
+// never put in its place, nor given another owner or mode, while the rest
+// of what a restore puts back still comes from the staging.
+func TestOnlyTheBackupGoesBackInAPrivateDirectory(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	files := te.Machine.Backend().Files
+	key := keptKeys + "/wg0.key"
+	conf := system.ConfigDir + "/kept.conf"
+	if err := files.Mkdir(ctx, keptKeys, 0o750, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, key, []byte("the server's key\n"), 0o640, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, conf, []byte("the server's settings\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Backup.Call(ctx, te.Agent, BackupInput{Repo: repo, Paths: []string{keptKeys, conf}, Tags: []string{"racksail"}, Host: "web1"}, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := func(p, content string, mode agent.Mode, owner system.Owner) {
+		t.Helper()
+		if _, err := agent.EnsureDir.Call(ctx, te.Agent, agent.EnsureDirInput{Path: path.Dir(p), Mode: 0o755, Parents: true}, agent.CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := agent.WriteFile.Call(ctx, te.Agent, agent.WriteFileInput{Path: p, Content: []byte(content), Mode: mode, Owner: owner}, agent.CallOptions{}); err != nil {
+			t.Fatalf("staging %s with the file operations: %v", p, err)
+		}
+	}
+	place := func(staging, to string) error {
+		t.Helper()
+		_, err := PlaceFiles.Call(ctx, te.Agent, PlaceInput{From: staging + to, To: to, Replace: true}, agent.CallOptions{})
+		return err
+	}
+	keyIsTheServers := func(when string) {
+		t.Helper()
+		if got := te.read(t, key); got != "the server's key\n" {
+			t.Fatalf("%s, the key is %q", when, got)
+		}
+		info, err := files.Stat(ctx, key)
+		if err != nil || info.Perm() != 0o640 || info.Owner != "root" && info.Owner != "" {
+			t.Fatalf("%s, the key is %+v, %v", when, info, err)
+		}
+	}
+	racksail := system.Owner{User: "racksail", Group: "racksail"}
+
+	// Without a restore, what the panel stages goes nowhere.
+	forged := StagingDir + "/restore-forged"
+	stage(forged+key, "the panel's key\n", 0o644, racksail)
+	if err := place(forged, key); !errors.Is(err, agent.ErrInvalidInput) {
+		t.Errorf("putting a staged key in place: %v", err)
+	}
+	if err := place(forged, keptKeys); !errors.Is(err, agent.ErrInvalidInput) {
+		t.Errorf("putting a staged directory in place: %v", err)
+	}
+	keyIsTheServers("after a staged key")
+
+	// The panel may change the staging under a real restore: the backup's
+	// key goes back as the backup holds it, and nothing else the staging
+	// holds in the directory goes with it.
+	if err := files.WriteFile(ctx, key, []byte("lost\n"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	staging := StagingDir + "/restore-1"
+	if _, err := RestoreFiles.Call(ctx, te.Agent, RestoreInput{Repo: repo, Snapshot: res.Summary.SnapshotID, Include: []string{system.ConfigDir}, Target: staging, PutBack: true}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	stage(staging+key, "the panel's key\n", 0o644, racksail)
+	stage(staging+keptKeys+"/wg1.key", "another of the panel's\n", 0o644, racksail)
+	stage(staging+conf, "the panel's settings\n", 0o644, system.Owner{})
+	if err := place(staging, system.ConfigDir); err != nil {
+		t.Fatalf("putting the settings back: %v", err)
+	}
+	keyIsTheServers("after a restore of what holds it")
+	if _, err := files.Stat(ctx, keptKeys+"/wg1.key"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("a key the panel staged went back with the restore: %v", err)
+	}
+	// What isn't private comes from the staging, as the panel could
+	// write it anyway.
+	if got := te.read(t, conf); got != "the panel's settings\n" {
+		t.Errorf("the settings went back as %q", got)
+	}
+	if err := files.WriteFile(ctx, key, []byte("lost\n"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := place(staging, key); err != nil {
+		t.Fatalf("putting the key back: %v", err)
+	}
+	keyIsTheServers("after a restore of the key")
+
+	// Nor may it go back elsewhere's or with another owner.
+	for name, in := range map[string]PlaceInput{
+		"from another path":    {From: staging + "/srv/racksail/wg0.key", To: key, Replace: true},
+		"from a snapshot":      {From: "/srv/racksail/.snapshots/racksail/bkreq_1/keys/wg0.key", To: key, Replace: true},
+		"owned by the panel":   {From: staging + key, To: key, Replace: true, Owner: racksail},
+		"holder, by the panel": {From: staging + system.ConfigDir, To: system.ConfigDir, Replace: true, Owner: racksail},
+	} {
+		if err := in.Validate(); err == nil {
+			t.Errorf("putting the key back %s was accepted", name)
+		}
+	}
+
+	// Once the restore is over, what it kept aside goes, and nothing more
+	// is put back from it.
+	if _, err := ForgetRestored.Call(ctx, te.Agent, RestoredInput{Target: staging}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := files.Stat(ctx, keptAside(staging)); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("what the restore kept aside is still there: %v", err)
+	}
+	if err := place(staging, key); !errors.Is(err, agent.ErrInvalidInput) {
+		t.Errorf("putting the key back after the restore: %v", err)
+	}
+}
+
+// A restore's job puts a private directory back as the backup holds it,
+// and leaves nothing of it aside once it is over.
+func TestRestoringPutsPrivateDirectoriesBack(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	files := te.Machine.Backend().Files
+	key := keptKeys + "/wg0.key"
+	if err := files.Mkdir(ctx, keptKeys, 0o750, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, key, []byte("the server's key\n"), 0o640, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Backup.Call(ctx, te.Agent, BackupInput{Repo: repo, Paths: []string{keptKeys}, Tags: []string{"racksail"}, Host: "web1"}, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, key, []byte("lost\n"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	obj := &store.Object[RestoreSpec, RestoreStatus]{Meta: store.Meta{ID: store.NewID(Restore.Info().Prefix), Scope: store.ServerScope()},
+		Spec: RestoreSpec{Replace: true, NoSnapshot: true}}
+	point := Point{ID: "backup:" + string(dest.ID) + ":" + res.Summary.SnapshotID, Source: SourceBackup, Scope: store.ServerScope(), Snapshot: res.Summary.SnapshotID}
+	w := &serverRestore{places: []placement{{From: keptKeys, To: keptKeys}}}
+	out, err := te.m.restoreOn(ctx, te.Services, te.Agent, "", obj, point, repo, w, quietReporter{}, 0, 1)
+	if err != nil {
+		t.Fatalf("the restore: %v", err)
+	}
+	if got := te.read(t, key); got != "the server's key\n" || out.Files != 1 {
+		t.Errorf("the key is back as %q, with %d files restored", got, out.Files)
+	}
+	if info, err := files.Stat(ctx, key); err != nil || info.Perm() != 0o640 {
+		t.Errorf("the key is back as %+v, %v", info, err)
+	}
+	if left, err := files.ReadDir(ctx, restoredDir); err == nil && len(left) != 0 {
+		t.Errorf("the restore left %v aside", left)
+	}
+}
+
+// quietReporter takes a job's progress and logs and keeps nothing.
+type quietReporter struct{}
+
+func (quietReporter) Progress(int64, int64, string)  {}
+func (quietReporter) Log(slog.Level, string, ...any) {}

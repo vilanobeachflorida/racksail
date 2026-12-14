@@ -14,6 +14,7 @@ import (
 	"errors"
 	"io/fs"
 	"math/big"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,7 +48,8 @@ func TestFreshMachine(t *testing.T) {
 	if err != nil || !panel.Active() || panel.MainPID == 0 {
 		t.Errorf("panel unit = %+v, %v", panel, err)
 	}
-	procs, _ := b.Processes.List(ctx, system.ProcessFilter{User: "racksail"})
+	procs, _ := b.Processes.List(ctx)
+	procs = slices.DeleteFunc(procs, func(p system.Process) bool { return p.User != "racksail" })
 	if len(procs) != 1 || procs[0].Unit != "racksail-panel.service" {
 		t.Errorf("racksail processes = %+v", procs)
 	}
@@ -250,19 +252,14 @@ func TestUnitsAndPackages(t *testing.T) {
 	if !st.Active() || st.Description != "Blog" || st.UnitFileState != "disabled" {
 		t.Errorf("site unit = %+v", st)
 	}
-	procs, _ := b.Processes.List(ctx, system.ProcessFilter{Unit: "racksail-site-blog.service"})
+	procs, _ := b.Processes.List(ctx)
+	procs = slices.DeleteFunc(procs, func(p system.Process) bool { return p.Unit != "racksail-site-blog.service" })
 	if len(procs) != 1 || procs[0].User != "racksail" || procs[0].Command != "sleep" {
 		t.Errorf("site process = %+v", procs)
 	}
 	m.CrashUnit("racksail-site-blog.service")
 	if st, _ = b.Units.Status(ctx, "racksail-site-blog.service"); !st.Failed() {
 		t.Errorf("after crash = %+v", st)
-	}
-	if err := b.Units.SetProperties(ctx, "racksail-site-blog.service", false, system.UnitProperty{Name: "MemoryMax", Value: "512M"}); err != nil {
-		t.Fatal(err)
-	}
-	if v, _ := m.Property("racksail-site-blog.service", "MemoryMax"); v != "512M" {
-		t.Errorf("MemoryMax = %q", v)
 	}
 	list, _ := b.Units.List(ctx, "racksail-*")
 	if len(list) < 5 {
@@ -282,77 +279,45 @@ func TestUnitsAndPackages(t *testing.T) {
 	}
 }
 
-// SetProperties keeps limits as systemctl set-property does, one drop-in
-// per property under system.control, /run's for a runtime change: the live
-// limits change at once, a persistent change of a limit hides a runtime one,
-// a drop-in that sorts later decides again at the next daemon-reload, and a
-// reboot drops what a runtime change kept.
-func TestSetPropertiesKeepsDropIns(t *testing.T) {
+// Removing a unit takes its drop-ins with it, those systemctl set-property
+// kept under system.control included, as earlier versions had it set an
+// account slice's limits, so a unit made later under its name doesn't
+// inherit them; and a reboot empties /run, with the runtime ones.
+func TestRemovingAUnitTakesItsDropIns(t *testing.T) {
 	ctx := context.Background()
 	m, b := newMachine(t)
 	const slice = "racksail-accounts-blog.slice"
 	if err := b.Units.WriteUnit(ctx, slice, []byte("[Slice]\nMemoryMax=1G\n")); err != nil {
 		t.Fatal(err)
 	}
-	limit := func(runtime bool, name string) string {
+	if err := b.Units.WriteDropIn(ctx, slice, "racksail-limits", []byte("[Slice]\nMemoryMax=2G\n")); err != nil {
+		t.Fatal(err)
+	}
+	kept := func(dir string) {
 		t.Helper()
-		got, err := b.Units.ResourceControl(ctx, slice, runtime)
-		if err != nil {
+		for _, d := range []string{path.Dir(dir), dir, dir + "/" + slice + ".d"} {
+			if err := b.Files.Mkdir(ctx, d, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+				t.Fatal(err)
+			}
+		}
+		if err := b.Files.WriteFile(ctx, dir+"/"+slice+".d/50-MemoryMax.conf", []byte("[Slice]\nMemoryMax=512M\n"), 0o644, system.Owner{}); err != nil {
 			t.Fatal(err)
 		}
-		return got[name]
 	}
-	if err := b.Units.SetProperties(ctx, slice, true, system.UnitProperty{Name: "MemoryMax", Value: "512M"}); err != nil {
-		t.Fatal(err)
-	}
-	if live, kept := limit(true, "MemoryMax"), limit(false, "MemoryMax"); live != "536870912" || kept != "1073741824" {
-		t.Errorf("after a runtime change: live %s, kept %s", live, kept)
-	}
-	if _, err := b.Files.Stat(ctx, system.RuntimeControlDir+"/"+slice+".d/50-MemoryMax.conf"); err != nil {
-		t.Errorf("the runtime drop-in: %v", err)
-	}
-	if err := b.Units.SetProperties(ctx, slice, false, system.UnitProperty{Name: "MemoryMax", Value: "2G"}); err != nil {
-		t.Fatal(err)
-	}
-	if live, kept := limit(true, "MemoryMax"), limit(false, "MemoryMax"); live != "2147483648" || kept != "2147483648" {
-		t.Errorf("after a persistent change: live %s, kept %s", live, kept)
-	}
-	if v, _ := m.Property(slice, "MemoryMax"); v != "2G" {
-		t.Errorf("kept MemoryMax = %q", v)
-	}
-	if err := b.Units.WriteDropIn(ctx, slice, "racksail-limits", []byte("[Slice]\nMemoryMax=3G\n")); err != nil {
-		t.Fatal(err)
-	}
-	if live := limit(true, "MemoryMax"); live != "2147483648" {
-		t.Errorf("set-property's value holds until systemd reloads: %s", live)
-	}
-	if err := b.Units.DaemonReload(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if live, kept := limit(true, "MemoryMax"), limit(false, "MemoryMax"); live != "3221225472" || kept != "3221225472" {
-		t.Errorf("after a reload: live %s, kept %s", live, kept)
-	}
-	if err := b.Units.SetProperties(ctx, slice, true, system.UnitProperty{Name: "TasksMax", Value: "50"}); err != nil {
-		t.Fatal(err)
-	}
-	if live := limit(true, "TasksMax"); live != "50" {
-		t.Errorf("runtime TasksMax = %q", live)
-	}
-	m.Reboot()
-	if live := limit(true, "TasksMax"); live != "" {
-		t.Errorf("a runtime limit outlived a reboot: %q", live)
-	}
-	if _, err := b.Files.Stat(ctx, system.RuntimeControlDir); !errors.Is(err, system.ErrNotFound) {
-		t.Errorf("/run kept set-property's drop-ins across a reboot: %v", err)
-	}
-	if err := b.Units.SetProperties(ctx, "racksail-backup.timer", false, system.UnitProperty{Name: "MemoryMax", Value: "1G"}); err == nil {
-		t.Error("a unit that doesn't exist takes no limits")
-	}
+	kept(system.ControlDir)
+	kept(system.RuntimeControlDir)
 	if err := b.Units.RemoveUnit(ctx, slice); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Files.Stat(ctx, system.ControlDir+"/"+slice+".d"); !errors.Is(err, system.ErrNotFound) {
-		t.Errorf("set-property's drop-ins outlived the unit: %v", err)
+	for _, dir := range []string{system.UnitDir, system.ControlDir, system.RuntimeControlDir} {
+		if _, err := b.Files.Stat(ctx, dir+"/"+slice+".d"); !errors.Is(err, system.ErrNotFound) {
+			t.Errorf("%s/%s.d outlived the unit: %v", dir, slice, err)
+		}
+	}
+	kept(system.RuntimeControlDir)
+	m.Reboot()
+	if _, err := b.Files.Stat(ctx, system.RuntimeControlDir); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("/run kept its drop-ins across a reboot: %v", err)
 	}
 }
 

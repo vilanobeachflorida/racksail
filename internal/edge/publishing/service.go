@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,9 +15,11 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
 
 // Options configure the service.
@@ -54,8 +57,12 @@ type Options struct {
 	// PanelURL is where browsers reach the panel to sign in, such as
 	// https://panel.example.com, without a trailing slash.
 	PanelURL func() string
-	Log      *slog.Logger
-	Now      func() time.Time
+	// Themes dress the edge's own pages for what a reseller's customers
+	// publish in the reseller's theme. Without them, or for what the
+	// server hosts, they wear the server's, as the edge does itself.
+	Themes *themes.Service
+	Log    *slog.Logger
+	Now    func() time.Time
 }
 
 // Service is the core's side of publishing through the edge: it provides
@@ -131,6 +138,53 @@ func (s *Service) panelBase() string {
 		return ""
 	}
 	return strings.TrimSuffix(url(), "/")
+}
+
+// Hooks follow changes of the resellers' themes, which the edge's pages for
+// what their customers publish wear.
+func (s *Service) Hooks() []hooks.Registration {
+	if s.opts.Themes == nil || s.opts.Store == nil {
+		return nil
+	}
+	return themes.ChangedHooks(hooks.OwnerCore+":publishing", "Publishing through the edge", s.resellerThemesChanged)
+}
+
+// resellerThemesChanged has the publications of what the resellers host
+// reconciled again, so the edge's pages for them wear the resellers'
+// themes as they are now.
+func (s *Service) resellerThemesChanged(ctx context.Context, resellers []store.ID) {
+	if s.opts.Enqueue == nil {
+		return
+	}
+	hosts := map[store.Scope]store.ID{}
+	q := store.Query{Limit: store.MaxLimit}
+	for {
+		pubs, next, err := PublicationKind.List(ctx, s.opts.Store, q)
+		if err != nil {
+			s.opts.Log.Warn("finding the publications a reseller's theme dresses", "error", err)
+			return
+		}
+		for _, p := range pubs {
+			if p.Deleted() {
+				continue
+			}
+			reseller, ok := hosts[p.Scope]
+			if !ok {
+				if reseller, err = themes.ResellerOf(ctx, s.opts.Store, p.Scope); err != nil {
+					s.opts.Log.Warn("finding who hosts a publication", "publication", p.ID, "error", err)
+					continue
+				}
+				hosts[p.Scope] = reseller
+			}
+			if reseller != "" && slices.Contains(resellers, reseller) {
+				s.opts.Enqueue(p.ID, "the theme of its pages changed")
+			}
+		}
+		if next == "" {
+			return
+		}
+		q.Cursor = next
+	}
 }
 
 // Reconcilers returns the reconcilers of publications and service

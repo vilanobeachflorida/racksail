@@ -3,6 +3,8 @@ package theme
 import (
 	"strings"
 	"testing"
+
+	nethtml "golang.org/x/net/html"
 )
 
 func TestDefaultTemplates(t *testing.T) {
@@ -162,4 +164,60 @@ func TestCheckTemplateRefusals(t *testing.T) {
 	if err := CheckTemplate(TemplateSuspended, ok); err != nil {
 		t.Errorf("plain markup, links, data URLs and variables are fine: %v", err)
 	}
+}
+
+// The error page has no site name on the server's page for a name no site
+// has, and no request ID where nothing logs the request, so Racksail's
+// template leaves nothing standing for either, such as the separator
+// between them, rather than an empty line visitors would wonder about.
+func TestErrorPageShowsOnlyWhatItHas(t *testing.T) {
+	pkg := &Package{Theme: Default()}
+	for _, c := range []struct {
+		site, id string
+		want     []string
+	}{
+		{want: nil},
+		{site: "example.com", want: []string{"example.com"}},
+		{id: "k3j2h4g5f6", want: []string{"k3j2h4g5f6"}},
+		{site: "example.com", id: "k3j2h4g5f6", want: []string{"example.com", "k3j2h4g5f6"}},
+	} {
+		out, err := pkg.Render(TemplateError, map[string]string{
+			"title": "Not found", "message": "There's nothing at this address.", "status": "404",
+			"brandName": "Acme", "siteName": c.site, "requestId": c.id,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := visibleLines(t, out)
+		if want := append([]string{"404", "Not found", "There's nothing at this address."}, append(c.want, "Acme")...); strings.Join(lines, "|") != strings.Join(want, "|") {
+			t.Errorf("site %q, ID %q: the page reads %q, not %q", c.site, c.id, lines, want)
+		}
+	}
+}
+
+// visibleLines returns the pieces of text of a page's body, as visitors
+// read them, leaving out what is only whitespace.
+func visibleLines(t *testing.T, page string) []string {
+	t.Helper()
+	doc, err := nethtml.Parse(strings.NewReader(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	var walk func(n *nethtml.Node, inBody bool)
+	walk = func(n *nethtml.Node, inBody bool) {
+		switch {
+		case n.Type == nethtml.ElementNode && n.Data == "style":
+			return
+		case n.Type == nethtml.TextNode && inBody:
+			if line := strings.TrimSpace(n.Data); line != "" {
+				lines = append(lines, line)
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c, inBody || (n.Type == nethtml.ElementNode && n.Data == "body"))
+		}
+	}
+	walk(doc, false)
+	return lines
 }

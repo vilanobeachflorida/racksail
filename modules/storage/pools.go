@@ -504,16 +504,16 @@ func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *s
 		if err := r.m.patchUnion(ctx, &array); err != nil {
 			return nil, err
 		}
-		// The mover empties the caches the pool no longer uses first,
-		// oldest first, and then the one it uses.
-		from, schedule := caches.dir, defaultMove
+		// Every run of the mover empties the caches the pool no longer
+		// uses first, oldest first, removing the directories their files
+		// leave so that one it has emptied counts as empty, and then the
+		// one it uses: one that still holds files never keeps those of the
+		// others from the disks' parity.
+		schedule := defaultMove
 		if s.Cache != nil {
 			schedule = s.Cache.Move
 		}
-		if len(caches.draining) > 0 {
-			from = caches.draining[0]
-		}
-		mover := agent.MoverInput{Pool: s.Name, From: from, To: poolMount(arrayMountName(s.Name)), Schedule: schedule}
+		mover := agent.MoverInput{Pool: s.Name, From: caches.dir, Retired: caches.draining, To: poolMount(arrayMountName(s.Name)), Schedule: schedule}
 		if err := r.m.patchMover(ctx, &mover); err != nil {
 			return nil, err
 		}
@@ -649,9 +649,10 @@ func (r *poolReconciler) Apply(ctx context.Context, obj *store.Object[PoolSpec, 
 
 // observeCaches records where a parity pool's cache keeps its files, the
 // one its plan makes, and which caches it no longer uses still hold its
-// files, as ReadPool found. When the steps stopped before the pool was
-// read, every cache that may still hold its files stays, the one it used
-// until now included.
+// files, as ReadPool found, and which of those it couldn't look through.
+// When the steps stopped before the pool was read, every cache that may
+// still hold its files stays, the one it used until now included, and so
+// does what was known of which couldn't be looked through.
 func observeCaches(st *PoolStatus, name string, plan reconcile.Plan, state agent.PoolState, read bool) {
 	current := ""
 	for _, step := range plan.Steps {
@@ -660,11 +661,18 @@ func observeCaches(st *PoolStatus, name string, plan reconcile.Plan, state agent
 		}
 	}
 	was := append(slices.Clone(st.Draining), st.Cache)
-	st.Cache, st.Draining = current, nil
+	unread := st.Unread
+	if read {
+		unread = state.Unread
+	}
+	st.Cache, st.Draining, st.Unread = current, nil, nil
 	held := func(dir string) bool { return !read || slices.Contains(state.Cached, dir) }
 	for _, dir := range append(was, state.Cached...) {
 		if dir != "" && dir != current && held(dir) && !slices.Contains(st.Draining, dir) {
 			st.Draining = append(st.Draining, dir)
+			if slices.Contains(unread, dir) {
+				st.Unread = append(st.Unread, dir)
+			}
 		}
 	}
 }
@@ -906,6 +914,9 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 	if len(st.Draining) > 0 {
 		problems = append(problems, "cache_draining")
 	}
+	if len(st.Unread) > 0 {
+		problems = append(problems, "cache_unreadable")
+	}
 	if st.Scrub.Errors > 0 && !slices.Contains(problems, "parity_errors") {
 		problems = append(problems, "scrub_errors")
 	}
@@ -927,11 +938,13 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		st.Health = HealthFailing
 	case missing > 0 || slices.ContainsFunc(problems, func(p string) bool {
 		// Files a failed mover leaves on the cache are only as safe as the
-		// cache until it runs again, and chunks a Btrfs pool wrote while it
-		// ran without a disk keep fewer copies until they are converted. A
-		// failed removal leaves the disk in the pool with its data, which
-		// only needs saying.
-		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_errors", "scrub_errors", "mover_failed", "mixed_profiles"}, p)
+		// cache until it runs again, as are those of a cache the pool no
+		// longer uses that can't be looked through, which may never reach
+		// the disks; chunks a Btrfs pool wrote while it ran without a disk
+		// keep fewer copies until they are converted. A failed removal
+		// leaves the disk in the pool with its data, which only needs
+		// saying.
+		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_errors", "scrub_errors", "mover_failed", "cache_unreadable", "mixed_profiles"}, p)
 	}):
 		st.Health = HealthDegraded
 	default:
@@ -1077,22 +1090,23 @@ func unitRun(u system.UnitState) string {
 
 // poolProblems say what a pool's problems are, in English.
 var poolProblems = map[string]string{
-	"not_mounted":    "The pool isn't mounted.",
-	"faulted":        "The pool has lost its data's redundancy and can't keep it.",
-	"degraded":       "The pool runs without all its redundancy.",
-	"disks_missing":  "Disks of the pool are missing or failed.",
-	"data_errors":    "The pool found errors in its data.",
-	"sync_failed":    "The last parity sync failed.",
-	"parity_errors":  "The parity found errors in the data.",
-	"scrub_errors":   "The last scrub found errors.",
-	"scrub_failed":   "The last scrub failed.",
-	"balance_failed": "The last change of the pool's layout failed, so part of its data keeps the old one.",
-	"remove_failed":  "Taking a disk out failed, so it stays in the pool with what it holds.",
-	"mixed_profiles": "Part of the pool's data keeps fewer copies than its layout, as what it wrote while it ran without a disk does, until its layout is converted again.",
-	"mover_failed":   "The cache's mover failed, so new files stay on the cache until it runs again.",
-	"cache_draining": "A cache the pool no longer uses still holds some of its files, which the pool keeps showing until the mover has moved them onto its disks.",
-	"nearly_full":    "The pool is nearly full.",
-	"read_only":      "The pool is read-only until you make it writable.",
+	"not_mounted":      "The pool isn't mounted.",
+	"faulted":          "The pool has lost its data's redundancy and can't keep it.",
+	"degraded":         "The pool runs without all its redundancy.",
+	"disks_missing":    "Disks of the pool are missing or failed.",
+	"data_errors":      "The pool found errors in its data.",
+	"sync_failed":      "The last parity sync failed.",
+	"parity_errors":    "The parity found errors in the data.",
+	"scrub_errors":     "The last scrub found errors.",
+	"scrub_failed":     "The last scrub failed.",
+	"balance_failed":   "The last change of the pool's layout failed, so part of its data keeps the old one.",
+	"remove_failed":    "Taking a disk out failed, so it stays in the pool with what it holds.",
+	"mixed_profiles":   "Part of the pool's data keeps fewer copies than its layout, as what it wrote while it ran without a disk does, until its layout is converted again.",
+	"mover_failed":     "The cache's mover failed, so new files stay on the cache until it runs again.",
+	"cache_draining":   "A cache the pool no longer uses still holds some of its files, which the pool keeps showing until the mover has moved them onto its disks.",
+	"cache_unreadable": "A cache the pool no longer uses couldn't be read in full, so the pool keeps it until it can be. Check the disks of the pool it is on.",
+	"nearly_full":      "The pool is nearly full.",
+	"read_only":        "The pool is read-only until you make it writable.",
 }
 
 func poolProblemMessage(st PoolStatus) string {

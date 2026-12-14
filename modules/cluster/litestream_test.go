@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +53,8 @@ func TestEnsureLitestream(t *testing.T) {
 	if err != nil || !st.Active() || st.UnitFileState != "enabled" {
 		t.Fatalf("the service = %+v, %v; want it running and enabled", st, err)
 	}
-	procs, err := backend.Processes.List(ctx, system.ProcessFilter{Unit: LitestreamUnit})
+	procs, err := backend.Processes.List(ctx)
+	procs = slices.DeleteFunc(procs, func(p system.Process) bool { return p.Unit != LitestreamUnit })
 	if err != nil || len(procs) != 1 || procs[0].User != panelUser {
 		t.Errorf("Litestream's processes = %+v, %v; want one, as the panel's user", procs, err)
 	}

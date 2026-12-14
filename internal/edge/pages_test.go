@@ -15,6 +15,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
@@ -105,16 +107,21 @@ func TestPagesInTheVisitorsLanguageAndTheRoutesLook(t *testing.T) {
 		t.Errorf("a page in a language written right to left:\n%s", body)
 	}
 
-	// No access log keeps a name no route serves, so its page has no ID.
+	// No access log keeps a name no route serves, so its page has no ID,
+	// and it names no site; nothing is left standing between the two.
 	resp, body = ask("http://nowhere.test/", "en")
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "No site here") || !strings.Contains(body, "Racksail") ||
-		strings.Contains(body, "nowhere.test") || strings.Contains(body, "@@racksail") || pageIDIn.MatchString(body) {
+		strings.Contains(body, "nowhere.test") || strings.Contains(body, "@@racksail") || pageIDIn.MatchString(body) ||
+		strings.Contains(pageStyles.ReplaceAllString(body, ""), "·") {
 		t.Errorf("a name no route serves: %d\n%s", resp.StatusCode, body)
 	}
 }
 
 // pageIDIn finds the ID in a page of Racksail's error template.
 var pageIDIn = regexp.MustCompile(`<code>([a-z2-7]{10})</code>`)
+
+// pageStyles finds a page's style elements, which visitors don't read.
+var pageStyles = regexp.MustCompile(`(?s)<style>.*?</style>`)
 
 // logged waits for at least n entries of an owner's access log that grep
 // finds, as the edge logs a request once it has answered it.
@@ -149,6 +156,7 @@ func TestPagesHaveTheirWords(t *testing.T) {
 	}
 	for _, page := range []string{
 		PageNoSite, PageNoPreview, PageMisconfigured, PageNotFound, PageForbidden, PageUnavailable, PageError,
+		PageBadRequest, PagePassword, PageMethod, PageTooLarge,
 		PageBots, PageRateLimited, PageFirewall, PageAddress, PageHotlink, PageMaintenance, PageSuspended,
 	} {
 		for _, part := range []string{"title", "message"} {
@@ -169,6 +177,80 @@ func TestPagesHaveTheirWords(t *testing.T) {
 	}
 	if got := c.Locales(); !slices.Equal(got, []i18n.Locale{"de", i18n.English}) {
 		t.Errorf("the catalog has %v, not German and English alone", got)
+	}
+}
+
+// A route's handler that fails gets a page that names the problem, from
+// its status, and says what to do: a request ID to give whoever runs the
+// site where the page shows one, and nothing about an ID where it doesn't.
+func TestFailedRequestsSayWhatWentWrong(t *testing.T) {
+	for status, want := range map[int]string{
+		http.StatusBadRequest: PageBadRequest, http.StatusUnauthorized: PagePassword, http.StatusForbidden: PageForbidden,
+		http.StatusNotFound: PageNotFound, http.StatusGone: PageNotFound, http.StatusMethodNotAllowed: PageMethod,
+		http.StatusRequestEntityTooLarge: PageTooLarge, http.StatusTooManyRequests: PageRateLimited,
+		http.StatusConflict: PageBadRequest, http.StatusInternalServerError: PageError, http.StatusBadGateway: PageUnavailable,
+		http.StatusServiceUnavailable: PageUnavailable, http.StatusGatewayTimeout: PageUnavailable, http.StatusInsufficientStorage: PageError,
+	} {
+		if got := pageFor(status); got != want {
+			t.Errorf("%d gets the %s page, not %s", status, got, want)
+		}
+	}
+
+	hash, _ := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
+	look, err := ErrorTemplate(&theme.Package{Theme: theme.Default()}, "Acme Hosting")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	te := startEdge(t, Options{Dev: true})
+	owner := store.NewID("site")
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "thanks.html"), []byte("<p>Thanks</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := te.Table().SetRoutes(ctx, owner, []Route{
+		{ID: "files", Hosts: []string{"files.test"}, TLS: TLS{Mode: TLSOff}, Handler: Handler{Type: HandleStatic, Root: root},
+			Rules: &Rules{ErrorTemplate: look, Protected: []ProtectedPath{{Path: "/staff", Users: []BasicUser{{Username: "jo", Hash: string(hash)}}}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	c := te.client(t)
+	ask := func(method, url string) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, url, strings.NewReader("name=jo"))
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, string(b)
+	}
+	const quote = "give whoever runs the site the request ID on this page"
+	// A form sent to a page that is only a file.
+	resp, body := ask(http.MethodPost, "http://files.test/thanks.html")
+	if resp.StatusCode != http.StatusMethodNotAllowed || !strings.Contains(body, "This address can&#39;t take what was sent") ||
+		!strings.Contains(body, "If a form on the site brought you here, "+quote) || !pageIDIn.MatchString(body) {
+		t.Errorf("a form sent to a file: %d\n%s", resp.StatusCode, body)
+	}
+	// A password dialog closed without signing in.
+	resp, body = ask(http.MethodGet, "http://files.test/staff/")
+	if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("WWW-Authenticate") == "" ||
+		!strings.Contains(body, "This page needs a password") || strings.Contains(body, quote) {
+		t.Errorf("a page behind a password: %d %v\n%s", resp.StatusCode, resp.Header, body)
+	}
+
+	// A look without the request ID gives the page no ID to quote, so its
+	// words don't ask for one.
+	const bare = "<html lang=\"" + MarkLang + "\"><h1>" + MarkTitle + "</h1><p>" + MarkMessage + "</p></html>"
+	r, _ := http.NewRequest(http.MethodGet, "http://files.test/", nil)
+	if page, _ := fillPage(bare, r, http.StatusInternalServerError, PageError, ""); !strings.Contains(page, "The site ran into an error") ||
+		!strings.Contains(page, "Try again in a moment.</p>") {
+		t.Errorf("an error page without an ID:\n%s", page)
+	}
+	if page, _ := fillPage(look, r, http.StatusInternalServerError, PageError, "k3j2h4g5f6"); !strings.Contains(page, "Try again in a moment. If it keeps happening, "+quote+".") {
+		t.Errorf("an error page with an ID:\n%s", page)
 	}
 }
 

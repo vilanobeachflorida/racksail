@@ -26,12 +26,24 @@ const theirWords: Record<string, string> = {
   "error.migration.unraid_emulated_disk": "Unraid calls a disk it emulates from parity disabled",
 };
 
-/** The English catalogs of the panel, by path from ui. */
+/**
+ * The English catalogs of the panel, and of the pages the edge answers
+ * sites' visitors with itself, by path from ui.
+ */
 function catalogs(): Map<string, Record<string, string>> {
+  const roots: [prefix: string, dir: string][] = [
+    ["src", join(ui, "src")],
+    ["../internal/edge", join(ui, "..", "internal", "edge")],
+  ];
   return new Map(
-    trackedFiles(join(ui, "src"))
-      .filter((file) => /(?:^|\/)en\.json$/.test(file))
-      .map((file) => [`src/${file}`, JSON.parse(readFileSync(join(ui, "src", file), "utf8"))]),
+    roots.flatMap(([prefix, dir]) =>
+      trackedFiles(dir)
+        .filter((file) => /(?:^|\/)en\.json$/.test(file))
+        .map((file): [string, Record<string, string>] => [
+          `${prefix}/${file}`,
+          JSON.parse(readFileSync(join(dir, file), "utf8")),
+        ]),
+    ),
   );
 }
 
@@ -73,6 +85,7 @@ describe("the panel's words", () => {
   it("are the voice guide's", () => {
     const all = catalogs();
     expect(all.has("src/app/screens/messages/en.json")).toBe(true);
+    expect(all.has("../internal/edge/messages/en.json")).toBe(true);
     const found: string[] = [];
     for (const [file, messages] of all) {
       for (const [id, message] of Object.entries(messages)) {

@@ -373,7 +373,7 @@ func (s simSysctl) Set(ctx context.Context, key, value string) error {
 
 type simProcesses struct{ m *Machine }
 
-func (p simProcesses) List(ctx context.Context, filter system.ProcessFilter) ([]system.Process, error) {
+func (p simProcesses) List(ctx context.Context) ([]system.Process, error) {
 	m := p.m
 	if err := m.lock(ctx); err != nil {
 		return nil, err
@@ -381,12 +381,6 @@ func (p simProcesses) List(ctx context.Context, filter system.ProcessFilter) ([]
 	defer m.mu.Unlock()
 	var out []system.Process
 	for _, proc := range m.procs {
-		if filter.User != "" && proc.User != filter.User {
-			continue
-		}
-		if filter.Unit != "" && proc.Unit != filter.Unit {
-			continue
-		}
 		c := *proc
 		c.Args = slices.Clone(proc.Args)
 		c.CPUTime = m.now().Sub(proc.Started) / 200

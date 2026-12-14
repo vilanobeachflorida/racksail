@@ -94,6 +94,24 @@ func edgeError(err error) error {
 	return ErrEdge.Wrap(err, "reason", err.Error())
 }
 
+// pageRules dress the edge's own pages for a publication, such as the one
+// for an upstream that doesn't answer, in the theme of the reseller that
+// hosts it. They are nil for the server's theme, which the edge wears for
+// every route without an error template of its own.
+func (s *Service) pageRules(ctx context.Context, obj *publication) *edge.Rules {
+	if s.opts.Themes == nil || s.opts.Store == nil {
+		return nil
+	}
+	page, err := s.opts.Themes.ErrorTemplate(ctx, s.opts.Store, obj.Scope)
+	if err != nil {
+		s.opts.Log.Warn("dressing a publication's error pages in its host's theme", "publication", obj.ID, "error", err)
+	}
+	if page == "" {
+		return nil
+	}
+	return &edge.Rules{ErrorTemplate: page}
+}
+
 type publicationReconciler struct{ s *Service }
 
 // Plan has nothing to do on the machine: the edge is the panel's to
@@ -133,6 +151,7 @@ func (r publicationReconciler) Apply(ctx context.Context, obj *publication, plan
 	}
 	route, err := s.route(obj)
 	if err == nil {
+		route.Rules = s.pageRules(ctx, obj)
 		if err = router.SetRoutes(ctx, obj.ID, []edge.Route{route}); err != nil {
 			err = edgeError(err)
 		}

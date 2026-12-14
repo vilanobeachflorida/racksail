@@ -340,13 +340,12 @@ type fileJSON struct {
 }
 
 type unitJSON struct {
-	Active   string            `json:"active"`
-	Sub      string            `json:"sub"`
-	PID      int               `json:"pid,omitempty"`
-	Since    time.Time         `json:"since,omitzero"`
-	Restarts int               `json:"restarts,omitempty"`
-	Applied  map[string]string `json:"applied,omitempty"`
-	Frozen   bool              `json:"frozen,omitempty"`
+	Active   string    `json:"active"`
+	Sub      string    `json:"sub"`
+	PID      int       `json:"pid,omitempty"`
+	Since    time.Time `json:"since,omitzero"`
+	Restarts int       `json:"restarts,omitempty"`
+	Frozen   bool      `json:"frozen,omitempty"`
 }
 
 type btrfsJSON struct {
@@ -375,7 +374,7 @@ func (m *Machine) snapshot() snapshot {
 		s.Files[p] = fileJSON{Mode: n.mode, UID: n.uid, GID: n.gid, Data: n.data, Target: n.target, ModTime: n.modTime, Touched: n.touched, NoCOW: n.noCOW}
 	}
 	for name, rt := range m.units {
-		s.Units[name] = unitJSON{Active: rt.active, Sub: rt.sub, PID: rt.pid, Since: rt.since, Restarts: rt.restarts, Applied: rt.applied, Frozen: rt.frozen}
+		s.Units[name] = unitJSON{Active: rt.active, Sub: rt.sub, PID: rt.pid, Since: rt.since, Restarts: rt.restarts, Frozen: rt.frozen}
 	}
 	for dev, b := range m.btrfsFS {
 		s.BtrfsFS[dev] = btrfsJSON{Devices: b.devices, Missing: b.missing, Reduced: b.reduced, Profiles: b.profiles, Quotas: b.quotas, Scrub: b.scrub}
@@ -422,7 +421,7 @@ func load(data []byte, opts Options) (*Machine, error) {
 		m.files[p] = &node{mode: f.Mode, uid: f.UID, gid: f.GID, data: f.Data, target: f.Target, modTime: f.ModTime, touched: f.Touched, noCOW: f.NoCOW}
 	}
 	for name, u := range s.Units {
-		m.units[name] = &unitRuntime{active: u.Active, sub: u.Sub, pid: u.PID, since: u.Since, restarts: u.Restarts, applied: u.Applied, frozen: u.Frozen}
+		m.units[name] = &unitRuntime{active: u.Active, sub: u.Sub, pid: u.PID, since: u.Since, restarts: u.Restarts, frozen: u.Frozen}
 	}
 	for dev, b := range s.BtrfsFS {
 		m.btrfsFS[dev] = &btrfsFS{devices: b.Devices, missing: b.Missing, reduced: b.Reduced, profiles: b.Profiles, quotas: b.Quotas, scrub: b.Scrub}

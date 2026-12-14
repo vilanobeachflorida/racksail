@@ -33,6 +33,16 @@ import (
 type edgeLinks struct {
 	mu    sync.Mutex
 	links map[store.ID]*edge.Link
+	// refused are the looks servers' agents wouldn't pass on to their
+	// edges, by server.
+	refused map[store.ID]refusedLook
+}
+
+// refusedLook is a look a joined server's agent refused to pass on to its
+// edge, at the release the server ran, as an agent of a release before the
+// edge took looks does.
+type refusedLook struct {
+	look, release string
 }
 
 var _ capabilities.ClusterEdges = (*servers)(nil)
@@ -118,7 +128,10 @@ func (m *Module) panelLook() *string {
 // followLook passes the look of the panel's edge's pages on to the edges
 // of the joined servers that are online. A server's link sends it when it
 // changes, at once to an edge that runs and with the first route to one
-// that doesn't, and tries again with the next change when it can't.
+// that doesn't, and tries again with the next change when it can't. An
+// agent that refuses it, as one of a release before the edge took looks
+// does, isn't asked again with the same look until its server runs
+// another release, so it isn't refused again every minute.
 func (m *Module) followLook(ctx context.Context) {
 	look := m.panelLook()
 	if look == nil {
@@ -132,7 +145,31 @@ func (m *Module) followLook(ctx context.Context) {
 		if on, _ := m.online(server); !on {
 			continue
 		}
-		if err := links[server].SetLook(ctx, *look); err != nil && svc != nil && svc.Log != nil {
+		release := ""
+		if svc != nil && svc.Store != nil {
+			if s, err := Server.Get(ctx, svc.Store, server); err == nil {
+				release = s.Status.Version
+			}
+		}
+		m.edges.mu.Lock()
+		refused, ok := m.edges.refused[server]
+		m.edges.mu.Unlock()
+		if ok && refused.look == *look && refused.release == release {
+			continue
+		}
+		err := links[server].SetLook(ctx, *look)
+		m.edges.mu.Lock()
+		switch {
+		case err == nil:
+			delete(m.edges.refused, server)
+		case agent.ErrInvalidInput.Is(err):
+			if m.edges.refused == nil {
+				m.edges.refused = map[store.ID]refusedLook{}
+			}
+			m.edges.refused[server] = refusedLook{look: *look, release: release}
+		}
+		m.edges.mu.Unlock()
+		if err != nil && svc != nil && svc.Log != nil {
 			svc.Log.Warn("dressing a server's edge's pages in the server's theme", "server", server, "error", err)
 		}
 	}
@@ -147,6 +184,7 @@ func (m *Module) closeEdges(servers ...store.ID) {
 		if len(servers) == 0 || slices.Contains(servers, id) {
 			closing = append(closing, l)
 			delete(m.edges.links, id)
+			delete(m.edges.refused, id)
 		}
 	}
 	m.edges.mu.Unlock()

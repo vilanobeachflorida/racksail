@@ -24,6 +24,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -68,13 +69,14 @@ var tags = []string{"Edge"}
 type EdgeCertificate struct {
 	Subject   string     `json:"subject" doc:"What the edge keeps it under: a host name, an address, or an uploaded certificate's name"`
 	Names     []string   `json:"names,omitempty" doc:"The names and addresses it is for"`
-	Source    string     `json:"source" enum:"acme,local,uploaded" doc:"Where it comes from: a public authority over ACME, the edge's local authority, or an upload"`
+	Source    string     `json:"source,omitempty" enum:"acme,local,uploaded" doc:"Where it comes from: a public authority over ACME, the edge's local authority, or an upload; left out while the edge doesn't know which authority takes its names"`
 	Issuer    string     `json:"issuer,omitempty" doc:"Who issued it"`
 	NotBefore time.Time  `json:"notBefore,omitzero" doc:"When it starts being valid"`
 	NotAfter  time.Time  `json:"notAfter,omitzero" doc:"When it expires"`
 	Status    string     `json:"status" enum:"obtaining,valid,failed,missing,expired" doc:"Whether the edge has it: being obtained, valid, failing to be obtained, not there yet, or expired"`
 	Error     string     `json:"error,omitempty" doc:"Why the last attempt to obtain it failed"`
 	Owners    []store.ID `json:"owners,omitempty" doc:"The resources whose routes use it, such as sites"`
+	Panel     bool       `json:"panel,omitempty" doc:"Whether the panel's own routes use it, as at the panel's host name; the panel is no resource, so it isn't among the owners"`
 	Bundle    string     `json:"bundle,omitempty" doc:"The route whose names share it, as owner/route, for a service's certificate"`
 	Renewable bool       `json:"renewable,omitempty" doc:"Whether the edge obtains and renews it ahead of any visit, and so renews it when asked"`
 }
@@ -137,9 +139,11 @@ func certificates(ctx context.Context, svc *modules.Services) ([]EdgeCertificate
 		return nil, err
 	}
 	for _, c := range certs {
+		// The panel's own routes go by an owner that names no resource.
+		owners := slices.DeleteFunc(slices.Clone(c.Owners), func(id store.ID) bool { return id == edge.PanelOwner })
 		out = append(out, EdgeCertificate{
 			Subject: c.Subject, Names: c.Names, Source: c.Source, Issuer: c.Issuer, NotBefore: c.NotBefore, NotAfter: c.NotAfter,
-			Status: c.Status, Error: c.Error, Owners: c.Owners, Bundle: c.Bundle, Renewable: c.Renewable,
+			Status: c.Status, Error: c.Error, Owners: owners, Panel: len(owners) < len(c.Owners), Bundle: c.Bundle, Renewable: c.Renewable,
 		})
 	}
 	return out, nil
@@ -233,7 +237,8 @@ func register(a huma.API, svc *modules.Services) {
 		Description: "Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after " +
 			"its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. " +
 			"Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from. " +
-			"A dry run checks that the edge would renew it.",
+			"The audit log records each renewal asked for, and each that couldn't start, as core.certificate.renew. " +
+			"A dry run checks that the edge would renew it, and records nothing.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermCertificateRenew), Risk: store.RiskLow})
 	huma.Register(a, op, func(ctx context.Context, in *renewInput) (*renewOutput, error) {
@@ -253,11 +258,16 @@ func register(a huma.API, svc *modules.Services) {
 			return nil, err
 		}
 		i := slices.IndexFunc(certs, func(c edge.Certificate) bool { return c.Subject == in.Subject && c.Bundle == "" })
-		switch {
-		case i < 0:
+		if i < 0 {
 			return nil, ErrNoCertificate.New("subject", in.Subject)
-		case !certs[i].Renewable:
-			return nil, ErrNotRenewable.New("subject", in.Subject)
+		}
+		cert := certs[i]
+		if !cert.Renewable {
+			err := ErrNotRenewable.New("subject", in.Subject)
+			if !in.DryRun {
+				auditRenewal(ctx, svc, cert, err)
+			}
+			return nil, err
 		}
 		return api.Keyed(ctx, "renewEdgeCertificate", in.KeyedParams, func() (*renewOutput, error) {
 			out := &renewOutput{}
@@ -265,13 +275,49 @@ func register(a huma.API, svc *modules.Services) {
 			if in.DryRun {
 				return out, nil
 			}
-			if err := renewer.RenewCertificate(ctx, in.Subject); err != nil {
-				if errors.Is(err, fs.ErrNotExist) {
-					return nil, ErrNoCertificate.Wrap(err, "subject", in.Subject)
-				}
-				return nil, ErrRenewFailed.Wrap(err, "subject", in.Subject, "reason", err.Error())
+			err := renewer.RenewCertificate(ctx, in.Subject)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				err = ErrNoCertificate.Wrap(err, "subject", in.Subject)
+			case err != nil:
+				err = ErrRenewFailed.Wrap(err, "subject", in.Subject, "reason", err.Error())
+			}
+			auditRenewal(ctx, svc, cert, err)
+			if err != nil {
+				return nil, err
 			}
 			return out, nil
 		})
 	})
+}
+
+// renewal is what the audit log keeps of a renewal: the certificate, the
+// names it is for and the resources whose routes use it.
+type renewal struct {
+	Subject string     `json:"subject"`
+	Names   []string   `json:"names,omitempty"`
+	Owners  []store.ID `json:"owners,omitempty"`
+}
+
+// auditRenewal records that someone had the edge renew a certificate, or
+// tried to: failed, with the reason, when cause isn't nil. The renewal
+// goes on by then, so a record that can't be written is logged rather
+// than failing the request.
+func auditRenewal(ctx context.Context, svc *modules.Services, cert edge.Certificate, cause error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if svc == nil || svc.Audit == nil || !ok {
+		return
+	}
+	details, _ := json.Marshal(renewal{Subject: cert.Subject, Names: cert.Names, Owners: cert.Owners})
+	rec := events.AuditRecord{
+		Actor: *actor, Action: string(PermCertificateRenew), Scope: store.ServerScope(), Outcome: events.OutcomeSuccess,
+		Summary: "Started renewing the certificate for " + cert.Subject, Details: details, RequestID: events.RequestID(ctx),
+	}
+	if cause != nil {
+		rec.Outcome, rec.Reason = events.OutcomeFailed, i18n.From(cause).Message
+		rec.Summary = "Renew the certificate for " + cert.Subject
+	}
+	if err := svc.Audit.Record(context.WithoutCancel(ctx), rec); err != nil && svc.Log != nil {
+		svc.Log.Error("writing an audit record", "action", rec.Action, "error", err)
+	}
 }

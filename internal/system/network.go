@@ -466,14 +466,9 @@ func ValidSysctlKey(key string) bool { return sysctlKeyPattern.MatchString(key) 
 
 // Processes lists and signals processes.
 type Processes interface {
-	List(ctx context.Context, filter ProcessFilter) ([]Process, error)
+	// List returns every process, by PID.
+	List(ctx context.Context) ([]Process, error)
 	Signal(ctx context.Context, pid int, sig Signal) error
-}
-
-// ProcessFilter narrows a process list. Empty fields match everything.
-type ProcessFilter struct {
-	User string `json:"user,omitempty"`
-	Unit string `json:"unit,omitempty"`
 }
 
 // Process is a running process.

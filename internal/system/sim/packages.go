@@ -604,28 +604,6 @@ func (p simPackages) Upgrade(ctx context.Context, full bool) error {
 	return nil
 }
 
-func (p simPackages) SetHold(ctx context.Context, hold bool, names ...string) error {
-	m := p.m
-	if err := m.lock(ctx); err != nil {
-		return err
-	}
-	defer m.mu.Unlock()
-	for _, n := range names {
-		if err := m.record("packages", "hold", n); err != nil {
-			return err
-		}
-		if _, ok := m.packages[n]; !ok {
-			return notFound("package " + n)
-		}
-		if hold {
-			m.holds[n] = true
-		} else {
-			delete(m.holds, n)
-		}
-	}
-	return nil
-}
-
 func (p simPackages) Held(ctx context.Context) ([]string, error) {
 	m := p.m
 	if err := m.lock(ctx); err != nil {
@@ -651,17 +629,16 @@ func (m *Machine) Reboot() {
 
 // rebootLocked does the reboot. The caller holds m.mu.
 func (m *Machine) rebootLocked() {
-	for name, rt := range m.units {
+	for name := range m.units {
 		m.stopUnit(name)
-		rt.applied = nil
 	}
 	// Encrypted volumes stay closed until someone opens them again.
 	for name := range m.crypts {
 		m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool { return mt.Source == m.crypts[name].Volume.Path })
 		m.closeVolume(name)
 	}
-	// /run is empty again, and with it what a runtime set-property kept
-	// and the pins.
+	// /run is empty again, with the runtime drop-ins kept there and the
+	// pins.
 	m.removeTree(system.RuntimeControlDir)
 	m.pinsRebooted()
 	for pid := range m.procs {
@@ -739,6 +716,23 @@ func (m *Machine) newestVersion(name string) string {
 		return v
 	}
 	return catalogEntry(name).version
+}
+
+// HoldPackages holds installed packages at their versions, as someone
+// running apt-mark hold on the server does, so upgrades leave them alone.
+func (m *Machine) HoldPackages(names ...string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, n := range names {
+		if err := m.record("packages", "hold", n); err != nil {
+			return err
+		}
+		if _, ok := m.packages[n]; !ok {
+			return notFound("package " + n)
+		}
+		m.holds[n] = true
+	}
+	return nil
 }
 
 // OfferUpgrade publishes a newer version of a package on this machine's

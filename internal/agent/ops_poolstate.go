@@ -101,7 +101,8 @@ var EnsureFilesystem = Register(Def[FilesystemInput, Result]{
 	Name:    "EnsureFilesystem",
 	Summary: "Make a pool's filesystem on its devices",
 	Description: "Wipes devices nothing uses and makes a filesystem with the given label on them, one Btrfs filesystem across several or XFS or ext4 on one. " +
-		"Devices that already hold the filesystem with that label are left as they are, so a pool's disks are only ever formatted once.",
+		"Devices that already hold the filesystem with that label are left as they are, so a pool's disks are only ever formatted once, and a device " +
+		"that holds a filesystem with that label of another type is refused rather than formatted again.",
 	Effects: func(in FilesystemInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectStorage, Action: "format", Target: strings.Join(in.Devices, ","), Detail: in.Type, Destructive: true}}
 	},
@@ -116,9 +117,17 @@ var EnsureFilesystem = Register(Def[FilesystemInput, Result]{
 			if err != nil {
 				return Result{}, err
 			}
-			if st.found && st.fsType == in.Type && st.label == in.Label {
+			switch {
+			case st.found && st.fsType == in.Type && st.label == in.Label:
 				ours++
 				uuids[strings.ToLower(st.uuid)] = true
+			case st.found && st.fsType != "" && st.label == in.Label:
+				// The label is the pool's own name for the device, so the
+				// device was formatted for this very place already: another
+				// type asked for it means the settings changed, and
+				// formatting it again would erase what it holds.
+				return Result{}, ErrConflict.New("op", "EnsureFilesystem", "reason",
+					d+" holds the filesystem "+in.Label+" as "+st.fsType+", which formatting it as "+in.Type+" would erase")
 			}
 		}
 		if ours == len(in.Devices) && (in.Type != "btrfs" || len(uuids) == 1) {
@@ -554,8 +563,11 @@ type PoolState struct {
 	// pool was last written for.
 	Removing string `json:"removing,omitempty" doc:"The device the last removal from a Btrfs pool takes out, by its link under /dev/disk, or missing"`
 	// Cached are those of the caches' directories asked about that hold
-	// files.
+	// files, and Unread those of them that couldn't be looked through, as
+	// when reading a directory in them failed, which count as holding
+	// files since what they hold isn't known.
 	Cached []string `json:"cached,omitempty" doc:"Which of the caches' directories asked about still hold files"`
+	Unread []string `json:"unread,omitempty" doc:"Which of the caches' directories asked about couldn't be looked through, as when reading a directory in them failed: they are among those that hold files, since what they hold isn't known"`
 }
 
 // BtrfsState is a Btrfs pool's devices, profiles and latest scrub.
@@ -582,7 +594,7 @@ var ReadPool = Register(Def[ReadPoolInput, PoolState]{
 	Name:    "ReadPool",
 	Summary: "Read a pool's state",
 	Description: "Reads whether a pool is mounted, its space, which of its devices are here, its Btrfs filesystem, array or ZFS pool, its parity and its services, " +
-		"and which of the directories caches a parity pool no longer uses kept its files in still hold any.",
+		"and which of the directories caches a parity pool no longer uses kept its files in still hold any, and which of those couldn't be looked through.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, in ReadPoolInput) (PoolState, error) {
 		out := PoolState{Members: []MemberState{}, Units: []system.UnitState{}}
@@ -699,8 +711,15 @@ var ReadPool = Register(Def[ReadPoolInput, PoolState]{
 			if err != nil {
 				return out, err
 			}
-			if holdsFiles(ctx, files, dir) {
+			held, err := holdsFiles(ctx, files, dir)
+			if ctx.Err() != nil {
+				return out, ctx.Err()
+			}
+			if held {
 				out.Cached = append(out.Cached, dir)
+			}
+			if err != nil {
+				out.Unread = append(out.Unread, dir)
 			}
 		}
 		return out, nil
@@ -713,38 +732,45 @@ const maxCacheDirs = 200000
 // holdsFiles reports whether a cache's directory holds anything but
 // directories, which are all the mover's rsync leaves of what it moved. A
 // directory that isn't there holds nothing. One that can't be looked
-// through in full, as when more than maxCacheDirs directories are below
-// it, counts as holding files, so what it holds is never left behind.
-func holdsFiles(ctx context.Context, files system.Files, dir string) bool {
+// through in full counts as holding files, so what it holds is never left
+// behind: with an error when reading a directory in it failed, and without
+// one when more than maxCacheDirs directories are below it, which only a
+// cache the mover hasn't been through yet has, since it removes those it
+// empties in a cache the pool no longer uses.
+func holdsFiles(ctx context.Context, files system.Files, dir string) (bool, error) {
 	info, err := files.Stat(ctx, dir)
-	if errors.Is(err, system.ErrNotFound) || err == nil && !info.IsDir() {
-		return false
+	switch {
+	case errors.Is(err, system.ErrNotFound) || err == nil && !info.IsDir():
+		return false, nil
+	case err != nil:
+		return true, err
 	}
 	pending, seen := []string{dir}, 0
 	for len(pending) > 0 {
-		if ctx.Err() != nil {
-			return true
+		if err := ctx.Err(); err != nil {
+			return true, err
 		}
 		d := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
 		entries, err := files.ReadDir(ctx, d)
 		if errors.Is(err, system.ErrNotFound) && d != dir {
+			// The mover removed it since its parent was read.
 			continue
 		}
 		if err != nil {
-			return true
+			return true, err
 		}
 		for _, e := range entries {
 			if !e.Mode.IsDir() {
-				return true
+				return true, nil
 			}
 			if seen++; seen > maxCacheDirs {
-				return true
+				return true, nil
 			}
 			pending = append(pending, e.Path)
 		}
 	}
-	return false
+	return false, nil
 }
 
 // ReadVolumeInput says what to read of a volume.

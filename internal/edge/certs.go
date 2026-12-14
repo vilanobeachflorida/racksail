@@ -662,8 +662,9 @@ type Certificate struct {
 	// Subject is the name the certificate is kept under.
 	Subject string   `json:"subject"`
 	Names   []string `json:"names,omitempty" doc:"Names the certificate is valid for"`
-	// Source is acme, local or uploaded.
-	Source    string    `json:"source" enum:"acme,local,uploaded"`
+	// Source is acme, local or uploaded; empty while the edge doesn't know
+	// which issuer takes the names.
+	Source    string    `json:"source,omitempty" enum:"acme,local,uploaded"`
 	Issuer    string    `json:"issuer,omitempty" doc:"Common name of the issuing CA"`
 	NotBefore time.Time `json:"notBefore,omitzero"`
 	NotAfter  time.Time `json:"notAfter,omitzero"`
@@ -745,7 +746,7 @@ func (e *Edge) Certificates(ctx context.Context) []Certificate {
 	now := time.Now()
 	var out []Certificate
 	for subject, ids := range owners {
-		c := Certificate{Subject: subject, Source: "acme", Status: CertMissing, Owners: ids, Renewable: kept[subject]}
+		c := Certificate{Subject: subject, Source: sourceOf(magic, subject), Status: CertMissing, Owners: ids, Renewable: kept[subject]}
 		if st, ok := states[subject]; ok {
 			c.Status, c.Error = st.status, st.err
 		}
@@ -763,8 +764,8 @@ func (e *Edge) Certificates(ctx context.Context) []Certificate {
 						c.Status = CertExpired
 					}
 				}
-				if _, local := issuer.(*caddyLocalIssuer); local {
-					c.Source = "local"
+				if source, _ := issuerSource(issuer); source != "" {
+					c.Source = source
 				}
 			}
 		}
@@ -791,6 +792,35 @@ func (e *Edge) Certificates(ctx context.Context) []Certificate {
 		return out[i].Bundle < out[j].Bundle
 	})
 	return out
+}
+
+// issuerSource says where an issuer's certificates come from, a public CA
+// over ACME or the edge's local CA, and which names it takes.
+func issuerSource(iss certmagic.Issuer) (source string, takes func(name string) bool) {
+	switch iss := iss.(type) {
+	case *caddyACMEIssuer:
+		return "acme", func(name string) bool { return iss.edge.takes(iss.Kind, name) }
+	case *caddyLocalIssuer:
+		return "local", func(name string) bool { return iss.edge.takes(iss.Kind, name) }
+	}
+	return "", nil
+}
+
+// sourceOf says where a certificate for names comes from before the edge
+// has one: the first of the issuers certmagic tries that takes them all,
+// as certmagic and issueBundle pick it. It is empty while the edge has no
+// issuers, and when none takes every name.
+func sourceOf(magic *certmagic.Config, names ...string) string {
+	if magic == nil {
+		return ""
+	}
+	for _, iss := range magic.Issuers {
+		source, takes := issuerSource(iss)
+		if source != "" && !slices.ContainsFunc(names, func(n string) bool { return !takes(n) }) {
+			return source
+		}
+	}
+	return ""
 }
 
 func appendOwner(ids []store.ID, id store.ID) []store.ID {

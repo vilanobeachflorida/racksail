@@ -176,6 +176,59 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 
+### racksail-mover-photos.service
+[Unit]
+Description=Move the files of the pool photos from its caches to its disks
+BindsTo=mnt-racksail-fast.mount mnt-racksail-old.mount mnt-racksail-photos.array.mount mnt-racksail-quick.mount
+After=mnt-racksail-fast.mount mnt-racksail-old.mount mnt-racksail-photos.array.mount mnt-racksail-quick.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock /run/racksail-snapraid/photos.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- /mnt/racksail/fast/.cache/photos/ /mnt/racksail/photos.array/
+ExecStart=/usr/bin/find /mnt/racksail/fast/.cache/photos -xdev -mindepth 1 -type d -empty -delete
+ExecStart=/usr/bin/flock /run/racksail-snapraid/photos.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- /mnt/racksail/old/.cache/photos/ /mnt/racksail/photos.array/
+ExecStart=/usr/bin/find /mnt/racksail/old/.cache/photos -xdev -mindepth 1 -type d -empty -delete
+ExecStart=/usr/bin/flock /run/racksail-snapraid/photos.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- /mnt/racksail/quick/.cache/photos/ /mnt/racksail/photos.array/
+Nice=19
+IOSchedulingClass=idle
+RuntimeDirectory=racksail-snapraid racksail-snapraid/root
+RuntimeDirectoryPreserve=yes
+RootDirectory=/run/racksail-snapraid/root
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr -/bin -/lib -/lib64
+BindPaths=/mnt/racksail/fast /mnt/racksail/old /mnt/racksail/photos.array /mnt/racksail/quick
+InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
+ReadOnlyPaths=+/dev
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivatePIDs=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateNetwork=yes
+DevicePolicy=strict
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=/dev/full rw
+DeviceAllow=/dev/random r
+DeviceAllow=/dev/urandom r
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+
+### racksail-mover-photos.timer
+[Unit]
+Description=Move the files of the pool photos from its cache on schedule
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+
 ### racksail-remove-mirror.service
 [Unit]
 Description=Move the data off a disk of the pool mirror and take it out

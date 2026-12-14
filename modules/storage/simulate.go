@@ -21,6 +21,52 @@ import (
 func init() {
 	sim.RegisterProgram("/usr/bin/snapraid", simulateSnapraid)
 	sim.RegisterProgram("/usr/bin/flock", simulateFlock)
+	sim.RegisterProgram("/usr/bin/find", simulateFind)
+}
+
+// moverFind is what the mover runs find with after a cache's directory:
+// it removes the directories below it that are empty, as those the files
+// it moved leave.
+var moverFind = []string{"-xdev", "-mindepth", "1", "-type", "d", "-empty", "-delete"}
+
+// simulateFind runs the mover's find, removing the empty directories below
+// a cache's directory, deepest first, so one that held only empty ones
+// goes too. The simulator runs no other find.
+func simulateFind(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	if len(cmd.Args) != len(moverFind)+1 || !slices.Equal(cmd.Args[1:], moverFind) {
+		return system.Output{}, &system.ExitError{Program: "find", ExitCode: 1, Stderr: "find: the simulator runs only the mover's removal of empty directories"}
+	}
+	files := m.Backend().Files
+	var prune func(dir string) (bool, error)
+	prune = func(dir string) (bool, error) {
+		entries, err := files.ReadDir(ctx, dir)
+		if err != nil {
+			return false, err
+		}
+		empty := true
+		for _, e := range entries {
+			if !e.IsDir() {
+				empty = false
+				continue
+			}
+			gone, err := prune(e.Path)
+			if err != nil {
+				return false, err
+			}
+			if !gone {
+				empty = false
+				continue
+			}
+			if err := files.Remove(ctx, e.Path); err != nil {
+				return false, err
+			}
+		}
+		return empty, nil
+	}
+	if _, err := prune(cmd.Args[0]); err != nil {
+		return system.Output{}, &system.ExitError{Program: "find", ExitCode: 1, Stderr: "find: " + err.Error()}
+	}
+	return system.Output{}, nil
 }
 
 // simulateFlock runs the command after the lock file, as flock does once

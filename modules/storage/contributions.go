@@ -161,6 +161,9 @@ func poolInUse(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, id
 		if p.Spec.Cache != nil && p.Spec.Cache.Pool == id || p.Server == pool.Server && on(p.Status.Cache) {
 			return ErrBusy.New("pool", pool.Spec.Name, "reason", "it is the cache of the pool "+p.Spec.Name)
 		}
+		if p.Server == pool.Server && slices.ContainsFunc(p.Status.Unread, on) {
+			return ErrBusy.New("pool", pool.Spec.Name, "reason", "what it holds of the pool "+p.Spec.Name+" couldn't be read in full, so it may still hold files the mover hasn't moved onto that pool's disks. Check its disks")
+		}
 		if p.Server == pool.Server && slices.ContainsFunc(p.Status.Draining, on) {
 			return ErrBusy.New("pool", pool.Spec.Name, "reason", "it still holds files of the pool "+p.Spec.Name+" that the mover hasn't moved onto that pool's disks")
 		}

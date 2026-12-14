@@ -46274,6 +46274,16 @@
             "format": "int64",
             "type": "integer"
           },
+          "unread": {
+            "description": "Which of the caches the parity pool no longer uses couldn't be looked through when it was last read, as when reading a directory in them failed: it keeps them, since what they hold isn't known",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "usage": {
             "description": "The pool's space, measured once a day",
             "items": {

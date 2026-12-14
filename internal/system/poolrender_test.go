@@ -61,6 +61,18 @@ func TestPoolRenderGolden(t *testing.T) {
 	for n, c := range movers {
 		files[n] = c
 	}
+	// Caches the pool no longer uses are emptied first, and lose the
+	// directories their files leave, before the one it uses.
+	movers, err = Mover{
+		Pool: "photos", From: "/mnt/racksail/quick/.cache/photos", Retired: []string{"/mnt/racksail/fast/.cache/photos", "/mnt/racksail/old/.cache/photos"},
+		To: "/mnt/racksail/photos.array", Schedule: Schedule{Every: "hourly"},
+	}.Units()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, c := range movers {
+		files[n] = c
+	}
 	content, err = SmartdConfig{ShortTest: "weekly", LongTest: "monthly", Hour: 2, WarnC: 50, CritC: 60}.Render()
 	add(SmartdConfigFile, content, err)
 	content, err = MDConfig("tank", "3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f")
@@ -209,6 +221,30 @@ func TestPoolRenderRefuses(t *testing.T) {
 		},
 		"a mover onto a directory": func() error {
 			_, err := Mover{Pool: "p", From: "/mnt/racksail/fast/.cache/p", To: "/mnt/racksail/p.array/x", Schedule: Schedule{Every: "daily"}}.Units()
+			return err
+		},
+		"a mover from nowhere": func() error {
+			_, err := Mover{Pool: "p", To: "/mnt/racksail/p.array", Schedule: Schedule{Every: "daily"}}.Units()
+			return err
+		},
+		"a mover from one cache twice": func() error {
+			_, err := Mover{Pool: "p", From: "/mnt/racksail/fast/.cache/p", Retired: []string{"/mnt/racksail/fast/.cache/p"}, To: "/mnt/racksail/p.array", Schedule: Schedule{Every: "daily"}}.Units()
+			return err
+		},
+		"a retired cache that is a whole pool": func() error {
+			_, err := Mover{Pool: "p", Retired: []string{"/mnt/racksail/fast"}, To: "/mnt/racksail/p.array", Schedule: Schedule{Every: "daily"}}.Units()
+			return err
+		},
+		"a retired cache of another pool": func() error {
+			_, err := Mover{Pool: "p", Retired: []string{"/mnt/racksail/fast/.cache/q"}, To: "/mnt/racksail/p.array", Schedule: Schedule{Every: "daily"}}.Units()
+			return err
+		},
+		"a retired cache deeper in its pool": func() error {
+			_, err := Mover{Pool: "p", Retired: []string{"/mnt/racksail/fast/media/.cache/p"}, To: "/mnt/racksail/p.array", Schedule: Schedule{Every: "daily"}}.Units()
+			return err
+		},
+		"a retired cache on the pool's disks": func() error {
+			_, err := Mover{Pool: "p", Retired: []string{"/mnt/racksail/p.array/.cache/p"}, To: "/mnt/racksail/p.array", Schedule: Schedule{Every: "daily"}}.Units()
 			return err
 		},
 		"a warning hotter than critical": func() error {

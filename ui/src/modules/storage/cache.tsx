@@ -312,7 +312,11 @@ function CacheScreenBody() {
                         {intl.formatMessage(m("storage.cache.off"))}
                       </p>
                     )}
-                    {p.status?.draining?.length ? (
+                    {p.status?.unread?.length ? (
+                      <Alert tone="warning">
+                        {intl.formatMessage(m("storage.problem.cache_unreadable"))}
+                      </Alert>
+                    ) : p.status?.draining?.length ? (
                       <Alert tone="info">{intl.formatMessage(m("storage.cache.draining"))}</Alert>
                     ) : null}
                     {choices.length === 0 && !cache ? (

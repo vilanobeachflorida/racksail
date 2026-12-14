@@ -7727,7 +7727,7 @@ export interface paths {
         put?: never;
         /**
          * Renew a certificate now
-         * @description Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from. A dry run checks that the edge would renew it.
+         * @description Has the edge renew a certificate it obtains itself now rather than when a third of its life is left, as after its authority revoked it. The renewal goes on in the background; the list says when it is done, or why it failed. Uploaded certificates, those obtained at a visit and those a service shares are renewed where they come from. The audit log records each renewal asked for, and each that couldn't start, as core.certificate.renew. A dry run checks that the edge would renew it, and records nothing.
          */
         post: operations["renewEdgeCertificate"];
         delete?: never;
@@ -30967,13 +30967,15 @@ export interface components {
             notBefore?: string;
             /** @description The resources whose routes use it, such as sites */
             owners?: string[] | null;
+            /** @description Whether the panel's own routes use it, as at the panel's host name; the panel is no resource, so it isn't among the owners */
+            panel?: boolean;
             /** @description Whether the edge obtains and renews it ahead of any visit, and so renews it when asked */
             renewable?: boolean;
             /**
-             * @description Where it comes from: a public authority over ACME, the edge's local authority, or an upload
+             * @description Where it comes from: a public authority over ACME, the edge's local authority, or an upload; left out while the edge doesn't know which authority takes its names
              * @enum {string}
              */
-            source: "acme" | "local" | "uploaded";
+            source?: "acme" | "local" | "uploaded";
             /**
              * @description Whether the edge has it: being obtained, valid, failing to be obtained, not there yet, or expired
              * @enum {string}
@@ -50046,6 +50048,8 @@ export interface components {
              * @description Its usable size, in bytes
              */
             sizeBytes?: number;
+            /** @description Which of the caches the parity pool no longer uses couldn't be looked through when it was last read, as when reading a directory in them failed: it keeps them, since what they hold isn't known */
+            unread?: string[] | null;
             /** @description The pool's space, measured once a day */
             usage?: components["schemas"]["StorageUsageSample"][] | null;
             /**

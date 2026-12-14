@@ -4,10 +4,16 @@ import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
-import { Badge } from "@/design/components/ui/display";
+import {
+  Badge,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState, type Status, StatusDot } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
+import { designMessages } from "@/design/messages";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
@@ -24,12 +30,6 @@ type Certificates = Schemas["CertificateListBody"];
 type CertificatesChange = Schemas["EdgeCertificatesChange"];
 
 const certificatesKey = ["edge", "certificates"];
-
-/**
- * What owns the edge's routes for the panel itself, which no resource is:
- * the edge's PanelOwner.
- */
-const panelOwner = "panel_00000000000000000000000000";
 
 // A certificate that expires within this long needs a look, as the inbox
 // says too.
@@ -63,9 +63,6 @@ function attention(c: Certificate, now: number): boolean {
  */
 function Named({ id, naming }: { id: string; naming: ResourceNames }) {
   const intl = useIntl();
-  if (id === panelOwner) {
-    return <>{intl.formatMessage(m.panel)}</>;
-  }
   const { kind, resource, pending } = naming(id);
   if (pending) {
     return <Skeleton className="inline-block h-3 w-16 align-middle" aria-busy="true" />;
@@ -128,13 +125,21 @@ function Row({
         <span className="min-w-0 flex-1 break-all font-medium text-sm" translate="no">
           {names.join(", ")}
         </span>
-        <Badge variant="neutral">{intl.formatMessage(m.source, { source: cert.source })}</Badge>
+        {cert.source ? (
+          <Badge variant="neutral">{intl.formatMessage(m.source, { source: cert.source })}</Badge>
+        ) : null}
         <StatusDot
           status={statusDots[cert.status]}
           label={intl.formatMessage(m.status, { status: cert.status })}
         />
         {canRenew && cert.renewable ? (
-          <Button size="sm" variant="outline" disabled={renewing} onClick={() => void renew()}>
+          <Button
+            size="sm"
+            variant="outline"
+            busy={renewing}
+            aria-label={intl.formatMessage(m.renewLabel, { names: names.join(", ") })}
+            onClick={() => void renew()}
+          >
             <RefreshCw aria-hidden="true" />
             {intl.formatMessage(m.renew)}
           </Button>
@@ -165,10 +170,11 @@ function Row({
             </dd>
           </div>
         ) : null}
-        {cert.owners?.length ? (
+        {cert.panel || cert.owners?.length ? (
           <div className="flex flex-wrap gap-1">
             <dt>{intl.formatMessage(m.usedBy)}</dt>
-            {cert.owners.map((id) => (
+            {cert.panel ? <dd>{intl.formatMessage(m.panel)}</dd> : null}
+            {(cert.owners ?? []).map((id) => (
               <dd key={id}>
                 <Named id={id} naming={naming} />
               </dd>
@@ -176,7 +182,26 @@ function Row({
           </div>
         ) : null}
       </dl>
-      {cert.error ? <p className="text-danger text-xs">{cert.error}</p> : null}
+      {cert.error ? (
+        // The error the edge got, in its own words, is there for whoever
+        // asks.
+        <div className="flex flex-col gap-1 text-xs">
+          <p className="text-danger">{intl.formatMessage(m.failed, { status: cert.status })}</p>
+          <Collapsible>
+            <CollapsibleTrigger className="text-muted-foreground text-xs">
+              {intl.formatMessage(designMessages.details)}
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <pre
+                className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface-sunken p-2 font-mono"
+                translate="no"
+              >
+                {cert.error}
+              </pre>
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -201,9 +226,10 @@ export default function CertificateSettings() {
   // What the certificates are about, named with one list of each kind
   // however many there are, rather than a request for each.
   const naming = useResourceNames(
-    (list.data?.certificates ?? [])
-      .flatMap((c) => [...(c.source === "uploaded" ? [c.subject] : []), ...(c.owners ?? [])])
-      .filter((id) => id !== panelOwner),
+    (list.data?.certificates ?? []).flatMap((c) => [
+      ...(c.source === "uploaded" ? [c.subject] : []),
+      ...(c.owners ?? []),
+    ]),
   );
   const now = Date.now();
   // What needs a look comes first, then by name, as uploaded certificates'

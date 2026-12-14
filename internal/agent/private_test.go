@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,6 +111,31 @@ func TestPrivateDirectoriesKeepOperationsOut(t *testing.T) {
 	}
 	if CheckWritePrivate(guardedRelease+"/1.0/tool") == nil {
 		t.Error("a restore may put a program where root runs it from")
+	}
+}
+
+// What of a tree is private is the tree itself inside a private directory,
+// and otherwise the private directories it holds.
+func TestPrivateParts(t *testing.T) {
+	key := privateKeys + "/wg0.key"
+	for p, want := range map[string][]string{
+		key:                     {key},
+		privateKeys:             {privateKeys},
+		privateHolder:           {privateKeys},
+		system.ConfigDir:        {privateKeys},
+		"/":                     {privateKeys, privateData},
+		privateHolder + "/conf": nil,
+		privateKeys + "-old":    nil,
+	} {
+		if got := PrivateParts(p); !slices.Equal(got, want) {
+			t.Errorf("PrivateParts(%s) = %v, want %v", p, got, want)
+		}
+		if reaches := len(want) > 0; ReachesPrivate(p) != reaches {
+			t.Errorf("ReachesPrivate(%s) = %v", p, !reaches)
+		}
+	}
+	if !IsPrivate(key) || !IsPrivate(privateKeys) || IsPrivate(privateHolder) {
+		t.Error("IsPrivate tells the keys and what holds them apart wrongly")
 	}
 }
 

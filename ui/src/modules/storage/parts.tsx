@@ -244,6 +244,7 @@ const poolProblems: Record<string, MessageDescriptor> = {
   mixed_profiles: m("storage.problem.mixed_profiles"),
   mover_failed: m("storage.problem.mover_failed"),
   cache_draining: m("storage.problem.cache_draining"),
+  cache_unreadable: m("storage.problem.cache_unreadable"),
   parity_errors: m("storage.problem.parity_errors"),
   sync_failed: m("storage.problem.sync_failed"),
   not_mounted: m("storage.problem.not_mounted"),

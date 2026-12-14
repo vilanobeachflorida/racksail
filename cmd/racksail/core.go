@@ -411,6 +411,11 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 			return nil, err
 		}
 	}
+	for _, h := range edges.Hooks() {
+		if err := hookReg.Register(h); err != nil {
+			return nil, err
+		}
+	}
 	if err := modules.ProvideCapabilities(svc.Capabilities, reg, svc); err != nil {
 		return nil, err
 	}
@@ -564,7 +569,7 @@ func newPublishing(ctx context.Context, cfg config.Config, db *store.DB, svc *mo
 	}
 	return publishing.New(publishing.Options{
 		Store: svc.Store, Capabilities: svc.Capabilities, Router: router, Users: svc.Identity, SignedIn: signedIn, Authorizer: authorizer,
-		Sessions: sessions, Enqueue: runner.Enqueue, Hostname: cfg.Panel.Hostname, RunDir: cfg.Paths.Run, Log: log,
+		Sessions: sessions, Enqueue: runner.Enqueue, Hostname: cfg.Panel.Hostname, RunDir: cfg.Paths.Run, Themes: svc.Themes, Log: log,
 		Panel: func() (edge.Upstream, error) {
 			return edge.PanelUpstream(cfg.Panel.Listen, path, !cfg.Panel.Insecure)
 		},

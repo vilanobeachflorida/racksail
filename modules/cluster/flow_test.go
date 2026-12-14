@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -1101,6 +1102,95 @@ func TestJoinedServersEdgesWearThePanelsLook(t *testing.T) {
 	serve()
 	if got := machine.EdgeLook(); got != newer {
 		t.Errorf("web2's edge has the look %q after its link was made again", got)
+	}
+}
+
+// An agent of a release before the edge took looks refuses one. The
+// cluster doesn't ask it again with the same look each minute it reads its
+// servers, only once the look changes or the server runs another release,
+// whose agent then takes it; a failure of another kind is tried again the
+// next minute.
+func TestAnAgentThatRefusesTheLookIsntAskedEveryMinute(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwoWith(t, nil, nil)
+	panel, ok := e.Services.Edge.(edge.LookKeeper)
+	if !ok {
+		t.Fatalf("the panel's edge %T keeps no look", e.Services.Edge)
+	}
+	router, err := (&servers{m: m}).Edge(ctx, web2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := store.NewID(siteKind.Info().Prefix)
+	if err := router.SetRoutes(ctx, owner, []edge.Route{{ID: "web", Hosts: []string{"shop.example.com"},
+		Handler: edge.Handler{Type: edge.HandleRespond, Code: 200}}}); err != nil {
+		t.Fatal(err)
+	}
+	asked := func() int {
+		n := 0
+		for _, c := range machine.Calls() {
+			if c.Area == "edge" && c.Op == "set-look" {
+				n++
+			}
+		}
+		return n
+	}
+	refuse := func() {
+		machine.FailNext("edge.set-look", "look", fmt.Errorf("the agent doesn't pass PUT /look on to the edge: %w", system.ErrInvalid))
+	}
+	minutes := func(n int) {
+		for range n {
+			m.followLook(ctx)
+		}
+	}
+
+	look := "<!doctype html><title>" + edge.MarkTitle + "</title><p>Acme Hosting</p>"
+	refuse()
+	if err := panel.SetLook(ctx, look); err != nil {
+		t.Fatal(err)
+	}
+	minutes(3)
+	if got := asked(); got != 1 || machine.EdgeLook() != "" {
+		t.Errorf("web2's agent was asked %d times for a look it refuses, and its edge has %q", got, machine.EdgeLook())
+	}
+	newer := strings.Replace(look, "Acme Hosting", "Acme Cloud", 1)
+	refuse()
+	if err := panel.SetLook(ctx, newer); err != nil {
+		t.Fatal(err)
+	}
+	minutes(3)
+	if got := asked(); got != 2 {
+		t.Errorf("web2's agent was asked %d times once the look changed, not twice", got)
+	}
+
+	// web2 is upgraded.
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, web2)
+		if err != nil {
+			return err
+		}
+		var st ServerStatus
+		if err := json.Unmarshal(r.Status, &st); err != nil {
+			return err
+		}
+		st.Version = "v9.9.9"
+		return tx.UpdateStatus(ctx, web2, modulestest.JSON(t, st))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	minutes(2)
+	if got := asked(); got != 3 || machine.EdgeLook() != newer {
+		t.Errorf("after web2's upgrade its agent was asked %d times in all and its edge has %q", got, machine.EdgeLook())
+	}
+
+	newest := strings.Replace(look, "Acme Hosting", "Acme Edge", 1)
+	machine.FailNext("edge.set-look", "look", errors.New("the edge didn't answer in time"))
+	if err := panel.SetLook(ctx, newest); err != nil {
+		t.Fatal(err)
+	}
+	minutes(2)
+	if got := asked(); got != 5 || machine.EdgeLook() != newest {
+		t.Errorf("after a failure that isn't a refusal web2's agent was asked %d times in all and its edge has %q", got, machine.EdgeLook())
 	}
 }
 

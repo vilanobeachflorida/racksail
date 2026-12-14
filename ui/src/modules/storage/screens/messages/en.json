@@ -388,6 +388,7 @@
   "storage.problem.attribute_failing": "A health attribute is past its limit.",
   "storage.problem.burn_in_failed": "It failed its burn-in test.",
   "storage.problem.cache_draining": "A cache it no longer uses still holds some of its files, which it shows until the mover has moved them onto its disks.",
+  "storage.problem.cache_unreadable": "A cache it no longer uses couldn't be read in full, so it keeps that cache until it can be. Check the disks of the pool the cache is on.",
   "storage.problem.data_errors": "It found errors in its data.",
   "storage.problem.degraded": "It runs without all of its redundancy.",
   "storage.problem.disks_missing": "Disks of the pool are missing or failed.",

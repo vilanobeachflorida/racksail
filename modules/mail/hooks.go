@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 	"github.com/vilanobeachflorida/racksail/modules/mail/render"
 )
 
@@ -47,7 +48,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			OnValidate: m.reserved,
 		}
 	}
-	return []hooks.Registration{
+	regs := []hooks.Registration{
 		{
 			Point: hooks.KindPoint(kindDomain, "create", changeset.StageValidate), Kind: hooks.Validate, Owner: owner,
 			Security: true, Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Mail", OnValidate: m.checkZone,
@@ -83,6 +84,14 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			OnValidate: m.importPath,
 		},
 	}
+	// The pages at domains' names follow a change of their host's theme,
+	// where the panel keeps themes.
+	if svc != nil && svc.Kinds != nil {
+		if _, ok := svc.Kinds.Get(themes.Kind.Name()); ok {
+			regs = append(regs, themes.ChangedHooks(owner, "Mail", m.resellerThemesChanged)...)
+		}
+	}
+	return regs
 }
 
 // reader is the state the change set leaves, which hooks plan against.

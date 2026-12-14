@@ -53,9 +53,19 @@ func (in PlaceInput) Validate() error {
 	if underAny(in.To, []string{WorkDir}) {
 		return fmt.Errorf("restored data doesn't go back into the backups' own directories")
 	}
-	// A restore puts back what backups keep, private directories too.
+	// A restore puts back what backups keep, private directories too, but
+	// those only in their place, from what the restore kept aside of them,
+	// and with the owners the backup holds.
 	if err := agent.CheckWritePrivate(in.To); err != nil {
 		return err
+	}
+	if agent.ReachesPrivate(in.To) {
+		if _, ok := restoredFrom(in.From, in.To); !ok {
+			return fmt.Errorf("%s is or holds a private directory, which goes back in its place from a restore: from %s/<restore>%s", in.To, StagingDir, in.To)
+		}
+		if in.Owner != (system.Owner{}) {
+			return fmt.Errorf("what goes back in a private directory keeps the owner the backup holds")
+		}
 	}
 	if in.Owner.User != "" && !userPattern.MatchString(in.Owner.User) || in.Owner.Group != "" && !userPattern.MatchString(in.Owner.Group) {
 		return fmt.Errorf("owner %s:%s", in.Owner.User, in.Owner.Group)
@@ -79,7 +89,9 @@ var PlaceFiles = agent.Register(agent.Def[PlaceInput, PlaceResult]{
 	Name:    "backups.PlaceFiles",
 	Summary: "Put restored files in place",
 	Description: "Copies files and directories a restore brought back into the backups' staging to where they belong, keeping or replacing what is there, " +
-		"with their modes and owners or the owner given. Symbolic links are copied as links, never followed, and those that would point outside are left out.",
+		"with their modes and owners or the owner given. Symbolic links are copied as links, never followed, and those that would point outside are left out. " +
+		"The private directories, such as the VPN's keys, go back only in their place and only from what the restore kept aside of them in the agent's own state, " +
+		"with the owners and modes the backup holds: what the staging holds there is never put back.",
 	Effects: func(in PlaceInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "restore", Target: in.To, Destructive: in.Replace}}
 	},
@@ -105,9 +117,23 @@ var PlaceFiles = agent.Register(agent.Def[PlaceInput, PlaceResult]{
 			return PlaceResult{}, err
 		}
 		var res PlaceResult
+		// The private directories go back from what the restore kept aside,
+		// after the rest.
+		private := agent.PrivateParts(in.To)
+		if agent.IsPrivate(in.To) {
+			if err := placePrivate(ctx, env, staging, dest, in, in.To, &res); err != nil {
+				return res, err
+			}
+			effect.DiskBytes = res.Bytes
+			res.Result = agent.Changed(effect)
+			return res, nil
+		}
 		if !info.IsDir() {
 			if info.IsSymlink() || !info.Mode.IsRegular() {
 				return PlaceResult{}, fmt.Errorf("%s isn't a file or a directory: %w", in.From, system.ErrInvalid)
+			}
+			if len(private) > 0 {
+				return PlaceResult{}, fmt.Errorf("%s holds a private directory, which a file doesn't replace: %w", in.To, system.ErrInvalid)
 			}
 			if err := ensureDirOwned(ctx, dest, path.Dir(in.To), in.Owner); err != nil {
 				return PlaceResult{}, err
@@ -143,8 +169,13 @@ var PlaceFiles = agent.Register(agent.Def[PlaceInput, PlaceResult]{
 			return PlaceResult{}, err
 		}
 		defer to.Close()
-		if err := copyTree(ctx, from, to, ".", in, &res); err != nil {
+		if err := copyTree(ctx, from, to, ".", copyPlan{to: in.To, replace: in.Replace, owner: in.Owner, skipPrivate: len(private) > 0}, &res); err != nil {
 			return res, err
+		}
+		for _, p := range private {
+			if err := placePrivate(ctx, env, staging, dest, in, p, &res); err != nil {
+				return res, err
+			}
 		}
 		effect.DiskBytes = res.Bytes
 		res.Result = agent.Changed(effect)
@@ -188,9 +219,20 @@ func ensureDirOwned(ctx context.Context, files system.Files, dir string, owner s
 	return nil
 }
 
+// copyPlan is how copyTree copies: where the tree it copies into is,
+// whether files there are replaced, who owns what it places when not each
+// its own owner, and whether it leaves the private directories out, which
+// go back from what the restore kept aside of them.
+type copyPlan struct {
+	to          string
+	replace     bool
+	owner       system.Owner
+	skipPrivate bool
+}
+
 // copyTree copies the directory name of from into to, keeping what is in
-// to unless in.Replace says otherwise.
-func copyTree(ctx context.Context, from, to system.Tree, name string, in PlaceInput, res *PlaceResult) error {
+// to unless the plan says to replace it.
+func copyTree(ctx context.Context, from, to system.Tree, name string, plan copyPlan, res *PlaceResult) error {
 	entries, err := from.ReadDir(name)
 	if err != nil {
 		return err
@@ -200,13 +242,16 @@ func copyTree(ctx context.Context, from, to system.Tree, name string, in PlaceIn
 			return err
 		}
 		child := path.Join(name, path.Base(e.Path))
-		owner := ownerOf(e, in.Owner)
+		if plan.skipPrivate && agent.IsPrivate(path.Join(plan.to, child)) {
+			continue
+		}
+		owner := ownerOf(e, plan.owner)
 		switch {
 		case e.IsDir():
 			if err := to.Mkdir(child, e.Perm(), owner); err != nil && !errors.Is(err, system.ErrExists) {
 				return err
 			}
-			if err := copyTree(ctx, from, to, child, in, res); err != nil {
+			if err := copyTree(ctx, from, to, child, plan, res); err != nil {
 				return err
 			}
 		case e.IsSymlink():
@@ -215,7 +260,7 @@ func copyTree(ctx context.Context, from, to system.Tree, name string, in PlaceIn
 				continue
 			}
 			if _, err := to.Lstat(child); err == nil {
-				if !in.Replace {
+				if !plan.replace {
 					res.Kept++
 					continue
 				}
@@ -229,7 +274,7 @@ func copyTree(ctx context.Context, from, to system.Tree, name string, in PlaceIn
 			res.Files++
 		case e.Mode.IsRegular():
 			if existing, err := to.Lstat(child); err == nil {
-				if !in.Replace {
+				if !plan.replace {
 					res.Kept++
 					continue
 				}

@@ -290,6 +290,7 @@
   "storage.kinds.pool.status.scrub.percent": "Done, in percent",
   "storage.kinds.pool.status.scrub.running": "Running",
   "storage.kinds.pool.status.sizeBytes": "Size, in bytes",
+  "storage.kinds.pool.status.unread": "Old caches that couldn't be read",
   "storage.kinds.pool.status.usage": "Usage",
   "storage.kinds.pool.status.usage[].sizeBytes": "Size, in bytes",
   "storage.kinds.pool.status.usage[].time": "Measured",

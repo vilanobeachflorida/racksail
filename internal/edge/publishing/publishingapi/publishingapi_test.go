@@ -10,8 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -67,7 +67,13 @@ func (k *keeping) RenewCertificate(_ context.Context, subject string) error {
 
 func server(t *testing.T, actor *auth.Actor, router edge.Router) http.Handler {
 	t.Helper()
-	svc := &modules.Services{Authorizer: auth.NewRoleAuthorizer(nil), Edge: router}
+	return serverAuditing(t, actor, router, nil)
+}
+
+// serverAuditing is server with an audit log.
+func serverAuditing(t *testing.T, actor *auth.Actor, router edge.Router, audit events.AuditLog) http.Handler {
+	t.Helper()
+	svc := &modules.Services{Authorizer: auth.NewRoleAuthorizer(nil), Edge: router, Audit: audit}
 	return api.New(api.Options{Auth: signedIn{actor}, Services: svc, Log: slog.New(slog.DiscardHandler)}).Handler()
 }
 
@@ -92,6 +98,7 @@ func TestTheEdgesCertificatesAreListedAndRenewed(t *testing.T) {
 		{Subject: "shop.example.com", Names: []string{"shop.example.com"}, Source: "acme", Issuer: "R11", NotAfter: expires, Status: edge.CertValid, Owners: []store.ID{site}, Renewable: true},
 		{Subject: "cert_01", Names: []string{"old.example.com"}, Source: "uploaded", Status: edge.CertValid, Owners: []store.ID{site}},
 		{Subject: "mail.example.com", Bundle: "svccert_01/bundle", Source: "acme", Status: edge.CertFailed, Error: "rate limited"},
+		{Subject: "panel.example.com", Names: []string{"panel.example.com"}, Source: "acme", Status: edge.CertValid, Owners: []store.ID{edge.PanelOwner, site}, Renewable: true},
 	}}
 	admin := person(auth.Grant{Role: auth.RoleAdmin, Scope: store.ServerScope()})
 	h := server(t, admin, k)
@@ -104,14 +111,21 @@ func TestTheEdgesCertificatesAreListedAndRenewed(t *testing.T) {
 	if err := json.Unmarshal(body, &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Certificates) != 3 {
+	if len(list.Certificates) != 4 {
 		t.Fatalf("listed %+v", list.Certificates)
 	}
-	if c := list.Certificates[0]; c.Subject != "shop.example.com" || !c.NotAfter.Equal(expires) || c.Status != "valid" || !c.Renewable || c.Owners[0] != site || c.Issuer != "R11" {
+	if c := list.Certificates[0]; c.Subject != "shop.example.com" || !c.NotAfter.Equal(expires) || c.Status != "valid" || !c.Renewable || c.Owners[0] != site || c.Issuer != "R11" || c.Panel {
 		t.Errorf("the site's certificate is listed as %+v", c)
 	}
 	if c := list.Certificates[2]; c.Bundle != "svccert_01/bundle" || c.Status != "failed" || c.Error != "rate limited" {
 		t.Errorf("the service's certificate is listed as %+v", c)
+	}
+	// The panel's own routes are no resource's: the panel uses it.
+	if c := list.Certificates[3]; !c.Panel || !slices.Equal(c.Owners, []store.ID{site}) {
+		t.Errorf("the panel's certificate is listed as %+v", c)
+	}
+	if !slices.Equal(k.certs[3].Owners, []store.ID{edge.PanelOwner, site}) {
+		t.Errorf("listing changed what the edge keeps: %v", k.certs[3].Owners)
 	}
 
 	// A dry run checks the edge would renew it without asking it to.
@@ -251,6 +265,14 @@ func TestTheEdgesCertificatesAreFollowed(t *testing.T) {
 	case <-time.After(20 * certificatesEvery):
 	}
 
+	// The panel's own routes are no resource's, on the stream as in the list.
+	k.set([]edge.Certificate{
+		{Subject: "shop.example.com", Names: []string{"shop.example.com"}, Source: "acme", Issuer: "R11", NotAfter: expires, Status: edge.CertValid, Owners: []store.ID{site, edge.PanelOwner}, Renewable: true},
+	})
+	if got := next(); len(got) != 1 || !got[0].Panel || !slices.Equal(got[0].Owners, []store.ID{site}) {
+		t.Errorf("the certificates once the panel uses one = %+v", got)
+	}
+
 	k.set(nil)
 	if got := next(); len(got) != 0 {
 		t.Errorf("the certificates once the edge serves none = %+v", got)
@@ -283,16 +305,74 @@ func TestFollowingTheEdgesCertificatesIsAuthorized(t *testing.T) {
 	}
 }
 
-// The settings page of the certificates says the panel uses one where
-// the edge lists the panel's own ID among what uses it, which no resource
-// has, so the page knows that ID.
-func TestTheCertificatesPageKnowsThePanel(t *testing.T) {
-	page := filepath.Join("..", "..", "..", "..", "ui", "src", "app", "settings", "certificates.tsx")
-	raw, err := os.ReadFile(page)
-	if err != nil {
-		t.Fatal(err)
+// Every renewal asked for is in the audit log, with the certificate and
+// the names it is for, and so is every one that couldn't start, with why;
+// a dry run changes nothing and records nothing.
+func TestRenewalsAreAudited(t *testing.T) {
+	site := store.NewID("site")
+	k := &keeping{Table: edge.NewTable(), certs: []edge.Certificate{
+		{Subject: "shop.example.com", Names: []string{"shop.example.com"}, Source: "acme", Status: edge.CertValid, Owners: []store.ID{site}, Renewable: true},
+		{Subject: "cert_01", Names: []string{"old.example.com"}, Source: "uploaded", Status: edge.CertValid},
+	}}
+	admin := person(auth.Grant{Role: auth.RoleAdmin, Scope: store.ServerScope()})
+	log := events.NewMemory(100)
+	h := serverAuditing(t, admin, k, log)
+	records := func() []events.AuditRecord {
+		t.Helper()
+		out, _, err := log.QueryAudit(context.Background(), events.Query{Types: []string{"core.certificate.renew"}, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
 	}
-	if want := `const panelOwner = "` + string(edge.PanelOwner) + `";`; !strings.Contains(string(raw), want) {
-		t.Errorf("%s doesn't know the panel as the edge does: %s", page, want)
+
+	if code, body := do(t, h, http.MethodPost, "/api/v1/edge/certificates/shop.example.com/renew?dryRun=true"); code != http.StatusOK {
+		t.Fatalf("a dry run = %d %s", code, body)
+	}
+	if code, _ := do(t, h, http.MethodPost, "/api/v1/edge/certificates/cert_01/renew?dryRun=true"); code != http.StatusConflict {
+		t.Fatalf("a dry run of one the edge doesn't renew = %d", code)
+	}
+	if got := records(); len(got) != 0 {
+		t.Fatalf("dry runs recorded %+v", got)
+	}
+
+	if code, body := do(t, h, http.MethodPost, "/api/v1/edge/certificates/shop.example.com/renew"); code != http.StatusOK {
+		t.Fatalf("renew = %d %s", code, body)
+	}
+	got := records()
+	if len(got) != 1 {
+		t.Fatalf("records = %+v", got)
+	}
+	r := got[0]
+	if r.Outcome != events.OutcomeSuccess || r.Actor.ID != admin.ID || r.Scope != store.ServerScope() || !strings.Contains(r.Summary, "shop.example.com") {
+		t.Errorf("the renewal is recorded as %+v", r)
+	}
+	var details struct {
+		Subject string
+		Names   []string
+		Owners  []store.ID
+	}
+	if err := json.Unmarshal(r.Details, &details); err != nil || details.Subject != "shop.example.com" || len(details.Owners) != 1 || details.Owners[0] != site {
+		t.Errorf("the record's details: %s, %v", r.Details, err)
+	}
+
+	k.fail = errors.New("the edge isn't serving")
+	if code, _ := do(t, h, http.MethodPost, "/api/v1/edge/certificates/shop.example.com/renew"); code != http.StatusBadGateway {
+		t.Fatalf("a renewal the edge refuses = %d", code)
+	}
+	if code, _ := do(t, h, http.MethodPost, "/api/v1/edge/certificates/cert_01/renew"); code != http.StatusConflict {
+		t.Fatalf("renewing one the edge doesn't renew = %d", code)
+	}
+	got = records()
+	if len(got) != 3 {
+		t.Fatalf("records = %+v", got)
+	}
+	for _, r := range got[:2] {
+		if r.Outcome != events.OutcomeFailed || r.Reason == "" {
+			t.Errorf("a renewal that couldn't start is recorded as %+v", r)
+		}
+	}
+	if !strings.Contains(got[0].Summary, "cert_01") || !strings.Contains(got[1].Reason, "the edge isn't serving") {
+		t.Errorf("the failures are recorded as %+v", got[:2])
 	}
 }
