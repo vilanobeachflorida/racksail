@@ -216,7 +216,7 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 	rec, ok := r.Registry.For(res.Kind)
 	if !ok {
 		if res.Deleted() {
-			return r.purge(ctx, id)
+			return r.purge(ctx, res)
 		}
 		return fmt.Errorf("%s: %w", res.Kind, ErrNoReconciler)
 	}
@@ -403,7 +403,7 @@ func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec
 		}, events.Drift{Source: reasonResync, Corrected: true, Changes: ex.changed})
 	}
 	if res.Deleted() {
-		return r.purge(ctx, res.ID)
+		return r.purge(ctx, res)
 	}
 	if err := r.Verify(ctx, res.Server, plan.Checks); err != nil {
 		if taken := contributed.list(); !final && (without != nil || len(taken) > 0) {
@@ -726,14 +726,32 @@ func (r *Runner) log() *slog.Logger {
 	return r.Log
 }
 
-func (r *Runner) purge(ctx context.Context, id store.ID) error {
+// purge removes a deleted resource for good once its removal worked. One
+// that came back meanwhile, as when its delete was undone while it was
+// being removed, stays, and is reconciled again to set up what the
+// removal took away.
+func (r *Runner) purge(ctx context.Context, res *store.Resource) error {
+	back := false
 	err := r.Store.Write(ctx, store.WriteMeta{Actor: "system:reconciler"}, func(tx store.Tx) error {
-		return tx.Purge(ctx, id)
+		cur, err := tx.Get(ctx, res.ID)
+		if err != nil {
+			return err
+		}
+		if !cur.Deleted() || cur.Generation != res.Generation {
+			back = true
+			return nil
+		}
+		return tx.Purge(ctx, res.ID)
 	})
-	if err == nil {
-		r.queue.forget(id)
+	switch {
+	case err != nil:
+		return err
+	case back:
+		r.Enqueue(res.ID, "it came back while it was being removed")
+	default:
+		r.queue.forget(res.ID)
 	}
-	return err
+	return nil
 }
 
 // publish sends an event about a resource, from the reconciler.

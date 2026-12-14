@@ -49,6 +49,36 @@ func (p *panel) resync(t *testing.T) {
 	<-done
 }
 
+// running starts the reconcile queue for the rest of the test, as the
+// panel runs it, and waits until its first pass went over every resource;
+// the next one is an hour away.
+func (p *panel) running(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	before := p.runner.Stats().Resyncs
+	go func() {
+		defer close(done)
+		p.runner.Run(ctx, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	quiet := 0
+	for deadline := time.Now().Add(20 * time.Second); quiet < 5; {
+		if time.Now().After(deadline) {
+			t.Fatalf("the first pass didn't finish: %+v", p.runner.Stats())
+		}
+		time.Sleep(20 * time.Millisecond)
+		if s := p.runner.Stats(); s.Resyncs > before && s.Queued <= s.Retrying && s.Running == 0 {
+			quiet++
+		} else {
+			quiet = 0
+		}
+	}
+}
+
 // retry retries a change set's job, as the panel's retry does, and returns
 // the change set once the retry ended.
 func (p *panel) retry(t *testing.T, cs *changeset.ChangeSet) *changeset.ChangeSet {
@@ -240,12 +270,20 @@ type upgrade struct {
 	upstream *upstreamFiles
 	agent    *snapshotAgent
 	inst, db store.ID
-	// cache is what the upgrade adds.
-	cache store.ID
-	req   changeset.Request
+	// site is what 6.9.0 leaves as it was, cache what it adds, and stats
+	// what it drops, when 6.8.3 has it.
+	site, cache, stats store.ID
+	req                changeset.Request
 }
 
 func newUpgrade(t *testing.T) *upgrade {
+	t.Helper()
+	return upgradeFrom(t, false)
+}
+
+// upgradeFrom is newUpgrade, with a site for statistics in 6.8.3, which
+// 6.9.0 drops, when stats is set.
+func upgradeFrom(t *testing.T, stats bool) *upgrade {
 	t.Helper()
 	ctx := context.Background()
 	v1, v2 := []byte("wordpress 6.8.3 release"), []byte("wordpress 6.9.0 release")
@@ -255,7 +293,11 @@ func newUpgrade(t *testing.T) *upgrade {
 	srv := healthServer(t)
 	c := newCatalogServer(t)
 	recipe := strings.Replace(checkedRecipe(srv), "upgrade: {strategy: in-place}", "upgrade: {strategy: snapshot-then-replace}", 1)
-	c.add(recipe+"downloads:\n"+u.upstream.pin("/wordpress-6.8.3.tar.gz", v1), nil)
+	installed := recipe
+	if stats {
+		installed = strings.Replace(recipe, "resources:\n", "resources:\n  - name: stats\n    kind: web.site\n    dependsOn: [db]\n    spec: {domains: [\"stats.${inputs.domain}\"], php: \"8.4\", workers: 1, database: \"${resources.db.id}\"}\n", 1)
+	}
+	c.add(installed+"downloads:\n"+u.upstream.pin("/wordpress-6.8.3.tar.gz", v1), nil)
 	p := newPanel(t, func(o *EngineOptions) {
 		o.Verifier = &Verifier{HTTP: u.upstream.Client(), Dir: t.TempDir()}
 		o.DataPaths = func(_ context.Context, r *store.Resource) ([]string, error) {
@@ -287,9 +329,12 @@ func newUpgrade(t *testing.T) *upgrade {
 		t.Fatalf("install: %s %s", cs.State, cs.Error)
 	}
 	u.inst = req.Changes[0].ID
-	for _, ch := range req.Changes {
-		if ch.Kind == "databases.database" {
-			u.db = ch.ID
+	for _, res := range u.installation(t).Spec.Resources {
+		switch res.Name {
+		case "db":
+			u.db = res.ID
+		case "site":
+			u.site = res.ID
 		}
 	}
 
@@ -304,9 +349,15 @@ func newUpgrade(t *testing.T) *upgrade {
 		t.Fatal(err)
 	}
 	for _, ch := range u.req.Changes {
-		if ch.Op == changeset.OpCreate && ch.Kind == "web.site" {
+		switch {
+		case ch.Op == changeset.OpCreate && ch.Kind == "web.site":
 			u.cache = ch.ID
+		case ch.Op == changeset.OpDelete:
+			u.stats = ch.ID
 		}
+	}
+	if u.db == "" || u.site == "" || stats != (u.stats != "") {
+		t.Fatalf("the database is %q, the site %q, and the upgrade drops %q", u.db, u.site, u.stats)
 	}
 	return u
 }
@@ -496,4 +547,95 @@ func TestUndoingARefusedUpgradePutsItBack(t *testing.T) {
 	u.upstream.setDown(false)
 	p.resync(t)
 	u.asBefore(t, "after the resync")
+}
+
+// What an upgrade the installation refused drops waits for it as the rest
+// of the upgrade does, its removal held back, so undoing the upgrade, as
+// its error suggests, puts it back in its place: as 6.8.3 had it, never
+// removed, and the resync leaves it be.
+func TestUndoingARefusedUpgradePutsBackWhatItDrops(t *testing.T) {
+	ctx := context.Background()
+	u := upgradeFrom(t, true)
+	p := u.p
+	u.upstream.setDown(true)
+	refused := p.submit(t, u.req)
+	if refused.State != changeset.StateFailed {
+		t.Fatalf("an upgrade whose file is out of reach: %s %s", refused.State, refused.Error)
+	}
+	p.resync(t)
+	if r, err := p.store.Get(ctx, u.stats); err != nil || !r.Deleted() {
+		t.Fatalf("what the upgrade drops = %+v, %v", r, err)
+	}
+	if st, _ := p.statusOf(t, u.stats); !waits(st) {
+		t.Errorf("the removal of what the upgrade drops = %+v", st)
+	}
+
+	undo := p.undo(t, refused)
+	if undo.State != changeset.StateApplied {
+		t.Fatalf("the undo: %s %s", undo.State, undo.Error)
+	}
+	u.asBefore(t, "once undone")
+	stats := func(when string) {
+		t.Helper()
+		r, err := p.store.Get(ctx, u.stats)
+		if err != nil || r.Deleted() || r.Labels["racksail.com/installation"] != string(u.inst) {
+			t.Fatalf("%s, the stats site = %+v, %v", when, r, err)
+		}
+		if st, gen := p.statusOf(t, u.stats); st.Phase != store.PhaseReady || st.ObservedGeneration != gen {
+			t.Errorf("%s, the stats site = generation %d, %+v", when, gen, st)
+		}
+		if !slices.ContainsFunc(u.installation(t).Spec.Resources, func(res InstalledResource) bool { return res.ID == u.stats }) {
+			t.Errorf("%s, the installation doesn't list the stats site", when)
+		}
+	}
+	stats("once undone")
+	u.upstream.setDown(false)
+	p.resync(t)
+	u.asBefore(t, "after the resync")
+	stats("after the resync")
+}
+
+// What an upgrade the installation refused leaves as it was, as the site,
+// waits for the installation as the rest does, saying so in its status,
+// but stops waiting as soon as the installation is in place again,
+// whether the upgrade is undone or retried, rather than at the next
+// resync: the undo leaves out an update that changed nothing, so nothing
+// else would reconcile it.
+func TestWhatARefusedUpgradeLeavesStopsWaiting(t *testing.T) {
+	for _, way := range []string{"undone", "retried"} {
+		t.Run(way, func(t *testing.T) {
+			u := newUpgrade(t)
+			p := u.p
+			u.upstream.setDown(true)
+			refused := p.submit(t, u.req)
+			if refused.State != changeset.StateFailed {
+				t.Fatalf("an upgrade whose file is out of reach: %s %s", refused.State, refused.Error)
+			}
+			p.running(t)
+			if st, _ := p.statusOf(t, u.site); !waits(st) {
+				t.Fatalf("the site while the upgrade is refused = %+v", st)
+			}
+			u.upstream.setDown(false)
+			var cs *changeset.ChangeSet
+			if way == "undone" {
+				cs = p.undo(t, refused)
+			} else {
+				cs = p.retry(t, refused)
+			}
+			if cs.State != changeset.StateApplied {
+				t.Fatalf("the upgrade %s: %s %s", way, cs.State, cs.Error)
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				st, gen := p.statusOf(t, u.site)
+				if st.Phase == store.PhaseReady && st.ObservedGeneration == gen && st.Code == "" {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("the site once the upgrade was %s = %+v", way, st)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+	}
 }

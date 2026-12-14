@@ -320,6 +320,104 @@ func TestPurgedIDsComeBackOnlyThroughUndo(t *testing.T) {
 	})
 }
 
+// A resource that was deleted and isn't purged yet, as one whose removal a
+// gate holds back, comes back in its place through the undo of the change
+// set that deleted it, as a purged one would: its generations and
+// revisions carry on, it keeps when it was made and what its reconciler
+// last saw, and the unique values it holds are those it comes back with.
+// Anything else that would take its ID finds it there.
+func TestResourcesBeingRemovedComeBackThroughUndo(t *testing.T) {
+	forEachStore(t, func(t *testing.T, s Store, k *KindOf[testSiteSpec, testSiteStatus]) {
+		ctx := context.Background()
+		r := createSite(t, s, k, NewID("acct"), "kept.test")
+		seen := json.RawMessage(`{"phase":"pending","code":"test.held","observedGeneration":1}`)
+		if err := write(ctx, s, func(tx Tx) error { return tx.UpdateStatus(ctx, r.ID, seen) }); err != nil {
+			t.Fatal(err)
+		}
+		deletedBy := NewID(PrefixChangeSet)
+		if err := s.Write(ctx, WriteMeta{ChangeSet: deletedBy}, func(tx Tx) error { return tx.Delete(ctx, r.ID, 0) }); err != nil {
+			t.Fatal(err)
+		}
+		removing, err := s.Get(ctx, r.ID)
+		if err != nil || !removing.Deleted() {
+			t.Fatalf("the resource being removed = %+v, %v", removing, err)
+		}
+		undo := NewID(PrefixChangeSet)
+		bringBack := func(scope Scope, undoOf ID, domains ...string) (*Resource, error) {
+			back := &Resource{Meta: Meta{ID: r.ID, Kind: r.Kind, Scope: scope}, Spec: mustJSON(t, testSiteSpec{Domains: domains})}
+			return back, s.Write(ctx, WriteMeta{ChangeSet: undo, UndoOf: undoOf}, func(tx Tx) error { return tx.Create(ctx, back) })
+		}
+		for name, tc := range map[string]struct {
+			scope  Scope
+			undoOf ID
+		}{
+			"a new resource":             {r.Scope, ""},
+			"the undo of another change": {r.Scope, NewID(PrefixChangeSet)},
+			"another account's, undoing": {AccountScope(NewID("acct")), deletedBy},
+		} {
+			if _, err := bringBack(tc.scope, tc.undoOf, "kept.test"); !errors.Is(err, ErrExists) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if got, _ := s.Get(ctx, r.ID); !got.Deleted() || got.Revision != removing.Revision {
+			t.Errorf("after the refusals = %+v", got.Meta)
+		}
+
+		// It comes back with the domain it had and another one.
+		back, err := bringBack(r.Scope, deletedBy, "kept.test", "www.kept.test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if back.Generation != removing.Generation+1 || back.Revision != removing.Revision+1 || !back.CreatedAt.Equal(r.CreatedAt) || back.Deleted() {
+			t.Errorf("brought back as %+v, from %+v", back.Meta, removing.Meta)
+		}
+		got, err := k.Get(ctx, s, r.ID)
+		if err != nil || got.Deleted() || len(got.Spec.Domains) != 2 || got.Status.Code != "test.held" || got.Revision != back.Revision {
+			t.Errorf("stored = %+v, %v", got, err)
+		}
+		h, _ := s.History(ctx, r.ID)
+		if len(h) != 3 || h[2].Deleted || h[2].Generation != back.Generation || h[2].ChangeSet != undo {
+			t.Errorf("history = %+v", h)
+		}
+		// What it holds is its own: an update keeps it, and nothing else
+		// takes it.
+		taken, _ := k.Encode(k.New(AccountScope(NewID("acct")), testSiteSpec{Domains: []string{"www.kept.test"}}))
+		if err := write(ctx, s, func(tx Tx) error { return tx.Create(ctx, taken) }); !errors.Is(err, errTestDomainTaken) {
+			t.Errorf("taking a domain it came back with: %v", err)
+		}
+		cur, _ := s.Get(ctx, r.ID)
+		cur.Labels = map[string]string{"back": "yes"}
+		if err := write(ctx, s, func(tx Tx) error { return tx.Update(ctx, cur) }); err != nil {
+			t.Errorf("updating it: %v", err)
+		}
+		if _, err := bringBack(r.Scope, deletedBy, "kept.test"); !errors.Is(err, ErrExists) {
+			t.Errorf("bringing it back twice: %v", err)
+		}
+
+		// Coming back with fewer values than it held frees the rest.
+		other := createSite(t, s, k, r.Scope.ID, "spare.test", "more.test")
+		gone := NewID(PrefixChangeSet)
+		if err := s.Write(ctx, WriteMeta{ChangeSet: gone}, func(tx Tx) error { return tx.Delete(ctx, other.ID, 0) }); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Write(ctx, WriteMeta{ChangeSet: NewID(PrefixChangeSet), UndoOf: gone}, func(tx Tx) error {
+			return tx.Create(ctx, &Resource{Meta: Meta{ID: other.ID, Kind: other.Kind, Scope: other.Scope}, Spec: mustJSON(t, testSiteSpec{Domains: []string{"spare.test"}})})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		createSite(t, s, k, NewID("acct"), "more.test")
+	})
+}
+
+func mustJSON(t *testing.T, v any) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 // Versions recorded before the history kept owners don't know theirs; the
 // migration fills in those of resources that still exist.
 func TestHistoryScopeMigration(t *testing.T) {

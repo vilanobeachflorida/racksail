@@ -11,6 +11,8 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -440,5 +442,44 @@ func TestOperationsAreDescribed(t *testing.T) {
 	}
 	if count != 3 {
 		t.Fatalf("%d operations were registered", count)
+	}
+}
+
+// The steps' description, which the API reference publishes, names every
+// choice the start step offers by what its title says it sets up, as
+// "Add a mail domain" names a mail domain.
+func TestTheStartStepIsDescribedByItsChoices(t *testing.T) {
+	read := func(path string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("..", "..", "..", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	var titles map[string]string
+	if err := json.Unmarshal(read("ui/src/app/onboarding/messages/wizard/en.json"), &titles); err != nil {
+		t.Fatal(err)
+	}
+	field, _ := reflect.TypeFor[SetupStep]().FieldByName("ID")
+	doc := field.Tag.Get("doc")
+	_, start, ok := strings.Cut(doc, StepStart+" (")
+	if !ok {
+		t.Fatalf("the steps' description doesn't describe the start step: %s", doc)
+	}
+	choices := regexp.MustCompile(`add\(\s*"(\w+)",[\s\S]*?\bm\.(start\w+),`).FindAllSubmatch(read("ui/src/app/onboarding/start.tsx"), -1)
+	if len(choices) < 8 {
+		t.Fatalf("found %d of the start step's choices", len(choices))
+	}
+	for _, c := range choices {
+		title := titles["onboarding."+string(c[2])]
+		_, object, _ := strings.Cut(title, " ")
+		if object == "" {
+			t.Errorf("the %s choice's title is %q", c[1], title)
+			continue
+		}
+		if !regexp.MustCompile(`\b` + regexp.QuoteMeta(object) + `\b`).MatchString(start) {
+			t.Errorf("the start step's description doesn't name %s, which its %s choice sets up (%q):\n%s", object, c[1], title, doc)
+		}
 	}
 }

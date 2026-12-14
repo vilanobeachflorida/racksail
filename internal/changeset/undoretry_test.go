@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -167,6 +169,50 @@ func TestUndoOfAChangeSetBeingRetriedFails(t *testing.T) {
 	}
 }
 
+// Applying the preview of an undo while a retry carries out the change set
+// it undoes answers as asking for the undo does: the change set is being
+// applied. Nothing of the undo is written.
+func TestApplyingAnUndoPreviewWhileRetriedFails(t *testing.T) {
+	for _, mode := range storageModes {
+		t.Run(mode.name, func(t *testing.T) {
+			ctx := context.Background()
+			e := mode.env(t)
+			open := gate(t, "previewed")
+			defer open()
+			cs := failedHalfway(t, e, "previewed")
+			preview, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID, DryRun: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// As a retry's job does once it takes the change set.
+			if _, err := e.engine.storage.Update(ctx, cs.ID, func(s *ChangeSet) error {
+				s.State, s.Job = StateApplying, store.NewID("job")
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			_, undoErr := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: cs.ID})
+			if !errors.Is(undoErr, ErrApplying) {
+				t.Fatalf("undoing a change set a retry carries out: %v", undoErr)
+			}
+			for _, dryRun := range []bool{true, false} {
+				_, err := e.engine.Apply(ctx, ApplyRequest{Actor: e.owner, ChangeSet: preview.ID, DryRun: dryRun})
+				if !errors.Is(err, ErrApplying) || err.Error() != undoErr.Error() {
+					t.Errorf("applying the undo's preview, dry run %v: %v, where undoing says %v", dryRun, err, undoErr)
+				}
+			}
+			for _, c := range cs.Changes {
+				if r, err := e.store.Get(ctx, c.ID); err != nil || r.Deleted() {
+					t.Errorf("the undo deleted %s: %v", c.ID, err)
+				}
+			}
+			if got, _ := e.engine.Get(ctx, preview.ID); !got.DryRun {
+				t.Errorf("the preview = %+v", got)
+			}
+		})
+	}
+}
+
 // An undo whose writes fail, as when what it puts back changed after it
 // was planned, leaves the change set it undoes as it was: applied, with no
 // one told it was undone, so it can still be undone. With separate writes,
@@ -223,6 +269,62 @@ func TestUndoThatIsntWrittenLeavesItsChangeSet(t *testing.T) {
 			}
 			if got, _ := e.engine.Get(ctx, update.ID); got.State != StateUndone {
 				t.Errorf("the change set once undone = %s", got.State)
+			}
+		})
+	}
+}
+
+// errRemovalHeld is what holds back the removals of pages in
+// TestUndoingARemovalHeldBackPutsItBack.
+var errRemovalHeld = i18n.Define("test.removal_held", http.StatusConflict, "The removal of {what} waits for something else.")
+
+// A delete whose removal a gate holds back, as what an upgrade that didn't
+// go through drops waits for its installation, fails and leaves its
+// resource being removed. Undoing it puts the resource back in its place,
+// its removal left off, with what it made never taken away, and the path
+// it holds is its own again.
+func TestUndoingARemovalHeldBackPutsItBack(t *testing.T) {
+	for _, mode := range storageModes {
+		t.Run(mode.name, func(t *testing.T) {
+			ctx := context.Background()
+			e := mode.env(t)
+			e.engine.opts.Runner.Registry.AddGate(func(ctx context.Context, read store.Reader, res *store.Resource) error {
+				if res.Kind == pageKind.Name() && res.Deleted() {
+					return errRemovalHeld.New("what", string(res.ID))
+				}
+				return nil
+			})
+			page := e.submit(t, false, e.createPage(pageSpec{Path: "held.html", Content: "kept"})).Changes[0].ID
+			del, err := e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{{Op: OpDelete, Kind: pageKind.Name(), ID: page}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if del = e.wait(t, del); del.State != StateFailed {
+				t.Fatalf("the delete held back = %+v", del)
+			}
+			if r, err := e.store.Get(ctx, page); err != nil || !r.Deleted() {
+				t.Fatalf("the page being removed = %+v, %v", r, err)
+			}
+
+			undo, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: del.ID})
+			if err != nil {
+				t.Fatalf("undoing the delete: %v", err)
+			}
+			if undo = e.wait(t, undo); undo.State != StateApplied {
+				t.Fatalf("the undo = %+v", undo)
+			}
+			got, err := pageKind.Get(ctx, e.store, page)
+			if err != nil || got.Deleted() || got.Status.Phase != store.PhaseReady || got.Status.ObservedGeneration != got.Generation {
+				t.Errorf("the page put back = %+v, %v", got, err)
+			}
+			if e.file(pagesDir+"/held.html") != "kept" {
+				t.Error("the page's file isn't there")
+			}
+			if orig, _ := e.engine.Get(ctx, del.ID); orig.State != StateUndone {
+				t.Errorf("the delete once undone = %s", orig.State)
+			}
+			if _, err := e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{e.createPage(pageSpec{Path: "held.html", Content: "other"})}}); !errors.Is(err, store.ErrExists) {
+				t.Errorf("another page taking its path: %v", err)
 			}
 		})
 	}

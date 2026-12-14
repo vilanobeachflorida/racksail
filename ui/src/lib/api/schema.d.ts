@@ -48264,7 +48264,7 @@ export interface components {
             /** @description Who did or skipped it */
             by?: string;
             /**
-             * @description The step: profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first site, app or migration)
+             * @description The step: profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first thing to set up for each module that is on: an account, a site, a mail domain, a DNS zone, a virtual machine, an app or a migration, which offers to turn migration on while it's off, or the modules when none of those is on)
              * @enum {string}
              */
             id: "profile" | "name" | "network" | "assistant" | "backups" | "notifications" | "start";

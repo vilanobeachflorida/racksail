@@ -237,7 +237,7 @@ function WizardScreen() {
  * home screen offers until it's finished: a profile of modules, the
  * server's names with live checks, its addresses, mail and reverse DNS,
  * the assistant, backups with their key, a notification channel, then a
- * first site, app or migration.
+ * first thing to set up for each module that is on.
  */
 export default function SetupWizard() {
   return (

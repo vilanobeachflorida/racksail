@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -42,6 +43,20 @@ func CheckReuse(history []Version, r *Resource, undoOf ID) error {
 	return ErrIDUsed.New("id", string(r.ID))
 }
 
+// comeBack fills in what a resource brought back while it was still being
+// removed keeps of itself: its revisions carry on, so a write planned
+// against it before it was deleted still conflicts, and it keeps when it
+// was made and, unless the create gives one, the status its reconciler
+// last wrote, since what it made may still be on the machine, as when a
+// gate held its removal back.
+func comeBack(r, removing *Resource) {
+	r.Revision = removing.Revision + 1
+	r.CreatedAt = removing.CreatedAt
+	if len(r.Status) == 0 {
+		r.Status = slices.Clone(removing.Status)
+	}
+}
+
 // Reader reads resources.
 type Reader interface {
 	// Get returns the resource with the given ID, including deleted ones that
@@ -57,7 +72,10 @@ type Reader interface {
 type Tx interface {
 	Reader
 	// Create stores a new resource. An empty ID is filled with a new ID using
-	// the kind's prefix. Generation and Revision start at 1.
+	// the kind's prefix. Generation and Revision start at 1. A resource
+	// that was deleted comes back under its ID only as CheckReuse allows,
+	// carrying on from its generations; one that isn't purged yet, still
+	// being removed, comes back in its place, its removal left off.
 	Create(ctx context.Context, r *Resource) error
 	// Update replaces the spec, labels and placement of an existing resource.
 	// r.Revision must match the stored revision, or be zero to skip the check.

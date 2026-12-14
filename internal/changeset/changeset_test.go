@@ -997,6 +997,25 @@ func TestPlacementIsKept(t *testing.T) {
 	if r, err := e.store.Get(ctx, id); err != nil || r.Server != server {
 		t.Errorf("undoing a delete puts the resource back on its server: %+v, %v", r, err)
 	}
+
+	// One that was on the panel's own server goes back there, wherever
+	// placement would put a new one.
+	near := e.submit(t, false, e.createPage(pageSpec{Path: "near.html", Content: "near"})).Changes[0].ID
+	e.engine.opts.Place = func(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error) {
+		return server, nil
+	}
+	del = e.submit(t, false, Change{Op: OpDelete, Kind: "test.page", ID: near})
+	back, err = e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: del.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, back)
+	if r, err := e.store.Get(ctx, near); err != nil || r.Server != "" || back.Changes[0].Server != "" {
+		t.Errorf("undoing a delete puts the resource back on the panel's own server: %+v, %v", r, err)
+	}
+	if placed := e.submit(t, false, e.createPage(pageSpec{Path: "placed.html", Content: "far"})); placed.Changes[0].Server != server {
+		t.Errorf("a new page is placed: %+v", placed.Changes[0])
+	}
 }
 
 func TestSecrets(t *testing.T) {

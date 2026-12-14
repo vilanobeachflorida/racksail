@@ -46,7 +46,7 @@ type SetupProgress struct {
 
 // SetupStep is one of the wizard's steps.
 type SetupStep struct {
-	ID    string     `json:"id" enum:"profile,name,network,assistant,backups,notifications,start" doc:"The step: profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first site, app or migration)"`
+	ID    string     `json:"id" enum:"profile,name,network,assistant,backups,notifications,start" doc:"The step: profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first thing to set up for each module that is on: an account, a site, a mail domain, a DNS zone, a virtual machine, an app or a migration, which offers to turn migration on while it's off, or the modules when none of those is on)"`
 	State string     `json:"state" enum:"todo,done,skipped" doc:"todo until someone does or skips it"`
 	At    *time.Time `json:"at,omitempty" doc:"When it was last done or skipped"`
 	By    string     `json:"by,omitempty" doc:"Who did or skipped it"`

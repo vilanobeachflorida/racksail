@@ -431,6 +431,69 @@ func TestDefaultsKeepNoMisspelledField(t *testing.T) {
 	}
 }
 
+type zonesSpec struct {
+	Zones []string          `json:"zones,omitempty"`
+	Extra map[string]string `json:"extra,omitempty"`
+	Rules []zoneRule        `json:"rules,omitempty"`
+	Name  string            `json:"name,omitempty"`
+}
+
+type zoneRule struct {
+	Ports []int  `json:"ports,omitempty"`
+	Proto string `json:"proto,omitempty"`
+}
+
+// An empty list or object a spec gives says none, where one left out gets
+// the kind's default; the defaulted spec keeps it, although omitempty
+// drops it, so the settings stored say none too, and defaulting them
+// again, as the next update does, which starts from them, still does.
+func TestDefaultsKeepWhatIsGivenEmpty(t *testing.T) {
+	k := Define[zonesSpec, Status](KindInfo{
+		Name: "test.zones", Prefix: "tzones", Scope: ScopeServer, Title: "Zones", Plural: "zones", Description: "Lists with defaults.",
+	}).WithDefaults(func(ctx context.Context, obj *Object[zonesSpec, Status]) error {
+		if obj.Spec.Zones == nil {
+			obj.Spec.Zones = []string{"a.test", "b.test"}
+		}
+		if obj.Spec.Extra == nil {
+			obj.Spec.Extra = map[string]string{"k": "v"}
+		}
+		for i := range obj.Spec.Rules {
+			if obj.Spec.Rules[i].Ports == nil {
+				obj.Spec.Rules[i].Ports = []int{80}
+			}
+			if obj.Spec.Rules[i].Proto == "" {
+				obj.Spec.Rules[i].Proto = "tcp"
+			}
+		}
+		return nil
+	})
+	if err := k.Err(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for given, want := range map[string]string{
+		`{}`:                                    `{"zones":["a.test","b.test"],"extra":{"k":"v"}}`,
+		`{"zones":null,"name":"x"}`:             `{"zones":["a.test","b.test"],"extra":{"k":"v"},"name":"x"}`,
+		`{"zones":[]}`:                          `{"extra":{"k":"v"},"zones":[]}`,
+		`{"extra":{ },"zones":[ ]}`:             `{"extra":{},"zones":[]}`,
+		`{"rules":[{"ports":[]},{}]}`:           `{"zones":["a.test","b.test"],"extra":{"k":"v"},"rules":[{"proto":"tcp","ports":[]},{"ports":[80],"proto":"tcp"}]}`,
+		`{"zones":["c.test"],"extra":{"a":""}}`: `{"zones":["c.test"],"extra":{"a":""}}`,
+		`{"zones":[],"zones":[]}`:               `{"extra":{"k":"v"},"zones":[]}`,
+	} {
+		r := &Resource{Meta: Meta{ID: NewID("tzones"), Kind: "test.zones", Scope: ServerScope()}, Spec: json.RawMessage(given)}
+		if err := k.Default(ctx, r); err != nil {
+			t.Fatalf("%s: %v", given, err)
+		}
+		if string(r.Spec) != want {
+			t.Errorf("%s defaulted to %s, want %s", given, r.Spec, want)
+		}
+		once := string(r.Spec)
+		if err := k.Default(ctx, r); err != nil || string(r.Spec) != once {
+			t.Errorf("%s defaulted again to %s, %v", given, r.Spec, err)
+		}
+	}
+}
+
 func TestEventNames(t *testing.T) {
 	tests := map[string]string{
 		"deploy":         "web.site.deployed",

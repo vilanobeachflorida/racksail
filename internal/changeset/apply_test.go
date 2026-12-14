@@ -666,3 +666,57 @@ func TestApplyIsOneTransaction(t *testing.T) {
 		t.Errorf("page = %q", got)
 	}
 }
+
+// A reconcile a change set's job runs can tell which resource it carries
+// out and which of the change set's resources the job carries out after
+// it; the resync's reconciles see none of that.
+func TestReconcilesKnowWhatTheJobAppliesNext(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	var mu sync.Mutex
+	seen := map[string][]string{}
+	var names map[store.ID]string
+	e.engine.opts.Runner.Registry.AddGate(func(ctx context.Context, read store.Reader, res *store.Resource) error {
+		mu.Lock()
+		defer mu.Unlock()
+		id, op, ok := Applying(ctx)
+		if !ok || id != res.ID || op != OpCreate {
+			seen[names[res.ID]] = []string{"outside the job"}
+			return nil
+		}
+		var later []string
+		for other, name := range names {
+			if AppliesLater(ctx, other) {
+				later = append(later, name)
+			}
+		}
+		slices.Sort(later)
+		seen[names[res.ID]] = later
+		return nil
+	})
+	changes := []Change{
+		e.createPage(pageSpec{Path: "a.html", Content: "a"}),
+		e.createPage(pageSpec{Path: "b.html", Content: "b"}),
+		e.createPage(pageSpec{Path: "c.html", Content: "c"}),
+	}
+	names = map[store.ID]string{}
+	for i, name := range []string{"a", "b", "c"} {
+		changes[i].ID = store.NewID("page")
+		names[changes[i].ID] = name
+	}
+	e.submit(t, false, changes...)
+	mu.Lock()
+	got := fmt.Sprint(seen)
+	mu.Unlock()
+	if want := "map[a:[b c] b:[c] c:[]]"; got != want {
+		t.Errorf("what the job applies next = %s, want %s", got, want)
+	}
+	if err := e.engine.opts.Runner.Resync(ctx, changes[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got := seen["a"]; len(got) != 1 || got[0] != "outside the job" {
+		t.Errorf("the resync's reconcile = %v", got)
+	}
+}

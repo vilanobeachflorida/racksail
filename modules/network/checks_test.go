@@ -119,6 +119,52 @@ func TestMailCheck(t *testing.T) {
 	}
 }
 
+// Blocklists cleared stay cleared: the settings stored say none, so an
+// update that starts from them, as the command line's does to change the
+// mail check's server, doesn't bring the default ones back.
+func TestClearedBlocklistsStayCleared(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	id := settingsOf(t, e).ID
+	update := func(title string, change func(fields map[string]any)) {
+		t.Helper()
+		r, err := e.Store.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(r.Spec, &fields); err != nil {
+			t.Fatal(err)
+		}
+		change(fields)
+		e.MustApply(t, changeset.Request{Title: title, Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Settings.Name(), ID: id, Spec: spec(t, fields)}}})
+	}
+	cleared := func(when string) {
+		t.Helper()
+		if s := settingsOf(t, e); len(s.Spec.Blocklists) != 0 {
+			t.Errorf("%s, the blocklists = %v", when, s.Spec.Blocklists)
+		}
+		if zones := blocklistZones(ctx, e.Store); len(zones) != 0 {
+			t.Errorf("%s, the checks look at %v", when, zones)
+		}
+	}
+	if zones := blocklistZones(ctx, e.Store); !slices.Equal(zones, defaultBlocklists) {
+		t.Fatalf("the blocklists to begin with = %v", zones)
+	}
+	update("Clear the blocklists", func(fields map[string]any) { fields["blocklists"] = []string{} })
+	cleared("once cleared")
+	update("Change the mail check", func(fields map[string]any) { fields["mailProbe"] = "mx.example.net:25" })
+	cleared("after another change")
+	if s := settingsOf(t, e); s.Spec.MailProbe != "mx.example.net:25" {
+		t.Errorf("the mail check's server = %q", s.Spec.MailProbe)
+	}
+	// Left out, they are the default ones again.
+	update("Reset the blocklists", func(fields map[string]any) { delete(fields, "blocklists") })
+	if zones := blocklistZones(ctx, e.Store); !slices.Equal(zones, defaultBlocklists) {
+		t.Errorf("the blocklists left out = %v", zones)
+	}
+}
+
 func TestDailyChecksRunAsJobs(t *testing.T) {
 	e, m := started(t, modulestest.Options{})
 	m.queueChecks(context.Background())
