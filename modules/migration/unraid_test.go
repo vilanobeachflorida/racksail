@@ -816,7 +816,7 @@ func TestMigrationFromUnraidWithPlacesThatCantBeListed(t *testing.T) {
 	// everything.
 	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionSync}}})
 	f.Settle(t)
-	if failed := f.get(t, id).Status.Failed; !strings.Contains(failed, "copies failed") {
+	if failed := waitFor(t, f, id, func(st MigrationStatus) bool { return st.Failed != "" }).Status.Failed; !strings.Contains(failed, "copies failed") {
 		t.Errorf("the sync failed with %q", failed)
 	}
 	seedUnraid(t, f)

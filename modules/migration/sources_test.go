@@ -1268,7 +1268,7 @@ func TestAdoptedDataIsNoLink(t *testing.T) {
 	f.act(t, id, ActionScan, nil)
 	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionSync}}})
 	f.Settle(t)
-	mig := f.get(t, id)
+	mig := waitFor(t, f, id, func(st MigrationStatus) bool { return st.Failed != "" })
 	media, app := transferOf(mig, "site:media.example"), transferOf(mig, "site:app.example")
 	if media.Method != "adopt" || media.InPlace != "" || !strings.Contains(media.Error, "is a link on the source's disks") {
 		t.Errorf("a link taken over where it is: %+v", media)

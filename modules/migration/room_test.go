@@ -99,7 +99,7 @@ func TestCopiesNeedRoom(t *testing.T) {
 	}
 	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionSync}}})
 	f.Settle(t)
-	mig := f.get(t, id)
+	mig := waitFor(t, f, id, func(st MigrationStatus) bool { return st.Failed != "" })
 	if !strings.Contains(mig.Status.Failed, "The copies need about 1 PiB") || mig.Status.Stage != StageScanned {
 		t.Fatalf("after copies that don't fit: %s, %q", mig.Status.Stage, mig.Status.Failed)
 	}
