@@ -198,6 +198,42 @@ func (r *scanReconciler) Apply(ctx context.Context, obj *store.Object[ScanSpec, 
 	return st, nil
 }
 
+// MergeStatus implements reconcile.StatusMerger. A reconcile owns the
+// fields every status has and whether ClamAV was set up for the scan; a
+// run records how it went, and the scheduler the scanner's version and
+// why the scan waits, which can be while a reconcile runs. What they
+// recorded meanwhile stays, and when a run ended meanwhile, so do when
+// the scan runs next and its open findings as the run counted them.
+func (r *scanReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	var got ScanStatus
+	if err := json.Unmarshal(applied, &got); err != nil {
+		return nil, false, err
+	}
+	cur, err := Scan.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	st := cur.Status
+	st.Status, st.ClamAVReady = got.Status, got.ClamAVReady
+	if !cur.Spec.Malware {
+		// A scan that doesn't look for malware has no scanner version.
+		st.ClamAV = ""
+	}
+	before, err := json.Marshal(got.Last)
+	if err != nil {
+		return nil, false, err
+	}
+	now, err := json.Marshal(cur.Status.Last)
+	if err != nil {
+		return nil, false, err
+	}
+	if bytes.Equal(before, now) {
+		st.Next, st.Open = got.Next, got.Open
+	}
+	out, err := json.Marshal(st)
+	return out, false, err
+}
+
 // PlanAction implements reconcile.ActionPlanner: scanning now changes
 // nothing on the server by itself; the scan runs as a job.
 func (r *scanReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {

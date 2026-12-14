@@ -566,28 +566,38 @@ func (m *Module) findingsOfRun(ctx context.Context, sr *scanRun) []Finding {
 }
 
 // writeScanStatus changes a scan's status as the store has it now: what
-// was last run, its open findings and when it runs next.
+// was last run, its open findings and when it runs next. The status is
+// read in the write that changes it, so what a reconcile stored meanwhile
+// stays.
 func (m *Module) writeScanStatus(ctx context.Context, id store.ID, change func(*ScanStatus)) {
 	svc := m.services()
 	if svc == nil || svc.Store == nil {
 		return
 	}
-	cur, err := Scan.Get(ctx, svc.Store, id)
-	if err != nil || cur.Deleted() {
-		return
-	}
-	st := cur.Status
-	change(&st)
-	st.Open = m.openFindings(ctx, id)
-	var last time.Time
-	if st.Last != nil {
-		last = st.Last.Started
-	}
-	st.Next = nil
-	if next := cur.Spec.Schedule.due(last, cur.Spec.Hour, m.clock()); !next.IsZero() {
-		st.Next = &next
-	}
-	if err := store.SetStatus(ctx, svc.Store, id, st); err != nil {
+	open, now := m.openFindings(ctx, id), m.clock()
+	err := svc.Store.Write(ctx, store.WriteMeta{Actor: "system:security"}, func(tx store.Tx) error {
+		cur, err := Scan.Get(ctx, tx, id)
+		if err != nil || cur.Deleted() {
+			return err
+		}
+		st := cur.Status
+		change(&st)
+		st.Open = open
+		var last time.Time
+		if st.Last != nil {
+			last = st.Last.Started
+		}
+		st.Next = nil
+		if next := cur.Spec.Schedule.due(last, cur.Spec.Hour, now); !next.IsZero() {
+			st.Next = &next
+		}
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, id, raw)
+	})
+	if err != nil && !store.ErrNotFound.Is(err) {
 		m.log().Warn("writing a scan's status", "scan", id, "error", err)
 	}
 }

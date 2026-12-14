@@ -177,3 +177,85 @@ func TestIntegrityStatusKeepsWhatChecksRecorded(t *testing.T) {
 		t.Errorf("the check recorded meanwhile was lost: %+v", got)
 	}
 }
+
+// The reconcile of a change of a scan stores its status after a run may
+// have ended: the run's summary stays, with when the scan runs next and
+// its open findings as the run counted them, and so does what the
+// scheduler wrote meanwhile, while the reconcile's own fields are stored.
+// Otherwise what the reconcile worked out is.
+func TestScanStatusKeepsWhatRunsRecorded(t *testing.T) {
+	var merger reconcile.StatusMerger
+	for _, rec := range New().Reconcilers() {
+		if rec.Kind() != Scan.Name() {
+			continue
+		}
+		mg, merges := rec.(reconcile.StatusMerger)
+		_, plans := rec.(reconcile.ActionPlanner)
+		_, applies := rec.(reconcile.ActionApplier)
+		if !merges || !plans || !applies {
+			t.Fatalf("the scans' reconciler merges %v, plans actions %v, applies them %v", merges, plans, applies)
+		}
+		merger = mg
+	}
+	if merger == nil {
+		t.Fatal("no reconciler for scans")
+	}
+	obj := Scan.New(store.ServerScope(), ScanSpec{Name: "nightly", WebShells: true, Malware: true, Schedule: ScheduleDaily, Hour: 3})
+	obj.Generation = 2
+	obj.Status.Phase, obj.Status.ClamAV = store.PhaseApplying, "1.4.1"
+	// What the reconcile returned, from the status before the run.
+	applied := obj.Status
+	applied.Phase, applied.ObservedGeneration, applied.ClamAVReady, applied.Open = store.PhaseReady, 2, true, 1
+	next := time.Date(2026, 12, 14, 16, 0, 0, 0, time.UTC)
+	applied.Next = &next
+	merge := func() ScanStatus {
+		t.Helper()
+		stored, err := Scan.Encode(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, again, err := merger.MergeStatus(ctx, stored, modulestest.JSON(t, applied))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again {
+			t.Error("the merge asked for another reconcile")
+		}
+		var got ScanStatus
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	// Nothing was recorded meanwhile.
+	if got := merge(); got.Phase != store.PhaseReady || got.ObservedGeneration != 2 || !got.ClamAVReady || got.Open != 1 ||
+		got.Next == nil || !got.Next.Equal(next) || got.Last != nil || got.ClamAV != "1.4.1" {
+		t.Errorf("with nothing recorded since: %+v", got)
+	}
+
+	// A run ended meanwhile, and the scheduler wrote a new version of
+	// ClamAV and that the scan waits for Files.
+	started := time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)
+	written := time.Date(2026, 12, 15, 3, 0, 0, 0, time.UTC)
+	obj.Status.Last = &RunSummary{Run: "secrun_1", Started: started, Finished: started.Add(time.Minute), Outcome: "found", Found: 3}
+	obj.Status.Next, obj.Status.Open = &written, 3
+	obj.Status.ClamAV, obj.Status.Waiting = "1.4.2", waitingFiles
+	got := merge()
+	if got.Last == nil || got.Last.Run != "secrun_1" || got.Open != 3 || got.Next == nil || !got.Next.Equal(written) {
+		t.Errorf("the run that ended meanwhile was lost: %+v", got)
+	}
+	if got.ClamAV != "1.4.2" || got.Waiting != waitingFiles {
+		t.Errorf("what the scheduler wrote meanwhile was lost: %+v", got)
+	}
+	if got.Phase != store.PhaseReady || got.ObservedGeneration != 2 || !got.ClamAVReady {
+		t.Errorf("the reconcile's own fields weren't stored: %+v", got)
+	}
+
+	// A scan that no longer looks for malware keeps no version of ClamAV.
+	obj.Spec.Malware = false
+	applied.ClamAVReady, applied.ClamAV = false, ""
+	if got := merge(); got.ClamAV != "" || got.ClamAVReady || got.Last == nil {
+		t.Errorf("with the malware checks turned off: %+v", got)
+	}
+}
