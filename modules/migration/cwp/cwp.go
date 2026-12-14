@@ -53,8 +53,8 @@ var Queries = map[string]string{
 	"packages":       "SELECT package_name, disk_quota, bandwidth, ftp_accounts, email_accounts, `databases`, sub_domains, parked_domains, addons_domains FROM root_cwp.packages ORDER BY package_name",
 	"domains":        "SELECT domain, user, path FROM root_cwp.domains ORDER BY domain",
 	"subdomains":     "SELECT subdomain, domain, user, path FROM root_cwp.subdomains ORDER BY domain, subdomain",
-	"mailDomains":    "SELECT domain FROM postfix.domain WHERE active = 1 ORDER BY domain",
-	"mailboxes":      "SELECT username, password, name, maildir, quota, domain FROM postfix.mailbox WHERE active = 1 ORDER BY username",
+	"mailDomains":    "SELECT domain, active FROM postfix.domain ORDER BY domain",
+	"mailboxes":      "SELECT username, password, name, maildir, quota, domain, active FROM postfix.mailbox ORDER BY username",
 	"aliases":        "SELECT address, goto, domain FROM postfix.alias WHERE active = 1 ORDER BY address",
 	"autoresponders": "SELECT email, subject, body, start_date, end_date, send_date_range FROM postfix.vacation WHERE active = 1 ORDER BY email",
 	"databases":      "SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME FROM information_schema.SCHEMATA ORDER BY SCHEMA_NAME",
@@ -68,7 +68,7 @@ var Queries = map[string]string{
 
 // columns are how many columns each query answers with.
 var columns = map[string]int{
-	"version": 1, "accounts": 5, "packages": 9, "domains": 3, "subdomains": 4, "mailDomains": 1, "mailboxes": 6,
+	"version": 1, "accounts": 5, "packages": 9, "domains": 3, "subdomains": 4, "mailDomains": 2, "mailboxes": 7,
 	"aliases": 3, "autoresponders": 6, "databases": 2, "databaseSizes": 2, "databaseUsers": 3, "databaseUsersPassword": 3, "databaseGrants": 22,
 }
 
@@ -133,6 +133,8 @@ type place struct{ name, domain, user, path string }
 type mailbox struct {
 	address, hash, name, maildir, domain string
 	quota                                int64
+	// off is a mailbox CWP has turned off, which receives no mail there.
+	off bool
 }
 
 type alias struct{ address, gotos, domain string }
@@ -288,10 +290,12 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 		srv.subdomains = append(srv.subdomains, place{name: strings.ToLower(r[0]), domain: strings.ToLower(r[1]), user: r[2], path: path.Clean(r[3])})
 	}
 	for _, r := range rows["mailDomains"] {
-		srv.mailDomains[strings.ToLower(r[0])] = true
+		// Whether CWP has the domain's mail on.
+		srv.mailDomains[strings.ToLower(r[0])] = source.Int(r[1]) > 0
 	}
 	for _, r := range rows["mailboxes"] {
-		srv.mailboxes = append(srv.mailboxes, mailbox{address: strings.ToLower(r[0]), hash: r[1], name: r[2], maildir: r[3], quota: source.Int(r[4]), domain: strings.ToLower(r[5])})
+		srv.mailboxes = append(srv.mailboxes, mailbox{address: strings.ToLower(r[0]), hash: r[1], name: r[2], maildir: r[3], quota: source.Int(r[4]), domain: strings.ToLower(r[5]),
+			off: source.Int(r[6]) == 0})
 	}
 	for _, r := range rows["aliases"] {
 		srv.aliases = append(srv.aliases, alias{address: strings.ToLower(r[0]), gotos: r[1], domain: strings.ToLower(r[2])})
@@ -877,8 +881,11 @@ func (srv *server) mailItems(a account, items *[]capabilities.ArchiveItem, keep 
 		}
 	}
 	for _, d := range names {
-		keep(items, capabilities.ArchiveItem{Type: capabilities.ItemMailDomain, Key: source.Key(capabilities.ItemMailDomain, d), Title: d,
-			MailDomain: &capabilities.MailDomainItem{Domain: d, CatchAll: catchAll[d]}})
+		key := source.Key(capabilities.ItemMailDomain, d)
+		if keep(items, capabilities.ArchiveItem{Type: capabilities.ItemMailDomain, Key: key, Title: d,
+			MailDomain: &capabilities.MailDomainItem{Domain: d, CatchAll: catchAll[d]}}) && !srv.mailDomains[d] {
+			srv.warn(key, "%s's mail was turned off on CWP; it comes over receiving mail", d)
+		}
 	}
 	boxes := map[string]bool{}
 	for _, m := range srv.mailboxes {
@@ -895,6 +902,9 @@ func (srv *server) mailItems(a account, items *[]capabilities.ArchiveItem, keep 
 			boxes[m.address] = true
 			if _, err := source.PasswordHash(m.hash); err != nil {
 				srv.warn(it.Key, "%s's password hash isn't one Racksail knows, so its owner sets a new password", m.address)
+			}
+			if m.off {
+				srv.warn(it.Key, "%s was turned off on CWP; it comes over receiving mail", m.address)
 			}
 		}
 	}

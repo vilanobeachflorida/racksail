@@ -37,6 +37,7 @@ Certificates come over while they are valid, so the sites keep theirs through th
 - **FTP users.** Each FTP user is listed with the folder it is kept to. The sites' files are in folders of their own here, so check that the folder still holds what the user should reach.
 - **What stays behind.** Items no module here imports, such as DNS zones while the DNS module is off, are listed with their type.
 - **Owners.** An account whose owner's username is taken here comes over without a user for its owner, and the plan says so.
+- **Mail that was turned off.** Mail domains and mailboxes CWP had turned off come over receiving mail, and the plan says which.
 - **Records outside a zone**, and record types the archive doesn't carry, such as `HINFO`, are listed and left out.
 
 A site whose document root is inside another's, such as a subdomain in `public_html/shop`, is copied as a site of its own and left out of the other's copy.

@@ -653,3 +653,42 @@ func TestQueriesAskForUTF8(t *testing.T) {
 		t.Error("the scan ran no query")
 	}
 }
+
+// Mail domains and mailboxes CWP has turned off come over receiving mail
+// with what they keep, and the plan says so, rather than staying behind
+// unmentioned with all their mail.
+func TestMailTurnedOff(t *testing.T) {
+	for name, q := range map[string]string{"mailDomains": Queries["mailDomains"], "mailboxes": Queries["mailboxes"]} {
+		if strings.Contains(q, "WHERE") {
+			t.Errorf("the %s query leaves rows out: %s", name, q)
+		}
+	}
+	files := changed(t, map[string]string{
+		"mysql/mailDomains.tsv": "bluebird.example.org\t0\nexample.com\t1\n",
+		"mysql/mailboxes.tsv": "" +
+			"hello@bluebird.example.org\tnot-a-hash\tHello\tbluebird.example.org/hello/\t0\tbluebird.example.org\t1\n" +
+			"jo@example.com\t$6$cwpsalt1$Pn5vUb62DK5Z69lP994oVV/fxMIqO5U3J6iGtLKk30gbF7/t0v0l1WXkQcRQ.df01Ex3Ejgs2RxM9YU3J/lP80\tJo Example\texample.com/jo/\t1073741824\texample.com\t1\n" +
+			"sales@example.com\t$1$cwpsalt2$gGPBA94Hj/TESkhVd7J6g/\tSales team\texample.com/sales/\t0\texample.com\t0\n",
+	})
+	imp, _ := openOn(t, "192.0.2.17", files, Queries)
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if find(inv.Accounts[0].Items, "mailbox:sales@example.com") == nil || find(inv.Accounts[1].Items, "mail_domain:bluebird.example.org") == nil ||
+		find(inv.Accounts[1].Items, "mailbox:hello@bluebird.example.org") == nil {
+		t.Errorf("the mail CWP turned off didn't come over: %+v", inv.Accounts[:2])
+	}
+	for _, key := range []string{"mailbox:sales@example.com", "mail_domain:bluebird.example.org"} {
+		if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+			return w.Item == key && strings.Contains(w.Message, "turned off") && strings.Contains(w.Message, "receiving mail")
+		}) {
+			t.Errorf("no warning says %s was turned off: %+v", key, inv.Warnings)
+		}
+	}
+	if slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool {
+		return w.Item == "mailbox:jo@example.com" && strings.Contains(w.Message, "turned off")
+	}) {
+		t.Error("a mailbox CWP kept on was said to be turned off")
+	}
+}
