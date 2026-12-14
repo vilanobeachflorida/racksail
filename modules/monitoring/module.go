@@ -218,6 +218,8 @@ func (m *Module) now() time.Time {
 
 // dataStore holds the module's own tables and files.
 type dataStore struct {
+	// panel is the panel's store the tables were opened for.
+	panel   store.Store
 	db      *store.DB
 	metrics *metricsDB
 	// dir is where the module keeps files, such as the access log archive.
@@ -229,18 +231,26 @@ type dataStore struct {
 
 // store returns the module's tables, opening them the first time: the
 // panel's database, or one of the module's own when the panel keeps its
-// state in memory.
+// state in memory. They belong to the panel they were opened for, so a
+// process that starts a panel again, as tests do, opens them again, and a
+// database of the module's own for the panel before is closed.
 func (m *Module) store(ctx context.Context) (*dataStore, error) {
 	m.dataMu.Lock()
 	defer m.dataMu.Unlock()
-	if m.data != nil {
-		return m.data, nil
-	}
 	svc := m.services()
 	if svc == nil {
 		return nil, errNoServices
 	}
-	ds := &dataStore{}
+	if m.data != nil {
+		if m.data.panel == svc.Store {
+			return m.data, nil
+		}
+		if m.data.own {
+			m.data.db.Close()
+		}
+		m.data = nil
+	}
+	ds := &dataStore{panel: svc.Store}
 	if svc.Config.Paths.State != "" {
 		ds.dir = filepath.Join(svc.Config.Paths.State, "monitoring")
 	}

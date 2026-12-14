@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -80,5 +82,46 @@ func TestStopRightAfterStart(t *testing.T) {
 	}
 	if te.m.running() {
 		t.Error("the module's background work runs after it stopped")
+	}
+}
+
+// The module's tables are the panel's: when a process starts a panel
+// again, as the command's tests do with the module the binary registers,
+// the module reads and writes the new panel's database, not the one closed
+// with the panel before.
+func TestTablesFollowThePanel(t *testing.T) {
+	ctx := context.Background()
+	m := New()
+	m.dir = t.TempDir()
+	open := func() (*store.DB, *modules.Services) {
+		t.Helper()
+		db, err := store.OpenDB(ctx, filepath.Join(t.TempDir(), "state.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		if err := db.Migrate(ctx, m.Manifest().ID, m.Migrations()); err != nil {
+			t.Fatal(err)
+		}
+		st, err := store.NewSQLite(ctx, db, store.NewKindRegistry())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db, &modules.Services{Store: st}
+	}
+	before, svc := open()
+	m.bind(svc)
+	if _, err := m.store(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before.Close()
+	_, svc = open()
+	m.bind(svc)
+	ds, err := m.store(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ds.metrics.Names(ctx, ""); err != nil {
+		t.Errorf("reading the metrics of the panel started again: %v", err)
 	}
 }
