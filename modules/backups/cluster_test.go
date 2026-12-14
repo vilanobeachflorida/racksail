@@ -387,11 +387,10 @@ func TestServerRestoreLeavesOtherServersBe(t *testing.T) {
 	if err != nil || len(restores) != 1 {
 		t.Fatalf("the restores = %+v, %v", restores, err)
 	}
-	r, err := Restore.Decode(restores[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	te.wait(t, r.Status.Job)
+	// The job can put the data back before the reconcile that queued it
+	// stores the restore's status, which names the job.
+	st := statusOf(t, te, Restore, restores[0].ID, "the restore's job in its status", func(s RestoreStatus) bool { return s.Job != "" })
+	te.wait(t, st.Job)
 	if got := readOn(t, web2, siteDir(slug, "blog")+"/index.php"); got != "blog v2" {
 		t.Errorf("the blog's index.php on web2 = %q", got)
 	}
