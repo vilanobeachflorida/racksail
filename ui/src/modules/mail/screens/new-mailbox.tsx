@@ -24,10 +24,15 @@ import {
   ListSkeleton,
   MailPage,
   NoDomains,
+  problemAt,
   Section,
+  useAdvanced,
   useKind,
   useMailFlow,
 } from "../parts";
+
+/** The spec's fields the Advanced section holds. */
+const advancedFields = ["forwardTo", "keepCopy", "sendPerHour"];
 
 /** /mail/mailboxes/new: a mailbox at one of the domains, with its password and quota. */
 function NewMailbox() {
@@ -54,6 +59,7 @@ function NewMailbox() {
     },
   });
   const p = flow.problems;
+  const [advanced, setAdvanced] = useAdvanced(p, advancedFields);
   const list = domains.data ?? [];
   const domain = list.find((d) => d.id === domainId) ?? (list.length === 1 ? list[0] : undefined);
   const submit = (e: FormEvent) => {
@@ -112,13 +118,14 @@ function NewMailbox() {
       ) : list.length === 0 ? (
         <NoDomains />
       ) : (
-        <Form onSubmit={submit} className="flex flex-col gap-6">
+        <Form onSubmit={submit} problems={p} className="flex flex-col gap-6">
           <Section title={intl.formatMessage(t("mail.newMailbox.basics"))}>
             <DomainSelect
               domains={list}
               value={domain?.id}
               onChange={setDomainId}
               label={intl.formatMessage(t("mail.newMailbox.domain"))}
+              check={domain ? undefined : intl.formatMessage(t("mail.common.chooseDomain"))}
             />
             <Field
               label={intl.formatMessage(t("mail.newMailbox.address"))}
@@ -188,7 +195,7 @@ function NewMailbox() {
               </div>
             </div>
           </Section>
-          <Collapsible>
+          <Collapsible open={advanced} onOpenChange={setAdvanced}>
             <CollapsibleTrigger>{intl.formatMessage(t("mail.form.advanced"))}</CollapsibleTrigger>
             <CollapsibleContent className="mt-4">
               <Section title={intl.formatMessage(t("mail.newMailbox.more"))}>
@@ -197,7 +204,7 @@ function NewMailbox() {
                   description={intl.formatMessage(t("mail.newMailbox.forwardHelp"))}
                   values={forward}
                   onChange={setForward}
-                  error={p.forwardTo}
+                  error={problemAt(p, "forwardTo")}
                   placeholder={intl.formatMessage(t("mail.placeholder.elsewhere"))}
                   addLabel={intl.formatMessage(t("mail.form.addAddress"))}
                   itemLabel={(n) => intl.formatMessage(t("mail.form.address"), { n })}
@@ -220,7 +227,7 @@ function NewMailbox() {
                   description={intl.formatMessage(t("mail.newMailbox.perHourHelp"))}
                   value={perHour}
                   onChange={setPerHour}
-                  error={p.sendPerHour}
+                  error={problemAt(p, "sendPerHour")}
                   inputMode="numeric"
                   className="max-w-xs"
                 />
@@ -228,7 +235,7 @@ function NewMailbox() {
             </CollapsibleContent>
           </Collapsible>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" busy={flow.busy} disabled={!kind || !domain}>
+            <Button type="submit" busy={flow.busy} disabled={!kind}>
               {intl.formatMessage(t("mail.form.review"))}
             </Button>
             <Button

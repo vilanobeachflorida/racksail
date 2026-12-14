@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Eye, EyeOff, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { isForbidden } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
@@ -201,6 +201,7 @@ export function ListField({
   max?: number;
 }) {
   const intl = useIntl();
+  const errorId = useId();
   const rows = values.length === 0 ? [""] : values;
   return (
     <fieldset className="flex flex-col gap-2">
@@ -213,6 +214,11 @@ export function ListField({
           <Input
             value={v}
             aria-label={itemLabel(i + 1)}
+            // The first line stands for the list, so a form counts its
+            // problem once and takes focus there.
+            {...(error && i === 0
+              ? { "aria-invalid": true as const, "aria-describedby": errorId }
+              : {})}
             spellCheck={false}
             {...(placeholder ? { placeholder } : {})}
             onChange={(e) => onChange(rows.map((x, j) => (j === i ? e.target.value : x)))}
@@ -240,7 +246,7 @@ export function ListField({
         {addLabel}
       </Button>
       {error ? (
-        <p className="text-danger text-xs" role="alert">
+        <p id={errorId} className="text-danger text-xs" role="alert">
           {error}
         </p>
       ) : null}
