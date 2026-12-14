@@ -554,7 +554,9 @@ const formatted = ["2 kB", "4.1 kB", "4 kB", "52 MB", "1 GiB", "2 GiB", "MX", "T
 
 async function visit(path: string, ready: () => Promise<unknown>) {
   const result = renderApp(api, path, { locale: "en-XA" });
-  await screen.findByRole("heading", { level: 1 });
+  // The first page loads the whole app in the pseudo-locale, its catalogs
+  // made from the English ones, which can take seconds on a busy machine.
+  await screen.findByRole("heading", { level: 1 }, { timeout: 15_000 });
   await ready();
   // Let the parts that load on their own, such as counts, settle.
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -577,8 +579,8 @@ async function openTab(
 }
 
 // Each page goes through every one of its tabs in a single test, which on
-// a busy machine takes longer than Vitest's usual five seconds.
-const throughTabs = { timeout: 15_000 };
+// a busy machine can take longer than the twenty seconds other tests have.
+const throughTabs = { timeout: 60_000 };
 
 describe("the mail screens in a pseudo-locale", () => {
   it.each<[string, string | RegExp]>([

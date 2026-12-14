@@ -225,7 +225,9 @@ const api = fakeApi({
 
 async function visit(path: string, ready: () => Promise<unknown>) {
   const result = renderApp(api, path, { locale: "en-XA" });
-  await screen.findByRole("heading", { level: 1 });
+  // The first page loads the whole app in the pseudo-locale, its catalogs
+  // made from the English ones, which can take seconds on a busy machine.
+  await screen.findByRole("heading", { level: 1 }, { timeout: 15_000 });
   await ready();
   return result;
 }

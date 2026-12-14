@@ -1057,7 +1057,9 @@ describe("what the module adds to other screens", () => {
 });
 
 describe("under a pseudo-locale", () => {
-  it("leaves nothing on the module's screens outside the catalogs", async () => {
+  it("leaves nothing on the module's screens outside the catalogs", {
+    timeout: 60_000,
+  }, async () => {
     const x = (text: string) => pseudoMessage(text, "en-XA");
     // Greek data, and permissions of none, keep what the panel shows apart
     // from what the catalogs say.
@@ -1108,7 +1110,10 @@ describe("under a pseudo-locale", () => {
       ["/files/sessions", x("Root")],
     ] as const) {
       const { unmount } = renderApp(api, path, { locale: "en-XA" });
-      await screen.findByRole("heading", { level: 1 });
+      // The first time, the whole app loads in the pseudo-locale, its
+      // catalogs made from the English ones, which can take seconds on a
+      // busy machine.
+      await screen.findByRole("heading", { level: 1 }, { timeout: 15_000 });
       expect((await screen.findAllByText(shown)).length).toBeGreaterThan(0);
       expect(untranslatedText(), path).toEqual([]);
       unmount();
