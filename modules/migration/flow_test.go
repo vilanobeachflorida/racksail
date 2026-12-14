@@ -918,6 +918,9 @@ func TestServerOnlyImportFound(t *testing.T) {
 	if len(mig.Status.Imports) != 1 || mig.Status.Imports[0].ChangeSet != cs.ID || len(mig.Status.Pending) != 0 {
 		t.Fatalf("imports %+v, pending %+v", mig.Status.Imports, mig.Status.Pending)
 	}
+	// With nothing to put in place, the load ends about as soon as it is
+	// queued, which leaves the migration free once more.
+	waitFor(t, f, id, func(st MigrationStatus) bool { return st.Job == "" && st.Work == "" })
 
 	stale := ImportRecord{ChangeSet: store.NewID("chg"), At: time.Now().Add(-pendingFor - time.Hour),
 		Resources: map[string]store.ID{"share_group:others": store.NewID("shg")}, ServerItems: []string{"share_group:others"}}

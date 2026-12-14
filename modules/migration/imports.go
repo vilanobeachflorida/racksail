@@ -519,7 +519,7 @@ func (m *Module) promote(ctx context.Context, id, cs store.ID, actor *auth.Actor
 		_ = m.setStatus(ctx, id, func(st *MigrationStatus) { setImport(st, cs, "failed", err.Error()) })
 		return err
 	}
-	return m.setStatus(ctx, id, func(st *MigrationStatus) {
+	if err := m.setStatus(ctx, id, func(st *MigrationStatus) {
 		if r := importRecord(st, cs); r != nil {
 			r.Job = j.ID
 		}
@@ -528,7 +528,17 @@ func (m *Module) promote(ctx context.Context, id, cs store.ID, actor *auth.Actor
 		if st.Job == "" {
 			st.Job, st.Work, st.Failed = j.ID, "load", ""
 		}
-	})
+	}); err != nil {
+		return err
+	}
+	// A load that ends at once, as one with nothing to put in place does,
+	// may have recorded its end before the migration was marked busy with
+	// it, which undid that; it is recorded again, as startJob does.
+	if now, err := svc.Jobs.Get(ctx, j.ID); err == nil && now.State.Done() {
+		_, _, err := m.recordEnd(ctx, now)
+		return err
+	}
+	return nil
 }
 
 // followApplied promotes pending imports as their change sets are
