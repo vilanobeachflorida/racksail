@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Building2, House, type LucideIcon, ScrollText, Settings, Users } from "lucide-react";
-import { lazy, Suspense, useId } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { cn } from "@/lib/utils";
 import { useAddonEntries } from "./addons";
@@ -95,6 +95,40 @@ function ModuleNavGroup({
   );
 }
 
+/**
+ * Which edges of a list that scrolls up and down have more beyond them, as
+ * its data-more attribute says for the scroll-fade utility: "above",
+ * "below", "both", or nothing when all of it shows. It follows the list as
+ * it scrolls, as it is resized and as entries come and go.
+ */
+function useScrollEdges<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [more, setMore] = useState<"above" | "below" | "both" | undefined>();
+  useEffect(() => {
+    const list = ref.current;
+    if (!list) {
+      return;
+    }
+    const update = () => {
+      const above = list.scrollTop > 1;
+      const below = list.scrollTop + list.clientHeight < list.scrollHeight - 1;
+      setMore(above && below ? "both" : above ? "above" : below ? "below" : undefined);
+    };
+    update();
+    list.addEventListener("scroll", update, { passive: true });
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    resized?.observe(list);
+    const changed = new MutationObserver(update);
+    changed.observe(list, { childList: true, subtree: true });
+    return () => {
+      list.removeEventListener("scroll", update);
+      resized?.disconnect();
+      changed.disconnect();
+    };
+  }, []);
+  return [ref, more] as const;
+}
+
 /** The panel's own screens in the navigation, with what they need. */
 const panelEntries = [
   {
@@ -120,11 +154,17 @@ export function NavLinks({ wide, onNavigate }: { wide?: boolean; onNavigate?: ()
   const allowed = usePermission();
   const addonNav = useAddonEntries("ui.nav");
   const panel = panelEntries.filter((entry) => allowed(entry.permission));
+  const [list, more] = useScrollEdges<HTMLUListElement>();
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1">
-      {/* It scrolls up and down only: a thin scroll bar leaves the labels
-          their width, and nothing may make it scroll sideways. */}
-      <ul className="relative flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]">
+      {/* It scrolls up and down only, by wheel, touch or keyboard, and
+          draws no scroll bar, which would crowd the labels: its edges fade
+          where there is more. Nothing may make it scroll sideways. */}
+      <ul
+        ref={list}
+        data-more={more}
+        className="scroll-fade relative flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden"
+      >
         <li>
           <RailLink
             to="/"
@@ -170,8 +210,7 @@ export function NavLinks({ wide, onNavigate }: { wide?: boolean; onNavigate?: ()
 
 /**
  * How wide the rail is: wide enough for the words of the bundled modules'
- * labels in their active weight, such as "Performance", beside a scroll bar
- * that takes room, so none breaks.
+ * labels in their active weight, such as "Performance", so none breaks.
  */
 export const railWidth = "w-26";
 

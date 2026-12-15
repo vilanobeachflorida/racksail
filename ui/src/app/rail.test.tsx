@@ -72,8 +72,8 @@ const advances: Record<string, number> = {
   ...{ ".": 303, ",": 303 },
 };
 
-// What a scroll bar that isn't drawn over the entries may take of the rail.
-const scrollBar = 12;
+// What a scroll bar may take of the rail: none, since it draws none.
+const scrollBar = 0;
 
 const themeCSS = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "../design/theme.css"),
@@ -148,7 +148,7 @@ describe("the rail", () => {
     // widening the rail; the browser suite measures the words themselves.
     expect(nav).toHaveClass(railWidth);
     const list = within(nav).getAllByRole("list")[0] as HTMLElement;
-    expect(list).toHaveClass("overflow-y-auto", "overflow-x-hidden");
+    expect(list).toHaveClass("overflow-y-auto", "overflow-x-hidden", "scroll-fade");
     for (const link of within(nav).getAllByRole("link")) {
       const label = link.querySelector("span") as HTMLElement;
       expect(label).toHaveClass("w-full", "break-words");

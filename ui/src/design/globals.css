@@ -170,6 +170,38 @@
   outline-offset: calc(-1 * var(--rs-focus-width));
 }
 
+/*
+ * A list that scrolls up and down without drawing a scroll bar, as the rail
+ * does, where one would crowd its labels: an edge with more beyond it fades,
+ * as data-more says. A mask's colors only say how much of the list shows.
+ */
+@utility scroll-fade {
+  scrollbar-width: none;
+  --scroll-fade: 1.5rem;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  &[data-more="above"] {
+    mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade));
+  }
+
+  &[data-more="below"] {
+    mask-image: linear-gradient(to top, transparent, black var(--scroll-fade));
+  }
+
+  &[data-more="both"] {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black var(--scroll-fade),
+      black calc(100% - var(--scroll-fade)),
+      transparent
+    );
+  }
+}
+
 /* Safety-critical areas take their colors from the protected palette. */
 @utility critical-area {
   background-color: var(--rs-critical-surface);
@@ -214,6 +246,10 @@
     /* The text-size preference scales every rem, so controls grow with text. */
     font-size: calc(var(--rs-font-size-base) * var(--rs-text-zoom, 1));
     -webkit-text-size-adjust: 100%;
+    /* Scroll bars, where the system always draws them, take the theme's
+       colors: a thumb like a strong border on no track of its own. Every
+       scrolling area inherits them. */
+    scrollbar-color: var(--rs-border-strong) transparent;
   }
 
   body {
