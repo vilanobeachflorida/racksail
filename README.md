@@ -1,26 +1,30 @@
 <p align="center">
-  <img src="brand/logo/racksail-logo.png" alt="Racksail" width="220">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo/racksail-logo-dark.png">
+    <img src="brand/logo/racksail-logo.png" alt="Racksail" width="220">
+  </picture>
 </p>
 
 <p align="center"><strong>Your server, your rules.</strong></p>
 
-Racksail turns a Debian 13 server into a self-hosted platform for websites, email, DNS, apps, file storage, containers and virtual machines. You manage it from one web panel, the `racksail` command and an API. It's free and open source, all of it: no paid tiers, license keys, telemetry, ads or upgrade prompts.
+<p align="center">
+  <a href="https://github.com/vilanobeachflorida/racksail/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/vilanobeachflorida/racksail/ci.yml?branch=main&label=CI" alt="CI status on main"></a>
+  <a href="https://github.com/vilanobeachflorida/racksail/releases"><img src="https://img.shields.io/github/v/release/vilanobeachflorida/racksail?include_prereleases&label=newest%20build" alt="Newest build"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-007cfd" alt="License: AGPL-3.0-or-later"></a>
+  <a href="https://vilanobeachflorida.github.io/racksail/install/requirements/"><img src="https://img.shields.io/badge/Debian%2013-amd64%20%7C%20arm64-a81d33?logo=debian&logoColor=white" alt="Runs on Debian 13, amd64 and arm64"></a>
+  <a href="https://vilanobeachflorida.github.io/racksail/"><img src="https://img.shields.io/badge/docs-online-007cfd" alt="Documentation"></a>
+</p>
+
+Racksail is a self-hosted server and hosting control panel for Debian 13. It runs websites, email, DNS, databases, apps, containers, virtual machines, storage and backups on your own server, and you manage all of it from one web panel, the `racksail` command and an API. It's an open source alternative to panels such as cPanel, Plesk and Webmin, and it's free, all of it: no paid tiers, license keys, telemetry, ads or upgrade prompts.
+
+<p align="center">
+  <a href="https://vilanobeachflorida.github.io/racksail/install/download/"><strong>Download</strong></a> ·
+  <a href="https://vilanobeachflorida.github.io/racksail/getting-started/try-without-a-server/"><strong>Try it without a server</strong></a> ·
+  <a href="https://vilanobeachflorida.github.io/racksail/"><strong>Documentation</strong></a> ·
+  <a href="https://vilanobeachflorida.github.io/racksail/getting-started/panel-tour/"><strong>A tour of the panel</strong></a>
+</p>
 
 ![The panel's home screen: the icon rail on the left, the command bar at the top, and what needs attention on a new server](docs/site/src/assets/screenshots/home.png)
-
-## Status
-
-Racksail is in early development, and there is no stable release to install yet. The complete feature list for 1.0 is in [docs/architecture/features.md](docs/architecture/features.md).
-
-You can try the panel without a server: `racksail dev` runs the panel, the agent and the edge on your own computer, with every module, against a simulated Debian 13 server. [Try it without a server](https://vilanobeachflorida.github.io/racksail/getting-started/try-without-a-server/) shows how.
-
-## A look at the panel
-
-| Every change shows what it will do before anything happens | A site, with what it uses right now |
-|---|---|
-| ![The preview of adding a DNS zone, with the records the DNS module adds to it, the change's risk and the disk it takes](docs/site/src/assets/screenshots/change-preview.png) | ![A site's overview: its state and domain, its memory, CPU and requests, its uptime and where its files live](docs/site/src/assets/screenshots/site.png) |
-| **A signed DNS zone, with the records mail keeps in it** | **Modules, which install nothing until something needs them** |
-| ![A DNS zone's records, signed with DNSSEC, with the mail records marked as kept for another resource](docs/site/src/assets/screenshots/dns-zone.png) | ![Settings, Modules: profiles that turn several modules on at once, and each module's state and the memory and disk it takes](docs/site/src/assets/screenshots/modules.png) |
 
 ## What it manages
 
@@ -35,7 +39,47 @@ You can try the panel without a server: `racksail dev` runs the panel, the agent
 - **Operations**: monitoring, analytics, automations, migrations from other panels, and several servers managed as one
 - **An optional assistant** that works through the same API as you, with local models or a provider you choose
 
-Each area is a module. Modules ship in the binary but install nothing, open no ports and run nothing until you use them.
+Each area is a module. Modules ship in the binary but install nothing, open no ports and run nothing until you use them, so a server with every module off idles in under 100 MB of memory.
+
+## A look at the panel
+
+| Every change shows what it will do before anything happens | A site, with what it uses right now |
+|---|---|
+| ![The preview of adding a DNS zone, with the records the DNS module adds to it, the change's risk and the disk it takes](docs/site/src/assets/screenshots/change-preview.png) | ![A site's overview: its state and domain, its memory, CPU and requests, its uptime and where its files live](docs/site/src/assets/screenshots/site.png) |
+| **A signed DNS zone, with the records mail keeps in it** | **Mailboxes, with the mail each one keeps against its quota** |
+| ![A DNS zone's records, signed with DNSSEC, with the mail records marked as kept for another resource](docs/site/src/assets/screenshots/dns-zone.png) | ![The list of mailboxes, with the mail each one keeps against its quota, its last sign-in and its state](docs/site/src/assets/screenshots/mailboxes.png) |
+| **The command bar finds any screen, command or resource** | **Every change, with who made it and how risky it was** |
+| ![The command bar open over the home screen, with northwind typed in it, finding a customer's account, DNS zone, mail domain, mailboxes and site](docs/site/src/assets/screenshots/command-bar.png) | ![The Changes screen, listing the changes made to the server, newest first, with who made them and how risky they were](docs/site/src/assets/screenshots/changes.png) |
+| **Modules, which install nothing until something needs them** | **The dark appearance** |
+| ![Settings, Modules: profiles that turn several modules on at once, and each module's state and the memory and disk it takes](docs/site/src/assets/screenshots/modules.png) | ![The home screen in the dark appearance, with the attention inbox and the panel's status](docs/site/src/assets/screenshots/home-dark.png) |
+
+## Why Racksail
+
+- **You see every change before it happens.** The preview shows what a change will download, install, start and open, and the memory and disk it takes. Almost every change can be undone afterwards.
+- **Your sites don't depend on the panel.** Websites, email, DNS, databases, apps and virtual machines keep running while the panel is stopped or being updated.
+- **Everything can be scripted.** Everything the panel does goes through its API, and the `racksail` command covers every operation, so what you can click you can also script.
+- **You can bring your sites with you.** Migrations import accounts with their sites, mail, databases and DNS from cPanel, Plesk, DirectAdmin, CentOS Web Panel and HestiaCP. They also bring over an Unraid server's shares, containers and virtual machines, and copy sites, databases and files from any Linux server over SSH.
+- **No telemetry.** The panel contacts the internet only for what you can see it doing, such as looking for new releases, and loads nothing from anywhere but your server, fonts included.
+
+## Status
+
+Racksail is in early development, and there is no stable release yet. Nightly builds of `main` are published for testing: try one on a virtual machine or a spare computer, not on a server you depend on. The complete feature list for 1.0 is in [docs/architecture/features.md](docs/architecture/features.md).
+
+## Download and install
+
+The [Download page](https://vilanobeachflorida.github.io/racksail/install/download/) links to the newest nightly build. Each build is a prerelease on [GitHub Releases](https://github.com/vilanobeachflorida/racksail/releases), tagged like `v0.1.0-alpha.nightly.20261214.55`. Choose the file for where you're installing:
+
+| To install on | Download | Then |
+|---|---|---|
+| A new machine or a virtual machine | `racksail-<version>-amd64.iso`, or `-arm64.iso` for Arm | [Install from the ISO](https://vilanobeachflorida.github.io/racksail/install/iso/): it installs Debian 13 with Racksail, and erases the disks you choose |
+| Hardware that needs non-free firmware, such as some network cards, storage controllers and Wi-Fi | `racksail-<version>-<arch>-firmware.iso` | The same, with Debian's non-free firmware added |
+| A fresh Debian 13 server, such as a new VPS | `racksail_<version>_<arch>.deb`, or `install.sh` | [Convert an existing server](https://vilanobeachflorida.github.io/racksail/install/existing-server/) without reinstalling. Until there's a stable release, run `install.sh` with `--channel nightly` |
+
+Every build also has the `racksail-linux-amd64` and `racksail-linux-arm64` binaries, `SHA256SUMS`, a Sigstore signature for every file, and SBOMs. [Check the download](https://vilanobeachflorida.github.io/racksail/install/iso/#check-the-download) shows how to verify what you downloaded.
+
+Racksail runs on Debian 13 on amd64 or arm64, and needs at least 1 CPU core, 1 GB of memory and 20 GB of disk; 2 cores, 4 GB and 40 GB are better. [Requirements](https://vilanobeachflorida.github.io/racksail/install/requirements/) has the rest.
+
+To try the panel without a server, `racksail dev` runs the panel, the agent and the edge on your own computer, with every module, against a simulated Debian 13 server. [Try it without a server](https://vilanobeachflorida.github.io/racksail/getting-started/try-without-a-server/) shows how.
 
 ## Principles
 
