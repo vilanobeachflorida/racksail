@@ -531,6 +531,34 @@ var GoBackToImage = Register(Def[Empty, Result]{
 	},
 })
 
+// StayOnImage has the stick start the image that someone picked in its
+// menu from now on.
+var StayOnImage = Register(Def[Empty, Result]{
+	Name:    "StayOnImage",
+	Summary: "Start the running system image from now on",
+	Description: "On a server that runs from a USB stick, whose image someone picked in the menu the stick starts with, has the stick start that image from now on, " +
+		"with the one it starts otherwise as the way back. The panel goes on with the settings it has. The stick must be plugged in.",
+	Effects: func(Empty) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "keep-image", Target: "usb stick"}}
+	},
+	Run: func(ctx context.Context, env *Env, _ Empty) (Result, error) {
+		st, ok, err := usb.ReadState(ctx, env.System.Files)
+		if err != nil || !ok || !st.Chosen {
+			return Unchanged(), err
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "keep-image", Target: st.Image}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		if err := usb.Stay(ctx, env.System); errors.Is(err, usb.ErrNoStick) {
+			return Result{}, ErrConflict.New("op", "StayOnImage", "reason", "the USB stick isn't plugged in")
+		} else if err != nil {
+			return Result{}, err
+		}
+		return Changed(effect), nil
+	},
+})
+
 // StartOver has a server that waits for the pool with its data go on
 // without it.
 var StartOver = Register(Def[Empty, Result]{

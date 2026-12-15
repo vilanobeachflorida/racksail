@@ -28,9 +28,9 @@ func newUSBCommand() *cobra.Command {
 		Use:   "usb",
 		Short: "Run from a USB stick instead of a system disk",
 		Long: "Has the commands behind a server that runs from a USB stick (decision R6). The server runs start, keep, guard and move by itself, " +
-			"and the build of the stick's image runs the others. The panel does everything a person needs.",
+			"the build of the stick's image runs layer, image and stick, and update is for images of your own. The panel does everything else a person needs.",
 	}
-	cmd.AddCommand(newUSBStartCommand(), newUSBKeepCommand(), newUSBGuardCommand(), newUSBMoveCommand(), newUSBLayerCommand(), newUSBImageCommand(), newUSBStickCommand())
+	cmd.AddCommand(newUSBStartCommand(), newUSBKeepCommand(), newUSBGuardCommand(), newUSBMoveCommand(), newUSBLayerCommand(), newUSBImageCommand(), newUSBStickCommand(), newUSBUpdateCommand())
 	return cmd
 }
 
@@ -97,13 +97,21 @@ func newUSBGuardCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// A guard that fails restarts the server, which is right for an
+			// image whose start went wrong.
 			st, ok, err := usb.ReadState(ctx, sys.Files)
-			if err != nil || !ok {
+			if err != nil {
 				return err
 			}
+			if !ok {
+				return errors.New("the server's start didn't get to its data")
+			}
 			if !st.Trial {
-				_, err := updates.Guard(ctx, sys, false)
-				return err
+				// A restart would only bring the same Racksail back.
+				if _, err := updates.Guard(ctx, sys, false); err != nil {
+					fmt.Fprintln(out, "going back to the Racksail before:", err)
+				}
+				return nil
 			}
 			fmt.Fprintf(out, "image %s didn't prove itself within %s, so the server starts %s again\n", st.Image, usb.TrialTime, st.Previous)
 			if err := usb.RejectImage(ctx, sys, fmt.Sprintf("it didn't prove itself within %d minutes", int(usb.TrialTime.Minutes()))); err != nil {
@@ -282,6 +290,37 @@ func newUSBStickCommand() *cobra.Command {
 	cmd.Flags().StringVar(&from, "image", "", "the folder with the image")
 	cmd.Flags().Int64Var(&size, "size", 0, "the size of the stick's file system in MiB; the whole disk when 0")
 	return cmd
+}
+
+func newUSBUpdateCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "update DIR",
+		Short: "Put an image of your own on this server's stick",
+		Long: "Writes an image that racksail usb image described to the stick this server runs from, beside the one it runs. The next start " +
+			"tries it, and the server goes back by itself if it doesn't work. Images from Racksail's releases come through the panel, which " +
+			"checks their signatures.",
+		Example: "  racksail usb update build/usb/image",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requireRoot("cli.root.usb_update"); err != nil {
+				return err
+			}
+			dir, err := filepath.Abs(args[0])
+			if err != nil {
+				return err
+			}
+			sys := usbBackend()
+			image, err := usb.ReadImage(cmd.Context(), sys.Files, dir)
+			if err != nil {
+				return err
+			}
+			if err := usb.Offer(cmd.Context(), sys, image, dir); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "the next start tries the image %s\n", image.Version)
+			return nil
+		},
+	}
 }
 
 const progLosetup = "/usr/sbin/losetup"

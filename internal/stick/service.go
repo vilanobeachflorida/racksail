@@ -373,6 +373,10 @@ func (s *Service) Items(ctx context.Context, q inbox.Query) ([]inbox.Item, error
 		}
 		out = append(out, item(code, events.SeverityWarning, "The USB stick is missing", message, nil))
 	}
+	if st.Chosen {
+		out = append(out, item("image_picked", events.SeverityInfo, "The server runs an image picked in its stick's menu",
+			"The next start uses "+st.Previous+" again. To go on with "+st.Image+", keep it.", map[string]string{"image": st.Image, "next": st.Previous}))
+	}
 	if w := st.WentBack; w != nil && !w.ByHand {
 		code, message, params := "image_failed", "The new system image "+w.Image+" didn't work, so the server runs "+st.Image+" again.", map[string]string{"image": w.Image, "running": st.Image}
 		if w.Reason != "" {

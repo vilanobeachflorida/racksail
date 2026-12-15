@@ -108,6 +108,7 @@ var (
 	ErrAway      = i18n.Define("stick.away", http.StatusConflict, "The USB stick isn't plugged in. Plug it in first.")
 	ErrNotKept   = i18n.Define("stick.not_kept", http.StatusConflict, "Choose a pool for the server's own data first. Until then a restart forgets everything.")
 	ErrNoOther   = i18n.Define("stick.no_other_image", http.StatusConflict, "The stick has no other image to go back to.")
+	ErrNotPicked = i18n.Define("stick.not_picked", http.StatusConflict, "The stick starts the image {image} from now on already.")
 	ErrTrial     = i18n.Define("stick.trial", http.StatusConflict, "The server is still trying the image {image}. Wait until it has proved itself.")
 )
 
@@ -138,6 +139,11 @@ var Kind = store.Define[USBStickSpec, USBStickStatus](store.KindInfo{
 		Description: "Has the stick start the image before the one the server runs, and restarts the server into it. When that image has an earlier Racksail, the panel's own " +
 			"settings are the ones from before the update; what has changed since is kept on the data pool. Files, apps and their data stay as they are.",
 		Risk: store.RiskHigh, Destructive: true, Past: "went_back",
+	}, {
+		Name: "keep_image", Title: "Keep the image that was picked", ChangeTitle: "Start the running system image from now on", Summary: "Have the stick start the image someone picked in its menu from now on",
+		Description: "An image that someone picks in the menu the stick starts with runs once, and the next start uses the other one again. This has the stick start the " +
+			"picked image from now on, and the panel goes on with the settings it has now.",
+		Risk: store.RiskMedium, Past: "image_kept",
 	}},
 	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskLow},
 	UI: store.UIHints{

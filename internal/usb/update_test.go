@@ -42,6 +42,13 @@ func (m *machine) powerOn() (*machine, State) {
 
 func (m *machine) tryPowerOn() (*machine, State, error) {
 	m.t.Helper()
+	return m.startImage("")
+}
+
+// startImage starts the server into the image someone picks in the stick's
+// menu, or the one GRUB does when that is empty.
+func (m *machine) startImage(picked string) (*machine, State, error) {
+	m.t.Helper()
 	next := newServer(m.t, &Config{Admin: "admin", Pool: btrfsPool()})
 	next.write("/etc/passwd", next.read("/etc/passwd")+fmt.Sprintf("racksail:x:%d:%d::/var/lib/racksail:/usr/sbin/nologin\n", os.Getuid(), os.Getgid()))
 	next.write("/etc/group", next.read("/etc/group")+fmt.Sprintf("racksail:x:%d:\n", os.Getgid()))
@@ -67,6 +74,9 @@ func (m *machine) tryPowerOn() (*machine, State, error) {
 	if err != nil {
 		m.t.Fatal(err)
 	}
+	if picked != "" {
+		image = picked
+	}
 	next.write(testDevice+"/"+TrialFile, string(env))
 	next.write(startedTrial, string(env))
 	next.write(startedChoice, next.read(testDevice+"/"+ChoiceFile))
@@ -86,6 +96,17 @@ func (m *machine) stick() (*Stick, OnStick) {
 		m.t.Fatal(err)
 	}
 	return s, on
+}
+
+// images returns an image of the stick, and what else is on it.
+func (m *machine) images(version string) (Image, OnStick) {
+	m.t.Helper()
+	_, on := m.stick()
+	i, ok := on.Image(version)
+	if !ok {
+		m.t.Fatalf("the stick lacks %s: %+v", version, on.Images)
+	}
+	return i, on
 }
 
 // newImage puts an image on the stick for the next start.
@@ -315,5 +336,152 @@ func TestUpdateWithoutARestart(t *testing.T) {
 	}
 	if m, st = m.powerOn(); st.Image != "1.2.3+20261215" || m.read(panelDatabase) != "a copy from before 1.3.0" {
 		t.Errorf("after going back the server is %+v with the database %q", st, m.read(panelDatabase))
+	}
+}
+
+// A server that can't use its data has no other Racksail to go back to, and
+// must not restart over and over.
+func TestProgramOfAFailedStart(t *testing.T) {
+	m := updated(t)
+	m.write("/srv/racksail", "the program of 1.3.0")
+	if err := UseProgram(t.Context(), m.sys, NewProgram{File: "/srv/racksail", Version: "1.3.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := note(t.Context(), m.sys.Files, func(r *Record) { r.Database = "1.5.0" }); err != nil {
+		t.Fatal(err)
+	}
+	m, st, err := m.tryPowerOn()
+	if !errors.Is(err, ErrNewer) || st.Phase != PhaseWaiting {
+		t.Fatalf("started as %+v, %v", st, err)
+	}
+	if m.there(ProvingFile) {
+		t.Error("the server would restart to get rid of a Racksail it doesn't run")
+	}
+}
+
+// An image that waited on the stick while the server was updated without a
+// restart gets the newer Racksail, and keeps its newer Debian.
+func TestUpdateWhileAnImageWaits(t *testing.T) {
+	m := updated(t)
+	m.newImage("1.2.3+20261222")
+	waiting, _ := m.images("1.2.3+20261222")
+	m.write("/srv/racksail", "the program of 1.3.0")
+	if err := UseProgram(t.Context(), m.sys, NewProgram{File: "/srv/racksail", Version: "1.3.0", Proved: true}); err != nil {
+		t.Fatal(err)
+	}
+	m.reply = func(line string) (string, error) {
+		if f := strings.Fields(line); f[0] == progMksquashfs {
+			m.write(f[2], "the packed racksail 1.3.0")
+		}
+		return "", nil
+	}
+	if err := Keep(t.Context(), m.sys); err != nil {
+		t.Fatal(err)
+	}
+	got, on := m.images("1.3.0+20261222")
+	was, _ := waiting.Layer(LayerDebian)
+	if debian, _ := got.Layer(LayerDebian); on.Trial != (Trial{Trying: "1.3.0+20261222"}) || debian != was {
+		t.Errorf("the stick tries %+v, with %+v", on.Trial, got)
+	}
+	// One with a Racksail that is newer still goes first as it is.
+	m.newImage("1.4.0+20261229")
+	if err := Keep(t.Context(), m.sys); err != nil {
+		t.Fatal(err)
+	}
+	if _, on := m.stick(); on.Trial != (Trial{Trying: "1.4.0+20261229"}) {
+		t.Errorf("the stick tries %+v", on.Trial)
+	}
+}
+
+// Whoever picks the image before in the stick's menu gets it as it was, once.
+func TestImagePickedByHand(t *testing.T) {
+	m := updated(t)
+	m.newImage("1.3.0+20261222")
+	m, _ = m.powerOn()
+	m.write(panelDatabase, "as 1.3.0 has it")
+	if err := ProveImage(t.Context(), m.sys); err != nil {
+		t.Fatal(err)
+	}
+	m, st, err := m.startImage("1.2.3+20261215")
+	if err != nil || st.Phase != PhaseReady || !st.Chosen || st.Trial || st.Previous != "1.3.0+20261222" || m.read(panelDatabase) != "as 1.2.3 had it" {
+		t.Errorf("the image that was picked starts as %+v with the database %q, %v", st, m.read(panelDatabase), err)
+	}
+	m.write(panelDatabase, "changed by 1.2.3")
+	m, st = m.powerOn()
+	if st.Image != "1.3.0+20261222" || st.Chosen || st.Trial || st.Failed != "" || m.read(panelDatabase) != "as 1.3.0 has it" {
+		t.Errorf("the start after that is %+v with the database %q", st, m.read(panelDatabase))
+	}
+
+	// Unless someone decides to stay with it.
+	if m, _, err = m.startImage("1.2.3+20261215"); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.read(panelDatabase); got != "changed by 1.2.3" {
+		t.Errorf("the image that was picked again has the database %q", got)
+	}
+	if err := Stay(t.Context(), m.sys); err != nil {
+		t.Fatal(err)
+	}
+	if st, _, err := ReadState(t.Context(), m.sys.Files); err != nil || st.Chosen || st.Previous != "1.3.0+20261222" {
+		t.Errorf("the server that stays is %+v, %v", st, err)
+	}
+	m, st = m.powerOn()
+	if st.Image != "1.2.3+20261215" || st.Chosen || st.Previous != "1.3.0+20261222" || m.read(panelDatabase) != "changed by 1.2.3" {
+		t.Errorf("the server didn't stay: %+v with the database %q", st, m.read(panelDatabase))
+	}
+	// The next update goes on from there.
+	m.newImage("1.4.0+20261229")
+	if m, st = m.powerOn(); !st.Trial || m.read(panelDatabase) != "changed by 1.2.3" {
+		t.Errorf("the next update starts as %+v with the database %q", st, m.read(panelDatabase))
+	}
+}
+
+// An update that starts after someone looked at the image before goes on
+// from the settings the server had, not from those of that look.
+func TestUpdateAfterAnImagePickedByHand(t *testing.T) {
+	m := updated(t)
+	m.newImage("1.3.0+20261222")
+	m, _ = m.powerOn()
+	m.write(panelDatabase, "as 1.3.0 has it")
+	if err := ProveImage(t.Context(), m.sys); err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := m.startImage("1.2.3+20261215")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.newImage("1.4.0+20261229")
+	m, st := m.powerOn()
+	if st.Image != "1.4.0+20261229" || !st.Trial || st.Previous != "1.3.0+20261222" || m.read(panelDatabase) != "as 1.3.0 has it" {
+		t.Errorf("the update starts as %+v with the database %q", st, m.read(panelDatabase))
+	}
+	m.write(panelDatabase, "as 1.4.0 has it")
+	if m, st = m.powerOn(); st.Image != "1.3.0+20261222" || m.read(panelDatabase) != "as 1.3.0 has it" {
+		t.Errorf("after it failed the server is %+v with the database %q", st, m.read(panelDatabase))
+	}
+}
+
+func TestOffer(t *testing.T) {
+	m := updated(t)
+	offer := func(version string) error {
+		return Offer(t.Context(), m.sys, download(t, m, "/srv/offer", version, "debian fixed", "racksail "+RacksailVersion(version)), "/srv/offer")
+	}
+	if err := note(t.Context(), m.sys.Files, func(r *Record) { r.WentBack = &WentBack{Image: "1.3.0+20261222"} }); err != nil {
+		t.Fatal(err)
+	}
+	if err := offer("1.3.0+20261222"); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := ReadRecord(t.Context(), m.sys.Files)
+	if next, needed, nerr := Next(t.Context(), m.sys.Files); err != nil || nerr != nil || next != "1.3.0+20261222" || !needed || rec.WentBack != nil {
+		t.Errorf("the next start tries %q, needed %v, and the pool notes %+v", next, needed, rec)
+	}
+	m, _ = m.powerOn()
+	if err := offer("1.4.0+20261229"); err == nil || !strings.Contains(err.Error(), "still trying") {
+		t.Errorf("an image took the place of the one that is tried: %v", err)
+	}
+	m = newServer(t, nil)
+	if err := offer("1.3.0+20261222"); !errors.Is(err, ErrNoData) {
+		t.Errorf("a server without a pool takes an image: %v", err)
 	}
 }

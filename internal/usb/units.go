@@ -86,16 +86,21 @@ func Units(binary string) (map[string][]byte, error) {
 	files[keepTimer] = timer
 
 	// An image that doesn't prove itself leaves by the server starting
-	// again, into the one before.
+	// again, into the one before. That also goes for one whose Racksail
+	// can't run at all, so a guard that fails restarts the server, and
+	// neither it nor its timer waits for anything else to start. It is the
+	// image's own Racksail that goes back from one updated since.
 	var guard system.UnitFile
 	guard.Section("Unit").Add("Description", "Go back from an image or a Racksail that doesn't work").Add("Documentation", docs).
-		Add("ConditionKernelCommandLine", fromStick).Add("ConditionPathExists", ProvingFile)
-	guard.Section("Service").Add("Type", "oneshot").Add("Environment", "HOME=/root").Add("ExecStart", binary+" usb guard")
+		Add("DefaultDependencies", "no").Add("ConditionKernelCommandLine", fromStick).Add("ConditionPathExists", ProvingFile).
+		Add("Conflicts", "shutdown.target").Add("Before", "shutdown.target").Add("FailureAction", "reboot")
+	guard.Section("Service").Add("Type", "oneshot").Add("Environment", "HOME=/root").Add("ExecStart", rootDir+binary+" usb guard")
 	files[guardUnit] = guard
 
 	var trial system.UnitFile
 	trial.Section("Unit").Add("Description", "Give what the server tries time to prove itself").Add("Documentation", docs).
-		Add("ConditionKernelCommandLine", fromStick).Add("ConditionPathExists", ProvingFile)
+		Add("DefaultDependencies", "no").Add("ConditionKernelCommandLine", fromStick).
+		Add("Conflicts", "shutdown.target").Add("Before", "shutdown.target")
 	trial.Section("Timer").Add("OnActiveSec", strconv.Itoa(int(TrialTime.Minutes()))+"min").Add("Unit", guardUnit)
 	trial.Section("Install").Add("WantedBy", "timers.target")
 	files[guardTimer] = trial

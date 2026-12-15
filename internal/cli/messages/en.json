@@ -135,6 +135,7 @@
   "cli.root.usb_guard": "going back from an update",
   "cli.root.usb_move": "moving a server's data to a pool",
   "cli.root.usb_stick": "writing a USB stick",
+  "cli.root.usb_update": "putting an image on the server's USB stick",
   "cli.config.invalid": "configuration {file}: {error}",
   "cli.panel.setup_code": "No admin yet. Open the panel and create the first admin with this one-time setup code:",
   "cli.status.no_health": "{server} answered {status} without a health report",

@@ -127,6 +127,10 @@ func GoBack(ctx context.Context, sys *system.Backend) (string, error) {
 	if st.Previous == "" {
 		return "", fmt.Errorf("an image before %s: %w", st.Image, system.ErrNotFound)
 	}
+	if st.Chosen {
+		// The next start does that by itself.
+		return st.Previous, nil
+	}
 	stick, err := Open(sys, st.Stick)
 	if err != nil {
 		return "", err
@@ -138,6 +142,35 @@ func GoBack(ctx context.Context, sys *system.Backend) (string, error) {
 	return st.Previous, note(ctx, sys.Files, func(r *Record) {
 		r.Works, r.Program, r.WentBack = st.Previous, nil, &WentBack{Image: st.Image, ByHand: true}
 	})
+}
+
+// Stay has the stick start the image the server runs from now on, which
+// someone picked in its menu. The panel goes on with the settings it has.
+func Stay(ctx context.Context, sys *system.Backend) error {
+	st, ok, err := ReadState(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	if !ok || st.Phase != PhaseReady {
+		return ErrNoData
+	}
+	if !st.Chosen {
+		return nil
+	}
+	stick, err := Open(sys, st.Stick)
+	if err != nil {
+		return err
+	}
+	if err := stick.Start(ctx, st.Image); err != nil {
+		return err
+	}
+	if err := note(ctx, sys.Files, func(r *Record) {
+		r.Works, r.Resume, r.Program, r.WentBack = st.Image, "", nil, &WentBack{Image: st.Previous, ByHand: true}
+	}); err != nil {
+		return err
+	}
+	st.Chosen = false
+	return errors.Join(writeState(ctx, sys.Files, st), removeAll(ctx, sys.Files, nextFile))
 }
 
 // Start has the stick start an image it has from now on, with the one it
@@ -209,7 +242,7 @@ func keepProgram(ctx context.Context, sys *system.Backend, st State) error {
 	if err != nil {
 		return err
 	}
-	return SetNext(ctx, sys.Files, version)
+	return noteNext(ctx, sys, stick, version)
 }
 
 // putProgram makes an image of another one with a program in the place of
@@ -246,11 +279,6 @@ func putProgram(ctx context.Context, sys *system.Backend, stick *Stick, p Progra
 // nextFile names the image the next start tries.
 const nextFile = RunDir + "/next"
 
-// SetNext notes which image the next start tries.
-func SetNext(ctx context.Context, files system.Files, version string) error {
-	return files.WriteFile(ctx, nextFile, []byte(version+"\n"), 0o644, system.Owner{})
-}
-
 // Next returns the image the next start tries, empty when it starts the
 // same one. A server needs that start when the image has a newer Debian
 // system: a newer Racksail runs already.
@@ -267,15 +295,53 @@ func Next(ctx context.Context, files system.Files) (version string, needed bool,
 	return version, ok && DebianDate(st.Image) != DebianDate(version), err
 }
 
-// Downloads is the folder on the data pool for the files of an image on
-// their way to the stick.
-const Downloads = DataDir + "/images"
-
-// Allow has the stick try an image again that the server went back from.
-func Allow(ctx context.Context, files system.Files, version string) error {
-	return note(ctx, files, func(r *Record) {
-		if r.WentBack != nil && r.WentBack.Image == version {
+// Offer puts an image on the stick, whose files are in from as far as the
+// stick lacks them, and has the next start try it, whatever became of it
+// before.
+func Offer(ctx context.Context, sys *system.Backend, i Image, from string) error {
+	st, ok, err := ReadState(ctx, sys.Files)
+	switch {
+	case err != nil:
+		return err
+	case !ok || st.Phase != PhaseReady:
+		return ErrNoData
+	case st.Trial:
+		return fmt.Errorf("the server is still trying the image %s", st.Image)
+	}
+	stick, err := Open(sys, st.Stick)
+	if err != nil {
+		return err
+	}
+	if err := stick.PutImage(ctx, i, from); err != nil {
+		return fmt.Errorf("writing the image %s to the stick: %w", i.Version, err)
+	}
+	// Someone wants the one that the server went back from once more.
+	err = note(ctx, sys.Files, func(r *Record) {
+		if r.WentBack != nil && r.WentBack.Image == i.Version {
 			r.WentBack = nil
 		}
 	})
+	return errors.Join(err, noteNext(ctx, sys, stick, i.Version))
 }
+
+// noteNext notes which image the next start tries, and whether the one
+// before had to make room for it on the stick.
+func noteNext(ctx context.Context, sys *system.Backend, stick *Stick, version string) error {
+	if err := sys.Files.WriteFile(ctx, nextFile, []byte(version+"\n"), 0o644, system.Owner{}); err != nil {
+		return err
+	}
+	on, err := stick.Read(ctx)
+	if err != nil {
+		return err
+	}
+	st, _, err := ReadState(ctx, sys.Files)
+	if _, ok := on.Image(st.Previous); err != nil || ok || st.Previous == "" {
+		return err
+	}
+	st.Previous = ""
+	return writeState(ctx, sys.Files, st)
+}
+
+// Downloads is the folder on the data pool for the files of an image on
+// their way to the stick.
+const Downloads = DataDir + "/images"

@@ -227,10 +227,6 @@ func ImageFile(version, name string) []byte {
 // agent does with one it downloaded.
 func (m *Machine) PutImage(ctx context.Context, version string) error {
 	sys, image := m.Backend(), SystemImage(version)
-	on, err := usb.Open(sys, stickUUID)
-	if err != nil {
-		return err
-	}
 	const dir = "/var/tmp/image"
 	if err := sys.Files.Mkdir(ctx, dir, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
 		return err
@@ -240,11 +236,19 @@ func (m *Machine) PutImage(ctx context.Context, version string) error {
 			return err
 		}
 	}
-	return errors.Join(on.PutImage(ctx, image, dir), usb.Allow(ctx, sys.Files, version), usb.SetNext(ctx, sys.Files, version), sys.Files.RemoveAll(ctx, dir))
+	return errors.Join(usb.Offer(ctx, sys, image, dir), sys.Files.RemoveAll(ctx, dir))
 }
 
 // stickLink is where programs find the stick while it is plugged in.
 const stickLink = system.DiskByUUIDDir + "/" + stickUUID
+
+// PickImage has someone pick an image of the stick in its menu at the next
+// start.
+func (m *Machine) PickImage(version string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.picked = version
+}
 
 // PullStick pulls the stick a server runs from out, or plugs it in again.
 func (m *Machine) PullStick(out bool) {
@@ -395,6 +399,9 @@ func (m *Machine) startImage(st *usb.State) error {
 		return err
 	}
 	m.files[path.Join(usb.StickDir, usb.TrialFile)] = &node{mode: 0o600, modTime: m.now(), data: block}
+	if m.picked != "" {
+		st.Image, m.picked = m.picked, ""
+	}
 	dir := "images/" + st.Image + "/"
 	st.Started(read(dir+usb.LayersFile), choice, trial)
 	m.facts.Stick.Image, m.facts.Stick.MemoryBytes = st.Image, 443<<20

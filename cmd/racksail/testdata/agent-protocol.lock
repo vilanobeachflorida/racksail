@@ -307,6 +307,8 @@ POST /v1/ops/StartUnit in ?Racksail-Owner ?check name!
 POST /v1/ops/StartUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/StatPath in ?Racksail-Owner ?check path!
 POST /v1/ops/StatPath out exists! info info.changeTime info.gid! info.group! info.modTime! info.mode! info.owner! info.path! info.size! info.target info.uid!
+POST /v1/ops/StayOnImage in ?Racksail-Owner ?check
+POST /v1/ops/StayOnImage out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/StickStatus in ?Racksail-Owner ?check
 POST /v1/ops/StickStatus out admin chosen degraded failed image! layers missing missing[].model missing[].serial! moveProblem next pending! phase! pool pool.array pool.disks! pool.disks[].model pool.disks[].serial! pool.fsType! pool.mount pool.name! pool.options pool.type! pool.uuid! present! previous problem stick! trial wentBack wentBack.byHand wentBack.image! wentBack.reason
 POST /v1/ops/StopArray in ?Racksail-Owner ?check name!

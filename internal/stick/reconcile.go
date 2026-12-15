@@ -67,6 +67,18 @@ func (r reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest)
 		}
 		step := agent.GoBackToImage.Titled("Start the image "+st.Previous+" again and restart", agent.Empty{})
 		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
+	case "keep_image":
+		st, err := statusOf(req)
+		switch {
+		case err != nil:
+			return reconcile.ActionPlan{}, err
+		case !st.Chosen:
+			return reconcile.ActionPlan{}, ErrNotPicked.New("image", st.Image)
+		case !st.Present:
+			return reconcile.ActionPlan{}, ErrAway.New()
+		}
+		step := agent.StayOnImage.Titled("Start the image "+st.Image+" from now on", agent.Empty{})
+		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
 	}
 	return reconcile.ActionPlan{}, errNoAction
 }
@@ -139,7 +151,8 @@ func (r reconciler) planInstallImage(ctx context.Context, req reconcile.ActionRe
 	return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: effects}}, err
 }
 
-// ApplyAction looks for images and puts them on the stick.
+// ApplyAction looks for images and puts them on the stick, and has the
+// panel see what else was done to it.
 func (r reconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
 	switch req.Action {
 	case "check_image":
@@ -160,6 +173,8 @@ func (r reconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest
 			return nil, err
 		}
 		return NextImage{Image: obj.Status.Next}, nil
+	case "keep_image":
+		return nil, r.s.Refresh(ctx)
 	}
 	return nil, nil
 }

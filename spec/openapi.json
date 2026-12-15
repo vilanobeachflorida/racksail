@@ -110491,6 +110491,89 @@
         "x-racksail-risk": "medium"
       }
     },
+    "/api/v1/core/usb-stick/{id}/actions/keep_image": {
+      "post": {
+        "description": "An image that someone picks in the menu the stick starts with runs once, and the next start uses the other one again. This has the stick start the picked image from now on, and the panel goes on with the settings it has now. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "keepImageCoreUsbStick",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Have the stick start the image someone picked in its menu from now on",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "keep_image",
+        "x-racksail-permission": "core.usb_stick.keep_image",
+        "x-racksail-risk": "medium"
+      }
+    },
     "/api/v1/core/usb-stick/{id}/actions/use_pool": {
       "post": {
         "description": "Moves everything the server has to remember to a pool: Racksail's settings and users, its logs, and what its services and apps keep outside their own volumes. It goes into a folder of its own, and the pool's other files stay as they are. The server restarts for it, which takes a few minutes, or longer when there is much to move. If it doesn't work, the data stays where it was. An SSD suits it best, since it is written to all the time and hard disks won't sleep. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",

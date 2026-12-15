@@ -424,10 +424,7 @@ func putImage(ctx context.Context, sys *system.Backend, st usb.State, image usb.
 			return fmt.Errorf("downloading %s of the image %s: %w", f.Name, image.Version, err)
 		}
 	}
-	if err := stick.PutImage(ctx, image, dir); err != nil {
-		return fmt.Errorf("writing the image %s to the stick: %w", image.Version, err)
-	}
-	return errors.Join(usb.Allow(ctx, sys.Files, image.Version), usb.SetNext(ctx, sys.Files, image.Version))
+	return usb.Offer(ctx, sys, image, dir)
 }
 
 // withRacksail is an image with a version of Racksail in the place of its

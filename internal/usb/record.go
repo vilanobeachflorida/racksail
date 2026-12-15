@@ -20,6 +20,10 @@ type Record struct {
 	// Database is the version of Racksail that used the panel's database
 	// last, which an older one can't read.
 	Database string `json:"database,omitempty"`
+	// Resume is the version whose database the panel gets back once the
+	// server starts without someone picking an image in the stick's menu:
+	// an image that is picked runs once, with a database of its own.
+	Resume string `json:"resume,omitempty"`
 	// Program is a Racksail that was updated without a restart. The server
 	// runs it from the pool until the stick has an image with it.
 	Program *Program `json:"program,omitempty"`
@@ -139,8 +143,22 @@ func settle(ctx context.Context, sys *system.Backend, st *State, log func(string
 			}
 		}
 	}
+	if !st.Chosen {
+		rec.Resume = ""
+	}
 	if rec.Database != "" && rec.Database != version {
-		if err := switchDatabase(ctx, sys, rec.Database, version, log); err != nil {
+		if st.Chosen && rec.Resume == "" {
+			rec.Resume = rec.Database
+		}
+		back := version
+		if !olderThan(version, rec.Database) {
+			// A newer one takes over what is there, or what was before
+			// someone picked another image.
+			if back = before.Resume; st.Chosen || olderThan(version, back) {
+				back = ""
+			}
+		}
+		if err := switchDatabase(ctx, sys, rec.Database, back, log); err != nil {
 			return err
 		}
 		if err := dropDatabases(ctx, sys, *st); err != nil {
@@ -171,19 +189,18 @@ const panelUser = "racksail"
 // when another one took over.
 func databaseOf(version string) string { return path.Join(DataDir, databasesName, version) }
 
-// switchDatabase readies the panel's database for a version of Racksail
-// other than the one that used it last. A newer one changes it to its
-// liking, so it is set aside first. An older one gets its own back.
-func switchDatabase(ctx context.Context, sys *system.Backend, was, now string, log func(string)) error {
+// switchDatabase sets the panel's database aside as the one a version of
+// Racksail had, since a newer one changes it to its liking, and gives the
+// panel the one that back had, unless that is empty.
+func switchDatabase(ctx context.Context, sys *system.Backend, was, back string, log func(string)) error {
 	if _, err := sys.Files.Stat(ctx, panelDatabase); errors.Is(err, system.ErrNotFound) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	older := olderThan(now, was)
-	if older {
-		if _, err := sys.Files.Stat(ctx, databaseOf(now)); errors.Is(err, system.ErrNotFound) {
-			return fmt.Errorf("%w: it was used with %s last, and the stick starts %s", ErrNewer, was, now)
+	if back != "" {
+		if _, err := sys.Files.Stat(ctx, databaseOf(back)); errors.Is(err, system.ErrNotFound) {
+			return fmt.Errorf("%w: it was used with %s last, and the stick starts %s", ErrNewer, was, back)
 		} else if err != nil {
 			return err
 		}
@@ -191,11 +208,11 @@ func switchDatabase(ctx context.Context, sys *system.Backend, was, now string, l
 	if err := keepDatabase(ctx, sys, was, panelDatabase); err != nil {
 		return fmt.Errorf("setting the panel's database aside: %w", err)
 	}
-	if !older {
+	if back == "" {
 		return nil
 	}
-	log(fmt.Sprintf("the server went back from Racksail %s to %s, so the panel has its settings from before; those since are in %s", was, now, databaseOf(was)))
-	if err := returnDatabase(ctx, sys, now); err != nil {
+	log(fmt.Sprintf("the panel has the settings it had with Racksail %s; those from %s are in %s", back, was, databaseOf(was)))
+	if err := returnDatabase(ctx, sys, back); err != nil {
 		return fmt.Errorf("putting the panel's database back: %w", err)
 	}
 	return nil
@@ -366,7 +383,7 @@ func UseProgram(ctx context.Context, sys *system.Backend, n NewProgram) error {
 		}
 	}
 	p := Program{Version: n.Version, Instead: RacksailVersion(st.Image), Proved: n.Proved}
-	rec.Database, rec.Program = n.Version, &p
+	rec.Database, rec.Resume, rec.Program = n.Version, "", &p
 	if p.Version == p.Instead {
 		rec.Program = nil
 		if err := hideProgram(ctx, sys); err != nil {

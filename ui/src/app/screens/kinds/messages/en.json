@@ -101,6 +101,7 @@
   "core.kinds.usb_stick.actions.check_image.title": "Look for a new image",
   "core.kinds.usb_stick.actions.install_image.title": "Put a new image on the stick",
   "core.kinds.usb_stick.actions.go_back.title": "Go back to the image before",
+  "core.kinds.usb_stick.actions.keep_image.title": "Keep the image that was picked",
   "core.kinds.user.title": "User",
   "core.kinds.user.plural": "Users",
   "core.kinds.user.noun": "user",

@@ -17628,6 +17628,14 @@
           "risk": "high",
           "event": "core.usb_stick.went_back",
           "destructive": true
+        },
+        {
+          "name": "keep_image",
+          "title": "Keep the image that was picked",
+          "summary": "Have the stick start the image someone picked in its menu from now on",
+          "description": "An image that someone picks in the menu the stick starts with runs once, and the next start uses the other one again. This has the stick start the picked image from now on, and the panel goes on with the settings it has now.",
+          "risk": "medium",
+          "event": "core.usb_stick.image_kept"
         }
       ],
       "indexes": [],
@@ -17640,7 +17648,8 @@
         "core.usb_stick.moved",
         "core.usb_stick.checked",
         "core.usb_stick.image_installed",
-        "core.usb_stick.went_back"
+        "core.usb_stick.went_back",
+        "core.usb_stick.image_kept"
       ],
       "ui": {
         "icon": "usb",

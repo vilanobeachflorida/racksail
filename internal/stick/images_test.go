@@ -218,6 +218,39 @@ func TestAnImageProvesItself(t *testing.T) {
 	}
 }
 
+// An image that someone picks in the stick's menu runs once, unless they
+// keep it.
+func TestAnImageSomeonePicked(t *testing.T) {
+	p := newKept(t)
+	p.images.newest, p.images.policy.Install = "1.0.0+20261222", true
+	p.turn(0)
+	p.Machine.Reboot()
+	p.turn(time.Minute)
+	if _, err := p.act("keep_image", struct{}{}); !stick.ErrNotPicked.Is(err) {
+		t.Errorf("keeping the image the stick starts anyway: %v", err)
+	}
+	p.Machine.PickImage("1.0.0+20261215")
+	p.Machine.Reboot()
+	p.turn(time.Minute)
+	if st := p.status(); st.Image != "1.0.0+20261215" || !st.Chosen || st.Previous != "1.0.0+20261222" {
+		t.Fatalf("the server is %+v", st)
+	}
+	if got := p.inbox(); !slices.Equal(got, []string{"usb_stick_image_picked"}) {
+		t.Errorf("the inbox has %v", got)
+	}
+	if cs, err := p.act("keep_image", struct{}{}); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("keeping the image: %+v, %v", cs, err)
+	}
+	if st := p.status(); st.Chosen || st.Previous != "1.0.0+20261222" || st.WentBack == nil || !st.WentBack.ByHand {
+		t.Errorf("the server is %+v", st)
+	}
+	p.Machine.Reboot()
+	p.turn(imageDay)
+	if st := p.status(); st.Image != "1.0.0+20261215" || st.Chosen || st.Next != "" {
+		t.Errorf("after a restart the server is %+v", st)
+	}
+}
+
 // What an image breaks is known after the server went back from it, and it
 // isn't tried again by itself.
 func TestAnImageFails(t *testing.T) {

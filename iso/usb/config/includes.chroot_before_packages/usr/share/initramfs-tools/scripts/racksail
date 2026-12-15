@@ -44,6 +44,10 @@ mountroot() {
 	cp "boot/images/$image/layers" layers.list
 	# What GRUB went by, and whether it is trying this image.
 	cp boot/boot/grub/image.cfg boot/boot/grub/grubenv . || say "the USB stick doesn't say which image it tries"
+	# A new image has to prove itself, also when its Racksail can't run.
+	if grep -qxF "tried=$image" grubenv; then
+		: >trial
+	fi
 
 	# The image takes the memory it needs and not more, for as long as the
 	# server runs.

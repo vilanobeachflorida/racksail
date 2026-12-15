@@ -13,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -137,6 +138,9 @@ func TestBootScript(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the boot script lacks %q", want)
 		}
+	}
+	if usb.ProvingFile != usb.RunDir+"/trial" || !strings.Contains(text, "if grep -qxF \"tried=$image\" grubenv; then\n\t\t: >trial\n") {
+		t.Error("the boot script must say that a new image has to prove itself, as its own Racksail may not run")
 	}
 	for _, module := range []string{"vfat", "loop", "squashfs", "overlay", "usb-storage", "uas"} {
 		if hook := read(t, "config/includes.chroot_before_packages/etc/initramfs-tools/hooks/racksail-usb"); !strings.Contains(hook, module) {

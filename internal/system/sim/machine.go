@@ -128,6 +128,9 @@ type Machine struct {
 	joining sync.Mutex
 	// image is what a server that runs from a USB stick starts with.
 	image json.RawMessage
+	// picked is the image someone picks in the stick's menu at the next
+	// start.
+	picked string
 }
 
 // Call records one adapter call, for test assertions.

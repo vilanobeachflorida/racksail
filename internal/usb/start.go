@@ -149,6 +149,11 @@ func Start(ctx context.Context, sys *system.Backend, cmdline string, wait time.D
 		if !errors.Is(err, errMissing) {
 			st.Problem = err.Error()
 		}
+		// Without its data the server has no other Racksail to go back to.
+		// An image that it tries may be what is wrong, so that one goes.
+		if !st.Trial {
+			_ = removeAll(ctx, sys.Files, ProvingFile)
+		}
 	}
 	if errors.Is(err, errMissing) {
 		err = nil
@@ -184,6 +189,7 @@ func readStarted(ctx context.Context, files system.Files, st *State) error {
 	if !st.Trial {
 		return nil
 	}
+	// The boot script has done so too, should the start not get here.
 	return files.WriteFile(ctx, ProvingFile, nil, 0o644, system.Owner{})
 }
 
@@ -324,7 +330,7 @@ func letGo(ctx context.Context, sys *system.Backend) {
 		return
 	}
 	for _, m := range slices.Backward(mounts) {
-		ours := m.Target == PoolDir || m.Target == DataDir || m.Target == rootDir || slices.Contains(imageFolders, m.Target) ||
+		ours := slices.Contains([]string{PoolDir, DataDir, rootDir, programFile}, m.Target) || slices.Contains(imageFolders, m.Target) ||
 			slices.ContainsFunc(folders, func(f folder) bool { return f.Path == m.Target })
 		if ours {
 			_ = sys.Mounts.Unmount(ctx, m.Target)
