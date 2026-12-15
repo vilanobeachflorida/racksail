@@ -1,31 +1,109 @@
 ---
-title: Documentation
-description: Racksail turns a Debian 13 server into a platform for websites, email, DNS, apps, file storage, containers and virtual machines, managed from one web panel.
+title: Open source server control panel for Debian 13
+description: Racksail is a free, open source, self-hosted server control panel for Debian 13. Run websites, email, DNS, databases, apps, containers, virtual machines, storage and backups from one web panel, a command line and an API.
 template: splash
 hero:
   title: Racksail
-  tagline: Your server, your rules. One open source panel for websites, email, DNS, apps, file storage, containers and virtual machines on Debian 13.
+  tagline: Your server, your rules.<br>A free, open source control panel that runs websites, email, DNS, databases, apps, containers, virtual machines, storage and backups on your own Debian 13 server.
   image:
     light: ../../assets/mark-light.svg
     dark: ../../assets/mark-dark.svg
     alt: The Racksail mark, a sailboat on a wave
   actions:
-    - text: Get started
+    - text: Download
+      link: install/download/
+      icon: download
+    - text: Try it without a server
+      link: getting-started/try-without-a-server/
+      icon: laptop
+      variant: secondary
+    - text: Read the docs
       link: getting-started/introduction/
       icon: right-arrow
-    - text: Source on GitHub
-      link: https://github.com/vilanobeachflorida/racksail
-      icon: external
       variant: minimal
 ---
 
-import { Aside, CardGrid, LinkCard } from "@astrojs/starlight/components";
+import { Aside, Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
 
-<Aside>Racksail is in early development, and there is no stable release to install yet.</Aside>
+<Aside>
+Racksail is in early development, and there is no stable release yet. [Nightly builds](install/download/) are published for testing: try one on a virtual machine or a spare computer, not on a server you depend on.
+</Aside>
+
+![The panel's home screen: the icon rail on the left, the command bar at the top, and what needs attention on a new server](../../assets/screenshots/home.png)
+
+## What it manages
 
 <CardGrid>
+  <Card title="Websites" icon="laptop">
+    Static, PHP, Node.js, Python, Ruby, Go and container sites, with deploys from Git, staging copies, per-site rules and automatic HTTPS.
+  </Card>
+  <Card title="Email" icon="email">
+    Mail domains, mailboxes, aliases, spam filtering, deliverability checks and webmail.
+  </Card>
+  <Card title="DNS" icon="link">
+    Zones and records with DNSSEC, templates for common mail providers, and secondary servers.
+  </Card>
+  <Card title="Databases" icon="database">
+    MariaDB, MySQL, Percona Server, PostgreSQL, Valkey and Memcached, side by side.
+  </Card>
+  <Card title="Apps and containers" icon="puzzle">
+    Containers, compose stacks and a catalog of apps you install with a preview first.
+  </Card>
+  <Card title="Virtual machines" icon="desktop">
+    VMs and system containers through Incus, with consoles in the browser.
+  </Card>
+  <Card title="Storage and backups" icon="server">
+    Disks, pools, parity arrays, network shares and backups with restic.
+  </Card>
+  <Card title="Hosting business" icon="document">
+    Plans, resellers, white-labelling and billing integration.
+  </Card>
+  <Card title="Operations" icon="analytics">
+    Monitoring, analytics, automations, migrations from other panels, and several servers managed as one.
+  </Card>
+  <Card title="An optional assistant" icon="comment-alt">
+    It works through the same API as you, with local models or a provider you choose.
+  </Card>
+</CardGrid>
+
+Each area is a [module](modules/overview/). Modules ship in the binary but install nothing, open no ports and run nothing until you use them.
+
+## Why Racksail
+
+<CardGrid>
+  <Card title="See every change before it happens" icon="approve-check-circle">
+    The preview shows what a change will download, install, start and open, and the memory and disk it takes. Almost every change can be undone afterwards.
+  </Card>
+  <Card title="Sites don't depend on the panel" icon="rocket">
+    Websites, email, DNS, databases, apps and virtual machines keep running while the panel is stopped or being updated.
+  </Card>
+  <Card title="Script anything" icon="forward-slash">
+    Everything the panel does goes through its API, and the `racksail` command covers every operation.
+  </Card>
+  <Card title="Bring your sites with you" icon="random">
+    Migrations from cPanel, Plesk, DirectAdmin, CentOS Web Panel, HestiaCP, Unraid and any Linux server you can reach over SSH.
+  </Card>
+  <Card title="Light until you need more" icon="setting">
+    With every module off, a server idles in under 100 MB of memory.
+  </Card>
+  <Card title="Free, all of it" icon="heart">
+    No paid tiers, license keys, telemetry, ads or upgrade prompts. The code is licensed under the AGPL.
+  </Card>
+</CardGrid>
+
+## A look at the panel
+
+Before anything happens, every change shows a preview like this one, of adding a DNS zone. [A tour of the panel](getting-started/panel-tour/) shows the rest.
+
+![The preview of adding a DNS zone: the zone and the records the DNS module adds to it, each field it sets, the change's risk and the disk it takes](../../assets/screenshots/change-preview.png)
+
+## Get started
+
+<CardGrid>
+  <LinkCard title="Introduction" href="getting-started/introduction/" description="What Racksail is, how it works and the principles it's built on." />
   <LinkCard title="Install" href="install/requirements/" description="What you need and the ways to install." />
   <LinkCard title="Modules" href="modules/overview/" description="Everything Racksail manages, one module at a time." />
   <LinkCard title="Migration guides" href="migration/overview/" description="Move from cPanel, Plesk, DirectAdmin and others." />
   <LinkCard title="API reference" href="api/overview/" description="Automate everything the panel can do." />
+  <LinkCard title="Source on GitHub" href="https://github.com/vilanobeachflorida/racksail" description="The code, the issues and the nightly builds." />
 </CardGrid>
