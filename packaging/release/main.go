@@ -1,9 +1,9 @@
 // Command release does the parts of publishing a release that need to agree
 // with how servers read releases: which channel a version belongs to, what
 // a nightly build is called, which release an upgrade test starts from,
-// whether a release becomes GitHub's latest, the checksums file and the
-// release manifest. check-pins compares what the install script trusts with
-// what cosign and Sigstore publish.
+// whether a release becomes GitHub's latest, the checksums file, the
+// release manifest and the start of the release notes. check-pins compares
+// what the install script trusts with what cosign and Sigstore publish.
 //
 //	go run ./packaging/release channel v1.3.0-beta.1
 //	go run ./packaging/release nightly-version -date 20261015 -run 42
@@ -11,6 +11,7 @@
 //	git tag --list 'v*' | go run ./packaging/release latest -version 1.2.5
 //	go run ./packaging/release checksums -dir dist
 //	go run ./packaging/release manifest -dir dist -tag v1.2.3 -base-url URL
+//	go run ./packaging/release notes -dir dist -tag v1.2.3
 //	go run ./packaging/release check-pins [-write]
 package main
 
@@ -41,7 +42,7 @@ func main() {
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: release channel | nightly-version | previous | latest | checksums | manifest | check-pins")
+		return errors.New("usage: release channel | nightly-version | previous | latest | checksums | manifest | notes | check-pins")
 	}
 	cmd, args := args[0], args[1:]
 	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
@@ -162,6 +163,26 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 			return err
 		}
 		return os.WriteFile(filepath.Join(*dir, ManifestFile), append(data, '\n'), 0o644)
+
+	case "notes":
+		dir := flags.String("dir", "dist", "the release's directory")
+		tag := flags.String("tag", "", "the release's tag, such as v1.2.3")
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		if *tag == "" {
+			return errors.New("notes needs -tag")
+		}
+		names, err := artifacts(*dir)
+		if err != nil {
+			return err
+		}
+		notes, err := Notes(*tag, names)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(stdout, notes)
+		return err
 
 	case "check-pins":
 		pins := pinFiles{Script: "packaging/install.sh", TUFRoot: SigstoreRootFile}

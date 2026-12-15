@@ -293,7 +293,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=(--title "Racksail $VERSION" --generate-notes --target "$GITHUB_SHA")
+          # The notes start with what the release is, which file to download
+          # for what and how to check it; GitHub's list of changes follows.
+          go run ./packaging/release notes -dir dist -tag "$TAG" >"$RUNNER_TEMP/notes.md"
+          flags=(--title "Racksail $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes --target "$GITHUB_SHA")
           # GitHub's latest release is what releases/latest/download/install.sh
           # serves, so it is the newest stable release, never a patch to an
           # older release line published after a newer one.

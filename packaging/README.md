@@ -57,7 +57,7 @@ The package installs the binary as `/usr/bin/racksail`, with shell completions, 
 
 ## Cloud images
 
-Cloud images start from Debian's official images and run the same conversion through cloud-init on first boot, so they need no code of their own. [cloud-init/](cloud-init/) has user data for the newest release, for a pinned release and for a mirror, and the meta-data of a NoCloud seed for Proxmox, libvirt and QEMU. The end-to-end harness in [test/qemu](../test/qemu/) boots Debian's cloud image with a seed like these.
+Cloud images start from Debian's official images and run the same conversion through cloud-init on first boot, so they need no code of their own. [cloud-init/](cloud-init/) has user data for the newest stable release, for a pinned release and for a mirror, and the meta-data of a NoCloud seed for Proxmox, libvirt and QEMU. The end-to-end harness in [test/qemu](../test/qemu/) boots Debian's cloud image with a seed like these.
 
 ## Releases
 
@@ -70,6 +70,7 @@ Release binaries come from `make cross` with `VERSION` and `CHANNEL` set. `make 
 - `previous` reads release tags and names the newest release before a version on a channel, which is where the upgrade test starts: the workflow publishes nothing until servers on that release, and on the newest stable release, upgrade to the new one in the [QEMU harness](../test/README.md#upgrades).
 - `latest` tells whether a stable release is newer than every one published, and so becomes GitHub's latest release, which `releases/latest/download/install.sh` serves; a patch to an older release line doesn't.
 - `checksums` and `manifest` write `SHA256SUMS` and `release.json`, the second in the format `internal/updates` reads.
+- `notes` writes the start of the release notes, which GitHub's list of changes follows: what the release is, which of its files to download for what, with the install script's command for its channel, and how to check a download.
 
 ## Licenses
 
