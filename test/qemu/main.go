@@ -18,11 +18,18 @@
 // the suites' output are saved in the work directory's logs, whatever
 // happens, the panel never answering included.
 //
+// With -usb-image it writes that image to a USB stick, starts the server
+// from it, and takes it through what happens to such a server: its data
+// moves to a pool, it restarts, its stick is pulled out, and its pool is
+// missing or lacks a disk. With -usb-update it is also updated to another
+// image, gets one that doesn't work, and goes back to the first.
+//
 //	go run ./test/qemu -iso dist/racksail-1.2.3-amd64.iso -firmware secureboot
 //	go run ./test/qemu -iso dist/racksail-1.2.3-amd64.iso -disks 2 -answers test/fixtures/answers/install-mirror.yaml
 //	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64
 //	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -deb dist/racksail_1.3.0_amd64.deb \
 //		-upgrade-from racksail_1.2.4_amd64.deb -version 1.3.0
+//	go run ./test/qemu -usb-image dist/racksail-1.2.3-amd64-usb.img.xz -usb-update dist/racksail-1.3.0-amd64-usb
 //
 // It needs QEMU, qemu-img, the UEFI firmware (ovmf, qemu-efi-aarch64),
 // dosfstools, mtools and OpenSSH, and runs fastest on Linux with KVM.
@@ -46,6 +53,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // Config is one run of the harness.
@@ -80,8 +88,10 @@ type Config struct {
 	Pool bool
 
 	// USBImage is the image for USB sticks the server runs from, on a stick
-	// of StickSizeGB, with its data on a pool of the type USBPool.
+	// of StickSizeGB, with its data on a pool of the type USBPool. USBUpdate
+	// is the folder with the files of another image, which it is updated to.
 	USBImage    string
+	USBUpdate   string
 	StickSizeGB int
 	USBPool     string
 
@@ -123,6 +133,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.StringVar(&c.Deb, "deb", "", "Debian package to install on the cloud image with apt, instead of -binary")
 	flags.StringVar(&c.UpgradeFrom, "upgrade-from", "", "an earlier release's Debian package to install first and upgrade to -deb")
 	flags.StringVar(&c.USBImage, "usb-image", "", "image for USB sticks to run the server from, instead of -iso or -cloud-image")
+	flags.StringVar(&c.USBUpdate, "usb-update", "", "folder with the files of another image for USB sticks, to update the server to and to go back from")
 	flags.IntVar(&c.StickSizeGB, "stick-size", 8, "size of the USB stick in GB")
 	flags.StringVar(&c.USBPool, "usb-pool", "btrfs", "the pool a server that runs from a stick keeps its data on: btrfs or mdadm")
 	flags.StringVar(&c.Answers, "answers", "test/fixtures/answers/install-single.yaml", "answers file for the ISO; the harness puts in its own SSH key and the machine's disks")
@@ -155,6 +166,8 @@ func parseFlags(args []string) (Config, error) {
 		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from and -pool")
 	case c.USBImage != "" && c.USBPool != "btrfs" && c.USBPool != "mdadm":
 		return c, fmt.Errorf("-usb-pool is btrfs or mdadm, not %q", c.USBPool)
+	case c.USBUpdate != "" && c.USBImage == "":
+		return c, errors.New("-usb-update needs -usb-image, the image the server runs first")
 	case c.USBImage != "":
 		// A mirror, which can lose a disk.
 		c.Disks = max(c.Disks, 2)
@@ -232,6 +245,9 @@ func checkInputs(c Config) error {
 		{"-iso", c.ISO}, {"-cloud-image", c.CloudImage}, {"-binary", c.Binary}, {"-deb", c.Deb}, {"-upgrade-from", c.UpgradeFrom}, {"-usb-image", c.USBImage},
 	}
 	var errs []error
+	if c.USBUpdate != "" {
+		inputs = append(inputs, struct{ flag, file string }{"-usb-update", filepath.Join(c.USBUpdate, usb.ManifestFile)})
+	}
 	for _, in := range inputs {
 		if in.file == "" {
 			continue

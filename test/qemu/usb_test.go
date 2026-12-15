@@ -114,6 +114,7 @@ func TestUSBFlags(t *testing.T) {
 		{"-usb-image", "a.img.xz", "-deb", "a.deb"},
 		{"-usb-image", "a.img.xz", "-pool"},
 		{"-usb-image", "a.img.xz", "-usb-pool", "ntfs"},
+		{"-iso", "a.iso", "-usb-update", "a"},
 	} {
 		if _, err := parseFlags(args); err == nil {
 			t.Errorf("%v should be refused", args)

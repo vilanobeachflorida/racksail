@@ -110,6 +110,35 @@ func (s SSH) Run(ctx context.Context, remote string) ([]byte, error) {
 	return out.Bytes(), err
 }
 
+// CopyIn copies what is in a folder here to one on the server, as root.
+func (s SSH) CopyIn(ctx context.Context, dir, to string) error {
+	pack := exec.CommandContext(ctx, "tar", "-C", dir, "-cf", "-", ".")
+	files, err := pack.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	var out bytes.Buffer
+	unpack := s.command(ctx, "sudo mkdir -p "+to+" && sudo tar -C "+to+" --no-same-owner -xf -")
+	unpack.Stdin, unpack.Stdout, unpack.Stderr = files, &out, &out
+	if err := pack.Start(); err != nil {
+		return err
+	}
+	if err := errors.Join(unpack.Run(), pack.Wait()); err != nil {
+		return fmt.Errorf("copying %s to the server: %w: %s", dir, err, bytes.TrimSpace(out.Bytes()))
+	}
+	return nil
+}
+
+// Script runs a shell script as root, with the arguments given, and returns
+// its output.
+func (s SSH) Script(ctx context.Context, script string, args ...string) ([]byte, error) {
+	var out bytes.Buffer
+	cmd := s.command(ctx, "sudo sh -s -- "+strings.Join(args, " "))
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(script), &out, &out
+	err := cmd.Run()
+	return out.Bytes(), err
+}
+
 // Wait retries until the server accepts the key.
 func (s SSH) Wait(ctx context.Context, every time.Duration) error {
 	var last []byte

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
@@ -33,11 +34,16 @@ type USBRun struct {
 	// admin is signed in to the panel from its first start on.
 	admin *session
 
-	vm   *vm
-	qmp  *QMP
-	runs int
-	// hostname is the server's last name.
+	vm     *vm
+	qmp    *QMP
+	starts int
+	// hostname is the server's last name. It is empty while a start may
+	// find another one.
 	hostname string
+	// first is the image the server starts with, and next the one it is
+	// updated to.
+	first string
+	next  usb.Image
 }
 
 // USBArgs is the command line for a machine that starts from a USB stick,
@@ -125,17 +131,33 @@ func runUSB(ctx context.Context, c Config, m Machine, key, pub string) error {
 		}
 	}
 	defer u.off()
-	for _, step := range []struct {
+	type step struct {
 		what string
 		do   func(context.Context) error
-	}{
+	}
+	steps := []step{
 		{"a new server starts from the stick", u.newServer},
 		{"its data moves to a pool", u.moveData},
 		{"it keeps its settings across a restart", u.restart},
 		{"its stick is pulled out and comes back", u.pullStick},
-		{"its pool is missing and comes back", u.missingPool},
-		{"its pool lacks a disk", u.missingDisk},
-	} {
+	}
+	if c.USBUpdate != "" {
+		manifest, err := os.ReadFile(filepath.Join(c.USBUpdate, usb.ManifestFile))
+		if err != nil {
+			return err
+		}
+		if u.next, err = usb.ParseImage(manifest); err != nil {
+			return err
+		}
+		steps = append(steps,
+			step{"it is updated to the image " + u.next.Version, u.update},
+			step{"it gets an image that doesn't work", u.brokenUpdate},
+			step{"it goes back to its first image", u.goBack})
+	}
+	steps = append(steps,
+		step{"its pool is missing and comes back", u.missingPool},
+		step{"its pool lacks a disk", u.missingDisk})
+	for _, step := range steps {
 		started := time.Now()
 		log.Print(step.what)
 		within, cancel := context.WithTimeout(ctx, c.BootTimeout)
@@ -167,8 +189,8 @@ func (u *USBRun) keep(ctx context.Context) {
 
 // on starts the machine with some of its disks plugged in.
 func (u *USBRun) on(ctx context.Context, disks ...int) error {
-	u.runs++
-	name := "usb-" + strconv.Itoa(u.runs)
+	u.starts++
+	name := "usb-" + strconv.Itoa(u.starts)
 	u.m.SerialLog = filepath.Join(u.logs, name+"-serial.log")
 	// The machine outlives the step that starts it.
 	vm, err := startArgs(context.WithoutCancel(ctx), u.m.Binary(), u.m.USBArgs(u.stick, u.control, disks), filepath.Join(u.logs, name+"-qemu.txt"))
@@ -224,7 +246,7 @@ func (u *USBRun) collect(ctx context.Context) {
 	if err := u.ssh.CollectLogs(ctx, u.logs); err != nil {
 		log.Printf("collecting logs: %v", err)
 	}
-	if out, err := u.ssh.Run(ctx, "sudo cat /run/racksail-usb/state.json; findmnt --real; sudo journalctl -b -u 'racksail-usb*' --no-pager"); err == nil {
+	if out, err := u.ssh.Run(ctx, "cat "+system.StickStateFile+"; findmnt --real; sudo journalctl -b -u 'racksail-usb*' --no-pager"); err == nil {
 		_ = os.WriteFile(filepath.Join(u.logs, "usb.txt"), out, 0o644)
 	}
 }
@@ -269,19 +291,15 @@ func (u *USBRun) startsAgain(ctx context.Context, before string) error {
 // ready waits until the server has started, and checks what every start
 // must leave.
 func (u *USBRun) ready(ctx context.Context, phase string) (usb.State, error) {
-	var st usb.State
 	if err := u.ssh.Wait(ctx, 2*time.Second); err != nil {
-		return st, err
+		return usb.State{}, err
 	}
-	raw, err := u.says(ctx, "cat /run/racksail-usb/state.json")
+	st, err := u.state(ctx)
 	if err != nil {
 		return st, err
 	}
-	if st, err = usb.ParseState([]byte(raw)); err != nil {
-		return st, err
-	}
 	if st.Phase != phase {
-		return st, fmt.Errorf("the start found %s", raw)
+		return st, fmt.Errorf("the start found %+v", st)
 	}
 	if err := until(ctx, "the server doesn't finish starting", func() (bool, error) {
 		out, _ := u.ssh.Run(ctx, "systemctl is-system-running")
@@ -293,7 +311,7 @@ func (u *USBRun) ready(ctx context.Context, phase string) (usb.State, error) {
 	if failed, err := u.says(ctx, "systemctl --failed --plain --no-legend"); err != nil || failed != "" {
 		return st, errors.Join(err, fmt.Errorf("these units failed:\n%s", failed))
 	}
-	if name, err := u.says(ctx, "hostname"); err != nil || name != u.hostname {
+	if name, err := u.says(ctx, "hostname"); err != nil || u.hostname != "" && name != u.hostname {
 		return st, errors.Join(err, fmt.Errorf("the server is called %q, not %q", name, u.hostname))
 	}
 	// Nothing may hold the stick, so that it can be pulled out.
@@ -344,6 +362,27 @@ func (u *USBRun) newServer(ctx context.Context) error {
 	return err
 }
 
+// panelStick is what the panel knows of the server's stick.
+type panelStick struct {
+	ID     string
+	Status struct {
+		Image, Pool, Next, Previous string
+		Present, Trial              bool
+		WentBack                    *usb.WentBack
+	}
+}
+
+func (u *USBRun) panelStick(ctx context.Context) (panelStick, error) {
+	var sticks struct{ Items []panelStick }
+	if err := u.admin.call(ctx, http.MethodGet, "/core/usb-stick", nil, &sticks); err != nil {
+		return panelStick{}, err
+	}
+	if len(sticks.Items) != 1 {
+		return panelStick{}, fmt.Errorf("the panel has %d sticks", len(sticks.Items))
+	}
+	return sticks.Items[0], nil
+}
+
 // moveData makes a pool and has the server keep its data there from then
 // on, which it restarts for.
 func (u *USBRun) moveData(ctx context.Context) error {
@@ -368,18 +407,18 @@ func (u *USBRun) moveData(ctx context.Context) error {
 	if err := u.admin.call(ctx, http.MethodGet, "/storage/pools", nil, &pools); err != nil {
 		return err
 	}
-	var sticks struct{ Items []struct{ ID string } }
-	if err := u.admin.call(ctx, http.MethodGet, "/core/usb-stick", nil, &sticks); err != nil {
-		return err
+	if len(pools.Items) != 1 {
+		return fmt.Errorf("the panel has %d pools", len(pools.Items))
 	}
-	if len(pools.Items) != 1 || len(sticks.Items) != 1 {
-		return fmt.Errorf("the panel has %d pools and %d sticks", len(pools.Items), len(sticks.Items))
+	stick, err := u.panelStick(ctx)
+	if err != nil {
+		return err
 	}
 	before, err := u.bootID(ctx)
 	if err != nil {
 		return err
 	}
-	if err := u.admin.change(ctx, "/core/usb-stick/"+sticks.Items[0].ID+"/actions/use_pool", map[string]string{"pool": pools.Items[0].ID}, time.Second); err != nil {
+	if err := u.admin.change(ctx, "/core/usb-stick/"+stick.ID+"/actions/use_pool", map[string]string{"pool": pools.Items[0].ID}, time.Second); err != nil {
 		return err
 	}
 	if err := u.startsAgain(ctx, before); err != nil {
@@ -401,19 +440,9 @@ func (u *USBRun) withData(ctx context.Context, degraded bool) error {
 		return err
 	}
 	// Whoever was signed in still is, so the panel's data came along.
-	var sticks struct {
-		Items []struct {
-			Status struct {
-				Data, Pool string
-				Present    bool
-			}
-		}
-	}
 	if err := until(ctx, "the panel doesn't see its stick", func() (bool, error) {
-		if err := u.admin.call(ctx, http.MethodGet, "/core/usb-stick", nil, &sticks); err != nil {
-			return false, err
-		}
-		return len(sticks.Items) == 1 && sticks.Items[0].Status.Pool == "tank" && sticks.Items[0].Status.Present, nil
+		stick, err := u.panelStick(ctx)
+		return stick.Status.Pool == "tank" && stick.Status.Image == st.Image && stick.Status.Present, err
 	}); err != nil {
 		return err
 	}
@@ -432,21 +461,28 @@ func (u *USBRun) withData(ctx context.Context, degraded bool) error {
 	return nil
 }
 
-// rename gives the server another name in the panel, which the stick keeps.
-func (u *USBRun) rename(ctx context.Context, name string) error {
-	var settings struct {
-		Items []struct {
-			ID   string
-			Spec map[string]any
-		}
-	}
+type networkSettings struct {
+	ID   string
+	Spec map[string]any
+}
+
+func (u *USBRun) networkSettings(ctx context.Context) (networkSettings, error) {
+	var settings struct{ Items []networkSettings }
 	if err := u.admin.call(ctx, http.MethodGet, "/network/settings", nil, &settings); err != nil {
-		return err
+		return networkSettings{}, err
 	}
 	if len(settings.Items) != 1 {
-		return fmt.Errorf("the panel has %d network settings", len(settings.Items))
+		return networkSettings{}, fmt.Errorf("the panel has %d network settings", len(settings.Items))
 	}
-	s := settings.Items[0]
+	return settings.Items[0], nil
+}
+
+// rename gives the server another name in the panel, which the stick keeps.
+func (u *USBRun) rename(ctx context.Context, name string) error {
+	s, err := u.networkSettings(ctx)
+	if err != nil {
+		return err
+	}
 	s.Spec["hostname"] = name
 	if err := u.admin.apply(ctx, http.MethodPut, "/network/settings/"+s.ID, map[string]any{"spec": s.Spec}, time.Second); err != nil {
 		return err
@@ -475,6 +511,12 @@ func (u *USBRun) restart(ctx context.Context) error {
 	if err := u.kept(ctx); err != nil {
 		return err
 	}
+	return u.reboot(ctx)
+}
+
+// reboot restarts the server as a person does, and checks that it comes
+// back with its data.
+func (u *USBRun) reboot(ctx context.Context) error {
 	before, err := u.bootID(ctx)
 	if err != nil {
 		return err
@@ -513,6 +555,158 @@ func (u *USBRun) pullStick(ctx context.Context) error {
 		return fmt.Errorf("without its stick: %w", err)
 	}
 	if err := u.plugIn(ctx, stickDevice()); err != nil {
+		return err
+	}
+	return u.kept(ctx)
+}
+
+// state is what the server's start found, with what has changed since.
+func (u *USBRun) state(ctx context.Context) (usb.State, error) {
+	raw, err := u.says(ctx, "cat "+system.StickStateFile)
+	if err != nil {
+		return usb.State{}, err
+	}
+	return usb.ParseState([]byte(raw))
+}
+
+// runs checks which image the server runs, and which it can go back to.
+func (u *USBRun) runs(ctx context.Context, image, previous string) (usb.State, error) {
+	st, err := u.state(ctx)
+	if err == nil && (st.Image != image || st.Previous != previous) {
+		err = fmt.Errorf("the server runs %s after %s, not %s after %s: %+v", st.Image, st.Previous, image, previous, st)
+	}
+	return st, err
+}
+
+// imageDir is where the files of an image are on the server.
+const imageDir = "/srv/image"
+
+// update has the server try another image, which it starts for good once
+// the panel says that it works.
+func (u *USBRun) update(ctx context.Context) error {
+	st, err := u.state(ctx)
+	if err != nil {
+		return err
+	}
+	u.first = st.Image
+	if err := u.ssh.CopyIn(ctx, u.c.USBUpdate, imageDir); err != nil {
+		return err
+	}
+	if _, err := u.says(ctx, "sudo racksail usb update "+imageDir); err != nil {
+		return err
+	}
+	if err := until(ctx, "the panel doesn't see the new image", func() (bool, error) {
+		stick, err := u.panelStick(ctx)
+		return stick.Status.Next == u.next.Version, err
+	}); err != nil {
+		return err
+	}
+	if err := u.reboot(ctx); err != nil {
+		return err
+	}
+	tried := time.Now()
+	if _, err := u.runs(ctx, u.next.Version, u.first); err != nil {
+		return err
+	}
+	if err := until(ctx, "the new image doesn't prove itself", func() (bool, error) {
+		stick, err := u.panelStick(ctx)
+		return err == nil && !stick.Status.Trial, err
+	}); err != nil {
+		return err
+	}
+	log.Printf("  the image proved itself %s after the panel was ready", time.Since(tried).Round(time.Second))
+	if err := u.rename(ctx, "nas-updated"); err != nil {
+		return err
+	}
+	if err := u.kept(ctx); err != nil {
+		return err
+	}
+	if err := u.reboot(ctx); err != nil {
+		return err
+	}
+	if st, err = u.runs(ctx, u.next.Version, u.first); err != nil {
+		return err
+	}
+	if st.Trial || st.Failed != "" {
+		return fmt.Errorf("the server still tries its new image: %+v", st)
+	}
+	return nil
+}
+
+// brokenImage makes an image of the one in imageDir whose Racksail can't
+// run, and that has a minute to prove itself instead of fifteen.
+const brokenImage = `set -eu
+dir=/srv/broken
+mkdir "$dir"
+racksail usb layer "$dir/root"
+printf '#!/bin/sh\nexit 1\n' >"$dir/root/usr/local/bin/racksail"
+sed -i 's/^OnActiveSec=.*/OnActiveSec=1min/' "$dir/root/etc/systemd/system/racksail-usb-guard.timer"
+mksquashfs "$dir/root" "$dir/racksail.squashfs" -comp zstd -noappend -no-progress -quiet -all-root
+ln "$1/vmlinuz" "$1/initrd" "$dir/"
+ln "$1"/debian-*.squashfs "$dir/debian.squashfs"
+racksail usb image --version "$2" --kernel "$3" "$dir"
+racksail usb update "$dir"
+`
+
+// brokenUpdate gives the server an image whose Racksail can't even run. It
+// must come back with the one it had, all by itself.
+func (u *USBRun) brokenUpdate(ctx context.Context) error {
+	broken := "99.0.0+" + usb.DebianDate(u.next.Version)
+	if out, err := u.ssh.Script(ctx, brokenImage, imageDir, broken, u.next.Kernel); err != nil {
+		return fmt.Errorf("making an image that doesn't work: %w: %s", err, out)
+	}
+	if err := u.reboot(ctx); err != nil {
+		return err
+	}
+	st, err := u.runs(ctx, u.next.Version, u.first)
+	if err != nil {
+		return err
+	}
+	if st.Failed != broken || st.Trial {
+		return fmt.Errorf("the server didn't try the image %s: %+v", broken, st)
+	}
+	return until(ctx, "the panel doesn't say that the image didn't work", func() (bool, error) {
+		stick, err := u.panelStick(ctx)
+		return stick.Status.WentBack != nil && stick.Status.WentBack.Image == broken && stick.Status.Next == "", err
+	})
+}
+
+// goBack has the panel start the image before. That one has an older
+// Racksail, so the panel has its settings from before the update.
+func (u *USBRun) goBack(ctx context.Context) error {
+	stick, err := u.panelStick(ctx)
+	if err != nil {
+		return err
+	}
+	before, err := u.bootID(ctx)
+	if err != nil {
+		return err
+	}
+	if err := u.admin.change(ctx, "/core/usb-stick/"+stick.ID+"/actions/go_back", nil, time.Second); err != nil {
+		return err
+	}
+	if err := u.startsAgain(ctx, before); err != nil {
+		return err
+	}
+	u.hostname = ""
+	if err := u.withData(ctx, false); err != nil {
+		return err
+	}
+	if _, err := u.runs(ctx, u.first, u.next.Version); err != nil {
+		return err
+	}
+	u.hostname = "nas-away"
+	s, err := u.networkSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if s.Spec["hostname"] != u.hostname {
+		return fmt.Errorf("the panel calls the server %v, not %s as before the update", s.Spec["hostname"], u.hostname)
+	}
+	if err := until(ctx, "the server doesn't get its settings from before the update", func() (bool, error) {
+		name, err := u.says(ctx, "hostname")
+		return name == u.hostname, err
+	}); err != nil {
 		return err
 	}
 	return u.kept(ctx)
