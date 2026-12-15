@@ -17582,7 +17582,7 @@
       "module": "core",
       "title": "USB stick",
       "plural": "usb-stick",
-      "description": "The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none.",
+      "description": "The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, which system image it starts, and whether the stick has everything it should. A server that was installed to a disk has none.",
       "prefix": "usb",
       "scope": "server",
       "path": "/api/v1/core/usb-stick",
@@ -17601,6 +17601,33 @@
           "risk": "high",
           "event": "core.usb_stick.moved",
           "hasInput": true
+        },
+        {
+          "name": "check_image",
+          "title": "Look for a new image",
+          "summary": "Look for a newer system image on the server's channel",
+          "description": "Looks through the releases on the channel of the update settings for a system image with newer updates from Debian, or with a newer Racksail, than the one the server runs, and checks its signature.",
+          "risk": "low",
+          "event": "core.usb_stick.checked"
+        },
+        {
+          "name": "install_image",
+          "title": "Put a new image on the stick",
+          "summary": "Put the image the last check found on the stick",
+          "description": "Downloads what the stick lacks of the image, checks it, and writes it to the stick beside the one the server runs. Nothing changes until the server restarts: it tries the new image then, and goes back to the one before by itself if it doesn't work.",
+          "risk": "medium",
+          "event": "core.usb_stick.image_installed",
+          "long": true,
+          "hasInput": true
+        },
+        {
+          "name": "go_back",
+          "title": "Go back to the image before",
+          "summary": "Restart the server into the other image on the stick",
+          "description": "Has the stick start the image before the one the server runs, and restarts the server into it. When that image has an earlier Racksail, the panel's own settings are the ones from before the update; what has changed since is kept on the data pool. Files, apps and their data stay as they are.",
+          "risk": "high",
+          "event": "core.usb_stick.went_back",
+          "destructive": true
         }
       ],
       "indexes": [],
@@ -17610,7 +17637,10 @@
         "core.usb_stick.deleted",
         "core.usb_stick.failed",
         "core.usb_stick.drifted",
-        "core.usb_stick.moved"
+        "core.usb_stick.moved",
+        "core.usb_stick.checked",
+        "core.usb_stick.image_installed",
+        "core.usb_stick.went_back"
       ],
       "ui": {
         "icon": "usb",
@@ -17679,6 +17709,82 @@
               "lastTransitionTime"
             ],
             "type": "object"
+          },
+          "SystemImage": {
+            "additionalProperties": false,
+            "properties": {
+              "built": {
+                "description": "When the image's Debian system was built",
+                "format": "date-time",
+                "type": "string"
+              },
+              "channel": {
+                "description": "The channel the release is on",
+                "enum": [
+                  "stable",
+                  "beta",
+                  "nightly"
+                ],
+                "type": "string"
+              },
+              "downloadBytes": {
+                "description": "How much of the image there is to download, in bytes",
+                "format": "int64",
+                "type": "integer"
+              },
+              "notesUrl": {
+                "description": "The release notes",
+                "type": "string"
+              },
+              "racksail": {
+                "description": "The version of Racksail in the image",
+                "examples": [
+                  "1.2.3"
+                ],
+                "type": "string"
+              },
+              "tag": {
+                "description": "The tag on GitHub of the release that has the image, such as v1.2.3+20261222",
+                "type": "string"
+              },
+              "version": {
+                "description": "The image's version: Racksail's and the day its Debian system was built",
+                "examples": [
+                  "1.2.3+20261222"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "tag",
+              "version",
+              "racksail",
+              "channel",
+              "built",
+              "downloadBytes"
+            ],
+            "type": "object"
+          },
+          "WentBack": {
+            "additionalProperties": false,
+            "properties": {
+              "byHand": {
+                "description": "Whether someone asked for it",
+                "type": "boolean"
+              },
+              "image": {
+                "description": "The image the server went back from",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Why it did, if the image started far enough to say so",
+                "type": "string"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -17687,6 +17793,23 @@
           "admin": {
             "description": "The login that administers the server over SSH and at its screen",
             "type": "string"
+          },
+          "available": {
+            "$ref": "#/$defs/SystemImage",
+            "description": "The newest system image on the server's channel, when it is newer than what the server runs"
+          },
+          "checkError": {
+            "description": "Why the last look for a newer image failed",
+            "type": "string"
+          },
+          "checkedAt": {
+            "description": "When a newer image was last looked for",
+            "format": "date-time",
+            "type": "string"
+          },
+          "chosen": {
+            "description": "Whether someone picked the image in the menu the stick starts with, so that the next start uses the other one again",
+            "type": "boolean"
           },
           "code": {
             "description": "The error code that translates the message, when it has one",
@@ -17729,6 +17852,13 @@
             "description": "Why the server's data didn't move to the pool chosen last; it stayed where it was",
             "type": "string"
           },
+          "next": {
+            "description": "The newer image on the stick, which the next start tries",
+            "examples": [
+              "1.2.3+20261222"
+            ],
+            "type": "string"
+          },
           "observedGeneration": {
             "description": "The generation the reconciler last acted on",
             "format": "int64",
@@ -17740,7 +17870,7 @@
             "type": "object"
           },
           "pending": {
-            "description": "Whether the stick lacks settings the server has, which are written once it is plugged in again",
+            "description": "Whether the stick lacks something the server has, which is written once it is plugged in again",
             "type": "boolean"
           },
           "phase": {
@@ -17766,6 +17896,21 @@
           "present": {
             "description": "Whether the stick is plugged in",
             "type": "boolean"
+          },
+          "previous": {
+            "description": "The other image on the stick, which the server can go back to",
+            "examples": [
+              "1.2.2+20261201"
+            ],
+            "type": "string"
+          },
+          "trial": {
+            "description": "Whether the server tries its image for the first time. Unless it works, the server goes back to the one before within fifteen minutes.",
+            "type": "boolean"
+          },
+          "wentBack": {
+            "$ref": "#/$defs/WentBack",
+            "description": "The last image the server went back from"
           }
         },
         "required": [
@@ -17774,6 +17919,24 @@
         "type": "object"
       },
       "inputs": {
+        "install_image": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "keepRacksail": {
+              "description": "Take only the image's Debian system, and keep the version of Racksail the server runs",
+              "type": "boolean"
+            },
+            "version": {
+              "description": "The image the last check found; empty takes it",
+              "examples": [
+                "1.2.3+20261222"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "use_pool": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
@@ -17785,6 +17948,97 @@
           },
           "required": [
             "pool"
+          ],
+          "type": "object"
+        }
+      },
+      "outputs": {
+        "check_image": {
+          "$defs": {
+            "SystemImage": {
+              "additionalProperties": false,
+              "properties": {
+                "built": {
+                  "description": "When the image's Debian system was built",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "channel": {
+                  "description": "The channel the release is on",
+                  "enum": [
+                    "stable",
+                    "beta",
+                    "nightly"
+                  ],
+                  "type": "string"
+                },
+                "downloadBytes": {
+                  "description": "How much of the image there is to download, in bytes",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "notesUrl": {
+                  "description": "The release notes",
+                  "type": "string"
+                },
+                "racksail": {
+                  "description": "The version of Racksail in the image",
+                  "examples": [
+                    "1.2.3"
+                  ],
+                  "type": "string"
+                },
+                "tag": {
+                  "description": "The tag on GitHub of the release that has the image, such as v1.2.3+20261222",
+                  "type": "string"
+                },
+                "version": {
+                  "description": "The image's version: Racksail's and the day its Debian system was built",
+                  "examples": [
+                    "1.2.3+20261222"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tag",
+                "version",
+                "racksail",
+                "channel",
+                "built",
+                "downloadBytes"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "available": {
+              "$ref": "#/$defs/SystemImage",
+              "description": "The newer image; empty when the server has the newest"
+            },
+            "running": {
+              "description": "The image the server runs",
+              "type": "string"
+            }
+          },
+          "required": [
+            "running"
+          ],
+          "type": "object"
+        },
+        "install_image": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "description": "The image the next start tries",
+              "type": "string"
+            }
+          },
+          "required": [
+            "image"
           ],
           "type": "object"
         }

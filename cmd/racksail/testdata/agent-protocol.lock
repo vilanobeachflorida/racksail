@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 4.1.0
+version 4.2.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -43,6 +43,8 @@ POST /v1/ops/ConfigureTimeSync in ?Racksail-Owner ?check sync sync.fallback sync
 POST /v1/ops/ConfigureTimeSync out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/ConfigureUpdates in ?Racksail-Owner ?check updates! updates.autoReboot updates.enabled! updates.hold updates.includeStable updates.origins updates.rebootTime
 POST /v1/ops/ConfigureUpdates out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/ConfirmImage in ?Racksail-Owner ?check problem
+POST /v1/ops/ConfirmImage out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/ConfirmNetworkConfig in ?Racksail-Owner ?check token!
 POST /v1/ops/ConfirmNetworkConfig out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/ConfirmRelease in ?Racksail-Owner ?check tag!
@@ -137,6 +139,8 @@ POST /v1/ops/GetNetworkState in ?Racksail-Owner ?check
 POST /v1/ops/GetNetworkState out hostname! interfaces! interfaces[].addresses interfaces[].addresses[].cidr! interfaces[].addresses[].dynamic interfaces[].addresses[].scope interfaces[].carrier! interfaces[].index! interfaces[].mac interfaces[].master interfaces[].mtu! interfaces[].name! interfaces[].networkFile interfaces[].setupState interfaces[].speedMbps interfaces[].type! interfaces[].up! routes! routes[].destination! routes[].gateway routes[].interface routes[].metric routes[].table
 POST /v1/ops/GetUplinkChange in ?Racksail-Owner ?check
 POST /v1/ops/GetUplinkChange out last last.by last.outcome! last.time! last.token! last.undone pending pending.by pending.deadline! pending.summary pending.token!
+POST /v1/ops/GoBackToImage in ?Racksail-Owner ?check
+POST /v1/ops/GoBackToImage out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/GrowArrayFilesystem in ?Racksail-Owner ?check mount! name!
 POST /v1/ops/GrowArrayFilesystem out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/ImportZpool in ?Racksail-Owner ?check mountpoint! name! readOnly
@@ -149,6 +153,8 @@ POST /v1/ops/InstallCertificate in ?Racksail-Owner ?check chain! group key! name
 POST /v1/ops/InstallCertificate out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/InstallConsoleScreen in ?Racksail-Owner ?check binary!
 POST /v1/ops/InstallConsoleScreen out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/InstallImage in ?Racksail-Owner ?check arch! downloadBytes folders! image! keepRacksail tag! trustedRootUrls!
+POST /v1/ops/InstallImage out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/InstallPackages in ?Racksail-Owner ?check packages! packages[].name! packages[].version
 POST /v1/ops/InstallPackages out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/InstallPlatformUnits in ?Racksail-Owner ?check binary!
@@ -302,7 +308,7 @@ POST /v1/ops/StartUnit out changed! effects effects[].action! effects[].contribu
 POST /v1/ops/StatPath in ?Racksail-Owner ?check path!
 POST /v1/ops/StatPath out exists! info info.changeTime info.gid! info.group! info.modTime! info.mode! info.owner! info.path! info.size! info.target info.uid!
 POST /v1/ops/StickStatus in ?Racksail-Owner ?check
-POST /v1/ops/StickStatus out admin degraded image! missing missing[].model missing[].serial! moveProblem pending! phase! pool pool.array pool.disks! pool.disks[].model pool.disks[].serial! pool.fsType! pool.mount pool.name! pool.options pool.type! pool.uuid! present! problem stick!
+POST /v1/ops/StickStatus out admin chosen degraded failed image! layers missing missing[].model missing[].serial! moveProblem next pending! phase! pool pool.array pool.disks! pool.disks[].model pool.disks[].serial! pool.fsType! pool.mount pool.name! pool.options pool.type! pool.uuid! present! previous problem stick! trial wentBack wentBack.byHand wentBack.image! wentBack.reason
 POST /v1/ops/StopArray in ?Racksail-Owner ?check name!
 POST /v1/ops/StopArray out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/StopBurnIn in ?Racksail-Owner ?check name!

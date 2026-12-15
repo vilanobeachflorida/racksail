@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -198,10 +199,12 @@ func TestAServerRunsFromAStick(t *testing.T) {
 		t.Error("the panel runs, and the pool isn't in its place")
 	}
 	noted := filepath.Join(s.cfg.Paths.State, setUpFile)
-	s.wait("everything to be set up again", func() bool {
-		data, err := os.ReadFile(noted)
-		return err == nil && strings.TrimSpace(string(data)) == facts().BootID
-	})
+	setUp := func() bool {
+		boot, image := lastSetUp(s.cfg.Paths.State)
+		f := facts()
+		return boot == f.BootID && image == f.Stick.Image
+	}
+	s.wait("everything to be set up again", setUp)
 	s.wait("the panel to notice", func() bool { return s.stick().Status.Pool == "tank" })
 	if st := s.stick().Status; st.Data != stick.DataPool || st.PoolID != pool || st.Admin != "anna" || st.MoveProblem != "" {
 		t.Errorf("the stick is %+v", st)
@@ -231,6 +234,63 @@ func TestAServerRunsFromAStick(t *testing.T) {
 	time.Sleep(time.Second)
 	if now, err := os.Stat(noted); err != nil || !now.ModTime().Equal(was.ModTime()) {
 		t.Errorf("everything was set up again though the server hadn't restarted (%v)", err)
+	}
+
+	// The first start of a new image is like any other, but that the
+	// package lists are from the time of the one before. Once all is back,
+	// the image has proved itself.
+	listed := func() (n int) {
+		for _, c := range s.machine.Calls() {
+			if c.Area == "packages" && c.Op == "update_index" {
+				n++
+			}
+		}
+		return n
+	}
+	lists := listed()
+	if err := s.machine.PutImage(ctx, "1.0.0+20261222"); err != nil {
+		t.Fatal(err)
+	}
+	s.machine.Reboot()
+	s.restart()
+	if f := facts(); f.Stick.Image != "1.0.0+20261222" {
+		t.Fatalf("the server runs %+v", f.Stick)
+	}
+	s.wait("everything to be set up on the new image", setUp)
+	if n := listed() - lists; n != 1 {
+		t.Errorf("the package lists were downloaded %d times for the new image", n)
+	}
+	s.restart()
+	s.wait("the new image to prove itself", func() bool { st := s.stick().Status; return st.Image == "1.0.0+20261222" && !st.Trial })
+	if st, _, err := usb.ReadState(ctx, s.machine.Backend().Files); err != nil || st.Trial {
+		t.Errorf("the server is %+v (%v)", st, err)
+	}
+}
+
+// A new image isn't one that works while a part of the panel doesn't, or
+// before everything had time to come back.
+func TestWhatAnImageNeedsToWork(t *testing.T) {
+	dir := t.TempDir()
+	f := system.MachineFacts{BootID: "now", BootTime: time.Now(), Stick: &system.StickFact{Image: "1.0.0+20261222"}}
+	var broken error
+	works := imageWorks(func(context.Context) error { return broken }, func(context.Context) (system.MachineFacts, error) { return f, nil }, dir)
+	if err := works(t.Context()); err == nil || !strings.Contains(err.Error(), "set up again") {
+		t.Errorf("right after the start: %v", err)
+	}
+	// What can't be set up doesn't count for ever.
+	f.BootTime = time.Now().Add(-settleTime - time.Second)
+	if err := works(t.Context()); err != nil {
+		t.Errorf("after a while: %v", err)
+	}
+	f.BootTime = time.Now()
+	if err := os.WriteFile(filepath.Join(dir, setUpFile), []byte("now\n1.0.0+20261222\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := works(t.Context()); err != nil {
+		t.Errorf("with everything back: %v", err)
+	}
+	if broken = errors.New("database: it can't be opened"); !errors.Is(works(t.Context()), broken) {
+		t.Error("the panel is broken, and the image works")
 	}
 }
 

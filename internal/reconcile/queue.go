@@ -37,6 +37,9 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 		}()
 	}
 	if r.Rebuilt != nil {
+		if r.Rebuilding != nil {
+			r.Rebuilding(ctx)
+		}
 		r.SetUp(ctx, TurnModules)
 		r.SetUp(ctx, TurnRest)
 		if ctx.Err() == nil {

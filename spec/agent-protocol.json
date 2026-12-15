@@ -3415,6 +3415,17 @@
         ],
         "type": "object"
       },
+      "ConfirmImageInput": {
+        "additionalProperties": false,
+        "properties": {
+          "problem": {
+            "description": "What still speaks against the image, as the panel sees it; empty once all is well",
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ConfirmNetworkInput": {
         "additionalProperties": false,
         "properties": {
@@ -11101,6 +11112,60 @@
         },
         "required": [
           "archive"
+        ],
+        "type": "object"
+      },
+      "InstallImageInput": {
+        "additionalProperties": false,
+        "properties": {
+          "arch": {
+            "description": "The server's architecture, such as amd64",
+            "type": "string"
+          },
+          "downloadBytes": {
+            "description": "About how much there is to download, for the preview",
+            "format": "int64",
+            "type": "integer"
+          },
+          "folders": {
+            "description": "The folders the release's files can be downloaded from, mirrors first",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "image": {
+            "description": "The image's version, such as 1.2.3+20261222",
+            "type": "string"
+          },
+          "keepRacksail": {
+            "description": "Put the Racksail that runs in the place of the image's own, so that only Debian changes",
+            "type": "boolean"
+          },
+          "tag": {
+            "description": "The release's tag, such as v1.2.3 or v1.2.3+20261222",
+            "type": "string"
+          },
+          "trustedRootUrls": {
+            "description": "Where Sigstore's trusted root, which the agent pins, can be downloaded",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "tag",
+          "image",
+          "arch",
+          "folders",
+          "trustedRootUrls"
         ],
         "type": "object"
       },
@@ -21133,13 +21198,31 @@
             "description": "The login that administers the server over SSH and at its screen",
             "type": "string"
           },
+          "chosen": {
+            "description": "Whether someone picked this image in the menu the stick starts with, so that the next start uses the other one",
+            "type": "boolean"
+          },
           "degraded": {
             "description": "Whether the data pool runs without one of its disks",
             "type": "boolean"
           },
+          "failed": {
+            "description": "The last image the stick tried, if the server gave up on it",
+            "type": "string"
+          },
           "image": {
             "description": "The image it runs",
             "type": "string"
+          },
+          "layers": {
+            "description": "The files that image is made of, each named after its kind and its checksum",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "missing": {
             "description": "The disks of the pool with the server's data that aren't connected now",
@@ -21153,6 +21236,10 @@
           },
           "moveProblem": {
             "description": "Why the server's data didn't move to the pool chosen last; it stayed where it was",
+            "type": "string"
+          },
+          "next": {
+            "description": "The image the next start tries, when it is another one",
             "type": "string"
           },
           "pending": {
@@ -21176,6 +21263,10 @@
             "description": "Whether the stick is plugged in",
             "type": "boolean"
           },
+          "previous": {
+            "description": "The image the server can go back to",
+            "type": "string"
+          },
           "problem": {
             "description": "Why the data pool can't be used, when its disks are there",
             "type": "string"
@@ -21183,6 +21274,14 @@
           "stick": {
             "description": "The file system of the stick the server started from",
             "type": "string"
+          },
+          "trial": {
+            "description": "Whether the server tries this image for the first time, and goes back to the one before unless it proves itself",
+            "type": "boolean"
+          },
+          "wentBack": {
+            "$ref": "#/components/schemas/WentBack",
+            "description": "The last image the server went back from, and why"
           }
         },
         "required": [
@@ -23926,6 +24025,27 @@
         ],
         "type": "object"
       },
+      "WentBack": {
+        "additionalProperties": false,
+        "properties": {
+          "byHand": {
+            "description": "Whether someone asked for it",
+            "type": "boolean"
+          },
+          "image": {
+            "description": "The image the server went back from",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it did, if the image started far enough to say so",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "type": "object"
+      },
       "WriteFileInput": {
         "additionalProperties": false,
         "properties": {
@@ -24308,7 +24428,7 @@
   "info": {
     "description": "The typed operations the panel can ask the agent to run. Every operation validates its input and is idempotent; with check=true it reports what it would change without changing anything. Every call is recorded in the agent's audit trail. Streams move data too large for JSON, such as Btrfs send streams.",
     "title": "Racksail agent protocol",
-    "version": "4.1.0"
+    "version": "4.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -26504,6 +26624,119 @@
           }
         },
         "summary": "Configure automatic security updates",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/ConfirmImage": {
+      "post": {
+        "description": "On a server that runs from a USB stick and tries a new image, has the stick start that image from now on, with the one before it as the way back. With the stick pulled out, it is told once it is plugged in again. A server that doesn't confirm its image within fifteen minutes restarts into the one before. With a problem nothing is confirmed, and the problem is kept as the reason should it come to that.",
+        "operationId": "ConfirmImage",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmImageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Confirm that a new system image works",
         "tags": [
           "core"
         ]
@@ -31808,6 +32041,119 @@
         ]
       }
     },
+    "/v1/ops/GoBackToImage": {
+      "post": {
+        "description": "On a server that runs from a USB stick, has the stick start the image before the one that runs, and restarts the server a few seconds later. When that image has an earlier Racksail, the panel gets its database back as that one left it. The stick must be plugged in.",
+        "operationId": "GoBackToImage",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Start the system image before again",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/GrowArrayFilesystem": {
       "post": {
         "description": "Grows the XFS or ext4 filesystem on an array to fill it, once the array grew onto another member and finished reshaping. Does nothing while the array reshapes, when it is read-only, or when the filesystem fills it already.",
@@ -32480,6 +32826,119 @@
           }
         },
         "summary": "Show Racksail's status on the console and at SSH logins",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/InstallImage": {
+      "post": {
+        "description": "On a server that runs from a USB stick, downloads what its stick lacks of a release's system image, checks it against the image's description and that against its Sigstore signature by Racksail's release workflow, and writes it beside the images the stick has. The next start tries it, and goes back to the one before unless it proves itself within fifteen minutes. The running system stays as it is.",
+        "operationId": "InstallImage",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallImageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put a new system image on the USB stick",
         "tags": [
           "core"
         ]

@@ -7,11 +7,14 @@ package stick
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // USBStickSpec is what can be set about the stick.
@@ -41,7 +44,45 @@ type USBStickStatus struct {
 	MoveProblem string `json:"moveProblem,omitempty" doc:"Why the server's data didn't move to the pool chosen last; it stayed where it was"`
 	Admin       string `json:"admin,omitempty" doc:"The login that administers the server over SSH and at its screen"`
 	Present     bool   `json:"present" doc:"Whether the stick is plugged in"`
-	Pending     bool   `json:"pending,omitempty" doc:"Whether the stick lacks settings the server has, which are written once it is plugged in again"`
+	Pending     bool   `json:"pending,omitempty" doc:"Whether the stick lacks something the server has, which is written once it is plugged in again"`
+	// Available is nil when the server has the newest image.
+	Available  *updates.SystemImage `json:"available,omitempty" doc:"The newest system image on the server's channel, when it is newer than what the server runs"`
+	CheckedAt  *time.Time           `json:"checkedAt,omitempty" doc:"When a newer image was last looked for"`
+	CheckError string               `json:"checkError,omitempty" doc:"Why the last look for a newer image failed"`
+	// Next runs after the next restart, unless it doesn't work.
+	Next     string        `json:"next,omitempty" doc:"The newer image on the stick, which the next start tries" example:"1.2.3+20261222"`
+	Previous string        `json:"previous,omitempty" doc:"The other image on the stick, which the server can go back to" example:"1.2.2+20261201"`
+	Trial    bool          `json:"trial,omitempty" doc:"Whether the server tries its image for the first time. Unless it works, the server goes back to the one before within fifteen minutes."`
+	Chosen   bool          `json:"chosen,omitempty" doc:"Whether someone picked the image in the menu the stick starts with, so that the next start uses the other one again"`
+	WentBack *usb.WentBack `json:"wentBack,omitempty" doc:"The last image the server went back from"`
+}
+
+// UseImageInput names the image to put on the stick.
+type UseImageInput struct {
+	// Version must be the one the last look found, so that one that
+	// appeared since isn't installed unseen.
+	Version string `json:"version,omitempty" doc:"The image the last check found; empty takes it" example:"1.2.3+20261222"`
+	// KeepRacksail is how Debian's updates come without a new Racksail.
+	KeepRacksail bool `json:"keepRacksail,omitempty" doc:"Take only the image's Debian system, and keep the version of Racksail the server runs"`
+}
+
+// Validate implements the check every action input gets.
+func (in UseImageInput) Validate() error {
+	if in.Version != "" && !system.ValidImageVersion(in.Version) {
+		return i18n.Invalid(i18n.Field("input.version", i18n.ErrBadValue, "reason", "use an image's version such as 1.2.3+20261222"))
+	}
+	return nil
+}
+
+// FoundImage is what a look for a newer image found.
+type FoundImage struct {
+	Running   string               `json:"running" doc:"The image the server runs"`
+	Available *updates.SystemImage `json:"available,omitempty" doc:"The newer image; empty when the server has the newest"`
+}
+
+// NextImage is what putting an image on the stick did.
+type NextImage struct {
+	Image string `json:"image" doc:"The image the next start tries"`
 }
 
 // UsePoolInput names the pool the server's own data goes on.
@@ -64,6 +105,10 @@ var (
 	ErrNoStorage = i18n.Define("stick.no_storage", http.StatusConflict, "Turn the storage module on first. It makes the pool the server keeps its own data on.")
 	ErrSamePool  = i18n.Define("stick.same_pool", http.StatusConflict, "The server keeps its own data on the pool {pool} already.")
 	ErrLogin     = i18n.Define("stick.login", http.StatusUnprocessableEntity, "The login needs a password or an SSH key to sign in with.")
+	ErrAway      = i18n.Define("stick.away", http.StatusConflict, "The USB stick isn't plugged in. Plug it in first.")
+	ErrNotKept   = i18n.Define("stick.not_kept", http.StatusConflict, "Choose a pool for the server's own data first. Until then a restart forgets everything.")
+	ErrNoOther   = i18n.Define("stick.no_other_image", http.StatusConflict, "The stick has no other image to go back to.")
+	ErrTrial     = i18n.Define("stick.trial", http.StatusConflict, "The server is still trying the image {image}. Wait until it has proved itself.")
 )
 
 // Kind is core.usb_stick.
@@ -71,13 +116,28 @@ var Kind = store.Define[USBStickSpec, USBStickStatus](store.KindInfo{
 	Name: "core.usb_stick", Prefix: "usb", Scope: store.ScopeServer, Singleton: true,
 	Title: "USB stick", Plural: "usb-stick",
 	Description: "The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, " +
-		"and whether the stick has everything it should. A server that was installed to a disk has none.",
+		"which system image it starts, and whether the stick has everything it should. A server that was installed to a disk has none.",
 	Actions: []store.Action{{
 		Name: "use_pool", Title: "Keep the server's data on a pool", ChangeTitle: "Move the server's own data to a pool", Summary: "Choose the pool that keeps the server's own data",
 		Description: "Moves everything the server has to remember to a pool: Racksail's settings and users, its logs, and what its services and apps keep outside their " +
 			"own volumes. It goes into a folder of its own, and the pool's other files stay as they are. The server restarts for it, which takes a few minutes, or " +
 			"longer when there is much to move. If it doesn't work, the data stays where it was. An SSD suits it best, since it is written to all the time and hard disks won't sleep.",
 		Risk: store.RiskHigh, Input: UsePoolInput{}, Past: "moved",
+	}, {
+		Name: "check_image", Title: "Look for a new image", ChangeTitle: "Look for a new system image", Summary: "Look for a newer system image on the server's channel",
+		Description: "Looks through the releases on the channel of the update settings for a system image with newer updates from Debian, or with a newer Racksail, " +
+			"than the one the server runs, and checks its signature.",
+		Risk: store.RiskLow, Output: FoundImage{}, Past: "checked",
+	}, {
+		Name: "install_image", Title: "Put a new image on the stick", ChangeTitle: "Put a new system image on the USB stick", Summary: "Put the image the last check found on the stick",
+		Description: "Downloads what the stick lacks of the image, checks it, and writes it to the stick beside the one the server runs. Nothing changes until the server " +
+			"restarts: it tries the new image then, and goes back to the one before by itself if it doesn't work.",
+		Risk: store.RiskMedium, Input: UseImageInput{}, Output: NextImage{}, Long: true, Past: "image_installed",
+	}, {
+		Name: "go_back", Title: "Go back to the image before", ChangeTitle: "Go back to the system image before", Summary: "Restart the server into the other image on the stick",
+		Description: "Has the stick start the image before the one the server runs, and restarts the server into it. When that image has an earlier Racksail, the panel's own " +
+			"settings are the ones from before the update; what has changed since is kept on the data pool. Files, apps and their data stay as they are.",
+		Risk: store.RiskHigh, Destructive: true, Past: "went_back",
 	}},
 	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskLow},
 	UI: store.UIHints{
@@ -92,11 +152,15 @@ var (
 	EventBack    = events.Type{Name: "core.usb_stick.back", Description: "The USB stick the server runs from was plugged in again.", Severity: events.SeverityInfo, Data: USBStickStatus{}}
 	EventMoved   = events.Type{Name: "core.usb_stick.data_moved", Description: "The server's own data moved to a pool.", Severity: events.SeverityNotice, Data: USBStickStatus{}}
 	EventStayed  = events.Type{Name: "core.usb_stick.move_failed", Description: "The server's own data couldn't be moved to a pool, and stayed where it was.", Severity: events.SeverityError, Data: USBStickStatus{}}
+	EventFound   = events.Type{Name: "core.usb_stick.image_found", Description: "A check found a newer system image for a server that runs from a USB stick.", Severity: events.SeverityNotice, Data: USBStickStatus{}}
+	EventReady   = events.Type{Name: "core.usb_stick.image_ready", Description: "A newer system image is on the USB stick the server runs from, and the next start tries it.", Severity: events.SeverityNotice, Data: USBStickStatus{}}
+	EventWorks   = events.Type{Name: "core.usb_stick.image_works", Description: "A server that runs from a USB stick started a new system image, and it works.", Severity: events.SeverityNotice, Data: USBStickStatus{}}
+	EventFailed  = events.Type{Name: "core.usb_stick.image_failed", Description: "A new system image didn't work, so the server went back to the one before.", Severity: events.SeverityError, Data: USBStickStatus{}}
 )
 
 func init() {
 	store.RegisterKind(Kind)
-	for _, t := range []events.Type{EventMissing, EventBack, EventMoved, EventStayed} {
+	for _, t := range []events.Type{EventMissing, EventBack, EventMoved, EventStayed, EventFound, EventReady, EventWorks, EventFailed} {
 		events.RegisterType(t)
 	}
 }

@@ -19266,7 +19266,7 @@
       },
       "CoreUsbStick": {
         "additionalProperties": false,
-        "description": "USB stick: The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none.",
+        "description": "USB stick: The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, which system image it starts, and whether the stick has everything it should. A server that was installed to a disk has none.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -28363,6 +28363,23 @@
         },
         "required": [
           "fix"
+        ],
+        "type": "object"
+      },
+      "FoundImage": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "$ref": "#/components/schemas/SystemImage",
+            "description": "The newer image; empty when the server has the newest"
+          },
+          "running": {
+            "description": "The image the server runs",
+            "type": "string"
+          }
+        },
+        "required": [
+          "running"
         ],
         "type": "object"
       },
@@ -53161,6 +53178,19 @@
         ],
         "type": "object"
       },
+      "NextImage": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "description": "The image the next start tries",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "type": "object"
+      },
       "Notice": {
         "additionalProperties": false,
         "properties": {
@@ -67434,6 +67464,61 @@
         ],
         "type": "object"
       },
+      "SystemImage": {
+        "additionalProperties": false,
+        "properties": {
+          "built": {
+            "description": "When the image's Debian system was built",
+            "format": "date-time",
+            "type": "string"
+          },
+          "channel": {
+            "description": "The channel the release is on",
+            "enum": [
+              "stable",
+              "beta",
+              "nightly"
+            ],
+            "type": "string"
+          },
+          "downloadBytes": {
+            "description": "How much of the image there is to download, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "notesUrl": {
+            "description": "The release notes",
+            "type": "string"
+          },
+          "racksail": {
+            "description": "The version of Racksail in the image",
+            "examples": [
+              "1.2.3"
+            ],
+            "type": "string"
+          },
+          "tag": {
+            "description": "The tag on GitHub of the release that has the image, such as v1.2.3+20261222",
+            "type": "string"
+          },
+          "version": {
+            "description": "The image's version: Racksail's and the day its Debian system was built",
+            "examples": [
+              "1.2.3+20261222"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "version",
+          "racksail",
+          "channel",
+          "built",
+          "downloadBytes"
+        ],
+        "type": "object"
+      },
       "TargetsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -68212,6 +68297,23 @@
             "description": "The login that administers the server over SSH and at its screen",
             "type": "string"
           },
+          "available": {
+            "$ref": "#/components/schemas/SystemImage",
+            "description": "The newest system image on the server's channel, when it is newer than what the server runs"
+          },
+          "checkError": {
+            "description": "Why the last look for a newer image failed",
+            "type": "string"
+          },
+          "checkedAt": {
+            "description": "When a newer image was last looked for",
+            "format": "date-time",
+            "type": "string"
+          },
+          "chosen": {
+            "description": "Whether someone picked the image in the menu the stick starts with, so that the next start uses the other one again",
+            "type": "boolean"
+          },
           "code": {
             "description": "The error code that translates the message, when it has one",
             "type": "string"
@@ -68253,6 +68355,13 @@
             "description": "Why the server's data didn't move to the pool chosen last; it stayed where it was",
             "type": "string"
           },
+          "next": {
+            "description": "The newer image on the stick, which the next start tries",
+            "examples": [
+              "1.2.3+20261222"
+            ],
+            "type": "string"
+          },
           "observedGeneration": {
             "description": "The generation the reconciler last acted on",
             "format": "int64",
@@ -68264,7 +68373,7 @@
             "type": "object"
           },
           "pending": {
-            "description": "Whether the stick lacks settings the server has, which are written once it is plugged in again",
+            "description": "Whether the stick lacks something the server has, which is written once it is plugged in again",
             "type": "boolean"
           },
           "phase": {
@@ -68290,6 +68399,21 @@
           "present": {
             "description": "Whether the stick is plugged in",
             "type": "boolean"
+          },
+          "previous": {
+            "description": "The other image on the stick, which the server can go back to",
+            "examples": [
+              "1.2.2+20261201"
+            ],
+            "type": "string"
+          },
+          "trial": {
+            "description": "Whether the server tries its image for the first time. Unless it works, the server goes back to the one before within fifteen minutes.",
+            "type": "boolean"
+          },
+          "wentBack": {
+            "$ref": "#/components/schemas/WentBack",
+            "description": "The last image the server went back from"
           }
         },
         "required": [
@@ -68634,6 +68758,23 @@
         "required": [
           "resources"
         ],
+        "type": "object"
+      },
+      "UseImageInput": {
+        "additionalProperties": false,
+        "properties": {
+          "keepRacksail": {
+            "description": "Take only the image's Debian system, and keep the version of Racksail the server runs",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The image the last check found; empty takes it",
+            "examples": [
+              "1.2.3+20261222"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "UseLinkInput": {
@@ -75694,6 +75835,27 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "WentBack": {
+        "additionalProperties": false,
+        "properties": {
+          "byHand": {
+            "description": "Whether someone asked for it",
+            "type": "boolean"
+          },
+          "image": {
+            "description": "The image the server went back from",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it did, if the image started far enough to say so",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
         "type": "object"
       },
       "Window": {
@@ -109485,7 +109647,7 @@
     },
     "/api/v1/core/usb-stick": {
       "get": {
-        "description": "The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none. Lists the usb stick you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, which system image it starts, and whether the stick has everything it should. A server that was installed to a disk has none. Lists the usb stick you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listCoreUsbStick",
         "parameters": [
           {
@@ -109619,7 +109781,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, which system image it starts, and whether the stick has everything it should. A server that was installed to a disk has none. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createCoreUsbStick",
         "parameters": [
           {
@@ -109909,7 +110071,7 @@
         "x-racksail-risk": "low"
       },
       "get": {
-        "description": "Returns one USB stick: its settings (spec), and what Racksail last saw of it (status). The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none.",
+        "description": "Returns one USB stick: its settings (spec), and what Racksail last saw of it (status). The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, which system image it starts, and whether the stick has everything it should. A server that was installed to a disk has none.",
         "operationId": "getCoreUsbStick",
         "parameters": [
           {
@@ -110059,6 +110221,273 @@
         "x-racksail-operation": "update",
         "x-racksail-permission": "core.usb_stick.update",
         "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/core/usb-stick/{id}/actions/check_image": {
+      "post": {
+        "description": "Looks through the releases on the channel of the update settings for a system image with newer updates from Debian, or with a newer Racksail, than the one the server runs, and checks its signature. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "checkImageCoreUsbStick",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Look for a newer system image on the server's channel",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "check_image",
+        "x-racksail-output": {
+          "$ref": "#/components/schemas/FoundImage"
+        },
+        "x-racksail-permission": "core.usb_stick.check_image",
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/core/usb-stick/{id}/actions/go_back": {
+      "post": {
+        "description": "Has the stick start the image before the one the server runs, and restarts the server into it. When that image has an earlier Racksail, the panel's own settings are the ones from before the update; what has changed since is kept on the data pool. Files, apps and their data stay as they are. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "goBackCoreUsbStick",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Restart the server into the other image on the stick",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "go_back",
+        "x-racksail-permission": "core.usb_stick.go_back",
+        "x-racksail-risk": "high"
+      }
+    },
+    "/api/v1/core/usb-stick/{id}/actions/install_image": {
+      "post": {
+        "description": "Downloads what the stick lacks of the image, checks it, and writes it to the stick beside the one the server runs. Nothing changes until the server restarts: it tries the new image then, and goes back to the one before by itself if it doesn't work. It runs as a job: the answer is 202 with the change set, whose job reports progress.",
+        "operationId": "installImageCoreUsbStick",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseImageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Put the image the last check found on the stick",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-long": true,
+        "x-racksail-operation": "install_image",
+        "x-racksail-output": {
+          "$ref": "#/components/schemas/NextImage"
+        },
+        "x-racksail-permission": "core.usb_stick.install_image",
         "x-racksail-risk": "medium"
       }
     },

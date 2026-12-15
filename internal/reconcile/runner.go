@@ -70,8 +70,11 @@ type Runner struct {
 	// The pools' turns are the caller's, with SetUp, before it starts
 	// anything that may use them.
 	Rebuilt func()
-	Log     *slog.Logger
-	Now     func() time.Time
+	// Rebuilding, when it is set too, comes before the modules' turn: it
+	// gets ready what their packages need.
+	Rebuilding func(ctx context.Context)
+	Log        *slog.Logger
+	Now        func() time.Time
 
 	locks  keyLocks
 	limits limits

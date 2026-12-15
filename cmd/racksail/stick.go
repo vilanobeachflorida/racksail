@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -11,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -102,8 +102,18 @@ func serveWaiting(ctx context.Context, cfg config.Config, st usb.State, client a
 }
 
 // setUpFile in the panel's state directory names the start of the server
-// after which everything was last set up.
+// after which everything was last set up, and the image it started.
 const setUpFile = "set-up-after"
+
+// lastSetUp reads it. Both are empty when nothing was set up yet.
+func lastSetUp(stateDir string) (boot, image string) {
+	data, err := os.ReadFile(filepath.Join(stateDir, setUpFile))
+	if err != nil {
+		return "", ""
+	}
+	boot, image, _ = strings.Cut(strings.TrimSpace(string(data)), "\n")
+	return boot, image
+}
 
 // startedFromStick reports whether the server started from its USB stick
 // since everything was last set up.
@@ -111,8 +121,8 @@ func startedFromStick(f system.MachineFacts, stateDir string) bool {
 	if f.Stick == nil {
 		return false
 	}
-	last, err := os.ReadFile(filepath.Join(stateDir, setUpFile))
-	return err != nil || string(bytes.TrimSpace(last)) != f.BootID
+	boot, _ := lastSetUp(stateDir)
+	return boot != f.BootID
 }
 
 // setUpAgain brings back what the panel set up on a server that runs from a
@@ -121,7 +131,7 @@ func startedFromStick(f system.MachineFacts, stateDir string) bool {
 // its configuration. The pools come first, here, since the modules about to
 // start may need them; the runner does the rest once it runs. A server with
 // a system disk still has everything, and nothing happens there.
-func setUpAgain(ctx context.Context, facts func(context.Context) (system.MachineFacts, error), manager *modules.Manager, runner *reconcile.Runner, stateDir string, log *slog.Logger) error {
+func setUpAgain(ctx context.Context, client agent.Client, facts func(context.Context) (system.MachineFacts, error), manager *modules.Manager, runner *reconcile.Runner, stateDir string, log *slog.Logger) error {
 	f, err := facts(ctx)
 	if err != nil || !startedFromStick(f, stateDir) {
 		return err
@@ -132,11 +142,51 @@ func setUpAgain(ctx context.Context, facts func(context.Context) (system.Machine
 	log.Info("the server started from its USB stick, so everything is set up again", "image", f.Stick.Image)
 	runner.SetUp(ctx, reconcile.TurnPools)
 	runner.SetUp(ctx, reconcile.TurnUnions)
+	if _, image := lastSetUp(stateDir); image != "" && image != f.Stick.Image {
+		// The package lists on the pool are from the time of the image
+		// before. What this one has may be newer than anything they know,
+		// and then nothing that needs it can be installed.
+		runner.Rebuilding = func(ctx context.Context) {
+			ctx, cancel := context.WithTimeout(ctx, listsTime)
+			defer cancel()
+			if _, err := agent.UpdatePackageIndex.Call(ctx, client, agent.Empty{}, agent.CallOptions{}); err != nil {
+				log.Warn("downloading the package lists for the new system image", "error", err)
+			}
+		}
+	}
 	runner.Rebuilt = func() {
-		if err := os.WriteFile(filepath.Join(stateDir, setUpFile), []byte(f.BootID+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(stateDir, setUpFile), []byte(f.BootID+"\n"+f.Stick.Image+"\n"), 0o600); err != nil {
 			log.Warn("noting that everything is set up again", "error", err)
 		}
 		log.Info("everything is set up again")
 	}
 	return nil
+}
+
+const (
+	// listsTime is how long downloading the package lists may keep the
+	// modules waiting.
+	listsTime = 3 * time.Minute
+	// settleTime is how long a new image is given to have everything set up
+	// again before it counts as working without: an app that doesn't start
+	// may have nothing to do with the image.
+	settleTime = 8 * time.Minute
+)
+
+// imageWorks says what still speaks against a new system image: a part of
+// the panel that doesn't work, or what isn't set up again yet.
+func imageWorks(panel func(context.Context) error, facts func(context.Context) (system.MachineFacts, error), stateDir string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if err := panel(ctx); err != nil {
+			return err
+		}
+		f, err := facts(ctx)
+		if err != nil {
+			return err
+		}
+		if startedFromStick(f, stateDir) && time.Since(f.BootTime) < settleTime {
+			return errors.New("not everything the server runs is set up again yet")
+		}
+		return nil
+	}
 }

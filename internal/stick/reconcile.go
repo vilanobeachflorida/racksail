@@ -9,6 +9,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
 )
 
 // Reconciler returns the reconciler of core.usb_stick.
@@ -35,16 +36,50 @@ func (r reconciler) Apply(ctx context.Context, obj *store.Object[USBStickSpec, U
 	if err != nil {
 		return obj.Status, err
 	}
-	st.Status = obj.Status.Status
+	st = st.over(obj.Status)
 	err = reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.s.opts.Now())
 	r.s.announce(ctx, obj.ID, obj.Status, st)
 	return st, err
 }
 
 func (r reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
-	if req.Action != "use_pool" {
-		return reconcile.ActionPlan{}, errNoAction
+	if req.Facts.Stick == nil {
+		return reconcile.ActionPlan{}, ErrNoStick.New()
 	}
+	switch req.Action {
+	case "use_pool":
+		return r.planUsePool(ctx, req)
+	case "check_image":
+		return reconcile.ActionPlan{}, nil
+	case "install_image":
+		return r.planInstallImage(ctx, req)
+	case "go_back":
+		st, err := statusOf(req)
+		switch {
+		case err != nil:
+			return reconcile.ActionPlan{}, err
+		case st.Data != DataPool:
+			return reconcile.ActionPlan{}, ErrNotKept.New()
+		case st.Previous == "":
+			return reconcile.ActionPlan{}, ErrNoOther.New()
+		case !st.Present:
+			return reconcile.ActionPlan{}, ErrAway.New()
+		}
+		step := agent.GoBackToImage.Titled("Start the image "+st.Previous+" again and restart", agent.Empty{})
+		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
+	}
+	return reconcile.ActionPlan{}, errNoAction
+}
+
+func statusOf(req reconcile.ActionRequest) (USBStickStatus, error) {
+	var st USBStickStatus
+	if len(req.Resource.Status) == 0 {
+		return st, nil
+	}
+	return st, json.Unmarshal(req.Resource.Status, &st)
+}
+
+func (r reconciler) planUsePool(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
 	var in UsePoolInput
 	if err := json.Unmarshal(req.Input, &in); err != nil {
 		return reconcile.ActionPlan{}, err
@@ -66,4 +101,65 @@ func (r reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest)
 	}
 	step := agent.MoveServerData.Titled("Move the server's own data to "+pool.Name+" and restart", agent.ServerDataInput{Pool: pool.Name, Mount: pool.Place})
 	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
+}
+
+// wantedImage is the image an install_image asks for, as the last look
+// found it.
+func wantedImage(req reconcile.ActionRequest) (updates.SystemImage, UseImageInput, error) {
+	var in UseImageInput
+	if len(req.Input) > 0 {
+		if err := json.Unmarshal(req.Input, &in); err != nil {
+			return updates.SystemImage{}, in, err
+		}
+	}
+	st, err := statusOf(req)
+	switch {
+	case err != nil:
+		return updates.SystemImage{}, in, err
+	case st.Data != DataPool:
+		return updates.SystemImage{}, in, ErrNotKept.New()
+	case st.Trial:
+		return updates.SystemImage{}, in, ErrTrial.New("image", st.Image)
+	case st.Available == nil:
+		return updates.SystemImage{}, in, updates.ErrNothingToInstall.New()
+	case in.Version != "" && in.Version != st.Available.Version:
+		return updates.SystemImage{}, in, updates.ErrStaleCheck.New("found", st.Available.Version, "version", in.Version)
+	case !st.Present:
+		return updates.SystemImage{}, in, ErrAway.New()
+	}
+	return *st.Available, in, nil
+}
+
+func (r reconciler) planInstallImage(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	image, in, err := wantedImage(req)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	effects, err := r.s.opts.Images.PlanImage(ctx, image, in.KeepRacksail)
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: effects}}, err
+}
+
+// ApplyAction looks for images and puts them on the stick.
+func (r reconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	switch req.Action {
+	case "check_image":
+		return r.s.CheckImage(ctx)
+	case "install_image":
+		image, in, err := wantedImage(req)
+		if err != nil {
+			return nil, err
+		}
+		if err := r.s.opts.Images.InstallImage(ctx, image, in.KeepRacksail, agent.CallOptions{Owner: req.Resource.ID}); err != nil {
+			return nil, err
+		}
+		if err := r.s.Refresh(ctx); err != nil {
+			return nil, err
+		}
+		obj, err := r.s.get(ctx)
+		if err != nil || obj == nil {
+			return nil, err
+		}
+		return NextImage{Image: obj.Status.Next}, nil
+	}
+	return nil, nil
 }

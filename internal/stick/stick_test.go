@@ -30,11 +30,15 @@ type panel struct {
 	*modulestest.Env
 	t       *testing.T
 	service *stick.Service
+	images  *releases
+	// broken is what is wrong with the panel itself.
+	broken error
+	now    time.Time
 }
 
 func newPanel(t *testing.T, server sim.Options) *panel {
 	t.Helper()
-	p := &panel{t: t}
+	p := &panel{t: t, images: &releases{t: t}, now: time.Now()}
 	p.Env = modulestest.New(t, modulestest.Options{
 		Machine: sim.New(server), Kinds: []store.Kind{stick.Kind},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
@@ -46,7 +50,8 @@ func newPanel(t *testing.T, server sim.Options) *panel {
 				Submit: func(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error) {
 					return svc.Pipeline.Submit(ctx, req)
 				},
-				HashPassword: installer.HashPassword,
+				HashPassword: installer.HashPassword, Images: p.images, Healthy: func(context.Context) error { return p.broken },
+				Now: func() time.Time { return p.now },
 			})
 			return []reconcile.Reconciler{p.service.Reconciler()}
 		},

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"reflect"
 	"slices"
 	"time"
 
@@ -33,14 +32,23 @@ type Options struct {
 	// HashPassword makes of a password what a login's is kept as in
 	// /etc/shadow, as the installer does.
 	HashPassword func(password string) (string, error)
-	Logger       *slog.Logger
-	Now          func() time.Time
+	// Images finds and installs new system images.
+	Images Images
+	// Healthy says what still speaks against an image the server tries.
+	Healthy func(ctx context.Context) error
+	Logger  *slog.Logger
+	Now     func() time.Time
 	// Every is how often the stick is looked at; a minute by default.
 	Every time.Duration
 }
 
 // Service looks after the stick a server runs from.
-type Service struct{ opts Options }
+type Service struct {
+	opts Options
+	// checked and queued are when Run last looked for an image and asked
+	// for one to be installed.
+	checked, queued time.Time
+}
 
 // New builds a Service.
 func New(opts Options) *Service {
@@ -95,9 +103,7 @@ func (s *Service) Run(ctx context.Context) {
 	tick := time.NewTicker(s.opts.Every)
 	defer tick.Stop()
 	for {
-		if err := s.Refresh(ctx); err != nil && ctx.Err() == nil {
-			s.opts.Logger.Warn("looking at the USB stick", "error", err)
-		}
+		s.turn(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -106,40 +112,35 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
+func (s *Service) turn(ctx context.Context) {
+	if err := s.Refresh(ctx); err != nil && ctx.Err() == nil {
+		s.opts.Logger.Warn("looking at the USB stick", "error", err)
+	}
+	s.prove(ctx)
+	s.follow(ctx)
+}
+
 // Refresh looks at the stick now, and notes and announces what changed.
 func (s *Service) Refresh(ctx context.Context) error {
-	obj, err := s.get(ctx)
-	if err != nil || obj == nil {
+	if obj, err := s.get(ctx); err != nil || obj == nil {
 		return err
 	}
 	seen, err := s.look(ctx)
 	if err != nil {
 		return err
 	}
-	// The status is read and written in one go, since a reconcile may have
-	// written it meanwhile.
-	var before, after USBStickStatus
-	changed := false
-	err = s.opts.Store.Write(ctx, store.WriteMeta{Actor: "system:usb-stick"}, func(tx store.Tx) error {
-		obj, err := Kind.Get(ctx, tx, obj.ID)
-		if err != nil {
-			return err
-		}
-		before, after = obj.Status, seen
-		after.Status = before.Status
-		if changed = !reflect.DeepEqual(before, after); !changed {
-			return nil
-		}
-		raw, err := json.Marshal(after)
-		if err != nil {
-			return err
-		}
-		return tx.UpdateStatus(ctx, obj.ID, raw)
-	})
-	if err == nil && changed {
-		s.announce(ctx, obj.ID, before, after)
+	return s.update(ctx, func(st *USBStickStatus) { *st = seen.over(*st) })
+}
+
+// over takes over from the status before what a look at the stick doesn't
+// say: which image there is to install.
+func (st USBStickStatus) over(was USBStickStatus) USBStickStatus {
+	st.Status, st.Available, st.CheckedAt, st.CheckError = was.Status, was.Available, was.CheckedAt, was.CheckError
+	// What is on the stick, or runs, needs no installing any more.
+	if a := st.Available; a != nil && (a.Version == st.Image || a.Version == st.Next) {
+		st.Available = nil
 	}
-	return err
+	return st
 }
 
 // look asks the agent how the stick is doing.
@@ -151,6 +152,7 @@ func (s *Service) look(ctx context.Context) (USBStickStatus, error) {
 	out := USBStickStatus{
 		Image: st.Image, Data: dataOf(st.Phase), Degraded: st.Degraded, MoveProblem: st.MoveProblem,
 		Admin: st.Admin, Present: st.Present, Pending: st.Pending,
+		Next: st.Next, Previous: st.Previous, Trial: st.Trial, Chosen: st.Chosen, WentBack: st.WentBack,
 	}
 	if st.Pool != nil {
 		out.Pool = st.Pool.Name
@@ -193,6 +195,22 @@ func (s *Service) announce(ctx context.Context, id store.ID, before, after USBSt
 	}
 	if after.MoveProblem != "" && before.MoveProblem != after.MoveProblem {
 		publish(EventStayed, "The server's own data couldn't be moved: "+after.MoveProblem)
+	}
+	if a := after.Available; a != nil && (before.Available == nil || before.Available.Version != a.Version) {
+		publish(EventFound, "The system image "+a.Version+" is available.")
+	}
+	if after.Next != "" && before.Next != after.Next {
+		publish(EventReady, "The system image "+after.Next+" is on the USB stick, and the next start tries it.")
+	}
+	if before.Trial && !after.Trial && before.Image == after.Image {
+		publish(EventWorks, "The system image "+after.Image+" works.")
+	}
+	if w := after.WentBack; w != nil && !w.ByHand && (before.WentBack == nil || before.WentBack.Image != w.Image) {
+		message := "The system image " + w.Image + " didn't work, so the server went back to " + after.Image + "."
+		if w.Reason != "" {
+			message = "The system image " + w.Image + " didn't work, so the server went back to " + after.Image + ": " + w.Reason
+		}
+		publish(EventFailed, message)
 	}
 }
 
@@ -354,6 +372,15 @@ func (s *Service) Items(ctx context.Context, q inbox.Query) ([]inbox.Item, error
 			code, message = "missing_pending", "The server goes on without it, and needs it to start again. Settings have changed that the stick doesn't have yet."
 		}
 		out = append(out, item(code, events.SeverityWarning, "The USB stick is missing", message, nil))
+	}
+	if w := st.WentBack; w != nil && !w.ByHand {
+		code, message, params := "image_failed", "The new system image "+w.Image+" didn't work, so the server runs "+st.Image+" again.", map[string]string{"image": w.Image, "running": st.Image}
+		if w.Reason != "" {
+			code, message, params["reason"] = "image_failed_reason", message+" The reason: "+w.Reason, w.Reason
+		}
+		it := item(code, events.SeverityWarning, "The server went back to the image before", message, params)
+		it.Version = code + " " + w.Image
+		out = append(out, it)
 	}
 	return out, nil
 }

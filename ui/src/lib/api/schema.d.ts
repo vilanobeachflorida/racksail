@@ -5881,13 +5881,13 @@ export interface paths {
         };
         /**
          * List usb stick
-         * @description The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none. Lists the usb stick you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, which system image it starts, and whether the stick has everything it should. A server that was installed to a disk has none. Lists the usb stick you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listCoreUsbStick"];
         put?: never;
         /**
          * Create a USB stick
-         * @description The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, which system image it starts, and whether the stick has everything it should. A server that was installed to a disk has none. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createCoreUsbStick"];
         delete?: never;
@@ -5945,7 +5945,7 @@ export interface paths {
         };
         /**
          * Get a USB stick
-         * @description Returns one USB stick: its settings (spec), and what Racksail last saw of it (status). The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none.
+         * @description Returns one USB stick: its settings (spec), and what Racksail last saw of it (status). The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, which system image it starts, and whether the stick has everything it should. A server that was installed to a disk has none.
          */
         get: operations["getCoreUsbStick"];
         /**
@@ -5959,6 +5959,66 @@ export interface paths {
          * @description Deletes the USB stick and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
          */
         delete: operations["deleteCoreUsbStick"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/{id}/actions/check_image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look for a newer system image on the server's channel
+         * @description Looks through the releases on the channel of the update settings for a system image with newer updates from Debian, or with a newer Racksail, than the one the server runs, and checks its signature. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["checkImageCoreUsbStick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/{id}/actions/go_back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the server into the other image on the stick
+         * @description Has the stick start the image before the one the server runs, and restarts the server into it. When that image has an earlier Racksail, the panel's own settings are the ones from before the update; what has changed since is kept on the data pool. Files, apps and their data stay as they are. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["goBackCoreUsbStick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/{id}/actions/install_image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put the image the last check found on the stick
+         * @description Downloads what the stick lacks of the image, checks it, and writes it to the stick beside the one the server runs. Nothing changes until the server restarts: it tries the new image then, and goes back to the one before by itself if it doesn't work. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["installImageCoreUsbStick"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -28249,7 +28309,7 @@ export interface components {
             /** @description The update settings's new settings, which replace the old ones whole */
             spec: components["schemas"]["SettingsSpec"];
         };
-        /** @description USB stick: The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none. */
+        /** @description USB stick: The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, which system image it starts, and whether the stick has everything it should. A server that was installed to a disk has none. */
         CoreUsbStick: {
             /**
              * Format: date-time
@@ -32483,6 +32543,12 @@ export interface components {
              * @enum {string}
              */
             fix: "publish_records" | "dkim_on" | "dmarc_quarantine" | "mta_sts_testing" | "tls_reports_on";
+        };
+        FoundImage: {
+            /** @description The newer image; empty when the server has the newest */
+            available?: components["schemas"]["SystemImage"];
+            /** @description The image the server runs */
+            running: string;
         };
         FoundSoftware: {
             /**
@@ -44144,6 +44210,10 @@ export interface components {
              */
             address: string;
         };
+        NextImage: {
+            /** @description The image the next start tries */
+            image: string;
+        };
         Notice: {
             /** @description The change set that made the write, if one did */
             changeSet?: string;
@@ -50834,6 +50904,37 @@ export interface components {
              */
             items: number;
         };
+        SystemImage: {
+            /**
+             * Format: date-time
+             * @description When the image's Debian system was built
+             */
+            built: string;
+            /**
+             * @description The channel the release is on
+             * @enum {string}
+             */
+            channel: "stable" | "beta" | "nightly";
+            /**
+             * Format: int64
+             * @description How much of the image there is to download, in bytes
+             */
+            downloadBytes: number;
+            /** @description The release notes */
+            notesUrl?: string;
+            /**
+             * @description The version of Racksail in the image
+             * @example 1.2.3
+             */
+            racksail: string;
+            /** @description The tag on GitHub of the release that has the image, such as v1.2.3+20261222 */
+            tag: string;
+            /**
+             * @description The image's version: Racksail's and the day its Debian system was built
+             * @example 1.2.3+20261222
+             */
+            version: string;
+        };
         TargetsOutputBody: {
             /** @description The cluster's servers, the one the machine runs on among them */
             servers: components["schemas"]["VmsMigrationTarget"][] | null;
@@ -51148,6 +51249,17 @@ export interface components {
         USBStickStatus: {
             /** @description The login that administers the server over SSH and at its screen */
             admin?: string;
+            /** @description The newest system image on the server's channel, when it is newer than what the server runs */
+            available?: components["schemas"]["SystemImage"];
+            /** @description Why the last look for a newer image failed */
+            checkError?: string;
+            /**
+             * Format: date-time
+             * @description When a newer image was last looked for
+             */
+            checkedAt?: string;
+            /** @description Whether someone picked the image in the menu the stick starts with, so that the next start uses the other one again */
+            chosen?: boolean;
             /** @description The error code that translates the message, when it has one */
             code?: string;
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
@@ -51169,6 +51281,11 @@ export interface components {
             /** @description Why the server's data didn't move to the pool chosen last; it stayed where it was */
             moveProblem?: string;
             /**
+             * @description The newer image on the stick, which the next start tries
+             * @example 1.2.3+20261222
+             */
+            next?: string;
+            /**
              * Format: int64
              * @description The generation the reconciler last acted on
              */
@@ -51177,7 +51294,7 @@ export interface components {
             params?: {
                 [key: string]: unknown;
             };
-            /** @description Whether the stick lacks settings the server has, which are written once it is plugged in again */
+            /** @description Whether the stick lacks something the server has, which is written once it is plugged in again */
             pending?: boolean;
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
@@ -51190,6 +51307,15 @@ export interface components {
             poolId?: string;
             /** @description Whether the stick is plugged in */
             present: boolean;
+            /**
+             * @description The other image on the stick, which the server can go back to
+             * @example 1.2.2+20261201
+             */
+            previous?: string;
+            /** @description Whether the server tries its image for the first time. Unless it works, the server goes back to the one before within fifteen minutes. */
+            trial?: boolean;
+            /** @description The last image the server went back from */
+            wentBack?: components["schemas"]["WentBack"];
         };
         UninstallInput: {
             /** @description Keep what holds data, such as databases and site files; the recipe decides when left out */
@@ -51328,6 +51454,15 @@ export interface components {
              * @description How many resources of the module's kinds exist
              */
             resources: number;
+        };
+        UseImageInput: {
+            /** @description Take only the image's Debian system, and keep the version of Racksail the server runs */
+            keepRacksail?: boolean;
+            /**
+             * @description The image the last check found; empty takes it
+             * @example 1.2.3+20261222
+             */
+            version?: string;
         };
         UseLinkInput: {
             /** @description What the sign-in link carries */
@@ -54615,6 +54750,14 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        WentBack: {
+            /** @description Whether someone asked for it */
+            byHand?: boolean;
+            /** @description The image the server went back from */
+            image: string;
+            /** @description Why it did, if the image started far enough to say so */
+            reason?: string;
         };
         Window: {
             /**
@@ -72233,6 +72376,151 @@ export interface operations {
                 };
             };
             /** @description The change set; its job removes the USB stick from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkImageCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The USB stick's ID, which starts with usb_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    goBackCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The USB stick's ID, which starts with usb_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    installImageCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The USB stick's ID, which starts with usb_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseImageInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
             202: {
                 headers: {
                     [name: string]: unknown;

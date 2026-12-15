@@ -319,6 +319,14 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	// The updater confirms a new release once the panel's own parts work;
 	// a module that fails to start is no reason to roll Racksail back.
 	var coreHealth []api.HealthCheck
+	healthy := func(ctx context.Context) error {
+		for _, hc := range coreHealth {
+			if err := hc.Check(ctx); err != nil {
+				return fmt.Errorf("%s: %w", hc.Name, err)
+			}
+		}
+		return nil
+	}
 	updater := updates.NewUpdater(updates.Options{
 		Store: st, Agent: agentClient, Events: timeline, Hooks: hookRunner, Channel: updates.Channel(cfg.Updates.Channel),
 		StateDir: cfg.Paths.State, Logger: log,
@@ -329,14 +337,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 			_, err := db.Exec(ctx, "VACUUM INTO ?", dest)
 			return err
 		},
-		Health: func(ctx context.Context) error {
-			for _, hc := range coreHealth {
-				if err := hc.Check(ctx); err != nil {
-					return fmt.Errorf("%s: %w", hc.Name, err)
-				}
-			}
-			return nil
-		},
+		Health: healthy,
 	})
 	if err := recs.Register(updater.Reconciler()); err != nil {
 		return nil, err
@@ -345,6 +346,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	sticks := stick.New(stick.Options{
 		Store: st, Agent: agentClient, Facts: facts, Capabilities: svc.Capabilities, Events: timeline, Audit: timeline,
 		Submit: pipeline.Submit, HashPassword: installer.HashPassword, Logger: log,
+		Images: updater, Healthy: imageWorks(healthy, facts, cfg.Paths.State),
 	})
 	if err := recs.Register(sticks.Reconciler()); err != nil {
 		return nil, err
@@ -476,7 +478,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		{Name: "console", Check: c.checkConsole},
 	}...)
 	c.health = append(c.health, moduleHealthChecks(reg, manager, svc)...)
-	if err := setUpAgain(ctx, facts, manager, runner, cfg.Paths.State, log); err != nil {
+	if err := setUpAgain(ctx, agentClient, facts, manager, runner, cfg.Paths.State, log); err != nil {
 		log.Warn("setting the server up again after it started", "error", err)
 	}
 	// A module that doesn't start is reported by the health check rather
