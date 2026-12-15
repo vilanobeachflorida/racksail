@@ -387,7 +387,7 @@ func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 			st.publish(StreamEvent{Type: "message", Message: &msg})
 			break
 		}
-		offered := scopedTools(all, groups, enabled, t.conv.Mode)
+		offered := scopedTools(all, groups, slices.Concat(enabled, pageTools(t.page)), t.conv.Mode)
 		if fit.prompt > 0 {
 			offered = pageFirst(offered, t.page, enabled)
 		}
@@ -592,6 +592,20 @@ func pageGroups(p *PageContext, svc *modules.Services) []string {
 		}
 	}
 	return out
+}
+
+// homeTools read what the home screen shows: the server at a glance and
+// what needs a look, which is what questions asked there are mostly about.
+var homeTools = []string{"getMonitoringOverview", "listInbox"}
+
+// pageTools are the tools a page offers besides those of its groups. The
+// home screen belongs to no module, so it offers the tools that read what
+// it shows rather than none.
+func pageTools(p *PageContext) []string {
+	if p == nil || p.Kind != "" || strings.Trim(p.Path, "/") != "" {
+		return nil
+	}
+	return homeTools
 }
 
 // chatHistory turns a conversation into what models get: the person's

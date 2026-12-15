@@ -63,6 +63,29 @@ func TestEvalReadsThroughThePagesTools(t *testing.T) {
 	}
 }
 
+// A question asked on the home screen can read what the home screen shows,
+// which belongs to no module's page.
+func TestEvalTheHomeScreenOffersWhatItShows(t *testing.T) {
+	if got := pageTools(&PageContext{Path: "/"}); !slices.Equal(got, []string{"getMonitoringOverview", "listInbox"}) {
+		t.Errorf("the home screen's tools = %v", got)
+	}
+	for _, p := range []*PageContext{nil, {Path: "/accounts"}, {Path: "/", Kind: "core.account"}} {
+		if got := pageTools(p); got != nil {
+			t.Errorf("%+v offers %v", p, got)
+		}
+	}
+	te := newTestEnv(t)
+	for _, page := range []map[string]any{{"path": "/"}, accountsPage} {
+		conv := te.conversation("admin", ModeAsk)
+		te.chat.script(say("Nothing needs a look."))
+		te.ask("admin", conv.ID, map[string]any{"text": "Does anything need a look?", "context": page})
+		offered := toolNames(te.chat.seen[len(te.chat.seen)-1].Tools)
+		if home := page["path"] == "/"; slices.Contains(offered, "listInbox") != home {
+			t.Errorf("on %v the tools offered = %v", page["path"], offered)
+		}
+	}
+}
+
 // Tools of other pages are found by words, and offered from then on.
 func TestEvalFindsToolsByWords(t *testing.T) {
 	te := newTestEnv(t)
