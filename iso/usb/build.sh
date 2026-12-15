@@ -16,8 +16,8 @@ Usage: iso/usb/build.sh --binary FILE --version VERSION [options]
 
   --binary FILE        the racksail binary for amd64, built with the UI
   --version VERSION    Racksail's version
-  --debian DIR         the files of an image whose Debian system is still up
-                       to date, to take that from instead of building it
+  --debian DIR         the files of an image built before, to take its Debian
+                       system from instead of building a new one
   --out DIR            where the image goes; dist by default
   --work DIR           where live-build works; build/usb by default
   --mirror URL         Debian mirror to build from
@@ -64,12 +64,24 @@ for tool in lb mksquashfs xz; do
 	command -v "$tool" >/dev/null || die "$tool is missing; install live-build, squashfs-tools and xz-utils"
 done
 
+if [ -n "$debian" ]; then
+	[ -f "$debian/image.json" ] || die "--debian must name the folder with the files of an image"
+	debian=$(realpath "$debian")
+fi
+
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 binary=$(realpath "$binary")
 out=$(realpath -m "$out")
 dir=$(realpath -m "$work")
 name=racksail-$version-amd64-usb
 built=$(date +%s)
+# What a build that was cut off left mounted isn't the build's to clear.
+! grep -qF " $dir/" /proc/self/mountinfo || die "something is mounted below $dir, perhaps by a build that was cut off; unmount it first"
+
+# about prints a field of the image --debian names.
+about() {
+	sed -n "s/^  \"$1\": \"\\(.*\\)\",\$/\\1/p" "$debian/image.json"
+}
 
 # squash packs a folder into a layer. One thread for each processor gives
 # the same file whatever their number.
@@ -83,27 +95,39 @@ mkdir -p "$dir/system" "$dir/image" "$out"
 cp -a "$repo/iso/usb/auto" "$repo/iso/usb/config" "$dir/system/"
 cd "$dir/system" || exit 1
 lb config
-lb bootstrap
-lb chroot
 root=$dir/system/chroot
+if [ -n "$debian" ]; then
+	built=$(date -d "$(about built)" +%s)
+	unsquashfs -no-progress -quiet -dest "$root" "$debian"/debian-*.squashfs >/dev/null
+else
+	lb bootstrap
+	lb chroot
+fi
 
 # Racksail's users get their numbers from the image, like those of Debian's
 # packages.
 "$binary" usb layer "$dir/racksail"
+users=$(sha256sum <"$root/etc/passwd")
 chroot "$root" systemd-sysusers - <"$dir/racksail/usr/lib/sysusers.d/racksail.conf"
+if [ -n "$debian" ] && [ "$users" != "$(sha256sum <"$root/etc/passwd")" ]; then
+	die "this version of Racksail has a user that the Debian system in $debian lacks, so it needs a new one"
+fi
 
 # systemd makes its caches again when /usr is newer than they are, which
 # the image's never is.
 touch --date="@$built" "$root/usr" "$root/etc/.updated" "$root/var/.updated" "$dir/racksail/usr"
 
 if [ -n "$debian" ]; then
-	die "--debian isn't ready"
+	kernel=$(about kernel)
+	cp "$debian/vmlinuz" "$debian/initrd" "$dir/image/"
+	cp "$debian"/debian-*.squashfs "$dir/image/debian.squashfs"
+else
+	kernel=$(basename "$(find "$root/boot" -name 'vmlinuz-*' | sort -V | tail -1)")
+	kernel=${kernel#vmlinuz-}
+	cp "$root/boot/vmlinuz-$kernel" "$dir/image/vmlinuz"
+	cp "$root/boot/initrd.img-$kernel" "$dir/image/initrd"
+	squash "$root" "$dir/image/debian.squashfs" -wildcards -e 'boot/*' 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' debootstrap
 fi
-kernel=$(basename "$(find "$root/boot" -name 'vmlinuz-*' | sort -V | tail -1)")
-kernel=${kernel#vmlinuz-}
-cp "$root/boot/vmlinuz-$kernel" "$dir/image/vmlinuz"
-cp "$root/boot/initrd.img-$kernel" "$dir/image/initrd"
-squash "$root" "$dir/image/debian.squashfs" -wildcards -e 'boot/*' 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' debootstrap
 squash "$dir/racksail" "$dir/image/racksail.squashfs" -all-root
 "$binary" usb image --version "$version+$(date -u -d "@$built" +%Y%m%d)" --kernel "$kernel" --built "$built" "$dir/image"
 
