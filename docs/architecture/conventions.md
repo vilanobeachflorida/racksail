@@ -29,6 +29,7 @@ internal/                the core (not importable from outside the module)
   recipes/               recipe engine and catalog client
   reconcile/             reconciler framework
   secrets/               secret storage
+  semver/                the versions of releases and their order
   stick/                 the panel's side of a server that runs from a USB stick
   store/                 resource store, migrations, TypeIDs
   system/                system adapter interfaces
