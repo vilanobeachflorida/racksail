@@ -12,6 +12,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // SubvolumeInput names a Btrfs subvolume to delete: one in a location
@@ -226,12 +227,7 @@ var SnapshotPaths = Register(Def[SnapshotPathsInput, SnapshotResult]{
 		if err != nil {
 			return out, err
 		}
-		var rootDevice string
-		for _, m := range mounts {
-			if m.Target == "/" {
-				rootDevice = m.Source
-			}
-		}
+		onSystemDisk := systemDiskOf(mounts)
 		subvolumes := map[string][]system.Subvolume{}
 		taken := map[string]bool{}
 		for _, p := range in.Paths {
@@ -256,7 +252,7 @@ var SnapshotPaths = Register(Def[SnapshotPathsInput, SnapshotResult]{
 			// A subvolume Racksail may read in full is snapshotted where
 			// Racksail reads; the system's own, and those that hold a
 			// private directory, are kept from the panel.
-			systemDisk := mt.Source == rootDevice
+			systemDisk := onSystemDisk(mt)
 			sealed := source != "" && (checkRead(source) != nil || holdsPrivate(source))
 			dir := path.Join(SnapshotDir, in.Label)
 			switch {
@@ -301,6 +297,24 @@ var SnapshotPaths = Register(Def[SnapshotPathsInput, SnapshotResult]{
 		return out, nil
 	},
 })
+
+// systemDiskOf tells the mounts of the disk with the system from others. A
+// server that runs from a USB stick has none: its pool with the server's own
+// data takes that place, but for where everything else on the pool shows.
+func systemDiskOf(mounts []system.Mount) func(system.Mount) bool {
+	var root, data string
+	for _, m := range mounts {
+		switch m.Target {
+		case "/":
+			root = m.Source
+		case usb.PoolDir:
+			data = m.Source
+		}
+	}
+	return func(m system.Mount) bool {
+		return m.Source == root || data != "" && m.Source == data && !strings.HasPrefix(m.Target, system.DataDisksDir+"/")
+	}
+}
 
 // snapshotView returns the view of files below which a snapshot goes. On
 // the system disk the agent picks every directory on the way, so they are

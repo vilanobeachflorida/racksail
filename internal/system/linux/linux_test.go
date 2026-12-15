@@ -626,6 +626,24 @@ func TestBtrfsParsing(t *testing.T) {
 	if got := livePath(mounts, "/dev/nvme0n1p2", "@"); got != "/" {
 		t.Errorf("livePath(@) = %q", got)
 	}
+	// A server that runs from a USB stick has its data pool mounted for its
+	// own start as well.
+	stick := parseMountinfo([]byte(`30 22 0:40 / /run/racksail-usb/pool rw,noatime - btrfs /dev/sda rw,subvol=/
+31 22 0:40 /.racksail /run/racksail-usb/data rw,noatime - btrfs /dev/sda rw,subvol=/
+32 22 0:40 /.racksail/home /home rw,noatime - btrfs /dev/sda rw,subvol=/
+33 22 0:40 / /mnt/racksail/tank rw,noatime - btrfs /dev/sda rw,subvol=/
+`))
+	for rel, want := range map[string]string{
+		"photos": "/mnt/racksail/tank/photos", ".racksail/home": "/home", ".racksail/home/sam": "/home/sam",
+		".racksail/var-lib.partial": "/mnt/racksail/tank/.racksail/var-lib.partial",
+	} {
+		if got := livePath(stick, "/dev/sda", rel); got != want {
+			t.Errorf("livePath(%s) on a stick server = %q, not %q", rel, got, want)
+		}
+	}
+	if got := livePath(stick[:3], "/dev/sda", "photos"); got != "/run/racksail-usb/pool/photos" {
+		t.Errorf("livePath before the pool has its place = %q", got)
+	}
 	q, err := parseQgroupShow([]byte("qgroupid         rfer         excl     max_rfer     max_excl \n--------         ----         ----     --------     -------- \n0/260        16384        16384   1073741824         none \n"))
 	if err != nil || q.ReferencedBytes != 16384 || q.LimitBytes != 1<<30 {
 		t.Errorf("qgroup = %+v, %v", q, err)

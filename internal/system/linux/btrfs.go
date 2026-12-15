@@ -80,17 +80,20 @@ func parseSubvolumeList(out []byte) []system.Subvolume {
 
 // livePath turns a path relative to the top of a Btrfs filesystem, such as
 // "@srv/accounts/blog", into the path where it can be reached, such as
-// "/srv/racksail/accounts/blog", using the mounts of that filesystem.
+// "/srv/racksail/accounts/blog", using the mounts of that filesystem. Where
+// the start of a server on a USB stick has its data pool counts only for
+// what can't be reached anywhere else.
 func livePath(mounts []mountEntry, device, rel string) string {
 	full := "/" + strings.TrimPrefix(rel, "/")
-	best, bestLen := "", -1
+	best, bestLen, bestOwn := "", -1, false
 	for _, m := range mounts {
-		if m.FSType != "btrfs" || m.Source != device {
+		if m.FSType != "btrfs" || m.Source != device || !isUnderPath(full, m.Root) {
 			continue
 		}
-		if isUnderPath(full, m.Root) && len(m.Root) > bestLen {
+		own := isUnderPath(m.Target, path.Dir(system.StickStateFile))
+		if bestLen < 0 || bestOwn && !own || bestOwn == own && len(m.Root) > bestLen {
 			rest := strings.TrimPrefix(full, m.Root)
-			best, bestLen = path.Join(m.Target, rest), len(m.Root)
+			best, bestLen, bestOwn = path.Join(m.Target, rest), len(m.Root), own
 		}
 	}
 	if bestLen < 0 {

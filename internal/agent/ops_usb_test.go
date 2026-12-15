@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -160,6 +161,40 @@ func TestMoveServerData(t *testing.T) {
 		if err := call(); err == nil {
 			t.Errorf("the data pool was %s", name)
 		}
+	}
+}
+
+// The data pool takes the place of the system disk in the snapshots before
+// a change: what holds secrets goes where only the agent reaches.
+func TestSnapshotsOnAStick(t *testing.T) {
+	m, c := newStick(t)
+	pool := makePool(t, c)
+	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
+	pool.Source = system.DiskByUUIDDir + "/" + state(t, m).Pool.UUID
+	must(t, EnsurePoolMount, c, pool)
+	b := m.Backend()
+	photos, blog := "/mnt/racksail/tank/photos", "/srv/racksail/accounts/blog"
+	if err := b.Btrfs.CreateSubvolume(t.Context(), photos); err != nil {
+		t.Fatal(err)
+	}
+	mkdirs(t, b.Files, path.Dir(blog))
+	if err := b.Btrfs.CreateSubvolume(t.Context(), blog); err != nil {
+		t.Fatal(err)
+	}
+	out := must(t, SnapshotPaths, c, SnapshotPathsInput{Label: "chg_01test", Paths: []string{
+		photos + "/2026", blog + "/index.html", "/var/lib/private/something", "/etc/samba/smb.conf", "/usr/lib/systemd/system/smbd.service",
+	}})
+	want := []Snapshot{
+		{Source: photos, Path: "/mnt/racksail/tank/.snapshots/racksail/chg_01test/" + snapshotName(photos)},
+		{Source: blog, Path: SnapshotDir + "/chg_01test/" + snapshotName(blog)},
+		{Source: "/var/lib", Path: SystemSnapshotDir + "/chg_01test/" + snapshotName("/var/lib")},
+	}
+	if !slices.Equal(out.Snapshots, want) {
+		t.Errorf("the snapshots are %+v", out.Snapshots)
+	}
+	// The system itself is the image, which doesn't change.
+	if !slices.Equal(out.Unprotected, []string{"/etc/samba/smb.conf", "/usr/lib/systemd/system/smbd.service"}) {
+		t.Errorf("not covered: %q", out.Unprotected)
 	}
 }
 
