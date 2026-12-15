@@ -1555,6 +1555,10 @@
           "ref": {
             "description": "How it is chosen: provider/model, or local/name",
             "type": "string"
+          },
+          "title": {
+            "description": "What people call it, such as Qwen3 4B, when it has a name besides its file's",
+            "type": "string"
           }
         },
         "required": [

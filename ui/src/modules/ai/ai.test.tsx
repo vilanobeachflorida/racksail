@@ -1019,6 +1019,7 @@ describe("the assistant dock", () => {
                 ref: "local/qwen3-4b",
                 provider: "local",
                 model: "qwen3-4b",
+                title: "Qwen3 4B",
                 local: true,
                 default: true,
               },
@@ -1036,7 +1037,8 @@ describe("the assistant dock", () => {
     });
     try {
       const dock = await openDock(user);
-      expect(await within(dock).findByText("Local model qwen3-4b")).toBeInTheDocument();
+      // The local model goes by its title rather than its file.
+      expect(await within(dock).findByText("Local model Qwen3 4B")).toBeInTheDocument();
       expect(within(dock).queryByText("openai/gpt-4o-mini")).not.toBeInTheDocument();
       await user.type(
         within(dock).getByRole("textbox", { name: "Message to the assistant" }),

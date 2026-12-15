@@ -19485,6 +19485,8 @@ export interface components {
             provider: string;
             /** @description How it is chosen: provider/model, or local/name */
             ref: string;
+            /** @description What people call it, such as Qwen3 4B, when it has a name besides its file's */
+            title?: string;
         };
         /** @description A new local model. */
         AiModelCreateRequest: {

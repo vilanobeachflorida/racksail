@@ -58,7 +58,8 @@ func TestTheFirstModelIsTheAssistants(t *testing.T) {
 		t.Errorf("the local service = %+v", local.Status)
 	}
 	st := status()
-	if st.Preparing != nil || !slices.ContainsFunc(st.Models, func(m ModelChoice) bool { return m.Ref == "local/first" }) {
+	// The model is offered by its title, which the panel shows.
+	if st.Preparing != nil || !slices.ContainsFunc(st.Models, func(m ModelChoice) bool { return m.Ref == "local/first" && m.Title == "Model first" }) {
 		t.Errorf("once downloaded, the status = %+v", st)
 	}
 

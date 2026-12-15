@@ -86,6 +86,7 @@ type ModelChoice struct {
 	Ref      string `json:"ref" doc:"How it is chosen: provider/model, or local/name"`
 	Provider string `json:"provider" doc:"The provider, or local"`
 	Model    string `json:"model" doc:"The model's name"`
+	Title    string `json:"title,omitempty" doc:"What people call it, such as Qwen3 4B, when it has a name besides its file's"`
 	Local    bool   `json:"local,omitempty" doc:"Whether it runs on this server"`
 	Default  bool   `json:"default,omitempty" doc:"Whether jobs without a model of their own use it"`
 }
@@ -202,7 +203,7 @@ func (m *Module) choices(ctx context.Context, svc *modules.Services, p party) ([
 	}
 	if local, err := singleLocal(ctx, svc.Store); err == nil && local != nil && local.Spec.Model != "" {
 		if mod, err := Model.Get(ctx, svc.Store, local.Spec.Model); err == nil && !mod.Deleted() {
-			out = append(out, ModelChoice{Ref: localProvider + "/" + mod.Spec.Name, Provider: localProvider, Model: mod.Spec.Name, Local: true})
+			out = append(out, ModelChoice{Ref: localProvider + "/" + mod.Spec.Name, Provider: localProvider, Model: mod.Spec.Name, Title: mod.Spec.Title, Local: true})
 		}
 	}
 	return out, localOnly, nil

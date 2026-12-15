@@ -769,11 +769,16 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
         ...(live.error.params ? { params: live.error.params } : {}),
       } as Parameters<typeof problemMessage>[1])
     : null;
+  // A local model is named by its title, when it has one, rather than its file.
   const modelLabel = (ref: string | undefined) =>
     ref === undefined
       ? intl.formatMessage(m("ai.model.none"))
       : ref === "local" || ref.startsWith("local/")
-        ? intl.formatMessage(m("ai.model.local"), { name: ref.replace(/^local\/?/, "") })
+        ? intl.formatMessage(m("ai.model.local"), {
+            name:
+              status.data?.models?.find((c) => c.ref === ref)?.title ||
+              ref.replace(/^local\/?/, ""),
+          })
         : ref;
 
   return (
