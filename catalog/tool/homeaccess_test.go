@@ -24,7 +24,7 @@ import (
 // files or set up devices.
 var homePanelOnly = []string{
 	"bazarr", "calibre", "cloudcmd", "handbrake", "jackett", "lazylibrarian", "lm-studio", "medusa", "metube",
-	"nzbhydra2", "smokeping", "teslamate", "transmission", "zigbee2mqtt",
+	"nzbhydra2", "sickchill", "smokeping", "teslamate", "transmission", "zigbee2mqtt",
 }
 
 // homePublicOnly are the apps, by name, that are open to everyone,

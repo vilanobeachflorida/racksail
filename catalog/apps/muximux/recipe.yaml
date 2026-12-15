@@ -1,0 +1,80 @@
+format: 1
+kind: app
+id: muximux
+name: Muximux
+# renovate: datasource=docker depName=ghcr.io/mescon/muximux
+version: "3.7.6"
+summary: "One page for all your apps: each opens inside it, so you stop hunting for tabs and addresses."
+description: >-
+  Muximux puts your apps on one page: a bar along the side or the top, with each app opening in the page
+  itself, two at a time if you like. People sign in to it with accounts, and you choose which apps each role
+  or group sees. Give it the address people open an app at, or let Muximux pass the app on from its address
+  on the server's network, such as http://sonarr:8989: whoever sees that app in Muximux then reaches it past
+  the panel's sign-in. Racksail runs the project's own image, without the engine's socket, which would let
+  Muximux find your containers but also run the whole server. Its first page asks for a setup token, which
+  is in its log on the Containers page, and then for how people are to sign in.
+license: GPL-2.0-only
+licenseClass: open-source
+homepage: https://github.com/mescon/Muximux
+source: https://github.com/mescon/Muximux
+icon: icon.svg
+categories: [dashboard]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 128, diskMB: 256}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Muximux is served with HTTPS, such as apps.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Muximux leads to your other apps, some of which it may pass on itself, so only people signed in to the
+      panel can open it unless you choose otherwise. Once you have set up its accounts, Muximux's own sign-in
+      can let in the rest of the household.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Muximux's own sign-in"}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: muximux
+      description: Muximux page for your apps
+      # renovate: datasource=docker depName=ghcr.io/mescon/muximux
+      image: ghcr.io/mescon/muximux:3.7.6
+      digest: sha256:e4f2ebf750896e1b4246fe29a232ff04ccac05053b5881ea45744249e95efca8
+      updates: {policy: manual}
+      volumes:
+        - {name: data, path: /app/data}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:8080/api/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /api/health
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Muximux keeps no database. Its files are snapshotted first, and restoring that snapshot is the way back if a
+    new version reads them differently.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Muximux itself is kept, still running, with your apps in it, its
+    accounts and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Muximux can't be installed again.
+tests:
+  inputs: {domain: apps.example.test}
+  timeoutSeconds: 600

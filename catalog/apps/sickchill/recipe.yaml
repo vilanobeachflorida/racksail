@@ -1,0 +1,111 @@
+format: 1
+kind: app
+id: sickchill
+name: SickChill
+# renovate: datasource=docker depName=sickchill/sickchill versioning=regex:^(?<major>\d{4})\.(?<minor>\d{1,2})\.(?<patch>\d{1,2})$
+version: "2026.12.12"
+summary: Follows your series, finds new episodes through your own apps and files them with subtitles and pictures.
+description: >-
+  SickChill looks after a collection of series, anime included. You pick the ones you follow; it watches the
+  sources you give it for new episodes, hands them to your download app, then renames and files them and
+  fetches subtitles and pictures. It does what Sonarr and Medusa do in its own way, and one of the three is
+  enough. It brings no sources' accounts of its own: those you add, and what you download with them is up to
+  you. Racksail runs the project's own image, as an ordinary user rather than as root, and turns off
+  SickChill's own updater, as new versions come as upgrades in Racksail. The image also holds UnRAR, which
+  unpacks RAR files: anyone may use it for that, but its license isn't an open source one, so Racksail asks
+  you to accept it. Add a folder under /data, where your media share is, for your series. It reaches the
+  server's other apps by name, such as Transmission at http://transmission:9091. It has no password until
+  you set one, so only people signed in to the panel can open its page.
+license: GPL-3.0-or-later AND LicenseRef-UnRAR
+licenseClass: free-to-use
+homepage: https://sickchill.github.io/
+source: https://github.com/SickChill/sickchill
+icon: icon.svg
+categories: [media, downloads, automation]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: >-
+      The file share with your media, at /data. Choose the same one for your other media and download apps, so
+      they all find a file at the same path.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where SickChill is served with HTTPS, such as sickchill.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone SickChill shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: sickchill
+      description: SickChill series collection manager
+      # renovate: datasource=docker depName=sickchill/sickchill versioning=regex:^(?<major>\d{4})\.(?<minor>\d{1,2})\.(?<patch>\d{1,2})$
+      image: sickchill/sickchill:2026.12.12
+      digest: sha256:330366f2281a3f5908f12538948043405794b084c950a4e82039184f638edaa6
+      updates: {policy: manual}
+      # The image runs everything as root. Here root only gives the settings
+      # to 1000, the user SickChill's own guide names, and then runs SickChill
+      # as that user in the group of the share's files, whose number is the
+      # server's own, with a umask that lets the rest of that group change
+      # what it makes.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          gid=$(stat -c %g /data)
+          find /config -user 0 -exec chown -h 1000:1000 {} +
+          umask 002
+          exec setpriv --reuid 1000 --regid "$gid" --clear-groups -- "$@"
+        - sickchill
+      command: [sickchill, --nolaunch, --no-update, --datadir, /config, --port, "8081"]
+      env:
+        HOME: /config
+        TZ: "${inputs.timezone}"
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8081/ui/get_messages || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      # The address that the image's own check asks, as the one above does,
+      # marks SickChill's notices as seen for whoever asks, so the edge asks
+      # for a plain file.
+      web:
+        port: 8081
+        publish: true
+        host: "${inputs.domain}"
+        access: panel
+        healthPath: /favicon.ico
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    SickChill updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, SickChill itself is kept, still running, with your series, their
+    history and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then SickChill can't be installed again. The media share belongs to
+    the Shares module and is kept either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: sickchill.example.test}
+  timeoutSeconds: 600

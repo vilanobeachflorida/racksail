@@ -1,0 +1,172 @@
+format: 1
+kind: app
+id: owncloud
+name: ownCloud
+# renovate: datasource=docker depName=owncloud/server
+version: "11.1.0"
+summary: Your files on your own server, the same on every computer and phone, and easy to share.
+description: >-
+  ownCloud keeps your files on your own server and the same on your computers and phones, through its apps
+  for them. You share files and folders with people, with groups or by a link, and it keeps earlier versions
+  and what was deleted for a while. Racksail runs its official image with the administrator you choose here,
+  and with a MariaDB database and a Valkey cache of its own, the way ownCloud's own guide sets it up.
+  Everyone's files are kept in the app's data, not on a file share. Nextcloud, also in this marketplace,
+  split off from it in 2016 and does much the same. The image also holds ownCloud's Enterprise apps, which
+  aren't open source and stay off without a license key from ownCloud, so Racksail asks you to accept their
+  license.
+license: AGPL-3.0-only AND LicenseRef-ownCloud-Commercial
+licenseClass: free-to-use
+homepage: https://owncloud.com/
+source: https://github.com/owncloud/core
+icon: icon.svg
+categories: [files, collaboration, productivity]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 4096}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where ownCloud is served with HTTPS, such as cloud.example.com. ownCloud answers only at this address.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      ownCloud has accounts of its own, and its apps for computers and phones can't get past the panel's
+      sign-in, so it is open to everyone who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through ownCloud's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to ownCloud with. Use letters and digits only, at least 3 of them.
+    default: admin
+    pattern: "[A-Za-z0-9]{3,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to ownCloud with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of ownCloud's own MariaDB. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: owncloud
+      description: ownCloud, its MariaDB and its Valkey
+  - name: database
+    kind: containers.app
+    spec:
+      name: owncloud-mariadb
+      description: ownCloud's MariaDB
+      # renovate: datasource=docker depName=mariadb versioning=regex:^(?<major>10)\.(?<minor>11)\.(?<patch>\d+)$
+      image: mariadb:10.11.20
+      digest: sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # What ownCloud's own guide starts its MariaDB with, which is of this
+      # version there too.
+      command: [--max-allowed-packet=128M, --innodb-log-file-size=64M]
+      env:
+        MARIADB_USER: owncloud
+        MARIADB_DATABASE: owncloud
+        MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        MARIADB_AUTO_UPGRADE: "1"
+      secretEnv: "MARIADB_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [MARIADB_PASSWORD]
+      volumes:
+        - {name: mariadb, path: /var/lib/mysql}
+      healthCheck:
+        shell: healthcheck.sh --connect --innodb_initialized || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+    dependsOn: [network]
+  - name: redis
+    kind: containers.app
+    spec:
+      name: owncloud-redis
+      description: ownCloud's Valkey, for its cache and for locking files while they change
+      # renovate: datasource=docker depName=docker.io/valkey/valkey
+      image: docker.io/valkey/valkey:9-alpine
+      digest: sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # It holds a cache and the locks of files in use, and nothing worth
+      # keeping.
+      volumes:
+        - {name: data, path: /data, excludeFromBackups: true}
+      # An error reply, such as LOADING while the data set loads, still leaves
+      # the client with a zero exit status, so only PONG counts.
+      healthCheck:
+        shell: valkey-cli ping | grep -q PONG || exit 1
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: owncloud
+      description: ownCloud file server
+      # renovate: datasource=docker depName=owncloud/server
+      image: owncloud/server:11.1.0
+      digest: sha256:e2895fac3e26cb81e97ed627e2a5d366d621557b8b7b0a2d8ee3d87b38689d3e
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        OWNCLOUD_DOMAIN: "${inputs.domain}"
+        # The edge serves HTTPS and passes requests on without it.
+        OWNCLOUD_PROTOCOL: https
+        OWNCLOUD_OVERWRITE_PROTOCOL: https
+        OWNCLOUD_ADMIN_USERNAME: "${inputs.adminUser}"
+        OWNCLOUD_DB_TYPE: mysql
+        OWNCLOUD_DB_HOST: owncloud-mariadb
+        OWNCLOUD_DB_NAME: owncloud
+        OWNCLOUD_DB_USERNAME: owncloud
+        OWNCLOUD_MYSQL_UTF8MB4: "true"
+        OWNCLOUD_REDIS_ENABLED: "true"
+        OWNCLOUD_REDIS_HOST: owncloud-redis
+      secretEnv: "OWNCLOUD_ADMIN_PASSWORD=${inputs.adminPassword}\nOWNCLOUD_DB_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [OWNCLOUD_ADMIN_PASSWORD, OWNCLOUD_DB_PASSWORD]
+      volumes:
+        - {name: data, path: /mnt/data}
+      healthCheck:
+        command: [/usr/bin/healthcheck]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+      # ownCloud refuses its pages under a host name it was not given, which
+      # is how the panel checks it, except for plain files such as this one.
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /robots.txt
+    dependsOn: [network, database, redis]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    ownCloud updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, ownCloud and its MariaDB and Valkey are kept, still running, with
+    everyone's files, the accounts and its settings, and so is the network they join. They stay on the
+    Containers page, where you can stop them, or remove them, which deletes their data after a snapshot; until
+    then ownCloud can't be installed again.
+tests:
+  inputs: {domain: cloud.example.test, adminPassword: Lanterns7Harbour, dbPassword: N1ghtTrainToLisbon26}
+  timeoutSeconds: 1200

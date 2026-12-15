@@ -61,12 +61,12 @@ var homeAppIDs = []string{
 	"grafana", "grocy", "handbrake", "heimdall", "homarr", "homepage", "homer", "influxdb", "iobroker", "jackett",
 	"jenkins", "karakeep", "komga", "lazylibrarian", "librespeed", "lidarr", "linkwarden", "litellm", "lm-studio",
 	"maildev", "mailpit", "matomo", "mattermost", "mealie", "medusa", "metabase", "metube", "minecraft", "miniflux",
-	"mosquitto", "n8n", "node-red", "ntfy", "nzbget", "nzbhydra2", "odoo", "ollama", "ombi", "onlyoffice",
-	"open-webui", "openclaw", "openhab", "openspeedtest", "password-pusher", "pgadmin", "photoprism", "piwigo",
-	"plantuml", "privatebin", "prometheus", "prowlarr", "qbittorrent", "radarr", "redmine", "resilio-sync",
-	"sabnzbd", "searxng", "seerr", "sftpgo", "shlink", "smokeping", "snipe-it", "sonarr", "synapse", "tautulli",
-	"tdarr", "teslamate", "transmission", "tvheadend", "unifi", "verdaccio", "wallabag", "wikijs", "xwiki",
-	"youtrack", "zigbee2mqtt",
+	"mosquitto", "muximux", "n8n", "node-red", "ntfy", "nzbget", "nzbhydra2", "odoo", "ollama", "ombi", "onlyoffice",
+	"open-webui", "openclaw", "openhab", "openspeedtest", "owncloud", "password-pusher", "pgadmin", "photoprism",
+	"piwigo", "plantuml", "privatebin", "prometheus", "prowlarr", "qbittorrent", "radarr", "redmine", "resilio-sync",
+	"sabnzbd", "searxng", "seerr", "sftpgo", "shlink", "sickchill", "smokeping", "snipe-it", "sonarr", "synapse",
+	"tautulli", "tdarr", "teslamate", "transmission", "tvheadend", "unifi", "verdaccio", "wallabag", "wikijs",
+	"xwiki", "youtrack", "zigbee2mqtt",
 }
 
 // homeShares are the file shares the apps' install tests name, by ID, with
@@ -697,6 +697,7 @@ var homeData = map[string][]string{
 	"miniflux-postgres":    {"postgres"},
 	"miniflux":             nil,
 	"mosquitto":            {"config", "data"},
+	"muximux":              {"data"},
 	"n8n":                  {"data"},
 	"node-red":             {"data"},
 	"ntfy":                 {"data"},
@@ -711,6 +712,9 @@ var homeData = map[string][]string{
 	"openclaw":             {"state", "secrets"},
 	"openhab":              {"conf", "userdata", "addons"},
 	"openspeedtest":        nil,
+	"owncloud-mariadb":     {"mariadb"},
+	"owncloud-redis":       nil,
+	"owncloud":             {"data"},
 	"password-pusher":      {"storage"},
 	"pgadmin":              {"data"},
 	"photoprism-mariadb":   {"mariadb"},
@@ -732,6 +736,7 @@ var homeData = map[string][]string{
 	"sftpgo":               {"data"},
 	"shlink-postgres":      {"postgres"},
 	"shlink":               nil,
+	"sickchill":            {"config"},
 	"smokeping":            {"config", "data"},
 	"snipe-it-mariadb":     {"mariadb"},
 	"snipe-it":             {"data"},
@@ -760,9 +765,10 @@ var homeData = map[string][]string{
 // homeNeeded are the apps, by name, that hold nothing worth keeping but
 // that an app that does can't do without, which its recipe says it
 // depends on, so they stay with it when it is kept: Paperless-ngx hands
-// its work to its broker, and Karakeep takes pictures of pages with its
-// browser, which they reach by their host names.
-var homeNeeded = map[string]bool{"paperless-broker": true, "karakeep-chrome": true}
+// its work to its broker, Karakeep takes pictures of pages with its
+// browser, and ownCloud locks files in its Valkey, which they reach by
+// their host names.
+var homeNeeded = map[string]bool{"paperless-broker": true, "karakeep-chrome": true, "owncloud-redis": true}
 
 // homeCheck checks what is particular to one of the apps.
 type homeCheck func(t *testing.T, h *homeEnv, apps map[string]*homeApp)
@@ -997,6 +1003,17 @@ var homeChecks = map[string]homeCheck{
 			t.Errorf("Plex runs as %q, started by %q", vars["PLEX_UID"], c.Command)
 		}
 		homeGroup(t, c, homeSharePath(t, app), "PLEX_GID")
+	},
+	"owncloud": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
+		c, _ := h.container(t, apps["app"])
+		vars := homeVars(c)
+		// Without a password, the image makes the administrator admin with
+		// the password admin, and without a domain it answers only to
+		// localhost.
+		if vars["OWNCLOUD_ADMIN_USERNAME"] != "admin" || vars["OWNCLOUD_ADMIN_PASSWORD"] != "Lanterns7Harbour" || vars["OWNCLOUD_DOMAIN"] != "cloud.example.test" {
+			t.Errorf("ownCloud's administrator is %q with the password %q, at %q", vars["OWNCLOUD_ADMIN_USERNAME"], vars["OWNCLOUD_ADMIN_PASSWORD"], vars["OWNCLOUD_DOMAIN"])
+		}
+		homeValkey(t, h, apps["redis"], "valkey-cli")
 	},
 	"adguard-home": homeAdGuard,
 	"firefly-iii":  homeFireflyJobs,
@@ -1554,7 +1571,9 @@ var homeLicenses = map[string]recipes.LicenseClass{
 	"n8n":           recipes.FreeToUse,
 	"nzbget":        recipes.FreeToUse,
 	"open-webui":    recipes.FreeToUse,
+	"owncloud":      recipes.FreeToUse,
 	"sabnzbd":       recipes.FreeToUse,
+	"sickchill":     recipes.FreeToUse,
 	"transmission":  recipes.FreeToUse,
 	"emby":          recipes.Proprietary,
 	"lm-studio":     recipes.Proprietary,

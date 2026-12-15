@@ -342,8 +342,9 @@ var homeSteps = map[string]homeStep{
 	"homer":      {owner: "1000:1000", runs: "su lighttpd", always: []string{"chown 1000 /proc/$$/fd/1 /proc/$$/fd/2"}},
 	"privatebin": {owner: "65534:82", runs: "s6-setuidgid 65534:82", always: []string{"chown 65534 /proc/$$/fd/1 /proc/$$/fd/2"}},
 	// These two work with a share's files as well, in its group.
-	"cloudcmd": {owner: "1000:1000", runs: "setpriv --reuid 1000 --regid " + homeShareGID + " --clear-groups", umask: "2"},
-	"sftpgo":   {owner: "1000:1000", runs: "setpriv --reuid 1000 --regid " + homeShareGID + " --clear-groups"},
+	"cloudcmd":  {owner: "1000:1000", runs: "setpriv --reuid 1000 --regid " + homeShareGID + " --clear-groups", umask: "2"},
+	"sickchill": {owner: "1000:1000", runs: "setpriv --reuid 1000 --regid " + homeShareGID + " --clear-groups", umask: "2"},
+	"sftpgo":    {owner: "1000:1000", runs: "setpriv --reuid 1000 --regid " + homeShareGID + " --clear-groups"},
 	"code-server": {
 		owner: "1000:1000", runs: homeUser,
 		image: map[string]string{"/etc/skel/.profile": "# ~/.profile\n", "/etc/skel/.bashrc": "# ~/.bashrc\n"},
