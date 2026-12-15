@@ -820,7 +820,9 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
           <DropdownMenuTrigger asChild>
             <Button size="sm" variant="ghost" className="h-7 px-2">
               <span className="sr-only">{intl.formatMessage(m("ai.model.label"))}</span>
-              <span className="max-w-40 truncate font-mono">{modelLabel(currentModel)}</span>
+              <span className="max-w-56 truncate" title={modelLabel(currentModel)}>
+                {modelLabel(currentModel)}
+              </span>
               <ChevronDown aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
