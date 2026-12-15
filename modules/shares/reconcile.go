@@ -626,7 +626,9 @@ func (r *userReconciler) Apply(ctx context.Context, obj *store.Object[UserSpec, 
 	if output(c.results, EnsureWebDAVUser.Name(), &signIn) {
 		st.LockedUntil = signIn.LockedUntil
 	}
-	if svc := r.m.services(); svc != nil && svc.Store != nil {
+	if held, ok := heldBy(plan, obj.Spec); ok {
+		st.Suspended = held
+	} else if svc := r.m.services(); svc != nil && svc.Store != nil {
 		if held, err := r.m.accountHeld(ctx, svc.Store, obj.Scope); err == nil {
 			st.Suspended = held
 		}

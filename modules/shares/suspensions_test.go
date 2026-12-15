@@ -12,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -94,6 +95,79 @@ func TestSuspendedAccount(t *testing.T) {
 	eventually(t, "smb.conf to serve the share again", func() bool { return served("Shop") })
 	if !signsIn(t, te, "jo", "jo's password") || sambaOff("jo") {
 		t.Error("the share user can't sign in once the account is let go")
+	}
+}
+
+// stepRunner runs a reconcile's steps on the test's server.
+type stepRunner struct{ c agent.Client }
+
+func (r stepRunner) Run(ctx context.Context, steps []agent.Step) ([]agent.StepResult, error) {
+	return agent.Execute(ctx, r.c, steps, agent.CallOptions{}, nil)
+}
+
+// A share user's status says what their reconcile did, not what the
+// hosting module says by the time it is done. A plan made just before the
+// account is held back leaves the user able to sign in, so the status
+// doesn't say they are held back until the next reconcile turns them away;
+// one made just before the account is let go leaves them held back until
+// the next lets them in. Either way the module's look every minute finds
+// the status to differ from the hosting module and asks for that one.
+func TestAUsersStatusSaysWhatTheirPlanDid(t *testing.T) {
+	susp := capabilitiestest.NewSuspensions()
+	te := newEnvWith(t, modulestest.Options{Capabilities: map[string][]capabilities.Provision{
+		"hosting": {capabilities.Suspensions.Provide(susp)},
+	}}, nil)
+	ctx := context.Background()
+	acct := te.Account(t)
+	jo, shop := store.NewID("shuser"), store.NewID("share")
+	te.apply(t, "Shop",
+		create(t, User.Name(), jo, acct, UserSpec{Name: "jo"}, map[string]string{"password": "jo's password"}),
+		create(t, Share.Name(), shop, acct, ShareSpec{Name: "Shop", Protocols: Protocols{SMB: true, WebDAV: true},
+			Access: []Grant{{User: jo, Access: AccessWrite}}}, nil))
+	te.makeVolumes(t, shop)
+	rec := &userReconciler{m: te.m}
+	plan := func() (*store.Object[UserSpec, UserStatus], reconcile.Plan) {
+		t.Helper()
+		obj := te.user(t, jo)
+		res, err := te.Store.Get(ctx, jo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := rec.Plan(ctx, obj, reconcile.Request{Resource: res, Read: te.Store, Secrets: te.Services.Secrets})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return obj, p
+	}
+	apply := func(obj *store.Object[UserSpec, UserStatus], p reconcile.Plan) bool {
+		t.Helper()
+		st, err := rec.Apply(ctx, obj, p, stepRunner{te.Agent})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Suspended
+	}
+	if !signsIn(t, te, "jo", "jo's password") {
+		t.Fatal("jo can't sign in to begin with")
+	}
+
+	obj, p := plan()
+	susp.Suspend(acct.ID, capabilities.AccountSuspension{State: "suspended", Reason: "billing"})
+	if suspended, in := apply(obj, p), signsIn(t, te, "jo", "jo's password"); suspended || !in {
+		t.Errorf("planned before the suspension: suspended %v, signs in %v", suspended, in)
+	}
+	obj, p = plan()
+	if suspended, in := apply(obj, p), signsIn(t, te, "jo", "jo's password"); !suspended || in {
+		t.Errorf("planned during the suspension: suspended %v, signs in %v", suspended, in)
+	}
+	obj, p = plan()
+	susp.Lift(acct.ID)
+	if suspended, in := apply(obj, p), signsIn(t, te, "jo", "jo's password"); !suspended || in {
+		t.Errorf("planned before the account was let go: suspended %v, signs in %v", suspended, in)
+	}
+	obj, p = plan()
+	if suspended, in := apply(obj, p), signsIn(t, te, "jo", "jo's password"); suspended || !in {
+		t.Errorf("planned once the account was let go: suspended %v, signs in %v", suspended, in)
 	}
 }
 

@@ -2,10 +2,12 @@ package shares
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -50,6 +52,31 @@ func (m *Module) accountHeld(ctx context.Context, rd store.Reader, scope store.S
 	}
 	_, held, err := s.Suspension(ctx, rd, scope.ID)
 	return held, err
+}
+
+// heldBy reports whether a share user's plan turned them away because
+// their account is held back, which their status says, rather than what
+// the hosting module says once the plan has run: an account held back or
+// let go meanwhile is for the next reconcile, which its event or the
+// module's look every minute asks for. A plan read back from a change set
+// has its inputs as JSON. ok is false for a user turned off anyway, whose
+// plan doesn't tell.
+func heldBy(plan reconcile.Plan, u UserSpec) (held, ok bool) {
+	if u.Disabled {
+		return false, false
+	}
+	for _, s := range plan.Steps {
+		if s.Op != EnsureSambaUser.Name() {
+			continue
+		}
+		var in SambaUserInput
+		raw, err := json.Marshal(s.Input)
+		if err != nil || json.Unmarshal(raw, &in) != nil {
+			return false, false
+		}
+		return in.Disabled, true
+	}
+	return false, false
 }
 
 // followSuspensions reconciles an account's shares and share users when
