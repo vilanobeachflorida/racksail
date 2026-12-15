@@ -83,7 +83,7 @@ Answers files never hold passwords, only hashes, in yescrypt or SHA-512 crypt fo
 mkpasswd --method=yescrypt
 ```
 
-or `openssl passwd -6`. SSH keys or `githubKeys` avoid passwords altogether.
+or `openssl passwd -6`. SSH keys or `githubKeys` avoid passwords for SSH, but leave the admin without one for the panel: sign in over SSH and run `sudo racksail console reset-password <username>` for a link to choose it, as [the console](../console/#over-ssh) describes.
 
 ### A static address
 

@@ -57,3 +57,5 @@ When you sign in over SSH, the login message shows the same status as text, besi
 The login message is written without a terminal, so the mark has no color in it.
 
 `racksail motd` shows the same message at any time, with the mark in color in a terminal that has it.
+
+The menu's sign-in link has a command of its own for a shell: `sudo racksail console reset-password ada` asks the panel for the link with which `ada` chooses a new password, and writes it with the time it stops working. Like the menu's, it works once and lifts a lockout, and `--remove-two-factor` also removes the user's second sign-in steps. It takes root, as the menu takes one of the server's admins, and the panel's audit log records it under the login that ran `sudo`. An admin the installer made with only SSH keys has no password for the menu or the panel, so this is how they choose their first panel password.

@@ -15,10 +15,10 @@ import (
 const docsPages = "../../docs/site/src/content/docs"
 
 var (
-	// quotedCommand is a racksail command in a page's text, and
-	// commandLine one on a line of an example, after a $ prompt or sudo.
-	// A line starting with # is a comment.
-	quotedCommand = regexp.MustCompile("`(racksail [^`]+)`")
+	// quotedCommand is a racksail command in a page's text, after sudo
+	// or not, and commandLine one on a line of an example, after a $
+	// prompt or sudo. A line starting with # is a comment.
+	quotedCommand = regexp.MustCompile("`(?:sudo )?(racksail [^`]+)`")
 	commandLine   = regexp.MustCompile(`(?m)^\s*(?:\$ )?(?:sudo )?(racksail [^\n]*)$`)
 	codeBlock     = regexp.MustCompile("(?ms)^\\s*```[^\\n]*\\n(.*?)^\\s*```")
 	// commandWord is what a command's name looks like, where its

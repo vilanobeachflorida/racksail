@@ -173,6 +173,7 @@ func newConsoleCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&once, "once", false, "show the status once and exit")
 	cmd.Flags().DurationVar(&every, "every", 5*time.Second, "how often the screen updates")
 	cmd.Flags().BoolVar(&simulated, "sim", false, "show a simulated server's status")
+	cmd.AddCommand(newConsoleResetCommand())
 	return cmd
 }
 
