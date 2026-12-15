@@ -57,6 +57,9 @@ var special = []Permission{PermOverride, PermSecretsRead, PermImpersonate}
 // carry through their patterns.
 func (p Permission) Special() bool { return slices.Contains(special, p) }
 
+// SpecialPermissions returns every special permission.
+func SpecialPermissions() []Permission { return slices.Clone(special) }
+
 // KindPermission returns the permission for an operation on a kind.
 func KindPermission(kind, operation string) Permission {
 	return Permission(kind + "." + operation)

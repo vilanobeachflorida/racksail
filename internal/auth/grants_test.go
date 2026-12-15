@@ -66,6 +66,18 @@ func TestCanGrant(t *testing.T) {
 	if err := az.CanGrant(ctx, nil, ownerOf(customer)); !errors.Is(err, i18n.ErrUnauthenticated) {
 		t.Errorf("nobody: %v", err)
 	}
+	// Holding every special permission, as the server's console does,
+	// passes each of them on; changing the list given changes nothing.
+	every := SpecialPermissions()
+	console := &Actor{Grants: []Grant{{Role: RoleAdmin, Scope: store.ServerScope(), Permissions: every}}}
+	if err := az.CanGrant(ctx, console, Grant{Role: RoleAdmin, Scope: store.ServerScope(), Permissions: every}); err != nil {
+		t.Errorf("every special permission: %v", err)
+	}
+	kept := slices.Clone(special)
+	every[0] = "web.site.read"
+	if !slices.Equal(special, kept) {
+		t.Error("SpecialPermissions gives the list itself")
+	}
 }
 
 // A grant passes on only what its own scope carries: a reseller's patterns

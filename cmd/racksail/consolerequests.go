@@ -15,10 +15,15 @@ import (
 )
 
 // consoleActor is an admin at the server's console, named by their Linux
-// login, which the console's menu checked against the server's passwords.
+// login, which the console's menu checked against the server's passwords
+// and its sudo group. The menu's shell makes them root, so the actor holds
+// the special permissions too: only someone holding every permission a
+// user holds may make that user a sign-in link, and the first admin holds
+// one, viewing the panel as customers.
 func consoleActor(by string) *auth.Actor {
 	a := auth.System("console")
 	a.Name = "console:" + by
+	a.Grants = []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope(), Permissions: auth.SpecialPermissions()}}
 	return a
 }
 

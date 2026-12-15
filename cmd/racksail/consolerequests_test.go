@@ -34,6 +34,20 @@ func TestThePanelAnswersTheConsole(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.close(context.Background())
+	// The installer's admin may have only SSH keys, so the console's link
+	// is how they first sign in to the panel, though they hold more than
+	// an admin's role: viewing the panel as customers.
+	answers := filepath.Join(dir, "installer-admin.json")
+	raw, _ := json.Marshal(identity.InstallerAccount{Username: "root2", SSHKeys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFw7LvwMxHf0FpGF5oxM8D5Gd+wMx3sVQyBO9g0R4e7 admin@laptop"}})
+	if err := os.WriteFile(answers, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := d.core.identity.Bootstrap(ctx, answers); err != nil || code != "" {
+		t.Fatalf("bootstrap = %q, %v", code, err)
+	}
+	if resp := d.core.answerConsole(ctx, installer.ConsoleRequest{Action: installer.RequestReset, By: "sam", Username: "root2"}); resp.Error != "" || resp.Link == "" {
+		t.Fatalf("the installer's admin = %+v", resp)
+	}
 	id := store.NewID(identity.PrefixUser)
 	spec, _ := json.Marshal(identity.UserSpec{Username: "ada", Name: "Ada", Email: "ada@example.com"})
 	if err := d.core.services.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
