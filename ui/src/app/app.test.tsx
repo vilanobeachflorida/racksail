@@ -35,7 +35,7 @@ describe("the shell", () => {
     expect(await screen.findByRole("link", { name: "Racksail" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
-    expect(await screen.findByText("Everything is working.")).toBeInTheDocument();
+    expect(await screen.findByText("The panel is working.")).toBeInTheDocument();
     // Checks that pass are counted, not listed by their internal names.
     expect(screen.getByText("All 4 health checks pass.")).toBeInTheDocument();
     expect(screen.queryByText(/storage\.hd-idle/)).not.toBeInTheDocument();

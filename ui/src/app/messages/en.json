@@ -8,7 +8,7 @@
   "app.nav.home": "Home",
   "app.home.title": "Home",
   "app.status.title": "Panel status",
-  "app.status.ok": "Everything is working.",
+  "app.status.ok": "The panel is working.",
   "app.status.degraded": "Something needs attention.",
   "app.status.checks": "Failing health checks",
   "app.status.allPass": "{count, plural, one {The one health check passes.} other {All # health checks pass.}}",
