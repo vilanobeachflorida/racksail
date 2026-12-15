@@ -114,6 +114,8 @@ func (c *crypt) Format(ctx context.Context, device string, key []byte) error {
 	if err := checkCrypt(device, "", key); err != nil {
 		return err
 	}
-	_, err := c.h.execInput(ctx, key, progCryptsetup, "luksFormat", "--type", "luks2", "--batch-mode", "--key-file=-", device)
-	return wrap("encrypting "+device, err)
+	if _, err := c.h.execInput(ctx, key, progCryptsetup, "luksFormat", "--type", "luks2", "--batch-mode", "--key-file=-", device); err != nil {
+		return wrap("encrypting "+device, err)
+	}
+	return wrap("waiting for the encrypted volume on "+device, c.h.settle(ctx))
 }

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -744,9 +745,64 @@ func TestDisksCommands(t *testing.T) {
 		"/usr/sbin/sgdisk --zap-all --new=1:0:+1048576K --typecode=1:EF00 --change-name=1:EFI --new=2:0:0 --typecode=2:8300 -- /dev/sda",
 		"/usr/bin/udevadm settle",
 		"/usr/sbin/mkfs.btrfs --label pool --data raid1 --metadata raid1c3 -- /dev/sda2 /dev/sdb",
+		"/usr/bin/udevadm settle",
 	}
 	if got := runner.argv(); !slices.Equal(got, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// What a device holds is read from lsblk, which knows only what udev has
+// taken in, and udev looks at a device once mkfs is done with it. So once a
+// format returns, the next step has to find what it made.
+func TestFormatWaitsForUdev(t *testing.T) {
+	ctx := context.Background()
+	made := map[string]string{progMkfsBtrfs: "btrfs", progMkfsExt4: "ext4", progMkfsXfs: "xfs", progMkfsVfat: "vfat", progMkswap: "swap", progCryptsetup: system.FSTypeLUKS}
+	// On the disk is what it really holds, and known what udev says it does.
+	var onDisk, known, fails string
+	b, _, _, _ := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		if cmd.Path == fails {
+			return system.Output{ExitCode: 1}, &system.ExitError{Program: cmd.Path, ExitCode: 1}
+		}
+		switch cmd.Path {
+		case progUdevadm:
+			known = onDisk
+		case progLsblk:
+			fsType := "null"
+			if known != "" {
+				fsType = strconv.Quote(known)
+			}
+			return system.Output{Stdout: []byte(`{"blockdevices": [{"name":"sda","path":"/dev/sda","type":"disk","size":1073741824,"serial":"proto1","tran":"sata","fstype":` + fsType + `}]}`)}, nil
+		default:
+			if made[cmd.Path] == "" {
+				t.Errorf("ran %s", cmd.Path)
+			}
+			onDisk = made[cmd.Path]
+		}
+		return system.Output{}, nil
+	})
+	format := func(kind string) error {
+		if kind == system.FSTypeLUKS {
+			return b.Crypt.Format(ctx, "/dev/sda", []byte("a passphrase"))
+		}
+		return b.Disks.Format(ctx, system.FormatSpec{Type: kind, Devices: []string{"/dev/sda"}, Label: "media"})
+	}
+	for prog, kind := range made {
+		onDisk, known, fails = "", "", ""
+		if err := format(kind); err != nil {
+			t.Fatal(err)
+		}
+		if disks, err := b.Disks.List(ctx); err != nil || len(disks) != 1 || disks[0].FSType != kind {
+			t.Errorf("right after making %s, the disk reads as %+v, %v", kind, disks, err)
+		}
+		// What failed is what the error names: making it, or the wait.
+		for program, want := range map[string]string{prog: "/dev/sda", progUdevadm: "waiting for"} {
+			fails = program
+			var exit *system.ExitError
+			if err := format(kind); !errors.As(err, &exit) || exit.Program != program || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s when %s fails: %v", kind, program, err)
+			}
+		}
 	}
 }
 

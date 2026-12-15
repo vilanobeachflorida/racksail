@@ -450,8 +450,7 @@ func (d *disks) Partition(ctx context.Context, disk string, parts []system.Parti
 	if _, err := d.h.exec(ctx, progSgdisk, append(args, "--", dev)...); err != nil {
 		return wrap("partitioning "+dev, err)
 	}
-	_, err = d.h.exec(ctx, progUdevadm, "settle")
-	return wrap("waiting for partitions of "+dev, err)
+	return wrap("waiting for partitions of "+dev, d.h.settle(ctx))
 }
 
 func (d *disks) Format(ctx context.Context, spec system.FormatSpec) error {
@@ -509,7 +508,9 @@ func (d *disks) Format(ctx context.Context, spec system.FormatSpec) error {
 	default:
 		return fmt.Errorf("filesystem type %q: %w", spec.Type, system.ErrInvalid)
 	}
-	args = append(append(args, "--"), spec.Devices...)
-	_, err := d.h.exec(ctx, prog, args...)
-	return wrap("creating a "+spec.Type+" filesystem on "+strings.Join(spec.Devices, ", "), err)
+	devices := strings.Join(spec.Devices, ", ")
+	if _, err := d.h.exec(ctx, prog, append(append(args, "--"), spec.Devices...)...); err != nil {
+		return wrap("creating a "+spec.Type+" filesystem on "+devices, err)
+	}
+	return wrap("waiting for the "+spec.Type+" filesystem on "+devices, d.h.settle(ctx))
 }

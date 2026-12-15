@@ -139,3 +139,12 @@ func (h *host) execInput(ctx context.Context, stdin []byte, prog string, args ..
 	out, err := h.run.Run(ctx, system.Command{Path: prog, Args: args, Stdin: stdin})
 	return out.Stdout, err
 }
+
+// settle waits until udev has taken in what the last command did to a
+// device. lsblk tells what a device holds from what udev knows, and udev
+// looks only once the command closes the device: read right after a mkfs,
+// the new filesystem isn't there yet.
+func (h *host) settle(ctx context.Context) error {
+	_, err := h.exec(ctx, progUdevadm, "settle")
+	return err
+}

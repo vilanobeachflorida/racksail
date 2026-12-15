@@ -271,8 +271,7 @@ func (r *raid) Create(ctx context.Context, spec system.MDCreate) error {
 	if _, err := r.h.exec(ctx, progMdadm, append(args, spec.Devices...)...); err != nil {
 		return wrap("creating the array "+spec.Name, err)
 	}
-	_, err := r.h.exec(ctx, progUdevadm, "settle")
-	return wrap("waiting for the array "+spec.Name, err)
+	return wrap("waiting for the array "+spec.Name, r.h.settle(ctx))
 }
 
 func (r *raid) Assemble(ctx context.Context, uuid, name string, readOnly bool) error {
@@ -308,8 +307,7 @@ func (r *raid) Assemble(ctx context.Context, uuid, name string, readOnly bool) e
 	if _, err := r.h.exec(ctx, progMdadm, args...); err != nil {
 		return wrap("assembling the array "+name, err)
 	}
-	_, err = r.h.exec(ctx, progUdevadm, "settle")
-	return wrap("waiting for the array "+name, err)
+	return wrap("waiting for the array "+name, r.h.settle(ctx))
 }
 
 func (r *raid) SetReadOnly(ctx context.Context, name string, readOnly bool) error {
