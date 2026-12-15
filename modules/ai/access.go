@@ -552,7 +552,7 @@ func (m *Module) chatterFor(ctx context.Context, r resolvedModel) (Chatter, erro
 		return custom(ctx, r)
 	}
 	if r.Local {
-		return localChatter{&openAI{name: "the local model", baseURL: "http://local/v1", client: localHTTP()}}, nil
+		return localChatter{openAI: &openAI{name: "The local model", baseURL: "http://local/v1", client: localHTTP()}}, nil
 	}
 	key := ""
 	if r.APIKey != "" {

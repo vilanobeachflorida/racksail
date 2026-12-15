@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // roundTripper answers requests with a function.
@@ -21,7 +25,7 @@ func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { retur
 // and a question the person stopped, stay what they are.
 func TestALocalModelThatDoesntAnswerSaysSo(t *testing.T) {
 	chat := func(rt roundTripper) Chatter {
-		return localChatter{&openAI{name: "the local model", baseURL: "http://local/v1", client: &http.Client{Transport: rt}}}
+		return localChatter{openAI: &openAI{name: "The local model", baseURL: "http://local/v1", client: &http.Client{Transport: rt}}}
 	}
 	req := ChatRequest{Model: "qwen3-4b", Messages: []ChatMessage{{Role: RoleUser, Content: "Hello"}}}
 	refused := chat(func(r *http.Request) (*http.Response, error) {
@@ -44,6 +48,35 @@ func TestALocalModelThatDoesntAnswerSaysSo(t *testing.T) {
 	cancel()
 	if _, err := refused.Chat(stopped, req, nil); !errors.Is(err, context.Canceled) || errors.Is(err, ErrLocalUnavailable) {
 		t.Errorf("a question the person stopped = %v", err)
+	}
+}
+
+// The first question after the local model service starts waits while
+// llama.cpp loads the model, which it answers 503 to, and is answered; one
+// it keeps answering so to stops waiting in time.
+func TestALocalModelLoadingIsWaitedFor(t *testing.T) {
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if asked.Add(1) <= 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprint(w, `{"error":{"code":503,"message":"Loading model","type":"unavailable_error"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Hello.\"}}]}\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(srv.Close)
+	chat := localChatter{openAI: &openAI{name: "The local model", baseURL: srv.URL + "/v1", client: srv.Client()}, wait: time.Millisecond, limit: time.Minute}
+	req := ChatRequest{Model: "qwen3-4b", Messages: []ChatMessage{{Role: RoleUser, Content: "Hello"}}}
+	res, err := chat.Chat(context.Background(), req, nil)
+	if err != nil || res.Text != "Hello." || asked.Load() != 3 {
+		t.Errorf("answer = %q, %v after %d questions", res.Text, err, asked.Load())
+	}
+	asked.Store(-1000)
+	chat.limit = 20 * time.Millisecond
+	var pe *ProviderError
+	if _, err := chat.Chat(context.Background(), req, nil); !errors.As(err, &pe) || pe.Status != http.StatusServiceUnavailable || pe.Message != "Loading model" {
+		t.Errorf("a model that never loads = %v", err)
 	}
 }
 
