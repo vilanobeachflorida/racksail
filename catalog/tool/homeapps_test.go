@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1154,7 +1155,19 @@ func homeBin(t *testing.T, fakes map[string]string, real ...string) (bin string,
 // homeScript writes one of those stand-ins, a script of the shell's.
 func homeScript(t *testing.T, bin, name, script string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+	homeProgram(t, filepath.Join(bin, name), "#!/bin/sh\n"+script)
+}
+
+// homeProgram writes a file that is run, at a moment when no other test
+// is starting a program: a process being started holds open what this one
+// has open until its program runs, and Linux runs no file that anyone has
+// open for writing.
+func homeProgram(t *testing.T, file, text string) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(file, []byte(text), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
 		t.Fatal(err)
 	}
 }

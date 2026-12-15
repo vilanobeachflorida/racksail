@@ -121,9 +121,7 @@ func (b *homeBox) mkdir(t *testing.T, dir string) {
 func (b *homeBox) write(t *testing.T, file, text string) {
 	t.Helper()
 	b.mkdir(t, filepath.Dir(file))
-	if err := os.WriteFile(b.at(file), []byte(text), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	homeProgram(t, b.at(file), text)
 }
 
 // read is a file as the container's programs see it: what it says of the
