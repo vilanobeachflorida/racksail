@@ -15,7 +15,9 @@
   <a href="https://vilanobeachflorida.github.io/racksail/"><img src="https://img.shields.io/badge/docs-online-007cfd" alt="Documentation"></a>
 </p>
 
-Racksail is a self-hosted server and hosting control panel for Debian 13. It runs websites, email, DNS, databases, apps, containers, virtual machines, storage and backups on your own server, and you manage all of it from one web panel, the `racksail` command and an API. It's an open source alternative to panels such as cPanel, Plesk and Webmin, and it's free, all of it: no paid tiers, license keys, telemetry, ads or upgrade prompts.
+Racksail is a self-hosted server and hosting control panel for Debian 13. It runs websites, email, DNS, databases, apps, containers, virtual machines, storage and backups on your own server, and you manage all of it from one web panel, the `racksail` command, an API or a built-in AI assistant that can run on the server itself.
+
+It's an open source alternative to hosting panels such as cPanel, Plesk, DirectAdmin, CentOS Web Panel (CWP), HestiaCP and Webmin, and to NAS and home server systems such as Unraid and TrueNAS. Migrations bring your sites, mail, apps and shares over from most of them. And it's free, all of it: no paid tiers, license keys, telemetry, ads or upgrade prompts.
 
 <p align="center">
   <a href="https://vilanobeachflorida.github.io/racksail/install/download/"><strong>Download</strong></a> ·
@@ -37,7 +39,7 @@ Racksail is a self-hosted server and hosting control panel for Debian 13. It run
 - **Storage**: disks, pools, parity arrays, network shares and backups with restic
 - **Hosting business**: plans, resellers, white-labelling and billing integration
 - **Operations**: monitoring, analytics, automations, migrations from other panels, and several servers managed as one
-- **An optional assistant** that works through the same API as you, with local models or a provider you choose
+- **AI assistant**: an optional chat beside every screen, with a local model on your server or a provider you choose
 
 Each area is a module. Modules ship in the binary but install nothing, open no ports and run nothing until you use them, so a server with every module off idles in under 100 MB of memory.
 
@@ -62,6 +64,7 @@ Each area is a module. Modules ship in the binary but install nothing, open no p
 - **You see every change before it happens.** The preview shows what a change will download, install, start and open, and the memory and disk it takes. Almost every change can be undone afterwards.
 - **Your sites don't depend on the panel.** Websites, email, DNS, databases, apps and virtual machines keep running while the panel is stopped or being updated.
 - **Everything can be scripted.** Everything the panel does goes through its API, and the `racksail` command covers every operation, so what you can click you can also script.
+- **An AI assistant that can stay on your server.** With a local model, nothing you ask leaves the server. The assistant can do only what you're allowed to, and by default it asks before every change.
 - **You can bring your sites with you.** Migrations import accounts with their sites, mail, databases and DNS from cPanel, Plesk, DirectAdmin, CentOS Web Panel and HestiaCP. They also bring over an Unraid server's shares, containers and virtual machines, and copy sites, databases and files from any Linux server over SSH.
 - **No telemetry.** The panel contacts the internet only for what you can see it doing, such as looking for new releases, and loads nothing from anywhere but your server, fonts included.
 

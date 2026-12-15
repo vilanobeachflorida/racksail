@@ -1,10 +1,10 @@
 ---
 title: Open source server control panel for Debian 13
-description: Racksail is a free, open source, self-hosted server control panel for Debian 13. Run websites, email, DNS, databases, apps, containers, virtual machines, storage and backups from one web panel, a command line and an API.
+description: Racksail is a free, open source server control panel for Debian 13 and an alternative to cPanel, Plesk, CWP and Unraid. It runs websites, email, DNS, apps, VMs, storage and backups, with a built-in AI assistant.
 template: splash
 hero:
   title: Racksail
-  tagline: Your server, your rules.<br>A free, open source control panel that runs websites, email, DNS, databases, apps, containers, virtual machines, storage and backups on your own Debian 13 server.
+  tagline: Your server, your rules.<br>A free, open source control panel that runs websites, email, DNS, databases, apps, containers, virtual machines, storage and backups on your own Debian 13 server, with a built-in AI assistant.
   image:
     light: ../../assets/mark-light.svg
     dark: ../../assets/mark-dark.svg
@@ -24,6 +24,8 @@ hero:
 ---
 
 import { Aside, Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+Racksail is an open source alternative to hosting panels such as cPanel, Plesk, DirectAdmin, CentOS Web Panel (CWP), HestiaCP and Webmin, and to NAS and home server systems such as Unraid and TrueNAS. [Migrations](migration/overview/) bring your sites, mail, apps and shares over from most of them.
 
 <Aside>
 Racksail is in early development, and there is no stable release yet. [Nightly builds](install/download/) are published for testing: try one on a virtual machine or a spare computer, not on a server you depend on.
@@ -61,8 +63,8 @@ Racksail is in early development, and there is no stable release yet. [Nightly b
   <Card title="Operations" icon="analytics">
     Monitoring, analytics, automations, migrations from other panels, and several servers managed as one.
   </Card>
-  <Card title="An optional assistant" icon="comment-alt">
-    It works through the same API as you, with local models or a provider you choose.
+  <Card title="AI assistant" icon="comment-alt">
+    An optional chat beside every screen, with a local model on your server or a provider you choose. It can do only what you're allowed to, and by default it asks before every change.
   </Card>
 </CardGrid>
 

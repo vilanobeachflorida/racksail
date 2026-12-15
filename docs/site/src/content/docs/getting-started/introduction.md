@@ -3,7 +3,7 @@ title: "Introduction"
 description: "What Racksail is, what it manages and the principles it's built on."
 ---
 
-Racksail turns a Debian 13 server into a self-hosted platform for websites, email, DNS, apps, file storage, containers and virtual machines. You manage all of it from one web panel, the `racksail` command and an API. It's free and open source, all of it: there are no paid tiers, license keys, telemetry, ads or upgrade prompts.
+Racksail turns a Debian 13 server into a self-hosted platform for websites, email, DNS, apps, file storage, containers and virtual machines. You manage all of it from one web panel, the `racksail` command, an API or a built-in AI assistant. It's an alternative to hosting panels such as cPanel, Plesk, DirectAdmin, CentOS Web Panel, HestiaCP and Webmin, and to NAS and home server systems such as Unraid and TrueNAS. It's free and open source, all of it: there are no paid tiers, license keys, telemetry, ads or upgrade prompts.
 
 ## What it manages
 
@@ -16,7 +16,7 @@ Racksail turns a Debian 13 server into a self-hosted platform for websites, emai
 - **Storage**: disks, pools, parity arrays, network shares and backups with restic.
 - **Hosting business**: plans, resellers, white-labelling and billing integration.
 - **Operations**: monitoring, analytics, automations, migrations from other panels, and several servers managed as one.
-- **An optional assistant** that works through the same API as you, with local models or a provider you choose.
+- **AI assistant**: an optional chat beside every screen, with a local model on your server or a provider you choose.
 
 Each area is a [module](../../modules/overview/). Every module ships in the binary, but a module installs nothing, opens no ports and runs nothing until you use it. A server with every module off idles in under 100 MB of memory.
 
