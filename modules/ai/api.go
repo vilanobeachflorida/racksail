@@ -906,7 +906,7 @@ func (m *Module) carryOn(h *hold, t *turn, call ToolCall, approve bool, msgs []M
 	decided = true
 	switch {
 	case err != nil:
-		st.publish(StreamEvent{Type: "state", State: "failed", Model: t.model.Ref, Error: streamError(err)})
+		st.publish(StreamEvent{Type: "state", State: "failed", Model: t.model.Ref, Error: m.failure(t.conv.ID, err)})
 		return
 	case !kept:
 		return

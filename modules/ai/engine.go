@@ -344,7 +344,7 @@ func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 		if errors.Is(err, context.Canceled) {
 			state = "stopped"
 		}
-		st.publish(StreamEvent{Type: "state", State: state, Model: t.model.Ref, Error: streamError(err)})
+		st.publish(StreamEvent{Type: "state", State: state, Model: t.model.Ref, Error: e.m.failure(t.conv.ID, err)})
 	}
 	// Everything the answer does, it does as the assistant, which reaches
 	// only where the conversation is.
@@ -544,6 +544,17 @@ func estimateUsage(req ChatRequest, res ChatResult) Usage {
 		out += len(c.Arguments) + len(c.Name)
 	}
 	return Usage{Input: int64(in/4 + 1), Output: int64(out/4 + 1)}
+}
+
+// failure is what the person sees of an error that ended an answer. One
+// they can't act on says the details are in the server log, so they go
+// there.
+func (m *Module) failure(conv store.ID, err error) *StreamError {
+	se := streamError(err)
+	if se != nil && se.Code == string(i18n.ErrInternal.Code) {
+		m.logger().Error("an answer of the assistant failed", "conversation", conv, "error", err)
+	}
+	return se
 }
 
 func streamError(err error) *StreamError {
