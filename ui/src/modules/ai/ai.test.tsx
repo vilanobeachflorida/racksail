@@ -12,6 +12,7 @@ import { accessSpec } from "./access";
 import type { ConversationDetail, Message, Status, StreamEvent } from "./api";
 import { type AskDetail, askAssistant, askEvent } from "./ask";
 import { mentionsOf } from "./composer";
+import { formatBytes } from "./download";
 import ai from "./index";
 import { LogSelection } from "./log-selection";
 import { blocks, Markdown, safeHref } from "./markdown";
@@ -19,7 +20,6 @@ import catalog from "./messages/en.json";
 import restCatalog from "./messages/rest/en.json";
 import { recommendedItem } from "./models";
 import { applyEvent, newConversationAccount } from "./panel";
-import { formatBytes } from "./parts";
 import { parseSettings, providerSpec } from "./providers";
 import screenCatalog from "./screens/messages/en.json";
 import { parseBlock, readEvents } from "./stream";
@@ -1100,6 +1100,66 @@ describe("an assistant without a model", () => {
     expect(within(shown).queryByText("No model yet")).toBeNull();
   });
 
+  it("follows the download of the local model it will answer with, rather than lacking one", async () => {
+    const user = userEvent.setup();
+    const { live, sources } = fakeLive();
+    const waiting: Status = {
+      ...status,
+      models: [
+        { ref: "local/qwen3-4b", provider: "local", model: "qwen3-4b", local: true, default: true },
+      ],
+      preparing: { id: "aimodel_a", title: "Qwen3 4B" },
+    };
+    let started = false;
+    const { unmount } = renderShell({
+      modules: [ai],
+      messages,
+      live,
+      api: api({
+        "GET /api/v1/ai/status": () => json(waiting),
+        "GET /api/v1/ai/models/aimodel_a/progress": () =>
+          json({ bytes: 1_000_000_000, size: 4_000_000_000, percent: 25.987, done: false }),
+        "POST /api/v1/ai/conversations": () => {
+          started = true;
+          return json(detail());
+        },
+      }),
+    });
+    const dock = await openDock(user);
+    expect(await within(dock).findByText("Getting Qwen3 4B ready")).toBeInTheDocument();
+    expect(within(dock).queryByText("No model yet")).toBeNull();
+    // The share is rounded down, so it reads 100% only once all of it is there.
+    expect(await within(dock).findByText("1 GB of 4 GB (25%)")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        sources.some((s) => s.url.endsWith("/api/v1/ai/models/aimodel_a/progress/stream")),
+      ).toBe(true),
+    );
+    // A question waits for it, without starting a conversation.
+    await user.type(
+      within(dock).getByRole("textbox", { name: "Message to the assistant" }),
+      "Why is shop slow?{Enter}",
+    );
+    expect(
+      await within(dock).findByText("The assistant answers once Qwen3 4B is downloaded."),
+    ).toBeInTheDocument();
+    expect(started).toBe(false);
+    unmount();
+
+    // The home screen's card follows it too, and says when it failed.
+    const failed = { ...waiting, preparing: { ...waiting.preparing, failed: true } };
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/",
+      api: api({
+        "GET /api/v1/ai/status": () => json(failed),
+      }),
+    });
+    expect(await screen.findByText("Qwen3 4B couldn't be downloaded")).toBeInTheDocument();
+    expect(screen.queryByText("No model is set up yet")).toBeNull();
+  });
+
   it("runs its checks and asks about them only once it has one", async () => {
     const user = userEvent.setup();
     const report = {
@@ -1377,7 +1437,23 @@ describe("the local models", () => {
               },
             ],
           }),
-        "GET /api/v1/catalog/items": () => json({ items: [] }),
+        "GET /api/v1/catalog/items": () =>
+          json({
+            items: ["qwen3-4b", "qwen3-8b"].map((id) => ({
+              id,
+              catalog: "official",
+              catalogName: "official",
+              catalogTitle: "Racksail",
+              kind: "model",
+              name: `Catalog's ${id}`,
+              summary: "A model.",
+              licenseClass: "open-source",
+              official: true,
+              path: `models/${id}`,
+              sha256: "0",
+              version: "1",
+            })),
+          }),
         "GET /api/v1/ai/models/aimodel_b/progress": () => {
           progressReads++;
           return json({ bytes: 1000, size: 4000, percent: 25, done: false });
@@ -1406,6 +1482,9 @@ describe("the local models", () => {
       "75",
     );
     expect(progressReads).toBe(1);
+    // The catalog tells the model it has from the one still downloading.
+    expect(await screen.findByRole("button", { name: "Downloaded" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Downloading" })).toBeDisabled();
   });
 
   it("show the model answering and this month's tokens on the home screen", async () => {

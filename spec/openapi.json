@@ -1899,6 +1899,28 @@
         },
         "type": "object"
       },
+      "AiPreparingModel": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "description": "Whether its download failed, which its status says more of",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The model, whose progress its download's stream sends",
+            "type": "string"
+          },
+          "title": {
+            "description": "The model's title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
       "AiProgress": {
         "additionalProperties": false,
         "properties": {
@@ -2444,6 +2466,10 @@
               "array",
               "null"
             ]
+          },
+          "preparing": {
+            "$ref": "#/components/schemas/AiPreparingModel",
+            "description": "The local model being downloaded for the assistant to answer with, while it downloads"
           },
           "recommended": {
             "description": "The size of local model the server's memory fits best; none when it fits none",
@@ -28410,6 +28436,10 @@
           },
           "ok": {
             "description": "Whether it passed",
+            "type": "boolean"
+          },
+          "pending": {
+            "description": "Whether it didn't pass only because what it checks is still being made, such as a model still downloading",
             "type": "boolean"
           },
           "target": {

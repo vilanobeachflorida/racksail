@@ -434,7 +434,11 @@ function InstallationScreen() {
       </header>
 
       {inst.message && inst.phase !== "ready" ? (
-        <Alert tone={inst.phase === "failed" ? "danger" : "warning"}>{codedText(intl, inst)}</Alert>
+        <Alert
+          tone={inst.phase === "failed" ? "danger" : inst.phase === "applying" ? "info" : "warning"}
+        >
+          {codedText(intl, inst)}
+        </Alert>
       ) : null}
       {inst.broken ? (
         <Alert tone="danger" title={intl.formatMessage(m("marketplace.item.brokenTitle"))}>
@@ -474,7 +478,7 @@ function InstallationScreen() {
                 {(inst.health ?? []).map((h) => (
                   <li key={`${h.type}:${h.target}`} className="flex flex-col gap-0.5">
                     <StatusDot
-                      status={h.ok ? "ok" : "error"}
+                      status={h.ok ? "ok" : h.pending ? "pending" : "error"}
                       label={intl.formatMessage(m("marketplace.item.check"), {
                         type: h.type,
                         target: (

@@ -13,7 +13,7 @@ import {
 import { useResourceUpdates } from "@/app/settings/live";
 import { Button } from "@/design/components/ui/button";
 import { Checkbox } from "@/design/components/ui/choice";
-import { Alert, Badge, Progress } from "@/design/components/ui/display";
+import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Form } from "@/design/components/ui/form";
 import { Input } from "@/design/components/ui/input";
@@ -29,7 +29,6 @@ import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import { codedText } from "@/lib/coded";
-import { useLiveQuery } from "@/lib/live";
 import {
   kindNames,
   type LocalSpec,
@@ -41,19 +40,11 @@ import {
   useStatus,
   useTyped,
 } from "./api";
+import { DownloadBar, formatBytes } from "./download";
 import { m } from "./ids";
-import {
-  AiScreen,
-  formatBytes,
-  Gate,
-  phaseStatus,
-  ScreenHeader,
-  Section,
-  useAiChange,
-} from "./parts";
+import { AiScreen, Gate, phaseStatus, ScreenHeader, Section, useAiChange } from "./parts";
 
 type CatalogItem = Schemas["ListedItem"];
-type DownloadProgress = Schemas["AiProgress"];
 
 /** The memory each size class of model needs, in MB, as the server recommends by. */
 export const sizeClassMB: Record<SizeClass, number> = { small: 4096, medium: 8192, large: 16384 };
@@ -116,20 +107,8 @@ function ModelRow({
   onDelete: () => void;
 }) {
   const intl = useIntl();
-  const api = useApi();
   const allowed = usePermission();
   const verified = model.status?.verified ?? false;
-  const progress = useLiveQuery<DownloadProgress, DownloadProgress>({
-    queryKey: ["ai", "progress", model.id],
-    queryFn: () =>
-      unwrap(api.GET("/api/v1/ai/models/{id}/progress", { params: { path: { id: model.id } } })),
-    enabled: !verified,
-    stream: {
-      url: `/api/v1/ai/models/${encodeURIComponent(model.id)}/progress/stream`,
-      types: ["progress"],
-    },
-    apply: (_, event) => event.data,
-  });
   const title = model.spec.title || model.spec.name;
   return (
     <li className="flex flex-col gap-2 px-3 py-3">
@@ -164,21 +143,7 @@ function ModelRow({
             })}`
           : ""}
       </p>
-      {!verified && progress.data ? (
-        <div className="flex flex-col gap-1">
-          <Progress
-            value={progress.data.percent}
-            aria-label={intl.formatMessage(m("ai.models.progress"), { name: title })}
-          />
-          <span className="text-muted-foreground text-xs">
-            {intl.formatMessage(m("ai.models.progressText"), {
-              done: formatBytes(intl, progress.data.bytes),
-              size: formatBytes(intl, progress.data.size),
-              percent: progress.data.percent,
-            })}
-          </span>
-        </div>
-      ) : null}
+      <DownloadBar id={model.id} title={title} enabled={!verified} />
       {model.status?.message && !verified ? (
         <p className="text-muted-foreground text-xs">{codedText(intl, model.status)}</p>
       ) : null}
@@ -381,6 +346,10 @@ function Models() {
     (item) => recipeModels.get(`${item.catalog}/${item.id}`)?.size,
   );
   const have = new Set(models.items.map((x) => x.spec.name));
+  // A model still downloading is had, but not yet downloaded.
+  const downloading = new Set(
+    models.items.filter((x) => !x.status?.verified).map((x) => x.spec.name),
+  );
 
   const turnOnMarketplace = () =>
     change.launch({
@@ -657,9 +626,11 @@ function Models() {
                       disabled={have.has(item.id) || (!free && !accepted[key])}
                       onClick={() => download(item)}
                     >
-                      {have.has(item.id)
-                        ? intl.formatMessage(m("ai.catalog.have"))
-                        : intl.formatMessage(m("ai.catalog.download"))}
+                      {downloading.has(item.id)
+                        ? intl.formatMessage(m("ai.catalog.downloading"))
+                        : have.has(item.id)
+                          ? intl.formatMessage(m("ai.catalog.have"))
+                          : intl.formatMessage(m("ai.catalog.download"))}
                     </Button>
                   ) : null}
                 </li>

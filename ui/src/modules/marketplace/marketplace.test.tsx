@@ -510,6 +510,32 @@ describe("the marketplace's screens", () => {
     expect(screen.queryByRole("link", { name: "DNS record" })).not.toBeInTheDocument();
   });
 
+  it("tell a check that waits for what is still being made from one that fails", async () => {
+    const checkedAt = "2026-10-20T10:00:00Z";
+    show(`/marketplace/installed/${installation.id}`, {
+      [`GET /api/v1/marketplace/installations/${installation.id}`]: () =>
+        json({
+          ...installation,
+          phase: "applying",
+          message: "Waiting for what it made to be ready.",
+          health: [
+            { type: "resource", target: "model", ok: false, pending: true, checkedAt },
+            { type: "resource", target: "page", ok: false, message: "page is failed", checkedAt },
+          ],
+        }),
+    });
+    // Nothing is wrong yet, so the installation's state isn't a warning.
+    const state = await screen.findByText("Waiting for what it made to be ready.");
+    expect(state.closest('[role="status"]')).not.toBeNull();
+    const dot = (target: string) =>
+      screen
+        .getAllByText(target, { selector: "code" })[0]
+        ?.closest('[data-slot="status-dot"]')
+        ?.getAttribute("data-status");
+    expect(dot("model")).toBe("pending");
+    expect(dot("page")).toBe("error");
+  });
+
   it("upgrade and uninstall what is installed, each previewed", async () => {
     const { sent } = show(`/marketplace/installed/${installation.id}`);
     await userEvent.click(await screen.findByRole("button", { name: "Upgrade to 1.1.0" }));

@@ -19644,6 +19644,14 @@ export interface components {
             /** @description The resource on screen */
             resource?: string;
         };
+        AiPreparingModel: {
+            /** @description Whether its download failed, which its status says more of */
+            failed?: boolean;
+            /** @description The model, whose progress its download's stream sends */
+            id: string;
+            /** @description The model's title */
+            title: string;
+        };
         AiProgress: {
             /**
              * Format: int64
@@ -19910,6 +19918,8 @@ export interface components {
             mode: "ask" | "auto" | "read-only";
             /** @description The models they may use, the default first */
             models: components["schemas"]["AiModelChoice"][] | null;
+            /** @description The local model being downloaded for the assistant to answer with, while it downloads */
+            preparing?: components["schemas"]["AiPreparingModel"];
             /**
              * @description The size of local model the server's memory fits best; none when it fits none
              * @enum {string}
@@ -32353,6 +32363,8 @@ export interface components {
             message?: string;
             /** @description Whether it passed */
             ok: boolean;
+            /** @description Whether it didn't pass only because what it checks is still being made, such as a model still downloading */
+            pending?: boolean;
             /** @description What it checks: a URL, host and port, name, unit or resource */
             target: string;
             /** @description How the check works: http, tcp, tls, dns, unit or resource */

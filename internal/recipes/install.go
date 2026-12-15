@@ -71,6 +71,7 @@ type HealthResult struct {
 	Type      string    `json:"type" doc:"How the check works: http, tcp, tls, dns, unit or resource"`
 	Target    string    `json:"target" doc:"What it checks: a URL, host and port, name, unit or resource"`
 	OK        bool      `json:"ok" doc:"Whether it passed"`
+	Pending   bool      `json:"pending,omitempty" doc:"Whether it didn't pass only because what it checks is still being made, such as a model still downloading"`
 	Message   string    `json:"message,omitempty" doc:"Why it didn't pass"`
 	CheckedAt time.Time `json:"checkedAt" doc:"When it ran"`
 }
@@ -1148,11 +1149,19 @@ func checkTimeout(hc HealthCheck) time.Duration {
 	return reconcile.DefaultCheckTimeout
 }
 
+// stillApplying is a resource that isn't ready only because it is still
+// being applied, as a model is while it downloads.
+type stillApplying struct{ msg string }
+
+func (e stillApplying) Error() string { return e.msg }
+
 // resourceReady checks a resource check: a resource of the installation,
 // or all of them when the target is the recipe's id. Only resources where
 // the installation is, and of the kind it lists, count as its own; nothing
-// of another account is ever read for it.
+// of another account is ever read for it. A resource still being applied
+// gives a stillApplying, unless another one fails, which says more.
 func resourceReady(ctx context.Context, rd store.Reader, inst *store.Object[InstallationSpec, InstallationStatus], target string) error {
+	var waiting error
 	for _, res := range inst.Spec.Resources {
 		if target != inst.Spec.Item && res.Name != target {
 			continue
@@ -1166,15 +1175,25 @@ func resourceReady(ctx context.Context, rd store.Reader, inst *store.Object[Inst
 		}
 		var st store.Status
 		json.Unmarshal(r.Status, &st)
-		if st.Phase != store.PhaseReady {
-			msg := fmt.Sprintf("%s is %s", res.Name, st.Phase)
-			if st.Message != "" {
-				msg += ": " + st.Message
-			}
+		if st.Phase == store.PhaseReady {
+			continue
+		}
+		phase := st.Phase
+		if phase == "" {
+			phase = store.PhasePending
+		}
+		msg := fmt.Sprintf("%s is %s", res.Name, phase)
+		if st.Message != "" {
+			msg += ": " + st.Message
+		}
+		if phase != store.PhasePending && phase != store.PhaseApplying {
 			return errors.New(msg)
 		}
+		if waiting == nil {
+			waiting = stillApplying{msg}
+		}
 	}
-	return nil
+	return waiting
 }
 
 // Check runs an installation's health checks once, records how they went
@@ -1216,6 +1235,7 @@ func (e *Engine) check(ctx context.Context, id store.ID, wait bool) (Installatio
 		res := HealthResult{Type: hc.Type, Target: hc.Target, OK: true, CheckedAt: e.opts.Now().UTC()}
 		if err != nil {
 			res.OK, res.Message = false, reasonOf(err)
+			res.Pending = errors.As(err, new(stillApplying))
 			out.Healthy = false
 		}
 		out.Health = append(out.Health, res)
@@ -1226,9 +1246,14 @@ func (e *Engine) check(ctx context.Context, id store.ID, wait bool) (Installatio
 		if st.ObservedGeneration < inst.Generation {
 			return
 		}
-		if out.Healthy {
+		switch {
+		case out.Healthy:
 			st.Phase, st.Message = store.PhaseReady, ""
-		} else {
+		case !slices.ContainsFunc(out.Health, func(r HealthResult) bool { return !r.OK && !r.Pending }):
+			// What it made is still being made, as a model is while it
+			// downloads: it isn't ready yet, but nothing is wrong with it.
+			st.Phase, st.Message = store.PhaseApplying, "Waiting for what it made to be ready."
+		default:
 			st.Phase, st.Message = store.PhaseDegraded, "A health check doesn't pass."
 		}
 	})

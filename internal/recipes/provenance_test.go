@@ -279,6 +279,68 @@ func TestHealthChecksReadOnlyTheirOwnResources(t *testing.T) {
 	}
 }
 
+// While what an installation made is still being made, as a model is
+// while it downloads, its health checks wait rather than fail: the
+// installation is applying, not degraded, so nothing says it works only
+// in part. Once the resource fails the installation is degraded, and once
+// it's ready, so is the installation.
+func TestHealthChecksWaitForWhatIsStillBeingMade(t *testing.T) {
+	ctx := context.Background()
+	p := newPanel(t, nil)
+	mine := p.newAccount(t)
+	site := store.NewID("site")
+	inst := store.NewID(InstallationKind.Info().Prefix)
+	spec, _ := json.Marshal(InstallationSpec{
+		Source: SourceModule, Module: "web", Item: "hello", ItemKind: KindApp, Name: "Hello", Version: "1.0.0", License: "MIT",
+		LicenseClass: OpenSource, Recipe: hello, RecipeSHA256: hashOf([]byte(hello)), Official: true,
+		Resources: []InstalledResource{{Name: "site", Kind: "web.site", ID: site}},
+	})
+	write := func(id store.ID, status any) {
+		t.Helper()
+		data, _ := json.Marshal(status)
+		if err := p.store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.UpdateStatus(ctx, id, data) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := p.store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		if err := tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: site, Kind: "web.site", Scope: mine}, Spec: json.RawMessage(`{"domains":["mine.example"]}`)}); err != nil {
+			return err
+		}
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: inst, Kind: InstallationKind.Name(), Scope: mine}, Spec: spec})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The installation was applied, so its status is of its spec.
+	obj, err := InstallationKind.Get(ctx, p.store, inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(inst, InstallationStatus{Status: store.Status{Phase: store.PhaseReady, ObservedGeneration: obj.Generation}})
+	check := func(phase store.Phase, pending bool) {
+		t.Helper()
+		out, err := p.recipes.Check(ctx, inst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := InstallationKind.Get(ctx, p.store, inst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status.Phase != phase || len(out.Health) != 1 || out.Health[0].Pending != pending || out.Health[0].OK != (phase == store.PhaseReady) {
+			t.Errorf("want %s, pending %v: got %s %q, health %+v", phase, pending, got.Status.Phase, got.Status.Message, out.Health)
+		}
+	}
+	write(site, store.Status{Phase: store.PhaseApplying, Message: "Downloading."})
+	check(store.PhaseApplying, true)
+	// Not reconciled yet at all is waiting too.
+	write(site, store.Status{})
+	check(store.PhaseApplying, true)
+	write(site, store.Status{Phase: store.PhaseFailed, Message: "Its checksum didn't match."})
+	check(store.PhaseDegraded, false)
+	write(site, store.Status{Phase: store.PhaseReady})
+	check(store.PhaseReady, false)
+}
+
 const addonItem = `
 format: 1
 kind: addon

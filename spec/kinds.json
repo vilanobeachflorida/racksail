@@ -12464,6 +12464,10 @@
                 "description": "Whether it passed",
                 "type": "boolean"
               },
+              "pending": {
+                "description": "Whether it didn't pass only because what it checks is still being made, such as a model still downloading",
+                "type": "boolean"
+              },
               "target": {
                 "description": "What it checks: a URL, host and port, name, unit or resource",
                 "type": "string"
@@ -12630,6 +12634,10 @@
                 },
                 "ok": {
                   "description": "Whether it passed",
+                  "type": "boolean"
+                },
+                "pending": {
+                  "description": "Whether it didn't pass only because what it checks is still being made, such as a model still downloading",
                   "type": "boolean"
                 },
                 "target": {
@@ -15232,6 +15240,10 @@
                 "description": "Whether it passed",
                 "type": "boolean"
               },
+              "pending": {
+                "description": "Whether it didn't pass only because what it checks is still being made, such as a model still downloading",
+                "type": "boolean"
+              },
               "target": {
                 "description": "What it checks: a URL, host and port, name, unit or resource",
                 "type": "string"
@@ -15398,6 +15410,10 @@
                 },
                 "ok": {
                   "description": "Whether it passed",
+                  "type": "boolean"
+                },
+                "pending": {
+                  "description": "Whether it didn't pass only because what it checks is still being made, such as a model still downloading",
                   "type": "boolean"
                 },
                 "target": {

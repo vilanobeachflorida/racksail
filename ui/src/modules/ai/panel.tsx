@@ -57,6 +57,7 @@ import {
 import { MessageCard } from "./cards";
 import { AiMessages } from "./catalog";
 import { Composer, commands, mentionsOf } from "./composer";
+import { DownloadBar } from "./download";
 import { m } from "./ids";
 import { Markdown } from "./markdown";
 import { formatTokens } from "./parts";
@@ -550,7 +551,10 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
     end.current?.scrollIntoView?.({ block: "end" });
   }, [messages.length, live.draft, outgoing]);
 
-  const models = status.data?.models ?? [];
+  // A local model still downloading can't answer yet, so it isn't one to
+  // pick; the alert above the conversation follows its download instead.
+  const preparing = status.data?.preparing;
+  const models = (status.data?.models ?? []).filter((c) => !(preparing && c.local));
   const defaultModel = models.find((c) => c.default) ?? models[0];
   // A conversation's last model that the person may no longer use, as when
   // their account became local-only, isn't what answers next: the default is.
@@ -588,7 +592,11 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
     // Without a model only the dock's own commands, such as /docs, answer;
     // the alert above says where to get one.
     if (status.isSuccess && models.length === 0) {
-      setNotice(intl.formatMessage(m("ai.noModel")));
+      setNotice(
+        preparing && !preparing.failed
+          ? intl.formatMessage(m("ai.preparing.wait"), { model: preparing.title })
+          : intl.formatMessage(m("ai.noModel")),
+      );
       return;
     }
     setOutgoing(text);
@@ -888,7 +896,9 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
           />
         ) : (
           <div className="flex flex-col gap-4">
-            {status.isSuccess && models.length === 0 ? (
+            {status.isSuccess && models.length === 0 && preparing ? (
+              <Preparing id={preparing.id} title={preparing.title} failed={preparing.failed} />
+            ) : status.isSuccess && models.length === 0 ? (
               <Alert tone="warning" title={intl.formatMessage(m("ai.noModel.title"))}>
                 {intl.formatMessage(m("ai.noModel"))}{" "}
                 <Link to="/ai/providers" className="underline">
@@ -1060,6 +1070,35 @@ function useRestSettled(): boolean {
 }
 
 /** The assistant dock's panel: the conversation, its cards and what it is about. */
+/**
+ * The local model the assistant waits for: its download as it goes, or,
+ * when the download failed, where to see why.
+ */
+function Preparing({ id, title, failed }: { id: string; title: string; failed?: boolean }) {
+  const intl = useIntl();
+  if (failed) {
+    return (
+      <Alert
+        tone="warning"
+        title={intl.formatMessage(m("ai.preparing.failed.title"), { model: title })}
+      >
+        {intl.formatMessage(m("ai.preparing.failed"))}{" "}
+        <Link to="/ai/models" className="underline">
+          {intl.formatMessage(m("ai.preparing.models"))}
+        </Link>
+      </Alert>
+    );
+  }
+  return (
+    <Alert title={intl.formatMessage(m("ai.preparing.title"), { model: title })}>
+      <div className="flex flex-col gap-2">
+        <span>{intl.formatMessage(m("ai.preparing"))}</span>
+        <DownloadBar id={id} title={title} />
+      </div>
+    </Alert>
+  );
+}
+
 export default function AssistantPanel(props: AssistantPanelProps) {
   const settled = useRestSettled();
   return (

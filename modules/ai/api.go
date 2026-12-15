@@ -68,6 +68,17 @@ type Status struct {
 	MemoryMB    int64         `json:"memoryMB,omitempty" doc:"The server's memory, in MB"`
 	Shell       bool          `json:"shell,omitempty" doc:"Whether the shell tool is offered to them"`
 	Retention   int           `json:"retentionDays" doc:"How many days conversations are kept after their last message"`
+	// Preparing is the local model the service answers with once it is
+	// downloaded, while it downloads: the assistant waits for it rather
+	// than lacking a model.
+	Preparing *PreparingModel `json:"preparing,omitempty" doc:"The local model being downloaded for the assistant to answer with, while it downloads"`
+}
+
+// PreparingModel is a local model the assistant waits for.
+type PreparingModel struct {
+	ID     store.ID `json:"id" doc:"The model, whose progress its download's stream sends"`
+	Title  string   `json:"title" doc:"The model's title"`
+	Failed bool     `json:"failed,omitempty" doc:"Whether its download failed, which its status says more of"`
 }
 
 // ModelChoice is a model someone may pick.
@@ -100,6 +111,9 @@ func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) 
 		s := m.settingsOf(ctx)
 		out := Status{Mode: s.PermissionMode, Models: []ModelChoice{}, Retention: s.RetentionDays}
 		if out.Configured, err = m.hasModel(ctx, svc.Store); err != nil {
+			return nil, err
+		}
+		if out.Preparing, err = preparing(ctx, svc.Store); err != nil {
 			return nil, err
 		}
 		def, defErr := m.resolveModel(ctx, svc, p, JobChat, "")
@@ -141,6 +155,22 @@ func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) 
 func mustActor(ctx context.Context) *auth.Actor {
 	a, _ := api.Actor(ctx)
 	return a
+}
+
+// preparing is the local service's model while it isn't downloaded yet.
+func preparing(ctx context.Context, rd store.Reader) (*PreparingModel, error) {
+	local, err := singleLocal(ctx, rd)
+	if err != nil || local == nil || local.Deleted() || local.Spec.Model == "" {
+		return nil, err
+	}
+	model, err := Model.Get(ctx, rd, local.Spec.Model)
+	if store.ErrNotFound.Is(err) {
+		return nil, nil
+	}
+	if err != nil || model.Deleted() || model.Status.Verified {
+		return nil, err
+	}
+	return &PreparingModel{ID: model.ID, Title: titleOf(model.Spec), Failed: model.Status.Phase == store.PhaseFailed}, nil
 }
 
 // choices lists the models someone may pick.

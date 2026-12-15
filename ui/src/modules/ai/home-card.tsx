@@ -7,6 +7,7 @@ import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { messageIds } from "@/lib/messages";
 import { useStatus } from "./api";
 import { AiMessages } from "./catalog";
+import { DownloadBar } from "./download";
 import { m } from "./ids";
 import type entry from "./messages/en.json";
 
@@ -38,7 +39,9 @@ export default function AssistantCard() {
 function Summary() {
   const intl = useIntl();
   const status = useStatus();
-  const model = status.data?.models?.[0];
+  const preparing = status.data?.preparing;
+  // A local model still downloading doesn't answer yet.
+  const model = status.data?.models?.find((c) => !(preparing && c.local));
   const budget = status.data?.budget;
   const used = status.data?.usedTokens ?? 0;
   return (
@@ -58,16 +61,31 @@ function Summary() {
         ) : null}
         {status.data ? (
           <>
-            <StatusDot
-              status={model ? "ok" : "warning"}
-              label={
-                model
-                  ? intl.formatMessage(m(model.local ? "ai.card.local" : "ai.card.model"), {
-                      model: model.model,
-                    })
-                  : intl.formatMessage(m("ai.card.noModel"))
-              }
-            />
+            {!model && preparing ? (
+              <>
+                <StatusDot
+                  status={preparing.failed ? "error" : "pending"}
+                  label={intl.formatMessage(
+                    m(preparing.failed ? "ai.card.preparingFailed" : "ai.card.preparing"),
+                    { model: preparing.title },
+                  )}
+                />
+                {preparing.failed ? null : (
+                  <DownloadBar id={preparing.id} title={preparing.title} />
+                )}
+              </>
+            ) : (
+              <StatusDot
+                status={model ? "ok" : "warning"}
+                label={
+                  model
+                    ? intl.formatMessage(m(model.local ? "ai.card.local" : "ai.card.model"), {
+                        model: model.model,
+                      })
+                    : intl.formatMessage(m("ai.card.noModel"))
+                }
+              />
+            )}
             <p className="text-muted-foreground">
               {budget == null
                 ? intl.formatMessage(m("ai.card.tokens"), { used: intl.formatNumber(used) })
