@@ -50,7 +50,7 @@ func newRootCommandFor(args []string) *cobra.Command {
 // roles are the commands that run Racksail rather than call it. Safe mode
 // and finishing an update are for when the panel can't help, so they must
 // not depend on building the commands from the API either.
-var roles = append(append([]string{"panel", "agent", "edge", "wake-proxy", "ups-event", "dev", "install", "console", "motd", "safe-mode", "update"}, mailauth.Roles...), shellhost.Roles...)
+var roles = append(append([]string{"panel", "agent", "edge", "wake-proxy", "ups-event", "dev", "install", "console", "motd", "safe-mode", "update", "usb"}, mailauth.Roles...), shellhost.Roles...)
 
 func buildRootCommand(withAPICommands bool) *cobra.Command {
 	root := &cobra.Command{
@@ -66,7 +66,7 @@ func buildRootCommand(withAPICommands bool) *cobra.Command {
 		&cobra.Group{ID: groupClient, Title: "Manage a server:"},
 		&cobra.Group{ID: groupTools, Title: "Tools:"},
 	)
-	for _, cmd := range []*cobra.Command{newPanelCommand(), newAgentCommand(), newEdgeCommand(), newWakeProxyCommand(), newUPSEventCommand(), newDevCommand(), newInstallCommand(), newConsoleCommand(), newMotdCommand(), newSafeModeCommand(), newUpdateCommand()} {
+	for _, cmd := range []*cobra.Command{newPanelCommand(), newAgentCommand(), newEdgeCommand(), newWakeProxyCommand(), newUPSEventCommand(), newDevCommand(), newInstallCommand(), newConsoleCommand(), newMotdCommand(), newSafeModeCommand(), newUpdateCommand(), newUSBCommand()} {
 		cmd.GroupID = groupServer
 		root.AddCommand(cmd)
 	}

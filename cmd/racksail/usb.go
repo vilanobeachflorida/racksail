@@ -1,0 +1,277 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"golang.org/x/sys/unix"
+
+	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/linux"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
+)
+
+// newUSBCommand has what a server that runs from a USB stick runs by
+// itself, and what builds the stick's image.
+func newUSBCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "usb",
+		Short: "Run from a USB stick instead of a system disk",
+		Long: "Has the commands behind a server that runs from a USB stick (decision R6). The server runs start and keep by itself, " +
+			"and the build of the stick's image runs the others. The panel does everything a person needs.",
+	}
+	cmd.AddCommand(newUSBStartCommand(), newUSBKeepCommand(), newUSBLayerCommand(), newUSBImageCommand(), newUSBStickCommand())
+	return cmd
+}
+
+// usbBackend reaches the machine without systemd, which isn't there to ask
+// early in a start and while an image is built.
+func usbBackend() *system.Backend {
+	return linux.NewWith(linux.Options{Root: "/", Runner: &linux.OSRunner{Accounts: linux.AccountIDs("/")}})
+}
+
+func newUSBStartCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "start",
+		Short: "Put the data of a server that runs from a stick in place",
+		Long: "Runs early in the start of a server that runs from a USB stick, before any service: it brings the data pool up, puts the folders " +
+			"on it in their places and gives the server its users. Without the pool it leaves that to the panel to say.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requireRoot("cli.root.usb_start"); err != nil {
+				return err
+			}
+			cmdline, err := os.ReadFile("/proc/cmdline")
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			st, err := usb.Start(cmd.Context(), usbBackend(), string(cmdline), usb.PoolWait, func(s string) { fmt.Fprintln(out, s) })
+			fmt.Fprintf(out, "image %s: %s\n", st.Image, st.Phase)
+			return err
+		},
+	}
+}
+
+func newUSBKeepCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "keep",
+		Short: "Write changed settings to the server's USB stick",
+		Long: "Runs on a server that runs from a USB stick when its users or its basic settings change, such as its name, network or SSH keys: " +
+			"it writes them to the data pool, and to the stick if that lacks them. With the stick pulled out they wait until it is back.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requireRoot("cli.root.usb_keep"); err != nil {
+				return err
+			}
+			err := usb.Keep(cmd.Context(), usbBackend())
+			if errors.Is(err, usb.ErrNoStick) {
+				fmt.Fprintln(cmd.OutOrStdout(), "the settings wait until the USB stick is back")
+				return nil
+			}
+			return err
+		},
+	}
+}
+
+func newUSBLayerCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:     "layer DIR",
+		Short:   "Write the Racksail layer of the USB image",
+		Long:    "Writes this program and everything else an install puts on a server's system disk into a folder, for the USB image's Racksail layer.",
+		Example: "  racksail usb layer build/usb/racksail",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			files, links, err := installer.StickLayer()
+			if err != nil {
+				return err
+			}
+			dir := args[0]
+			for _, f := range files {
+				if err := writeLayerFile(filepath.Join(dir, f.Path), f.Content, os.FileMode(f.Mode)); err != nil {
+					return err
+				}
+			}
+			for name, target := range links {
+				name = filepath.Join(dir, name)
+				if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+					return err
+				}
+				if err := os.Symlink(target, name); err != nil {
+					return err
+				}
+			}
+			return copySelf(filepath.Join(dir, installer.InstalledBinary))
+		},
+	}
+}
+
+func writeLayerFile(name string, data []byte, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(name, data, mode); err != nil {
+		return err
+	}
+	// The umask has no say in what the image holds.
+	return os.Chmod(name, mode)
+}
+
+// copySelf copies the running program.
+func copySelf(to string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	in, err := os.Open(self)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	return errors.Join(err, out.Close(), os.Chmod(to, 0o755))
+}
+
+func newUSBImageCommand() *cobra.Command {
+	var version, kernel string
+	var built int64
+	cmd := &cobra.Command{
+		Use:   "image DIR",
+		Short: "Describe the files of a USB image",
+		Long: "Names the layers of a USB image after their checksums and writes the image's description beside them. The folder holds " +
+			"vmlinuz, initrd, debian.squashfs, racksail.squashfs and, for the image with non-free firmware, firmware.squashfs.",
+		Example: "  racksail usb image --version 1.2.3+20261215 --kernel 6.12.57+deb13-amd64 build/usb/image",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := filepath.Abs(args[0])
+			if err != nil {
+				return err
+			}
+			image, err := usb.Describe(cmd.Context(), usbBackend().Files, dir, version, kernel, time.Unix(built, 0))
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "image %s: %d MB\n", image.Version, image.Size()/1e6)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&version, "version", "", "Racksail's version, a plus sign and the day the Debian system was built")
+	cmd.Flags().StringVar(&kernel, "kernel", "", "the release of the image's kernel")
+	cmd.Flags().Int64Var(&built, "built", time.Now().Unix(), "when the Debian system was built, in seconds since 1970")
+	return cmd
+}
+
+func newUSBStickCommand() *cobra.Command {
+	var from string
+	var size int64
+	cmd := &cobra.Command{
+		Use:   "stick DISK",
+		Short: "Write a USB image to a stick or a file",
+		Long: "Writes an image that racksail usb image described to a whole disk, which starts on machines with UEFI, Secure Boot included, " +
+			"and with BIOS. Everything on the disk is lost. It takes GRUB and shim from the system it runs on. For a file it writes what any " +
+			"image writer puts on a stick, up to the last byte in use.",
+		Example: "  racksail usb stick --image build/usb/image --size 3584 racksail-usb.img",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requireRoot("cli.root.usb_stick"); err != nil {
+				return err
+			}
+			dir, err := filepath.Abs(from)
+			if err != nil {
+				return err
+			}
+			sys := usbBackend()
+			image, err := usb.ReadImage(cmd.Context(), sys.Files, dir)
+			if err != nil {
+				return err
+			}
+			stick := usb.NewStick{Disk: args[0], Image: image, From: dir, SizeBytes: size << 20}
+			if strings.HasPrefix(args[0], "/dev/") {
+				_, err = usb.Make(cmd.Context(), sys, stick)
+				return err
+			}
+			return makeStickFile(cmd.Context(), sys, stick)
+		},
+	}
+	cmd.Flags().StringVar(&from, "image", "", "the folder with the image")
+	cmd.Flags().Int64Var(&size, "size", 0, "the size of the stick's file system in MiB; the whole disk when 0")
+	return cmd
+}
+
+const progLosetup = "/usr/sbin/losetup"
+
+// makeStickFile makes a stick in a file, through a loop device.
+func makeStickFile(ctx context.Context, sys *system.Backend, stick usb.NewStick) (err error) {
+	if stick.SizeBytes < usb.LeastStick {
+		return fmt.Errorf("a stick in a file needs a --size of %d MiB or more", usb.LeastStick>>20)
+	}
+	name, err := filepath.Abs(stick.Disk)
+	if err != nil {
+		return err
+	}
+	f, err := os.Create(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	// Its partitions start 2 MiB in, and their table is at the end again.
+	whole := stick.SizeBytes + 3<<20
+	if err := f.Truncate(whole); err != nil {
+		return err
+	}
+	out, err := sys.Exec.Run(ctx, system.Command{Path: progLosetup, Args: []string{"--find", "--show", "--partscan", "--", name}})
+	if err != nil {
+		return err
+	}
+	stick.Disk = strings.TrimSpace(string(out.Stdout))
+	_, err = usb.Make(ctx, sys, stick)
+	if _, derr := sys.Exec.Run(context.WithoutCancel(ctx), system.Command{Path: progLosetup, Args: []string{"--detach", stick.Disk}}); err != nil || derr != nil {
+		return errors.Join(err, derr)
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	end, err := lastData(f, whole)
+	if err != nil {
+		return err
+	}
+	return f.Truncate(end)
+}
+
+// lastData finds where what a stick's file holds ends, so that nobody has
+// to write the empty rest to a stick. The copy of the partition table at
+// the very end goes with it: it belongs at the end of the stick, wherever
+// that is, and nothing needs it.
+func lastData(f *os.File, size int64) (int64, error) {
+	var end int64
+	for at := int64(0); ; {
+		data, err := unix.Seek(int(f.Fd()), at, unix.SEEK_DATA)
+		if errors.Is(err, unix.ENXIO) || err == nil && data >= size-1<<20 {
+			break
+		}
+		if err != nil {
+			return 0, fmt.Errorf("finding the end of %s: %w", f.Name(), err)
+		}
+		if at, err = unix.Seek(int(f.Fd()), data, unix.SEEK_HOLE); err != nil {
+			return 0, fmt.Errorf("finding the end of %s: %w", f.Name(), err)
+		}
+		end = at
+	}
+	// Image writers work in whole megabytes at best.
+	return min((end+1<<20-1)&^(1<<20-1), size), nil
+}

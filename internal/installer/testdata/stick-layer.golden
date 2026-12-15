@@ -1,0 +1,116 @@
+==> /etc/racksail/racksail.toml 0644
+==> /usr/lib/sysusers.d/racksail.conf 0644
+==> /usr/lib/tmpfiles.d/racksail.conf 0644
+==> /etc/update-motd.d/50-racksail 0755
+==> /usr/local/lib/systemd/system/getty@tty1.service.d/racksail-console.conf 0644
+==> /etc/sysctl.d/90-racksail-kernel.conf 0644
+==> /etc/modules-load.d/racksail.conf 0644
+==> /etc/systemd/zram-generator.conf 0644
+==> /etc/systemd/timesyncd.conf.d/racksail.conf 0644
+==> /etc/systemd/system/racksail-accounts.slice 0644
+==> /etc/systemd/system/racksail-addons.socket 0644
+==> /etc/systemd/system/racksail-agent.service 0644
+==> /etc/systemd/system/racksail-edge.service 0644
+==> /etc/systemd/system/racksail-edge.socket 0644
+==> /etc/systemd/system/racksail-firewall.service 0644
+==> /etc/systemd/system/racksail-panel.service 0644
+==> /etc/systemd/system/racksail-panel.socket 0644
+==> /etc/systemd/system/racksail-usb-keep.path 0644
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Watch the settings the USB stick keeps
+Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+ConditionKernelCommandLine=boot=racksail
+After=racksail-usb-start.service
+
+[Path]
+PathChanged=/etc/passwd
+PathChanged=/etc/shadow
+PathChanged=/etc/group
+PathChanged=/etc/gshadow
+PathChanged=/etc/subuid
+PathChanged=/etc/subgid
+PathChanged=/etc/hostname
+PathChanged=/etc/hosts
+PathChanged=/etc/machine-id
+PathChanged=/etc/localtime
+PathChanged=/etc/default/keyboard
+PathChanged=/etc/default/locale
+PathChanged=/etc/ssh
+PathChanged=/etc/systemd/network
+PathChanged=/etc/racksail-usb/server.json
+Unit=racksail-usb-keep.service
+
+[Install]
+WantedBy=multi-user.target
+==> /etc/systemd/system/racksail-usb-keep.service 0644
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Keep this server's settings on its USB stick
+Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+ConditionKernelCommandLine=boot=racksail
+After=racksail-usb-start.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/racksail usb keep
+==> /etc/systemd/system/racksail-usb-keep.timer 0644
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Look for settings the USB stick lacks
+Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+ConditionKernelCommandLine=boot=racksail
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1h
+Unit=racksail-usb-keep.service
+
+[Install]
+WantedBy=timers.target
+==> /etc/systemd/system/racksail-usb-start.service 0644
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail's data on its pool
+Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+DefaultDependencies=no
+ConditionKernelCommandLine=boot=racksail
+Wants=systemd-udevd.service systemd-udev-trigger.service
+After=systemd-remount-fs.service systemd-udevd.service systemd-udev-trigger.service systemd-modules-load.service
+Before=local-fs.target systemd-journal-flush.service systemd-tmpfiles-setup.service systemd-sysctl.service systemd-random-seed.service systemd-timesyncd.service systemd-tpm2-setup.service apparmor.service racksail-firewall.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/racksail usb start
+TimeoutStartSec=20min
+
+[Install]
+WantedBy=local-fs.target
+==> /etc/systemd/system/racksail.slice 0644
+==> /etc/systemd/network/95-racksail-dhcp.network 0644
+==> /etc/systemd/system/ssh.service.d/racksail-usb.conf 0644
+# Managed by Racksail. Changes made here are overwritten.
+[Service]
+ExecStartPre=
+ExecStartPre=/usr/bin/ssh-keygen -A
+ExecStartPre=/usr/sbin/sshd -t
+==> /etc/udev/rules.d/90-racksail-usb.rules 0644
+# Managed by Racksail. Changes made here are overwritten.
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="RACKSAILUSB", TAG+="systemd", ENV{SYSTEMD_WANTS}+="racksail-usb-keep.service"
+/etc/resolv.conf -> /run/systemd/resolve/stub-resolv.conf
+/etc/systemd/system/local-fs.target.wants/racksail-usb-start.service -> /etc/systemd/system/racksail-usb-start.service
+/etc/systemd/system/multi-user.target.wants/racksail-agent.service -> /etc/systemd/system/racksail-agent.service
+/etc/systemd/system/multi-user.target.wants/racksail-panel.service -> /etc/systemd/system/racksail-panel.service
+/etc/systemd/system/multi-user.target.wants/racksail-usb-keep.path -> /etc/systemd/system/racksail-usb-keep.path
+/etc/systemd/system/sockets.target.wants/racksail-addons.socket -> /etc/systemd/system/racksail-addons.socket
+/etc/systemd/system/sockets.target.wants/racksail-edge.socket -> /etc/systemd/system/racksail-edge.socket
+/etc/systemd/system/sockets.target.wants/racksail-panel.socket -> /etc/systemd/system/racksail-panel.socket
+/etc/systemd/system/sysinit.target.wants/racksail-firewall.service -> /etc/systemd/system/racksail-firewall.service
+/etc/systemd/system/timers.target.wants/racksail-usb-keep.timer -> /etc/systemd/system/racksail-usb-keep.timer

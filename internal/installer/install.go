@@ -217,9 +217,9 @@ func FirmwarePackages(facts system.MachineFacts) []string {
 	return out
 }
 
-// packages are installed with Debian's important ones: a kernel, Btrfs,
+// Packages are installed with Debian's important ones: a kernel, Btrfs,
 // what boots the system with Secure Boot, the network, SSH and the console.
-func packages(arch string) []string {
+func Packages(arch string) []string {
 	out := []string{
 		"linux-image-" + arch, "initramfs-tools", "btrfs-progs", "dosfstools",
 		"systemd-resolved", system.TimeSyncPackage, system.ZramPackage, "openssh-server", "sudo", "ca-certificates",
@@ -239,7 +239,7 @@ func DebianPackages(arch string) map[string][]string {
 	if arch == "amd64" {
 		firmware = append(firmware, "intel-microcode", "amd64-microcode")
 	}
-	return map[string][]string{debian.Main: packages(arch), debian.Firmware: firmware}
+	return map[string][]string{debian.Main: Packages(arch), debian.Firmware: firmware}
 }
 
 // mirrors lists the mirrors to try, the answers' own first.
@@ -454,7 +454,7 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	steps = append(steps, Step{Title: w.T("installer.step.subvolumes"), Ops: []agent.Step{
 		agent.PrepareInstallTarget.Step(agent.InstallTargetInput{Devices: layout.Root.Devices, ESP: esp, Subvolumes: layout.Subvolumes, KeepData: layout.KeepData}),
 	}})
-	bootstrap := agent.BootstrapInput{Suite: Suite, Arch: opts.Arch, Mirrors: mirrors(a), SecurityMirror: SecurityMirror, Packages: packages(opts.Arch)}
+	bootstrap := agent.BootstrapInput{Suite: Suite, Arch: opts.Arch, Mirrors: mirrors(a), SecurityMirror: SecurityMirror, Packages: Packages(opts.Arch)}
 	if len(opts.Firmware) > 0 {
 		bootstrap.Components = []string{debian.Firmware}
 		bootstrap.Packages = append(bootstrap.Packages, opts.Firmware...)
