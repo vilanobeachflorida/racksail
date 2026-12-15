@@ -207,14 +207,13 @@ const (
 func imageDir(version string) string { return path.Join(imagesDir, version) }
 
 // The files GRUB reads: what it starts, which Racksail writes, and the
-// block both write, which says whether a new image was tried.
+// block both write, which says whether a new image was tried. It also reads
+// local.cfg beside them, a person's own for a serial console or for kernel
+// settings their machine needs, which Racksail never writes.
 const (
 	grubConfigFile = grubDir + "/grub.cfg"
 	grubImageFile  = grubDir + "/image.cfg"
 	grubEnvFile    = grubDir + "/grubenv"
-	// grubLocalFile is a person's own, for a serial console or kernel
-	// settings their machine needs. Racksail never writes over it.
-	grubLocalFile = grubDir + "/local.cfg"
 )
 
 // Choice is what GRUB starts: the current image, and the one before it,

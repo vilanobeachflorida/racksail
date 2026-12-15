@@ -108,7 +108,7 @@ func (m *Machine) seedStick(now time.Time) {
 		m.packages[name] = catalogEntry(name).pkg(name, m.facts.Arch)
 	}
 	m.btrfsFS, m.subvols = map[string]*btrfsFS{}, map[string]*system.Subvolume{}
-	for _, dir := range []string{"/etc/racksail-usb", "/etc/sudoers.d", "/var/spool", "/var/cache", "/var/tmp", usb.RunDir, usb.PoolDir} {
+	for _, dir := range []string{"/dev", "/dev/disk", system.DiskByUUIDDir, "/etc/racksail-usb", "/etc/sudoers.d", "/var/spool", "/var/cache", "/var/tmp", usb.RunDir, usb.PoolDir} {
 		m.files[dir] = &node{mode: fs.ModeDir | 0o755, modTime: now}
 	}
 	m.files[stickLink] = &node{mode: fs.ModeSymlink | 0o777, modTime: now, target: "/dev/sdc2"}
@@ -320,7 +320,7 @@ func (m *Machine) stickFact() *system.StickFact {
 		if json.Unmarshal(n.data, &st) == nil {
 			fact.Phase, fact.Degraded = st.Phase, st.Degraded
 			if st.Pool != nil {
-				fact.Pool = st.Pool.Name
+				fact.Pool, fact.Place = st.Pool.Name, st.Pool.MountName()
 			}
 		}
 	}

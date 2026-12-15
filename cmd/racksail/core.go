@@ -35,6 +35,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/stick"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
@@ -340,6 +341,15 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	if err := recs.Register(updater.Reconciler()); err != nil {
 		return nil, err
 	}
+	// A server that runs from a USB stick has that to look after, too.
+	sticks := stick.New(stick.Options{
+		Store: st, Agent: agentClient, Facts: facts, Capabilities: svc.Capabilities, Events: timeline, Audit: timeline,
+		Submit: pipeline.Submit, HashPassword: installer.HashPassword, Logger: log,
+	})
+	if err := recs.Register(sticks.Reconciler()); err != nil {
+		return nil, err
+	}
+	svc.Stick = sticks
 	themeFiles, err := themes.NewSQLFiles(ctx, db)
 	if err != nil {
 		return nil, err
@@ -466,6 +476,9 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		{Name: "console", Check: c.checkConsole},
 	}...)
 	c.health = append(c.health, moduleHealthChecks(reg, manager, svc)...)
+	if err := setUpAgain(ctx, facts, manager, runner, cfg.Paths.State, log); err != nil {
+		log.Warn("setting the server up again after it started", "error", err)
+	}
 	// A module that doesn't start is reported by the health check rather
 	// than keeping the panel down, so it can still be turned off.
 	if err := manager.Boot(ctx); err != nil {
@@ -505,6 +518,10 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		log.Warn("setting up updates", "error", err)
 	}
 	c.work.Go(func() { updater.Run(ctx) })
+	if err := sticks.Boot(ctx); err != nil {
+		log.Warn("looking for the USB stick the server runs from", "error", err)
+	}
+	c.work.Go(func() { sticks.Run(ctx) })
 	// The official catalog is there from the first start; catalogs are
 	// fetched daily while the marketplace is on, and what was installed
 	// from them is checked every few minutes.

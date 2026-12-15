@@ -185,6 +185,10 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getStorageZFS":       {},
 		"enrollStorageZFSKey": {body: map[string]any{"password": "one-time password"}},
 
+		// What a server that runs from a USB stick asks for.
+		"listUSBStickPools": {},
+		"setUSBStickLogin":  {body: map[string]any{"username": "anna", "password": "correct horse battery"}},
+
 		// The kinds add-ons add, which authorize with the kind's own
 		// permissions.
 		"listSchemaKindResources":      {path: map[string]string{"name": "guard.rule"}},

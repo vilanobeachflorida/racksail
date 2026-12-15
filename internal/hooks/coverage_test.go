@@ -22,6 +22,7 @@ import (
 	_ "github.com/vilanobeachflorida/racksail/internal/modules/modulesapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/notify/notifyapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/recipes/recipesapi"
+	_ "github.com/vilanobeachflorida/racksail/internal/stick/stickapi"
 )
 
 // outsidePipeline are the mutating operations that change nothing a hook
@@ -45,6 +46,7 @@ var outsidePipeline = map[string]string{
 	"cancelVmsUpload":      "removes the pieces of an upload nobody finished; nothing Racksail manages changes",
 	"keepVmsUpload":        "puts an upload for import together in its owner's imports directory; a machine is made from the file when its vms.machine resource is created, through the pipeline",
 	"openMailWebmail":      "signs the caller in to a mailbox's webmail with a token that expires; nothing Racksail manages changes, and the audit log records it",
+	"setUSBStickLogin":     "sets the login that administers a server running from a USB stick, with its password, a credential, as the installer does; the audit log records it",
 	"enrollStorageZFSKey":  "asks the firmware to enroll the key ZFS's module is signed with, at the next start, with a one-time password, a credential; the audit log records it",
 	"renewEdgeCertificate": "has the edge renew a certificate it obtains and renews on its own anyway, ahead of its schedule; nothing Racksail manages changes, and the audit log records it",
 	"saveSetupWizard":      "marks the setup wizard's steps, which only say how far the wizard got; each step's settings go through the pipeline, and the audit log records each save",

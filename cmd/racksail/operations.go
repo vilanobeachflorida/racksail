@@ -9,4 +9,5 @@ import (
 	_ "github.com/vilanobeachflorida/racksail/internal/modules/modulesapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/notify/notifyapi"
 	_ "github.com/vilanobeachflorida/racksail/internal/recipes/recipesapi"
+	_ "github.com/vilanobeachflorida/racksail/internal/stick/stickapi"
 )

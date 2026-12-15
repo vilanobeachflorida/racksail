@@ -42,6 +42,13 @@ var (
 	ErrNotMounted     = i18n.Define("storage.not_mounted", http.StatusConflict, "The pool {pool} isn't mounted, so its disks can't change. Its problems say why.")
 	ErrVolumeOwned    = i18n.Define("storage.volume_owned", http.StatusConflict, "The volume {volume} keeps the data of the {kind} {owner}, which still uses it. Delete the {kind} instead: the volume goes with it, or stays as a kept volume if the {kind} keeps its data.")
 	ErrNoCopy         = i18n.Define("storage.no_copy", http.StatusConflict, "Nothing else in the pool {pool} kept a copy of what was on {serial}, so it can't be rebuilt. Copy what is left elsewhere and restore the rest from a backup.")
+
+	// These are for a server that runs from a USB stick, which keeps its
+	// own data on a pool.
+	ErrServerData    = i18n.Define("storage.server_data", http.StatusConflict, "The server keeps its own data on the pool {pool}. Move that to another pool first.")
+	ErrDataJoined    = i18n.Define("storage.server_data_joined", http.StatusConflict, "The pool {pool} joins several disks, each with files of its own, so the server can't keep its own data there. Choose a pool that is one disk, or a Btrfs, ZFS or mdadm pool.")
+	ErrDataEncrypted = i18n.Define("storage.server_data_encrypted", http.StatusConflict, "The disks of the pool {pool} are encrypted, and the server needs its own data before anything can open them. Choose a pool that isn't encrypted.")
+	ErrDataUnhealthy = i18n.Define("storage.server_data_unhealthy", http.StatusConflict, "The pool {pool} isn't mounted or isn't healthy. Put that right before the server keeps its own data there.")
 )
 
 // DiskSpec is a disk Racksail watches.

@@ -39,7 +39,7 @@ import (
 func newDevCommand() *cobra.Command {
 	var addrs config.DevAddresses
 	var dataDir, downloads string
-	var fresh, signIn bool
+	var fresh, signIn, stick bool
 	cmd := &cobra.Command{
 		Use:   "dev",
 		Short: "Run the panel, agent and edge in one process against a simulated server",
@@ -51,8 +51,9 @@ func newDevCommand() *cobra.Command {
 			"addresses; --sign-in makes it ask, as a server does. Give each " +
 			"instance its own addresses and data directory to run several side by side. The simulated server has no " +
 			"network: it downloads what modules register, and with --downloads the files of a directory, such as stand-ins " +
-			"for the archives a catalog's items download. `make dev` also starts the UI dev server with hot reload.",
-		Example: "  racksail dev\n  racksail dev --addr 127.0.0.1:7170 --edge-http 127.0.0.1:0 --edge-https 127.0.0.1:0 --data .dev-2",
+			"for the archives a catalog's items download. With --usb a newly installed one runs from a USB stick; start racksail dev again " +
+			"after that server restarts, since its panel would have. `make dev` also starts the UI dev server with hot reload.",
+		Example: "  racksail dev\n  racksail dev --fresh --usb\n  racksail dev --addr 127.0.0.1:7170 --edge-http 127.0.0.1:0 --edge-https 127.0.0.1:0 --data .dev-2",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, a := range [][2]string{{"--addr", addrs.Panel}, {"--edge-http", addrs.EdgeHTTP}, {"--edge-https", addrs.EdgeHTTPS}} {
@@ -67,7 +68,7 @@ func newDevCommand() *cobra.Command {
 			log := useLogger(os.Stderr, cfg.Log)
 			ctx := cmd.Context()
 			started := startingUp()
-			d, err := newDevServer(ctx, cfg, dataDir, fresh, log)
+			d, err := newDevServerOn(ctx, cfg, dataDir, devMachine{fresh: fresh, stick: stick}, log)
 			if err != nil {
 				return err
 			}
@@ -107,6 +108,7 @@ func newDevCommand() *cobra.Command {
 	cmd.Flags().StringVar(&addrs.EdgeHTTPS, "edge-https", config.DevEdgeHTTPS, "address the edge serves HTTPS on once a module adds a route; port 0 picks a free one")
 	cmd.Flags().StringVar(&dataDir, "data", "./.dev", "directory for the development state")
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "start over with a newly installed simulated server and no saved state")
+	cmd.Flags().BoolVar(&stick, "usb", false, "have a newly installed simulated server run from a USB stick instead of a system disk")
 	cmd.Flags().BoolVar(&signIn, "sign-in", false, "sign in as on a server instead of as the developer; the first start prints a setup code for the first admin")
 	cmd.Flags().StringVar(&downloads, "downloads", "", "directory whose files the simulated server downloads, each at https:// and its path there, such as DIR/example.com/app.zip at https://example.com/app.zip")
 	return cmd
@@ -130,12 +132,24 @@ type devServer struct {
 	err  error
 }
 
+// devMachine is which simulated server racksail dev runs against.
+type devMachine struct {
+	// fresh starts over with a newly installed one.
+	fresh bool
+	// stick has a newly installed one run from a USB stick.
+	stick bool
+}
+
 // newDevServer starts the simulated server, the agent and edge sockets and
 // the edge, and builds the panel's core around them. The caller serves the
 // panel's API and closes the server.
 func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh bool, log *slog.Logger) (*devServer, error) {
+	return newDevServerOn(ctx, cfg, dataDir, devMachine{fresh: fresh}, log)
+}
+
+func newDevServerOn(ctx context.Context, cfg config.Config, dataDir string, on devMachine, log *slog.Logger) (*devServer, error) {
 	machineDir := filepath.Join(dataDir, "machine")
-	if fresh {
+	if on.fresh {
 		// Only what dev itself keeps goes, never the directory as a whole,
 		// which --data may point anywhere.
 		for _, dir := range []string{machineDir, cfg.Paths.State} {
@@ -149,12 +163,18 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 			return nil, err
 		}
 	}
-	machine, err := sim.Open(machineDir, sim.Options{Hostname: "racksail-dev", Realistic: true})
+	machine, err := sim.Open(machineDir, sim.Options{Hostname: "racksail-dev", Realistic: true, Stick: on.stick})
 	if err != nil {
 		return nil, err
 	}
 	d := &devServer{log: log, machine: machine, upstreams: newDevUpstreams(machine, log), done: make(chan struct{})}
 	backend := machine.Backend()
+	if f, err := backend.Facts.Facts(ctx); err == nil && machine.Loaded() && startedFromStick(f, cfg.Paths.State) {
+		// racksail usb start does so on a server, before the agent runs.
+		if err := agent.ForgetGone(ctx, backend.Files, system.AgentStateDir); err != nil {
+			log.Warn("clearing the agent's list of what it wrote before", "error", err)
+		}
+	}
 	// The panel in this process and tools on the socket share one runtime,
 	// so they see the same audit trail and pending changes.
 	d.runtime = agent.NewRuntime(backend, agent.RuntimeOptions{Log: log})
@@ -163,6 +183,13 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 		if err := installer.Convert(ctx, agent.NewLocalRuntime(d.runtime), installer.DefaultSteps(), nil); err != nil {
 			machine.Close()
 			return nil, fmt.Errorf("applying the installer's defaults to the simulated server: %w", err)
+		}
+		if on.stick {
+			// The image on a stick has them already.
+			if err := machine.KeepImage(); err != nil {
+				machine.Close()
+				return nil, err
+			}
 		}
 	}
 	table := edge.NewTable()

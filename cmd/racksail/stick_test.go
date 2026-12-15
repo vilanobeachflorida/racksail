@@ -1,0 +1,259 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/config"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/stick"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/storage"
+)
+
+// stickServer is racksail dev on a simulated server that runs from a USB
+// stick.
+type stickServer struct {
+	*devServer
+	t   *testing.T
+	dir string
+	cfg config.Config
+}
+
+func newStickServer(t *testing.T) *stickServer {
+	t.Helper()
+	dir := shortTemp(t)
+	t.Setenv("XDG_DATA_HOME", dir)
+	cfg, err := config.Dev(dir, config.DevAddresses{Panel: "127.0.0.1:0", EdgeHTTP: "127.0.0.1:0", EdgeHTTPS: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &stickServer{t: t, dir: dir, cfg: cfg}
+	s.start()
+	t.Cleanup(func() { s.close(context.Background()) })
+	return s
+}
+
+// start starts the panel, the first time with a new server.
+func (s *stickServer) start() {
+	s.t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	s.t.Cleanup(cancel)
+	d, err := newDevServerOn(ctx, s.cfg, s.dir, devMachine{stick: true}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.devServer = d
+}
+
+// restart starts the panel again, as the server it runs on does.
+func (s *stickServer) restart() {
+	s.t.Helper()
+	s.close(context.Background())
+	s.start()
+}
+
+func (s *stickServer) submit(change changeset.Change) error {
+	s.t.Helper()
+	ctx := s.t.Context()
+	admin := &auth.Actor{Type: auth.ActorUser, ID: "usr_admin", Name: "admin", Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+	cs, err := s.core.services.Pipeline.Submit(ctx, changeset.Request{Actor: admin, Changes: []changeset.Change{change}})
+	if err != nil {
+		return err
+	}
+	if _, err := s.core.queue.Wait(ctx, cs.Job); err != nil {
+		return err
+	}
+	final, err := s.core.services.Pipeline.Get(ctx, cs.ID)
+	if err != nil {
+		return err
+	}
+	if final.State != changeset.StateApplied {
+		s.t.Fatalf("the change ended %s: %s", final.State, final.Error)
+	}
+	return nil
+}
+
+func (s *stickServer) must(change changeset.Change) {
+	s.t.Helper()
+	if err := s.submit(change); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// stick returns the resource that follows the server's stick.
+func (s *stickServer) stick() *store.Object[stick.USBStickSpec, stick.USBStickStatus] {
+	s.t.Helper()
+	list, _, err := stick.Kind.List(s.t.Context(), s.core.services.Store, store.Query{})
+	if err != nil || len(list) != 1 {
+		s.t.Fatalf("the panel has %d sticks to follow (%v)", len(list), err)
+	}
+	return list[0]
+}
+
+// wait waits until something is so.
+func (s *stickServer) wait(what string, ok func() bool) {
+	s.t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			s.t.Fatalf("still waiting for %s", what)
+		}
+	}
+}
+
+func (s *stickServer) mounted(target string) bool {
+	mounts, err := s.machine.Backend().Mounts.List(s.t.Context())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return slices.ContainsFunc(mounts, func(m system.Mount) bool { return m.Target == target })
+}
+
+// makePool turns the storage module on and makes a Btrfs pool of the
+// server's two disks.
+func (s *stickServer) makePool() store.ID {
+	s.t.Helper()
+	id, ok := s.core.services.Modules.Resource("storage")
+	if !ok {
+		s.t.Fatal("there is no storage module")
+	}
+	if s.core.manager.State("storage") == modules.StateOff {
+		s.must(changeset.Change{Op: changeset.OpAction, Kind: modules.Kind.Name(), ID: id, Action: "turn_on"})
+	}
+	disks, err := s.machine.Backend().Disks.List(s.t.Context())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	spec := storage.PoolSpec{Name: "tank", Type: storage.TypeBtrfs, Layout: "raid1"}
+	for _, d := range disks {
+		if d.Transport != "usb" {
+			spec.Disks = append(spec.Disks, storage.PoolDisk{Serial: d.Serial})
+		}
+	}
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	pool := store.NewID(storage.Pool.Info().Prefix)
+	s.must(changeset.Change{Op: changeset.OpCreate, Kind: storage.Pool.Name(), ID: pool, Scope: store.ServerScope(), Spec: raw, Confirm: "tank"})
+	return pool
+}
+
+// A new server that runs from a stick keeps nothing until someone chooses a
+// pool for its data. From then on it starts with everything it had, which
+// the panel sets up again, and nothing of it counts as changed by hand.
+func TestAServerRunsFromAStick(t *testing.T) {
+	s := newStickServer(t)
+	ctx := t.Context()
+	s.wait("the first look at the stick", func() bool { return s.stick().Status.Image != "" })
+	if st := s.stick().Status; st.Data != stick.DataMemory || !st.Present || st.Pool != "" {
+		t.Fatalf("a new server's stick is %+v", st)
+	}
+	svc := s.core.services.Stick
+	if err := svc.SetLogin(ctx, nil, stick.ServerLogin{Username: "anna", Password: "correct horse battery"}, false); err != nil {
+		t.Fatal(err)
+	}
+	pool := s.makePool()
+	choices, err := svc.Pools(ctx)
+	if err != nil || len(choices) != 1 || !choices[0].Usable || choices[0].Current || choices[0].ID != pool {
+		t.Fatalf("the data could go to %+v (%v)", choices, err)
+	}
+	input, _ := json.Marshal(stick.UsePoolInput{Pool: pool})
+	move := changeset.Change{Op: changeset.OpAction, Kind: stick.Kind.Name(), ID: s.stick().ID, Action: "use_pool", Input: input}
+	s.must(move)
+	facts := func() system.MachineFacts {
+		f, err := agent.GetFacts.Call(ctx, s.core.agent, agent.Empty{}, agent.CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	before := facts().BootID
+	s.wait("the server to move its data and restart", func() bool { return facts().DataPool() == "tank" })
+	if s.mounted("/mnt/racksail/tank") {
+		t.Fatal("the pool is in its place before the panel put it there")
+	}
+
+	s.restart()
+	if after := facts().BootID; after == before {
+		t.Error("the server didn't restart")
+	}
+	if !s.mounted("/mnt/racksail/tank") {
+		t.Error("the panel runs, and the pool isn't in its place")
+	}
+	noted := filepath.Join(s.cfg.Paths.State, setUpFile)
+	s.wait("everything to be set up again", func() bool {
+		data, err := os.ReadFile(noted)
+		return err == nil && strings.TrimSpace(string(data)) == facts().BootID
+	})
+	s.wait("the panel to notice", func() bool { return s.stick().Status.Pool == "tank" })
+	if st := s.stick().Status; st.Data != stick.DataPool || st.PoolID != pool || st.Admin != "anna" || st.MoveProblem != "" {
+		t.Errorf("the stick is %+v", st)
+	}
+	if _, err := s.machine.Backend().Users.LookupUser(ctx, "anna"); err != nil {
+		t.Errorf("the administrator's login is gone: %v", err)
+	}
+	if drift, err := agent.CheckDrift.Call(ctx, s.core.agent, agent.Empty{}, agent.CallOptions{}); err != nil || len(drift.Drift) > 0 {
+		t.Errorf("what the server set up again counts as changed: %+v (%v)", drift.Drift, err)
+	}
+
+	// It is on that pool now, which can't go away under it.
+	move.ID = s.stick().ID
+	if err := s.submit(move); !stick.ErrSamePool.Is(err) {
+		t.Errorf("moving the data to the pool it is on: %v", err)
+	}
+	if err := s.submit(changeset.Change{Op: changeset.OpDelete, Kind: storage.Pool.Name(), ID: pool, Confirm: "tank"}); !storage.ErrServerData.Is(err) {
+		t.Errorf("deleting the pool with the server's data: %v", err)
+	}
+
+	// A panel that starts again on a server that didn't has nothing to do.
+	was, err := os.Stat(noted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.restart()
+	time.Sleep(time.Second)
+	if now, err := os.Stat(noted); err != nil || !now.ModTime().Equal(was.ModTime()) {
+		t.Errorf("everything was set up again though the server hadn't restarted (%v)", err)
+	}
+}
+
+// A server with a system disk knows nothing of sticks.
+func TestAnInstalledServerHasNoStick(t *testing.T) {
+	dir := shortTemp(t)
+	t.Setenv("XDG_DATA_HOME", dir)
+	cfg, err := config.Dev(dir, config.DevAddresses{Panel: "127.0.0.1:0", EdgeHTTP: "127.0.0.1:0", EdgeHTTPS: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	d, err := newDevServer(ctx, cfg, dir, false, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close(context.Background())
+	if list, _, err := stick.Kind.List(ctx, d.core.services.Store, store.Query{}); err != nil || len(list) != 0 {
+		t.Errorf("it follows %d sticks (%v)", len(list), err)
+	}
+	if _, err := d.core.services.Stick.Pools(ctx); !stick.ErrNoStick.Is(err) {
+		t.Errorf("it offers pools for its own data: %v", err)
+	}
+	if err := d.core.services.Stick.SetLogin(ctx, nil, stick.ServerLogin{Username: "anna", Password: "correct horse battery"}, false); !stick.ErrNoStick.Is(err) {
+		t.Errorf("it made a login: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Paths.State, setUpFile)); err == nil {
+		t.Error("it noted that it was set up after a start")
+	}
+}

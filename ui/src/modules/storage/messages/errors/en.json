@@ -23,6 +23,10 @@
   "error.storage.pool_writable": "The pool {pool} is writable already.",
   "error.storage.run_failed": "{run} failed. The job's log says why.",
   "error.storage.same_serial": "More than one disk in this server has the serial number {serial}, as in some USB docks, so Racksail can't tell them apart. Unplug the others, or connect them another way.",
+  "error.storage.server_data": "The server keeps its own data on the pool {pool}. Move that to another pool first.",
+  "error.storage.server_data_encrypted": "The disks of the pool {pool} are encrypted, and the server needs its own data before anything can open them. Choose a pool that isn't encrypted.",
+  "error.storage.server_data_joined": "The pool {pool} joins several disks, each with files of its own, so the server can't keep its own data there. Choose a pool that is one disk, or a Btrfs, ZFS or mdadm pool.",
+  "error.storage.server_data_unhealthy": "The pool {pool} isn't mounted or isn't healthy. Put that right before the server keeps its own data there.",
   "error.storage.volume_owned": "The volume {volume} keeps the data of the {kind} {owner}, which still uses it. Delete the {kind} instead: the volume goes with it, or stays as a kept volume if the {kind} keeps its data.",
   "error.storage.zfs_not_allowed": "ZFS isn't allowed yet. Allow it in the storage settings, which explain the Secure Boot step first."
 }

@@ -20,7 +20,7 @@
 
 [Unit]
 Description=Watch the settings the USB stick keeps
-Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+Documentation=https://vilanobeachflorida.github.io/racksail/install/usb-stick/
 ConditionKernelCommandLine=boot=racksail
 After=racksail-usb-start.service
 
@@ -49,7 +49,7 @@ WantedBy=multi-user.target
 
 [Unit]
 Description=Keep this server's settings on its USB stick
-Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+Documentation=https://vilanobeachflorida.github.io/racksail/install/usb-stick/
 ConditionKernelCommandLine=boot=racksail
 After=racksail-usb-start.service
 StartLimitIntervalSec=0
@@ -63,7 +63,7 @@ ExecStart=/usr/local/bin/racksail usb keep
 
 [Unit]
 Description=Look for settings the USB stick lacks
-Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+Documentation=https://vilanobeachflorida.github.io/racksail/install/usb-stick/
 ConditionKernelCommandLine=boot=racksail
 
 [Timer]
@@ -78,7 +78,7 @@ WantedBy=timers.target
 
 [Unit]
 Description=Move Racksail's data to its pool
-Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+Documentation=https://vilanobeachflorida.github.io/racksail/install/usb-stick/
 DefaultDependencies=no
 ConditionKernelCommandLine=boot=racksail
 Requires=sysinit.target
@@ -102,7 +102,7 @@ TimeoutStartSec=infinity
 
 [Unit]
 Description=Racksail's data on its way to a pool
-Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+Documentation=https://vilanobeachflorida.github.io/racksail/install/usb-stick/
 ConditionKernelCommandLine=boot=racksail
 AllowIsolate=yes
 Requires=sysinit.target racksail-usb-move.service
@@ -112,7 +112,7 @@ After=sysinit.target
 
 [Unit]
 Description=Racksail's data on its pool
-Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+Documentation=https://vilanobeachflorida.github.io/racksail/install/usb-stick/
 DefaultDependencies=no
 ConditionKernelCommandLine=boot=racksail
 Wants=systemd-udevd.service systemd-udev-trigger.service

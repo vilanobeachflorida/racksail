@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 type poolReconciler struct{ m *Module }
@@ -198,7 +199,11 @@ func devicesOf(ms []member, roles ...string) []string {
 }
 
 func (r *poolReconciler) Plan(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus], req reconcile.Request) (reconcile.Plan, error) {
+	serverData := req.Facts.DataPool() == obj.Spec.Name
 	if obj.Deleted() {
+		if serverData {
+			return reconcile.Plan{}, ErrServerData.New("pool", obj.Spec.Name)
+		}
 		return r.planDelete(ctx, obj)
 	}
 	ms, err := members(obj, req.Facts)
@@ -220,7 +225,7 @@ func (r *poolReconciler) Plan(ctx context.Context, obj *store.Object[PoolSpec, P
 		steps, err = r.planZFS(ctx, req.Read, obj, ms)
 	case TypeParity:
 		if caches, err = cachesOf(ctx, req.Read, obj); err == nil {
-			steps, err = r.planParity(ctx, req.Read, obj, ms, caches)
+			steps, err = r.planParity(ctx, req.Read, obj, ms, caches, serverData)
 		}
 	}
 	if err != nil {
@@ -416,7 +421,7 @@ func zfsCompression(c string) string {
 	return c
 }
 
-func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *store.Object[PoolSpec, PoolStatus], ms []member, caches cacheView) ([]agent.Step, error) {
+func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *store.Object[PoolSpec, PoolStatus], ms []member, caches cacheView, serverData bool) ([]agent.Step, error) {
 	s := obj.Spec
 	steps, err := r.m.install(ctx, rd, "mergerfs")
 	if err != nil {
@@ -569,6 +574,10 @@ func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *s
 		in := agent.ParityInput{
 			Pool: s.Name, Parity: parityFiles, Content: content, Data: data, Exclude: s.Exclude, Sync: s.Sync, Scrub: s.Scrub,
 			ScrubPct: s.ScrubPercent, ScrubAge: s.ScrubOlderThanDays, Timers: true,
+		}
+		if serverData {
+			// The server's own data changes while parity is worked out.
+			in.Exclude = append(slices.Clone(s.Exclude), "/"+usb.DataFolder+"/")
 		}
 		if err := r.m.patchSnapraid(ctx, &in); err != nil {
 			return nil, err
@@ -1558,6 +1567,10 @@ func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.Acti
 		return reconcile.ActionPlan{}, ErrDiskMissing.New("serial", in.Serial)
 	}
 	old := ms[i]
+	if s.Type == TypeParity && req.Facts.DataPool() == s.Name && req.Facts.DataPlace() == memberMountName(s.Name, old.Slot) {
+		// The disk would have to be unmounted, with all the server keeps.
+		return reconcile.ActionPlan{}, ErrServerData.New("pool", s.Name)
+	}
 	f, err := newDisk(ctx, req.Read, req.Facts, in.With)
 	if err != nil {
 		return reconcile.ActionPlan{}, err

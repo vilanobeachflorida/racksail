@@ -17578,6 +17578,219 @@
       }
     },
     {
+      "name": "core.usb_stick",
+      "module": "core",
+      "title": "USB stick",
+      "plural": "usb-stick",
+      "description": "The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none.",
+      "prefix": "usb",
+      "scope": "server",
+      "path": "/api/v1/core/usb-stick",
+      "singleton": true,
+      "risks": {
+        "create": "low",
+        "update": "medium",
+        "delete": "low"
+      },
+      "actions": [
+        {
+          "name": "use_pool",
+          "title": "Keep the server's data on a pool",
+          "summary": "Choose the pool that keeps the server's own data",
+          "description": "Moves everything the server has to remember to a pool: Racksail's settings and users, its logs, and what its services and apps keep outside their own volumes. It goes into a folder of its own, and the pool's other files stay as they are. The server restarts for it, which takes a few minutes, or longer when there is much to move. If it doesn't work, the data stays where it was. An SSD suits it best, since it is written to all the time and hard disks won't sleep.",
+          "risk": "high",
+          "event": "core.usb_stick.moved",
+          "hasInput": true
+        }
+      ],
+      "indexes": [],
+      "events": [
+        "core.usb_stick.created",
+        "core.usb_stick.updated",
+        "core.usb_stick.deleted",
+        "core.usb_stick.failed",
+        "core.usb_stick.drifted",
+        "core.usb_stick.moved"
+      ],
+      "ui": {
+        "icon": "usb",
+        "titleField": "image",
+        "hidden": true
+      },
+      "backup": {
+        "covered": false,
+        "reason": "It says how this server starts. Its stick keeps that, and so does the pool with the server's own data."
+      },
+      "spec": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "type": "object"
+      },
+      "status": {
+        "$defs": {
+          "Condition": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "description": "The error code that translates the message, when it has one",
+                "type": "string"
+              },
+              "lastTransitionTime": {
+                "description": "When the condition last turned from holding to not, or back",
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "description": "English explanation",
+                "type": "string"
+              },
+              "observedGeneration": {
+                "description": "The generation of the settings the condition was found for",
+                "format": "int64",
+                "type": "integer"
+              },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
+              "reason": {
+                "description": "Machine-readable reason in CamelCase",
+                "type": "string"
+              },
+              "status": {
+                "description": "Whether the condition holds, doesn't, or isn't known yet",
+                "enum": [
+                  "true",
+                  "false",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "description": "What the condition is about, in CamelCase",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "status",
+              "lastTransitionTime"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "admin": {
+            "description": "The login that administers the server over SSH and at its screen",
+            "type": "string"
+          },
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/$defs/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "data": {
+            "description": "Where the server keeps its own data: on a pool, or in memory until one is chosen, which a restart clears",
+            "enum": [
+              "memory",
+              "pool"
+            ],
+            "type": "string"
+          },
+          "degraded": {
+            "description": "Whether that pool lacked a disk when the server started",
+            "type": "boolean"
+          },
+          "image": {
+            "description": "The image the server runs: Racksail's version and the day its Debian system was built",
+            "examples": [
+              "1.2.3+20261215"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "moveProblem": {
+            "description": "Why the server's data didn't move to the pool chosen last; it stayed where it was",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
+          "pending": {
+            "description": "Whether the stick lacks settings the server has, which are written once it is plugged in again",
+            "type": "boolean"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "pool": {
+            "description": "The name of the pool with the server's own data",
+            "type": "string"
+          },
+          "poolId": {
+            "description": "The pool with the server's own data, when the storage module manages it",
+            "type": "string"
+          },
+          "present": {
+            "description": "Whether the stick is plugged in",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "present"
+        ],
+        "type": "object"
+      },
+      "inputs": {
+        "use_pool": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "pool": {
+              "description": "The pool to keep the server's own data on",
+              "type": "string"
+            }
+          },
+          "required": [
+            "pool"
+          ],
+          "type": "object"
+        }
+      }
+    },
+    {
       "name": "core.user",
       "module": "core",
       "title": "User",

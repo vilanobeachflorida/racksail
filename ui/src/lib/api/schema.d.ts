@@ -5872,6 +5872,138 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/core/usb-stick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List usb stick
+         * @description The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none. Lists the usb stick you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listCoreUsbStick"];
+        put?: never;
+        /**
+         * Create a USB stick
+         * @description The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createCoreUsbStick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the login that administers the server
+         * @description On a server that runs from a USB stick, makes the login that administers it over SSH and at its screen, as the installer makes one on a server with a system disk, or gives that login another password and other SSH keys. The stick keeps it, so it works when the pool with the server's data is missing too. It isn't one of the panel's users.
+         */
+        put: operations["setUSBStickLogin"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the pools the server could keep its data on
+         * @description On a server that runs from a USB stick, lists its pools as places for the server's own data, which is everything it has to remember: whether each can have it, why not, and whether it has hard disks that the data would keep awake. The use_pool action moves the data.
+         */
+        get: operations["listUSBStickPools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a USB stick
+         * @description Returns one USB stick: its settings (spec), and what Racksail last saw of it (status). The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none.
+         */
+        get: operations["getCoreUsbStick"];
+        /**
+         * Change a USB stick
+         * @description Replaces the USB stick's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateCoreUsbStick"];
+        post?: never;
+        /**
+         * Delete a USB stick
+         * @description Deletes the USB stick and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteCoreUsbStick"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/{id}/actions/use_pool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose the pool that keeps the server's own data
+         * @description Moves everything the server has to remember to a pool: Racksail's settings and users, its logs, and what its services and apps keep outside their own volumes. It goes into a folder of its own, and the pool's other files stay as they are. The server restarts for it, which takes a few minutes, or longer when there is much to move. If it doesn't work, the data stays where it was. An SSD suits it best, since it is written to all the time and hard disks won't sleep. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["usePoolCoreUsbStick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a USB stick's history
+         * @description Returns every recorded version of the USB stick's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getCoreUsbStickHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/core/users": {
         parameters: {
             query?: never;
@@ -28117,6 +28249,92 @@ export interface components {
             /** @description The update settings's new settings, which replace the old ones whole */
             spec: components["schemas"]["SettingsSpec"];
         };
+        /** @description USB stick: The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none. */
+        CoreUsbStick: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the USB stick should be: its settings */
+            spec: components["schemas"]["USBStickSpec"];
+            /** @description What Racksail last saw of the USB stick, as its reconciler reports */
+            status?: components["schemas"]["USBStickStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new usb stick. */
+        CoreUsbStickCreateRequest: {
+            /** @description An ID chosen up front, starting with usb_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new USB stick's settings */
+            spec: components["schemas"]["USBStickSpec"];
+        };
+        /** @description One page of usb stick. */
+        CoreUsbStickList: {
+            /** @description The usb stick on this page */
+            items: components["schemas"]["CoreUsbStick"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a usb stick. */
+        CoreUsbStickUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The USB stick's new settings, which replace the old ones whole */
+            spec: components["schemas"]["USBStickSpec"];
+        };
         /** @description User: Someone who signs in to the panel: their username, name and email address, what they may do and where, and their SSH keys. A user belongs to the server, a reseller or an account, which decides who manages them, and their roles never reach outside it. How they sign in, their password, passkeys, second steps, sessions and API tokens, is kept apart from their settings and never part of a change set. */
         CoreUser: {
             /**
@@ -45995,6 +46213,40 @@ export interface components {
              */
             type: "validate" | "default";
         };
+        PoolChoice: {
+            /** @description Whether the server's own data is on it now */
+            current?: boolean;
+            /**
+             * Format: int64
+             * @description The space left in it, in bytes
+             */
+            freeBytes: number;
+            /** @description The pool's resource */
+            id: string;
+            /**
+             * @description The pool's name
+             * @example tank
+             */
+            name: string;
+            /** @description Why the server can't keep its own data on it */
+            problem?: components["schemas"]["PoolProblem"];
+            /** @description Whether the pool is read-only for everything else, as one taken in from another server is at first; the server's own data gets one folder on it */
+            readOnly?: boolean;
+            /** @description Whether the pool has hard disks, which the server's own data keeps awake */
+            rotational?: boolean;
+            /**
+             * Format: int64
+             * @description The pool's usable size, in bytes
+             */
+            sizeBytes: number;
+            /**
+             * @description How the pool keeps its data
+             * @enum {string}
+             */
+            type: "btrfs" | "zfs" | "mdadm" | "parity";
+            /** @description Whether the server can keep its own data on it */
+            usable: boolean;
+        };
         PoolDisk: {
             /** @description Whether this disk's file system is encrypted, when only some of the pool's disks are */
             encrypted?: boolean;
@@ -46039,6 +46291,20 @@ export interface components {
              * @enum {string}
              */
             type: "parity" | "btrfs" | "zfs" | "xfs";
+        };
+        PoolProblem: {
+            /** @description The stable code of the problem, as an error's */
+            code: string;
+            /** @description The problem, in English */
+            message: string;
+            /** @description What fills in the message in other languages */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        PoolsOutputBody: {
+            /** @description The server's pools, with what speaks against each */
+            pools: components["schemas"]["PoolChoice"][] | null;
         };
         Port: {
             /** @description What the port is for */
@@ -47887,6 +48153,17 @@ export interface components {
              * @example 48
              */
             value: number;
+        };
+        ServerLogin: {
+            /** @description The password, which sudo asks for too. Without one, the login needs an SSH key and sudo doesn't ask. Only its hash is kept. */
+            password?: string;
+            /** @description SSH public keys that sign in, one each, as a key's .pub file has it; those the login has stay when there are none here */
+            sshKeys?: string[] | null;
+            /**
+             * @description The login name, in lowercase letters, digits, hyphens and underscores
+             * @example anna
+             */
+            username: string;
         };
         ServerRestoreInputBody: {
             /** @description The backup of the server to restore, as listBackupsServerBackups names it */
@@ -50866,6 +51143,54 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        USBStickSpec: Record<string, never>;
+        USBStickStatus: {
+            /** @description The login that administers the server over SSH and at its screen */
+            admin?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * @description Where the server keeps its own data: on a pool, or in memory until one is chosen, which a restart clears
+             * @enum {string}
+             */
+            data?: "memory" | "pool";
+            /** @description Whether that pool lacked a disk when the server started */
+            degraded?: boolean;
+            /**
+             * @description The image the server runs: Racksail's version and the day its Debian system was built
+             * @example 1.2.3+20261215
+             */
+            image?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description Why the server's data didn't move to the pool chosen last; it stayed where it was */
+            moveProblem?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
+            /** @description Whether the stick lacks settings the server has, which are written once it is plugged in again */
+            pending?: boolean;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The name of the pool with the server's own data */
+            pool?: string;
+            /** @description The pool with the server's own data, when the storage module manages it */
+            poolId?: string;
+            /** @description Whether the stick is plugged in */
+            present: boolean;
+        };
         UninstallInput: {
             /** @description Keep what holds data, such as databases and site files; the recipe decides when left out */
             keepData?: boolean;
@@ -51009,6 +51334,10 @@ export interface components {
             code: string;
             /** @description The new password */
             password: string;
+        };
+        UsePoolInput: {
+            /** @description The pool to keep the server's own data on */
+            pool: string;
         };
         UserSSHKey: {
             /** @description The key's ID, which starts with sshkey_ and comes from its fingerprint */
@@ -71598,6 +71927,388 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The update settings's ID, which starts with upd_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of usb stick */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreUsbStickList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoreUsbStickCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setUSBStickLogin: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServerLogin"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listUSBStickPools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoolsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The USB stick's ID, which starts with usb_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The USB stick */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreUsbStick"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The USB stick's ID, which starts with usb_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoreUsbStickUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the USB stick since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The USB stick's ID, which starts with usb_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the USB stick from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    usePoolCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The USB stick's ID, which starts with usb_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsePoolInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCoreUsbStickHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The USB stick's ID, which starts with usb_ */
                 id: string;
             };
             cookie?: never;

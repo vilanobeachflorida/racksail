@@ -2,6 +2,7 @@ package linux
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -278,18 +279,18 @@ func (f *facts) Facts(ctx context.Context) (system.MachineFacts, error) {
 		facts.IOMMU = true
 	}
 	if stick, ok := system.StickFromCmdline(f.read("/proc/cmdline")); ok {
-		if u, err := statfs(f.h.path(system.StickImageDir)); err == nil {
-			stick.MemoryBytes = u.UsedBytes
-		}
+		stick.MemoryBytes = atoi64(f.read(system.StickMemoryFile)) << 10
 		var state struct {
 			Phase string `json:"phase"`
 			Pool  struct {
-				Name string `json:"name"`
+				Name  string `json:"name"`
+				Mount string `json:"mount"`
 			} `json:"pool"`
 			Degraded bool `json:"degraded"`
 		}
 		if err := json.Unmarshal([]byte(f.read(system.StickStateFile)), &state); err == nil {
 			stick.Phase, stick.Pool, stick.Degraded = state.Phase, state.Pool.Name, state.Degraded
+			stick.Place = cmp.Or(state.Pool.Mount, state.Pool.Name)
 		}
 		facts.Stick = &stick
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/linux"
@@ -53,10 +54,18 @@ func newUSBStartCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out := cmd.OutOrStdout()
-			st, err := usb.Start(cmd.Context(), usbBackend(), string(cmdline), usb.PoolWait, func(s string) { fmt.Fprintln(out, s) })
+			out, sys := cmd.OutOrStdout(), usbBackend()
+			st, err := usb.Start(cmd.Context(), sys, string(cmdline), usb.PoolWait, func(s string) { fmt.Fprintln(out, s) })
 			fmt.Fprintf(out, "image %s: %s\n", st.Image, st.Phase)
-			return err
+			if err != nil || st.Phase != usb.PhaseReady {
+				return err
+			}
+			// The agent would report every file it wrote to the memory of the
+			// last start as missing. That is no reason not to start.
+			if err := agent.ForgetGone(cmd.Context(), sys.Files, system.AgentStateDir); err != nil {
+				fmt.Fprintln(out, "clearing the agent's list of what it wrote before:", err)
+			}
+			return nil
 		},
 	}
 }

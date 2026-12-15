@@ -18,8 +18,13 @@ const (
 	UnraidStickLabel = "UNRAID"
 )
 
-// StickImageDir is where the boot script puts the image in memory.
-const StickImageDir = "/run/racksail-usb/image"
+// StickImageDir is where the boot script puts the image in memory. Only
+// what is mounted from its files still sees them later. StickMemoryFile says
+// how many KB they take.
+const (
+	StickImageDir   = "/run/racksail-usb/image"
+	StickMemoryFile = "/run/racksail-usb/memory"
+)
 
 // StickStateFile says what the start from a stick found, as internal/usb
 // writes it.
@@ -64,6 +69,10 @@ type StickFact struct {
 	Phase string `json:"phase,omitempty" enum:"new,ready,waiting" doc:"new until the server's data has a place, ready with its data pool, waiting while that pool isn't there"`
 	// Pool is the name of the pool with the server's data.
 	Pool string `json:"pool,omitempty" doc:"The pool with the server's data"`
+	// Place is the name in DataDisksDir of the pool's file system that the
+	// data is on: the pool's own, or that of the one disk of a pool of
+	// separate disks.
+	Place string `json:"place,omitempty" doc:"The folder in /mnt/racksail of the pool's file system with the data: the pool's own, or that of one of its disks in a pool of separate disks" example:"tank"`
 	// Degraded says that pool runs without one of its disks.
 	Degraded bool `json:"degraded,omitempty" doc:"Whether the pool with the server's data runs without one of its disks"`
 }
@@ -75,6 +84,15 @@ func (f MachineFacts) DataPool() string {
 		return ""
 	}
 	return f.Stick.Pool
+}
+
+// DataPlace is the name in DataDisksDir of the file system that data is
+// on; empty on every other server.
+func (f MachineFacts) DataPlace() string {
+	if f.DataPool() == "" {
+		return ""
+	}
+	return f.Stick.Place
 }
 
 // ValidStickUUID reports whether s names a stick's file system.

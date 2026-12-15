@@ -44,6 +44,7 @@ func newInbox(ctx context.Context, db *store.DB, svc *modules.Services, timeline
 		{Name: "alerts", Source: inbox.Alerts{Events: timeline}},
 		{Name: "updates", Source: inbox.Updates{Agent: svc.Agent}, Keep: inboxUpdatesKeep},
 		{Name: "certificates", Source: certs, Keep: inboxCertificatesKeep},
+		{Name: "usb_stick", Source: svc.Stick},
 		{Name: "suggestions", Source: inbox.Suggestions{
 			Modules: moduleStates(reg, manager), Store: svc.Store, Kinds: svc.Kinds,
 			UnusedDisks: inbox.UnusedDisks(svc.Agent, inboxDisksKeep),

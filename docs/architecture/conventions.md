@@ -29,12 +29,14 @@ internal/                the core (not importable from outside the module)
   recipes/               recipe engine and catalog client
   reconcile/             reconciler framework
   secrets/               secret storage
+  stick/                 the panel's side of a server that runs from a USB stick
   store/                 resource store, migrations, TypeIDs
   system/                system adapter interfaces
     linux/               real implementations (build tag linux)
     sim/                 simulated server for development and tests
   theme/                 theme validation, contrast checks, layering
   updates/               self-update and release channels
+  usb/                   running from a USB stick: the stick, its images and settings, starting
   webui/                 embedded UI assets
 modules/<id>/            one Go package per module
 modules/all/             imports every module
@@ -53,6 +55,7 @@ docs/                    the documentation's license, and tests that keep the do
   site/                  the documentation website
 brand/                   logo files and brand assets
 iso/                     live-build configuration and boot branding
+  usb/                   the image a server runs from a USB stick
 packaging/               systemd units, install script, cloud images
 test/                    end-to-end harness and fixtures
 ```

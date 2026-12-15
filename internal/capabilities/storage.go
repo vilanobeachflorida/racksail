@@ -184,6 +184,29 @@ type StorageVolume struct {
 	Dataset string `json:"dataset,omitempty" doc:"A ZFS volume's dataset, mounted at its path" example:"tank/shares/share_01j9x3k4m5n6p7q8r9s0t1u2v3/data"`
 }
 
+// ServerDataPools is what a provider of storage.pools may also offer: the
+// pools a server that runs from a USB stick can keep its own data on, as an
+// installed server keeps it on its system disk. Without it, such a server
+// forgets everything when it stops.
+type ServerDataPools interface {
+	// ServerDataPools says of each of the server's pools whether its own
+	// data can go there. disks are the server's, as its facts list them.
+	ServerDataPools(ctx context.Context, rd store.Reader, disks []system.DiskFact) ([]ServerDataPool, error)
+}
+
+// ServerDataPool is a pool as a place for the server's own data.
+type ServerDataPool struct {
+	StoragePool
+	// Place is the name in system.DataDisksDir of the file system the data
+	// goes on: the pool's, or that of its one disk.
+	Place string
+	// Rotational says that the pool has hard disks, which the server's own
+	// data keeps awake.
+	Rotational bool
+	// Refused says why the data can't go there; nil when it can.
+	Refused error
+}
+
 // VolumeSnapshotter is what a provider of storage.pools may also offer:
 // snapshots of the volumes it made, taken and deleted when their owner's
 // module asks, for owners that keep snapshots on a schedule of their own,

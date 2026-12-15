@@ -1,0 +1,320 @@
+package stick_test
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/inbox"
+	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/stick"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
+	"github.com/vilanobeachflorida/racksail/modules/storage"
+)
+
+// panel is a panel with the storage module on a simulated server.
+type panel struct {
+	*modulestest.Env
+	t       *testing.T
+	service *stick.Service
+}
+
+func newPanel(t *testing.T, server sim.Options) *panel {
+	t.Helper()
+	p := &panel{t: t}
+	p.Env = modulestest.New(t, modulestest.Options{
+		Machine: sim.New(server), Kinds: []store.Kind{stick.Kind},
+		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
+			p.service = stick.New(stick.Options{
+				Store: svc.Store, Agent: svc.Agent, Capabilities: svc.Capabilities, Events: svc.Events, Audit: svc.Audit,
+				Facts: func(ctx context.Context) (system.MachineFacts, error) {
+					return agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+				},
+				Submit: func(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error) {
+					return svc.Pipeline.Submit(ctx, req)
+				},
+				HashPassword: installer.HashPassword,
+			})
+			return []reconcile.Reconciler{p.service.Reconciler()}
+		},
+	}, storage.New())
+	if err := p.service.Boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	p.Settle(t)
+	p.look()
+	return p
+}
+
+// look has the panel look at the stick now.
+func (p *panel) look() {
+	p.t.Helper()
+	if err := p.service.Refresh(p.t.Context()); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *panel) sticks() []*store.Object[stick.USBStickSpec, stick.USBStickStatus] {
+	p.t.Helper()
+	list, _, err := stick.Kind.List(p.t.Context(), p.Store, store.Query{})
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return list
+}
+
+// said lists the stick's events so far.
+func (p *panel) said() []string {
+	p.t.Helper()
+	list, _, err := p.Events.QueryEvents(p.t.Context(), events.Query{Limit: 1000})
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	var out []string
+	for _, e := range list {
+		if name, ok := strings.CutPrefix(e.Type, "core.usb_stick."); ok && !slices.Contains([]string{"created", "updated", "deleted", "reconciled"}, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// inbox lists the codes of what the stick puts in the inbox.
+func (p *panel) inbox() []string {
+	p.t.Helper()
+	items, err := p.service.Items(p.t.Context(), inbox.Query{Now: time.Now()})
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	var out []string
+	for _, i := range items {
+		out = append(out, i.Code)
+	}
+	return out
+}
+
+func (p *panel) usePool(pool store.ID) (*changeset.ChangeSet, error) {
+	p.t.Helper()
+	input, err := json.Marshal(stick.UsePoolInput{Pool: pool})
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return p.Submit(p.t, changeset.Request{Title: "Move the data", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: stick.Kind.Name(), ID: p.sticks()[0].ID, Action: "use_pool", Input: input,
+	}}})
+}
+
+func (p *panel) makePool(spec storage.PoolSpec) store.ID {
+	p.t.Helper()
+	id := store.NewID(storage.Pool.Info().Prefix)
+	p.MustApply(p.t, changeset.Request{Title: "Make " + spec.Name, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: storage.Pool.Name(), ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(p.t, spec), Confirm: spec.Name,
+	}}})
+	return id
+}
+
+// The server's data goes to the pool someone chooses, and to no pool that
+// can't have it.
+func TestUsePool(t *testing.T) {
+	p := newPanel(t, sim.Options{Stick: true})
+	if st := p.sticks()[0].Status; st.Data != stick.DataMemory || !st.Present || st.Image == "" || st.Pool != "" {
+		t.Fatalf("a new server's stick: %+v", st)
+	}
+	if got := p.inbox(); !slices.Equal(got, []string{"usb_stick_no_pool"}) {
+		t.Errorf("the inbox has %v", got)
+	}
+	if _, err := p.service.Pools(t.Context()); !stick.ErrNoStorage.Is(err) {
+		t.Errorf("pools without the storage module: %v", err)
+	}
+	if _, err := p.usePool(store.NewID("pool")); !stick.ErrNoStorage.Is(err) {
+		t.Errorf("moving without the storage module: %v", err)
+	}
+	p.TurnOn(t, "storage")
+	if _, err := p.usePool(store.NewID("pool")); !stick.ErrNoPool.Is(err) {
+		t.Errorf("moving to a pool that isn't there: %v", err)
+	}
+	if _, err := p.usePool(""); !i18n.ErrInvalid.Is(err) {
+		t.Errorf("moving to no pool: %v", err)
+	}
+
+	array := p.makePool(storage.PoolSpec{Name: "array", Type: storage.TypeParity, Disks: []storage.PoolDisk{
+		{Serial: "H0001", Role: storage.RoleData, Slot: "d1"}, {Serial: "H0002", Role: storage.RoleData, Slot: "d2"},
+	}})
+	if _, err := p.usePool(array); !storage.ErrDataJoined.Is(err) {
+		t.Errorf("moving to disks side by side: %v", err)
+	}
+	pools, err := p.service.Pools(t.Context())
+	if err != nil || len(pools) != 1 || pools[0].Usable || pools[0].Problem == nil || pools[0].Problem.Code != "storage.server_data_joined" || pools[0].Problem.Params["pool"] != "array" {
+		t.Fatalf("the pools: %+v (%v)", pools, err)
+	}
+	p.MustApply(t, changeset.Request{Title: "Delete array", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: storage.Pool.Name(), ID: array, Confirm: "array"}}})
+
+	tank := p.makePool(storage.PoolSpec{Name: "tank", Type: storage.TypeBtrfs, Layout: "raid1", Disks: []storage.PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
+	cs, err := p.usePool(tank)
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("moving to tank: %+v (%v)", cs, err)
+	}
+	p.look()
+	if st := p.sticks()[0].Status; st.Data != stick.DataPool || st.Pool != "tank" || st.PoolID != tank {
+		t.Errorf("after the move: %+v", st)
+	}
+	if got := p.said(); !slices.Contains(got, "data_moved") {
+		t.Errorf("nobody heard of the move: %v", got)
+	}
+	if got := p.inbox(); len(got) != 0 {
+		t.Errorf("the inbox still has %v", got)
+	}
+	if _, err := p.usePool(tank); !stick.ErrSamePool.Is(err) {
+		t.Errorf("moving where the data is: %v", err)
+	}
+}
+
+// A move that didn't work says why, until the next one.
+func TestAMoveThatFailed(t *testing.T) {
+	p := newPanel(t, sim.Options{Stick: true})
+	state, err := json.Marshal(usb.State{Phase: usb.PhaseNew, Stick: "4A1B-22C3", Image: "1.0.0+20261215", MoveProblem: "the pool tank is full"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Machine.Backend().Files.WriteFile(t.Context(), system.StickStateFile, state, 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	p.look()
+	p.look()
+	if got := p.said(); !slices.Equal(got, []string{"move_failed"}) {
+		t.Errorf("the events: %v", got)
+	}
+	items, err := p.service.Items(t.Context(), inbox.Query{Now: time.Now()})
+	if err != nil || len(items) != 2 || items[1].Code != "usb_stick_move_failed" || items[1].Params["reason"] != "the pool tank is full" {
+		t.Errorf("the inbox: %+v (%v)", items, err)
+	}
+}
+
+// People hear once that the stick is gone, and that it's back.
+func TestAStickThatIsPulledOut(t *testing.T) {
+	p := newPanel(t, sim.Options{Stick: true})
+	p.Machine.PullStick(true)
+	p.look()
+	p.look()
+	if got := p.said(); !slices.Equal(got, []string{"missing"}) {
+		t.Errorf("the events: %v", got)
+	}
+	if got := p.inbox(); !slices.Contains(got, "usb_stick_missing") {
+		t.Errorf("the inbox: %v", got)
+	}
+	// What changes meanwhile waits for it.
+	if err := p.service.SetLogin(t.Context(), p.Admin, stick.ServerLogin{Username: "anna", Password: "correct horse battery"}, false); err != nil {
+		t.Fatal(err)
+	}
+	p.Machine.PullStick(false)
+	p.look()
+	if st := p.sticks()[0].Status; !st.Present {
+		t.Errorf("the stick is plugged in, and the panel has %+v", st)
+	}
+	p.look()
+	got := p.said()
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"back", "missing"}) {
+		t.Errorf("the events: %v", got)
+	}
+}
+
+// The administrator's login is checked like any other, and its password
+// shows nowhere.
+func TestSetLogin(t *testing.T) {
+	const password = "correct horse battery"
+	p := newPanel(t, sim.Options{Stick: true})
+	ctx := t.Context()
+	for _, c := range []struct {
+		name  string
+		login stick.ServerLogin
+		want  *i18n.Def
+	}{
+		{"nothing to sign in with", stick.ServerLogin{Username: "anna"}, stick.ErrLogin},
+		{"a weak password", stick.ServerLogin{Username: "anna", Password: "anna"}, i18n.ErrInvalid},
+	} {
+		if err := p.service.SetLogin(ctx, p.Admin, c.login, false); !c.want.Is(err) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+	if err := p.service.SetLogin(ctx, p.Admin, stick.ServerLogin{Username: "anna", Password: password}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Machine.Backend().Users.LookupUser(ctx, "anna"); err == nil {
+		t.Fatal("a dry run made the login")
+	}
+	if err := p.service.SetLogin(ctx, p.Admin, stick.ServerLogin{Username: "anna", Password: password}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.sticks()[0].Status.Admin; got != "anna" {
+		t.Errorf("the administrator is %q", got)
+	}
+	hash := p.Machine.PasswordHash("anna")
+	if !strings.HasPrefix(hash, "$y$") {
+		t.Errorf("the login's password is kept as %q", hash)
+	}
+	trail, _, err := p.Events.QueryAudit(ctx, events.Query{Limit: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := 0
+	for _, r := range trail {
+		if r.Action == "core.usb_stick.set_login" && r.Actor.ID == p.Admin.ID && r.Outcome == events.OutcomeSuccess {
+			set++
+		}
+	}
+	if set != 1 {
+		t.Errorf("the audit log has %d records of it, want 1", set)
+	}
+	everything, err := json.Marshal([]any{trail, p.sticks(), p.said()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(everything), password) || strings.Contains(string(everything), hash) {
+		t.Error("the password or its hash shows")
+	}
+}
+
+// A server with a system disk has no stick to look after, and settings that
+// came from one that has lose it.
+func TestAnInstalledServer(t *testing.T) {
+	p := newPanel(t, sim.Options{})
+	if list := p.sticks(); len(list) != 0 {
+		t.Fatalf("it looks after %d sticks", len(list))
+	}
+	if _, err := p.service.Pools(t.Context()); !stick.ErrNoStick.Is(err) {
+		t.Errorf("its pools for the server's data: %v", err)
+	}
+	if err := p.service.SetLogin(t.Context(), p.Admin, stick.ServerLogin{Username: "anna", Password: "correct horse battery"}, false); !stick.ErrNoStick.Is(err) {
+		t.Errorf("setting the login: %v", err)
+	}
+	if got := p.inbox(); len(got) != 0 {
+		t.Errorf("the inbox has %v", got)
+	}
+
+	if err := p.Store.Write(t.Context(), store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(t.Context(), &store.Resource{Meta: store.Meta{ID: store.NewID("usb"), Kind: stick.Kind.Name(), Scope: store.ServerScope()}, Spec: json.RawMessage("{}")})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.service.Boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	p.Settle(t)
+	if list := p.sticks(); len(list) != 0 {
+		t.Errorf("it still looks after another server's stick: %+v", list[0])
+	}
+}

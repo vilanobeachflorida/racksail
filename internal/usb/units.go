@@ -18,7 +18,7 @@ const (
 	keepTimer   = "racksail-usb-keep.timer"
 	sshDropIn   = system.UnitDir + "/ssh.service.d/racksail-usb.conf"
 	udevRule    = system.UdevRulesDir + "/90-racksail-usb.rules"
-	docs        = "https://vilanobeachflorida.github.io/racksail/admin/usb-stick/"
+	docs        = "https://vilanobeachflorida.github.io/racksail/install/usb-stick/"
 	fromStick   = "boot=racksail"
 	startBudget = "20min"
 )

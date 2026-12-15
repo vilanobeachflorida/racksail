@@ -25,6 +25,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/stick"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
@@ -77,7 +78,9 @@ type Services struct {
 	// Publishing is what the panel does with the edge for modules, which
 	// it provides as capabilities.Edge and capabilities.Certificates.
 	Publishing Publishing
-	Log        *slog.Logger
+	// Stick looks after the USB stick of a server that runs from one.
+	Stick *stick.Service
+	Log   *slog.Logger
 }
 
 // Publishing is the panel's side of publishing through the edge, which

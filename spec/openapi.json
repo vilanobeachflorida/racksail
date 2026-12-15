@@ -19264,6 +19264,169 @@
         ],
         "type": "object"
       },
+      "CoreUsbStick": {
+        "additionalProperties": false,
+        "description": "USB stick: The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/USBStickSpec",
+            "description": "What the USB stick should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/USBStickStatus",
+            "description": "What Racksail last saw of the USB stick, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "CoreUsbStickCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new usb stick.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with usb_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/USBStickSpec",
+            "description": "The new USB stick's settings"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "CoreUsbStickList": {
+        "additionalProperties": false,
+        "description": "One page of usb stick.",
+        "properties": {
+          "items": {
+            "description": "The usb stick on this page",
+            "items": {
+              "$ref": "#/components/schemas/CoreUsbStick"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "CoreUsbStickUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a usb stick.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/USBStickSpec",
+            "description": "The USB stick's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
       "CoreUser": {
         "additionalProperties": false,
         "description": "User: Someone who signs in to the panel: their username, name and email address, what they may do and where, and their SSH keys. A user belongs to the server, a reseller or an account, which decides who manages them, and their roles never reach outside it. How they sign in, their password, passkeys, second steps, sessions and API tokens, is kept apart from their settings and never part of a change set.",
@@ -57235,6 +57398,71 @@
         ],
         "type": "object"
       },
+      "PoolChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "description": "Whether the server's own data is on it now",
+            "type": "boolean"
+          },
+          "freeBytes": {
+            "description": "The space left in it, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The pool's resource",
+            "type": "string"
+          },
+          "name": {
+            "description": "The pool's name",
+            "examples": [
+              "tank"
+            ],
+            "type": "string"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/PoolProblem",
+            "description": "Why the server can't keep its own data on it"
+          },
+          "readOnly": {
+            "description": "Whether the pool is read-only for everything else, as one taken in from another server is at first; the server's own data gets one folder on it",
+            "type": "boolean"
+          },
+          "rotational": {
+            "description": "Whether the pool has hard disks, which the server's own data keeps awake",
+            "type": "boolean"
+          },
+          "sizeBytes": {
+            "description": "The pool's usable size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "description": "How the pool keeps its data",
+            "enum": [
+              "btrfs",
+              "zfs",
+              "mdadm",
+              "parity"
+            ],
+            "type": "string"
+          },
+          "usable": {
+            "description": "Whether the server can keep its own data on it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "sizeBytes",
+          "freeBytes",
+          "usable"
+        ],
+        "type": "object"
+      },
       "PoolDisk": {
         "additionalProperties": false,
         "properties": {
@@ -57326,6 +57554,48 @@
           "name",
           "type",
           "disks"
+        ],
+        "type": "object"
+      },
+      "PoolProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The stable code of the problem, as an error's",
+            "type": "string"
+          },
+          "message": {
+            "description": "The problem, in English",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "What fills in the message in other languages",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "PoolsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "pools": {
+            "description": "The server's pools, with what speaks against each",
+            "items": {
+              "$ref": "#/components/schemas/PoolChoice"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pools"
         ],
         "type": "object"
       },
@@ -61317,6 +61587,41 @@
           "label",
           "type",
           "value"
+        ],
+        "type": "object"
+      },
+      "ServerLogin": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "description": "The password, which sudo asks for too. Without one, the login needs an SSH key and sudo doesn't ask. Only its hash is kept.",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "sshKeys": {
+            "description": "SSH public keys that sign in, one each, as a key's .pub file has it; those the login has stay when there are none here",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "username": {
+            "description": "The login name, in lowercase letters, digits, hyphens and underscores",
+            "examples": [
+              "anna"
+            ],
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
         ],
         "type": "object"
       },
@@ -67895,6 +68200,103 @@
         },
         "type": "object"
       },
+      "USBStickSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "type": "object"
+      },
+      "USBStickStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "admin": {
+            "description": "The login that administers the server over SSH and at its screen",
+            "type": "string"
+          },
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "data": {
+            "description": "Where the server keeps its own data: on a pool, or in memory until one is chosen, which a restart clears",
+            "enum": [
+              "memory",
+              "pool"
+            ],
+            "type": "string"
+          },
+          "degraded": {
+            "description": "Whether that pool lacked a disk when the server started",
+            "type": "boolean"
+          },
+          "image": {
+            "description": "The image the server runs: Racksail's version and the day its Debian system was built",
+            "examples": [
+              "1.2.3+20261215"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "moveProblem": {
+            "description": "Why the server's data didn't move to the pool chosen last; it stayed where it was",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
+          "pending": {
+            "description": "Whether the stick lacks settings the server has, which are written once it is plugged in again",
+            "type": "boolean"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "pool": {
+            "description": "The name of the pool with the server's own data",
+            "type": "string"
+          },
+          "poolId": {
+            "description": "The pool with the server's own data, when the storage module manages it",
+            "type": "string"
+          },
+          "present": {
+            "description": "Whether the stick is plugged in",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "present"
+        ],
+        "type": "object"
+      },
       "UninstallInput": {
         "additionalProperties": false,
         "properties": {
@@ -68250,6 +68652,19 @@
         "required": [
           "code",
           "password"
+        ],
+        "type": "object"
+      },
+      "UsePoolInput": {
+        "additionalProperties": false,
+        "properties": {
+          "pool": {
+            "description": "The pool to keep the server's own data on",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pool"
         ],
         "type": "object"
       },
@@ -109065,6 +109480,733 @@
         "x-racksail-kind": "core.update_settings",
         "x-racksail-operation": "history",
         "x-racksail-permission": "core.update_settings.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/core/usb-stick": {
+      "get": {
+        "description": "The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none. Lists the usb stick you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listCoreUsbStick",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreUsbStickList"
+                }
+              }
+            },
+            "description": "A page of usb stick"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List usb stick",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "core.usb_stick.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createCoreUsbStick",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoreUsbStickCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a USB stick",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "core.usb_stick.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/core/usb-stick/login": {
+      "put": {
+        "description": "On a server that runs from a USB stick, makes the login that administers it over SSH and at its screen, as the installer makes one on a server with a system disk, or gives that login another password and other SSH keys. The stick keeps it, so it works when the pool with the server's data is missing too. It isn't one of the panel's users.",
+        "operationId": "setUSBStickLogin",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set the login that administers the server",
+        "tags": [
+          "USB stick"
+        ],
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "set_login",
+        "x-racksail-permission": "core.usb_stick.update",
+        "x-racksail-risk": "high",
+        "x-racksail-step-up": true
+      }
+    },
+    "/api/v1/core/usb-stick/pools": {
+      "get": {
+        "description": "On a server that runs from a USB stick, lists its pools as places for the server's own data, which is everything it has to remember: whether each can have it, why not, and whether it has hard disks that the data would keep awake. The use_pool action moves the data.",
+        "operationId": "listUSBStickPools",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the pools the server could keep its data on",
+        "tags": [
+          "USB stick"
+        ],
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "pools",
+        "x-racksail-permission": "core.usb_stick.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/core/usb-stick/{id}": {
+      "delete": {
+        "description": "Deletes the USB stick and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteCoreUsbStick",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the USB stick since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the USB stick from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a USB stick",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "core.usb_stick.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      },
+      "get": {
+        "description": "Returns one USB stick: its settings (spec), and what Racksail last saw of it (status). The USB stick a server runs from instead of a system disk: which pool of its disks keeps the server's own data, who administers the server, and whether the stick has everything it should. A server that was installed to a disk has none.",
+        "operationId": "getCoreUsbStick",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreUsbStick"
+                }
+              }
+            },
+            "description": "The USB stick"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a USB stick",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "core.usb_stick.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the USB stick's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateCoreUsbStick",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoreUsbStickUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a USB stick",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "core.usb_stick.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/core/usb-stick/{id}/actions/use_pool": {
+      "post": {
+        "description": "Moves everything the server has to remember to a pool: Racksail's settings and users, its logs, and what its services and apps keep outside their own volumes. It goes into a folder of its own, and the pool's other files stay as they are. The server restarts for it, which takes a few minutes, or longer when there is much to move. If it doesn't work, the data stays where it was. An SSD suits it best, since it is written to all the time and hard disks won't sleep. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "usePoolCoreUsbStick",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsePoolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Choose the pool that keeps the server's own data",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "use_pool",
+        "x-racksail-permission": "core.usb_stick.use_pool",
+        "x-racksail-risk": "high"
+      }
+    },
+    "/api/v1/core/usb-stick/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the USB stick's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getCoreUsbStickHistory",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a USB stick's history",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "core.usb_stick.read",
         "x-racksail-risk": "read"
       }
     },

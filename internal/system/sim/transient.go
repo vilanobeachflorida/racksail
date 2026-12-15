@@ -103,6 +103,9 @@ func transientProgram(cmd system.Command) (Program, bool) {
 		return nil, false
 	}
 	u, err := parseSystemdRun(cmd.Args)
+	if err == nil && isolates(u.Command) {
+		return systemdRun, true
+	}
 	if err != nil || len(u.Timer) > 0 {
 		return nil, false
 	}
