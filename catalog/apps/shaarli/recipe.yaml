@@ -1,0 +1,105 @@
+format: 1
+kind: app
+id: shaarli
+name: Shaarli
+# renovate: datasource=docker depName=ghcr.io/shaarli/shaarli extractVersion=^v(?<version>.+)$
+version: "0.16.11"
+summary: Keeps your bookmarks on your own server, with notes and tags, private or for everyone to see.
+description: >-
+  Shaarli keeps the links you come across, each with a note and tags, on a plain page that you can search.
+  You choose which links are private and which are public, and people can follow the public ones in a news
+  reader. A button for your browser's bookmarks bar saves the page you are on, and there are phone apps for
+  it too. It has one account and no database, as it keeps everything in a few files. Racksail runs its
+  official image. Its first page asks for your name and a password. Shaarli signs you out when your address
+  changes, as a phone's often does; a checkbox in its settings turns that off.
+license: Zlib
+licenseClass: open-source
+homepage: https://shaarli.readthedocs.io/
+source: https://github.com/shaarli/Shaarli
+icon: icon.svg
+categories: [bookmarks, sharing]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 128, diskMB: 512}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Shaarli is served with HTTPS, such as bookmarks.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first page is given a name and a password, anyone who reaches Shaarli can do that, so only
+      people signed in to the panel can open it unless you choose otherwise. Open it to everyone afterwards if
+      others are to see your public links, or to use a phone app, which can't get past the panel's sign-in.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Shaarli's own sign-in"}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: shaarli
+      description: Shaarli bookmarks
+      # renovate: datasource=docker depName=ghcr.io/shaarli/shaarli
+      image: ghcr.io/shaarli/shaarli:v0.16.11
+      digest: sha256:cbc8595e29a065754e2010c36e7126b1a2f634ec83be3c786602c0783d758e1f
+      updates: {policy: manual}
+      # The app's volumes are root's when made, and the image runs PHP as
+      # nginx, who couldn't write to them, so that user is given what root
+      # owns there. nginx itself is told to take the visitor's address from
+      # the edge, whose requests come from the engine's networks: Shaarli
+      # turns away an address for half an hour after four wrong passwords,
+      # which would otherwise be the edge's, and so everyone's.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          find /var/www/shaarli/cache /var/www/shaarli/data -user 0 -exec chown -h nginx:nginx {} +
+          conf=/etc/nginx/nginx.conf
+          if ! grep -q real_ip_header $conf; then
+            sed 's|^http {|& set_real_ip_from 10.0.0.0/8; set_real_ip_from 172.16.0.0/12; set_real_ip_from 192.168.0.0/16; set_real_ip_from fd00::/8; real_ip_header X-Forwarded-For;|' $conf > $conf.new
+            mv $conf.new $conf
+          fi
+          exec "$@"
+        - shaarli
+      command: [/usr/bin/s6-svscan, /etc/services.d]
+      # The cache holds the small pictures of pages, which Shaarli can fetch
+      # again.
+      volumes:
+        - {name: data, path: /var/www/shaarli/data}
+        - {name: cache, path: /var/www/shaarli/cache, excludeFromBackups: true}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1/open-search || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+      # Until it is set up, Shaarli sends every visitor of a page to its first
+      # one, which the edge would take for a fault, so the edge asks for a
+      # plain file.
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /tpl/default/css/shaarli.min.css
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    A new version of Shaarli updates its files the next time you sign in to it, so its data is snapshotted
+    first, and restoring that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Shaarli itself is kept, still running, with your links and its
+    settings. It stays on the Containers page, where you can stop it, or remove it, which deletes its data after
+    a snapshot; until then Shaarli can't be installed again.
+tests:
+  inputs: {domain: bookmarks.example.test}
+  timeoutSeconds: 600

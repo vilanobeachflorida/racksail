@@ -31,7 +31,7 @@ var homePanelOnly = []string{
 // whatever is chosen at install: other servers, or the visitors of other
 // sites, have to reach them, and they ask for a sign-in or a key
 // themselves.
-var homePublicOnly = []string{"authentik", "collabora", "onlyoffice", "shlink", "synapse"}
+var homePublicOnly = []string{"authentik", "collabora", "keycloak", "onlyoffice", "shlink", "synapse"}
 
 // homeKnownPasswords are the items whose app starts with a password
 // everyone can look up.

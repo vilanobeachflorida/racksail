@@ -29,6 +29,7 @@ Racksail's own catalog has more than 100 apps, besides the runtimes, the service
 | Downloads | qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Prowlarr, Jackett, MeTube |
 | Photos, books and papers | Immich, PhotoPrism, Audiobookshelf, Calibre-Web, Komga, Paperless-ngx |
 | Files and passwords | Nextcloud, ownCloud, Syncthing, Duplicati, SFTPGo, Vaultwarden |
+| One sign-in for other apps | authentik, Keycloak |
 | The household | Mealie, Grocy, Actual Budget, Firefly III, FreshRSS |
 | Home automation | Home Assistant, Zigbee2MQTT, Mosquitto, ESPHome, Frigate, Node-RED, openHAB |
 | AI | Ollama, Open WebUI, LM Studio, LiteLLM, OpenClaw |

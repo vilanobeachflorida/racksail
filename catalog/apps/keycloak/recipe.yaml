@@ -1,0 +1,144 @@
+format: 1
+kind: app
+id: keycloak
+name: Keycloak
+# renovate: datasource=docker depName=quay.io/keycloak/keycloak
+version: "26.8.3"
+summary: One sign-in for all your apps, over OpenID Connect and SAML, with two-step sign-in and passkeys.
+description: >-
+  Keycloak signs people in to your other apps: they have one account, with a second step or a passkey if you
+  like, and apps that speak OpenID Connect or SAML trust it. It can take its people from an LDAP or Active
+  Directory server, and let them sign in with an account they have elsewhere, such as Google's or GitHub's.
+  Racksail runs its official image, with a PostgreSQL database of its own. The administrator you choose here
+  is one that Keycloak calls temporary: sign in with it, make an administrator of your own, then delete it.
+  authentik, also in this marketplace, does much the same, and one of the two is enough. If all you want is
+  a sign-in in front of an app, the panel's own does that without either.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://www.keycloak.org/
+source: https://github.com/keycloak/keycloak
+icon: icon.svg
+categories: [security, sign-in]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 2048, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Keycloak is served with HTTPS, such as login.example.com. Your other apps send people to this
+      address to sign in.
+    required: true
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name of the administrator you first sign in to Keycloak as. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: That administrator's password. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Keycloak's own PostgreSQL. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: keycloak
+      description: Keycloak and its PostgreSQL
+  - name: database
+    kind: containers.app
+    spec:
+      name: keycloak-postgres
+      description: Keycloak's PostgreSQL
+      # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
+      image: postgres:17.12-alpine
+      digest: sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        POSTGRES_USER: keycloak
+        POSTGRES_DB: keycloak
+      secretEnv: "POSTGRES_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [POSTGRES_PASSWORD]
+      volumes:
+        - {name: postgres, path: /var/lib/postgresql/data}
+      healthCheck:
+        shell: pg_isready --dbname=keycloak --username=keycloak || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: keycloak
+      description: Keycloak sign-in
+      # renovate: datasource=docker depName=quay.io/keycloak/keycloak
+      image: quay.io/keycloak/keycloak:26.8.3
+      digest: sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      command: [start]
+      env:
+        KC_HOSTNAME: "https://${inputs.domain}"
+        # The edge serves HTTPS and passes requests on without it, saying who
+        # asked in headers of its own.
+        KC_HTTP_ENABLED: "true"
+        KC_PROXY_HEADERS: xforwarded
+        KC_HEALTH_ENABLED: "true"
+        KC_DB: postgres
+        KC_DB_URL_HOST: keycloak-postgres
+        KC_DB_URL_DATABASE: keycloak
+        KC_DB_USERNAME: keycloak
+        KC_BOOTSTRAP_ADMIN_USERNAME: "${inputs.adminUser}"
+      secretEnv: "KC_DB_PASSWORD=${inputs.dbPassword}\nKC_BOOTSTRAP_ADMIN_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [KC_DB_PASSWORD, KC_BOOTSTRAP_ADMIN_PASSWORD]
+      # Java takes up to 70% of the memory it finds here, which without a
+      # limit would be the whole server's. 2 GB is what Keycloak's guide
+      # recommends for a small one.
+      resources: {memoryMB: 2048}
+      # The image holds no program that asks for a web page. This is the check
+      # from Keycloak's own guide, on a port that only the container itself
+      # uses.
+      healthCheck:
+        command: [/bin/bash, -c, "{ printf 'HEAD /health/ready HTTP/1.0\\r\\n\\r\\n' >&0; grep 'HTTP/1.0 200'; } 0<>/dev/tcp/127.0.0.1/9000"]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+      # Whoever signs in to another app through Keycloak has to reach it, and
+      # may have no account on the panel.
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: public
+        healthPath: /realms/master
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Keycloak updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before. Its upgrading guide says what each version changes for
+    the apps that use it.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, the PostgreSQL database is kept, still running, with your people, apps
+    and settings, and so is the network it joins, while Keycloak itself goes. The database stays on the
+    Containers page, where removing it deletes its data after a snapshot; until then Keycloak can't be installed
+    again.
+tests:
+  inputs: {domain: login.example.test, adminPassword: Lanterns7Harbour, dbPassword: N1ghtTrainToLisbon26}
+  timeoutSeconds: 1200

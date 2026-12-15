@@ -59,14 +59,14 @@ var homeAppIDs = []string{
 	"calibre-web", "cloudbeaver", "cloudcmd", "cloudflared", "code-server", "collabora", "deluge", "directus",
 	"duplicati", "emby", "esphome", "firefly-iii", "freshrss", "frigate", "gitea", "gitlab", "gogs", "gotify",
 	"grafana", "grocy", "handbrake", "heimdall", "homarr", "homepage", "homer", "influxdb", "iobroker", "jackett",
-	"jenkins", "karakeep", "komga", "lazylibrarian", "librespeed", "lidarr", "linkwarden", "litellm", "lm-studio",
-	"maildev", "mailpit", "matomo", "mattermost", "mealie", "medusa", "metabase", "metube", "minecraft", "miniflux",
-	"mosquitto", "muximux", "n8n", "node-red", "ntfy", "nzbget", "nzbhydra2", "odoo", "ollama", "ombi", "onlyoffice",
-	"open-webui", "openclaw", "openhab", "openspeedtest", "owncloud", "password-pusher", "pgadmin", "photoprism",
-	"piwigo", "plantuml", "privatebin", "prometheus", "prowlarr", "qbittorrent", "radarr", "redmine", "resilio-sync",
-	"sabnzbd", "searxng", "seerr", "sftpgo", "shlink", "sickchill", "smokeping", "snipe-it", "sonarr", "synapse",
-	"tautulli", "tdarr", "teslamate", "transmission", "tvheadend", "unifi", "verdaccio", "wallabag", "wikijs",
-	"xwiki", "youtrack", "zigbee2mqtt",
+	"jenkins", "karakeep", "keycloak", "komga", "lazylibrarian", "librespeed", "lidarr", "linkwarden", "litellm",
+	"lm-studio", "maildev", "mailpit", "matomo", "mattermost", "mealie", "medusa", "metabase", "metube", "minecraft",
+	"miniflux", "mosquitto", "muximux", "n8n", "node-red", "ntfy", "nzbget", "nzbhydra2", "odoo", "ollama", "ombi",
+	"onlyoffice", "open-webui", "openclaw", "openhab", "openspeedtest", "owncloud", "password-pusher", "pgadmin",
+	"photoprism", "piwigo", "plantuml", "privatebin", "prometheus", "prowlarr", "qbittorrent", "radarr", "redmine",
+	"resilio-sync", "sabnzbd", "searxng", "seerr", "sftpgo", "shaarli", "shlink", "sickchill", "smokeping",
+	"snipe-it", "sonarr", "synapse", "tautulli", "tdarr", "teslamate", "transmission", "tvheadend", "unifi",
+	"verdaccio", "wallabag", "wikijs", "xwiki", "youtrack", "zigbee2mqtt",
 }
 
 // homeShares are the file shares the apps' install tests name, by ID, with
@@ -673,6 +673,8 @@ var homeData = map[string][]string{
 	"karakeep-meilisearch": {"meilisearch"},
 	"karakeep-chrome":      nil,
 	"karakeep":             {"data"},
+	"keycloak-postgres":    {"postgres"},
+	"keycloak":             nil,
 	"komga":                {"config"},
 	"lazylibrarian":        {"config"},
 	"librespeed":           nil,
@@ -734,6 +736,7 @@ var homeData = map[string][]string{
 	"searxng":              {"config"},
 	"seerr":                {"config"},
 	"sftpgo":               {"data"},
+	"shaarli":              {"data"},
 	"shlink-postgres":      {"postgres"},
 	"shlink":               nil,
 	"sickchill":            {"config"},
@@ -1014,6 +1017,20 @@ var homeChecks = map[string]homeCheck{
 			t.Errorf("ownCloud's administrator is %q with the password %q, at %q", vars["OWNCLOUD_ADMIN_USERNAME"], vars["OWNCLOUD_ADMIN_PASSWORD"], vars["OWNCLOUD_DOMAIN"])
 		}
 		homeValkey(t, h, apps["redis"], "valkey-cli")
+	},
+	"keycloak": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
+		c, _ := h.container(t, apps["app"])
+		vars := homeVars(c)
+		// Without the first two, the image makes no administrator, and
+		// without an address it doesn't start.
+		if vars["KC_BOOTSTRAP_ADMIN_USERNAME"] != "admin" || vars["KC_BOOTSTRAP_ADMIN_PASSWORD"] != "Lanterns7Harbour" || vars["KC_HOSTNAME"] != "https://login.example.test" {
+			t.Errorf("Keycloak's administrator is %q with the password %q, at %q", vars["KC_BOOTSTRAP_ADMIN_USERNAME"], vars["KC_BOOTSTRAP_ADMIN_PASSWORD"], vars["KC_HOSTNAME"])
+		}
+		// The image has Java take most of the memory it finds, which
+		// without a limit is the server's.
+		if c.MemoryBytes != 2048<<20 {
+			t.Errorf("Keycloak may use %d bytes of memory", c.MemoryBytes)
+		}
 	},
 	"adguard-home": homeAdGuard,
 	"firefly-iii":  homeFireflyJobs,

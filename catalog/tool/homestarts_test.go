@@ -380,6 +380,15 @@ var homeSteps = map[string]homeStep{
 		files: []homeFile{{path: "/etc/odoo/odoo.conf", secret: true, lines: []string{"admin_passwd = Wh4leRidgeLantern93", "proxy_mode = True", "data_dir = /var/lib/odoo"}}},
 	},
 	// The rest change user themselves, or need not.
+	"shaarli": {
+		owner: "nginx:nginx",
+		image: map[string]string{"/etc/nginx/nginx.conf": homeNginx},
+		real:  []string{"grep", "sed", "mv"},
+		files: []homeFile{{path: "/etc/nginx/nginx.conf", lines: []string{
+			"http { set_real_ip_from 10.0.0.0/8; set_real_ip_from 172.16.0.0/12; set_real_ip_from 192.168.0.0/16; set_real_ip_from fd00::/8; real_ip_header X-Forwarded-For;",
+			"user nginx nginx;", "daemon off;",
+		}}},
+	},
 	"lm-studio": {always: []string{"chown 911:911 /config/.lmstudio /config/.lmstudio/models"}},
 	"wallabag": {
 		owner: "nobody:",
@@ -621,6 +630,22 @@ var homeStepChecks = map[string]func(t *testing.T, c system.ContainerSpec, step 
 			t.Errorf("wallabag starts without migrating its database: %q, %v", noted, err)
 		}
 	},
+	// nginx doesn't start with a setting it is given twice, so what the
+	// first start wrote is left alone by the next ones.
+	"shaarli": func(t *testing.T, c system.ContainerSpec, step homeStep) {
+		b := newHomeBox(t, c, step.image)
+		b.real = step.real
+		var wrote [2]string
+		for i := range wrote {
+			if _, _, ok, err := b.start(t); !ok || err != nil {
+				return
+			}
+			wrote[i], _, _ = b.read(t, "/etc/nginx/nginx.conf")
+		}
+		if wrote[0] != wrote[1] || strings.Count(wrote[1], "real_ip_header") != 1 {
+			t.Errorf("Shaarli's nginx starts with\n%s\nand then with\n%s", wrote[0], wrote[1])
+		}
+	},
 	"node-red": homeNodeRedSignIn,
 	"matomo":   homeMatomoUpgrade,
 	// MongoDB runs its first script in its own shell, as JavaScript.
@@ -668,6 +693,9 @@ func homeNode(t *testing.T, script string, vars []string, args ...string) (out [
 	}
 	return out, true
 }
+
+// homeNginx is the shape of nginx's settings in Shaarli's image.
+const homeNginx = "user nginx nginx;\ndaemon off;\n\nhttp {\n    include            mime.types;\n\n    server {\n        listen      80;\n    }\n}\n"
 
 // homeNodeRed is the shape of the settings Node-RED's image comes with.
 const homeNodeRed = "module.exports = {\n    flowFile: \"flows.json\",\n    uiPort: process.env.PORT || 1880,\n}\n"
