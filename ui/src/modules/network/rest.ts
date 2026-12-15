@@ -1,4 +1,4 @@
-import { ClockAlert, Network, Settings } from "lucide-react";
+import { ClockAlert, Network, SearchCheck, Settings } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineRest } from "../types";
 import type entry from "./messages/en.json";
@@ -96,13 +96,27 @@ export default defineRest({
       ],
     },
     {
-      codes: ["listed", "mail_blocked"],
+      codes: ["listed"],
       actions: () => [
         {
           id: "addresses",
           label: m("network.inbox.open_addresses"),
           icon: Network,
           permission: "network.address.read",
+          run: ({ navigate }) => navigate("/network/addresses"),
+        },
+      ],
+    },
+    {
+      // The addresses screen ends with the check of outgoing mail, which
+      // runs again from there.
+      codes: ["mail_blocked"],
+      actions: () => [
+        {
+          id: "mail",
+          label: m("network.inbox.check_mail"),
+          icon: SearchCheck,
+          permission: "network.settings.read",
           run: ({ navigate }) => navigate("/network/addresses"),
         },
       ],

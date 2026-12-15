@@ -184,6 +184,20 @@ export default defineRest({
         },
       ],
     },
+    {
+      // Where the provider blocks port 25, mail can still leave through a
+      // relay, which the mail server's settings set.
+      source: "network",
+      codes: ["mail_blocked"],
+      actions: () => [
+        {
+          id: "relay",
+          label: m("mail.inbox.useRelay"),
+          permission: "mail.server.update",
+          run: ({ navigate }) => navigate("/settings/mail/server"),
+        },
+      ],
+    },
   ],
   assistantHints: [
     {

@@ -28,13 +28,16 @@ const (
 
 // inboxSources lists what needs someone's attention: a network change
 // waiting to be kept, one that was rolled back, addresses on blocklists,
-// and outgoing mail that can't leave.
+// and outgoing mail that can't leave. Each is an item of its own for as
+// long as it lasts, so the alerts of the events that announced them would
+// only repeat them, and outlast an address delisted or port 25 opened.
 func (m *Module) inboxSources(svc *modules.Services) []inbox.Registration {
 	return []inbox.Registration{{
 		Name: "network", Owner: "network",
 		Source: inbox.SourceFunc(func(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
 			return m.attention(ctx, svc, q.Now)
 		}),
+		Covers: []string{EventChangePending, EventAddressListed, EventMailBlocked},
 	}}
 }
 

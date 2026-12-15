@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
@@ -116,6 +117,23 @@ func TestMailCheck(t *testing.T) {
 	page, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{EventMailBlocked}})
 	if err != nil || len(page) != 1 {
 		t.Errorf("blocked events = %d, %v", len(page), err)
+	}
+	// The inbox shows the blocked port once: the module's item stands for
+	// the event that announced it, which the alerts would show again.
+	box := inbox.New(ctx, inbox.Options{Sources: append(
+		[]inbox.Registration{{Name: "alerts", Source: inbox.Alerts{Events: e.Events}}}, m.inboxSources(e.Services)...)})
+	res2, err := box.List(ctx, inbox.Query{Actor: auth.System("test"), All: true, Now: time.Now()}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mail []string
+	for _, it := range res2.Items {
+		if it.Code == InboxMailBlocked || (it.Event != nil && it.Event.Type == EventMailBlocked) {
+			mail = append(mail, it.ID)
+		}
+	}
+	if !slices.Equal(mail, []string{"network:mail_blocked"}) {
+		t.Errorf("the inbox shows the blocked port as %v", mail)
 	}
 }
 

@@ -565,6 +565,19 @@ describe("the network module's entry", () => {
     expect(navigate).toHaveBeenCalledWith("/network");
   });
 
+  it("sends outgoing mail that can't leave to its check, not to the addresses", () => {
+    const navigate = vi.fn();
+    const item = { code: "mail_blocked", source: "network" } as InboxItemView;
+    const actions = (networkRest.inbox ?? [])
+      .filter((p) => p.codes.includes("mail_blocked"))
+      .flatMap((p) => p.actions(item));
+    expect(actions.map((a) => catalog[a.label.id as keyof typeof catalog])).toEqual([
+      "Check outgoing mail",
+    ]);
+    void actions[0]?.run({ item, navigate });
+    expect(navigate).toHaveBeenCalledWith("/network/addresses");
+  });
+
   it("has every inbox item's words", () => {
     for (const code of ["change_pending", "rolled_back", "went_back", "listed", "mail_blocked"]) {
       expect(catalog).toHaveProperty(`network.inbox.${code}`);

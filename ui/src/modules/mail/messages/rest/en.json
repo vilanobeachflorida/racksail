@@ -28,6 +28,7 @@
   "mail.inbox.quarantine_held.message": "The spam filter held {count, plural, one {# message} other {# messages}}. Release those that aren't spam, or delete them.",
   "mail.inbox.openQueue": "Open the queue",
   "mail.inbox.openQuarantine": "Open the quarantine",
+  "mail.inbox.useRelay": "Send mail through a relay",
   "mail.hints.domain": "A domain that receives mail here, with the DNS records and DKIM key it needs.",
   "mail.hints.domainSetUp": "Set up mail for example.com",
   "mail.hints.domainSpam": "Why does mail from example.com land in spam?",

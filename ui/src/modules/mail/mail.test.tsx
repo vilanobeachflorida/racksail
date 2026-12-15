@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
-import type { CommandContext, ResourceCommandContext } from "@/modules/types";
+import type { CommandContext, InboxItemView, ResourceCommandContext } from "@/modules/types";
 import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
@@ -693,6 +693,19 @@ describe("the mail module's entries", () => {
       resource: { ...mailbox, spec: { address: "jo+news@example.com" } },
     } as unknown as ResourceCommandContext);
     expect(navigate).toHaveBeenLastCalledWith("/mail/trace?q=jo%2Bnews%40example.com");
+  });
+
+  it("offers a relay when the network finds port 25 blocked", () => {
+    const navigate = vi.fn();
+    const item = { code: "mail_blocked", source: "network" } as InboxItemView;
+    const provider = mailRest.inbox?.find(
+      (p) => p.source === "network" && p.codes.includes("mail_blocked"),
+    );
+    const [action] = provider?.actions(item) ?? [];
+    expect(restWords[action?.label.id as keyof typeof restWords]).toBe("Send mail through a relay");
+    expect(action?.permission).toBe("mail.server.update");
+    void action?.run({ item, navigate });
+    expect(navigate).toHaveBeenCalledWith("/settings/mail/server");
   });
 
   it("has only valid messages, under the module's own ids", () => {

@@ -80,6 +80,7 @@
   "network.command.keep": "Keep or undo a network change",
   "network.inbox.answer": "Keep or undo it",
   "network.inbox.open_addresses": "Show the addresses",
+  "network.inbox.check_mail": "Check outgoing mail",
   "network.inbox.change_pending": "A network change waits to be kept",
   "network.inbox.change_pending.message": "Unless someone keeps it from the panel before its time runs out, the server goes back to the configuration before it.",
   "network.inbox.rolled_back": "A network change was rolled back",
