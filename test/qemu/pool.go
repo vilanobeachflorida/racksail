@@ -1,0 +1,182 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	// poolName is the pool the harness makes.
+	poolName = "e2e"
+	// poolScript prints the serial number of the disk the pool is mounted
+	// from, and the filesystem on it.
+	poolScript = `lsblk --nodeps --noheadings --output SERIAL,FSTYPE ` +
+		`"$(findmnt --noheadings --nofsroot --output SOURCE --mountpoint /mnt/racksail/` + poolName + `)"`
+)
+
+// session is a panel that an admin is signed in to.
+type session struct {
+	panel  string
+	client *http.Client
+}
+
+// signIn signs in to the panel as its first admin, the way the person who set
+// the server up does, and chooses password for them. The installer makes its
+// admin the panel's as well, and one with only SSH keys has no password there
+// until a sign-in link from the console's command lets them choose it. A
+// converted server has no admin yet, and keeps a setup code to make one with.
+func signIn(ctx context.Context, s SSH, panel, password string) (*session, error) {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return nil, err
+	}
+	p := &session{panel: panel, client: &http.Client{Transport: panelClient.Transport, Jar: jar, Timeout: 2 * time.Minute}}
+	var setup struct{ Required bool }
+	if err := p.call(ctx, http.MethodGet, "/auth/setup", nil, &setup); err != nil {
+		return nil, fmt.Errorf("asking whether the panel has an admin: %w", err)
+	}
+	if setup.Required {
+		code, err := s.Run(ctx, "sudo -n cat /var/lib/racksail/setup-code")
+		if err != nil {
+			return nil, fmt.Errorf("reading the setup code: %w: %s", err, bytes.TrimSpace(code))
+		}
+		admin := map[string]string{"code": strings.TrimSpace(string(code)), "username": s.User, "password": password}
+		if err := p.call(ctx, http.MethodPost, "/auth/setup", admin, nil); err != nil {
+			return nil, fmt.Errorf("making the panel's first admin: %w", err)
+		}
+		return p, nil
+	}
+	out, err := s.Run(ctx, "sudo -n racksail console reset-password "+s.User)
+	if err != nil {
+		return nil, fmt.Errorf("making a sign-in link for %s: %w: %s", s.User, err, bytes.TrimSpace(out))
+	}
+	_, code, found := strings.Cut(string(out), "/activate#")
+	if !found {
+		return nil, fmt.Errorf("there is no sign-in link in %q", out)
+	}
+	if err := p.call(ctx, http.MethodPost, "/auth/links/use", map[string]string{"code": strings.TrimSpace(code), "password": password}, nil); err != nil {
+		return nil, fmt.Errorf("signing in with the link for %s: %w", s.User, err)
+	}
+	return p, nil
+}
+
+// call sends a request to the panel's API, with in as its body unless it is
+// nil, and reads the answer into out unless that is nil.
+func (p *session) call(ctx context.Context, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, p.panel+"/api/v1"+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(data))
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+// change sends a change to the panel and waits until it is applied.
+func (p *session) change(ctx context.Context, path string, in any, every time.Duration) error {
+	var set struct{ ID, State, Error string }
+	if err := p.call(ctx, http.MethodPost, path, in, &set); err != nil {
+		return err
+	}
+	for set.State == "planned" || set.State == "applying" {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the change is still %s: %w", set.State, ctx.Err())
+		case <-time.After(every):
+		}
+		if err := p.call(ctx, http.MethodGet, "/changesets/"+set.ID, nil, &set); err != nil {
+			return err
+		}
+	}
+	if set.State != "applied" {
+		return fmt.Errorf("the change is %s: %s", set.State, set.Error)
+	}
+	return nil
+}
+
+// checkPool makes a pool on a disk the install left empty, the way a person
+// does: as the panel's first admin, with the storage module turned on, on a
+// disk picked from those the panel lists. Then it checks on the server that
+// the pool is mounted from that disk. The admin's password goes in
+// passwordFile, for whoever keeps the machine. All of it must finish within
+// timeout.
+func checkPool(ctx context.Context, s SSH, panel, serial, passwordFile string, timeout, every time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	log.Printf("making a pool on the disk %s", serial)
+	password := rand.Text()
+	if err := os.WriteFile(passwordFile, []byte(password+"\n"), 0o600); err != nil {
+		return err
+	}
+	p, err := signIn(ctx, s, panel, password)
+	if err != nil {
+		return err
+	}
+	if err := p.change(ctx, "/modules/storage/actions/turn_on", struct{}{}, every); err != nil {
+		return fmt.Errorf("turning the storage module on: %w", err)
+	}
+	type disk struct {
+		Serial    string
+		Available bool
+	}
+	var inventory struct{ Disks []disk }
+	if err := p.call(ctx, http.MethodGet, "/storage/inventory", nil, &inventory); err != nil {
+		return fmt.Errorf("listing the disks: %w", err)
+	}
+	i := slices.IndexFunc(inventory.Disks, func(d disk) bool { return d.Serial == serial })
+	switch {
+	case i < 0:
+		return fmt.Errorf("the panel doesn't list the disk %s: %+v", serial, inventory.Disks)
+	case !inventory.Disks[i].Available:
+		return fmt.Errorf("the disk %s isn't free for a pool; give the machine more disks than the system takes, with -disks", serial)
+	}
+	pool := map[string]any{
+		"confirm": poolName,
+		"spec":    map[string]any{"name": poolName, "type": "btrfs", "layout": "single", "disks": []map[string]string{{"serial": serial}}},
+	}
+	if err := p.change(ctx, "/storage/pools", pool, every); err != nil {
+		return fmt.Errorf("making a pool on the disk %s: %w", serial, err)
+	}
+	out, err := s.Run(ctx, poolScript)
+	if err != nil {
+		return fmt.Errorf("the pool isn't mounted: %w: %s", err, bytes.TrimSpace(out))
+	}
+	if got := strings.Join(strings.Fields(string(out)), " "); got != serial+" btrfs" {
+		return fmt.Errorf("the pool is mounted from %q, not from Btrfs on the disk %s", got, serial)
+	}
+	log.Printf("the pool is mounted from the disk %s", serial)
+	return nil
+}

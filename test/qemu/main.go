@@ -5,16 +5,17 @@
 // stick, lets the unattended install run until the installer reboots, boots
 // the installed system, waits for the panel, checks that Racksail's own
 // services idle within the memory budget, and runs the API and browser
-// suites against it. With -cloud-image it boots one of Debian's cloud images
-// and sets it up the way people set up a server they already have: with
-// -binary, a cloud-init seed converts it with racksail install --convert;
-// with -deb, the harness installs the Debian package with apt. With
-// -upgrade-from it installs an earlier release's package first, checks it,
-// upgrades it to -deb and checks that the server came back on the new
+// suites against it. With -pool it then makes a pool through the panel on a
+// disk the install left empty. With -cloud-image it boots one of Debian's
+// cloud images and sets it up the way people set up a server they already
+// have: with -binary, a cloud-init seed converts it with racksail install
+// --convert; with -deb, the harness installs the Debian package with apt.
+// With -upgrade-from it installs an earlier release's package first, checks
+// it, upgrades it to -deb and checks that the server came back on the new
 // version with its state. A run with -deb then removes the package and
-// installs it again, and checks that the server comes back as it was.
-// Then it tests the server the same way. The consoles, the server's journal
-// and the suites' output are saved in the work directory's logs, whatever
+// installs it again, and checks that the server comes back as it was. Then
+// it tests the server the same way. The consoles, the server's journal and
+// the suites' output are saved in the work directory's logs, whatever
 // happens, the panel never answering included.
 //
 //	go run ./test/qemu -iso dist/racksail-1.2.3-amd64.iso -firmware secureboot
@@ -74,6 +75,10 @@ type Config struct {
 	MemoryBudget int
 	Settle       time.Duration
 
+	// Pool makes a pool through the panel on the machine's last disk, which
+	// the system must leave empty.
+	Pool bool
+
 	// Deb is the Debian package the cloud image is set up with, and
 	// UpgradeFrom an earlier release's package installed before it.
 	Deb, UpgradeFrom string
@@ -129,6 +134,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.StringVar(&c.Version, "version", "", "version the panel must report; with -upgrade-from, the version -deb holds")
 	flags.IntVar(&c.MemoryBudget, "memory-budget", 100, "MiB Racksail's services may hold once the server has settled, every module off; 0 skips the check")
 	flags.DurationVar(&c.Settle, "settle", time.Minute, "how long the server settles, once it has set itself up, before its idle memory is measured")
+	flags.BoolVar(&c.Pool, "pool", false, "after the suites, make a pool through the panel on the machine's last disk, which the system must leave empty")
 	flags.DurationVar(&c.InstallTimeout, "install-timeout", time.Hour, "how long the install may take")
 	flags.DurationVar(&c.BootTimeout, "boot-timeout", 20*time.Minute, "how long the installed system may take to serve the panel")
 	flags.BoolVar(&c.Keep, "keep", false, "keep the machine running after the suites, until interrupted")
@@ -148,6 +154,8 @@ func parseFlags(args []string) (Config, error) {
 		return c, errors.New("-upgrade-from needs -deb, the package to upgrade to")
 	case c.UpgradeFrom != "" && c.Version == "":
 		return c, errors.New("-upgrade-from needs -version, the version -deb holds, which the panel must report after the upgrade")
+	case c.Pool && c.Disks < 2:
+		return c, errors.New("-pool needs a disk the system leaves empty; give the machine one more with -disks")
 	}
 	if c.Arch == "" {
 		c.Arch = ArchOf(filepath.Base(c.ISO + c.CloudImage))
@@ -385,7 +393,7 @@ func run(ctx context.Context, c Config) error {
 	// The panel answers before a new server has set itself up, which an
 	// idle server and the suites need done.
 	setUp := true
-	if c.MemoryBudget > 0 || len(c.Suites) > 0 {
+	if c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool {
 		wait, cancel := context.WithTimeout(ctx, c.BootTimeout)
 		err := WaitForSetUp(wait, panel, 5*time.Second)
 		cancel()
@@ -413,6 +421,16 @@ func run(ctx context.Context, c Config) error {
 		log.Printf("running the %s suites", strings.Join(c.Suites, " and "))
 		if err := RunSuites(ctx, c.Repo, panel, c.Version, logs, c.Suites); err != nil {
 			errs = append(errs, err)
+		}
+	}
+	// After the suites, which test a panel nobody has signed in to yet.
+	password := filepath.Join(c.Work, "panel-password")
+	if c.Pool && sshReady && setUp {
+		if err := checkPool(ctx, ssh, panel, DiskSerial(len(m.Disks)-1), password, c.BootTimeout, 2*time.Second); err != nil {
+			errs = append(errs, err)
+		}
+		if c.Keep {
+			log.Printf("the panel's admin is %s, with the password in %s", user, password)
 		}
 	}
 	if c.Keep {

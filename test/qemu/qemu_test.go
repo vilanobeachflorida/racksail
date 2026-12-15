@@ -406,11 +406,15 @@ func TestFlags(t *testing.T) {
 		{"-iso", "a.iso", "-binary", "racksail"},
 		{"-cloud-image", "b.qcow2", "-binary", "racksail", "-upgrade-from", "old.deb"},
 		{"-cloud-image", "b.qcow2", "-deb", "new.deb", "-upgrade-from", "old.deb"},
+		{"-iso", "a.iso", "-pool"},
 	}
 	for _, args := range bad {
 		if _, err := parseFlags(args); err == nil {
 			t.Errorf("parseFlags(%v) should fail", args)
 		}
+	}
+	if c, err := parseFlags([]string{"-iso", "a.iso", "-disks", "2", "-pool"}); err != nil || !c.Pool {
+		t.Errorf("pool config = %+v, %v", c, err)
 	}
 	if c, _ := parseFlags([]string{"-iso", "a.iso", "-suites", "none"}); len(c.Suites) != 0 {
 		t.Error("-suites none runs no suites")

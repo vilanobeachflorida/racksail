@@ -73,11 +73,11 @@ jobs:
             runner: ubuntu-24.04
             image: racksail-0.0.0-dev-amd64.iso
             flags: -firmware bios
-          - name: amd64, mirror on two SATA disks
+          - name: amd64, mirror on two SATA disks and a pool on a third
             arch: amd64
             runner: ubuntu-24.04
             image: racksail-0.0.0-dev-amd64.iso
-            flags: -firmware uefi -disks 2 -disk-bus sata -answers test/fixtures/answers/install-mirror.yaml
+            flags: -firmware uefi -disks 3 -disk-bus sata -answers test/fixtures/answers/install-mirror.yaml -pool
           - name: amd64, NVMe with a static address
             arch: amd64
             runner: ubuntu-24.04
