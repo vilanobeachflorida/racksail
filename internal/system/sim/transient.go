@@ -187,6 +187,11 @@ func systemdRun(ctx context.Context, m *Machine, cmd system.Command) (system.Out
 	if len(u.Timer) > 0 {
 		timer := strings.TrimSuffix(u.Unit, ".service") + ".timer"
 		m.Log(timer, system.PriorityInfo, "Scheduled "+strings.Join(u.Command, " ")+" "+strings.Join(u.Timer, " "))
+		if isolates(u.Command) {
+			if err := m.isolateLater(ctx); err != nil {
+				return system.Output{}, err
+			}
+		}
 		if quiet {
 			return system.Output{}, nil
 		}

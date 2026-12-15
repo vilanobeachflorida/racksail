@@ -1,12 +1,14 @@
 package usb
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,6 +51,79 @@ func WritePlan(ctx context.Context, files system.Files, p Plan) error {
 		return err
 	}
 	return files.WriteFile(ctx, planFile, append(data, '\n'), 0o600, system.Owner{})
+}
+
+// Room is the space a pool needs for a server's data besides what it takes
+// already: its packages, logs and database grow.
+const Room = 4 << 30
+
+// Need returns the space a server's data needs on another pool. Counting it
+// takes a while on a server with much of it, so when all of its present pool
+// would fit in free, that is the answer.
+func Need(ctx context.Context, sys *system.Backend, st State, free int64) (int64, error) {
+	args := []string{"--summarize", "--total", "--block-size=1"}
+	if st.Phase == PhaseReady {
+		used, err := sys.Mounts.Usage(ctx, dataDir)
+		if err != nil {
+			return 0, err
+		}
+		if used.UsedBytes+Room <= free {
+			return used.UsedBytes + Room, nil
+		}
+		for _, f := range folders {
+			if f.Path != snapshotsDir {
+				args = append(args, path.Join(dataDir, f.name()))
+			}
+		}
+	} else {
+		// What is mounted in them from elsewhere isn't in memory.
+		args = append(args, "--one-file-system")
+		for _, f := range folders {
+			args = append(args, f.Path)
+		}
+	}
+	// du counts what it can when a file goes away meanwhile.
+	out, err := sys.Exec.Run(ctx, system.Command{Path: progDu, Args: args, Timeout: time.Hour})
+	total := int64(-1)
+	for line := range strings.Lines(string(out.Stdout)) {
+		if n, what, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok && what == "total" {
+			total, _ = strconv.ParseInt(n, 10, 64)
+		}
+	}
+	if total < 0 {
+		return 0, fmt.Errorf("counting the server's data: %w", errors.Join(err, system.ErrInvalid))
+	}
+	return total + Room, nil
+}
+
+// ChangePool changes what the server knows of its data pool, for the next
+// start. The stick gets it like every other setting.
+func ChangePool(ctx context.Context, files system.Files, change func(*Pool)) error {
+	raw, err := files.ReadFile(ctx, ConfigFile, maxSettings)
+	if err != nil {
+		return err
+	}
+	cfg, err := ParseConfig(raw)
+	if err != nil {
+		return err
+	}
+	st, ok, err := ReadState(ctx, files)
+	if err != nil {
+		return err
+	}
+	if !ok || cfg.Pool == nil {
+		return errors.New("this server has no data pool")
+	}
+	change(cfg.Pool)
+	data, err := cfg.Encode()
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(data, raw) {
+		return nil
+	}
+	st.Pool = cfg.Pool
+	return errors.Join(files.WriteFile(ctx, ConfigFile, data, 0o644, system.Owner{}), writeState(ctx, files, st))
 }
 
 // Move carries the plan out: it opens the pool the way the start will,
@@ -120,7 +195,7 @@ func move(ctx context.Context, sys *system.Backend, st State, log func(string)) 
 		return err
 	}
 	if err := makeData(ctx, sys, plan.Pool, next); err != nil {
-		return fmt.Errorf("making the folder %s on the pool %s: %w", dataFolder, plan.Pool.Name, err)
+		return fmt.Errorf("making the folder %s on the pool %s: %w", DataFolder, plan.Pool.Name, err)
 	}
 	made = true
 	if err := openData(ctx, sys, plan.Pool, next); err != nil {
@@ -150,7 +225,7 @@ func move(ctx context.Context, sys *system.Backend, st State, log func(string)) 
 	if st.Phase == PhaseReady && st.Pool != nil {
 		// Nothing must take the folder that stays behind for the server's.
 		if err := setAside(ctx, sys, *st.Pool); err != nil {
-			log("the old pool keeps the folder " + dataFolder + ": " + err.Error())
+			log("the old pool keeps the folder " + DataFolder + ": " + err.Error())
 		}
 	}
 	return nil
@@ -252,6 +327,17 @@ func letGoOfPool(ctx context.Context, sys *system.Backend, p Pool) error {
 			_ = sys.Mounts.Unmount(ctx, m.Target)
 		}
 	}
+	if p.Type == PoolMD {
+		// One that was taken in read-only runs that way.
+		arrays, err := sys.RAID.Arrays(ctx)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(arrays, func(a system.MDArray) bool { return a.UUID == p.Array })
+		if i >= 0 && arrays[i].ReadOnly {
+			return sys.RAID.SetReadOnly(ctx, arrays[i].Name, false)
+		}
+	}
 	if p.Type != PoolZFS {
 		return nil
 	}
@@ -300,7 +386,7 @@ func dropData(ctx context.Context, sys *system.Backend, p Pool, at dirs) {
 		_, _ = run(ctx, sys, progZfs, "destroy", "--", p.Name+zfsData)
 		return
 	}
-	_ = removeFolder(ctx, sys, path.Join(at.pool, dataFolder))
+	_ = removeFolder(ctx, sys, path.Join(at.pool, DataFolder))
 }
 
 // setAside gives the data folder on a pool the server has left another
@@ -311,7 +397,7 @@ func setAside(ctx context.Context, sys *system.Backend, p Pool) error {
 		_, err := run(ctx, sys, progZfs, "rename", "--", p.Name+zfsData, p.Name+zfsData+"-"+stamp)
 		return err
 	}
-	return sys.Files.Rename(ctx, path.Join(PoolDir, dataFolder), path.Join(PoolDir, dataFolder+"-"+stamp))
+	return sys.Files.Rename(ctx, path.Join(PoolDir, DataFolder), path.Join(PoolDir, DataFolder+"-"+stamp))
 }
 
 func unmount(ctx context.Context, sys *system.Backend, at string) {

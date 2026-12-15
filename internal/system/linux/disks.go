@@ -184,7 +184,13 @@ func (d *disks) List(ctx context.Context) ([]system.Disk, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listing disks: %w", err)
 	}
-	return parseLsblk(out, d.diskIDs(), lsblkDisk)
+	list, err := parseLsblk(out, d.diskIDs(), lsblkDisk)
+	if cmdline, rerr := os.ReadFile(d.h.path("/proc/cmdline")); rerr == nil {
+		if stick, ok := system.StickFromCmdline(string(cmdline)); ok {
+			system.MarkStick(list, stick.UUID)
+		}
+	}
+	return list, err
 }
 
 func (d *disks) Optical(ctx context.Context) ([]system.Disk, error) {

@@ -4,6 +4,7 @@ set -e
 
 case $1 in
 prereqs)
+	echo mdadm
 	exit 0
 	;;
 esac
@@ -14,3 +15,7 @@ esac
 manual_add_modules usb-storage uas sd_mod sdhci-pci mmc_block
 manual_add_modules vfat nls_cp437 nls_ascii nls_iso8859-1 nls_utf8
 manual_add_modules loop squashfs overlay
+
+# Nothing puts arrays together before the system runs, whose mdadm.conf says
+# which may.
+rm -f "$DESTDIR"/lib/udev/rules.d/*md-raid* "$DESTDIR"/usr/lib/udev/rules.d/*md-raid*

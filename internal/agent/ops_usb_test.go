@@ -1,0 +1,285 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
+)
+
+const testHash = "$y$j9T$abcdefghijklmnopqrstuv$0123456789012345678901234567890123456789012"
+
+// newStick is a new server that runs from a USB stick.
+func newStick(t *testing.T) (*sim.Machine, *Local) {
+	t.Helper()
+	m := sim.New(sim.Options{Hostname: "stick", Stick: true})
+	return m, NewLocal(m.Backend(), nil)
+}
+
+func must[In Input, Out any](t *testing.T, op *Op[In, Out], c Client, in In) Out {
+	t.Helper()
+	out, err := op.Call(t.Context(), c, in, CallOptions{})
+	if err != nil {
+		t.Fatalf("%s: %v", op.Name(), err)
+	}
+	return out
+}
+
+// makePool makes a Btrfs pool of two disks, as the storage module does.
+func makePool(t *testing.T, c *Local) PoolMountInput {
+	t.Helper()
+	must(t, EnsureFilesystem, c, FilesystemInput{Devices: []string{diskA, diskB}, Type: "btrfs", Label: "rs0123456789",
+		Profiles: system.BtrfsProfiles{Data: "raid1", Metadata: "raid1"}})
+	in := PoolMountInput{Name: "tank", Description: "Racksail pool tank", Source: diskA, FSType: "btrfs", Options: []string{"noatime", "compress=zstd:1"}}
+	must(t, EnsurePoolMount, c, in)
+	return in
+}
+
+func state(t *testing.T, m *sim.Machine) usb.State {
+	t.Helper()
+	st, ok, err := usb.ReadState(t.Context(), m.Backend().Files)
+	if err != nil || !ok {
+		t.Fatalf("reading what the start found: %v, %v", ok, err)
+	}
+	return st
+}
+
+func mountAt(t *testing.T, m *sim.Machine, target string) (system.Mount, bool) {
+	t.Helper()
+	mounts, err := m.Backend().Mounts.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(mounts, func(mt system.Mount) bool { return mt.Target == target })
+	if i < 0 {
+		return system.Mount{}, false
+	}
+	return mounts[i], true
+}
+
+func TestMoveServerData(t *testing.T) {
+	m, c := newStick(t)
+	files := m.Backend().Files
+	in := makePool(t, c)
+	move := ServerDataInput{Pool: "tank", Login: &TargetAdmin{Username: "sam", PasswordHash: testHash}}
+	res, err := MoveServerData.Call(t.Context(), c, move, CallOptions{Check: true})
+	if err != nil || !res.Changed || len(res.Effects) != 2 {
+		t.Fatalf("preview = %+v, %v", res, err)
+	}
+	users := m.Backend().Users
+	if _, err := users.LookupUser(t.Context(), "sam"); !errors.Is(err, system.ErrNotFound) {
+		t.Fatalf("the preview made the login (%v)", err)
+	}
+	if res := must(t, MoveServerData, c, move); !res.Changed {
+		t.Fatal("nothing changed")
+	}
+	if u, err := users.LookupUser(t.Context(), "sam"); err != nil || !slices.Contains(u.Groups, "sudo") || m.PasswordHash("sam") != testHash {
+		t.Errorf("the administrator is %+v (%v)", u, err)
+	}
+
+	// The server has started again, with its data there.
+	st := state(t, m)
+	if st.Phase != usb.PhaseReady || st.Pool == nil {
+		t.Fatalf("the server is %+v", st)
+	}
+	p := *st.Pool
+	if p.Name != "tank" || p.Type != usb.PoolBtrfs || p.UUID == "" || len(p.Disks) != 2 || !slices.Equal(p.Options, []string{"compress=zstd:1"}) {
+		t.Errorf("the data pool is %+v", p)
+	}
+	if res := must(t, MoveServerData, c, ServerDataInput{Pool: "tank", Login: move.Login}); res.Changed {
+		t.Error("moved the data to the pool it's on")
+	}
+
+	// The storage module finds its pool in the usual place, without a unit
+	// that would mount it a second time.
+	in.Source = system.DiskByUUIDDir + "/" + p.UUID
+	if _, ok := mountAt(t, m, "/mnt/racksail/tank"); ok {
+		t.Fatal("the pool is in its usual place before anyone put it there")
+	}
+	if res := must(t, EnsurePoolMount, c, in); !res.Changed {
+		t.Error("showing the data pool changed nothing")
+	}
+	if mt, ok := mountAt(t, m, "/mnt/racksail/tank"); !ok || mt.FSType != "btrfs" || slices.Contains(mt.Options, "ro") {
+		t.Errorf("the pool's place has %+v", mt)
+	}
+	if _, err := m.Backend().Units.ReadUnit(t.Context(), `mnt-racksail-tank.mount`); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the data pool has a mount unit (%v)", err)
+	}
+	if res := must(t, EnsurePoolMount, c, in); res.Changed {
+		t.Errorf("shown already, and still changed %+v", res.Effects)
+	}
+
+	// Read-only holds for that place, and the server's data stays writable.
+	in.ReadOnly = true
+	must(t, EnsurePoolMount, c, in)
+	if err := files.WriteFile(t.Context(), "/mnt/racksail/tank/x", nil, 0o644, system.Owner{}); err == nil {
+		t.Error("wrote to the pool's read-only place")
+	}
+	if err := files.WriteFile(t.Context(), "/var/lib/racksail/x", nil, 0o644, system.Owner{}); err != nil {
+		t.Errorf("the server can't write its data: %v", err)
+	}
+
+	// Other options hold from now on and for the next start.
+	in.ReadOnly, in.Options = false, []string{"noatime", "nofail", "compress=lzo"}
+	must(t, EnsurePoolMount, c, in)
+	if got := state(t, m).Pool.Options; !slices.Equal(got, []string{"compress=lzo"}) {
+		t.Errorf("the next start mounts the pool with %v", got)
+	}
+
+	for name, call := range map[string]func() error{
+		"unmounted": func() error {
+			_, err := RemovePoolMount.Call(t.Context(), c, MountNameInput{Name: "tank"}, CallOptions{})
+			return err
+		},
+		"formatted": func() error {
+			_, err := FormatDevice.Call(t.Context(), c, FormatInput{Spec: system.FormatSpec{Type: "xfs", Devices: []string{diskA}}}, CallOptions{})
+			return err
+		},
+		"replaced by another file system": func() error {
+			other := in
+			other.Source = "/dev/disk/by-id/nvme-SIM_SSD_1TB_S0002"
+			_, err := EnsurePoolMount.Call(t.Context(), c, other, CallOptions{})
+			return err
+		},
+	} {
+		if err := call(); err == nil {
+			t.Errorf("the data pool was %s", name)
+		}
+	}
+}
+
+func TestMoveServerDataRefuses(t *testing.T) {
+	move := func(t *testing.T, c *Local, in ServerDataInput, want string) {
+		t.Helper()
+		if _, err := MoveServerData.Call(t.Context(), c, in, CallOptions{Check: true}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), want) {
+			t.Errorf("the preview says %v, want %q", err, want)
+		}
+		if _, err := MoveServerData.Call(t.Context(), c, in, CallOptions{}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), want) {
+			t.Errorf("failed with %v, want %q", err, want)
+		}
+	}
+	t.Run("an installed server", func(t *testing.T) {
+		_, c := newLocal(t)
+		makePool(t, c)
+		move(t, c, ServerDataInput{Pool: "tank"}, "runs from a disk")
+	})
+	t.Run("no such pool", func(t *testing.T) {
+		_, c := newStick(t)
+		move(t, c, ServerDataInput{Pool: "tank"}, "isn't mounted")
+	})
+	t.Run("another server's data", func(t *testing.T) {
+		m, c := newStick(t)
+		makePool(t, c)
+		if err := m.Backend().Files.Mkdir(t.Context(), "/mnt/racksail/tank/"+usb.DataFolder, 0o700, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+		move(t, c, ServerDataInput{Pool: "tank"}, "has the data of a server")
+	})
+	t.Run("too little room", func(t *testing.T) {
+		m, c := newStick(t)
+		makePool(t, c)
+		m.SetProgram("/usr/bin/du", func(context.Context, *sim.Machine, system.Command) (system.Output, error) {
+			return system.Output{Stdout: []byte("9000000000000\ttotal\n")}, nil
+		})
+		move(t, c, ServerDataInput{Pool: "tank"}, "MB free")
+	})
+}
+
+func TestDataPoolOnArray(t *testing.T) {
+	m, c := newStick(t)
+	uuid := "3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f"
+	must(t, CreateArray, c, CreateArrayInput{Array: system.MDCreate{Name: "tank", UUID: uuid, Level: "raid1", Devices: []string{diskA, diskB}}})
+	must(t, EnsureFilesystem, c, FilesystemInput{Devices: []string{system.MDByID(uuid)}, Type: "xfs", Label: "rs0123456789"})
+	in := PoolMountInput{Name: "tank", Description: "Racksail pool tank", Source: system.MDByID(uuid), FSType: "xfs", Options: []string{"noatime"}}
+	must(t, EnsurePoolMount, c, in)
+	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
+	p := state(t, m).Pool
+	if p == nil || p.Type != usb.PoolMD || p.Array != uuid || p.FSType != "xfs" || len(p.Disks) != 2 {
+		t.Fatalf("the data pool is %+v", p)
+	}
+	must(t, EnsurePoolMount, c, in)
+	// The array stays writable whatever the pool is for everyone else.
+	must(t, AssembleArray, c, AssembleArrayInput{UUID: uuid, ReadOnly: true})
+	if list := must(t, ListArrays, c, Empty{}); len(list.Running) != 1 || list.Running[0].ReadOnly {
+		t.Errorf("the arrays are %+v", list)
+	}
+	if _, err := StopArray.Call(t.Context(), c, ArrayNameInput{Name: "tank"}, CallOptions{}); !errors.Is(err, ErrConflict) {
+		t.Errorf("stopped the array with the server's data: %v", err)
+	}
+}
+
+func TestDataPoolOnZFS(t *testing.T) {
+	m, c := newStick(t)
+	install(t, c, "zfsutils-linux", "zfs-dkms")
+	// Secure Boot loads the module once its key is enrolled.
+	must(t, EnrollModuleKey, c, EnrollKeyInput{Password: "only for this once"})
+	m.Reboot()
+	spec := system.ZPoolCreate{Name: "tank", Mountpoint: "/mnt/racksail/tank", Vdevs: []system.ZVdevSpec{{Type: "mirror", Devices: []string{diskA, diskB}}}}
+	must(t, CreateZpool, c, CreateZpoolInput{Pool: spec})
+	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
+	p := state(t, m).Pool
+	if p == nil || p.Type != usb.PoolZFS || len(p.Disks) != 2 {
+		t.Fatalf("the data pool is %+v", p)
+	}
+	in := ImportZpoolInput{Name: "tank", Mountpoint: "/mnt/racksail/tank"}
+	for _, readOnly := range []bool{false, true, false} {
+		in.ReadOnly = readOnly
+		if res := must(t, ImportZpool, c, in); !res.Changed {
+			t.Errorf("read-only %v changed nothing", readOnly)
+		}
+		if res := must(t, ImportZpool, c, in); res.Changed {
+			t.Errorf("read-only %v again changed %+v", readOnly, res.Effects)
+		}
+		if mt, ok := mountAt(t, m, "/mnt/racksail/tank"); !ok || slices.Contains(mt.Options, "ro") != readOnly {
+			t.Errorf("read-only %v has %+v", readOnly, mt)
+		}
+	}
+	for _, call := range m.Calls() {
+		if call.Op == "zfs.export" {
+			t.Error("the pool with the server's data was exported")
+		}
+	}
+	if _, err := ExportZpool.Call(t.Context(), c, ZpoolNameInput{Name: "tank"}, CallOptions{}); !errors.Is(err, ErrConflict) {
+		t.Errorf("exported the pool with the server's data: %v", err)
+	}
+}
+
+// A server that has started again from its stick has none of what was
+// written to its memory, which isn't someone's change by hand.
+func TestForgetGone(t *testing.T) {
+	m, c := newStick(t)
+	files := m.Backend().Files
+	makePool(t, c)
+	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
+	must(t, EnsureUnit, c, EnsureUnitInput{Name: "racksail-test.target", Content: []byte("[Unit]\nDescription=Test\n")})
+	for _, p := range []string{"/etc/sysctl.d/90-racksail-test.conf", "/srv/racksail/test.conf"} {
+		must(t, WriteFile, c, WriteFileInput{Path: p, Content: []byte("x=1\n"), Mode: 0o644})
+	}
+	// The agent starts anew with the server.
+	missing := func() []string {
+		var out []string
+		for _, d := range must(t, CheckDrift, NewLocal(m.Backend(), nil), Empty{}).Drift {
+			out = append(out, d.Target)
+		}
+		slices.Sort(out)
+		return out
+	}
+	m.Reboot()
+	if err := files.Remove(t.Context(), "/srv/racksail/test.conf"); err != nil {
+		t.Fatal(err)
+	}
+	if got := missing(); len(got) < 2 {
+		t.Fatalf("the ledger misses %v", got)
+	}
+	if err := ForgetGone(t.Context(), files, system.AgentStateDir); err != nil {
+		t.Fatal(err)
+	}
+	if got := missing(); !slices.Equal(got, []string{"/srv/racksail/test.conf"}) {
+		t.Errorf("the ledger misses %v, and only the file on the pool should be", got)
+	}
+}

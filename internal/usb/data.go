@@ -25,6 +25,9 @@ func (f folder) name() string {
 	return strings.ReplaceAll(strings.Trim(f.Path, "/."), "/", "-")
 }
 
+// snapshotsDir has the snapshots of the server's folders.
+const snapshotsDir = "/.snapshots"
+
 // folders are the folders of the server that are on the data pool, each
 // after those it is in: whatever a service keeps, the accounts, apps and
 // VMs, the logs, and the few folders of /etc that aren't written again from
@@ -33,7 +36,7 @@ func (f folder) name() string {
 var folders = []folder{
 	{Path: "/var/lib"}, {Path: system.StateDir}, {Path: "/var/lib/racksail-db", NoCOW: true},
 	{Path: "/var/log"}, {Path: "/var/spool"}, {Path: "/var/cache"}, {Path: "/var/tmp", Mode: 0o1777},
-	{Path: "/srv"}, {Path: "/opt"}, {Path: "/home"}, {Path: "/root", Mode: 0o700}, {Path: "/.snapshots", Mode: 0o700},
+	{Path: "/srv"}, {Path: "/opt"}, {Path: "/home"}, {Path: "/root", Mode: 0o700}, {Path: snapshotsDir, Mode: 0o700},
 	{Path: system.ConfigDir}, {Path: system.CredstoreDir, Mode: 0o700}, {Path: "/etc/ssh/racksail-keys"},
 }
 
@@ -125,6 +128,13 @@ func makeFolder(ctx context.Context, sys *system.Backend, f folder, at string) e
 		_ = sys.Btrfs.SetNoCOW(ctx, at)
 	}
 	return nil
+}
+
+// OnPool reports whether a file or folder of a server that runs from a
+// stick is on one of its pools, so that it is still there after a restart.
+func OnPool(p string) bool {
+	in := func(dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") }
+	return in(system.DataDisksDir) || !slices.ContainsFunc(imageFolders, in) && slices.ContainsFunc(folders, func(f folder) bool { return in(f.Path) })
 }
 
 // insideOf lists the folders that are mounted below dir from elsewhere.

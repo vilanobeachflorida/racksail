@@ -71,7 +71,7 @@ func TestMoveNewServer(t *testing.T) {
 	if err := Move(t.Context(), m.sys, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
-	data := poolDevice + "/" + dataFolder
+	data := poolDevice + "/" + DataFolder
 	if got := m.read(data + "/var-lib-racksail/state.db"); got != "the admin's account" {
 		t.Errorf("the pool has the database %q", got)
 	}
@@ -93,7 +93,7 @@ func TestMoveNewServer(t *testing.T) {
 	if st := begin(t, m, "1.2.3+20261215", time.Second); st.Phase != PhaseReady || st.MoveProblem != "" {
 		t.Errorf("the next start is %+v", st)
 	}
-	if got := m.read(PoolDir + "/" + dataFolder + "/var-lib-racksail/state.db"); got != "the admin's account" {
+	if got := m.read(PoolDir + "/" + DataFolder + "/var-lib-racksail/state.db"); got != "the admin's account" {
 		t.Errorf("the server started with the database %q", got)
 	}
 }
@@ -105,7 +105,7 @@ func TestMoveToAnotherPool(t *testing.T) {
 	m.plug("")
 	begin(t, m, "1.2.3+20261215", time.Second)
 	m.plugEmpty(other)
-	old := PoolDir + "/" + dataFolder
+	old := PoolDir + "/" + DataFolder
 	m.write(old+"/var-lib-racksail/state.db", "two years of work")
 	missed := testSettings(t, "changed while the stick was away")
 	m.write(old+"/settings/"+Named(41, missed), string(missed))
@@ -116,7 +116,7 @@ func TestMoveToAnotherPool(t *testing.T) {
 	if err := Move(t.Context(), m.sys, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
-	if got := m.read(system.DiskByUUIDDir + "/" + other + "/" + dataFolder + "/var-lib-racksail/state.db"); got != "two years of work" {
+	if got := m.read(system.DiskByUUIDDir + "/" + other + "/" + DataFolder + "/var-lib-racksail/state.db"); got != "two years of work" {
 		t.Errorf("the new pool has the database %q", got)
 	}
 	_, cfg := m.onStick()

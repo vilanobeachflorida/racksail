@@ -726,6 +726,25 @@ type TargetAdmin struct {
 	SSHKeys      []string `json:"sshKeys,omitempty" doc:"Their SSH public keys"`
 }
 
+// validate checks a login that gets to administer a server.
+func (a TargetAdmin) validate() error {
+	if !loginName.MatchString(a.Username) || ReservedName(a.Username) {
+		return fmt.Errorf("login name %q", a.Username)
+	}
+	if a.PasswordHash != "" && !cryptHash.MatchString(a.PasswordHash) {
+		return errors.New("the admin's password must be a yescrypt or SHA-512 crypt hash")
+	}
+	if a.PasswordHash == "" && len(a.SSHKeys) == 0 {
+		return errors.New("the admin needs a password or an SSH key to sign in with")
+	}
+	for _, k := range a.SSHKeys {
+		if !sshKeyPattern.MatchString(k) {
+			return errors.New("an SSH key isn't an OpenSSH public key")
+		}
+	}
+	return nil
+}
+
 // SystemSetupInput finishes the installed system: Racksail's binary, its
 // users and directories, the admin's login and the services that start at
 // boot.
@@ -764,20 +783,8 @@ func (in SystemSetupInput) Validate() error {
 			return fmt.Errorf("the handover %q belongs in %s", h, system.StateDir)
 		}
 	}
-	a := in.Admin
-	if !loginName.MatchString(a.Username) || ReservedName(a.Username) {
-		return fmt.Errorf("login name %q", a.Username)
-	}
-	if a.PasswordHash != "" && !cryptHash.MatchString(a.PasswordHash) {
-		return errors.New("the admin's password must be a yescrypt or SHA-512 crypt hash")
-	}
-	if a.PasswordHash == "" && len(a.SSHKeys) == 0 {
-		return errors.New("the admin needs a password or an SSH key to sign in with")
-	}
-	for _, k := range a.SSHKeys {
-		if !sshKeyPattern.MatchString(k) {
-			return errors.New("an SSH key isn't an OpenSSH public key")
-		}
+	if err := in.Admin.validate(); err != nil {
+		return err
 	}
 	if len(in.Enable) == 0 || len(in.Enable) > 32 {
 		return errors.New("give between 1 and 32 units")
@@ -815,6 +822,12 @@ func hasUser(ctx context.Context, sys *system.Backend, name string) (bool, error
 
 // adminSudoers is where a key-only admin's sudo rule goes.
 const adminSudoers = "/etc/sudoers.d/racksail-admin"
+
+// keyOnlySudoers is that rule.
+func keyOnlySudoers(username string) []byte {
+	return []byte("# Written by the Racksail installer: " + username + " signs in with SSH keys and has no password.\n" +
+		username + " ALL=(ALL:ALL) NOPASSWD: ALL\n")
+}
 
 func systemSetupEffects(in SystemSetupInput) []system.Effect {
 	out := []system.Effect{
@@ -876,7 +889,7 @@ var SetUpInstalledSystem = Register(Def[SystemSetupInput, Result]{
 			return Result{}, err
 		}
 		if !exists {
-			args := []string{"--create-home", "--shell", "/bin/bash", "--groups", "sudo,adm,systemd-journal"}
+			args := []string{"--create-home", "--shell", "/bin/bash", "--groups", adminGroups}
 			if a.PasswordHash != "" {
 				args = append(args, "--password", a.PasswordHash)
 			}
@@ -907,9 +920,7 @@ var SetUpInstalledSystem = Register(Def[SystemSetupInput, Result]{
 			if err := mkdirAll(ctx, files, target(path.Dir(adminSudoers))); err != nil {
 				return Result{}, err
 			}
-			rule := "# Written by the Racksail installer: " + a.Username + " signs in with SSH keys and has no password.\n" +
-				a.Username + " ALL=(ALL:ALL) NOPASSWD: ALL\n"
-			if err := files.WriteFile(ctx, target(adminSudoers), []byte(rule), 0o440, system.Owner{}); err != nil {
+			if err := files.WriteFile(ctx, target(adminSudoers), keyOnlySudoers(a.Username), 0o440, system.Owner{}); err != nil {
 				return Result{}, err
 			}
 		}

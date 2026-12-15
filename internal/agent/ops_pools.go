@@ -15,6 +15,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // Operations for the pools the storage module manages: software RAID
@@ -273,6 +274,13 @@ var AssembleArray = Register(Def[AssembleArrayInput, Result]{
 		arrays, err := runningArrays(ctx, env)
 		if err != nil {
 			return Result{}, err
+		}
+		if p, err := dataPool(ctx, env.System); err != nil {
+			return Result{}, err
+		} else if p != nil && p.Array == in.UUID {
+			// The server's own data is on it, which it writes to even when
+			// the rest of the pool is read-only.
+			in.ReadOnly = false
 		}
 		var effects []system.Effect
 		if i := slices.IndexFunc(arrays, func(a system.MDArray) bool { return a.UUID == in.UUID }); i >= 0 {
@@ -776,6 +784,11 @@ var ImportZpool = Register(Def[ImportZpoolInput, Result]{
 		return []system.Effect{{Type: system.EffectStorage, Action: "import-zpool", Target: in.Name, Detail: in.Mountpoint}}
 	},
 	Run: func(ctx context.Context, env *Env, in ImportZpoolInput) (Result, error) {
+		if p, err := dataPool(ctx, env.System); err != nil {
+			return Result{}, err
+		} else if p != nil && p.Type == usb.PoolZFS && p.Name == in.Name {
+			return showDataZpool(ctx, env, *p, in)
+		}
 		pools, err := importedPools(ctx, env)
 		if err != nil {
 			return Result{}, err
@@ -825,6 +838,9 @@ var ExportZpool = Register(Def[ZpoolNameInput, Result]{
 		return []system.Effect{{Type: system.EffectStorage, Action: "export-zpool", Target: in.Name}}
 	},
 	Run: func(ctx context.Context, env *Env, in ZpoolNameInput) (Result, error) {
+		if err := keepDataPool(ctx, env, "ExportZpool", func(p usb.Pool) bool { return p.Type == usb.PoolZFS && p.Name == in.Name }); err != nil {
+			return Result{}, err
+		}
 		pools, err := importedPools(ctx, env)
 		if err != nil {
 			return Result{}, err
@@ -1405,6 +1421,11 @@ var EnsurePoolMount = Register(Def[PoolMountInput, Result]{
 		if err := checkNoSymlinks(ctx, env, mount.Target); err != nil {
 			return Result{}, err
 		}
+		if p, err := dataPool(ctx, env.System); err != nil {
+			return Result{}, err
+		} else if p != nil && p.MountName() == in.Name {
+			return showDataPool(ctx, env, *p, in)
+		}
 		devices, err := checkDataDevice(ctx, env.System, mount, env.Check)
 		if err != nil {
 			return Result{}, err
@@ -1463,6 +1484,9 @@ var RemovePoolMount = Register(Def[MountNameInput, Result]{
 		return []system.Effect{{Type: system.EffectStorage, Action: "unmount", Target: system.DataDisksDir + "/" + in.Name}}
 	},
 	Run: func(ctx context.Context, env *Env, in MountNameInput) (Result, error) {
+		if err := keepDataPool(ctx, env, "RemovePoolMount", func(p usb.Pool) bool { return p.MountName() == in.Name }); err != nil {
+			return Result{}, err
+		}
 		where := system.DataDisksDir + "/" + in.Name
 		name := system.UnitNameForPath(where) + ".mount"
 		units := env.System.Units

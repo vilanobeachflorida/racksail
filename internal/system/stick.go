@@ -1,6 +1,7 @@
 package system
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
@@ -99,4 +100,14 @@ func StickFromCmdline(cmdline string) (StickFact, bool) {
 		return StickFact{}, false
 	}
 	return s, true
+}
+
+// MarkStick marks the stick a server was started from as a disk of its
+// system, since the next start needs it, though nothing has it mounted.
+func MarkStick(disks []Disk, uuid string) {
+	for i := range disks {
+		if slices.ContainsFunc(disks[i].Partitions, func(p Partition) bool { return p.UUID == uuid }) || disks[i].UUID == uuid {
+			disks[i].System = true
+		}
+	}
 }

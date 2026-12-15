@@ -32,6 +32,18 @@ systemctl mask systemd-networkd-wait-online.service
 # Nobody signs in as root, as on a server installed to a disk.
 passwd --lock root
 
+# Arrays only run once someone has chosen them: the start brings up the one
+# with the server's data, and the panel those of the other pools. Starting an
+# array nobody asked for can write to its disks. A disk that is plugged in
+# again still joins the array Racksail named in mdadm.conf.d. live-build
+# removes this file before this hook, so it can't come with the others.
+mkdir -p /etc/mdadm
+cat >/etc/mdadm/mdadm.conf <<'MDADM'
+HOMEHOST <system>
+MAILADDR root
+AUTO -all
+MDADM
+
 # English messages, with the language every other server starts with.
 echo 'en_US.UTF-8 UTF-8' >/etc/locale.gen
 locale-gen

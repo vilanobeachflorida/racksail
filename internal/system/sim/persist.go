@@ -326,6 +326,8 @@ type snapshot struct {
 	Logins *loginState `json:"logins,omitempty"`
 	// Pins are what the pins the server's engines mount hold.
 	Pins map[string]*simPin `json:"pins,omitempty"`
+	// Image is what a server that runs from a USB stick starts with.
+	Image json.RawMessage `json:"image,omitempty"`
 }
 
 type fileJSON struct {
@@ -368,7 +370,7 @@ func (m *Machine) snapshot() snapshot {
 		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Arrays: m.arrays, ZPools: m.zpools, LUKS: m.luks, Crypts: m.crypts, MOK: m.mok,
 		Journal: m.journal, NextLog: m.nextLog,
 		Activity: m.activity, Stats: m.stats, Virt: m.virt.sorted(), Logins: m.logins,
-		Engines: m.engines, Registry: m.registry, Rootless: m.rootless, Pins: m.pins,
+		Engines: m.engines, Registry: m.registry, Rootless: m.rootless, Pins: m.pins, Image: m.image,
 	}
 	for p, n := range m.files {
 		s.Files[p] = fileJSON{Mode: n.mode, UID: n.uid, GID: n.gid, Data: n.data, Target: n.target, ModTime: n.modTime, Touched: n.touched, NoCOW: n.noCOW}
@@ -411,7 +413,7 @@ func load(data []byte, opts Options) (*Machine, error) {
 		hostname: s.Hostname, sysctl: s.Sysctl, procs: s.Procs, nextPID: s.NextPID, holds: orEmpty(s.Holds),
 		smart: s.Smart, arrays: s.Arrays, zpools: s.ZPools, luks: s.LUKS, crypts: s.Crypts, mok: s.MOK, journal: s.Journal, nextLog: s.NextLog,
 		activity: s.Activity, stats: s.Stats,
-		programs: map[string]Program{}, failures: map[string][]error{}, virt: s.Virt, logins: s.Logins, pins: s.Pins,
+		programs: map[string]Program{}, failures: map[string][]error{}, virt: s.Virt, logins: s.Logins, pins: s.Pins, image: s.Image,
 	}
 	// Machines saved before they had devices to pass through get them.
 	if len(m.facts.PCI) == 0 {

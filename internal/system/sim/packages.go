@@ -687,6 +687,12 @@ func (m *Machine) rebootLocked() {
 		m.mok.Pending, m.mok.Enrolled = false, true
 	}
 	m.logSystemd("", system.PriorityInfo, "Booting %s %s.", m.facts.OS.PrettyName, m.facts.Kernel)
+	if m.facts.Stick != nil {
+		if err := m.forgetMemory(); err != nil {
+			m.logSystemd("", system.PriorityError, "Starting from the USB stick: %v", err)
+		}
+		m.startStick()
+	}
 	names := make([]string, 0, len(m.enabled))
 	for name, on := range m.enabled {
 		if on {

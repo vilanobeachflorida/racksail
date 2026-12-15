@@ -133,6 +133,7 @@ func (f simFacts) Facts(ctx context.Context) (system.MachineFacts, error) {
 		}
 		facts.NICs = append(facts.NICs, system.NICFact{Name: ifc.Name, MAC: ifc.MAC, Driver: "virtio_net", SpeedMbps: ifc.SpeedMbps, Up: ifc.Up})
 	}
+	facts.Stick = m.stickFact()
 	facts.CollectedAt = m.now()
 	return facts, nil
 }

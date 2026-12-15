@@ -41,6 +41,9 @@ type Options struct {
 	// NoDomain simulates a server whose name has no domain, as Debian's
 	// cloud images come: its fully qualified name is the host name alone.
 	NoDomain bool
+	// Stick simulates a server that runs from a USB stick and is new, so
+	// its data has no place yet.
+	Stick bool
 }
 
 // Machine is a simulated server. All methods are safe for concurrent use.
@@ -123,6 +126,8 @@ type Machine struct {
 	lan *LAN
 	// joining has the machine's joins take turns (LAN.Join).
 	joining sync.Mutex
+	// image is what a server that runs from a USB stick starts with.
+	image json.RawMessage
 }
 
 // Call records one adapter call, for test assertions.
@@ -188,6 +193,11 @@ func New(opts Options) *Machine {
 		rootless:  map[string]time.Time{},
 	}
 	m.seed(opts)
+	if opts.Stick {
+		if err := m.keepImage(); err != nil {
+			panic(err) // what was just made always has a JSON form
+		}
+	}
 	return m
 }
 
@@ -392,6 +402,9 @@ func (m *Machine) seed(opts Options) {
 	m.files["/usr/bin/racksail"] = &node{mode: 0o755, modTime: now, data: []byte("simulated racksail executable\n")}
 
 	m.seedStorage(now)
+	if opts.Stick {
+		m.seedStick(now)
+	}
 	m.seedNetwork()
 	m.seedUnitsAndPackages(now)
 

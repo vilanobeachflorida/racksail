@@ -80,9 +80,10 @@ type MDArray struct {
 	Members         []MDMember `json:"members" doc:"The member devices"`
 	// HomeHost is the host the array was made on, from its superblock.
 	HomeHost string `json:"homeHost,omitempty" doc:"The server the array was made on"`
-	// FSType and FSLabel are the filesystem on a running array.
+	// FSType, FSLabel and FSUUID are the filesystem on a running array.
 	FSType  string `json:"fsType,omitempty" doc:"The filesystem on the array"`
 	FSLabel string `json:"fsLabel,omitempty" doc:"The label of the filesystem on the array"`
+	FSUUID  string `json:"fsUuid,omitempty" doc:"The UUID of the filesystem on the array"`
 }
 
 // MDMember is a device of an array.
@@ -184,6 +185,11 @@ type ZFS interface {
 	// Import imports a pool with its datasets mounted under mountpoint,
 	// read-only when asked.
 	Import(ctx context.Context, name, mountpoint string, readOnly bool) error
+	// Mount mounts the datasets of a pool that was imported without
+	// mounting them under mountpoint, read-only there when asked, or
+	// switches those that are mounted. Datasets with a place of their own
+	// aren't touched, and the pool itself can still be written to.
+	Mount(ctx context.Context, name, mountpoint string, readOnly bool) error
 	Export(ctx context.Context, name string) error
 	// AddVdev adds a group of devices to a pool, which stripes across it.
 	AddVdev(ctx context.Context, pool string, vdev ZVdevSpec) error

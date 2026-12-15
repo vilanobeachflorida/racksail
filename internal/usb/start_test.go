@@ -73,7 +73,7 @@ func (m *machine) plug(from string) {
 // dataDisk is a pool a server's data was moved to.
 func (m *machine) dataDisk() string {
 	dir := m.t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, dataFolder), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(dir, DataFolder), 0o700); err != nil {
 		m.t.Fatal(err)
 	}
 	return dir
@@ -99,7 +99,8 @@ func TestStartNew(t *testing.T) {
 	if st := begin(t, m, "1.2.3+20261215", 0); st.Phase != PhaseNew || st.Stick != testUUID {
 		t.Errorf("a stick without settings starts as %+v", st)
 	}
-	if len(m.ran) != 0 {
+	// What would be written to a pool that isn't mounted has nowhere to go.
+	if want := []string{"/usr/bin/mount -t tmpfs -o size=64k,mode=0755,nosuid,nodev -- racksail-pools /mnt/racksail"}; !slices.Equal(m.ran, want) {
 		t.Errorf("a new server ran %v", m.ran)
 	}
 	if !strings.Contains(m.read(system.KernelSysctlFile), "nf_conntrack_max = 499968") {
@@ -122,7 +123,7 @@ func TestStartWithPool(t *testing.T) {
 	}) {
 		t.Errorf("the pool was mounted otherwise:\n%s", strings.Join(m.ran, "\n"))
 	}
-	data := PoolDir + "/" + dataFolder
+	data := PoolDir + "/" + DataFolder
 	// The first start with a pool copies what the image has there.
 	if got := m.read(data + "/var-lib/samba/private/secrets"); got != "the image's" {
 		t.Errorf("Samba's folder on the pool holds %q", got)
@@ -257,36 +258,78 @@ func TestStartDegraded(t *testing.T) {
 	}
 }
 
-// An array that lacks a disk waits for it under a name of the kernel's
-// until it is told to go on without.
-func TestStartDegradedArray(t *testing.T) {
+// The data pool's array is started under its own name, once its disks are
+// there or, after the wait, without the one that is missing.
+func TestStartArray(t *testing.T) {
 	const array = "9d2e9a1c:7a1b5c3d:0e1f2a3b:4c5d6e7f"
-	m := newServer(t, &Config{Pool: &Pool{Name: "tank", Type: PoolMD, FSType: "xfs", UUID: testPool, Array: array}})
-	m.write("/proc/mdstat", "Personalities : [raid1]\nmd126 : inactive sdd1[1](S)\n      1 blocks\n\nmd127 : inactive sdb1[1](S)\n      976630464 blocks super 1.2\n\nunused devices: <none>\n")
-	disk := m.dataDisk()
-	m.reply = func(line string) (string, error) {
-		switch {
-		case strings.HasPrefix(line, progMdadm+" --examine --scan"):
-			return "ARRAY /dev/md/other level=raid1 num-devices=2 UUID=00000000:00000000:00000000:00000001 name=nas:other\n   devices=/dev/sdd1\n" +
-				"ARRAY /dev/md/tank level=raid1 num-devices=2 UUID=" + array + " name=nas:tank\n   devices=/dev/sdb1\n", nil
-		case strings.HasPrefix(line, progMdadm+" --assemble"):
-			m.plug(disk)
+	pool := &Pool{Name: "tank", Type: PoolMD, FSType: "xfs", UUID: testPool, Array: array, Disks: []PoolDisk{{Serial: "A"}, {Serial: "B"}, {Serial: "SPARE"}}}
+	for _, tc := range []struct {
+		name string
+		// looks are the array's disks each time the start looks for them.
+		looks    []string
+		wait     time.Duration
+		degraded bool
+		phase    string
+	}{
+		{name: "all there", looks: []string{"/dev/sda,/dev/sdb,/dev/sdc"}, phase: PhaseReady},
+		{name: "one is late", looks: []string{"/dev/sdb,/dev/sdc", "/dev/sda,/dev/sdb,/dev/sdc"}, wait: 5 * time.Second, phase: PhaseReady},
+		{name: "one is gone", looks: []string{"/dev/sdb,/dev/sdc"}, degraded: true, phase: PhaseReady},
+		{name: "none is there", looks: []string{""}, phase: PhaseWaiting},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newServer(t, &Config{Pool: pool})
+			m.write("/proc/mdstat", "Personalities : [raid1]\nunused devices: <none>\n")
+			disk := m.dataDisk()
+			looked := 0
+			m.reply = func(line string) (string, error) {
+				switch {
+				case strings.HasPrefix(line, progMdadm+" --examine --scan"):
+					out := "ARRAY /dev/md/other level=raid1 num-devices=2 UUID=00000000:00000000:00000000:00000001 name=nas:other\n   devices=/dev/sdx,/dev/sdy\n"
+					if disks := tc.looks[min(looked, len(tc.looks)-1)]; disks != "" {
+						out += "ARRAY /dev/md/tank level=raid1 num-devices=2 UUID=" + array + " name=nas:tank\n   devices=" + disks + "\n"
+					}
+					looked++
+					return out, nil
+				case strings.HasPrefix(line, progMdadm+" --assemble"):
+					have := "[2/2] [UU]"
+					if tc.degraded {
+						have = "[2/1] [_U]"
+					}
+					m.write("/proc/mdstat", "Personalities : [raid1]\nmd127 : active raid1 sdb[1] sda[0]\n      976630464 blocks super 1.2 "+have+"\n\nunused devices: <none>\n")
+					m.plug(disk)
+				case strings.HasPrefix(line, progMdadm+" --detail --export"):
+					return "MD_LEVEL=raid1\nMD_DEVICES=2\nMD_UUID=" + array + "\nMD_DEVNAME=tank\n", nil
+				}
+				return "", nil
+			}
+			if st := begin(t, m, "1.2.3+20261215", tc.wait); st.Phase != tc.phase || st.Degraded != tc.degraded {
+				t.Errorf("started as %+v", st)
+			}
+			var got, want []string
+			for _, l := range m.ran {
+				if strings.HasPrefix(l, progMdadm+" --stop") || strings.HasPrefix(l, progMdadm+" --assemble") {
+					got = append(got, l)
+				}
+			}
+			// Nobody else's array is touched.
+			if disks := tc.looks[len(tc.looks)-1]; disks != "" {
+				want = []string{progMdadm + " --assemble /dev/md/tank --uuid=" + array + " --run -- " + strings.ReplaceAll(disks, ",", " ")}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("ran %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestOnPool(t *testing.T) {
+	for p, want := range map[string]bool{
+		"/var/lib/racksail/state.db": true, "/etc/racksail/racksail.toml": true, "/srv/racksail/apps/x": true, "/mnt/racksail/tank/media": true,
+		"/etc/samba/smb.conf": false, "/etc/systemd/system/x.service": false, "/var/lib/dpkg/status": false, "/etc/racksail-usb/server.json": false, "/usr/bin/x": false,
+	} {
+		if got := OnPool(p); got != want {
+			t.Errorf("OnPool(%s) = %v", p, got)
 		}
-		return "", nil
-	}
-	if st := begin(t, m, "1.2.3+20261215", 0); st.Phase != PhaseReady || !st.Degraded {
-		t.Errorf("a mirror short a disk starts as %+v", st)
-	}
-	var got []string
-	for _, l := range m.ran {
-		if strings.HasPrefix(l, progMdadm+" --stop") || strings.HasPrefix(l, progMdadm+" --assemble") {
-			got = append(got, l)
-		}
-	}
-	// Only the data pool's own array is touched.
-	want := []string{progMdadm + " --stop /dev/md127", progMdadm + " --assemble /dev/md/tank --uuid=" + array + " --run -- /dev/sdb1"}
-	if !slices.Equal(got, want) {
-		t.Errorf("ran %q, want %q", got, want)
 	}
 }
 

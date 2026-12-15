@@ -53,7 +53,11 @@ const (
 type Pool struct {
 	// Name is what the storage module calls it.
 	Name string `json:"name"`
-	Type string `json:"type"`
+	// Mount is the name its file system is mounted under, beside the other
+	// pools, when that isn't the pool's: a single disk has its own place
+	// there, and the pool shows it.
+	Mount string `json:"mount,omitempty"`
+	Type  string `json:"type"`
 	// UUID is the file system's, or a ZFS pool's number.
 	UUID string `json:"uuid"`
 	// Array is an mdadm array's UUID.
@@ -90,6 +94,14 @@ func (c Config) Validate() error {
 	return c.Pool.Validate()
 }
 
+// MountName is the name of the pool's folder in system.DataDisksDir.
+func (p Pool) MountName() string {
+	if p.Mount != "" {
+		return p.Mount
+	}
+	return p.Name
+}
+
 // Validate checks that the pool is one a server's data can be on.
 func (p Pool) Validate() error {
 	ok := fsUUIDPattern.MatchString(p.UUID)
@@ -105,8 +117,8 @@ func (p Pool) Validate() error {
 	default:
 		ok = false
 	}
-	if p.Name == "" || path.Base(p.Name) != p.Name || strings.HasPrefix(p.Name, ".") {
-		ok = false
+	for _, name := range []string{p.Name, p.MountName()} {
+		ok = ok && name != "" && path.Base(name) == name && !strings.HasPrefix(name, ".")
 	}
 	for _, o := range p.Options {
 		ok = ok && optionPattern.MatchString(o)
@@ -178,8 +190,9 @@ func adminHome(admin string) []string {
 	return []string{home, home + "/.ssh", home + "/.ssh/authorized_keys"}
 }
 
-// mayKeep reports whether a path is one settings hold.
-func mayKeep(p, admin string) bool {
+// Kept reports whether a path is one of those the settings of a server with
+// that administrator hold.
+func Kept(p, admin string) bool {
 	if path.Clean(p) != p || slices.Contains(imageFiles, p) {
 		return false
 	}
@@ -229,7 +242,7 @@ func Collect(ctx context.Context, files system.Files) ([]Entry, error) {
 			return nil, err
 		}
 		for _, f := range list {
-			if mayKeep(f.Path, "") && !f.IsDir() {
+			if Kept(f.Path, "") && !f.IsDir() {
 				if err := add(f.Path); err != nil {
 					return nil, err
 				}
@@ -359,7 +372,7 @@ func Unpack(data []byte) ([]Entry, Config, error) {
 		out = append(out, e)
 	}
 	for _, e := range out {
-		if !mayKeep(e.Path, cfg.Admin) {
+		if !Kept(e.Path, cfg.Admin) {
 			return nil, Config{}, fmt.Errorf("the settings hold %s, which isn't one of them: %w", e.Path, system.ErrInvalid)
 		}
 	}

@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"path"
 	"slices"
-	"strings"
 	"time"
 
-	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -17,6 +15,7 @@ import (
 const (
 	progBtrfs    = "/usr/bin/btrfs"
 	progCp       = "/usr/bin/cp"
+	progDu       = "/usr/bin/du"
 	progFind     = "/usr/bin/find"
 	progHostname = "/usr/bin/hostname"
 	progMdadm    = "/usr/sbin/mdadm"
@@ -36,10 +35,10 @@ const (
 	dataDir = RunDir + "/data"
 )
 
-// dataFolder is the folder's name on a pool, and zfsData the dataset that
-// takes its place on a ZFS pool.
+// DataFolder is the name of the folder on a pool with a server's data, and
+// zfsData the dataset that takes its place on a ZFS pool.
 const (
-	dataFolder = ".racksail"
+	DataFolder = ".racksail"
 	zfsData    = "/racksail"
 )
 
@@ -99,17 +98,17 @@ func openPool(ctx context.Context, sys *system.Backend, p Pool, at dirs, wait ti
 			return err == nil
 		}
 	}
+	if p.Type == PoolMD && !there() {
+		if degraded, err = startArray(ctx, sys, p, wait); err != nil {
+			return false, err
+		}
+	}
 	options := append([]string{"noatime"}, p.Options...)
 	if !until(ctx, wait, ready) {
-		degraded = true
-		if p.Type == PoolMD {
-			if err := assembleDegraded(ctx, sys, p); err != nil {
-				return false, err
-			}
-		}
 		if !there() {
 			return false, errMissing
 		}
+		degraded = true
 		if p.Type == PoolBtrfs {
 			options = append(options, "degraded")
 		}
@@ -134,13 +133,13 @@ func openData(ctx context.Context, sys *system.Backend, p Pool, at dirs) error {
 		}
 		return mountAlone(ctx, sys, system.Mount{Source: p.Name + zfsData, Target: at.data, FSType: "zfs"})
 	}
-	data := path.Join(at.pool, dataFolder)
+	data := path.Join(at.pool, DataFolder)
 	if info, err := sys.Files.Stat(ctx, data); errors.Is(err, system.ErrNotFound) {
 		return errNoData
 	} else if err != nil {
 		return err
 	} else if !info.IsDir() {
-		return fmt.Errorf("%s on the pool %s isn't a folder: %w", dataFolder, p.Name, system.ErrInvalid)
+		return fmt.Errorf("%s on the pool %s isn't a folder: %w", DataFolder, p.Name, system.ErrInvalid)
 	}
 	return mountAlone(ctx, sys, bound(data, at.data))
 }
@@ -152,7 +151,7 @@ func makeData(ctx context.Context, sys *system.Backend, p Pool, at dirs) error {
 		_, err := run(ctx, sys, progZfs, "create", "-o", "mountpoint=legacy", "-o", "atime=off", "-o", "readonly=off", "--", p.Name+zfsData)
 		return err
 	}
-	return sys.Files.Mkdir(ctx, path.Join(at.pool, dataFolder), 0o700, system.Owner{})
+	return sys.Files.Mkdir(ctx, path.Join(at.pool, DataFolder), 0o700, system.Owner{})
 }
 
 // until asks whether something is so until it is, for at most a while.
@@ -173,39 +172,40 @@ func until(ctx context.Context, wait time.Duration, so func() bool) bool {
 	}
 }
 
-// inactiveArray matches an array in /proc/mdstat that waits for more of its
-// disks, with the disks it has.
-var inactiveArray = lazyregexp.New(`(?m)^(md[0-9]+) : inactive (.*)$`)
-
-// assembleDegraded starts an array without the disks that didn't come. udev
-// has put those that did in an array that waits for the rest, which has to
-// let go of them first.
-func assembleDegraded(ctx context.Context, sys *system.Backend, p Pool) error {
-	found, err := sys.RAID.Foreign(ctx)
+// startArray starts the data pool's array, under the name the storage module
+// has for it, once all of its disks are there or with those that came in
+// time. The image has udev leave arrays alone, so no array runs that nobody
+// asked for, and none under another name.
+func startArray(ctx context.Context, sys *system.Backend, p Pool, wait time.Duration) (degraded bool, err error) {
+	var found system.MDArray
+	complete := until(ctx, wait, func() bool {
+		arrays, err := sys.RAID.Foreign(ctx)
+		if err != nil {
+			return false
+		}
+		i := slices.IndexFunc(arrays, func(a system.MDArray) bool { return a.UUID == p.Array })
+		if i < 0 {
+			return false
+		}
+		found = arrays[i]
+		// A spare isn't one of the array's devices. Started without a disk
+		// that is only late, the array would rebuild it onto the spare.
+		return len(found.Members) >= max(found.RaidDevices, len(p.Disks))
+	})
+	if found.UUID == "" {
+		return false, errMissing
+	}
+	if err := sys.RAID.Assemble(ctx, p.Array, p.Name, false); err != nil {
+		if !complete {
+			return false, errors.Join(errMissing, err)
+		}
+		return false, err
+	}
+	running, err := sys.RAID.Arrays(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
-	i := slices.IndexFunc(found, func(a system.MDArray) bool { return a.UUID == p.Array })
-	if i < 0 {
-		return errMissing
-	}
-	stat, err := sys.Files.ReadFile(ctx, "/proc/mdstat", 1<<20)
-	if err != nil && !errors.Is(err, system.ErrNotFound) {
-		return err
-	}
-	for _, m := range inactiveArray.FindAllStringSubmatch(string(stat), -1) {
-		holds := slices.ContainsFunc(strings.Fields(m[2]), func(f string) bool {
-			name, _, _ := strings.Cut(f, "[")
-			return slices.ContainsFunc(found[i].Members, func(d system.MDMember) bool { return d.Device == "/dev/"+name })
-		})
-		if !holds {
-			continue
-		}
-		if _, err := run(ctx, sys, progMdadm, "--stop", "/dev/"+m[1]); err != nil {
-			return err
-		}
-	}
-	return sys.RAID.Assemble(ctx, p.Array, p.Name, false)
+	return slices.ContainsFunc(running, func(a system.MDArray) bool { return a.UUID == p.Array && a.Degraded }), nil
 }
 
 // importZFS brings a ZFS pool in. Nothing of it is mounted yet: its data

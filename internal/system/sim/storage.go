@@ -913,10 +913,26 @@ func (s simMounts) Mount(ctx context.Context, mt system.Mount) error {
 	if !ok || !n.mode.IsDir() {
 		return notFound("mount point " + target)
 	}
+	if slices.Contains(mt.Options, "remount") {
+		i := slices.IndexFunc(m.mounts, func(other system.Mount) bool { return other.Target == target })
+		if i < 0 {
+			return notFound("mount " + target)
+		}
+		m.mounts[i].Options = mountedOptions(mt.Options)
+		return nil
+	}
 	for _, other := range m.mounts {
 		if other.Target == target {
 			return fmt.Errorf("%s is already mounted: %w", target, system.ErrExists)
 		}
+	}
+	if slices.Contains(mt.Options, "bind") {
+		from, ok := m.mountOf(mt.Source)
+		if !ok {
+			return notFound("folder " + mt.Source)
+		}
+		m.mounts = append(m.mounts, system.Mount{Source: from.Source, Target: target, FSType: from.FSType, Options: mountedOptions(mt.Options)})
+		return nil
 	}
 	if strings.HasPrefix(mt.Source, "/dev/") {
 		d, p := m.findDevice(mt.Source)
@@ -941,6 +957,16 @@ func (s simMounts) Mount(ctx context.Context, mt system.Mount) error {
 	mt.Options = slices.Clone(mt.Options)
 	m.mounts = append(m.mounts, mt)
 	return nil
+}
+
+// mountedOptions are the options a mount has once it is there, without
+// those that only say how to mount it.
+func mountedOptions(options []string) []string {
+	out := slices.DeleteFunc(slices.Clone(options), func(o string) bool { return o == "bind" || o == "remount" || o == "compress=no" })
+	if !slices.Contains(out, "ro") && !slices.Contains(out, "rw") {
+		out = append([]string{"rw"}, out...)
+	}
+	return out
 }
 
 func (s simMounts) Unmount(ctx context.Context, target string) error {

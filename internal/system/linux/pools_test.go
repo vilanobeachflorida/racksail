@@ -66,7 +66,7 @@ func TestRAIDCommands(t *testing.T) {
 		case cmd.Path == progMdadm && slices.Contains(cmd.Args, "--detail"):
 			return system.Output{Stdout: []byte("MD_LEVEL=raid1\nMD_DEVICES=2\nMD_UUID=3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f\nMD_DEVNAME=tank\nMD_NAME=box:tank\n")}, nil
 		case cmd.Path == progLsblk:
-			return system.Output{Stdout: []byte("xfs rs0123456789\n")}, nil
+			return system.Output{Stdout: []byte("xfs 2e8f5c1a-3b7d-4e6f-9a0b-1c2d3e4f5a6b rs0123456789\n")}, nil
 		}
 		return system.Output{}, nil
 	})
@@ -77,7 +77,8 @@ func TestRAIDCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(arrays) != 2 || arrays[1].Name != "tank" || arrays[1].State != "recovering" || arrays[1].FSType != "xfs" || arrays[1].FSLabel != "rs0123456789" {
+	if len(arrays) != 2 || arrays[1].Name != "tank" || arrays[1].State != "recovering" || arrays[1].FSType != "xfs" || arrays[1].FSLabel != "rs0123456789" ||
+		arrays[1].FSUUID != "2e8f5c1a-3b7d-4e6f-9a0b-1c2d3e4f5a6b" {
 		t.Fatalf("arrays = %+v", arrays)
 	}
 	if err := b.RAID.Create(ctx, system.MDCreate{Name: "tank", UUID: "3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f", Level: "raid1",

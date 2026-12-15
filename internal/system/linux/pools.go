@@ -163,13 +163,13 @@ func (r *raid) Arrays(ctx context.Context) ([]system.MDArray, error) {
 			a.SyncAction, a.SyncPercent = s.Action, s.Percent
 		}
 		a.Degraded = s.Have < s.Want
-		if fs, err := r.h.exec(ctx, progLsblk, "--noheadings", "--nodeps", "--output", "FSTYPE,LABEL", "--", s.Device); err == nil {
+		if fs, err := r.h.exec(ctx, progLsblk, "--noheadings", "--nodeps", "--output", "FSTYPE,UUID,LABEL", "--", s.Device); err == nil {
 			f := strings.Fields(string(fs))
-			if len(f) > 0 {
-				a.FSType = f[0]
-			}
 			if len(f) > 1 {
-				a.FSLabel = f[1]
+				a.FSType, a.FSUUID = f[0], f[1]
+			}
+			if len(f) > 2 {
+				a.FSLabel = f[2]
 			}
 		}
 		switch {
@@ -830,15 +830,21 @@ func (z *zfsAdapter) importReadOnly(ctx context.Context, name, place string) err
 	if _, err := z.h.exec(ctx, progZpool, "import", "-f", "-N", "-d", system.DiskByIDDir, "-o", "readonly=on", "-o", "cachefile=none", "--", name); err != nil {
 		return wrap("importing the ZFS pool "+name, err)
 	}
-	// A pool left imported but not mounted would look taken in, so it is
-	// exported again for the next try when its datasets don't mount.
-	undo := func(err error) error {
+	if err := z.mountReadOnly(ctx, name, place); err != nil {
+		// A pool left imported but not mounted would look taken in, so it is
+		// exported again for the next try when its datasets don't mount.
 		_, _ = z.h.exec(ctx, progZpool, "export", "--", name)
 		return err
 	}
+	return nil
+}
+
+// mountReadOnly mounts the datasets of an imported pool below a place,
+// read-only.
+func (z *zfsAdapter) mountReadOnly(ctx context.Context, name, place string) error {
 	out, err := z.h.exec(ctx, progZfs, "list", "-H", "-o", "name,mountpoint,canmount", "-t", "filesystem", "-r", "--", name)
 	if err != nil {
-		return undo(wrap("listing the datasets of the ZFS pool "+name, err))
+		return wrap("listing the datasets of the ZFS pool "+name, err)
 	}
 	for _, mt := range readOnlyZFSMounts(name, place, string(out)) {
 		// A dataset whose directory its read-only parent lacks can't be
@@ -847,7 +853,47 @@ func (z *zfsAdapter) importReadOnly(ctx context.Context, name, place string) err
 			continue
 		}
 		if _, err := z.h.exec(ctx, progMount, "-t", "zfs", "-o", "ro,zfsutil", "--", mt.Source, mt.Target); err != nil {
-			return undo(wrap("mounting "+mt.Source, err))
+			return wrap("mounting "+mt.Source, err)
+		}
+	}
+	return nil
+}
+
+func (z *zfsAdapter) Mount(ctx context.Context, name, mountpoint string, readOnly bool) error {
+	if err := checkPool(name); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(mountpoint, system.DataDisksDir+"/") {
+		return fmt.Errorf("mount point %q: %w", mountpoint, system.ErrInvalid)
+	}
+	mounts, err := (&mounts{z.h}).List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, m := range slices.Backward(mounts) {
+		if m.FSType == "zfs" && (m.Target == mountpoint || strings.HasPrefix(m.Target, mountpoint+"/")) {
+			if _, err := z.h.exec(ctx, progUmount, "--", m.Target); err != nil {
+				return wrap("unmounting "+m.Source, err)
+			}
+		}
+	}
+	if readOnly {
+		return z.mountReadOnly(ctx, name, mountpoint)
+	}
+	if _, err := z.h.exec(ctx, progZfs, "set", "mountpoint="+mountpoint, "--", name); err != nil {
+		return wrap("giving the ZFS pool "+name+" its place", err)
+	}
+	out, err := z.h.exec(ctx, progZfs, "list", "-H", "-o", "name,mountpoint,canmount,mounted", "-t", "filesystem", "-r", "--", name)
+	if err != nil {
+		return wrap("listing the datasets of the ZFS pool "+name, err)
+	}
+	for line := range strings.Lines(string(out)) {
+		f := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
+		if len(f) != 4 || !path.IsAbs(f[1]) || f[2] != "on" || f[3] == "yes" {
+			continue
+		}
+		if _, err := z.h.exec(ctx, progZfs, "mount", "--", f[0]); err != nil {
+			return wrap("mounting "+f[0], err)
 		}
 	}
 	return nil

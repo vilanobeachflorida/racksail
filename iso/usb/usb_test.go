@@ -145,6 +145,19 @@ func TestBootScript(t *testing.T) {
 	}
 }
 
+// An array whose disks are there may be someone else's, such as one whose
+// disks were moved here to be read, and starting it can write to them. So
+// only Racksail starts arrays, under the names it knows them by.
+func TestArraysStayDown(t *testing.T) {
+	// live-build has a hook, 8040, that removes mdadm.conf.
+	if hook := read(t, "config/hooks/normal/9000-racksail-usb.hook.chroot"); !strings.Contains(hook, "\ncat >/etc/mdadm/mdadm.conf <<'MDADM'\n") || !strings.Contains(hook, "\nAUTO -all\n") {
+		t.Errorf("udev starts whatever arrays it finds:\n%s", hook)
+	}
+	if hook := read(t, "config/includes.chroot_before_packages/etc/initramfs-tools/hooks/racksail-usb"); !strings.Contains(hook, "\techo mdadm\n") || !strings.Contains(hook, `rm -f "$DESTDIR"/lib/udev/rules.d/*md-raid*`) {
+		t.Errorf("arrays start before the system does:\n%s", hook)
+	}
+}
+
 // The image is the same for every server, so it has nothing that would tell
 // one from another.
 func TestHooks(t *testing.T) {

@@ -181,7 +181,7 @@ func (m *Machine) arrayView(a *mdArray) system.MDArray {
 		v.State = "clean"
 	}
 	if a.Running && a.Dev != nil {
-		v.Device, v.SizeBytes, v.FSType, v.FSLabel = a.Dev.Path, a.Dev.SizeBytes, a.Dev.FSType, a.Dev.Label
+		v.Device, v.SizeBytes, v.FSType, v.FSLabel, v.FSUUID = a.Dev.Path, a.Dev.SizeBytes, a.Dev.FSType, a.Dev.Label, a.Dev.UUID
 	}
 	v.SyncAction = "idle"
 	if s := a.Sync; s != nil {
@@ -1099,6 +1099,29 @@ func (z simZFS) Import(ctx context.Context, name, mountpoint string, readOnly bo
 	if mountpoint != "" {
 		p.Datasets[name].Props["mountpoint"] = mountpoint
 	}
+	return m.mountZPool(p)
+}
+
+func (z simZFS) Mount(ctx context.Context, name, mountpoint string, readOnly bool) error {
+	m := z.m
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("zfs", "mount", name); err != nil {
+		return err
+	}
+	p := m.zpoolByName(name, true)
+	if p == nil {
+		return notFound("pool " + name)
+	}
+	m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool {
+		return mt.FSType == "zfs" && (mt.Target == mountpoint || strings.HasPrefix(mt.Target, mountpoint+"/"))
+	})
+	if readOnly {
+		return m.mountZPoolBelow(p, mountpoint)
+	}
+	p.Datasets[name].Props["mountpoint"] = mountpoint
 	return m.mountZPool(p)
 }
 

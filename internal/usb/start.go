@@ -96,6 +96,9 @@ func Start(ctx context.Context, sys *system.Backend, cmdline string, wait time.D
 	if err := tune(ctx, sys); err != nil {
 		log("setting the kernel up: " + err.Error())
 	}
+	if err := guardPools(ctx, sys); err != nil {
+		log("keeping the folder of the pools out of the system's memory: " + err.Error())
+	}
 	err := start(ctx, sys, &st, wait, log)
 	if err != nil {
 		// Whatever it is, this server has been set up before, so it must
@@ -145,6 +148,19 @@ func start(ctx context.Context, sys *system.Backend, st *State, wait time.Durati
 	}
 	st.Phase = PhaseReady
 	return nil
+}
+
+// guardPools puts an almost empty file system where the pools are mounted.
+// While one of them isn't, what is written to its folder would go to the
+// server's memory until that is full. This way it fails at once.
+func guardPools(ctx context.Context, sys *system.Backend) error {
+	if err := mkdirAll(ctx, sys.Files, system.DataDisksDir); err != nil {
+		return err
+	}
+	return sys.Mounts.Mount(ctx, system.Mount{
+		Source: "racksail-pools", Target: system.DataDisksDir, FSType: "tmpfs",
+		Options: []string{"size=64k", "mode=0755", "nosuid", "nodev"},
+	})
 }
 
 // letGo unmounts what a start that failed had mounted already, so that
