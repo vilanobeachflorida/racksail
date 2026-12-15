@@ -236,8 +236,15 @@ func (a Alerts) Items(ctx context.Context, q Query) ([]Item, error) {
 	}
 	byKey := map[string]*Item{}
 	var order []string
+	// What the agent saw change on a resource before Racksail last put its
+	// settings back was put right with them, so only drift since counts.
+	putBack := map[store.ID]bool{}
 	for i := range list {
 		e := list[i]
+		if d, ok := driftOf(e); ok && e.Subject != "" && (putBack[e.Subject] || d.Corrected) {
+			putBack[e.Subject] = true
+			continue
+		}
 		if !alertWorthy(e) {
 			continue
 		}
@@ -289,11 +296,21 @@ func alertWorthy(e events.Event) bool {
 		return false
 	case e.Kind != "" && e.Type == e.Kind+".failed":
 		return false
-	case e.Kind != "" && e.Type == e.Kind+".drifted":
-		var d events.Drift
-		return json.Unmarshal(e.Data, &d) != nil || !d.Corrected
+	}
+	if d, ok := driftOf(e); ok {
+		return !d.Corrected
 	}
 	return true
+}
+
+// driftOf reads a resource's drift event, which says whether Racksail put
+// its settings back.
+func driftOf(e events.Event) (events.Drift, bool) {
+	var d events.Drift
+	if e.Kind == "" || e.Type != e.Kind+".drifted" || json.Unmarshal(e.Data, &d) != nil {
+		return d, false
+	}
+	return d, true
 }
 
 // Updates finds packages waiting to be upgraded on the server, a new

@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"slices"
 	"strconv"
@@ -261,6 +262,48 @@ func TestAlerts(t *testing.T) {
 	}
 	if items, _ := src.Items(ctx, Query{All: true, Now: time.Now().Add(96 * time.Hour)}); len(items) != 0 {
 		t.Errorf("old alerts = %v", ids(items))
+	}
+}
+
+// What the agent saw change on a resource stops being an alert once
+// Racksail puts the resource's settings back, and is one again when the
+// agent sees it change after that.
+func TestDriftPutRightIsNoAlert(t *testing.T) {
+	log := events.NewMemory(100)
+	ctx := t.Context()
+	svc := store.NewID("ailocal")
+	drift := func(corrected bool, message string) {
+		t.Helper()
+		data, _ := json.Marshal(events.Drift{Source: map[bool]string{true: "resync", false: "agent"}[corrected], Corrected: corrected})
+		if err := log.Publish(ctx, events.Event{Type: "ai.local.drifted", Severity: events.SeverityWarning, Subject: svc, Kind: "ai.local",
+			Scope: store.ServerScope(), Message: message, Data: data}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := Alerts{Events: log}
+	alerts := func() []string {
+		t.Helper()
+		items, err := src.Items(ctx, Query{All: true, Now: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, it := range items {
+			out = append(out, fmt.Sprintf("%s (%d)", it.Title, it.Count))
+		}
+		return out
+	}
+	drift(false, "Changed on the server: racksail-ai-llama.service failed.")
+	if got := alerts(); !slices.Equal(got, []string{"Changed on the server: racksail-ai-llama.service failed. (1)"}) {
+		t.Fatalf("reported = %q", got)
+	}
+	drift(true, "The server no longer matched these settings; Racksail put them back.")
+	if got := alerts(); len(got) != 0 {
+		t.Errorf("put back = %q", got)
+	}
+	drift(false, "Changed on the server: racksail-ai-llama.socket failed.")
+	if got := alerts(); !slices.Equal(got, []string{"Changed on the server: racksail-ai-llama.socket failed. (1)"}) {
+		t.Errorf("changed again = %q", got)
 	}
 }
 
