@@ -29,6 +29,13 @@ type Template struct {
 	WebUI       string
 	ExtraParams string
 	Configs     []TemplateConfig
+	// ExtraNetworks are the networks dockerMan joins it to besides
+	// Network.
+	ExtraNetworks []string
+	// Tailscale says dockerMan joined it to a tailnet with Unraid's own
+	// hook, as TailscaleHostname names it there when it is set.
+	Tailscale         bool
+	TailscaleHostname string
 	// Raw is the template as the file keeps it, which travels with the
 	// app, its secrets left out.
 	Raw []byte
@@ -66,7 +73,12 @@ type templateXML struct {
 	WebUI       string           `xml:"WebUI"`
 	ExtraParams string           `xml:"ExtraParams"`
 	Configs     []TemplateConfig `xml:"Config"`
-	Networking  struct {
+	// ExtraNetworks are names split at commas and spaces, as dockerMan
+	// reads them.
+	ExtraNetworks     string `xml:"ExtraNetworks"`
+	TailscaleEnabled  string `xml:"TailscaleEnabled"`
+	TailscaleHostname string `xml:"TailscaleHostname"`
+	Networking        struct {
 		Mode    string `xml:"Mode"`
 		Publish struct {
 			Ports []struct {
@@ -157,9 +169,16 @@ func parseTemplate(data []byte) (Template, error) {
 		network = strings.TrimSpace(t.Networking.Mode)
 	}
 	priv, _ := strconv.ParseBool(strings.TrimSpace(t.Privileged))
+	var extra []string
+	for _, n := range strings.FieldsFunc(t.ExtraNetworks, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		if !strings.EqualFold(n, network) && !slices.ContainsFunc(extra, func(e string) bool { return strings.EqualFold(e, n) }) {
+			extra = append(extra, n)
+		}
+	}
 	return Template{
 		Name: strings.TrimSpace(t.Name), Repository: strings.TrimSpace(t.Repository), Network: network, MyIP: strings.TrimSpace(t.MyIP),
 		Privileged: priv, WebUI: strings.TrimSpace(t.WebUI), ExtraParams: strings.TrimSpace(t.ExtraParams), Configs: slices.Concat(t.Configs, t.legacyConfigs()),
+		ExtraNetworks: extra, Tailscale: strings.EqualFold(strings.TrimSpace(t.TailscaleEnabled), "true"), TailscaleHostname: strings.TrimSpace(t.TailscaleHostname),
 	}, nil
 }
 

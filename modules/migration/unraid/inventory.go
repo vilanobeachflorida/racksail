@@ -919,6 +919,20 @@ func (b *builder) apps() {
 			}
 			shared[t.Network] = append(shared[t.Network], t.Name)
 		}
+		if t.Tailscale {
+			as := ""
+			if t.TailscaleHostname != "" {
+				as = " as " + t.TailscaleHostname
+			}
+			b.warn(key, "%s joined your tailnet%s through Unraid's Tailscale integration, which doesn't come over: here it is reached like this server's other apps. To keep it on your tailnet, run it in a stack beside a Tailscale container.", t.Name, as)
+		}
+		if n := len(t.ExtraNetworks); n > 0 {
+			networks, them := "the network "+t.ExtraNetworks[0], "it"
+			if n > 1 {
+				networks, them = "the networks "+joinWords(t.ExtraNetworks), "them"
+			}
+			b.warn(key, "%s also joined %s on the old server, which it doesn't here, where an app joins one network: check that the apps it shared %s with still reach it.", t.Name, networks, them)
+		}
 		secret := map[string]string{}
 		env := map[string]string{}
 		dataNames := map[string]bool{}

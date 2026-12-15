@@ -439,6 +439,27 @@ func TestWebPortsGivenAsNumbers(t *testing.T) {
 	}
 }
 
+// Unraid joins an app to a tailnet with a hook of its own, and to the
+// networks its template's ExtraNetworks names besides its own, split at
+// commas and spaces; an app here has neither, and the plan says so.
+func TestAppsOnATailnetOrFurtherNetworks(t *testing.T) {
+	f := fixtureFiles(t)
+	plex := templateDir + "/my-Plex-Media-Server.xml"
+	f.Config[plex] = []byte(strings.Replace(string(f.Config[plex]), "<Network>bridge</Network>",
+		"<Network>bridge</Network><TailscaleEnabled>true</TailscaleEnabled><TailscaleHostname>plex-at-home</TailscaleHostname>"+
+			"<ExtraNetworks>proxynet, Bridge,db proxynet</ExtraNetworks>", 1))
+	p := planOf(t, f, Options{})
+	if !hasWarning(p, "Plex-Media-Server joined your tailnet as plex-at-home through Unraid's Tailscale integration", "run it in a stack beside a Tailscale container") {
+		t.Errorf("the plan doesn't say Plex leaves its tailnet: %+v", p.inv.Warnings)
+	}
+	if !hasWarning(p, "Plex-Media-Server also joined the networks proxynet and db on the old server", "shared them with") {
+		t.Errorf("the plan doesn't name Plex's further networks: %+v", p.inv.Warnings)
+	}
+	if hasWarning(p, "pihole joined your tailnet") || hasWarning(p, "pihole also joined") {
+		t.Errorf("the plan says pihole had what it didn't: %+v", p.inv.Warnings)
+	}
+}
+
 // An app whose traffic went through one of Unraid's WireGuard tunnels
 // comes over stopped and reached by no port, rather than on a bridge of
 // the tunnel's name, from which its traffic would leave unseen through
