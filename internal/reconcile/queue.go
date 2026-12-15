@@ -36,6 +36,13 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 			r.work(ctx)
 		}()
 	}
+	if r.Rebuilt != nil {
+		r.SetUp(ctx, TurnModules)
+		r.SetUp(ctx, TurnRest)
+		if ctx.Err() == nil {
+			r.Rebuilt()
+		}
+	}
 	r.sweep(ctx)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -46,6 +53,52 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 			return
 		case <-ticker.C:
 			r.sweep(ctx)
+		}
+	}
+}
+
+// SetUp carries out every resource of this server whose turn it is, and
+// returns once each was tried. What that changes is no drift: the server
+// started without any of it. A resource that fails is tried again later, as
+// after any failure.
+func (r *Runner) SetUp(ctx context.Context, turn Turn) {
+	ids := make(chan store.ID)
+	var wg sync.WaitGroup
+	for range r.workers() {
+		wg.Go(func() {
+			for id := range ids {
+				if err := r.reconcile(ctx, id, nil, true, false); err != nil && ctx.Err() == nil {
+					r.log().Warn("setting a resource up again after the server started", "resource", id, "error", err)
+				}
+			}
+		})
+	}
+	defer wg.Wait()
+	defer close(ids)
+	for _, kind := range r.Registry.Kinds() {
+		rec, ok := r.Registry.For(kind)
+		if !ok {
+			continue
+		}
+		q := store.Query{Kind: kind, IncludeDeleted: true, Limit: store.MaxLimit}
+		for {
+			page, err := r.Store.List(ctx, q)
+			if err != nil {
+				if ctx.Err() == nil {
+					r.log().Warn("setting everything up again after the server started: listing resources", "kind", kind, "error", err)
+				}
+				break
+			}
+			for _, res := range page.Items {
+				// What is on the other servers of a cluster is still there.
+				if res.Server == "" && turnOf(rec, res) == turn {
+					ids <- res.ID
+				}
+			}
+			if page.Next == "" {
+				break
+			}
+			q.Cursor = page.Next
 		}
 	}
 }

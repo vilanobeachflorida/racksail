@@ -21,6 +21,15 @@ import (
 
 type poolReconciler struct{ m *Module }
 
+// Turn implements reconcile.InTurn: pools are there before anything that
+// keeps files on them, and before the parity pools they are a cache of.
+func (r *poolReconciler) Turn(res *store.Resource) reconcile.Turn {
+	if obj, err := Pool.Decode(res); err == nil && obj.Spec.Type == TypeParity {
+		return reconcile.TurnUnions
+	}
+	return reconcile.TurnPools
+}
+
 // member is one of a pool's disks as the server has it now.
 type member struct {
 	PoolDisk

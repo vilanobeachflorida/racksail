@@ -327,31 +327,9 @@ func systemActor() *auth.Actor { return auth.System("modules") }
 // start regardless.
 func (m *Manager) Boot(ctx context.Context) error {
 	svc := m.opts.Services
-	if svc.Store == nil {
-		return errors.New("modules: the manager needs a store")
-	}
-	known := map[string]bool{}
-	cursor := ""
-	for {
-		page, next, err := Kind.List(ctx, svc.Store, store.Query{Cursor: cursor, Limit: store.MaxLimit})
-		if err != nil {
-			return err
-		}
-		for _, obj := range page {
-			if _, ok := m.reg.Get(obj.Spec.Module); !ok {
-				// A module this binary no longer has; it stays off.
-				continue
-			}
-			m.remember(obj)
-			m.mu.Lock()
-			m.servers[obj.Spec.Module] = slices.Clone(obj.Status.Servers)
-			m.mu.Unlock()
-			known[obj.Spec.Module] = true
-		}
-		if next == "" {
-			break
-		}
-		cursor = next
+	known, err := m.load(ctx)
+	if err != nil {
+		return err
 	}
 	var create []changeset.Change
 	added := map[string]store.ID{}
@@ -390,6 +368,45 @@ func (m *Manager) Boot(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// Load reads which modules are on from the store, without starting any, so
+// that their resources can be reconciled before Boot.
+func (m *Manager) Load(ctx context.Context) error {
+	_, err := m.load(ctx)
+	return err
+}
+
+// load reads the module states from the store and returns the modules it
+// has.
+func (m *Manager) load(ctx context.Context) (map[string]bool, error) {
+	svc := m.opts.Services
+	if svc.Store == nil {
+		return nil, errors.New("modules: the manager needs a store")
+	}
+	known := map[string]bool{}
+	cursor := ""
+	for {
+		page, next, err := Kind.List(ctx, svc.Store, store.Query{Cursor: cursor, Limit: store.MaxLimit})
+		if err != nil {
+			return nil, err
+		}
+		for _, obj := range page {
+			if _, ok := m.reg.Get(obj.Spec.Module); !ok {
+				// A module this binary no longer has; it stays off.
+				continue
+			}
+			m.remember(obj)
+			m.mu.Lock()
+			m.servers[obj.Spec.Module] = slices.Clone(obj.Status.Servers)
+			m.mu.Unlock()
+			known[obj.Spec.Module] = true
+		}
+		if next == "" {
+			return known, nil
+		}
+		cursor = next
+	}
 }
 
 // Shutdown stops every module that runs, dependents first, as the panel

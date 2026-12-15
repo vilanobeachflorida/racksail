@@ -135,6 +135,40 @@ type Limiter interface {
 	Concurrency() int
 }
 
+// Turn is when a resource is carried out on a server that starts with
+// nothing of what the panel set up, as one that runs from a USB stick does:
+// those of one turn are in place before the next begins.
+type Turn int
+
+// The turns, in their order.
+const (
+	// TurnPools is for the pools people's files are on. They come before
+	// the panel starts anything, since a program that finds the folder of
+	// a pool empty fills the folder.
+	TurnPools Turn = iota + 1
+	// TurnUnions is for pools that use folders of others.
+	TurnUnions
+	// TurnModules is for modules, which install the software the rest
+	// needs.
+	TurnModules
+	// TurnRest is for every other resource.
+	TurnRest
+)
+
+// InTurn is implemented by reconcilers whose resources have another turn
+// than the last.
+type InTurn interface {
+	Turn(res *store.Resource) Turn
+}
+
+// turnOf returns a resource's turn.
+func turnOf(rec Reconciler, res *store.Resource) Turn {
+	if i, ok := rec.(InTurn); ok {
+		return i.Turn(res)
+	}
+	return TurnRest
+}
+
 // Dependent is a resource to reconcile again because one it depends on
 // changed.
 type Dependent struct {
@@ -164,8 +198,8 @@ type TypedReconciler[S, T any] interface {
 }
 
 // Typed adapts a typed reconciler to the Reconciler interface. If r also
-// implements ActionPlanner, ActionApplier, Limiter or Notifier, so does the
-// result.
+// implements ActionPlanner, ActionApplier, Limiter, InTurn or Notifier, so
+// does the result.
 func Typed[S, T any](kind *store.KindOf[S, T], r TypedReconciler[S, T]) Reconciler {
 	t := &typed[S, T]{kind: kind, r: r}
 	ap, planner := r.(ActionPlanner)
@@ -210,6 +244,15 @@ func (t *typed[S, T]) Concurrency() int {
 		return l.Concurrency()
 	}
 	return 0
+}
+
+// Turn passes on the turn the typed reconciler gives a resource, if it
+// gives them any.
+func (t *typed[S, T]) Turn(res *store.Resource) Turn {
+	if i, ok := t.r.(InTurn); ok {
+		return i.Turn(res)
+	}
+	return TurnRest
 }
 
 // Notify passes on the resources the typed reconciler names, if it names

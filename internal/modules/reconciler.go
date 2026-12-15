@@ -90,6 +90,10 @@ func (m *Manager) Reconciler() reconcile.Reconciler {
 
 type moduleReconciler struct{ m *Manager }
 
+// Turn implements reconcile.InTurn: a module's software comes before what
+// uses it.
+func (r moduleReconciler) Turn(*store.Resource) reconcile.Turn { return reconcile.TurnModules }
+
 func (r moduleReconciler) Plan(ctx context.Context, obj *store.Object[ModuleSpec, ModuleStatus], req reconcile.Request) (reconcile.Plan, error) {
 	plan, err := r.planHere(ctx, obj, req)
 	if err != nil || obj.Deleted() {
@@ -920,6 +924,14 @@ func (g *gated) Concurrency() int {
 		return l.Concurrency()
 	}
 	return 0
+}
+
+// Turn passes on the turn the gated reconciler gives a resource.
+func (g *gated) Turn(res *store.Resource) reconcile.Turn {
+	if i, ok := g.rec.(reconcile.InTurn); ok {
+		return i.Turn(res)
+	}
+	return reconcile.TurnRest
 }
 
 func (g *gated) Notify(ctx context.Context, before *store.Resource, applied json.RawMessage) []reconcile.Dependent {

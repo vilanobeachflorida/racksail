@@ -63,8 +63,15 @@ type Runner struct {
 	// own; after that the resource waits for the next change, drift report
 	// or resync. The default is 8.
 	MaxRetries int
-	Log        *slog.Logger
-	Now        func() time.Time
+	// Rebuilt is set on a server that started with nothing of what the
+	// panel set up (see Turn), for as long as that isn't all back. Run then
+	// carries every resource out once, the modules first, before it looks
+	// for drift for the first time, and calls Rebuilt when it is through.
+	// The pools' turns are the caller's, with SetUp, before it starts
+	// anything that may use them.
+	Rebuilt func()
+	Log     *slog.Logger
+	Now     func() time.Time
 
 	locks  keyLocks
 	limits limits

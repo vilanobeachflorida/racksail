@@ -861,6 +861,90 @@ func TestRunCarriesOutUnfinishedChangesFirst(t *testing.T) {
 
 // A reconcile stopped part way, as when its job is canceled, says so in the
 // status rather than leaving the resource looking busy.
+// turnReconciler gives notes the turn their text names.
+type turnReconciler struct {
+	noteReconciler
+	mu    *sync.Mutex
+	order *[]string
+}
+
+func (r turnReconciler) Turn(res *store.Resource) Turn {
+	obj, err := noteKind.Decode(res)
+	if err != nil {
+		return TurnRest
+	}
+	switch strings.Fields(obj.Spec.Text)[0] {
+	case "pool":
+		return TurnPools
+	case "union":
+		return TurnUnions
+	case "module":
+		return TurnModules
+	}
+	return TurnRest
+}
+
+func (r turnReconciler) Apply(ctx context.Context, obj *store.Object[noteSpec, noteStatus], plan Plan, ex Executor) (noteStatus, error) {
+	r.mu.Lock()
+	*r.order = append(*r.order, strings.Fields(obj.Spec.Text)[0])
+	r.mu.Unlock()
+	return r.noteReconciler.Apply(ctx, obj, plan, ex)
+}
+
+// A server that starts without anything the panel set up gets it all back
+// in turns, and none of that is drift.
+func TestSetUpInTurns(t *testing.T) {
+	ctx := context.Background()
+	r, _, s := setup(t)
+	for _, text := range []string{"site 1", "module 1", "union 1", "site 2", "pool 1", "module 2", "pool 2"} {
+		if err := r.Reconcile(ctx, createNote(t, s, text), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The server starts anew: the notes are ready, and their files gone.
+	m := sim.New(sim.Options{})
+	var mu sync.Mutex
+	var order []string
+	recs := NewRegistry()
+	if err := recs.Register(Typed(noteKind, turnReconciler{mu: &mu, order: &order})); err != nil {
+		t.Fatal(err)
+	}
+	bus := events.NewMemory(100)
+	published := bus.Subscribe(events.Filter{Types: []string{"test.note.*"}}, 20)
+	defer published.Close()
+	rebuilt := make(chan struct{})
+	r = &Runner{Store: s, Agent: agent.NewLocal(m.Backend(), nil), Registry: recs, Events: bus, Rebuilt: func() {
+		mu.Lock()
+		defer mu.Unlock()
+		order = append(order, "all")
+		close(rebuilt)
+	}}
+	r.SetUp(ctx, TurnPools)
+	r.SetUp(ctx, TurnUnions)
+	mu.Lock()
+	if got := strings.Join(order, " "); got != "pool pool union" {
+		t.Errorf("before the rest came %s", got)
+	}
+	mu.Unlock()
+	run(t, r, time.Hour)
+	select {
+	case <-rebuilt:
+	case <-time.After(10 * time.Second):
+		t.Fatal("not everything was set up again")
+	}
+	waitFor(t, "the first resync", func() bool { return r.Stats().Resyncs == 1 && r.Stats().Queued+r.Stats().Running == 0 })
+	mu.Lock()
+	if got := strings.Join(order[:8], " "); got != "pool pool union module module site site all" {
+		t.Errorf("the server was set up in the order %s", got)
+	}
+	mu.Unlock()
+	select {
+	case e := <-published.C:
+		t.Errorf("setting everything up published %s: %s", e.Type, e.Message)
+	default:
+	}
+}
+
 func TestStoppedReconcilesSaySo(t *testing.T) {
 	r, m, s := setup(t)
 	id := createNote(t, s, "slow")
