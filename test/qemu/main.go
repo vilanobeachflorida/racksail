@@ -79,6 +79,12 @@ type Config struct {
 	// the system must leave empty.
 	Pool bool
 
+	// USBImage is the image for USB sticks the server runs from, on a stick
+	// of StickSizeGB, with its data on a pool of the type USBPool.
+	USBImage    string
+	StickSizeGB int
+	USBPool     string
+
 	// Deb is the Debian package the cloud image is set up with, and
 	// UpgradeFrom an earlier release's package installed before it.
 	Deb, UpgradeFrom string
@@ -116,6 +122,9 @@ func parseFlags(args []string) (Config, error) {
 	flags.StringVar(&c.Binary, "binary", "", "racksail binary the cloud image is converted with")
 	flags.StringVar(&c.Deb, "deb", "", "Debian package to install on the cloud image with apt, instead of -binary")
 	flags.StringVar(&c.UpgradeFrom, "upgrade-from", "", "an earlier release's Debian package to install first and upgrade to -deb")
+	flags.StringVar(&c.USBImage, "usb-image", "", "image for USB sticks to run the server from, instead of -iso or -cloud-image")
+	flags.IntVar(&c.StickSizeGB, "stick-size", 8, "size of the USB stick in GB")
+	flags.StringVar(&c.USBPool, "usb-pool", "btrfs", "the pool a server that runs from a stick keeps its data on: btrfs or mdadm")
 	flags.StringVar(&c.Answers, "answers", "test/fixtures/answers/install-single.yaml", "answers file for the ISO; the harness puts in its own SSH key and the machine's disks")
 	flags.StringVar(&c.Convert, "convert-answers", "test/fixtures/answers/convert.yaml", "convert answers file for the cloud image")
 	flags.StringVar(&c.Arch, "arch", "", "amd64 or arm64; taken from the image's name by default")
@@ -142,8 +151,15 @@ func parseFlags(args []string) (Config, error) {
 		return c, err
 	}
 	switch {
+	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool):
+		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from and -pool")
+	case c.USBImage != "" && c.USBPool != "btrfs" && c.USBPool != "mdadm":
+		return c, fmt.Errorf("-usb-pool is btrfs or mdadm, not %q", c.USBPool)
+	case c.USBImage != "":
+		// A mirror, which can lose a disk.
+		c.Disks = max(c.Disks, 2)
 	case c.ISO == "" && c.CloudImage == "":
-		return c, errors.New("give -iso or -cloud-image")
+		return c, errors.New("give -iso, -cloud-image or -usb-image")
 	case c.ISO != "" && c.CloudImage != "":
 		return c, errors.New("give -iso or -cloud-image, not both")
 	case c.ISO != "" && (c.Binary != "" || c.Deb != "" || c.UpgradeFrom != ""):
@@ -158,7 +174,7 @@ func parseFlags(args []string) (Config, error) {
 		return c, errors.New("-pool needs a disk the system leaves empty; give the machine one more with -disks")
 	}
 	if c.Arch == "" {
-		c.Arch = ArchOf(filepath.Base(c.ISO + c.CloudImage))
+		c.Arch = ArchOf(filepath.Base(c.ISO + c.CloudImage + c.USBImage))
 	}
 	if c.Arch == "" {
 		c.Arch = runtime.GOARCH
@@ -213,7 +229,7 @@ func prepareWork(dir string) error {
 // spends minutes booting a machine that can't get them.
 func checkInputs(c Config) error {
 	inputs := []struct{ flag, file string }{
-		{"-iso", c.ISO}, {"-cloud-image", c.CloudImage}, {"-binary", c.Binary}, {"-deb", c.Deb}, {"-upgrade-from", c.UpgradeFrom},
+		{"-iso", c.ISO}, {"-cloud-image", c.CloudImage}, {"-binary", c.Binary}, {"-deb", c.Deb}, {"-upgrade-from", c.UpgradeFrom}, {"-usb-image", c.USBImage},
 	}
 	var errs []error
 	for _, in := range inputs {
@@ -271,6 +287,9 @@ func run(ctx context.Context, c Config) error {
 		return err
 	}
 	log.Printf("%s machine, %s firmware, %s, %d %s disks", m.Arch, m.Firmware, m.Accel, len(m.Disks), m.DiskBus)
+	if c.USBImage != "" {
+		return runUSB(ctx, c, m, key, pub)
+	}
 
 	var media Media
 	var files string
@@ -593,13 +612,16 @@ type vm struct {
 }
 
 func start(ctx context.Context, m Machine, media Media, output string) (*vm, error) {
+	return startArgs(ctx, m.Binary(), m.Args(media), output)
+}
+
+func startArgs(ctx context.Context, binary string, args []string, output string) (*vm, error) {
 	out, err := os.Create(output)
 	if err != nil {
 		return nil, err
 	}
-	args := m.Args(media)
-	fmt.Fprintf(out, "%s %s\n\n", m.Binary(), strings.Join(args, " "))
-	cmd := exec.CommandContext(ctx, m.Binary(), args...)
+	fmt.Fprintf(out, "%s %s\n\n", binary, strings.Join(args, " "))
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Stdout = out
 	cmd.Stderr = out
 	// QEMU gets a moment to close its files when the harness is stopped.
@@ -607,7 +629,7 @@ func start(ctx context.Context, m Machine, media Media, output string) (*vm, err
 	cmd.WaitDelay = 15 * time.Second
 	if err := cmd.Start(); err != nil {
 		out.Close()
-		return nil, fmt.Errorf("starting %s: %w", m.Binary(), err)
+		return nil, fmt.Errorf("starting %s: %w", binary, err)
 	}
 	v := &vm{cmd: cmd, out: out, done: make(chan struct{})}
 	go func() {

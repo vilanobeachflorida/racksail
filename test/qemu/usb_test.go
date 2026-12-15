@@ -1,0 +1,122 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/usb"
+)
+
+// The machine that starts from a stick, with one of its two disks plugged
+// in.
+func TestUSBArgs(t *testing.T) {
+	m := machine("amd64", "secureboot", "virtio", 2)
+	golden(t, "usb-amd64-secureboot", formatArgs(m.Binary(), m.USBArgs("work/stick.img", "/tmp/e2e/qmp", []int{0})))
+}
+
+func TestStickStart(t *testing.T) {
+	disk := make([]byte, 1<<20)
+	if _, err := stickStart(bytes.NewReader(disk)); err == nil {
+		t.Error("a stick without partitions has a file system")
+	}
+	copy(disk[512:], "EFI PART")
+	binary.LittleEndian.PutUint64(disk[512+72:], 2)
+	binary.LittleEndian.PutUint32(disk[512+80:], 128)
+	binary.LittleEndian.PutUint32(disk[512+84:], 128)
+	binary.LittleEndian.PutUint64(disk[1024+32:], 100)
+	if _, err := stickStart(bytes.NewReader(disk)); err == nil {
+		t.Error("a stick without FAT32 has a file system")
+	}
+	binary.LittleEndian.PutUint64(disk[1024+128+32:], 2000)
+	copy(disk[2000*512+82:], "FAT32   ")
+	if at, err := stickStart(bytes.NewReader(disk)); err != nil || at != 2000*512 {
+		t.Errorf("the file system starts at %d (%v)", at, err)
+	}
+}
+
+// What the harness puts on a stick is what Racksail reads off one.
+func TestStickSettings(t *testing.T) {
+	packed, err := stickSettings("ssh-ed25519 AAAA harness")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, cfg, err := usb.Unpack(packed)
+	if err != nil || cfg.Admin != stickUser || cfg.Pool != nil || len(entries) < 10 {
+		t.Errorf("read back %d entries and %+v (%v)", len(entries), cfg, err)
+	}
+}
+
+// QEMU answers between reports of what happens on the machine.
+func TestQMP(t *testing.T) {
+	dir, err := os.MkdirTemp("", "qmp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "qmp")
+	asked := make(chan string, 8)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		l, err := net.Listen("unix", path)
+		if err != nil {
+			return
+		}
+		defer l.Close()
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		fmt.Fprintln(conn, `{"QMP": {"version": {}, "capabilities": []}}`)
+		for in := bufio.NewScanner(conn); in.Scan(); {
+			asked <- in.Text()
+			fmt.Fprintln(conn, `{"timestamp": {"seconds": 1}, "event": "DEVICE_DELETED", "data": {"device": "stick"}}`)
+			if strings.Contains(in.Text(), "nothing") {
+				fmt.Fprintln(conn, `{"error": {"class": "DeviceNotFound", "desc": "Device 'nothing' not found"}}`)
+				continue
+			}
+			fmt.Fprintln(conn, `{"return": {}}`)
+		}
+	}()
+	q, err := DialQMP(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	if err := q.Do(t.Context(), "device_del", map[string]any{"id": "stick"}); err != nil {
+		t.Error(err)
+	}
+	if err := q.Do(t.Context(), "device_del", map[string]any{"id": "nothing"}); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("an error came back as %v", err)
+	}
+	for _, want := range []string{`{"execute":"qmp_capabilities"}`, `{"arguments":{"id":"stick"},"execute":"device_del"}`} {
+		if got := <-asked; got != want {
+			t.Errorf("asked %s, want %s", got, want)
+		}
+	}
+}
+
+func TestUSBFlags(t *testing.T) {
+	c, err := parseFlags([]string{"-usb-image", "dist/racksail-1.2.3-amd64-usb.img.xz"})
+	if err != nil || c.Arch != "amd64" || c.Disks != 2 || c.USBPool != "btrfs" {
+		t.Errorf("%+v (%v)", c, err)
+	}
+	for _, args := range [][]string{
+		{"-usb-image", "a.img.xz", "-iso", "a.iso"},
+		{"-usb-image", "a.img.xz", "-deb", "a.deb"},
+		{"-usb-image", "a.img.xz", "-pool"},
+		{"-usb-image", "a.img.xz", "-usb-pool", "ntfs"},
+	} {
+		if _, err := parseFlags(args); err == nil {
+			t.Errorf("%v should be refused", args)
+		}
+	}
+}

@@ -107,8 +107,13 @@ func (p *session) call(ctx context.Context, method, path string, in, out any) er
 
 // change sends a change to the panel and waits until it is applied.
 func (p *session) change(ctx context.Context, path string, in any, every time.Duration) error {
+	return p.apply(ctx, http.MethodPost, path, in, every)
+}
+
+// apply does that with any method.
+func (p *session) apply(ctx context.Context, method, path string, in any, every time.Duration) error {
 	var set struct{ ID, State, Error string }
-	if err := p.call(ctx, http.MethodPost, path, in, &set); err != nil {
+	if err := p.call(ctx, method, path, in, &set); err != nil {
 		return err
 	}
 	for set.State == "planned" || set.State == "applying" {

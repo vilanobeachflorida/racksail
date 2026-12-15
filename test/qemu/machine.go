@@ -107,9 +107,10 @@ func (m Machine) DevicePaths() []string {
 	return out
 }
 
-// Args is the QEMU command line for one boot of the machine with media.
-// Defaults are off, so the machine has exactly the devices listed here.
-func (m Machine) Args(media Media) []string {
+// base is what every boot of the machine has: all but its disks and what is
+// plugged in. Defaults are off, so the machine has exactly the devices
+// listed here.
+func (m Machine) base() []string {
 	args := []string{"-name", "racksail-e2e", "-nodefaults", "-no-user-config", "-display", "none", "-monitor", "none"}
 
 	machine := "q35"
@@ -145,7 +146,12 @@ func (m Machine) Args(media Media) []string {
 	args = append(args,
 		"-netdev", fmt.Sprintf("user,id=net0,hostfwd=tcp:127.0.0.1:%d-:8443,hostfwd=tcp:127.0.0.1:%d-:22", m.PanelPort, m.SSHPort),
 		"-device", "virtio-net-pci,netdev=net0")
+	return args
+}
 
+// Args is the QEMU command line for one boot of the machine with media.
+func (m Machine) Args(media Media) []string {
+	args := m.base()
 	if m.DiskBus == "sata" {
 		args = append(args, "-device", "ahci,id=ahci")
 	}
