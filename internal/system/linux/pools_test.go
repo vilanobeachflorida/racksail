@@ -63,6 +63,8 @@ func TestRAIDCommands(t *testing.T) {
 	ctx := context.Background()
 	b, runner, _, root := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
 		switch {
+		case cmd.Path == progMdadm && slices.Contains(cmd.Args, "--"):
+			return system.Output{ExitCode: 2, Stderr: []byte("mdadm: No devices given.\n")}, errors.New("mdadm exited with status 2")
 		case cmd.Path == progMdadm && slices.Contains(cmd.Args, "--detail"):
 			return system.Output{Stdout: []byte("MD_LEVEL=raid1\nMD_DEVICES=2\nMD_UUID=3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f\nMD_DEVNAME=tank\nMD_NAME=box:tank\n")}, nil
 		case cmd.Path == progLsblk:
@@ -101,11 +103,11 @@ func TestRAIDCommands(t *testing.T) {
 		}
 	}
 	want := []string{
-		"--create /dev/md/tank --run --metadata=1.2 --level=raid1 --raid-devices=2 --name=tank --uuid=3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f --bitmap=internal -- /dev/disk/by-id/ata-A /dev/disk/by-id/ata-B",
+		"--create /dev/md/tank --run --metadata=1.2 --level=raid1 --raid-devices=2 --name=tank --uuid=3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f --bitmap=internal /dev/disk/by-id/ata-A /dev/disk/by-id/ata-B",
 		"--manage /dev/md/tank --add-spare /dev/disk/by-id/ata-C",
 		"--manage /dev/md/tank --replace /dev/disk/by-id/ata-A --with /dev/disk/by-id/ata-C",
 		"--grow /dev/md/tank --raid-devices=3 --level=raid5",
-		"--action=check -- /dev/md/tank",
+		"--action=check /dev/md/tank",
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("mdadm ran:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))

@@ -19,6 +19,7 @@ import (
 
 // Programs of the storage adapters.
 const (
+	// mdadm takes no "--" before the devices: it looks at nothing after one.
 	progMdadm      = "/usr/sbin/mdadm"
 	progZpool      = "/usr/sbin/zpool"
 	progZfs        = "/usr/sbin/zfs"
@@ -134,7 +135,7 @@ func (r *raid) Arrays(ctx context.Context) ([]system.MDArray, error) {
 		if !s.Active {
 			continue
 		}
-		detail, err := r.h.exec(ctx, progMdadm, "--detail", "--export", "--", s.Device)
+		detail, err := r.h.exec(ctx, progMdadm, "--detail", "--export", s.Device)
 		if err != nil {
 			return nil, wrap("reading the array "+s.Device, err)
 		}
@@ -267,7 +268,7 @@ func (r *raid) Create(ctx context.Context, spec system.MDCreate) error {
 		return err
 	}
 	args := []string{"--create", "/dev/md/" + spec.Name, "--run", "--metadata=1.2", "--level=" + spec.Level,
-		"--raid-devices=" + strconv.Itoa(len(spec.Devices)), "--name=" + spec.Name, "--uuid=" + spec.UUID, "--bitmap=internal", "--"}
+		"--raid-devices=" + strconv.Itoa(len(spec.Devices)), "--name=" + spec.Name, "--uuid=" + spec.UUID, "--bitmap=internal"}
 	if _, err := r.h.exec(ctx, progMdadm, append(args, spec.Devices...)...); err != nil {
 		return wrap("creating the array "+spec.Name, err)
 	}
@@ -297,7 +298,6 @@ func (r *raid) Assemble(ctx context.Context, uuid, name string, readOnly bool) e
 	if readOnly {
 		args = append(args, "--readonly")
 	}
-	args = append(args, "--")
 	for _, mb := range foreign[i].Members {
 		if err := checkDevice(mb.Device); err != nil {
 			return err
@@ -319,7 +319,7 @@ func (r *raid) SetReadOnly(ctx context.Context, name string, readOnly bool) erro
 	if readOnly {
 		mode = "--readonly"
 	}
-	_, err = r.h.exec(ctx, progMdadm, mode, "--", dev)
+	_, err = r.h.exec(ctx, progMdadm, mode, dev)
 	return wrap("switching the array "+name, err)
 }
 
@@ -328,7 +328,7 @@ func (r *raid) Stop(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.h.exec(ctx, progMdadm, "--stop", "--", dev)
+	_, err = r.h.exec(ctx, progMdadm, "--stop", dev)
 	return wrap("stopping the array "+name, err)
 }
 
@@ -390,7 +390,7 @@ func (r *raid) Action(ctx context.Context, name, action string) error {
 	default:
 		return fmt.Errorf("array action %q: %w", action, system.ErrInvalid)
 	}
-	_, err = r.h.exec(ctx, progMdadm, "--action="+action, "--", dev)
+	_, err = r.h.exec(ctx, progMdadm, "--action="+action, dev)
 	return wrap("starting a "+action+" of the array "+name, err)
 }
 
@@ -504,7 +504,7 @@ func (r *raid) Zero(ctx context.Context, device string) error {
 	if err := checkDevice(device); err != nil {
 		return err
 	}
-	_, err := r.h.exec(ctx, progMdadm, "--zero-superblock", "--", device)
+	_, err := r.h.exec(ctx, progMdadm, "--zero-superblock", device)
 	return wrap("removing the array superblock from "+device, err)
 }
 

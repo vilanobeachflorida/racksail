@@ -313,7 +313,7 @@ func TestStartArray(t *testing.T) {
 			}
 			// Nobody else's array is touched.
 			if disks := tc.looks[len(tc.looks)-1]; disks != "" {
-				want = []string{progMdadm + " --assemble /dev/md/tank --uuid=" + array + " --run -- " + strings.ReplaceAll(disks, ",", " ")}
+				want = []string{progMdadm + " --assemble /dev/md/tank --uuid=" + array + " --run " + strings.ReplaceAll(disks, ",", " ")}
 			}
 			if !slices.Equal(got, want) {
 				t.Errorf("ran %q, want %q", got, want)

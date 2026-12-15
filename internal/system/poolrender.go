@@ -923,7 +923,7 @@ func (t PoolTask) commands() (taskCommands, error) {
 	case t.Kind == "scrub" && t.Type == PoolZFS:
 		title, args = "Scrub the pool "+t.Pool, []string{"/usr/sbin/zpool", "scrub", "-w", "--", t.Pool}
 	case t.Kind == "scrub" && t.Type == PoolMD:
-		title, args = "Check the redundancy of the pool "+t.Pool, []string{"/usr/sbin/mdadm", "--action=check", "--", "/dev/md/" + t.Pool}
+		title, args = "Check the redundancy of the pool "+t.Pool, []string{"/usr/sbin/mdadm", "--action=check", "/dev/md/" + t.Pool}
 	case t.Kind == "balance" && t.Type == PoolBtrfs:
 		if !btrfsProfile(t.Profiles.Data) || !btrfsProfile(t.Profiles.Metadata) {
 			return taskCommands{}, fmt.Errorf("btrfs profiles %q and %q: %w", t.Profiles.Data, t.Profiles.Metadata, ErrInvalid)

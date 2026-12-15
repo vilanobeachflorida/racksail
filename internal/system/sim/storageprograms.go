@@ -2,6 +2,7 @@ package sim
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -113,6 +114,9 @@ func zpoolProgram(ctx context.Context, m *Machine, cmd system.Command) (system.O
 }
 
 func mdadmProgram(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
+	if slices.Contains(cmd.Args, "--") {
+		return exitWith(2, "mdadm: No devices given.")
+	}
 	action := ""
 	for _, a := range cmd.Args {
 		if v, ok := strings.CutPrefix(a, "--action="); ok {
