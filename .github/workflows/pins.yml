@@ -9,9 +9,10 @@ name: Pins
 # writes them in and pushes the result to the pull request. Other pull
 # requests that change install.sh are checked against what cosign and
 # Sigstore publish. Every day it also checks that install.sh pins Sigstore's
-# current trusted root, which nothing versions, and proposes the new one
-# when Sigstore publishes it; only these jobs follow Sigstore's schedule, so
-# a new trusted root never fails unrelated pull requests.
+# current trusted root, which nothing versions, proposes the new one when
+# Sigstore publishes it, and closes the proposal once main pins it; only
+# these jobs follow Sigstore's schedule, so a new trusted root never fails
+# unrelated pull requests.
 on:
   pull_request:
     paths:
@@ -112,18 +113,33 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RACKSAIL_BOT_TOKEN || github.token }}
         run: |
+          branch=pins/sigstore-trusted-root
+          open=$(gh pr list --head "$branch" --json number --jq '.[].number')
           go run ./packaging/release check-pins -write
           if git diff --quiet; then
             echo "install.sh already pins Sigstore's current trusted root."
+            # Once main pins it, a proposal still open has nothing left to
+            # propose, and its checks would only wait on.
+            for number in $open; do
+              gh pr close "$number" --delete-branch \
+                --comment "main pins Sigstore's current trusted root now, so this has nothing left to propose."
+            done
             exit 0
           fi
-          branch=pins/sigstore-trusted-root
+          # Pushing what the open proposal already holds would only start
+          # its checks again, and checks of a push made with this workflow's
+          # own token wait for a maintainer to let them run.
+          if [ -n "$open" ] && git fetch --quiet --depth=1 origin "$branch" &&
+            git diff --quiet FETCH_HEAD -- packaging/install.sh packaging/release/sigstore-root.json; then
+            echo "The open pull request already proposes Sigstore's current trusted root."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch --create "$branch"
           git commit --all --message "Pin Sigstore's current trusted root"
           git push --force origin "$branch"
-          if [ -z "$(gh pr list --head "$branch" --json number --jq '.[].number')" ]; then
+          if [ -z "$open" ]; then
             gh pr create --head "$branch" --title "Pin Sigstore's current trusted root" \
               --body "Sigstore published a new trusted root, which check-pins followed from packaging/release/sigstore-root.json through the signatures of Sigstore's TUF repository; the file now holds the newest TUF root it verified. install.sh checks signatures against the trusted root it pins when it installs through a mirror, and the release workflow checks every release against it before publishing. Mirrors serve it as sigstore/<checksum>.trusted_root.json."
           fi
