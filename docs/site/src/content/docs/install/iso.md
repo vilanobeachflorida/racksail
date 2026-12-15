@@ -7,7 +7,7 @@ The Racksail ISO is a small network installer. It boots, asks five questions, in
 
 ## Download
 
-Every release has two images for each architecture on [GitHub Releases](https://github.com/vilanobeachflorida/racksail/releases):
+Every release has two images for each architecture on [GitHub Releases](https://github.com/vilanobeachflorida/racksail/releases), and the [Download page](../download/) links the newest release's:
 
 | Image | For |
 |---|---|
@@ -15,7 +15,7 @@ Every release has two images for each architecture on [GitHub Releases](https://
 | `racksail-<version>-arm64.iso` | Arm servers and virtual machines with UEFI |
 | `racksail-<version>-<arch>-firmware.iso` | The same, with Debian's non-free firmware added |
 
-Each image is under 2 GiB.
+Each image is under 2 GiB. Until Racksail's first stable release, every release is a nightly build. A server installed from one follows the stable channel, so it gets no updates until that release unless you choose the nightly channel; see [Which release](../download/#which-release).
 
 ### Check the download
 
@@ -34,6 +34,8 @@ cosign verify-blob \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   racksail-1.2.3-amd64.iso
 ```
+
+A stable release or a beta is signed at its tag, as here. Nightly builds are signed by the release workflow running on `main`, so their identity ends in `@refs/heads/main`. [Check a download](../download/#check-a-download) checks every file at once, through the signature of `SHA256SUMS`.
 
 ## Write it to a USB stick
 

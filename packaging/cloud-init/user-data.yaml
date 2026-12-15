@@ -4,6 +4,13 @@
 # hostname changed to the name the panel will have. The install script
 # verifies the release's signatures and checksums before anything runs.
 #
+# It downloads the script from GitHub's latest release, which is Racksail's
+# newest stable release. Until the first one, there is no latest release:
+# download it from the newest nightly build instead, as
+# .../releases/download/<tag>/install.sh, and add --channel nightly to its
+# options; https://vilanobeachflorida.github.io/racksail/install/download/
+# gives the tag.
+#
 # Follow the conversion with: journalctl -u cloud-final -f
 hostname: panel
 fqdn: panel.example.com

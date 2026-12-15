@@ -1,10 +1,14 @@
 #!/bin/sh
 # Turn a fresh Debian 13 server into a Racksail server.
 #
-# Download the script, read it, then run it as root:
+# Download the script from a release, read it, then run it as root:
 #
-#   curl -fsSLO https://github.com/vilanobeachflorida/racksail/releases/latest/download/install.sh
+#   curl -fsSLO https://github.com/vilanobeachflorida/racksail/releases/download/<tag>/install.sh
 #   sudo sh install.sh
+#
+# https://vilanobeachflorida.github.io/racksail/install/download/ gives the
+# newest release's tag. Until the first stable release, run the script with
+# --channel nightly.
 #
 # It checks that the machine runs Debian 13 on amd64 or arm64, downloads the
 # release for it, verifies the release's Sigstore signatures and SHA-256
@@ -273,7 +277,13 @@ if [ -z "$VERSION" ]; then
 	esac
 	VERSION=$(grep -o '"tag_name": *"[^"]*"' "$TMP/releases.json" | sed 's/.*"\([^"]*\)"$/\1/' |
 		grep -E "$ACCEPT" | newest | sed 's/^v//') || true
-	[ -n "$VERSION" ] || die "no $CHANNEL release has been published yet"
+	if [ -z "$VERSION" ]; then
+		# Before the first stable release there are only nightly builds.
+		if [ "$CHANNEL" != nightly ] && grep -Eq '"tag_name": *"v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.]*nightly' "$TMP/releases.json"; then
+			die "no $CHANNEL release has been published yet; run the script with --channel nightly for the newest nightly build"
+		fi
+		die "no $CHANNEL release has been published yet"
+	fi
 fi
 TAG=v$VERSION
 

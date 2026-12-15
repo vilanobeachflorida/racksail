@@ -66,7 +66,7 @@ reboot: true
 | `hostname` | The server's name |
 | `locale`, `keyboard` | The installed server's language and keyboard layout, such as `de-DE` and `de`; the language is `en-US` when it's left out. What the install writes is in that language wherever the installer has a translation, and so is the server's own screen once it's installed |
 | `mirror` | A Debian mirror to install from first, such as one on your network: `http://` or `https://`. Debian's own, `deb.debian.org` and then `ftp.debian.org`, take over when it doesn't answer or fails partway |
-| `channel` | The release channel to follow: `stable`, `beta` or `nightly` |
+| `channel` | The release channel to follow: `stable`, the default, `beta` or `nightly`. Until Racksail's first stable release, only `nightly` gets updates; see [Which release](../download/#which-release) |
 | `network` | `mode: dhcp`, or `mode: static` with `address` (with its prefix length), `gateway` and `dns`. Optionally `interface` (a name or MAC address), `vlan`, and `ipv6` with `mode: auto`, `static` or `off` |
 | `disks` | `layout: single` (one disk), `mirror` (two disks in a Btrfs mirror) or `custom` (with `devices` and a Btrfs `profile`). `confirmWipe: true` is required to erase disks; `keepData: true` reinstalls the system and keeps the data of an earlier install |
 | `account` | The admin's `username`, and at least one way to sign in: `passwordHash`, `sshKeys` or `githubKeys`, a GitHub user whose public keys are imported |

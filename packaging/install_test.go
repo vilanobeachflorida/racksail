@@ -541,7 +541,10 @@ func TestInstallScriptRefuses(t *testing.T) {
 		{"unknown option", nil, []string{"--frobnicate"}, "1.9.10", "unknown option --frobnicate"},
 		{"bad hostname", nil, []string{"--hostname", "Not A Host"}, "1.9.10", "isn't a hostname"},
 		{"bad version", nil, []string{"--version", "latest"}, "1.9.10", "isn't a version"},
-		{"nothing published", func(h *harness) { h.write(filepath.Join(h.files, "releases.json"), "[]\n", 0o644) }, nil, "1.9.10", "no stable release has been published yet"},
+		{"nothing published", func(h *harness) { h.write(filepath.Join(h.files, "releases.json"), "[]\n", 0o644) }, nil, "1.9.10", "no stable release has been published yet\n"},
+		{"only nightly builds published", func(h *harness) {
+			h.write(filepath.Join(h.files, "releases.json"), `[{"tag_name": "catalog"}, {"tag_name": "v0.1.0-alpha.nightly.20261214.55"}]`+"\n", 0o644)
+		}, nil, "1.9.10", "no stable release has been published yet; run the script with --channel nightly for the newest nightly build\n"},
 		{"wget redirected to plain HTTP", func(h *harness) {
 			h.withoutCurl()
 			h.env = append(h.env, "STUB_REDIRECT=http://objects.example.com")

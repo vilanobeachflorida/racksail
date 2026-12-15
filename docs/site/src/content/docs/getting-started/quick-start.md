@@ -14,12 +14,14 @@ You need a machine with at least 1 CPU, 1 GB of memory and 20 GB of disk, on amd
 Pick the way that fits the machine:
 
 - **A machine you can boot from a USB stick or an ISO**: [install from the ISO](../../install/iso/). It erases the disks you choose and sets up Debian 13 and Racksail together.
-- **A server that already runs a fresh Debian 13**, such as a cloud server: [convert it](../../install/existing-server/) with the install script:
+- **A server that already runs a fresh Debian 13**, such as a cloud server: [convert it](../../install/existing-server/) with the install script. The [Download page](../../install/download/) gives the newest release's tag, to put in place of `<tag>`:
 
   ```sh
-  curl -fsSLO https://github.com/vilanobeachflorida/racksail/releases/latest/download/install.sh
-  sudo sh install.sh
+  curl -fsSLO https://github.com/vilanobeachflorida/racksail/releases/download/<tag>/install.sh
+  sudo sh install.sh --channel nightly
   ```
+
+  Until Racksail's first stable release, every release is a nightly build, so the script needs `--channel nightly`.
 
 - **A new cloud server**: give it [cloud-init user data](../../install/cloud-images/) that runs the conversion on its first boot.
 

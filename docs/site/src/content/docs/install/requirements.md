@@ -11,7 +11,7 @@ description: "The hardware, network and Debian release Racksail needs."
 | Memory | 1 GB | 4 GB |
 | Disk | 20 GB | 40 GB, or two disks for a mirror |
 
-Racksail runs on Debian 13 (trixie) on amd64 or arm64, and nothing else. The ISO installs Debian 13 for you; to convert a server that already runs Debian, it must be Debian 13.
+Racksail runs on Debian 13 (trixie) on amd64 or arm64, and nothing else. The ISO, from the [Download page](../download/), installs Debian 13 for you; to convert a server that already runs Debian, it must be Debian 13.
 
 What the server needs beyond the minimum depends on what you run on it. The panel shows the expected memory and disk of every change before you apply it, including turning a module on. Some modules need hardware of their own: virtual machines need hardware virtualization (Intel VT-x or AMD-V, or KVM on arm64), and GPU or PCI passthrough needs an IOMMU. The panel explains what's missing when a module can't be turned on.
 
@@ -22,7 +22,8 @@ UEFI and BIOS machines both boot the ISO, and Secure Boot can stay on: the ISO b
 The server needs to reach:
 
 - a Debian mirror, `deb.debian.org` by default, to install Debian and its packages
-- `github.com`, for Racksail's releases and the official catalog
+- `github.com` and `api.github.com`, for Racksail's releases and the official catalog, and `release-assets.githubusercontent.com`, where GitHub serves their files from
+- `tuf-repo-cdn.sigstore.dev`, for the Sigstore trusted root that releases' signatures are checked against
 - the upstream sources of the software you choose to install, such as PHP or database packages; every download is shown, with its source, before it happens
 
 A public IPv4 address, IPv6, or both work. Servers behind NAT, as on most clouds and home networks, work too; the setup wizard detects the public address.

@@ -1,0 +1,59 @@
+---
+title: "Download"
+description: "Racksail's installer images, Debian packages and install script: which file to download, which release, and how to check a download."
+---
+
+import LatestRelease from "../../../components/LatestRelease.astro";
+
+Racksail is free to download from [GitHub Releases](https://github.com/vilanobeachflorida/racksail/releases). Every release has the same files, for amd64 and arm64.
+
+## The newest release
+
+<LatestRelease />
+
+## Which file to download
+
+| File | For |
+|---|---|
+| `racksail-<version>-amd64.iso` | Installing on most PCs, servers and virtual machines: the installer erases the disks you choose and installs Debian 13 with Racksail. See [Install from the ISO](../iso/) |
+| `racksail-<version>-arm64.iso` | The same, on Arm servers and virtual machines with UEFI |
+| `racksail-<version>-<arch>-firmware.iso` | The same, with Debian's non-free firmware, for network cards, disks or Wi-Fi the standard image doesn't find. See [The firmware ISO](../iso/#the-firmware-iso) |
+| `install.sh` | Converting a server that already runs a fresh Debian 13, such as a cloud server: the script downloads the binary, checks its signatures and sets the server up. See [Convert an existing server](../existing-server/) |
+| `racksail_<version>_amd64.deb`, `racksail_<version>_arm64.deb` | Installing with apt on Debian 13. See [With the Debian package](../existing-server/#with-the-debian-package) |
+| `racksail-linux-amd64`, `racksail-linux-arm64` | The binary alone, which the install script downloads itself |
+| `SHA256SUMS` | The SHA-256 checksum of every file |
+| `<file>.sigstore.json` | The Sigstore signature of the file it's named after |
+
+A release also has the official catalog's add-ons, as `.tar.gz` files, software bills of materials in SPDX format, and `third-party-licenses.txt`, the licenses of everything built into the binary.
+
+## Which release
+
+Releases come on three channels: stable releases, betas and nightly builds; [Updates and release channels](../updates/#channels) says what each is for.
+
+Racksail has no stable release yet, so for now every release is a nightly build, named like `0.1.0-alpha.nightly.20261214.55`. Only the 14 newest nightly builds are kept, so a link to one stops working once 14 newer builds are out. Until the first stable release:
+
+- run the install script with `--channel nightly`, since it installs from the stable channel otherwise
+- a server installed from the ISO follows the stable channel, and gets no updates until there is a stable release; to keep getting nightly builds, choose the nightly channel in **Settings → Updates**, or give `channel: nightly` in an [answers file](../unattended/)
+- `https://github.com/vilanobeachflorida/racksail/releases/latest/download/install.sh`, which serves the newest stable release's install script, doesn't work yet
+
+## Check a download
+
+Every release lists the checksum of each of its files in `SHA256SUMS`, and Racksail's release workflow signs every file with Sigstore: the signature of `SHA256SUMS` is `SHA256SUMS.sigstore.json`. Download both to where your other downloads are.
+
+First check that the release workflow signed the checksums, with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+
+```sh
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/vilanobeachflorida/racksail/.github/workflows/release.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+```
+
+That's the identity of a nightly build, which the workflow signs on `main`. A stable release or a beta is signed at its tag, so its identity ends in the tag instead, such as `release.yml@refs/tags/v1.2.3`.
+
+Then check your downloads against the checksums:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+Each file that matches says `OK`. A file's own signature can be checked the same way as the checksums', with its `.sigstore.json` file. The install script does both checks itself before it runs anything it downloads.

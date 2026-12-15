@@ -1,0 +1,181 @@
+---
+// The newest release's files, linked straight to their downloads, and the
+// command that downloads its install script. What the page shows at first
+// works without JavaScript: a link to the releases page and the command
+// with <tag> in it. The script asks GitHub's API for the releases and fills
+// in the newest one, a stable release when there is one, then a beta, then a
+// nightly build; when GitHub doesn't answer, the page stays as it was.
+const repository = "vilanobeachflorida/racksail";
+const releases = `https://github.com/${repository}/releases`;
+---
+
+<div class="latest-release" data-repository={repository}>
+  <p data-summary>Every release, newest first, is on <a href={releases}>GitHub Releases</a>, with its files under <strong>Assets</strong>.</p>
+  <p>To convert a server that already runs Debian 13, download the install script from the release:</p>
+  <pre><code data-command>curl -fsSLO https://github.com/{repository}/releases/download/&lt;tag&gt;/install.sh</code></pre>
+  <p data-tag-hint>Put the release's tag in place of <code>&lt;tag&gt;</code>: its page on GitHub shows it, starting with <code>v</code>.</p>
+</div>
+
+<script>
+  type Asset = { name: string; size: number; browser_download_url: string };
+  type Release = {
+    tag_name: string;
+    html_url: string;
+    draft: boolean;
+    published_at: string | null;
+    assets: Asset[];
+  };
+  type Channel = { id: string; is: string; pattern: RegExp };
+
+  // The channels' versions, as packaging/release names them, in the order
+  // the page prefers them.
+  const channels: Channel[] = [
+    { id: "stable", is: "a stable release", pattern: /^v\d+\.\d+\.\d+$/ },
+    { id: "beta", is: "a beta", pattern: /^v\d+\.\d+\.\d+-(beta|rc)\.\d+$/ },
+    {
+      id: "nightly",
+      is: "a nightly build",
+      pattern: /^v\d+\.\d+\.\d+-(alpha|(beta|rc)\.\d+)\.nightly\.\d{8}\.\d+$/,
+    },
+  ];
+
+  // compare orders two versions as semantic versioning does.
+  function compare(a: string, b: string): number {
+    const parse = (v: string) => {
+      const [core, pre] = v.replace(/^v/, "").split(/-(.*)/s);
+      return { core: core.split(".").map(Number), pre: pre ? pre.split(".") : [] };
+    };
+    const x = parse(a);
+    const y = parse(b);
+    for (let i = 0; i < 3; i++) {
+      if (x.core[i] !== y.core[i]) return x.core[i] - y.core[i];
+    }
+    if (!x.pre.length || !y.pre.length) return y.pre.length - x.pre.length;
+    for (let i = 0; i < Math.min(x.pre.length, y.pre.length); i++) {
+      const [p, q] = [x.pre[i], y.pre[i]];
+      if (p === q) continue;
+      const [m, n] = [/^\d+$/.test(p), /^\d+$/.test(q)];
+      if (m && n) return Number(p) - Number(q);
+      if (m !== n) return m ? -1 : 1;
+      return p < q ? -1 : 1;
+    }
+    return x.pre.length - y.pre.length;
+  }
+
+  // newest is the release the page offers, which leaves out the catalog's
+  // and anything else that isn't a version.
+  function newest(releases: Release[]): [Release, Channel] | undefined {
+    for (const channel of channels) {
+      const found = releases
+        .filter((r) => !r.draft && channel.pattern.test(r.tag_name))
+        .sort((a, b) => compare(b.tag_name, a.tag_name));
+      if (found.length) return [found[0], channel];
+    }
+    return undefined;
+  }
+
+  function size(bytes: number): string {
+    const units = ["bytes", "KiB", "MiB", "GiB"];
+    let n = bytes;
+    let unit = 0;
+    while (n >= 1024 && unit < units.length - 1) {
+      n /= 1024;
+      unit++;
+    }
+    return `${unit === 3 ? n.toFixed(1) : Math.round(n)} ${units[unit]}`;
+  }
+
+  // The files a visitor chooses from, as the release names them.
+  function files(version: string): [string, string][] {
+    return [
+      [`racksail-${version}-amd64.iso`, "The installer, for most PCs, servers and virtual machines"],
+      [`racksail-${version}-arm64.iso`, "The installer, for Arm machines with UEFI"],
+      [`racksail-${version}-amd64-firmware.iso`, "The amd64 installer with Debian's non-free firmware"],
+      [`racksail-${version}-arm64-firmware.iso`, "The arm64 installer with Debian's non-free firmware"],
+      [`racksail_${version}_amd64.deb`, "The Debian package, for amd64"],
+      [`racksail_${version}_arm64.deb`, "The Debian package, for arm64"],
+      ["install.sh", "The install script, for a server that already runs Debian 13"],
+      ["SHA256SUMS", "The checksum of every file of the release"],
+      ["SHA256SUMS.sigstore.json", "The signature of the checksums"],
+    ];
+  }
+
+  function link(href: string, text: string): HTMLAnchorElement {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = text;
+    return a;
+  }
+
+  function cell(tag: "th" | "td", ...content: (Node | string)[]): HTMLTableCellElement {
+    const c = document.createElement(tag);
+    c.append(...content);
+    return c;
+  }
+
+  async function fill(box: HTMLElement) {
+    const repository = box.dataset.repository;
+    const answer = await fetch(`https://api.github.com/repos/${repository}/releases?per_page=20`, {
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (!answer.ok) return;
+    const found = newest((await answer.json()) as Release[]);
+    const summary = box.querySelector<HTMLElement>("[data-summary]");
+    const command = box.querySelector<HTMLElement>("[data-command]");
+    if (!found || !summary || !command) return;
+    const [release, channel] = found;
+    const tag = release.tag_name;
+    const version = tag.replace(/^v/, "");
+    const assets = new Map(release.assets.map((a) => [a.name, a]));
+
+    const body = document.createElement("tbody");
+    for (const [name, what] of files(version)) {
+      const asset = assets.get(name);
+      if (!asset) continue;
+      const code = document.createElement("code");
+      code.append(link(asset.browser_download_url, name));
+      const row = document.createElement("tr");
+      row.append(cell("td", code), cell("td", what), cell("td", size(asset.size)));
+      body.append(row);
+    }
+    if (!body.rows.length) return;
+    const titles = document.createElement("tr");
+    titles.append(cell("th", "File"), cell("th", "What it is"), cell("th", "Size"));
+    const head = document.createElement("thead");
+    head.append(titles);
+    const table = document.createElement("table");
+    table.append(head, body);
+
+    const published = release.published_at
+      ? ` published on ${new Date(release.published_at).toLocaleDateString("en", { dateStyle: "long" })}`
+      : "";
+    const is = tag.includes("-rc.") && channel.id === "beta" ? "a release candidate" : channel.is;
+    summary.replaceChildren(
+      "The newest release is ",
+      link(release.html_url, `Racksail ${version}`),
+      `, ${is}${published}. Every release is on `,
+      link(`https://github.com/${repository}/releases`, "GitHub Releases"),
+      ".",
+    );
+    summary.after(table);
+    // The install script installs from the stable channel unless told
+    // otherwise.
+    const flag = channel.id === "stable" ? "" : ` --channel ${channel.id}`;
+    command.textContent =
+      `curl -fsSLO https://github.com/${repository}/releases/download/${tag}/install.sh\n` +
+      `sudo sh install.sh${flag}`;
+    box.querySelector("[data-tag-hint]")?.remove();
+  }
+
+  for (const box of document.querySelectorAll<HTMLElement>(".latest-release")) {
+    // Without an answer from GitHub, the link to the releases page stays.
+    fill(box).catch(() => {});
+  }
+</script>
+
+<style>
+  /* The table is made by the script, so it isn't scoped to the component. */
+  .latest-release :global(td:last-child) {
+    white-space: nowrap;
+  }
+</style>

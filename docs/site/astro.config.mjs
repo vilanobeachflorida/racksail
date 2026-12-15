@@ -20,6 +20,7 @@ const sidebar = [
   {
     label: "Install",
     items: [
+      "install/download",
       "install/requirements",
       "install/iso",
       "install/browser",

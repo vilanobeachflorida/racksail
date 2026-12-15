@@ -9,11 +9,15 @@ Start from a fresh Debian 13 install. Racksail manages the server's web server, 
 
 ## With the install script
 
+Download the install script from a release, read it, then run it as root. The [Download page](../download/) gives the newest release's tag, to put in place of `<tag>`:
+
 ```sh
-curl -fsSLO https://github.com/vilanobeachflorida/racksail/releases/latest/download/install.sh
+curl -fsSLO https://github.com/vilanobeachflorida/racksail/releases/download/<tag>/install.sh
 less install.sh
-sudo sh install.sh
+sudo sh install.sh --channel nightly
 ```
+
+Racksail has no stable release yet, only nightly builds, so for now the script needs `--channel nightly`. Once there is a stable release, `https://github.com/vilanobeachflorida/racksail/releases/latest/download/install.sh` serves the newest stable release's script, and `sudo sh install.sh` installs that release.
 
 The script:
 
@@ -100,7 +104,7 @@ Then open `https://<the server's address>:8443` for the [setup wizard](../../get
 
 ## With the Debian package
 
-Every release also has a Debian package for each architecture, `racksail_<version>_amd64.deb` and `racksail_<version>_arm64.deb`. It sets the server up the same way: its units, users and directories come from the same plan the conversion carries out, and its first install applies the same kernel and clock defaults with `racksail install --defaults`, which you can run again yourself. What it depends on comes from Debian's mirrors, so refresh apt's lists first:
+Every release also has a Debian package for each architecture, `racksail_<version>_amd64.deb` and `racksail_<version>_arm64.deb`, which the [Download page](../download/) links. It sets the server up the same way: its units, users and directories come from the same plan the conversion carries out, and its first install applies the same kernel and clock defaults with `racksail install --defaults`, which you can run again yourself. What it depends on comes from Debian's mirrors, so refresh apt's lists first:
 
 ```sh
 sudo apt update
