@@ -1,0 +1,37 @@
+# The software of a NAS, so that it is there as soon as the server starts.
+# What isn't listed is installed when a module that needs it is turned on.
+
+# Storage
+mdadm
+snapraid
+mergerfs
+smartmontools
+hd-idle
+cryptsetup-bin
+xfsprogs
+e2fsprogs
+rsync
+restic
+
+# Shares. The shares module brings the program that announces the server to
+# Windows itself, which Python runs.
+samba
+nfs-kernel-server
+apache2
+avahi-daemon
+python3
+
+# Apps
+docker.io
+
+# Virtual machines and containers
+incus
+qemu-system-x86
+qemu-utils
+ovmf
+swtpm
+
+# The server's surroundings
+nut
+wireguard-tools
+lm-sensors

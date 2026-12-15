@@ -1,0 +1,97 @@
+# Starts Racksail from a USB stick, for boot=racksail on the kernel's
+# command line. initramfs-tools runs it in place of its own scripts for a
+# root file system on a disk.
+#
+# It copies the image into memory with the server's settings and lets go of
+# the stick. It touches the one stick it was started from and no other disk:
+# mounting a disk even just to look at it can write to it, and a write to
+# one disk of an Unraid array makes the array's parity wrong.
+#
+# When something is missing or damaged it stops with panic, which restarts
+# the machine after a while. GRUB then goes back to the image before, if
+# this one was new.
+
+say() {
+	echo "racksail: $*" >/dev/kmsg
+}
+
+mountroot() {
+	stick='' image=''
+	# shellcheck disable=SC2013
+	for word in $(cat /proc/cmdline); do
+		case $word in
+		racksail.stick=*) stick=${word#racksail.stick=} ;;
+		racksail.image=*) image=${word#racksail.image=} ;;
+		esac
+	done
+	for module in usb-storage uas sd_mod vfat nls_cp437 nls_ascii nls_iso8859-1 nls_utf8 loop squashfs overlay; do
+		modprobe -q -b "$module" || true
+	done
+
+	dev=/dev/disk/by-uuid/$stick
+	say "waiting for the USB stick $stick"
+	tries=0
+	while [ ! -b "$dev" ]; do
+		tries=$((tries + 1))
+		[ "$tries" -le 600 ] || panic "The Racksail USB stick ($stick) isn't there. Plug it in, or try another port."
+		sleep 0.1
+	done
+	cd /run || panic "There is no /run."
+	mkdir -p /run/racksail-usb/boot /run/racksail-usb/image /run/racksail-usb/layers /run/racksail-usb/changes
+	cd /run/racksail-usb || panic "The server has no memory left."
+	mount -t vfat -o ro,noatime "$dev" /run/racksail-usb/boot || panic "The Racksail USB stick can't be read."
+	[ -f "boot/images/$image/layers" ] || panic "The Racksail USB stick has no image $image."
+	cp "boot/images/$image/layers" layers.list
+
+	# The image takes the memory it needs and not more, for as long as the
+	# server runs.
+	need=1024
+	while read -r sum name; do
+		size=$(stat -c %s "boot/layers/$name") || panic "The USB stick lacks $name."
+		need=$((need + size / 1024 + 4))
+	done <layers.list
+	say "copying $((need / 1024)) MB into memory"
+	echo "$need" >memory
+	mount -t tmpfs -o "size=${need}k,mode=0755" racksail-image /run/racksail-usb/image
+	while read -r sum name; do
+		cp "boot/layers/$name" "image/$name" || panic "Copying $name into memory failed. The server may have too little of it."
+		echo "$sum  image/$name" | sha256sum -c - >/dev/null || panic "$name on the USB stick is damaged."
+	done <layers.list
+
+	# The newest settings that are whole. Their names start with a number
+	# and end with the start of their checksum.
+	: >on-stick
+	for settings in boot/settings/[0-9][0-9][0-9][0-9][0-9][0-9]-*.tar; do
+		[ -f "$settings" ] || continue
+		name=${settings##*/}
+		want=${name#*-}
+		if [ "$(sha256sum "$settings" | cut -c 1-16)" = "${want%.tar}" ]; then
+			cp "$settings" settings.new && mv settings.new settings.tar && echo "$name" >on-stick
+		else
+			say "the settings $name on the USB stick are damaged"
+		fi
+	done
+	umount /run/racksail-usb/boot || say "the USB stick is still in use"
+	mount -o remount,ro /run/racksail-usb/image
+
+	lower=''
+	while read -r sum name; do
+		mkdir -p "layers/$name"
+		mount -t squashfs -o ro,loop "image/$name" "/run/racksail-usb/layers/$name" || panic "$name can't be mounted."
+		lower=/run/racksail-usb/layers/$name${lower:+:$lower}
+	done <layers.list
+	# The layers hold on to their files. With the folder out of sight, a
+	# shutdown doesn't try to unmount it, which it couldn't.
+	umount -l /run/racksail-usb/image || say "the image shows in its folder"
+	mount -t tmpfs -o size=50%,mode=0755 racksail-changes /run/racksail-usb/changes
+	mkdir -p changes/upper changes/work
+	# shellcheck disable=SC2154
+	mount -t overlay -o "lowerdir=$lower,upperdir=/run/racksail-usb/changes/upper,workdir=/run/racksail-usb/changes/work" racksail "$rootmnt" ||
+		panic "The system in memory can't be mounted."
+	if [ -s on-stick ]; then
+		tar -xf settings.tar -C "$rootmnt" || say "the settings on the USB stick can't be applied"
+	fi
+	rm -f /run/racksail-usb/settings.tar
+	cd / || true
+	say "starting image $image from memory"
+}

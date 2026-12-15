@@ -1,0 +1,5 @@
+# Firmware Debian ships in main.
+firmware-linux-free
+firmware-ath9k-htc
+firmware-carl9170
+wireless-regdb

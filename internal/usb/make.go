@@ -23,7 +23,7 @@ const progGrubInstall = "/usr/sbin/grub-install"
 // with the image, so a stick is made from a server that runs one.
 var efiFiles = []struct{ name, from string }{
 	{efiDir + "/BOOTX64.EFI", "/usr/lib/shim/shimx64.efi.signed"},
-	{efiDir + "/mmx64.efi", "/usr/lib/shim/mmx64.efi"},
+	{efiDir + "/mmx64.efi", "/usr/lib/shim/mmx64.efi.signed"},
 	{efiDir + "/grubx64.efi", "/usr/lib/grub/x86_64-efi-signed/gcdx64.efi.signed"},
 }
 

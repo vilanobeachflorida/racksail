@@ -1,0 +1,16 @@
+#!/bin/sh
+# What the boot script needs to read a stick and to start from memory.
+set -e
+
+case $1 in
+prereqs)
+	exit 0
+	;;
+esac
+
+# shellcheck source=/dev/null
+. /usr/share/initramfs-tools/hook-functions
+
+manual_add_modules usb-storage uas sd_mod sdhci-pci mmc_block
+manual_add_modules vfat nls_cp437 nls_ascii nls_iso8859-1 nls_utf8
+manual_add_modules loop squashfs overlay

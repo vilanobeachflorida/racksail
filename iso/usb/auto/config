@@ -1,0 +1,35 @@
+#!/bin/sh
+# live-build runs this for "lb config". iso/usb/build.sh sets the mirrors;
+# everything else about the image is fixed here. live-build only makes the
+# Debian system: what starts it from a stick and copies it into memory is
+# Racksail's own.
+set -eu
+
+mirror=${RACKSAIL_MIRROR:-http://deb.debian.org/debian/}
+security=${RACKSAIL_SECURITY_MIRROR:-http://deb.debian.org/debian-security/}
+
+lb config noauto \
+	--mode debian \
+	--distribution trixie \
+	--architecture amd64 \
+	--archive-areas "main contrib" \
+	--firmware-chroot false \
+	--firmware-binary false \
+	--linux-packages linux-image \
+	--debian-installer none \
+	--memtest none \
+	--initramfs none \
+	--initsystem systemd \
+	--apt-recommends false \
+	--apt-indices false \
+	--apt-source-archives false \
+	--security true \
+	--updates true \
+	--backports false \
+	--mirror-bootstrap "$mirror" \
+	--mirror-chroot "$mirror" \
+	--mirror-binary "$mirror" \
+	--mirror-chroot-security "$security" \
+	--mirror-binary-security "$security" \
+	--zsync false \
+	"$@"

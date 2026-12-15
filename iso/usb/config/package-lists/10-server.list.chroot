@@ -1,0 +1,55 @@
+# What racksail install puts on a server's system disk, as
+# internal/installer lists it, with the kernel from auto/config.
+initramfs-tools
+btrfs-progs
+dosfstools
+systemd-resolved
+systemd-timesyncd
+systemd-zram-generator
+openssh-server
+sudo
+ca-certificates
+locales
+console-setup
+keyboard-configuration
+zstd
+efibootmgr
+shim-signed
+grub-efi-amd64-signed
+grub-pc-bin
+
+# What Debian's important packages bring to an installed server, which
+# live-build's smaller start leaves out.
+systemd-sysv
+libpam-systemd
+dbus
+apparmor
+kmod
+udev
+iproute2
+iputils-ping
+nftables
+procps
+less
+nano
+vim-tiny
+cron
+logrotate
+whiptail
+
+# What the panel installs on every server when it first starts.
+unattended-upgrades
+
+# What makes sticks: GRUB for both kinds of machines, partitions, and the
+# tool that enrolls the key of a server's own ZFS module.
+grub-efi-amd64-bin
+grub2-common
+gdisk
+mokutil
+
+# What packs the layers a server adds to its image itself: an update of
+# Racksail, and the ZFS module it built.
+squashfs-tools
+
+# What copies the image into memory.
+busybox

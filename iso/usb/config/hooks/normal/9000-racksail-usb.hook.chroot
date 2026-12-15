@@ -1,0 +1,45 @@
+#!/bin/sh
+# Sets the system up for running from memory on any server, once its
+# packages are in.
+set -e
+
+# The software of modules is there from the start but runs only once its
+# module is on, when the panel starts it. What runs on every server starts
+# with it.
+cat >/usr/lib/systemd/system-preset/00-racksail-usb.preset <<'PRESET'
+enable systemd-networkd.service
+enable systemd-resolved.service
+enable systemd-timesyncd.service
+enable systemd-pstore.service
+enable ssh.service
+enable getty@.service
+enable apparmor.service
+enable cron.service
+enable console-setup.service
+enable keyboard-setup.service
+enable dpkg-db-backup.timer
+enable e2scrub_reap.service
+enable fstrim.timer
+enable logrotate.timer
+enable remote-fs.target
+disable *
+PRESET
+systemctl preset-all
+systemctl set-default multi-user.target
+# Nothing should wait for the network to settle.
+systemctl mask systemd-networkd-wait-online.service
+
+# Nobody signs in as root, as on a server installed to a disk.
+passwd --lock root
+
+# English messages, with the language every other server starts with.
+echo 'en_US.UTF-8 UTF-8' >/etc/locale.gen
+locale-gen
+echo 'LANG=en_US.UTF-8' >/etc/default/locale
+
+# A server is told apart by what its settings bring, so the image has
+# nothing of its own.
+rm -f /etc/ssh/ssh_host_* /var/lib/dbus/machine-id /var/lib/systemd/random-seed
+: >/etc/machine-id
+echo racksail >/etc/hostname
+printf '127.0.0.1\tlocalhost\n127.0.1.1\tracksail\n::1\tlocalhost ip6-localhost ip6-loopback\nff02::1\tip6-allnodes\nff02::2\tip6-allrouters\n' >/etc/hosts
