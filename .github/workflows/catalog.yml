@@ -75,7 +75,10 @@ jobs:
           if gh release view catalog >/dev/null 2>&1; then
             gh release upload catalog "${files[@]}" --clobber
           else
-            gh release create catalog "${files[@]}" --title "Official catalog" --latest=false \
+            # Panels fetch the catalog by its tag, so it's a pre-release,
+            # which GitHub never makes its latest release: the repository's
+            # page and releases/latest are for Racksail's own releases.
+            gh release create catalog "${files[@]}" --title "Official catalog" --prerelease --latest=false \
               --notes "The official catalog's signed index, rebuilt whenever the catalog changes. Panels with the marketplace on fetch it daily."
           fi
       - if: steps.key.outputs.ready == 'true'
