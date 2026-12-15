@@ -9,6 +9,8 @@ Monitoring runs inside the panel and installs no software. While it is on it rea
 
 ## The overview
 
+![The monitoring overview: the server's CPU and memory, every service working, no alert firing and no early warning, and a chart of its CPU and memory over the last hour](../../../assets/screenshots/monitoring.png)
+
 **Monitoring** shows the server now: its CPU and memory, its disks and how full they are, how many services and checks there are and how many are down, the alerts that fire and the early warnings that hold. Under it are charts of the server's CPU, memory and load over the range you pick, with the events of the timeline drawn over them, so a deploy or a restart lines up with the spike it caused. **What uses the most** lists the sites, apps, accounts and services taking the most CPU and memory. Everything on the page updates by itself as monitoring records new values.
 
 Account owners see the same screens with what is theirs: their sites, apps and services, their checks and alerts. The server's own metrics, logs and security are for its admins.

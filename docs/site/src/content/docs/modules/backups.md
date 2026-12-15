@@ -13,6 +13,8 @@ Nothing is backed up until you set it up. The overview walks you through it in t
 
 Racksail installs restic the first time a destination needs it, from restic's own release, checked against the checksum Racksail pins and restic's signed list of checksums.
 
+![The backups overview once it is set up: when the last backup ran and when the next one runs, the backup key's fingerprint, a nightly policy whose last backup worked, and a destination on this server's disk that passed its integrity check and restore test](../../../assets/screenshots/backups.png)
+
 ## The backup key
 
 Backups are encrypted with the backup key. It is the one thing you must keep to restore the server if its panel is gone, since it opens every destination's backups and the passwords and keys in them. Without it nobody can restore them, Racksail included.

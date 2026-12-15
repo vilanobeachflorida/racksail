@@ -5,7 +5,7 @@ description: "The icon rail, the command bar, the home screen, resources, change
 
 The panel is one page with the same frame around every screen.
 
-![The home screen: the icon rail on the left, the search box of the command bar at the top, and the attention inbox with suggestions for a new server](../../../assets/screenshots/home.png)
+![The home screen: the icon rail on the left, the search box of the command bar at the top, a suggestion in the attention inbox, the panel's status, quick actions and the latest backups in the recent activity](../../../assets/screenshots/home.png)
 
 ## The frame
 
@@ -32,7 +32,7 @@ Press <kbd>⌘K</kbd>, or <kbd>Ctrl+K</kbd> on Windows and Linux, from anywhere.
 
 The command bar only offers what your role allows.
 
-![The command bar open over the home screen, with northwind typed in it: no page or command matches, and it finds a customer's account, DNS zone, mail domain, mailboxes and site, with a link to every result](../../../assets/screenshots/command-bar.png)
+![The command bar open over the home screen, with northwind typed in it, finding a customer's account, database, DNS zone, mail domain, mailboxes and sites, with a link to every result](../../../assets/screenshots/command-bar.png)
 
 ## Home
 
@@ -74,7 +74,7 @@ Applied changes run as jobs, and a notification follows each one: how far it got
 
 **Settings → General** holds your language, the time zone and clock times show in, whether single-key shortcuts such as <kbd>G</kbd> then <kbd>H</kbd> are on (turn them off if they get in the way of speech input or a screen reader), and whether the command bar remembers what you opened. **Settings → Appearance** holds light, dark or the system's choice, high contrast, density, text size and reduced motion, and shows the themes in effect: Racksail's, the server's and your reseller's when there are any, with your choices on top.
 
-![The home screen in the dark appearance, with the attention inbox and the panel's status](../../../assets/screenshots/home-dark.png)
+![The home screen in the dark appearance, with the attention inbox, the panel's status, quick actions and recent activity](../../../assets/screenshots/home-dark.png)
 
 Once you're signed in, these settings are kept with your account as well as in the browser, so they follow you to every browser you sign in on. What the command bar remembers you opened, and the views you save of lists, stay in each browser. The panel shows your profile's language, unless you choose another one for a browser in **Settings → General**; saving your profile makes that browser follow the profile again.
 

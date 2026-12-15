@@ -9,6 +9,8 @@ Turning the marketplace on installs nothing. While it is on, the panel fetches e
 
 ## Browsing
 
+![The marketplace showing only apps: the search box, the kinds of item and the categories to narrow the list by, and cards for apps such as Ghost, Home Assistant, Jellyfin, Nextcloud, Vaultwarden and WordPress, each with its version and what it does](../../../assets/screenshots/apps.png)
+
 The marketplace's first screen shows what every catalog that is on offers, with the items the catalogs' maintainers feature first. Search by name or by what an item does, or narrow it down by kind of item and by category.
 
 Every item shows:

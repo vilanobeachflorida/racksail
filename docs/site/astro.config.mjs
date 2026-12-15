@@ -180,7 +180,8 @@ export default defineConfig({
       description:
         "Racksail is a free, open source, self-hosted server control panel for Debian 13: websites, email, DNS, databases, apps, containers, virtual machines, storage and backups, from one web panel, a command line and an API.",
       // Starlight gives every page its title, description and address. These
-      // add the picture shown when a link to the site is shared.
+      // add the picture shown when a link to the site is shared, which
+      // screenshots/take.mjs makes and public/ holds.
       head: [
         { tag: "meta", attrs: { property: "og:site_name", content: "Racksail" } },
         {
@@ -188,6 +189,15 @@ export default defineConfig({
           attrs: {
             property: "og:image",
             content: "https://vilanobeachflorida.github.io/racksail/social.png",
+          },
+        },
+        { tag: "meta", attrs: { property: "og:image:width", content: "1280" } },
+        { tag: "meta", attrs: { property: "og:image:height", content: "640" } },
+        {
+          tag: "meta",
+          attrs: {
+            property: "og:image:alt",
+            content: "The Racksail logo, Your server, your rules, and the panel's home screen",
           },
         },
         { tag: "meta", attrs: { name: "twitter:card", content: "summary_large_image" } },

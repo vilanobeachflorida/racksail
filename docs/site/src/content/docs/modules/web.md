@@ -5,6 +5,8 @@ description: "Sites, domains on sites, runtimes, deploys, releases, staging, pre
 
 The web hosting module runs websites and web applications. Each site belongs to an account, runs as that account's user in a sandbox of its own, and is served by the edge, which gets its certificates. Software a site needs, such as a PHP or Node.js version, is installed the first time a site needs it and removed when the last site that used it goes, unless a runtime item from the catalog installed it (see [Runtimes from the catalog](#runtimes-from-the-catalog)).
 
+![Web hosting, Sites: the server's sites, each with its main domain, whether it runs PHP or serves static files, its live release and that it is running](../../../assets/screenshots/sites.png)
+
 ## Adding a site
 
 **Web hosting → Add a site** asks two things: where the site's files come from, and its domain and what it runs on.
