@@ -136,6 +136,8 @@ func settingsFor(spec LocalSpec, model ModelSpec, facts system.MachineFacts) ser
 // socket only its own user reaches, with no network port, no slot
 // endpoints and no web page, sandboxed as its own user, reading only its
 // release and the models, capped and at the lowest CPU and disk priority.
+// The models are in the panel's state directory, which that user can't
+// reach, so the sandbox hides the directory and binds the models in.
 func llamaUnitFiles(s serviceSettings) (map[string][]byte, error) {
 	dir := llamaDir()
 	app := system.ServiceSpec{
@@ -160,6 +162,7 @@ func llamaUnitFiles(s serviceSettings) (map[string][]byte, error) {
 		Sandbox: &system.Sandbox{
 			User: llamaUser, Group: llamaUser,
 			BindReadOnlyPaths: []string{dir, modelDir},
+			Hidden:            []string{system.StateDir},
 		},
 	}
 	return system.WakeSpec{

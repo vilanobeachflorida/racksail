@@ -31,6 +31,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
 MemoryDenyWriteExecute=yes
+TemporaryFileSystem=/var/lib/racksail:ro
 BindPaths=/run/racksail-ai-llama
 SocketBindDeny=any
 
@@ -83,6 +84,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
 MemoryDenyWriteExecute=yes
+TemporaryFileSystem=/var/lib/racksail:ro
 BindReadOnlyPaths=/opt/racksail/runtimes/llama-cpp/b12078
 BindReadOnlyPaths=/var/lib/racksail/ai/models
 SocketBindDeny=any

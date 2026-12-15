@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
@@ -102,6 +103,11 @@ type Sandbox struct {
 	BindPaths []string
 	// BindReadOnlyPaths are bound read-only: the runtime directory.
 	BindReadOnlyPaths []string
+	// Hidden are directories the sandbox replaces with an empty one it
+	// can't write to, which bound paths may be inside of: one its user
+	// can't reach, such as the panel's state, then neither stands in the
+	// way of what is bound inside it nor shows anything else.
+	Hidden []string
 	// SocketBindAllow lists what the workload may bind, in systemd's syntax
 	// ("tcp:8080"). Everything else is denied.
 	SocketBindAllow []string
@@ -127,7 +133,7 @@ func (s Sandbox) Entries() ([]UnitEntry, error) {
 	if s.User == "" || s.User == "root" || s.Group == "root" {
 		return nil, fmt.Errorf("sandbox needs a non-root user: %w", ErrInvalid)
 	}
-	for _, p := range append(append([]string{}, s.BindPaths...), s.BindReadOnlyPaths...) {
+	for _, p := range slices.Concat(s.BindPaths, s.BindReadOnlyPaths, s.Hidden) {
 		if !path.IsAbs(p) || path.Clean(p) != p || strings.ContainsAny(p, " \t\r\n:") {
 			return nil, fmt.Errorf("sandbox path %q: %w", p, ErrInvalid)
 		}
@@ -180,6 +186,9 @@ func (s Sandbox) Entries() ([]UnitEntry, error) {
 			UnitEntry{"RemoveIPC", "yes"},
 			UnitEntry{"UMask", "0027"},
 		)
+	}
+	for _, p := range s.Hidden {
+		e = append(e, UnitEntry{"TemporaryFileSystem", p + ":ro"})
 	}
 	for _, p := range s.BindPaths {
 		e = append(e, UnitEntry{"BindPaths", p})

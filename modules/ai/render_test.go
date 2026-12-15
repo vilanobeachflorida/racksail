@@ -70,6 +70,13 @@ func TestLlamaUnits(t *testing.T) {
 			t.Errorf("the service has %s:\n%s", unwanted, app)
 		}
 	}
+	// Its user can't reach the panel's state directory, which the models
+	// are in, so the sandbox hides the directory and binds them in.
+	for _, want := range []string{"TemporaryFileSystem=" + system.StateDir + ":ro", "BindReadOnlyPaths=" + modelDir} {
+		if !strings.Contains(app, want) {
+			t.Errorf("the service can't reach the models without %s:\n%s", want, app)
+		}
+	}
 	if proxy := string(units[llamaUnits[1]]); !strings.Contains(proxy, "--upstream "+llamaUpstream) || !strings.Contains(proxy, "BindPaths=/run/"+llamaRun) {
 		t.Errorf("the proxy doesn't reach the service's socket:\n%s", proxy)
 	}

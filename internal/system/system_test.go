@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -92,10 +93,28 @@ func TestSandboxRejectsUnsafeInput(t *testing.T) {
 		{User: "blog", BindPaths: []string{"/srv/../etc"}},
 		{User: "blog", BindPaths: []string{"/srv/a b"}},
 		{User: "blog", SocketBindAllow: []string{"tcp:80 tcp:443"}},
+		{User: "blog", Hidden: []string{"relative"}},
+		{User: "blog", Hidden: []string{"/var/lib/racksail:rw"}},
 	} {
 		if _, err := s.Entries(); err == nil {
 			t.Errorf("Entries(%+v) should fail", s)
 		}
+	}
+}
+
+// A hidden directory is an empty one the workload can't write to, which
+// what is bound inside it shows through.
+func TestSandboxHidesDirectories(t *testing.T) {
+	e, err := Sandbox{User: "blog", Hidden: []string{"/var/lib/racksail"}, BindReadOnlyPaths: []string{"/var/lib/racksail/ai/models"}}.Entries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(e, UnitEntry{"TemporaryFileSystem", "/var/lib/racksail:ro"}) || !slices.Contains(e, UnitEntry{"BindReadOnlyPaths", "/var/lib/racksail/ai/models"}) {
+		t.Errorf("entries = %v", e)
+	}
+	u := UnitFile{Sections: []UnitSection{{Name: "Service", Entries: append([]UnitEntry{{"ExecStart", "/usr/bin/true"}}, e...)}}}
+	if _, err := u.Render(); err != nil {
+		t.Error(err)
 	}
 }
 
