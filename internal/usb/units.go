@@ -1,0 +1,107 @@
+package usb
+
+import (
+	_ "embed"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// The units only a server that runs from a stick has. They come with the
+// image, so no installed server ever sees them.
+const (
+	StartUnit   = "racksail-usb-start.service"
+	KeepUnit    = "racksail-usb-keep.service"
+	keepPath    = "racksail-usb-keep.path"
+	keepTimer   = "racksail-usb-keep.timer"
+	sshDropIn   = system.UnitDir + "/ssh.service.d/racksail-usb.conf"
+	udevRule    = system.UdevRulesDir + "/90-racksail-usb.rules"
+	docs        = "https://vilanobeachflorida.github.io/racksail/admin/usb-stick/"
+	fromStick   = "boot=racksail"
+	startBudget = "20min"
+)
+
+//go:embed grub.cfg
+var grubConfig []byte
+
+// watched are the files and folders whose changes are kept. The others of
+// keptFiles are looked at every hour.
+var watched = []string{
+	"/etc/passwd", "/etc/shadow", "/etc/group", "/etc/gshadow", "/etc/subuid", "/etc/subgid",
+	"/etc/hostname", "/etc/hosts", "/etc/machine-id", "/etc/localtime", "/etc/default/keyboard", "/etc/default/locale",
+	"/etc/ssh", system.NetworkdDir, ConfigFile,
+}
+
+// Units renders the units, which run the racksail at binary.
+func Units(binary string) (map[string][]byte, error) {
+	files := map[string]system.UnitFile{}
+
+	// The data has to be in its place before anything uses the folders it
+	// is in: the journal, what makes users and temporary folders, and
+	// every service.
+	var start system.UnitFile
+	start.Section("Unit").Add("Description", "Racksail's data on its pool").Add("Documentation", docs).
+		Add("DefaultDependencies", "no").Add("ConditionKernelCommandLine", fromStick).
+		Add("Wants", "systemd-udevd.service systemd-udev-trigger.service").
+		Add("After", "systemd-remount-fs.service systemd-udevd.service systemd-udev-trigger.service systemd-modules-load.service").
+		Add("Before", "local-fs.target systemd-journal-flush.service systemd-tmpfiles-setup.service systemd-sysctl.service systemd-random-seed.service "+
+			"systemd-timesyncd.service systemd-tpm2-setup.service apparmor.service "+system.FirewallBootUnitName+" shutdown.target").
+		Add("Conflicts", "shutdown.target")
+	start.Section("Service").Add("Type", "oneshot").Add("RemainAfterExit", "yes").
+		Add("ExecStart", binary+" usb start").Add("TimeoutStartSec", startBudget)
+	start.Section("Install").Add("WantedBy", "local-fs.target")
+	files[StartUnit] = start
+
+	var keep system.UnitFile
+	keep.Section("Unit").Add("Description", "Keep this server's settings on its USB stick").Add("Documentation", docs).
+		Add("ConditionKernelCommandLine", fromStick).Add("After", StartUnit).
+		// It runs as often as files change, which is in bursts.
+		Add("StartLimitIntervalSec", "0")
+	keep.Section("Service").Add("Type", "oneshot").Add("ExecStart", binary+" usb keep")
+	files[KeepUnit] = keep
+
+	var watch system.UnitFile
+	watch.Section("Unit").Add("Description", "Watch the settings the USB stick keeps").Add("Documentation", docs).
+		Add("ConditionKernelCommandLine", fromStick).Add("After", StartUnit)
+	watch.Section("Path").Add("PathChanged", watched...).Add("Unit", KeepUnit)
+	watch.Section("Install").Add("WantedBy", "multi-user.target")
+	files[keepPath] = watch
+
+	var timer system.UnitFile
+	timer.Section("Unit").Add("Description", "Look for settings the USB stick lacks").Add("Documentation", docs).
+		Add("ConditionKernelCommandLine", fromStick)
+	timer.Section("Timer").Add("OnBootSec", "1min").Add("OnUnitActiveSec", "1h").Add("Unit", KeepUnit)
+	timer.Section("Install").Add("WantedBy", "timers.target")
+	files[keepTimer] = timer
+
+	out := make(map[string][]byte, len(files))
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		u := files[name]
+		raw, err := u.Render()
+		if err != nil {
+			return nil, fmt.Errorf("rendering %s: %w", name, err)
+		}
+		out[name] = raw
+	}
+	return out, nil
+}
+
+// EnabledUnits are the units of Units that start with the server.
+func EnabledUnits() []string { return []string{StartUnit, keepPath, keepTimer} }
+
+// OtherFiles are the rest of what only a server that runs from a stick has,
+// by path: the udev rule that writes what the stick missed as soon as it is
+// plugged in again, the network configuration of a server that has none of
+// its own yet, and what makes a new server's SSH keys, since the image
+// can't have any.
+func OtherFiles() map[string][]byte {
+	return map[string][]byte{
+		udevRule: []byte(system.GeneratedHeader + "\n" +
+			`ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="` + system.StickLabel + `", TAG+="systemd", ENV{SYSTEMD_WANTS}+="` + KeepUnit + "\"\n"),
+		DefaultNetworkFile: []byte("# Every wired port asks for an address until the server has a network\n# configuration of its own, whose files come before this one.\n" +
+			"[Match]\nType=ether\nKind=!*\n\n[Network]\nDHCP=yes\nIPv6AcceptRA=yes\nLinkLocalAddressing=ipv6\n\n[DHCPv4]\nUseDomains=yes\n"),
+		sshDropIn: []byte(system.GeneratedHeader + "\n[Service]\nExecStartPre=\nExecStartPre=/usr/bin/ssh-keygen -A\nExecStartPre=/usr/sbin/sshd -t\n"),
+	}
+}

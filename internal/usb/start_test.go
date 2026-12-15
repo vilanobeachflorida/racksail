@@ -1,0 +1,295 @@
+package usb
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+const (
+	testPool    = "0c3f5a6e-1111-4222-8333-444455556666"
+	poolDevice  = "/dev/disk/by-uuid/" + testPool
+	testCmdline = "BOOT_IMAGE=/images/1.2.3+20261215/vmlinuz boot=racksail racksail.stick=" + testUUID + " racksail.image=1.2.3+20261215 panic=30"
+)
+
+// newServer is a server as the boot script leaves it: the image's files,
+// and what the stick's settings put over them.
+func newServer(t *testing.T, cfg *Config) *machine {
+	t.Helper()
+	m := newMachine(t)
+	me := strings.TrimSpace(m.read("/etc/passwd"))
+	group := strings.TrimSpace(m.read("/etc/group"))
+	m.write("/etc/passwd", me+"\nnut:x:107:110::/var/lib/nut:/usr/sbin/nologin\n")
+	m.write("/etc/group", group+"\nsudo:x:27:\nshadow:x:"+fmt.Sprint(os.Getgid())+":\nnut:x:110:\n")
+	m.write("/etc/shadow", "root:!*:20000:0:99999:7:::\nnut:!:20000::::::\n")
+	m.write("/etc/racksail/racksail.toml", "# the image's\n")
+	m.write("/var/lib/dpkg/status", "Package: samba\n")
+	m.write("/var/lib/samba/private/secrets", "the image's")
+	m.write("/var/lib/apt/extended_states", "the image's")
+	m.write("/var/lib/racksail/README", "the image's")
+	m.write("/proc/meminfo", "MemTotal:        8000000 kB\n")
+	m.write("/etc/sysctl.d/README", "")
+	if err := os.MkdirAll(m.path("/usr/bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if cfg != nil {
+		data, err := cfg.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.write(ConfigFile, string(data))
+		m.write(accountsDir+"/passwd", "admin:x:1000:1000:Admin:/home/admin:/bin/bash\n")
+		m.write(accountsDir+"/shadow", "admin:$6$salt$hash:20000:0:99999:7:::\n")
+		m.write(accountsDir+"/group", "sudo:x:27:admin\nadmin:x:1000:\n")
+	}
+	return m
+}
+
+func btrfsPool() *Pool {
+	return &Pool{Name: "tank", Type: PoolBtrfs, FSType: "btrfs", UUID: testPool, Options: []string{"compress=zstd:1"}, Disks: []PoolDisk{{Serial: "WD-1"}, {Serial: "WD-2"}}}
+}
+
+// plug puts a pool's contents in a machine, as a disk that was in another.
+func (m *machine) plug(from string) {
+	m.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(m.path(poolDevice)), 0o755); err != nil {
+		m.t.Fatal(err)
+	}
+	if from == "" {
+		from = m.t.TempDir()
+	}
+	if err := os.Rename(from, m.path(poolDevice)); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+func begin(t *testing.T, m *machine, image string, wait time.Duration) State {
+	t.Helper()
+	var said []string
+	cmdline := strings.ReplaceAll(testCmdline, "1.2.3+20261215", image)
+	st, err := Start(t.Context(), m.sys, cmdline, wait, func(s string) { said = append(said, s) })
+	if err != nil {
+		t.Fatalf("starting: %v (it said %q)", err, said)
+	}
+	saved, ok, err := ReadState(t.Context(), m.sys.Files)
+	if err != nil || !ok || saved.Phase != st.Phase || saved.Image != image {
+		t.Errorf("the panel reads %+v, %v, %v", saved, ok, err)
+	}
+	return st
+}
+
+func TestStartNew(t *testing.T) {
+	m := newServer(t, nil)
+	if st := begin(t, m, "1.2.3+20261215", 0); st.Phase != PhaseNew || st.Stick != testUUID {
+		t.Errorf("a stick without settings starts as %+v", st)
+	}
+	if len(m.ran) != 0 {
+		t.Errorf("a new server ran %v", m.ran)
+	}
+	if !strings.Contains(m.read(system.KernelSysctlFile), "nf_conntrack_max = 499968") {
+		t.Errorf("the kernel's settings don't fit 8 GB:\n%s", m.read(system.KernelSysctlFile))
+	}
+	// Only a server that started from a stick does any of this.
+	if _, err := Start(t.Context(), m.sys, "BOOT_IMAGE=/vmlinuz root=UUID=1 ro quiet", 0, func(string) {}); err == nil {
+		t.Error("an installed server was started as one that runs from a stick")
+	}
+}
+
+func TestStartWithPool(t *testing.T) {
+	m := newServer(t, &Config{Admin: "admin", Pool: btrfsPool()})
+	m.plug("")
+	if st := begin(t, m, "1.2.3+20261215", time.Second); st.Phase != PhaseReady || st.Degraded {
+		t.Errorf("started as %+v", st)
+	}
+	if !slices.ContainsFunc(m.ran, func(l string) bool {
+		return l == "/usr/bin/mount -t btrfs -o noatime,compress=zstd:1 -- "+poolDevice+" "+poolDir
+	}) {
+		t.Errorf("the pool was mounted otherwise:\n%s", strings.Join(m.ran, "\n"))
+	}
+	data := poolDir + "/" + dataFolder
+	// The first start with a pool copies what the image has there.
+	if got := m.read(data + "/var-lib/samba/private/secrets"); got != "the image's" {
+		t.Errorf("Samba's folder on the pool holds %q", got)
+	}
+	// What describes the image's packages and what has a folder of its own
+	// stays out.
+	for _, p := range []string{"/var-lib/dpkg/status", "/var-lib/racksail/README"} {
+		if _, err := os.Stat(m.path(data + p)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is on the pool (%v)", p, err)
+		}
+	}
+	if got := m.read(data + "/var-lib-racksail/README"); got != "the image's" {
+		t.Errorf("Racksail's folder on the pool holds %q", got)
+	}
+	if !strings.Contains(m.read("/etc/passwd"), "\nadmin:x:1000:1000:") && !strings.HasPrefix(m.read("/etc/passwd"), "admin:x:1000:1000:") {
+		t.Errorf("the administrator can't sign in:\n%s", m.read("/etc/passwd"))
+	}
+	if !strings.Contains(m.read(data+"/accounts/shadow"), "admin:$6$salt$hash:") {
+		t.Error("the pool doesn't keep the accounts")
+	}
+	// Each folder is mounted, those in others after them, and the image's
+	// own go back on top.
+	var binds []string
+	for _, l := range m.ran {
+		if rest, ok := strings.CutPrefix(l, "/usr/bin/mount -t none -o bind -- "); ok {
+			binds = append(binds, rest)
+		}
+	}
+	order := []string{
+		poolDir + "/.racksail " + dataDir, "/ " + rootDir, dataDir + "/var-lib /var/lib", dataDir + "/var-lib-racksail /var/lib/racksail",
+		dataDir + "/etc-racksail /etc/racksail", rootDir + "/var/lib/dpkg /var/lib/dpkg",
+	}
+	at := -1
+	for _, want := range order {
+		i := slices.Index(binds, want)
+		if i <= at {
+			t.Errorf("%q isn't mounted in its turn:\n%s", want, strings.Join(binds, "\n"))
+		}
+		at = i
+	}
+
+	// The server changes its data and gives a number to a new user, and is
+	// then started with a newer image, which has other files and users.
+	disk := m.path(poolDir)
+	m.write(data+"/var-lib/samba/private/secrets", "the server's")
+	accounts := m.read("/etc/passwd") + "redis:x:108:111::/var/lib/redis:/usr/sbin/nologin\n"
+	m.write(data+"/accounts/passwd", accounts)
+	m.write(data+"/accounts/group", m.read("/etc/group")+"redis:x:111:\n")
+
+	m = newServer(t, &Config{Admin: "admin", Pool: btrfsPool()})
+	m.write("/etc/passwd", m.read("/etc/passwd")+"fresh:x:108:111::/var/lib/fresh:/usr/sbin/nologin\n")
+	m.write("/etc/group", m.read("/etc/group")+"fresh:x:111:\n")
+	m.write("/var/lib/fresh/state", "new in this image")
+	m.write("/var/lib/samba/private/other", "new in this image")
+	m.reply = func(line string) (string, error) {
+		if strings.HasPrefix(line, progFind) {
+			if line != `/usr/bin/find / -xdev ( -uid 108 -o -gid 111 ) -printf %U %G %m %y %p\0` {
+				t.Errorf("looked for files with %s", line)
+			}
+			return "", nil
+		}
+		return "", nil
+	}
+	m.plug(disk)
+	if st := begin(t, m, "1.3.0+20270110", time.Second); st.Phase != PhaseReady {
+		t.Errorf("started as %+v", st)
+	}
+	if got := m.read(data + "/var-lib/samba/private/secrets"); got != "the server's" {
+		t.Errorf("a new image put %q over the server's data", got)
+	}
+	for _, p := range []string{"/var-lib/fresh/state", "/var-lib/samba/private/other"} {
+		if got := m.read(data + p); got != "new in this image" {
+			t.Errorf("%s is %q", p, got)
+		}
+	}
+	if got := m.read("/etc/passwd"); !strings.Contains(got, "redis:x:108:111:") || !strings.Contains(got, "fresh:x:999:999:") {
+		t.Errorf("the users are:\n%s", got)
+	}
+	if got := m.read(data + "/image"); got != "1.3.0+20270110\n" {
+		t.Errorf("the pool has seen the image %q", got)
+	}
+}
+
+func TestStartWithoutPool(t *testing.T) {
+	m := newServer(t, &Config{Admin: "admin", Pool: btrfsPool()})
+	st := begin(t, m, "1.2.3+20261215", 0)
+	if st.Phase != PhaseWaiting || st.Problem != "" || st.Pool == nil || len(st.Pool.Disks) != 2 {
+		t.Errorf("without its pool the server starts as %+v", st)
+	}
+	// The administrator signs in to see what is wrong.
+	if got := m.read("/etc/passwd"); !strings.Contains(got, "admin:x:1000:1000:") || !strings.Contains(got, "nut:x:107:") {
+		t.Errorf("the users are:\n%s", got)
+	}
+	// Nothing it does now is worth keeping, and the stick stays as it is.
+	m.ran = nil
+	if err := Keep(t.Context(), m.sys); err != nil || len(m.ran) != 0 {
+		t.Errorf("a server without its data kept something: %v, %v", m.ran, err)
+	}
+}
+
+func TestStartDegraded(t *testing.T) {
+	m := newServer(t, &Config{Pool: btrfsPool()})
+	m.plug("")
+	m.reply = func(line string) (string, error) {
+		if strings.HasPrefix(line, progBtrfs+" device ready") {
+			return "", errors.New("a disk is missing")
+		}
+		return "", nil
+	}
+	if st := begin(t, m, "1.2.3+20261215", 0); st.Phase != PhaseReady || !st.Degraded {
+		t.Errorf("a mirror short a disk starts as %+v", st)
+	}
+	if !slices.ContainsFunc(m.ran, func(l string) bool { return strings.Contains(l, "-o noatime,compress=zstd:1,degraded -- ") }) {
+		t.Errorf("the pool was mounted otherwise:\n%s", strings.Join(m.ran, "\n"))
+	}
+}
+
+// An array that lacks a disk waits for it under a name of the kernel's
+// until it is told to go on without.
+func TestStartDegradedArray(t *testing.T) {
+	const array = "9d2e9a1c:7a1b5c3d:0e1f2a3b:4c5d6e7f"
+	m := newServer(t, &Config{Pool: &Pool{Name: "tank", Type: PoolMD, FSType: "xfs", UUID: testPool, Array: array}})
+	m.write("/proc/mdstat", "Personalities : [raid1]\nmd126 : inactive sdd1[1](S)\n      1 blocks\n\nmd127 : inactive sdb1[1](S)\n      976630464 blocks super 1.2\n\nunused devices: <none>\n")
+	disk := t.TempDir()
+	m.reply = func(line string) (string, error) {
+		switch {
+		case strings.HasPrefix(line, progMdadm+" --examine --scan"):
+			return "ARRAY /dev/md/other level=raid1 num-devices=2 UUID=00000000:00000000:00000000:00000001 name=nas:other\n   devices=/dev/sdd1\n" +
+				"ARRAY /dev/md/tank level=raid1 num-devices=2 UUID=" + array + " name=nas:tank\n   devices=/dev/sdb1\n", nil
+		case strings.HasPrefix(line, progMdadm+" --assemble"):
+			m.plug(disk)
+		}
+		return "", nil
+	}
+	if st := begin(t, m, "1.2.3+20261215", 0); st.Phase != PhaseReady || !st.Degraded {
+		t.Errorf("a mirror short a disk starts as %+v", st)
+	}
+	var got []string
+	for _, l := range m.ran {
+		if strings.HasPrefix(l, progMdadm+" --stop") || strings.HasPrefix(l, progMdadm+" --assemble") {
+			got = append(got, l)
+		}
+	}
+	// Only the data pool's own array is touched.
+	want := []string{progMdadm + " --stop /dev/md127", progMdadm + " --assemble /dev/md/tank --uuid=" + array + " --run -- /dev/sdb1"}
+	if !slices.Equal(got, want) {
+		t.Errorf("ran %q, want %q", got, want)
+	}
+}
+
+func TestStartZFS(t *testing.T) {
+	const guid = "1234567890123456789"
+	m := newServer(t, &Config{Pool: &Pool{Name: "tank", Type: PoolZFS, FSType: "zfs", UUID: guid}})
+	listed := 0
+	m.reply = func(line string) (string, error) {
+		if line == progZpool+" import -d /dev/disk/by-id" {
+			listed++
+			state := "DEGRADED"
+			if listed > 1 {
+				state = "ONLINE"
+			}
+			return "   pool: tank\n     id: " + guid + "\n  state: " + state + "\n config:\n\n\ttank  " + state + "\n", nil
+		}
+		return "", nil
+	}
+	if err := os.MkdirAll(m.path("tank/racksail"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st := begin(t, m, "1.2.3+20261215", 5*time.Second)
+	if st.Phase != PhaseReady || st.Degraded || listed != 2 {
+		t.Errorf("started as %+v after looking %d times, not waiting for the second disk", st, listed)
+	}
+	for _, want := range []string{progModprobe + " zfs", progZpool + " import -N -f -o cachefile=none -d /dev/disk/by-id -- " + guid,
+		progMount + " -t zfs -- tank/racksail " + dataDir} {
+		if !slices.Contains(m.ran, want) {
+			t.Errorf("%q wasn't run:\n%s", want, strings.Join(m.ran, "\n"))
+		}
+	}
+}
