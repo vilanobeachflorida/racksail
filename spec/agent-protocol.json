@@ -6469,7 +6469,7 @@
             "type": "integer"
           },
           "transport": {
-            "description": "sata, nvme, usb, sas, virtio or scsi",
+            "description": "sata, nvme, usb, sas or virtio",
             "type": "string"
           }
         },

@@ -157,6 +157,16 @@ type Disk struct {
 	System bool `json:"system"`
 }
 
+// Fact is what the machine's facts say of the disk. The facts are made from
+// the inventory's disks, so a disk has the same serial in both, which is how
+// a disk picked from the inventory is found again when a change is planned.
+func (d Disk) Fact() DiskFact {
+	return DiskFact{
+		Name: d.Name, Model: d.Model, Serial: d.Serial, SizeBytes: d.SizeBytes,
+		Rotational: d.Rotational, Removable: d.Removable, Transport: d.Transport, ByID: d.ByID,
+	}
+}
+
 // Partition is a partition of a disk.
 type Partition struct {
 	Name        string   `json:"name"`

@@ -270,7 +270,7 @@ func (f *facts) Facts(ctx context.Context) (system.MachineFacts, error) {
 			facts.CPU.VirtualizationType = "arm64"
 		}
 	}
-	facts.Disks = f.disks()
+	facts.Disks = f.disks(ctx)
 	facts.NICs = f.nics()
 	facts.PCI, facts.USB, facts.Hugepages = f.pciDevices(), f.usbDevices(), f.hugepages()
 	if entries, err := os.ReadDir(f.h.path("/sys/class/iommu")); err == nil && len(entries) > 0 {
@@ -387,59 +387,31 @@ func parseCPUInfo(data []byte) system.CPUInfo {
 // skippedBlockDevices are block devices that aren't disks.
 var skippedBlockDevices = []string{"loop", "ram", "zram", "dm-", "md", "sr", "fd", "nbd", "zd"}
 
-// disks lists the machine's disks from sysfs.
-func (f *facts) disks() []system.DiskFact {
-	entries, err := os.ReadDir(f.h.path("/sys/block"))
+// disks lists the machine's disks from the listing the inventory reads, so a
+// disk has the same serial in both: sysfs has one only for an NVMe disk, and
+// the udev property that holds it differs from bus to bus. It lists none
+// when lsblk fails, which whoever looks for a disk has to tell from a server
+// whose disks are gone.
+func (f *facts) disks(ctx context.Context) []system.DiskFact {
+	d := &disks{f.h}
+	// The facts are read for every plan, so lsblk takes what udev knows and
+	// leaves the disks alone: reading one that is failing can take minutes.
+	out, err := d.lsblk(ctx, "--properties-by", "udev")
 	if err != nil {
 		return nil
 	}
-	var out []system.DiskFact
-	ids := (&disks{f.h}).diskIDs()
-	for _, e := range entries {
-		name := e.Name()
-		if slices.ContainsFunc(skippedBlockDevices, func(p string) bool { return strings.HasPrefix(name, p) }) {
-			continue
-		}
-		dir := path.Join("/sys/block", name)
-		d := system.DiskFact{
-			Name:       name,
-			SizeBytes:  atoi64(f.read(dir+"/size")) * 512,
-			Rotational: f.read(dir+"/queue/rotational") == "1",
-			Removable:  f.read(dir+"/removable") == "1",
-			Model:      f.read(dir + "/device/model"),
-			Serial:     f.read(dir + "/device/serial"),
-			ByID:       ids[name],
-		}
-		if d.SizeBytes == 0 {
-			continue
-		}
-		if target, err := filepath.EvalSymlinks(f.h.path(dir)); err == nil {
-			d.Transport = transportOf(name, filepath.ToSlash(target))
-		} else {
-			d.Transport = transportOf(name, "")
-		}
-		out = append(out, d)
+	list, err := parseLsblk(out, d.diskIDs(), lsblkDisk)
+	if err != nil {
+		return nil
 	}
-	return out
-}
-
-// transportOf guesses how a disk is attached from its sysfs path.
-func transportOf(name, devicePath string) string {
-	switch {
-	case strings.HasPrefix(name, "nvme"):
-		return "nvme"
-	case strings.Contains(devicePath, "/usb"):
-		return "usb"
-	case strings.HasPrefix(name, "vd") || strings.Contains(devicePath, "/virtio"):
-		return "virtio"
-	case strings.Contains(devicePath, "/ata"):
-		return "sata"
-	case strings.Contains(devicePath, "/sas") || strings.Contains(devicePath, "/end_device"):
-		return "sas"
-	case strings.HasPrefix(name, "sd"):
-		return "scsi"
+	var facts []system.DiskFact
+	for _, disk := range list {
+		if !slices.ContainsFunc(skippedBlockDevices, func(p string) bool { return strings.HasPrefix(disk.Name, p) }) {
+			facts = append(facts, disk.Fact())
+		}
 	}
-	return ""
+	slices.SortFunc(facts, func(a, b system.DiskFact) int { return strings.Compare(a.Name, b.Name) })
+	return facts
 }
 
 // nics lists the network interfaces backed by a device.

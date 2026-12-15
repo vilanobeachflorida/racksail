@@ -195,10 +195,11 @@ func (d *disks) Optical(ctx context.Context) ([]system.Disk, error) {
 	return parseLsblk(out, d.diskIDs(), lsblkROM)
 }
 
-// lsblk prints the block devices as the JSON tree parseLsblk reads.
-func (d *disks) lsblk(ctx context.Context) ([]byte, error) {
-	return d.h.exec(ctx, progLsblk, "--json", "--bytes", "--tree",
-		"--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,WWN,ROTA,TRAN,RM,FSTYPE,LABEL,UUID,PARTUUID,PARTN,MOUNTPOINTS")
+// lsblk prints the block devices as the JSON tree parseLsblk reads, with
+// more options if any are given.
+func (d *disks) lsblk(ctx context.Context, options ...string) ([]byte, error) {
+	return d.h.exec(ctx, progLsblk, append(options, "--json", "--bytes", "--tree",
+		"--output", "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,WWN,ROTA,TRAN,RM,FSTYPE,LABEL,UUID,PARTUUID,PARTN,MOUNTPOINTS")...)
 }
 
 var diskNamePattern = lazyregexp.New(`^[a-z][a-z0-9]{1,31}$`)

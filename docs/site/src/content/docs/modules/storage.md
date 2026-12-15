@@ -19,6 +19,8 @@ Each of these shows on the overview and in the attention inbox, and goes out as 
 
 A disk's page shows its temperature, how long it has run, its sector counts, its latest self-test and its SMART attributes. **Short test** and **Long test** start a self-test, which the disk runs while it keeps working. **Edit** sets what you call the disk, its own temperature limits, and **Spin-down**: after how many idle minutes hd-idle spins it down. A parity pool reads only the disk that holds the file you open, so the others can sleep.
 
+Racksail tells disks apart by their serial numbers, so a disk you move to another port stays the same disk. Some USB docks give every disk in them the same number. Racksail then does nothing to any of those disks, since it can't tell which one you mean: keep only one of them in the dock, or connect the others another way, such as by SATA.
+
 ### Burning in a new disk
 
 Disks that fail early usually fail in their first hours. **Start burn-in** on a new disk's page writes four test patterns across the whole disk and reads each back, then runs a long self-test, and compares the disk's SMART counters before and after. It destroys everything on the disk, so it only runs on a disk nothing uses, and asks for the serial number. One pass over a 4 TB disk takes two to three days; a job follows the test and tells you whether the disk passed. **Stop burn-in** ends it early.

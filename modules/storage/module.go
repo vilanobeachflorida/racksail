@@ -11,7 +11,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
-	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 //go:embed manifest.yaml
@@ -146,9 +145,4 @@ func poolOfDisk(ctx context.Context, rd store.Reader, serial string) (*store.Obj
 		}
 	}
 	return nil, nil
-}
-
-// diskFacts returns what the server says of a disk, by serial.
-func diskFacts(facts system.MachineFacts, serial string) (system.DiskFact, bool) {
-	return findFact(facts, serial)
 }

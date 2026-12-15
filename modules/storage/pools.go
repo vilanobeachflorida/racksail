@@ -36,22 +36,36 @@ type member struct {
 }
 
 // members finds a pool's disks in the server. A pool that was never set up
-// needs all of them; one that runs carries on without the missing ones.
+// needs all of them; one that runs carries on without the missing ones, but
+// not when the server can't say which disks it has or which one is meant:
+// the pool then stays as it is until it can.
 func members(obj *store.Object[PoolSpec, PoolStatus], facts system.MachineFacts) ([]member, error) {
 	out := make([]member, 0, len(obj.Spec.Disks))
 	for _, d := range obj.Spec.Disks {
 		mb := member{PoolDisk: d}
-		if f, ok := diskFacts(facts, d.Serial); ok && f.ByID != "" {
+		f, err := poolFact(facts, d.Serial)
+		switch {
+		case err == nil:
 			mb.Fact, mb.Device = f, memberDevice(f.ByID, d.Partition)
 			if d.Encrypted {
 				mb.Raw, mb.Device = mb.Device, system.CryptByID(cryptName(obj.Spec.Name, d.Serial))
 			}
-		} else if obj.Status.ObservedGeneration == 0 {
-			return nil, ErrDiskMissing.New("serial", d.Serial)
+		case !ErrDiskMissing.Is(err) || obj.Status.ObservedGeneration == 0:
+			return nil, err
 		}
 		out = append(out, mb)
 	}
 	return out, nil
+}
+
+// poolFact finds a disk for a pool, which names its disks by their links
+// under /dev/disk/by-id: one without a link isn't there for it.
+func poolFact(facts system.MachineFacts, serial string) (system.DiskFact, error) {
+	f, err := findFact(facts, serial)
+	if err == nil && f.ByID == "" {
+		return f, ErrDiskMissing.New("serial", serial)
+	}
+	return f, err
 }
 
 // poolKey is the key a pool's encrypted disks open with.
@@ -1232,9 +1246,9 @@ func withSpec(spec PoolSpec, s ...agent.Step) (reconcile.ActionPlan, error) {
 
 // newDisk checks a disk joining a pool: in the server, and in no pool.
 func newDisk(ctx context.Context, rd store.Reader, facts system.MachineFacts, serial string) (system.DiskFact, error) {
-	f, ok := diskFacts(facts, serial)
-	if !ok || f.ByID == "" {
-		return system.DiskFact{}, ErrDiskMissing.New("serial", serial)
+	f, err := poolFact(facts, serial)
+	if err != nil {
+		return system.DiskFact{}, err
 	}
 	p, err := poolOfDisk(ctx, rd, serial)
 	if err != nil {

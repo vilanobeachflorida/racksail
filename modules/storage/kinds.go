@@ -20,6 +20,8 @@ var (
 	ErrConfirm        = i18n.Define("storage.confirm_mismatch", http.StatusUnprocessableEntity, "Type {expected} to confirm.")
 	ErrDiskInPool     = i18n.Define("storage.disk_in_pool", http.StatusConflict, "The disk {serial} is in the pool {pool}.")
 	ErrDiskMissing    = i18n.Define("storage.disk_missing", http.StatusConflict, "The disk {serial} isn't in this server.")
+	ErrDisksUnread    = i18n.Define("storage.disks_unread", http.StatusServiceUnavailable, "This server's disks couldn't be listed just now, so nothing was changed. Try again in a moment.")
+	ErrSameSerial     = i18n.Define("storage.same_serial", http.StatusConflict, "More than one disk in this server has the serial number {serial}, as in some USB docks, so Racksail can't tell them apart. Unplug the others, or connect them another way.")
 	ErrNotForType     = i18n.Define("storage.not_for_type", http.StatusUnprocessableEntity, "A {type} pool can't do that: {reason}.")
 	ErrPoolReadOnly   = i18n.Define("storage.pool_read_only", http.StatusConflict, "The pool {pool} is read-only. Make it writable first.")
 	ErrPoolWritable   = i18n.Define("storage.pool_writable", http.StatusConflict, "The pool {pool} is writable already.")

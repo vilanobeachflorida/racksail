@@ -102,7 +102,7 @@ type DiskFact struct {
 	SizeBytes  int64  `json:"sizeBytes"`
 	Rotational bool   `json:"rotational"`
 	Removable  bool   `json:"removable"`
-	Transport  string `json:"transport,omitempty" doc:"sata, nvme, usb, sas, virtio or scsi"`
+	Transport  string `json:"transport,omitempty" doc:"sata, nvme, usb, sas or virtio"`
 	// ByID is the disk's link under /dev/disk/by-id, which names it
 	// whatever order the kernel finds the disks in.
 	ByID string `json:"byId,omitempty" doc:"The disk's link under /dev/disk/by-id"`

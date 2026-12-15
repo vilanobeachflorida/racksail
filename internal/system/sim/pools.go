@@ -1807,17 +1807,13 @@ func (c simTasks) PowerState(ctx context.Context, name string) (string, error) {
 
 // AddDisk puts a disk in the simulated server, as plugging one in does.
 // A disk may come with partitions and filesystems, as one moved in from
-// another server does.
+// another server does. Two may have one serial, as in some USB docks, when
+// their links under /dev/disk/by-id tell them apart.
 func (m *Machine) AddDisk(d system.Disk) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if d.Name == "" || d.SizeBytes <= 0 || d.Serial == "" {
 		return invalid("a disk needs a name, a serial and a size")
-	}
-	for _, other := range m.disks {
-		if other.Name == d.Name || other.Serial == d.Serial {
-			return fmt.Errorf("disk %s: %w", d.Name, system.ErrExists)
-		}
 	}
 	if d.Path == "" {
 		d.Path = "/dev/" + d.Name
@@ -1828,6 +1824,11 @@ func (m *Machine) AddDisk(d system.Disk) error {
 			bus = "nvme"
 		}
 		d.ByID = system.DiskByIDDir + "/" + bus + "-" + strings.ReplaceAll(d.Model, " ", "_") + "_" + d.Serial
+	}
+	for _, other := range m.disks {
+		if other.Name == d.Name || other.ByID == d.ByID {
+			return fmt.Errorf("disk %s: %w", d.Name, system.ErrExists)
+		}
 	}
 	if d.Transport == "" {
 		d.Transport = "sata"

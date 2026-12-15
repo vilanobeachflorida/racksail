@@ -5,6 +5,7 @@
   "error.storage.confirm_mismatch": "Type {expected} to confirm.",
   "error.storage.disk_in_pool": "The disk {serial} is in the pool {pool}.",
   "error.storage.disk_missing": "The disk {serial} isn't in this server.",
+  "error.storage.disks_unread": "This server's disks couldn't be listed just now, so nothing was changed. Try again in a moment.",
   "error.storage.encrypted_pool": "The disks of {pool} are encrypted. Give the key the old server opened them with to take them in.",
   "error.storage.key_missing": "The key that opens the encrypted disks of {pool} is missing. Give it again on the pool's page.",
   "error.storage.no_copy": "Nothing else in the pool {pool} kept a copy of what was on {serial}, so it can't be rebuilt. Copy what is left elsewhere and restore the rest from a backup.",
@@ -21,6 +22,7 @@
   "error.storage.pool_read_only": "The pool {pool} is read-only. Make it writable first.",
   "error.storage.pool_writable": "The pool {pool} is writable already.",
   "error.storage.run_failed": "{run} failed. The job's log says why.",
+  "error.storage.same_serial": "More than one disk in this server has the serial number {serial}, as in some USB docks, so Racksail can't tell them apart. Unplug the others, or connect them another way.",
   "error.storage.volume_owned": "The volume {volume} keeps the data of the {kind} {owner}, which still uses it. Delete the {kind} instead: the volume goes with it, or stays as a kept volume if the {kind} keeps its data.",
   "error.storage.zfs_not_allowed": "ZFS isn't allowed yet. Allow it in the storage settings, which explain the Secure Boot step first."
 }

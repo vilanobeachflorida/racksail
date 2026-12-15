@@ -254,13 +254,27 @@ func memberDevice(byID string, partition int) string {
 }
 
 // findFact finds a disk by its serial among what the server says of its
-// disks.
-func findFact(facts system.MachineFacts, serial string) (system.DiskFact, bool) {
-	i := slices.IndexFunc(facts.Disks, func(d system.DiskFact) bool { return d.Serial == serial })
-	if i < 0 {
-		return system.DiskFact{}, false
+// disks. A pool formats what it finds, so it has to be the one disk that is
+// meant, and not another: some USB docks give every disk in them the same
+// serial. Nor are the disks gone when the server says it has none at all,
+// since it runs from one: they couldn't be listed.
+func findFact(facts system.MachineFacts, serial string) (system.DiskFact, error) {
+	if len(facts.Disks) == 0 {
+		return system.DiskFact{}, ErrDisksUnread.New()
 	}
-	return facts.Disks[i], true
+	var found []system.DiskFact
+	for _, d := range facts.Disks {
+		if d.Serial == serial {
+			found = append(found, d)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return system.DiskFact{}, ErrDiskMissing.New("serial", serial)
+	case 1:
+		return found[0], nil
+	}
+	return system.DiskFact{}, ErrSameSerial.New("serial", serial)
 }
 
 // defaultSlots names a parity pool's disks that have no slot: disk1 and on

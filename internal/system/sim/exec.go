@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -123,11 +124,9 @@ func (f simFacts) Facts(ctx context.Context) (system.MachineFacts, error) {
 		facts.FQDN = fqdn
 	}
 	for _, d := range m.disks {
-		facts.Disks = append(facts.Disks, system.DiskFact{
-			Name: d.Name, Model: d.Model, Serial: d.Serial, SizeBytes: d.SizeBytes,
-			Rotational: d.Rotational, Removable: d.Removable, Transport: d.Transport, ByID: d.ByID,
-		})
+		facts.Disks = append(facts.Disks, d.Fact())
 	}
+	slices.SortFunc(facts.Disks, func(a, b system.DiskFact) int { return strings.Compare(a.Name, b.Name) })
 	for _, ifc := range m.ifaces {
 		if ifc.Type != "ether" {
 			continue

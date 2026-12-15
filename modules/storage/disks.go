@@ -36,7 +36,12 @@ func (r *diskReconciler) spinDownSteps(ctx context.Context, rd store.Reader, fac
 		if d.ID == leaving || d.Spec.SpinDownMinutes <= 0 {
 			continue
 		}
-		if f, ok := diskFacts(facts, d.Spec.Serial); ok && f.ByID != "" && f.Rotational {
+		f, err := findFact(facts, d.Spec.Serial)
+		if ErrDisksUnread.Is(err) {
+			return nil, err
+		}
+		// A disk that isn't here, or can't be told from another, spins on.
+		if err == nil && f.ByID != "" && f.Rotational {
 			list = append(list, system.SpinDownDisk{Device: f.ByID, IdleMinutes: d.Spec.SpinDownMinutes})
 		}
 	}
@@ -93,7 +98,7 @@ func (r *diskReconciler) Plan(ctx context.Context, obj *store.Object[DiskSpec, D
 	}
 	steps = append(steps, spin...)
 	steps = append(steps, agent.ListDisks.Titled("List the disks", agent.Empty{}))
-	if f, ok := diskFacts(req.Facts, obj.Spec.Serial); ok {
+	if f, err := findFact(req.Facts, obj.Spec.Serial); err == nil {
 		steps = append(steps,
 			agent.ReadDiskState.Titled("Read the health of "+f.Name, agent.DiskInput{Name: f.Name}),
 			agent.BurnInStatus.Titled("Read the burn-in of "+f.Name, agent.DiskInput{Name: f.Name}))
@@ -302,9 +307,9 @@ func (r *diskReconciler) PlanAction(ctx context.Context, req reconcile.ActionReq
 	if err != nil {
 		return reconcile.ActionPlan{}, err
 	}
-	fact, present := diskFacts(req.Facts, obj.Spec.Serial)
-	if !present {
-		return reconcile.ActionPlan{}, ErrDiskMissing.New("serial", obj.Spec.Serial)
+	fact, err := findFact(req.Facts, obj.Spec.Serial)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
 	}
 	smart, err := r.m.install(ctx, req.Read, "smartmontools")
 	if err != nil {
@@ -383,9 +388,9 @@ func (r *diskReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRe
 	if err != nil {
 		return nil, err
 	}
-	fact, ok := diskFacts(req.Facts, obj.Spec.Serial)
-	if !ok {
-		return nil, ErrDiskMissing.New("serial", obj.Spec.Serial)
+	fact, err := findFact(req.Facts, obj.Spec.Serial)
+	if err != nil {
+		return nil, err
 	}
 	job, err := r.m.startBurnInJob(ctx, obj, fact.Name, max(1, in.Passes))
 	if err != nil {

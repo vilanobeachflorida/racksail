@@ -33,20 +33,6 @@ func TestFactsHardware(t *testing.T) {
 	write(t, root, "/proc/cpuinfo", "processor\t: 0\nvendor_id\t: AuthenticAMD\nmodel name\t: AMD EPYC\nphysical id\t: 0\ncore id\t: 0\nflags\t: fpu sse2 svm aes avx2\n\n"+
 		"processor\t: 1\nvendor_id\t: AuthenticAMD\nmodel name\t: AMD EPYC\nphysical id\t: 1\ncore id\t: 0\nflags\t: fpu sse2 svm aes avx2\n")
 	write(t, root, "/sys/class/tpm/tpm0/tpm_version_major", "2\n")
-	// Disks: an NVMe drive, a SATA disk behind ata, a loop device and a
-	// partition-less zram device that aren't disks.
-	write(t, root, "/sys/devices/pci0000:00/0000:00:01.0/nvme/nvme0/nvme0n1/size", "1000215216\n")
-	write(t, root, "/sys/devices/pci0000:00/0000:00:01.0/nvme/nvme0/nvme0n1/queue/rotational", "0\n")
-	write(t, root, "/sys/devices/pci0000:00/0000:00:01.0/nvme/nvme0/nvme0n1/removable", "0\n")
-	write(t, root, "/sys/devices/pci0000:00/0000:00:01.0/nvme/nvme0/nvme0n1/device/model", "Samsung SSD 990 PRO\n")
-	write(t, root, "/sys/devices/pci0000:00/0000:00:01.0/nvme/nvme0/nvme0n1/device/serial", "S6Z1NJ0W123\n")
-	write(t, root, "/sys/devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda/size", "7814037168\n")
-	write(t, root, "/sys/devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda/queue/rotational", "1\n")
-	write(t, root, "/sys/devices/virtual/block/loop0/size", "100\n")
-	os.MkdirAll(filepath.Join(root, "sys/block"), 0o755)
-	os.Symlink("../devices/pci0000:00/0000:00:01.0/nvme/nvme0/nvme0n1", filepath.Join(root, "sys/block/nvme0n1"))
-	os.Symlink("../devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda", filepath.Join(root, "sys/block/sda"))
-	os.Symlink("../devices/virtual/block/loop0", filepath.Join(root, "sys/block/loop0"))
 	// NICs: one with a device and a driver, and a bridge without a device.
 	write(t, root, "/sys/devices/pci0000:00/0000:00:03.0/net/enp3s0/address", "52:54:00:aa:bb:cc\n")
 	write(t, root, "/sys/devices/pci0000:00/0000:00:03.0/net/enp3s0/operstate", "up\n")
@@ -70,22 +56,127 @@ func TestFactsHardware(t *testing.T) {
 	if !facts.TPM || facts.TPMVersion != "2" {
 		t.Errorf("tpm = %v %q", facts.TPM, facts.TPMVersion)
 	}
-	if len(facts.Disks) != 2 {
-		t.Fatalf("disks = %+v", facts.Disks)
-	}
-	nvme, sda := facts.Disks[0], facts.Disks[1]
-	if nvme.Name != "nvme0n1" || nvme.Transport != "nvme" || nvme.Model != "Samsung SSD 990 PRO" || nvme.SizeBytes != 1000215216*512 || nvme.Rotational {
-		t.Errorf("nvme = %+v", nvme)
-	}
-	if sda.Transport != "sata" || !sda.Rotational {
-		t.Errorf("sda = %+v", sda)
-	}
 	if len(facts.NICs) != 1 || facts.NICs[0] != (system.NICFact{Name: "enp3s0", MAC: "52:54:00:aa:bb:cc", Driver: "ixgbe", SpeedMbps: 10000, Up: true}) {
 		t.Errorf("nics = %+v", facts.NICs)
 	}
 	arm := parseCPUInfo([]byte("processor\t: 0\nFeatures\t: fp asimd aes\nCPU implementer\t: 0xc0\n\nprocessor\t: 1\nFeatures\t: fp asimd aes\n"))
 	if arm.Vendor != "Ampere" || arm.Threads != 2 || arm.Sockets != 1 || !slices.Equal(arm.Flags, []string{"fp", "asimd", "aes"}) || arm.Virtualization {
 		t.Errorf("arm64 cpu = %+v", arm)
+	}
+}
+
+// busesLsblk is lsblk's listing, shortened, of a Debian 13 server with a disk
+// on each bus, two disks in a USB dock that gives both its own serial, and
+// devices that aren't disks. Where udev keeps the serials differs: a SAS
+// disk's is ID_SCSI_SERIAL, with the WWN in ID_SERIAL_SHORT, which has the
+// SATA, USB and NVMe disks' serials, and a virtio disk's is ID_SERIAL.
+const busesLsblk = `{"blockdevices": [
+{"name":"loop0","path":"/dev/loop0","type":"loop","size":51200,"model":null,"serial":null,"wwn":null,"rota":false,"tran":null,"rm":false},
+{"name":"sda","path":"/dev/sda","type":"disk","size":1073741824,"model":"QEMU HARDDISK","serial":"VSCSISERIAL1","wwn":null,"rota":true,"tran":null,"rm":false},
+{"name":"sdb","path":"/dev/sdb","type":"disk","size":1073741824,"model":"QEMU HARDDISK","serial":"SASSERIAL1","wwn":"0x5000c500a1b2c3d4","rota":true,"tran":"sas","rm":false},
+{"name":"sdc","path":"/dev/sdc","type":"disk","size":1073741824,"model":"QEMU HARDDISK","serial":"proto1","wwn":null,"rota":true,"tran":"sata","rm":false},
+{"name":"sde","path":"/dev/sde","type":"disk","size":1073741824,"model":"QEMU HARDDISK","serial":"USBSERIAL1","wwn":null,"rota":true,"tran":"usb","rm":false},
+{"name":"sdf","path":"/dev/sdf","type":"disk","size":1073741824,"model":"QEMU HARDDISK","serial":"DOCK0001","wwn":null,"rota":true,"tran":"usb","rm":false},
+{"name":"sdg","path":"/dev/sdg","type":"disk","size":1073741824,"model":"QEMU HARDDISK","serial":"DOCK0001","wwn":null,"rota":true,"tran":"usb","rm":false},
+{"name":"sr0","path":"/dev/sr0","type":"rom","size":400934912,"model":"QEMU DVD-ROM","serial":"QM00001","wwn":null,"rota":true,"tran":"sata","rm":true},
+{"name":"zram0","path":"/dev/zram0","type":"disk","size":2053111808,"model":null,"serial":null,"wwn":null,"rota":false,"tran":null,"rm":false},
+{"name":"vda","path":"/dev/vda","type":"disk","size":1073741824,"model":null,"serial":"VIRTSERIAL1","wwn":null,"rota":true,"tran":"virtio","rm":false,"children":[
+ {"name":"vda1","path":"/dev/vda1","type":"part","size":1072693248,"model":null,"serial":null,"wwn":null,"rota":true,"tran":"virtio","rm":false,"fstype":"btrfs","partn":1,"mountpoints":["/"]}]},
+{"name":"vdb","path":"/dev/vdb","type":"disk","size":1073741824,"model":null,"serial":null,"wwn":null,"rota":true,"tran":"virtio","rm":false},
+{"name":"nvme0n1","path":"/dev/nvme0n1","type":"disk","size":1073741824,"model":"QEMU NVMe Ctrl","serial":"NVMESERIAL1","wwn":"nvme.1b36-4e56","rota":false,"tran":"nvme","rm":false},
+{"name":"nvme1n1","path":"/dev/nvme1n1","type":"disk","size":1073741824,"model":"QEMU NVMe Ctrl","serial":"NVMEMULTI1","wwn":"nvme.1b36-4e57","rota":false,"tran":"nvme","rm":false}]}`
+
+// A disk is picked from the inventory by its serial and found in the facts
+// by it when a change is planned, so both know it by the same one, whatever
+// bus it is on.
+func TestFactsKnowDisksByTheInventorysSerials(t *testing.T) {
+	ctx := context.Background()
+	listing, failing := busesLsblk, false
+	b, runner, _, root := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		switch {
+		case cmd.Path != progLsblk:
+			return system.Output{}, nil
+		case failing:
+			return system.Output{ExitCode: 1}, &system.ExitError{Program: cmd.Path, ExitCode: 1}
+		}
+		return system.Output{Stdout: []byte(listing)}, nil
+	})
+	write(t, root, "/etc/os-release", "ID=debian\nVERSION_ID=\"13\"\n")
+	write(t, root, "/proc/meminfo", "MemTotal: 1000 kB\n")
+	write(t, root, "/proc/cpuinfo", "processor\t: 0\n")
+	// What the same server has in sysfs, where only the NVMe disks have a
+	// serial, and one that can be reached over several paths is listed by a
+	// hidden one first.
+	for name, serial := range map[string]string{
+		"loop0": "", "sda": "", "sdb": "", "sdc": "", "sde": "", "sdf": "", "sdg": "", "sr0": "", "zram0": "", "vda": "", "vdb": "",
+		"nvme0n1": "NVMESERIAL1         \n", "nvme1c1n1": "NVMEMULTI1          \n", "nvme1n1": "NVMEMULTI1          \n",
+	} {
+		write(t, root, "/sys/block/"+name+"/size", "2097152\n")
+		if serial != "" {
+			write(t, root, "/sys/block/"+name+"/device/serial", serial)
+		}
+	}
+	for link, name := range map[string]string{
+		"scsi-0QEMU_QEMU_HARDDISK_VSCSISERIAL1": "sda", "scsi-35000c500a1b2c3d4": "sdb", "wwn-0x5000c500a1b2c3d4": "sdb",
+		"ata-QEMU_HARDDISK_proto1": "sdc", "usb-QEMU_QEMU_HARDDISK_USBSERIAL1-0:0": "sde", "usb-QEMU_QEMU_HARDDISK_DOCK0001-0:1": "sdf",
+		"usb-QEMU_QEMU_HARDDISK_DOCK0001-0:0": "sdg", "virtio-VIRTSERIAL1": "vda", "virtio-VIRTSERIAL1-part1": "vda1",
+		"nvme-QEMU_NVMe_Ctrl_NVMESERIAL1": "nvme0n1", "nvme-QEMU_NVMe_Ctrl_NVMESERIAL1_1": "nvme0n1", "nvme-QEMU_NVMe_Ctrl_NVMEMULTI1": "nvme1n1",
+	} {
+		dir := filepath.Join(root, "dev/disk/by-id")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("../../"+name, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	facts, err := b.Facts.Facts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := runner.argv(); !slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "/usr/bin/lsblk --properties-by udev ") }) {
+		t.Errorf("the facts, which are read for every plan, may read the disks themselves: %v", got)
+	}
+	var got []string
+	for _, d := range facts.Disks {
+		got = append(got, strings.Join([]string{d.Name, d.Serial, d.Transport, path.Base(d.ByID)}, " "))
+	}
+	want := []string{
+		"nvme0n1 NVMESERIAL1 nvme nvme-QEMU_NVMe_Ctrl_NVMESERIAL1",
+		"nvme1n1 NVMEMULTI1 nvme nvme-QEMU_NVMe_Ctrl_NVMEMULTI1",
+		"sda VSCSISERIAL1  scsi-0QEMU_QEMU_HARDDISK_VSCSISERIAL1",
+		"sdb SASSERIAL1 sas scsi-35000c500a1b2c3d4",
+		"sdc proto1 sata ata-QEMU_HARDDISK_proto1",
+		"sde USBSERIAL1 usb usb-QEMU_QEMU_HARDDISK_USBSERIAL1-0:0",
+		"sdf DOCK0001 usb usb-QEMU_QEMU_HARDDISK_DOCK0001-0:1",
+		"sdg DOCK0001 usb usb-QEMU_QEMU_HARDDISK_DOCK0001-0:0",
+		"vda VIRTSERIAL1 virtio virtio-VIRTSERIAL1",
+		"vdb  virtio .",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the facts' disks:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	inventory, err := b.Disks.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range inventory {
+		i := slices.IndexFunc(facts.Disks, func(f system.DiskFact) bool { return f.Name == d.Name })
+		switch {
+		case i < 0 && d.Name != "zram0":
+			t.Errorf("the inventory has %s, and the facts don't", d.Name)
+		case i >= 0 && facts.Disks[i] != d.Fact():
+			t.Errorf("the facts have %+v, and the inventory %+v", facts.Disks[i], d)
+		}
+	}
+
+	// Without a listing the rest of the facts still come.
+	for what, set := range map[string]func(){"lsblk fails": func() { failing = true }, "lsblk prints nothing": func() { failing, listing = false, "" }} {
+		set()
+		if facts, err := b.Facts.Facts(ctx); err != nil || len(facts.Disks) != 0 || facts.OS.ID != "debian" {
+			t.Errorf("when %s: %+v, %v", what, facts, err)
+		}
 	}
 }
 
