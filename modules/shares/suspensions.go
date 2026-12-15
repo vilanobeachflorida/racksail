@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -70,13 +71,67 @@ func heldBy(plan reconcile.Plan, u UserSpec) (held, ok bool) {
 			continue
 		}
 		var in SambaUserInput
-		raw, err := json.Marshal(s.Input)
-		if err != nil || json.Unmarshal(raw, &in) != nil {
+		if !stepInput(s, &in) {
 			return false, false
 		}
 		return in.Disabled, true
 	}
 	return false, false
+}
+
+// stepInput reads a step's input into v, also from a plan read back from a
+// change set, which has its inputs as JSON.
+func stepInput(s agent.Step, v any) bool {
+	raw, err := json.Marshal(s.Input)
+	return err == nil && json.Unmarshal(raw, v) == nil
+}
+
+// recheckSignIns has the share users reconciled again whom a share's plan
+// let in, but who may no longer sign in. The plan makes the Samba accounts
+// and WebDAV sign-ins of share users who have none, as the plan saw them:
+// one made before an account was held back, or before a user was turned
+// off, can run after the user's own reconcile took theirs away, and the
+// user's status already says what that reconcile did, so nothing else
+// would look at them again.
+func (m *Module) recheckSignIns(ctx context.Context, plan reconcile.Plan) {
+	svc := m.services()
+	if svc == nil || svc.Modules == nil || svc.Store == nil {
+		return
+	}
+	webdav, samba := map[string]bool{}, map[string]bool{}
+	for _, s := range plan.Steps {
+		switch s.Op {
+		case EnsureWebDAVUsers.Name():
+			var in WebDAVUsersInput
+			if stepInput(s, &in) {
+				for _, u := range in.Users {
+					webdav[u.User] = webdav[u.User] || !u.Disabled
+				}
+			}
+		case EnsureSambaUsers.Name():
+			var in SambaUsersInput
+			if stepInput(s, &in) {
+				for _, u := range in.Users {
+					samba[u.User] = samba[u.User] || !u.Disabled
+				}
+			}
+		}
+	}
+	if len(webdav) == 0 && len(samba) == 0 {
+		return
+	}
+	w, err := loadWorld(ctx, svc.Store, nil, m.suspensions())
+	if err != nil {
+		if svc.Log != nil {
+			svc.Log.Warn("checking the share users a plan let in", "error", err)
+		}
+		return
+	}
+	for id, u := range w.Users {
+		if (webdav[u.Name] || samba[unixUser(u.Name)]) && !w.signsIn(id) {
+			svc.Modules.Enqueue(id, "a share's plan let the user in after they were turned away")
+		}
+	}
 }
 
 // followSuspensions reconciles an account's shares and share users when

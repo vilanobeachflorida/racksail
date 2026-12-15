@@ -73,9 +73,11 @@ func TestSuspendedAccount(t *testing.T) {
 		return te.share(t, shop).Status.Suspended && te.user(t, jo).Status.Suspended
 	})
 	eventually(t, "smb.conf to follow the suspension", func() bool { return !served("Shop") })
-	if signsIn(t, te, "jo", "jo's password") || !sambaOff("jo") {
-		t.Error("the suspended account's share user signs in")
-	}
+	// A share's plan made before the suspension may give jo a sign-in
+	// again, which jo's next reconcile takes away.
+	eventually(t, "the suspended account's share user to be turned away", func() bool {
+		return !signsIn(t, te, "jo", "jo's password") && sambaOff("jo")
+	})
 	if strings.Contains(te.read(t, webdavConf), `Alias "/Shop"`) {
 		t.Error("the WebDAV server serves the suspended account's share")
 	}
@@ -96,6 +98,44 @@ func TestSuspendedAccount(t *testing.T) {
 	if !signsIn(t, te, "jo", "jo's password") || sambaOff("jo") {
 		t.Error("the share user can't sign in once the account is let go")
 	}
+}
+
+// A share's plan makes the sign-ins of share users who have none, as the
+// plan saw them. One made before an account was held back can run after
+// the user's own reconcile turned them away; the user is reconciled again,
+// and turned away again.
+func TestASharesEarlierPlanLetsNoHeldUserIn(t *testing.T) {
+	susp := capabilitiestest.NewSuspensions()
+	te := newEnvWith(t, modulestest.Options{Capabilities: map[string][]capabilities.Provision{
+		"hosting": {capabilities.Suspensions.Provide(susp)},
+	}}, nil)
+	ctx := context.Background()
+	acct := te.Account(t)
+	jo, shop := store.NewID("shuser"), store.NewID("share")
+	te.apply(t, "Shop",
+		create(t, User.Name(), jo, acct, UserSpec{Name: "jo"}, map[string]string{"password": "jo's password"}),
+		create(t, Share.Name(), shop, acct, ShareSpec{Name: "Shop", Protocols: Protocols{SMB: true, WebDAV: true},
+			Access: []Grant{{User: jo, Access: AccessWrite}}}, nil))
+	te.makeVolumes(t, shop)
+	te.runQueue(t)
+
+	susp.Suspend(acct.ID, capabilities.AccountSuspension{State: "suspended", Reason: "billing"})
+	if err := te.Events.Publish(ctx, events.Event{Type: "hosting.customer.suspended", Severity: events.SeverityWarning, Scope: acct,
+		Kind: "hosting.customer", Message: "The account was suspended."}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "jo to be turned away", func() bool {
+		return te.share(t, shop).Status.Suspended && te.user(t, jo).Status.Suspended && !signsIn(t, te, "jo", "jo's password")
+	})
+
+	// The steps of a plan the share made before the suspension run now.
+	earlier := reconcile.Plan{Steps: []agent.Step{
+		EnsureWebDAVUsers.Step(WebDAVUsersInput{Users: []WebDAVUserInput{{User: "jo", Password: "jo's password"}}}),
+	}}
+	if _, err := (&shareReconciler{m: te.m}).Apply(ctx, te.share(t, shop), earlier, stepRunner{te.Agent}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "jo to be turned away again", func() bool { return !signsIn(t, te, "jo", "jo's password") })
 }
 
 // stepRunner runs a reconcile's steps on the test's server.

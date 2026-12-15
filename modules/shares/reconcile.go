@@ -353,6 +353,9 @@ func (r *shareReconciler) Apply(ctx context.Context, obj *store.Object[ShareSpec
 	c := &capture{Executor: ex}
 	now := time.Now()
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, c, &st.Status, now)
+	// Share users turned away while the plan ran may have their sign-ins
+	// back; their own reconcile takes them away again.
+	r.m.recheckSignIns(ctx, plan)
 	if err != nil || obj.Deleted() {
 		return st, err
 	}
