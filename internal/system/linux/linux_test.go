@@ -22,6 +22,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -431,6 +432,39 @@ func TestPackagesCommands(t *testing.T) {
 	argv := runner.argv()
 	if !slices.Contains(argv, "/usr/bin/apt-get install -y -q --no-install-recommends -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -- knot unbound=1.22.0-2") {
 		t.Errorf("install command missing from %v", argv)
+	}
+}
+
+// apt gives up at once when another one downloads the package lists, so the
+// adapter asks again until that one is done, for a while.
+func TestPackageListsInUse(t *testing.T) {
+	inUse := &system.ExitError{Program: progAptGet, ExitCode: 100, Stderr: "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1138 (apt-get)\nE: Unable to lock directory /var/lib/apt/lists/"}
+	offline := &system.ExitError{Program: progAptGet, ExitCode: 100, Stderr: "E: Some index files failed to download."}
+	for name, tt := range map[string]struct {
+		answers []error
+		want    error
+		calls   int
+	}{
+		"another apt is done soon":  {[]error{inUse, inUse, nil}, nil, 3},
+		"another apt never is":      {[]error{inUse}, inUse, 152},
+		"the mirror can't be found": {[]error{offline}, offline, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var calls int
+				b, _, _, _ := newTestBackend(t, func(system.Command) (system.Output, error) {
+					err := tt.answers[min(calls, len(tt.answers)-1)]
+					calls++
+					return system.Output{}, err
+				})
+				if err := b.Packages.UpdateIndex(t.Context()); !errors.Is(err, tt.want) || (err == nil) != (tt.want == nil) {
+					t.Errorf("the update ended with %v, want %v", err, tt.want)
+				}
+				if calls != tt.calls {
+					t.Errorf("apt ran %d times, want %d", calls, tt.calls)
+				}
+			})
+		})
 	}
 }
 

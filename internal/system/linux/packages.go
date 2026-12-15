@@ -171,11 +171,30 @@ func parseAptShow(out []byte) map[string]system.Package {
 	return res
 }
 
+// listsInUse matches what apt says while another apt downloads the package
+// lists, as Debian's daily timer does soon after a start. apt waits for
+// dpkg's lock when it's told to, never for this one.
+var listsInUse = lazyregexp.New(`Could not get lock /var/lib/apt/lists/lock`)
+
+// UpdateIndex waits for another apt that downloads the lists as long as
+// lockWait has apt wait for one that installs.
 func (p *packages) UpdateIndex(ctx context.Context) error {
-	if _, err := p.apt(ctx, "update", "-q", "-o", lockWait); err != nil {
-		return fmt.Errorf("updating the package index: %w", err)
+	for until := time.Now().Add(5 * time.Minute); ; {
+		_, err := p.apt(ctx, "update", "-q", "-o", lockWait)
+		if err == nil {
+			return nil
+		}
+		err = fmt.Errorf("updating the package index: %w", err)
+		var exit *system.ExitError
+		if !errors.As(err, &exit) || !listsInUse.MatchString(exit.Stderr) || time.Now().After(until) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(2 * time.Second):
+		}
 	}
-	return nil
 }
 
 func (p *packages) Install(ctx context.Context, pkgs ...system.PackageRequest) error {
