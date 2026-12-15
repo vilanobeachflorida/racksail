@@ -70,8 +70,8 @@ func HardwareProblems(man *Manifest, facts system.MachineFacts) []HardwareProble
 	if len(man.Hardware.Arch) > 0 && facts.Arch != "" && !slices.Contains(man.Hardware.Arch, facts.Arch) {
 		out = append(out, hardwareProblem(ErrNeedsArch, "needs", strings.Join(man.Hardware.Arch, ", "), "arch", facts.Arch))
 	}
-	if mem := int64(man.Hardware.MinMemoryMB) << 20; mem > 0 && facts.MemoryBytes > 0 && facts.MemoryBytes < mem {
-		out = append(out, hardwareProblem(ErrNeedsMemory, "needs", man.Hardware.MinMemoryMB, "has", facts.MemoryBytes>>20))
+	if mem := int64(man.Hardware.MinMemoryMB) << 20; mem > 0 && facts.MemoryBytes > 0 && facts.UsableMemory() < mem {
+		out = append(out, hardwareProblem(ErrNeedsMemory, "needs", man.Hardware.MinMemoryMB, "has", facts.UsableMemory()>>20))
 	}
 	if disk := int64(man.Hardware.MinDiskGB) << 30; disk > 0 {
 		var total int64

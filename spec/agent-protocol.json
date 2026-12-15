@@ -12376,6 +12376,10 @@
             "description": "Where the racksail executable is installed: /usr/bin/racksail by its package, /usr/local/bin/racksail by the installer and install.sh",
             "type": "string"
           },
+          "stick": {
+            "$ref": "#/components/schemas/StickFact",
+            "description": "The USB stick the server runs from; missing on a server that was installed to a disk"
+          },
           "swapBytes": {
             "format": "int64",
             "type": "integer"
@@ -20954,6 +20958,35 @@
         "required": [
           "op",
           "input"
+        ],
+        "type": "object"
+      },
+      "StickFact": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "description": "The image that runs: Racksail's version and the day its Debian system was built",
+            "examples": [
+              "1.2.3+20261215"
+            ],
+            "type": "string"
+          },
+          "memoryBytes": {
+            "description": "The memory the image takes for as long as the server runs",
+            "format": "int64",
+            "type": "integer"
+          },
+          "uuid": {
+            "description": "The stick's file system, as /dev/disk/by-uuid names it",
+            "examples": [
+              "4A1B-22C3"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "uuid",
+          "image"
         ],
         "type": "object"
       },

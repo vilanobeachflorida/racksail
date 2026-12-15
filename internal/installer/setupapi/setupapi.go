@@ -206,7 +206,7 @@ func (e *extension) describe(ctx context.Context, p SetupProgress) SetupWizard {
 		if err != nil {
 			w.Server.Error = err.Error()
 		} else {
-			w.Server = SetupServer{Hostname: facts.Hostname, FQDN: facts.FQDN, MemoryBytes: facts.MemoryBytes, Arch: facts.Arch, ModelSize: ModelSize(facts.MemoryBytes)}
+			w.Server = SetupServer{Hostname: facts.Hostname, FQDN: facts.FQDN, MemoryBytes: facts.MemoryBytes, Arch: facts.Arch, ModelSize: ModelSize(facts.UsableMemory())}
 		}
 	}
 	if dir := e.svc.Config.Paths.State; dir != "" {

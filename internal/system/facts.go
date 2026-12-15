@@ -51,9 +51,21 @@ type MachineFacts struct {
 	// it's empty.
 	RacksailBinary string `json:"racksailBinary,omitempty" doc:"Where the racksail executable is installed: /usr/bin/racksail by its package, /usr/local/bin/racksail by the installer and install.sh"`
 	// PrivilegedContainers says root made PrivilegedContainersMarker.
-	PrivilegedContainers bool      `json:"privilegedContainers,omitempty" doc:"Whether root on the server allows its own container engines containers that could take it over, by making /var/lib/racksail-agent/allow-privileged-containers"`
-	BootTime             time.Time `json:"bootTime"`
-	CollectedAt          time.Time `json:"collectedAt"`
+	PrivilegedContainers bool `json:"privilegedContainers,omitempty" doc:"Whether root on the server allows its own container engines containers that could take it over, by making /var/lib/racksail-agent/allow-privileged-containers"`
+	// Stick is nil on a server that was installed to a disk.
+	Stick       *StickFact `json:"stick,omitempty" doc:"The USB stick the server runs from; missing on a server that was installed to a disk"`
+	BootTime    time.Time  `json:"bootTime"`
+	CollectedAt time.Time  `json:"collectedAt"`
+}
+
+// UsableMemory is the memory there is for what the server runs: all of it,
+// less what the image of a server that runs from a USB stick takes for as
+// long as it runs.
+func (f MachineFacts) UsableMemory() int64 {
+	if f.Stick == nil {
+		return f.MemoryBytes
+	}
+	return max(f.MemoryBytes-f.Stick.MemoryBytes, 0)
 }
 
 // OSRelease is the subset of /etc/os-release Racksail uses.

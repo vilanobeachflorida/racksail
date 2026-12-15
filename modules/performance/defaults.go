@@ -53,7 +53,7 @@ type workload struct {
 // measureDefaults works the defaults out from the machine and what it runs.
 func measureDefaults(facts system.MachineFacts, w workload) Defaults {
 	d := Defaults{
-		MemoryMB: int(facts.MemoryBytes >> 20), CPUs: max(facts.CPU.Threads, facts.CPU.Cores, 1),
+		MemoryMB: int(facts.UsableMemory() >> 20), CPUs: max(facts.CPU.Threads, facts.CPU.Cores, 1),
 		PHPSites: w.phpSites, SQLServers: w.sqlServers, RequestMB: estimatedRequestMB,
 	}
 	if len(w.requestMB) > 0 {

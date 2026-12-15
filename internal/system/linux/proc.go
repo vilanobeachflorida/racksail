@@ -276,6 +276,12 @@ func (f *facts) Facts(ctx context.Context) (system.MachineFacts, error) {
 	if entries, err := os.ReadDir(f.h.path("/sys/class/iommu")); err == nil && len(entries) > 0 {
 		facts.IOMMU = true
 	}
+	if stick, ok := system.StickFromCmdline(f.read("/proc/cmdline")); ok {
+		if u, err := statfs(f.h.path(system.StickImageDir)); err == nil {
+			stick.MemoryBytes = u.UsedBytes
+		}
+		facts.Stick = &stick
+	}
 	if bt, err := f.h.bootTime(); err == nil {
 		facts.BootTime = bt
 	}

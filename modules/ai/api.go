@@ -144,9 +144,9 @@ func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) 
 			return nil, err
 		}
 		if facts, err := machineFacts(ctx, svc); err == nil && facts.MemoryBytes > 0 {
-			out.MemoryMB = facts.MemoryBytes >> 20
+			out.MemoryMB = facts.UsableMemory() >> 20
 			// The setup wizard suggests the same size.
-			out.Recommended = recipes.ModelSizeFor(facts.MemoryBytes)
+			out.Recommended = recipes.ModelSizeFor(facts.UsableMemory())
 		}
 		out.Shell = (&engine{}).shellAllowed(&turn{svc: svc, party: p, person: mustActor(ctx), conv: Conversation{Mode: s.PermissionMode}}, s)
 		return &statusOutput{Body: out}, nil

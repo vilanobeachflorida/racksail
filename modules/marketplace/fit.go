@@ -103,7 +103,7 @@ func fitOf(in fitInput) Fit {
 		return out
 	}
 	if req.MemoryMB > 0 && in.Facts.MemoryBytes > 0 {
-		need, have := int64(req.MemoryMB), mib(in.Facts.MemoryBytes)
+		need, have := int64(req.MemoryMB), mib(in.Facts.UsableMemory())
 		free := mib(in.Metrics.Memory.AvailableBytes)
 		c := FitCheck{Check: CheckMemory, NeedMB: need, HaveMB: have, FreeMB: free, OK: have >= need}
 		switch {
