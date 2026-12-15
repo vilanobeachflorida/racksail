@@ -503,9 +503,9 @@ func kib(s string) int64 {
 
 // parseShareSettings reads config/share.cfg. What it leaves out is as a
 // new server has it: user shares on, disks not shared on their own, pools
-// allowed, NFS as the shares' own settings say.
+// allowed, and NFS off until it is turned on in Unraid's NFS settings.
 func parseShareSettings(v map[string]string) ShareSettings {
-	s := ShareSettings{UserShares: true, CacheEnabled: true, NFS: true}
+	s := ShareSettings{UserShares: true, CacheEnabled: true}
 	if u, ok := v["shareUser"]; ok {
 		s.UserShares = strings.HasPrefix(u, "e") || yes(u)
 	}

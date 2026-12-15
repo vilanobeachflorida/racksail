@@ -855,6 +855,20 @@ func TestSharesOnTwoPlaces(t *testing.T) {
 	}
 }
 
+// A share.cfg that doesn't say whether NFS is on is a server's that never
+// turned it on, which Unraid leaves off: no share is exported over it.
+func TestNFSOffUnlessShareCfgTurnsItOn(t *testing.T) {
+	f := fixtureFiles(t)
+	f.Config["share.cfg"] = []byte(strings.ReplaceAll(string(f.Config["share.cfg"]), "shareNFSEnabled=\"yes\"\n", ""))
+	if strings.Contains(string(f.Config["share.cfg"]), "NFS") {
+		t.Fatalf("share.cfg still says %s", f.Config["share.cfg"])
+	}
+	p := planOf(t, f, Options{})
+	if media := itemOf(t, p, "share:media").Share; slices.Contains(media.Protocols, "nfs") || hasWarning(p, "NFS") {
+		t.Errorf("media is reached over %q, and the warnings are %+v", media.Protocols, p.inv.Warnings)
+	}
+}
+
 // A data disk a hand-written disks.ini gives no file system has the one
 // disk.cfg sets for its slot.
 func TestDiskFileSystemsFromDiskCfg(t *testing.T) {
