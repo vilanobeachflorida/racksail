@@ -2,6 +2,7 @@ package capabilities
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
@@ -30,6 +31,80 @@ var UnraidLANNetwork = lazyregexp.New(`^(br|bond|eth)[0-9]+(\.[0-9]+)?$`)
 // one comes over stopped rather than sending that traffic out through
 // this server's own connection.
 var UnraidVPNNetwork = lazyregexp.New(`^wg[0-9]+$`)
+
+// UnraidWebUI is the web interface an Unraid template's WebUI names, such
+// as http://[IP]:[PORT:8096]/web, where dockerMan puts the app's address
+// for [IP] and, for [PORT:n], the server's port mapped to the container's
+// port n.
+type UnraidWebUI struct {
+	// Port is the container's port given as [PORT:n] when Mapped, and
+	// otherwise the port the app's address is reached at, given as a
+	// number or left to the scheme's own.
+	Port   uint16
+	Mapped bool
+	// Scheme is http or https.
+	Scheme string
+	// Path is where its pages start, such as /web; empty for /.
+	Path string
+}
+
+var (
+	unraidWebPort    = lazyregexp.New(`\[PORT:(\d{1,5})\]`)
+	unraidWebAddress = lazyregexp.New(`^(?i:\[IP\])(?::(\d{1,5}))?$`)
+)
+
+// ParseUnraidWebUI reads an Unraid template's WebUI. It is false for an
+// address that isn't the app's own, such as its project's page.
+func ParseUnraidWebUI(s string) (UnraidWebUI, bool) {
+	s = strings.TrimSpace(s)
+	w := UnraidWebUI{Scheme: "http"}
+	switch lower := strings.ToLower(s); {
+	case strings.HasPrefix(lower, "https://"):
+		w.Scheme, s = "https", s[len("https://"):]
+	case strings.HasPrefix(lower, "http://"):
+		s = s[len("http://"):]
+	}
+	address, path, _ := strings.Cut(s, "/")
+	if path != "" && len(path) < 512 {
+		w.Path = "/" + path
+	}
+	port := 0
+	if m := unraidWebPort.FindStringSubmatch(address); m != nil {
+		port, _ = strconv.Atoi(m[1])
+		w.Mapped = true
+	} else {
+		m := unraidWebAddress.FindStringSubmatch(address)
+		switch {
+		case m == nil:
+			return UnraidWebUI{}, false
+		case m[1] != "":
+			port, _ = strconv.Atoi(m[1])
+		case w.Scheme == "https":
+			port = 443
+		default:
+			port = 80
+		}
+	}
+	if port < 1 || port > 65535 {
+		return UnraidWebUI{}, false
+	}
+	w.Port = uint16(port)
+	return w, true
+}
+
+// ContainerPort is the port the interface listens on inside the
+// container. A port given as a number is the one the app's address is
+// reached at: for an app on a bridge, whose address is the server's, a
+// port of the server, which hostPorts maps to the container's own, false
+// when it maps it to none; for one on the server's own network or with an
+// address of its own on the LAN, the container's.
+func (w UnraidWebUI) ContainerPort(bridged bool, hostPorts map[uint16]uint16) (uint16, bool) {
+	if w.Mapped || !bridged {
+		return w.Port, true
+	}
+	port, ok := hostPorts[w.Port]
+	return port, ok
+}
 
 var appNameCleaner = lazyregexp.New(`[^a-z0-9-]+`)
 

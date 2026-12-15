@@ -420,6 +420,25 @@ func TestAppsWithAddressesOfBothFamilies(t *testing.T) {
 	}
 }
 
+// A template's WebUI may name the port its address is reached at as a
+// number, or no port for the scheme's own, as Pi-hole's does on br0: the
+// app's item has the port inside the container.
+func TestWebPortsGivenAsNumbers(t *testing.T) {
+	f := fixtureFiles(t)
+	plex := templateDir + "/my-Plex-Media-Server.xml"
+	f.Config[plex] = []byte(strings.NewReplacer(
+		"<WebUI>http://[IP]:[PORT:32400]/web</WebUI>", "<WebUI>http://[IP]:32401/web</WebUI>",
+		`Required="true" Mask="false">32400</Config>`, `Required="true" Mask="false">32401</Config>`,
+	).Replace(string(f.Config[plex])))
+	p := planOf(t, f, Options{})
+	if got := itemOf(t, p, "app:plex-media-server").App; got.WebPort != 32400 || got.Ports[0].Host != 32401 {
+		t.Errorf("Plex is %+v", got)
+	}
+	if got := itemOf(t, p, "app:pihole").App.WebPort; got != 80 {
+		t.Errorf("Pi-hole's interface is on %d", got)
+	}
+}
+
 // An app whose traffic went through one of Unraid's WireGuard tunnels
 // comes over stopped and reached by no port, rather than on a bridge of
 // the tunnel's name, from which its traffic would leave unseen through

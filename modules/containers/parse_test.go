@@ -340,6 +340,31 @@ func TestUnraidTemplateOnATunnel(t *testing.T) {
 // Version 1 templates keep their ports, paths and variables in Networking,
 // Data and Environment, and some keep them in Config elements as well:
 // each comes over once.
+// A template's WebUI may name the port its address is reached at as a
+// number, or no port for the scheme's own: on the bridge that is the
+// server's port, mapped to one of the app's; on the server's network or
+// an address of the app's own on the LAN, the app's.
+func TestUnraidTemplateWebPortsGivenAsNumbers(t *testing.T) {
+	for _, c := range []struct {
+		template string
+		want     *AppWeb
+	}{
+		{`<Network>bridge</Network><WebUI>http://[IP]:8081/</WebUI><Config Name="Web" Target="80" Mode="tcp" Type="Port">8081</Config>`, &AppWeb{Port: 80, Scheme: "http"}},
+		{`<Network>bridge</Network><WebUI>http://[IP]:8082/</WebUI><Config Name="Web" Target="80" Mode="tcp" Type="Port">8081</Config>`, nil},
+		{`<Network>br0</Network><WebUI>http://[IP]/admin</WebUI>`, &AppWeb{Port: 80, Scheme: "http", Path: "/admin"}},
+		{`<Network>host</Network><WebUI>https://[IP]:8443/</WebUI>`, &AppWeb{Port: 8443, Scheme: "https"}},
+		{`<Network>bridge</Network><WebUI>https://github.com/pi-hole/docker-pi-hole</WebUI>`, nil},
+	} {
+		app, err := ParseUnraidTemplate([]byte(`<Container version="2"><Name>web</Name><Repository>nginx</Repository>` + c.template + `</Container>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := app.Spec.Web; (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("%s: the interface is %+v, want %+v", c.template, got, c.want)
+		}
+	}
+}
+
 func TestUnraidTemplateOfVersionOne(t *testing.T) {
 	app, err := ParseUnraidTemplate([]byte(`<Container>
   <Name>couchpotato</Name>

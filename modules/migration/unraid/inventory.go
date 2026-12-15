@@ -833,7 +833,6 @@ var (
 	appNameCleaner = lazyregexp.New(`[^A-Za-z0-9_.-]+`)
 	envNamePattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_]{0,255}$`)
 	dataCleaner    = lazyregexp.New(`[^a-z0-9_-]+`)
-	webPortPattern = lazyregexp.New(`\[PORT:(\d{1,5})\]`)
 	// itemNetworkPattern is a network's name as an app item names it.
 	itemNetworkPattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 )
@@ -925,6 +924,9 @@ func (b *builder) apps() {
 		dataNames := map[string]bool{}
 		var ownPorts []string
 		var devices []string
+		// hostPorts maps the server's ports to the app's, for a web
+		// address that names the server's port as a number.
+		hostPorts := map[uint16]uint16{}
 		for _, c := range t.Configs {
 			value := c.value()
 			switch strings.ToLower(c.Type) {
@@ -941,6 +943,9 @@ func (b *builder) apps() {
 				proto := "tcp"
 				if strings.EqualFold(strings.TrimSpace(c.Mode), "udp") {
 					proto = "udp"
+				}
+				if _, taken := hostPorts[uint16(hp)]; proto == "tcp" && !taken {
+					hostPorts[uint16(hp)] = uint16(cp)
 				}
 				if !mapped || slices.ContainsFunc(app.Ports, func(p capabilities.AppPort) bool { return int(p.Host) == hp && p.Protocol == proto }) {
 					continue
@@ -975,9 +980,11 @@ func (b *builder) apps() {
 		if len(secret) > 0 {
 			b.p.secretEnv[key] = secret
 		}
-		if m := webPortPattern.FindStringSubmatch(t.WebUI); m != nil {
-			if port, err := strconv.Atoi(m[1]); err == nil && port > 0 && port <= 65535 {
-				app.WebPort = uint16(port)
+		if web, ok := capabilities.ParseUnraidWebUI(t.WebUI); ok {
+			n := strings.ToLower(t.Network)
+			bridged := n != "host" && !capabilities.UnraidLANNetwork.MatchString(n)
+			if port, ok := web.ContainerPort(bridged, hostPorts); ok {
+				app.WebPort = port
 			}
 		}
 		if len(ownPorts) > 0 {

@@ -91,7 +91,6 @@ type ImportedApp struct {
 const maxTemplate = 1 << 20
 
 var (
-	webUIPort     = lazyregexp.New(`\[PORT:(\d{1,5})\]`)
 	nameCleaner   = lazyregexp.New(`[^a-z0-9-]+`)
 	markupPattern = lazyregexp.New(`<[^>]*>|\[/?[a-zA-Z]+[^\]]*\]`)
 )
@@ -323,19 +322,18 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 			s.Command = words
 		}
 	}
-	if web := strings.TrimSpace(t.WebUI); web != "" {
-		if m := webUIPort.FindStringSubmatch(web); m != nil {
-			port, _ := strconv.Atoi(m[1])
-			if port > 0 && port <= 65535 {
-				w := &AppWeb{Port: uint16(port), Scheme: "http"}
-				if strings.HasPrefix(strings.ToLower(web), "https") {
-					w.Scheme = "https"
-				}
-				if rest := web[strings.Index(web, m[0])+len(m[0]):]; strings.HasPrefix(rest, "/") && rest != "/" {
-					w.Path = rest
-				}
-				s.Web = w
+	if web, ok := capabilities.ParseUnraidWebUI(t.WebUI); ok {
+		// A port the address names as a number is the server's on a
+		// bridge, mapped to one of the app's.
+		hostPorts := map[uint16]uint16{}
+		for _, p := range out.ports {
+			if _, taken := hostPorts[p.Host]; p.Protocol == "tcp" && !taken {
+				hostPorts[p.Host] = p.Container
 			}
+		}
+		bridged := s.Network.Mode != NetworkHost && !capabilities.UnraidLANNetwork.MatchString(strings.ToLower(mode))
+		if port, ok := web.ContainerPort(bridged, hostPorts); ok {
+			s.Web = &AppWeb{Port: port, Scheme: web.Scheme, Path: web.Path}
 		}
 	}
 	slices.Sort(s.SecretEnvNames)
