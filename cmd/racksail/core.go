@@ -824,8 +824,25 @@ func newHTTPServer(addr string, handler http.Handler, apiServer *api.Server, log
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		ErrorLog:          slog.NewLogLogger(quietHandshakes{log.Handler()}, slog.LevelWarn),
 	}
 	srv.RegisterOnShutdown(apiServer.Close)
 	return srv
+}
+
+// quietHandshakes logs the TLS handshakes the panel's server couldn't
+// finish at debug level rather than as warnings: a browser that doesn't
+// trust the panel's own certificate yet ends every connection so, as
+// scanners do, and neither is the server's fault, while the warnings would
+// bury the ones that are.
+type quietHandshakes struct{ slog.Handler }
+
+func (h quietHandshakes) Handle(ctx context.Context, r slog.Record) error {
+	if strings.HasPrefix(r.Message, "http: TLS handshake error") {
+		if !h.Handler.Enabled(ctx, slog.LevelDebug) {
+			return nil
+		}
+		r.Level = slog.LevelDebug
+	}
+	return h.Handler.Handle(ctx, r)
 }
