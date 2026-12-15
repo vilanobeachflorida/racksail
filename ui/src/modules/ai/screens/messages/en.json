@@ -139,6 +139,8 @@
   "ai.local.title": "Local model service",
   "ai.local.none": "Not set up. Download a model and use it to set it up.",
   "ai.local.state": "Runs {model} with llama.cpp {version}",
+  "ai.local.settingUp": "Being set up.",
+  "ai.local.settingUpModel": "Setting up {model}",
   "ai.local.off": "Turn the service off",
   "ai.local.change": "Change the local model service",
   "ai.local.save": "Preview the change",

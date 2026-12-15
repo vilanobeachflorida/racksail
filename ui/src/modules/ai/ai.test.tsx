@@ -1487,6 +1487,37 @@ describe("the local models", () => {
     expect(screen.getByRole("button", { name: "Downloading" })).toBeDisabled();
   });
 
+  it("say the local model service is being set up until it has run", async () => {
+    const qwen = model("aimodel_a", "qwen3-4b", true);
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/ai/models",
+      api: api({
+        "GET /api/v1/ai/models": () =>
+          json({ items: [{ ...qwen, spec: { ...qwen.spec, title: "Qwen3 4B" } }] }),
+        "GET /api/v1/ai/local-services": () =>
+          json({
+            items: [
+              {
+                id: "ailocal_1",
+                kind: "ai.local",
+                scope: { level: "server" },
+                revision: 1,
+                spec: { model: "aimodel_a" },
+                status: { phase: "applying" },
+              },
+            ],
+          }),
+        "GET /api/v1/catalog/items": () => json({ items: [] }),
+      }),
+    });
+    expect(await screen.findByText(screenCatalog["ai.local.settingUp"])).toBeInTheDocument();
+    expect(screen.getByText("Setting up Qwen3 4B")).toBeInTheDocument();
+    expect(screen.queryByText(screenCatalog["ai.local.none"])).not.toBeInTheDocument();
+    expect(screen.queryByText(/llama\.cpp -/)).not.toBeInTheDocument();
+  });
+
   it("show the model answering and this month's tokens on the home screen", async () => {
     renderShell({ modules: [ai], messages, path: "/", api: api() });
     expect(await screen.findByText("Answers with gpt-4o-mini")).toBeInTheDocument();

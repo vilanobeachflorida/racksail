@@ -339,6 +339,11 @@ function Models() {
     }
   });
   const local = locals.items[0];
+  // The service's model by its title, which its status names by file
+  // until it has run.
+  const localModel = models.items.find((x) => x.id === local?.spec.model);
+  const localTitle =
+    localModel?.spec.title || localModel?.spec.name || local?.status?.model || local?.spec.model;
   const memoryMB = status.data?.memoryMB ?? 0;
   const best = recommendedItem(
     catalog.data ?? [],
@@ -451,7 +456,11 @@ function Models() {
           description={
             local?.status?.message
               ? codedText(intl, local.status)
-              : intl.formatMessage(m("ai.local.none"))
+              : !local
+                ? intl.formatMessage(m("ai.local.none"))
+                : local.status?.phase === "ready"
+                  ? undefined
+                  : intl.formatMessage(m("ai.local.settingUp"))
           }
           actions={
             local && allowed("ai.local.delete") && locals.kind ? (
@@ -478,10 +487,14 @@ function Models() {
             <div className="flex flex-col gap-3 rounded-md border border-border p-3">
               <StatusDot
                 status={phaseStatus(local.status?.phase)}
-                label={intl.formatMessage(m("ai.local.state"), {
-                  model: local.status?.model || "-",
-                  version: local.status?.version || "-",
-                })}
+                label={
+                  local.status?.version
+                    ? intl.formatMessage(m("ai.local.state"), {
+                        model: localTitle,
+                        version: local.status.version,
+                      })
+                    : intl.formatMessage(m("ai.local.settingUpModel"), { model: localTitle })
+                }
               />
               {allowed("ai.local.update") && locals.kind ? (
                 <LocalSettings
