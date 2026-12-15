@@ -198,8 +198,11 @@ function LocalSettings({ spec, onSave }: { spec: LocalSpec; onSave: (spec: Local
   return (
     <Form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={submit}>
       {fields.map((f) => (
+        // The help takes what a row has to spare, so the row's inputs line up
+        // under help of one line or two.
         <Field
           key={f}
+          className="[&>p:first-of-type]:flex-1"
           label={intl.formatMessage(m("ai.local.field"), { field: f })}
           description={intl.formatMessage(m("ai.local.fieldHelp"), { field: f })}
         >
