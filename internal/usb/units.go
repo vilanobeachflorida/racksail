@@ -20,6 +20,7 @@ const (
 	keepTimer     = "racksail-usb-keep.timer"
 	guardUnit     = "racksail-usb-guard.service"
 	guardTimer    = "racksail-usb-guard.timer"
+	localeUnit    = "racksail-usb-locale.service"
 	sshDropIn     = system.UnitDir + "/ssh.service.d/racksail-usb.conf"
 	journalDropIn = system.UnitDir + "/systemd-journal-flush.service.d/racksail-usb.conf"
 	udevRule      = system.UdevRulesDir + "/90-racksail-usb.rules"
@@ -39,7 +40,7 @@ const TrialTime = 15 * time.Minute
 var watched = []string{
 	RecordFile,
 	"/etc/passwd", "/etc/shadow", "/etc/group", "/etc/gshadow", "/etc/subuid", "/etc/subgid",
-	"/etc/hostname", "/etc/hosts", "/etc/machine-id", "/etc/localtime", "/etc/default/keyboard", "/etc/default/locale",
+	"/etc/hostname", "/etc/hosts", "/etc/machine-id", "/etc/localtime", "/etc/default/keyboard", "/etc/default/locale", "/etc/locale.gen",
 	"/etc/ssh", system.SSHConfigDir, system.NetworkdDir, ConfigFile, system.ConfigFile, panelCert, system.FirewallBootFile,
 }
 
@@ -105,6 +106,15 @@ func Units(binary string) (map[string][]byte, error) {
 	trial.Section("Install").Add("WantedBy", "timers.target")
 	files[guardTimer] = trial
 
+	// The image has one language, and programs go by others only once they
+	// were made. What was is in memory.
+	var locale system.UnitFile
+	locale.Section("Unit").Add("Description", "Make the server's languages").Add("Documentation", docs).
+		Add("ConditionKernelCommandLine", fromStick).Add("After", StartUnit)
+	locale.Section("Service").Add("Type", "oneshot").Add("ExecStart", "/usr/sbin/locale-gen --keep-existing").Add("Nice", "10")
+	locale.Section("Install").Add("WantedBy", "multi-user.target")
+	files[localeUnit] = locale
+
 	// The data moves with nothing running that could change it meanwhile:
 	// the server changes to a target that has only this service, and back to
 	// the usual one when that fails. When it works, the server starts again.
@@ -141,7 +151,9 @@ func Units(binary string) (map[string][]byte, error) {
 }
 
 // EnabledUnits are the units of Units that start with the server.
-func EnabledUnits() []string { return []string{StartUnit, keepPath, keepTimer, guardTimer} }
+func EnabledUnits() []string {
+	return []string{StartUnit, keepPath, keepTimer, guardTimer, localeUnit}
+}
 
 // OtherFiles are the rest of what only a server that runs from a stick has,
 // by path: the udev rule that writes what the stick missed as soon as it is
