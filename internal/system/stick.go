@@ -20,6 +20,22 @@ const (
 // StickImageDir is where the boot script puts the image in memory.
 const StickImageDir = "/run/racksail-usb/image"
 
+// StickStateFile says what the start from a stick found, as internal/usb
+// writes it.
+const StickStateFile = "/run/racksail-usb/state.json"
+
+// The phases a server that runs from a stick can be in.
+const (
+	// StickNew says nobody has chosen yet where its data goes, so all of it
+	// is in memory.
+	StickNew = "new"
+	// StickReady says its data pool is in place.
+	StickReady = "ready"
+	// StickWaiting says its data pool isn't there, so it runs without its
+	// data and the panel only says what is missing.
+	StickWaiting = "waiting"
+)
+
 // Kernel command line settings GRUB starts a stick's image with.
 const (
 	stickParam = "racksail.stick="
@@ -42,6 +58,22 @@ type StickFact struct {
 	Image string `json:"image" doc:"The image that runs: Racksail's version and the day its Debian system was built" example:"1.2.3+20261215"`
 	// MemoryBytes is the memory the image takes, which nothing else can use.
 	MemoryBytes int64 `json:"memoryBytes,omitempty" doc:"The memory the image takes for as long as the server runs"`
+	// Phase is new until the server's data has a place, ready with its data
+	// pool, and waiting while that pool isn't there.
+	Phase string `json:"phase,omitempty" enum:"new,ready,waiting" doc:"new until the server's data has a place, ready with its data pool, waiting while that pool isn't there"`
+	// Pool is the name of the pool with the server's data.
+	Pool string `json:"pool,omitempty" doc:"The pool with the server's data"`
+	// Degraded says that pool runs without one of its disks.
+	Degraded bool `json:"degraded,omitempty" doc:"Whether the pool with the server's data runs without one of its disks"`
+}
+
+// DataPool is the name of the pool a server that runs from a USB stick
+// keeps its data on; empty on every other server.
+func (f MachineFacts) DataPool() string {
+	if f.Stick == nil || f.Stick.Phase != StickReady {
+		return ""
+	}
+	return f.Stick.Pool
 }
 
 // ValidStickUUID reports whether s names a stick's file system.

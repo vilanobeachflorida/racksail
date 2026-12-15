@@ -29,8 +29,9 @@ type machine struct {
 	ran []string
 	// onUnmount runs as a device is unmounted, with where its files are.
 	onUnmount func(target, dir string)
-	// reply answers other commands.
+	// reply answers other commands, and fail makes any of them fail.
 	reply func(line string) (string, error)
+	fail  func(line string) error
 }
 
 func newMachine(t *testing.T) *machine {
@@ -83,6 +84,19 @@ func (m *machine) list(p string) []string {
 	return out
 }
 
+// files names everything below a folder, the folders too.
+func (m *machine) files(p string) []string {
+	m.t.Helper()
+	var out []string
+	if err := filepath.WalkDir(m.path(p), func(name string, _ os.DirEntry, err error) error {
+		out = append(out, name)
+		return err
+	}); err != nil {
+		m.t.Fatal(err)
+	}
+	return out
+}
+
 func (m *machine) saveMounts() {
 	var b strings.Builder
 	for target, source := range m.mounted {
@@ -97,6 +111,11 @@ func (m *machine) Run(_ context.Context, c system.Command) (system.Output, error
 	last := ""
 	if len(c.Args) > 0 {
 		last = c.Args[len(c.Args)-1]
+	}
+	if m.fail != nil {
+		if err := m.fail(line); err != nil {
+			return system.Output{}, err
+		}
 	}
 	switch c.Path {
 	case progCp:
@@ -115,6 +134,9 @@ func (m *machine) Run(_ context.Context, c system.Command) (system.Output, error
 	case progBtrfs:
 		if c.Args[0] == "subvolume" && c.Args[1] == "create" {
 			return system.Output{}, os.Mkdir(m.path(last), 0o755)
+		}
+		if c.Args[0] == "subvolume" && c.Args[1] == "delete" {
+			return system.Output{}, os.RemoveAll(m.path(last))
 		}
 	case progMount:
 		// File systems are moved into place. A folder that is bound to

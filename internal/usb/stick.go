@@ -25,6 +25,9 @@ const (
 	lockFile = RunDir + "/stick.lock"
 )
 
+// lockAt is lockFile, unless a test has no /run.
+var lockAt = lockFile
+
 // stickOptions mount the stick for root alone. FAT has no owners, so
 // changes of them are passed over in silence.
 var stickOptions = []string{"noatime", "nosuid", "nodev", "noexec", "umask=0077", "quiet", "errors=remount-ro"}
@@ -47,7 +50,7 @@ func Open(sys *system.Backend, uuid string) (*Stick, error) {
 	if !system.ValidStickUUID(uuid) {
 		return nil, fmt.Errorf("the stick %q: %w", uuid, system.ErrInvalid)
 	}
-	return &Stick{sys: sys, device: path.Join(system.DiskByUUIDDir, uuid), dir: stickDir, lock: lockFile}, nil
+	return &Stick{sys: sys, device: path.Join(system.DiskByUUIDDir, uuid), dir: stickDir, lock: lockAt}, nil
 }
 
 // OnStick is what a stick holds.

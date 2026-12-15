@@ -50,7 +50,7 @@ func Units(binary string) (map[string][]byte, error) {
 			"systemd-timesyncd.service systemd-tpm2-setup.service apparmor.service "+system.FirewallBootUnitName+" shutdown.target").
 		Add("Conflicts", "shutdown.target")
 	start.Section("Service").Add("Type", "oneshot").Add("RemainAfterExit", "yes").
-		Add("ExecStart", binary+" usb start").Add("TimeoutStartSec", startBudget)
+		Add("Environment", "HOME=/root").Add("ExecStart", binary+" usb start").Add("TimeoutStartSec", startBudget)
 	start.Section("Install").Add("WantedBy", "local-fs.target")
 	files[StartUnit] = start
 
@@ -59,7 +59,7 @@ func Units(binary string) (map[string][]byte, error) {
 		Add("ConditionKernelCommandLine", fromStick).Add("After", StartUnit).
 		// It runs as often as files change, which is in bursts.
 		Add("StartLimitIntervalSec", "0")
-	keep.Section("Service").Add("Type", "oneshot").Add("ExecStart", binary+" usb keep")
+	keep.Section("Service").Add("Type", "oneshot").Add("Environment", "HOME=/root").Add("ExecStart", binary+" usb keep")
 	files[KeepUnit] = keep
 
 	var watch system.UnitFile
@@ -75,6 +75,29 @@ func Units(binary string) (map[string][]byte, error) {
 	timer.Section("Timer").Add("OnBootSec", "1min").Add("OnUnitActiveSec", "1h").Add("Unit", KeepUnit)
 	timer.Section("Install").Add("WantedBy", "timers.target")
 	files[keepTimer] = timer
+
+	// The data moves with nothing running that could change it meanwhile:
+	// the server changes to a target that has only this service, and back to
+	// the usual one when that fails. When it works, the server starts again.
+	var target system.UnitFile
+	target.Section("Unit").Add("Description", "Racksail's data on its way to a pool").Add("Documentation", docs).
+		Add("ConditionKernelCommandLine", fromStick).Add("AllowIsolate", "yes").
+		Add("Requires", "sysinit.target "+moveUnit).Add("After", "sysinit.target")
+	files[MoveTarget] = target
+
+	var move system.UnitFile
+	move.Section("Unit").Add("Description", "Move Racksail's data to its pool").Add("Documentation", docs).
+		Add("DefaultDependencies", "no").Add("ConditionKernelCommandLine", fromStick).
+		Add("Requires", "sysinit.target").Add("After", "sysinit.target").
+		Add("Conflicts", "shutdown.target").Add("Before", "shutdown.target").
+		Add("SuccessAction", "reboot").Add("OnFailure", "default.target").Add("OnFailureJobMode", "isolate")
+	// The journal closes its files on disk first, so that whole ones are
+	// copied.
+	move.Section("Service").Add("Type", "oneshot").Add("Environment", "HOME=/root").
+		Add("ExecStartPre", "-"+progJournalctl+" --relinquish-var").Add("ExecStart", binary+" usb move").
+		Add("ExecStopPost", "-"+progJournalctl+" --flush").
+		Add("StandardOutput", "journal+console").Add("TimeoutStartSec", "infinity")
+	files[moveUnit] = move
 
 	out := make(map[string][]byte, len(files))
 	for _, name := range slices.Sorted(maps.Keys(files)) {

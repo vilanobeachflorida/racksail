@@ -20,12 +20,12 @@ import (
 const (
 	// PhaseNew says nobody has chosen yet where its data goes, so all of it
 	// is in memory.
-	PhaseNew = "new"
+	PhaseNew = system.StickNew
 	// PhaseReady says its data pool is in place.
-	PhaseReady = "ready"
+	PhaseReady = system.StickReady
 	// PhaseWaiting says its data pool isn't there, so it runs without its
 	// data and the panel only says what is missing.
-	PhaseWaiting = "waiting"
+	PhaseWaiting = system.StickWaiting
 )
 
 // State is what a start found, for the panel.
@@ -39,10 +39,14 @@ type State struct {
 	// Problem says why the pool can't be used, in the words of the program
 	// that tried.
 	Problem string `json:"problem,omitempty" doc:"Why the data pool can't be used, when its disks are there"`
+	// MoveProblem says why the data didn't move to the pool that was chosen
+	// since the start. It stayed where it was.
+	MoveProblem string `json:"moveProblem,omitempty" doc:"Why the server's data didn't move to the pool chosen last; it stayed where it was"`
 }
 
-// stateFile has the State. Anyone on the server may read it.
-const stateFile = RunDir + "/state.json"
+// stateFile has the State. Anyone on the server may read it, and the
+// machine's facts take the server's phase and its data pool from it.
+const stateFile = system.StickStateFile
 
 // rootDir is another way to the system's own files in memory, which the
 // folders on the data pool cover.
@@ -127,7 +131,11 @@ func start(ctx context.Context, sys *system.Backend, st *State, wait time.Durati
 		return giveAccounts(ctx, sys, kept, log)
 	}
 	st.Pool = cfg.Pool
-	if st.Degraded, err = openPool(ctx, sys, *cfg.Pool, wait); err == nil {
+	st.Degraded, err = openPool(ctx, sys, *cfg.Pool, inUse, wait)
+	if err == nil {
+		err = openData(ctx, sys, *cfg.Pool, inUse)
+	}
+	if err == nil {
 		err = place(ctx, sys, kept, st.Image, log)
 	}
 	if err != nil {
@@ -148,7 +156,7 @@ func letGo(ctx context.Context, sys *system.Backend) {
 		return
 	}
 	for _, m := range slices.Backward(mounts) {
-		ours := m.Target == poolDir || m.Target == dataDir || m.Target == rootDir || slices.Contains(imageFolders, m.Target) ||
+		ours := m.Target == PoolDir || m.Target == dataDir || m.Target == rootDir || slices.Contains(imageFolders, m.Target) ||
 			slices.ContainsFunc(folders, func(f folder) bool { return f.Path == m.Target })
 		if ours {
 			_ = sys.Mounts.Unmount(ctx, m.Target)
@@ -161,13 +169,7 @@ func letGo(ctx context.Context, sys *system.Backend) {
 func place(ctx context.Context, sys *system.Backend, kept Accounts, image string, log func(string)) error {
 	// The system's own files stay within reach, where what is mounted over
 	// them doesn't show.
-	if err := mkdirAll(ctx, sys.Files, rootDir); err != nil {
-		return err
-	}
-	if err := bind(ctx, sys, "/", rootDir); err != nil {
-		return err
-	}
-	if _, err := run(ctx, sys, progMount, "--make-private", rootDir); err != nil {
+	if err := openRoot(ctx, sys); err != nil {
 		return err
 	}
 	if err := catchUp(ctx, sys, dataDir); err != nil {

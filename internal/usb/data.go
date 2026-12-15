@@ -84,14 +84,8 @@ func fillFolder(ctx context.Context, sys *system.Backend, f folder, from, data s
 	if err := removeFolder(ctx, sys, tmp); err != nil {
 		return err
 	}
-	if err := sys.Btrfs.CreateSubvolume(ctx, tmp); err != nil {
-		if err := sys.Files.Mkdir(ctx, tmp, 0o755, system.Owner{}); err != nil {
-			return err
-		}
-	}
-	if f.NoCOW {
-		// Only Btrfs copies on write; the others refuse, which is fine.
-		_ = sys.Btrfs.SetNoCOW(ctx, tmp)
+	if err := makeFolder(ctx, sys, f, tmp); err != nil {
+		return err
 	}
 	source := path.Join(from, f.Path)
 	if _, err := sys.Files.Stat(ctx, source); errors.Is(err, system.ErrNotFound) {
@@ -116,6 +110,21 @@ func fillFolder(ctx context.Context, sys *system.Backend, f folder, from, data s
 		}
 	}
 	return sys.Files.Rename(ctx, tmp, to)
+}
+
+// makeFolder makes an empty folder for data on the pool, a subvolume where
+// the pool has them.
+func makeFolder(ctx context.Context, sys *system.Backend, f folder, at string) error {
+	if err := sys.Btrfs.CreateSubvolume(ctx, at); err != nil {
+		if err := sys.Files.Mkdir(ctx, at, 0o755, system.Owner{}); err != nil {
+			return err
+		}
+	}
+	if f.NoCOW {
+		// Only Btrfs copies on write; the others refuse, which is fine.
+		_ = sys.Btrfs.SetNoCOW(ctx, at)
+	}
+	return nil
 }
 
 // insideOf lists the folders that are mounted below dir from elsewhere.

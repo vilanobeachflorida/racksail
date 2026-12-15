@@ -43,6 +43,9 @@ const (
 	PoolBtrfs = "btrfs"
 	PoolMD    = "mdadm"
 	PoolZFS   = "zfs"
+	// PoolSingle is one disk with a file system of its own, as a cache disk
+	// of Unraid's often is.
+	PoolSingle = "disk"
 )
 
 // Pool is the pool that holds a server's data, with what it takes to bring
@@ -95,6 +98,8 @@ func (p Pool) Validate() error {
 		ok = ok && p.FSType == "btrfs"
 	case PoolMD:
 		ok = ok && system.ValidMDUUID(p.Array) && system.ValidMDName(p.Name) && slices.Contains([]string{"btrfs", "ext4", "xfs"}, p.FSType)
+	case PoolSingle:
+		ok = ok && slices.Contains([]string{"btrfs", "ext4", "xfs"}, p.FSType)
 	case PoolZFS:
 		ok = zpoolIDPattern.MatchString(p.UUID) && system.ValidZPoolName(p.Name) && p.FSType == "zfs"
 	default:

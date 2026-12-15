@@ -25,10 +25,10 @@ func newUSBCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "usb",
 		Short: "Run from a USB stick instead of a system disk",
-		Long: "Has the commands behind a server that runs from a USB stick (decision R6). The server runs start and keep by itself, " +
+		Long: "Has the commands behind a server that runs from a USB stick (decision R6). The server runs start, keep and move by itself, " +
 			"and the build of the stick's image runs the others. The panel does everything a person needs.",
 	}
-	cmd.AddCommand(newUSBStartCommand(), newUSBKeepCommand(), newUSBLayerCommand(), newUSBImageCommand(), newUSBStickCommand())
+	cmd.AddCommand(newUSBStartCommand(), newUSBKeepCommand(), newUSBMoveCommand(), newUSBLayerCommand(), newUSBImageCommand(), newUSBStickCommand())
 	return cmd
 }
 
@@ -78,6 +78,24 @@ func newUSBKeepCommand() *cobra.Command {
 				return nil
 			}
 			return err
+		},
+	}
+}
+
+func newUSBMoveCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "move",
+		Short: "Move the server's data to the pool chosen in the panel",
+		Long: "Runs on a server that runs from a USB stick once someone chose in the panel where its data goes, with every service stopped: " +
+			"it copies the data there and notes the pool in the stick's settings, and the server restarts. When that fails, the data stays " +
+			"where it was and the services start again.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requireRoot("cli.root.usb_move"); err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			return usb.Move(cmd.Context(), usbBackend(), func(s string) { fmt.Fprintln(out, s) })
 		},
 	}
 }

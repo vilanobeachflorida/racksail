@@ -63,11 +63,20 @@ func (m *machine) plug(from string) {
 		m.t.Fatal(err)
 	}
 	if from == "" {
-		from = m.t.TempDir()
+		from = m.dataDisk()
 	}
 	if err := os.Rename(from, m.path(poolDevice)); err != nil {
 		m.t.Fatal(err)
 	}
+}
+
+// dataDisk is a pool a server's data was moved to.
+func (m *machine) dataDisk() string {
+	dir := m.t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, dataFolder), 0o700); err != nil {
+		m.t.Fatal(err)
+	}
+	return dir
 }
 
 func begin(t *testing.T, m *machine, image string, wait time.Duration) State {
@@ -109,11 +118,11 @@ func TestStartWithPool(t *testing.T) {
 		t.Errorf("started as %+v", st)
 	}
 	if !slices.ContainsFunc(m.ran, func(l string) bool {
-		return l == "/usr/bin/mount -t btrfs -o noatime,compress=zstd:1 -- "+poolDevice+" "+poolDir
+		return l == "/usr/bin/mount -t btrfs -o noatime,compress=zstd:1 -- "+poolDevice+" "+PoolDir
 	}) {
 		t.Errorf("the pool was mounted otherwise:\n%s", strings.Join(m.ran, "\n"))
 	}
-	data := poolDir + "/" + dataFolder
+	data := PoolDir + "/" + dataFolder
 	// The first start with a pool copies what the image has there.
 	if got := m.read(data + "/var-lib/samba/private/secrets"); got != "the image's" {
 		t.Errorf("Samba's folder on the pool holds %q", got)
@@ -143,7 +152,7 @@ func TestStartWithPool(t *testing.T) {
 		}
 	}
 	order := []string{
-		poolDir + "/.racksail " + dataDir, "/ " + rootDir, dataDir + "/var-lib /var/lib", dataDir + "/var-lib-racksail /var/lib/racksail",
+		PoolDir + "/.racksail " + dataDir, "/ " + rootDir, dataDir + "/var-lib /var/lib", dataDir + "/var-lib-racksail /var/lib/racksail",
 		dataDir + "/etc-racksail /etc/racksail", rootDir + "/var/lib/dpkg /var/lib/dpkg",
 	}
 	at := -1
@@ -157,7 +166,7 @@ func TestStartWithPool(t *testing.T) {
 
 	// The server changes its data and gives a number to a new user, and is
 	// then started with a newer image, which has other files and users.
-	disk := m.path(poolDir)
+	disk := m.path(PoolDir)
 	m.write(data+"/var-lib/samba/private/secrets", "the server's")
 	accounts := m.read("/etc/passwd") + "redis:x:108:111::/var/lib/redis:/usr/sbin/nologin\n"
 	m.write(data+"/accounts/passwd", accounts)
@@ -214,6 +223,23 @@ func TestStartWithoutPool(t *testing.T) {
 	}
 }
 
+// A pool whose data folder is gone isn't filled as a new server's would be.
+func TestStartWithEmptyPool(t *testing.T) {
+	m := newServer(t, &Config{Admin: "admin", Pool: btrfsPool()})
+	disk := t.TempDir()
+	m.plug(disk)
+	st, err := Start(t.Context(), m.sys, testCmdline, 0, func(string) {})
+	if !errors.Is(err, errNoData) || st.Phase != PhaseWaiting || st.Problem == "" {
+		t.Errorf("started as %+v (%v)", st, err)
+	}
+	if got := m.list(poolDevice); len(got) != 0 {
+		t.Errorf("the pool was left with %v", got)
+	}
+	if !strings.Contains(m.read("/etc/passwd"), "admin:x:1000:1000:") {
+		t.Error("the administrator can't sign in")
+	}
+}
+
 func TestStartDegraded(t *testing.T) {
 	m := newServer(t, &Config{Pool: btrfsPool()})
 	m.plug("")
@@ -237,7 +263,7 @@ func TestStartDegradedArray(t *testing.T) {
 	const array = "9d2e9a1c:7a1b5c3d:0e1f2a3b:4c5d6e7f"
 	m := newServer(t, &Config{Pool: &Pool{Name: "tank", Type: PoolMD, FSType: "xfs", UUID: testPool, Array: array}})
 	m.write("/proc/mdstat", "Personalities : [raid1]\nmd126 : inactive sdd1[1](S)\n      1 blocks\n\nmd127 : inactive sdb1[1](S)\n      976630464 blocks super 1.2\n\nunused devices: <none>\n")
-	disk := t.TempDir()
+	disk := m.dataDisk()
 	m.reply = func(line string) (string, error) {
 		switch {
 		case strings.HasPrefix(line, progMdadm+" --examine --scan"):

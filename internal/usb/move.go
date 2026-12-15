@@ -1,0 +1,325 @@
+package usb
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// The unit that moves a server's data, and the target the server changes to
+// meanwhile, with nothing running that could write to what is copied.
+const (
+	MoveTarget = "racksail-usb-move.target"
+	moveUnit   = "racksail-usb-move.service"
+)
+
+// planFile says where the data moves, as the agent leaves it for the unit.
+const planFile = RunDir + "/move.json"
+
+// Plan is a move of a server's data to another place: from memory to its
+// first pool, or from one pool to another.
+type Plan struct {
+	Pool Pool `json:"pool"`
+	// Admin is who administers the server over SSH and at its screen.
+	Admin string `json:"admin,omitempty"`
+}
+
+// Errors a move stops with before anything has changed.
+var (
+	// ErrOtherServer says the pool has the data of a server already.
+	ErrOtherServer = errors.New("the pool has the data of a server that ran from a USB stick already")
+	// ErrNotNow says the server's data is nowhere it could move from.
+	ErrNotNow = errors.New("the server runs without its data")
+)
+
+// WritePlan leaves a plan for the unit that carries it out.
+func WritePlan(ctx context.Context, files system.Files, p Plan) error {
+	if err := (Config{Admin: p.Admin, Pool: &p.Pool}).Validate(); err != nil {
+		return err
+	}
+	data, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return files.WriteFile(ctx, planFile, append(data, '\n'), 0o600, system.Owner{})
+}
+
+// Move carries the plan out: it opens the pool the way the start will,
+// copies the server's data there and writes the settings that name it to
+// the stick. Nothing else may run meanwhile, and the server has to start
+// again afterwards.
+//
+// When it fails, the server is as it was: its data stays where it is, and
+// what was copied is removed. ReadState says why.
+func Move(ctx context.Context, sys *system.Backend, log func(string)) error {
+	st, ok, err := ReadState(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("this server doesn't run from a USB stick")
+	}
+	err = move(ctx, sys, st, log)
+	st.MoveProblem = ""
+	if err != nil {
+		st.MoveProblem = err.Error()
+	}
+	return errors.Join(err, writeState(context.WithoutCancel(ctx), sys.Files, st))
+}
+
+func move(ctx context.Context, sys *system.Backend, st State, log func(string)) (err error) {
+	raw, err := sys.Files.ReadFile(ctx, planFile, maxSettings)
+	if err != nil {
+		return err
+	}
+	var plan Plan
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		return fmt.Errorf("reading where the data goes: %w", err)
+	}
+	if st.Phase == PhaseWaiting {
+		return ErrNotNow
+	}
+	if st.Pool != nil && st.Pool.UUID == plan.Pool.UUID {
+		return fmt.Errorf("the server's data is on the pool %s already: %w", plan.Pool.Name, system.ErrExists)
+	}
+	if err := letGoOfPool(ctx, sys, plan.Pool); err != nil {
+		return err
+	}
+	// Whatever happens, the pool is left as it was found. A server whose
+	// data did move starts again, which lets go of it too.
+	made := false
+	defer func() {
+		ctx := context.WithoutCancel(ctx)
+		unmount(ctx, sys, next.data)
+		if err != nil && made {
+			dropData(ctx, sys, plan.Pool, next)
+		}
+		unmount(ctx, sys, next.pool)
+		if plan.Pool.Type == PoolZFS {
+			_, _ = run(ctx, sys, progZpool, "export", "--", plan.Pool.Name)
+		}
+	}()
+	degraded, err := openPool(ctx, sys, plan.Pool, next, PoolWait)
+	if err != nil {
+		return fmt.Errorf("opening the pool %s: %w", plan.Pool.Name, err)
+	}
+	if degraded {
+		return fmt.Errorf("the pool %s lacks a disk", plan.Pool.Name)
+	}
+	switch err := openData(ctx, sys, plan.Pool, next); {
+	case err == nil:
+		return ErrOtherServer
+	case !errors.Is(err, errNoData):
+		return err
+	}
+	if err := makeData(ctx, sys, plan.Pool, next); err != nil {
+		return fmt.Errorf("making the folder %s on the pool %s: %w", dataFolder, plan.Pool.Name, err)
+	}
+	made = true
+	if err := openData(ctx, sys, plan.Pool, next); err != nil {
+		return err
+	}
+	log("copying the server's data to the pool " + plan.Pool.Name)
+	if st.Phase == PhaseReady {
+		err = copyFolders(ctx, sys, dataDir, next.data)
+	} else {
+		if err = openRoot(ctx, sys); err == nil {
+			err = fillFolders(ctx, sys, rootDir, next.data)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if err := keepAccounts(ctx, sys, next.data); err != nil {
+		return err
+	}
+	if err := sys.Files.WriteFile(ctx, path.Join(next.data, seenName), []byte(st.Image+"\n"), 0o644, system.Owner{}); err != nil {
+		return err
+	}
+	log("writing the settings to the USB stick")
+	if err := moveSettings(ctx, sys, st, plan); err != nil {
+		return err
+	}
+	if st.Phase == PhaseReady && st.Pool != nil {
+		// Nothing must take the folder that stays behind for the server's.
+		if err := setAside(ctx, sys, *st.Pool); err != nil {
+			log("the old pool keeps the folder " + dataFolder + ": " + err.Error())
+		}
+	}
+	return nil
+}
+
+// moveSettings writes settings that say where the data is now to its new
+// place and to the stick, which decides where the next start looks. The
+// server's own file is only right once the stick has them.
+func moveSettings(ctx context.Context, sys *system.Backend, st State, plan Plan) (err error) {
+	old, err := sys.Files.ReadFile(ctx, ConfigFile, maxSettings)
+	if err != nil && !errors.Is(err, system.ErrNotFound) {
+		return err
+	}
+	was := err == nil
+	cfg := Config{Admin: plan.Admin, Pool: &plan.Pool}
+	if was {
+		have, err := ParseConfig(old)
+		if err != nil {
+			return err
+		}
+		if cfg.Admin == "" {
+			cfg.Admin = have.Admin
+		}
+	}
+	data, err := cfg.Encode()
+	if err != nil {
+		return err
+	}
+	if err := mkdirAll(ctx, sys.Files, ConfigDir); err != nil {
+		return err
+	}
+	if err := sys.Files.WriteFile(ctx, ConfigFile, data, 0o644, system.Owner{}); err != nil {
+		return err
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		ctx := context.WithoutCancel(ctx)
+		if was {
+			err = errors.Join(err, sys.Files.WriteFile(ctx, ConfigFile, old, 0o644, system.Owner{}))
+		} else {
+			err = errors.Join(err, sys.Files.Remove(ctx, ConfigFile))
+		}
+	}()
+	entries, err := Collect(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	packed, err := Pack(entries)
+	if err != nil {
+		return err
+	}
+	onStick, err := readName(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	number, _, _ := settingsNumber(onStick)
+	if st.Phase == PhaseReady {
+		// The pool may have settings the stick never got.
+		last, _, err := newestSettings(ctx, sys.Files, path.Join(dataDir, keptSettings))
+		if err != nil {
+			return err
+		}
+		n, _, _ := settingsNumber(last)
+		number = max(number, n)
+	}
+	name, err := keepSettings(ctx, sys, path.Join(next.data, keptSettings), number, packed)
+	if err != nil {
+		return err
+	}
+	stick, err := Open(sys, st.Stick)
+	if err != nil {
+		return err
+	}
+	err = stick.PutSettings(ctx, name, packed)
+	// A stick that is pulled out or breaks at the wrong moment may have them
+	// all the same. If it says so, the move is done. If it can't be asked,
+	// what is written to it next has to count as newer.
+	_ = sys.Files.WriteFile(ctx, onStickFile, []byte(name+"\n"), 0o644, system.Owner{})
+	if err != nil {
+		if on, _, rerr := stick.Settings(context.WithoutCancel(ctx)); rerr == nil && on == name {
+			return nil
+		}
+	}
+	return err
+}
+
+// letGoOfPool unmounts what the storage module has mounted, so that the
+// pool can be opened as the start will open it. What another program still
+// uses stays mounted, and matters only if it is this pool.
+func letGoOfPool(ctx context.Context, sys *system.Backend, p Pool) error {
+	mounts, err := sys.Mounts.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, m := range slices.Backward(mounts) {
+		if strings.HasPrefix(m.Target, system.DataDisksDir+"/") {
+			_ = sys.Mounts.Unmount(ctx, m.Target)
+		}
+	}
+	if p.Type != PoolZFS {
+		return nil
+	}
+	if _, err := run(ctx, sys, progZpool, "list", "-H", "-o", "name", "--", p.Name); err != nil {
+		return nil
+	}
+	if _, err := run(ctx, sys, progZpool, "export", "--", p.Name); err != nil {
+		return fmt.Errorf("letting go of the pool %s: %w", p.Name, err)
+	}
+	return nil
+}
+
+// openRoot makes the system's own files reachable at rootDir, without what
+// is mounted over them.
+func openRoot(ctx context.Context, sys *system.Backend) error {
+	if err := mkdirAll(ctx, sys.Files, rootDir); err != nil {
+		return err
+	}
+	return mountAlone(ctx, sys, bound("/", rootDir))
+}
+
+// copyFolders copies the folders of a server's data from one pool to
+// another, whatever is in them.
+func copyFolders(ctx context.Context, sys *system.Backend, from, data string) error {
+	for _, f := range folders {
+		source := path.Join(from, f.name())
+		if _, err := sys.Files.Stat(ctx, source); errors.Is(err, system.ErrNotFound) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		to := path.Join(data, f.name())
+		if err := makeFolder(ctx, sys, f, to); err != nil {
+			return err
+		}
+		if _, err := run(ctx, sys, progCp, "-a", "--", source+"/.", to+"/"); err != nil {
+			return fmt.Errorf("copying %s: %w", f.Path, err)
+		}
+	}
+	return nil
+}
+
+// dropData removes the data folder a move that failed had made.
+func dropData(ctx context.Context, sys *system.Backend, p Pool, at dirs) {
+	if p.Type == PoolZFS {
+		_, _ = run(ctx, sys, progZfs, "destroy", "--", p.Name+zfsData)
+		return
+	}
+	_ = removeFolder(ctx, sys, path.Join(at.pool, dataFolder))
+}
+
+// setAside gives the data folder on a pool the server has left another
+// name, so that nothing takes it for the server's. It can be deleted.
+func setAside(ctx context.Context, sys *system.Backend, p Pool) error {
+	stamp := time.Now().UTC().Format("20060102-150405")
+	if p.Type == PoolZFS {
+		_, err := run(ctx, sys, progZfs, "rename", "--", p.Name+zfsData, p.Name+zfsData+"-"+stamp)
+		return err
+	}
+	return sys.Files.Rename(ctx, path.Join(PoolDir, dataFolder), path.Join(PoolDir, dataFolder+"-"+stamp))
+}
+
+func unmount(ctx context.Context, sys *system.Backend, at string) {
+	mounts, err := sys.Mounts.List(ctx)
+	if err != nil {
+		return
+	}
+	if slices.ContainsFunc(mounts, func(m system.Mount) bool { return m.Target == at }) {
+		_ = sys.Mounts.Unmount(ctx, at)
+	}
+}

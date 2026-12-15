@@ -56,6 +56,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
+Environment=HOME=/root
 ExecStart=/usr/local/bin/racksail usb keep
 ==> /etc/systemd/system/racksail-usb-keep.timer 0644
 # Managed by Racksail. Changes made here are overwritten.
@@ -72,6 +73,40 @@ Unit=racksail-usb-keep.service
 
 [Install]
 WantedBy=timers.target
+==> /etc/systemd/system/racksail-usb-move.service 0644
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Move Racksail's data to its pool
+Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+DefaultDependencies=no
+ConditionKernelCommandLine=boot=racksail
+Requires=sysinit.target
+After=sysinit.target
+Conflicts=shutdown.target
+Before=shutdown.target
+SuccessAction=reboot
+OnFailure=default.target
+OnFailureJobMode=isolate
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStartPre=-/usr/bin/journalctl --relinquish-var
+ExecStart=/usr/local/bin/racksail usb move
+ExecStopPost=-/usr/bin/journalctl --flush
+StandardOutput=journal+console
+TimeoutStartSec=infinity
+==> /etc/systemd/system/racksail-usb-move.target 0644
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail's data on its way to a pool
+Documentation=https://vilanobeachflorida.github.io/racksail/admin/usb-stick/
+ConditionKernelCommandLine=boot=racksail
+AllowIsolate=yes
+Requires=sysinit.target racksail-usb-move.service
+After=sysinit.target
 ==> /etc/systemd/system/racksail-usb-start.service 0644
 # Managed by Racksail. Changes made here are overwritten.
 
@@ -88,6 +123,7 @@ Conflicts=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+Environment=HOME=/root
 ExecStart=/usr/local/bin/racksail usb start
 TimeoutStartSec=20min
 
