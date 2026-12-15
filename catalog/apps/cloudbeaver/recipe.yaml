@@ -1,0 +1,102 @@
+format: 1
+kind: app
+id: cloudbeaver
+name: CloudBeaver
+# renovate: datasource=docker depName=dbeaver/cloudbeaver
+version: "26.3.0"
+summary: "Works with databases of many kinds in the browser: browse tables, edit rows and run SQL."
+description: >-
+  CloudBeaver is DBeaver for the browser: it opens PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, SQLite,
+  ClickHouse and others, shows their tables, edits rows in a grid, runs SQL and draws how tables hang
+  together. You add the connections, and choose who may use which. Racksail runs the official image of its
+  Community Edition, set up with the administrator you choose here, and nobody gets in without signing in.
+  It reaches database servers on your network. Racksail's own database servers, which the Databases module
+  opens in Adminer, answer it only once you turn on Take clients from other machines for them.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://dbeaver.com/cloudbeaver/
+source: https://github.com/dbeaver/cloudbeaver
+icon: icon.svg
+categories: [databases, developer-tools]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where CloudBeaver is served with HTTPS, such as cloudbeaver.example.com. Leave it empty for a temporary
+      name under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      CloudBeaver is for whoever runs the server, so only people signed in to the panel can open it unless you
+      choose otherwise.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through CloudBeaver's own sign-in"}
+  - name: adminUser
+    type: string
+    label: Username
+    description: >-
+      The name of the administrator. Use letters and digits only, and not admin or user, which CloudBeaver keeps
+      for its teams.
+    default: administrator
+    pattern: "[A-Za-z0-9]{3,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: >-
+      The administrator's password. Use letters and digits only, at least 8 of them, with a capital letter, a
+      small one and a digit, or CloudBeaver refuses it.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: cloudbeaver
+      description: CloudBeaver database manager
+      # renovate: datasource=docker depName=dbeaver/cloudbeaver
+      image: dbeaver/cloudbeaver:26.3.0
+      digest: sha256:a5a7db2e9c0b7c657a148d97af1db8391f741124759278d8602f8ba4f4b636a0
+      updates: {policy: manual}
+      env:
+        CB_SERVER_NAME: CloudBeaver
+        CB_ADMIN_NAME: "${inputs.adminUser}"
+      secretEnv: "CB_ADMIN_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [CB_ADMIN_PASSWORD]
+      volumes:
+        - {name: workspace, path: /opt/cloudbeaver/workspace}
+      # The image holds no program that asks for a web page, so it only sees
+      # whether CloudBeaver answers.
+      healthCheck:
+        command: [/bin/bash, -c, exec 3<>/dev/tcp/127.0.0.1/8978]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      web:
+        port: 8978
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    CloudBeaver updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, CloudBeaver itself is kept, still running, with its connections, its
+    accounts and your saved scripts. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then CloudBeaver can't be installed again.
+tests:
+  inputs: {domain: cloudbeaver.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

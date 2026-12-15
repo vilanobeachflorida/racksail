@@ -1,0 +1,103 @@
+format: 1
+kind: app
+id: seerr
+name: Seerr
+# renovate: datasource=docker depName=ghcr.io/seerr-team/seerr extractVersion=^v(?<version>.+)$
+version: "3.5.2"
+summary: "A request page for Jellyfin, Plex and Emby: people ask for films and series, and you decide what gets added."
+description: >-
+  Seerr shows what is popular and what your media server already has, and lets the people who use it ask for
+  what is missing. You approve or refuse, or let some people's requests through by themselves, and Seerr
+  hands them to Radarr and Sonarr. It is what became of Overseerr and Jellyseerr, which merged. Racksail
+  runs its official image, as the image's own user. It reaches the server's other apps by name, such as
+  Jellyfin at http://jellyfin:8096, Plex at plex on port 32400 and Radarr at radarr on port 7878. Whoever
+  first opens its address connects the media server and becomes the administrator, so open it yourself right
+  after installing; everyone else then signs in with their account on that media server.
+license: MIT
+licenseClass: open-source
+homepage: https://seerr.dev/
+source: https://github.com/seerr-team/seerr
+icon: icon.svg
+categories: [media]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Seerr is served with HTTPS, such as seerr.example.com. Leave it empty for a temporary name under the
+      server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit connects your media server, anyone who reaches Seerr can do that, so open it
+      yourself right after installing. The people who ask for things sign in to Seerr itself, so keep it open to
+      everyone unless they all have accounts on the panel.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Seerr's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Seerr shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: seerr
+      description: Seerr media requests
+      # renovate: datasource=docker depName=ghcr.io/seerr-team/seerr
+      image: ghcr.io/seerr-team/seerr:v3.5.2
+      digest: sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
+      updates: {policy: manual}
+      # The app's volumes are root's when made, and the image runs Seerr as
+      # node, 1000, who couldn't write to them. The container starts as root
+      # instead, gives that user what root owns there, and only then starts
+      # Seerr as that user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          find /app/config -user 0 -exec chown -h 1000:1000 {} +
+          exec su -s /bin/sh -c 'exec "$0" "$@"' -- node "$@"
+        - seerr
+      command: [docker-entrypoint.sh, npm, start]
+      env:
+        TZ: "${inputs.timezone}"
+      volumes:
+        - {name: config, path: /app/config}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:5055/api/v1/settings/public || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 5055
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /api/v1/settings/public
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Seerr updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Seerr itself is kept, still running, with its users, their requests
+    and its settings. It stays on the Containers page, where you can stop it, or remove it, which deletes its
+    data after a snapshot; until then Seerr can't be installed again.
+tests:
+  inputs: {domain: seerr.example.test}
+  timeoutSeconds: 600

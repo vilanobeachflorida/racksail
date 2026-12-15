@@ -1,0 +1,94 @@
+format: 1
+kind: app
+id: collabora
+name: Collabora Online
+# renovate: datasource=docker depName=collabora/code
+version: "26.04.6.2.1"
+summary: Edits documents, spreadsheets and presentations in the browser, together, inside your own cloud.
+description: >-
+  Collabora Online opens Word, Excel, PowerPoint and OpenDocument files in the browser, where several people
+  can change them at once. It isn't an app to visit by itself: Nextcloud and other file clouds show it when
+  you open a file there. Racksail runs the official image of CODE, the free edition, which its makers
+  recommend for home use and small teams. In Nextcloud, add the Nextcloud Office app and give it this
+  address under Administration settings. Nextcloud is also in the marketplace. The image also holds
+  Collabora's own branding, which isn't open source, so Racksail asks you to accept its license.
+license: MPL-2.0 AND LicenseRef-Collabora-Brand
+licenseClass: free-to-use
+homepage: https://www.collaboraonline.com/code/
+source: https://github.com/CollaboraOnline/online
+icon: icon.svg
+categories: [documents, productivity, collaboration]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 2048, diskMB: 3072}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Collabora Online is served with HTTPS, such as office.example.com. You give this address to your file cloud.
+    required: true
+  - name: cloudDomain
+    type: domain
+    label: Your cloud's domain
+    description: Where your Nextcloud or other file cloud is served, such as cloud.example.com. Only it may open documents here.
+    required: true
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to the administration page with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to the administration page with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: collabora
+      description: Collabora Online editor
+      # renovate: datasource=docker depName=collabora/code
+      image: collabora/code:26.04.6.2.1
+      digest: sha256:a2f5d4e88addd46033d8440f7a13b82f7e6fe444bf8c6b5a3eadc789f0b5342b
+      updates: {policy: manual}
+      env:
+        # The cloud that may open documents here. Add others as aliasgroup2,
+        # aliasgroup3 and so on.
+        aliasgroup1: "https://${inputs.cloudDomain}"
+        server_name: "${inputs.domain}"
+        username: "${inputs.adminUser}"
+        # The edge serves HTTPS and passes requests on without it.
+        extra_params: "--o:ssl.enable=false --o:ssl.termination=true"
+      secretEnv: "password=${inputs.adminPassword}"
+      secretEnvNames: [password]
+      healthCheck:
+        command: [/usr/bin/coolwsd, --probe, --use-env-vars]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      # Your cloud and the browsers of whoever opens a document there have to
+      # reach it, which can't get past the panel's sign-in.
+      web:
+        port: 9980
+        publish: true
+        host: "${inputs.domain}"
+        access: public
+        healthPath: /hosting/discovery
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Have people close their documents first, as editing stops while the new version starts. It keeps no
+    documents, so there is nothing to snapshot.
+uninstall:
+  keepData: true
+  notes: >-
+    Collabora Online keeps no documents, which stay in your cloud, so uninstalling removes it whole, and it can
+    be installed again at any time.
+tests:
+  inputs: {domain: office.example.test, cloudDomain: cloud.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

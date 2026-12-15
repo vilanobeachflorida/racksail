@@ -1,0 +1,118 @@
+format: 1
+kind: app
+id: youtrack
+name: YouTrack
+# renovate: datasource=docker depName=jetbrains/youtrack
+version: "2026.3.21549"
+summary: "Plans and tracks a team's work: issues, boards, time, a help desk and a knowledge base."
+description: >-
+  YouTrack, by JetBrains, tracks a team's work in issues you find and change with short commands, on Scrum
+  and Kanban boards, with time tracking, reports, a help desk and a knowledge base. Racksail runs its
+  official image, set up with the administrator you choose here. It isn't open source: JetBrains's license
+  agreement and privacy policy apply, which installing it accepts, so Racksail asks you first. It is free
+  for up to ten people; more need a license from JetBrains. Its first start takes several minutes.
+license: LicenseRef-JetBrains-YouTrack
+licenseClass: proprietary
+homepage: https://www.jetbrains.com/youtrack/
+icon: icon.svg
+categories: [project-management, developer-tools]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 4096, diskMB: 6144}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where YouTrack is served with HTTPS, such as youtrack.example.com. YouTrack signs people in at this address.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      YouTrack has accounts of its own, and its phone app and your Git hosting can't get past the panel's
+      sign-in, so it is open to everyone who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through YouTrack's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to YouTrack with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to YouTrack with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: youtrack
+      description: YouTrack project management
+      # renovate: datasource=docker depName=jetbrains/youtrack
+      image: jetbrains/youtrack:2026.3.21549
+      digest: sha256:3931a871532facd6ee19c55f1dd668564937810ccb2854a982fd45e78c665a67
+      updates: {policy: manual}
+      # The app's volumes are root's when made, and the image runs YouTrack as
+      # jetbrains, 13001, who couldn't write to them. The container starts as
+      # root instead, gives that user what root owns there, and only then
+      # starts YouTrack as that user, with chroot: with / as the directory it
+      # changes nothing but the user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          cd /opt/youtrack
+          find backups conf data logs -user 0 -exec chown -h 13001:13001 {} +
+          exec chroot --userspec=13001:13001 --groups= --skip-chdir / "$@"
+        - youtrack
+      command: [/opt/youtrack/bin/entrypoint]
+      env:
+        HOME: /home/jetbrains
+        JETBRAINS_YOUTRACK_BASEURL: "https://${inputs.domain}"
+        # A new YouTrack is set up from these, without its wizard, which accepts
+        # its license.
+        JETBRAINS_YOUTRACK_SETUP_UNATTENDED: "true"
+        JETBRAINS_YOUTRACK_SETUP_ADMIN_LOGIN: "${inputs.adminUser}"
+      secretEnv: "JETBRAINS_YOUTRACK_SETUP_ADMIN_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [JETBRAINS_YOUTRACK_SETUP_ADMIN_PASSWORD]
+      volumes:
+        - {name: data, path: /opt/youtrack/data}
+        - {name: conf, path: /opt/youtrack/conf}
+        - {name: backups, path: /opt/youtrack/backups}
+        - {name: logs, path: /opt/youtrack/logs, excludeFromBackups: true}
+      # YouTrack's makers ask for a limit, from which it works out how much
+      # memory to use.
+      resources: {memoryMB: 4096}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://127.0.0.1:8080/ || exit 1
+        intervalSeconds: 60
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 900
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+health:
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    YouTrack updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before. That can take many minutes, so let it finish.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, YouTrack itself is kept, still running, with your projects, its
+    settings and the backups it made itself. It stays on the Containers page, where you can stop it, or remove
+    it, which deletes its data after a snapshot; until then YouTrack can't be installed again.
+tests:
+  inputs: {domain: youtrack.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 1200

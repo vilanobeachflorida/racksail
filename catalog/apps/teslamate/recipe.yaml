@@ -1,0 +1,215 @@
+format: 1
+kind: app
+id: teslamate
+name: TeslaMate
+# renovate: datasource=docker depName=teslamate/teslamate
+version: "4.5.0"
+summary: Records every drive and charge of your Tesla, and shows them on maps and charts.
+description: >-
+  TeslaMate asks Tesla's service how your car is doing and keeps every drive, every charge and the state of
+  the battery, without keeping the car awake. Its dashboards show them on maps and charts. Racksail runs the
+  official images, with a PostgreSQL database of its own. It has two addresses: TeslaMate itself, where you
+  enter your Tesla account's tokens and change settings, and its dashboards, which are a Grafana with the
+  administrator you choose here. After installing, enter both addresses in TeslaMate under Settings, URLs,
+  so that they link to each other. It can also pass the car's state on over MQTT, which is off here.
+license: AGPL-3.0-only
+licenseClass: open-source
+homepage: https://docs.teslamate.org/
+source: https://github.com/teslamate-org/teslamate
+icon: icon.svg
+categories: [monitoring, dashboard]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 4096}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where TeslaMate is served with HTTPS, such as teslamate.example.com. It has no accounts of its own, so
+      only people signed in to the panel can open it.
+    required: true
+  - name: dashboardsDomain
+    type: domain
+    label: Dashboards' domain
+    description: >-
+      Where TeslaMate's dashboards are served with HTTPS, such as tesla.example.com. It has to be another name
+      than TeslaMate's own.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      The dashboards show where your car has been, so only people signed in to the panel can open them unless
+      you choose otherwise. Choose the dashboards' own sign-in for people without an account on the panel.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through the dashboards' own sign-in"}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to the dashboards with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to the dashboards with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: encryptionKey
+    type: secret
+    label: Encryption key
+    description: >-
+      What TeslaMate encrypts your Tesla account's tokens with. Keep a copy, as a restored database needs the
+      same key. Use letters and digits only, at least 32 of them, such as openssl rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of TeslaMate's own PostgreSQL. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone TeslaMate follows, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: teslamate
+      description: TeslaMate, its dashboards and its PostgreSQL
+  - name: database
+    kind: containers.app
+    spec:
+      name: teslamate-postgres
+      description: TeslaMate's PostgreSQL
+      # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
+      image: postgres:17.12-alpine
+      digest: sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        POSTGRES_USER: teslamate
+        POSTGRES_DB: teslamate
+      secretEnv: "POSTGRES_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [POSTGRES_PASSWORD]
+      volumes:
+        - {name: postgres, path: /var/lib/postgresql/data}
+      healthCheck:
+        shell: pg_isready --dbname=teslamate --username=teslamate || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: teslamate
+      description: TeslaMate car logger
+      # renovate: datasource=docker depName=teslamate/teslamate
+      image: teslamate/teslamate:4.5.0
+      digest: sha256:a285b02171a789cf2af5075502d2ec9034b58a42db777a30ae86aef2d0c12af4
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        DATABASE_HOST: teslamate-postgres
+        DATABASE_USER: teslamate
+        DATABASE_NAME: teslamate
+        VIRTUAL_HOST: "${inputs.domain}"
+        CHECK_ORIGIN: "true"
+        DISABLE_MQTT: "true"
+        TZ: "${inputs.timezone}"
+      secretEnv: "DATABASE_PASS=${inputs.dbPassword}\nENCRYPTION_KEY=${inputs.encryptionKey}"
+      secretEnvNames: [DATABASE_PASS, ENCRYPTION_KEY]
+      # The image holds no program that asks for a web page, so it only sees
+      # whether TeslaMate answers.
+      healthCheck:
+        command: [/bin/bash, -c, exec 3<>/dev/tcp/127.0.0.1/4000]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 4000
+        publish: true
+        host: "${inputs.domain}"
+        access: panel
+        healthPath: /health_check
+    dependsOn: [network, database]
+  - name: dashboards
+    kind: containers.app
+    spec:
+      name: teslamate-grafana
+      description: TeslaMate's dashboards
+      # renovate: datasource=docker depName=teslamate/grafana
+      image: teslamate/grafana:4.5.0
+      digest: sha256:598c65f4fbefaccc213d16fde5b86b5e71366bd391c00b28ff64b976e0841dde
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # The app's volumes are root's when made, and the image runs Grafana as
+      # grafana, 472, who couldn't write to them. The container starts as root
+      # instead, gives that user what root owns there, and only then starts
+      # Grafana as that user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          find /var/lib/grafana -user 0 -exec chown -h 472:0 {} +
+          exec su -s /bin/sh -c 'exec "$0" "$@"' -- grafana "$@"
+        - teslamate-grafana
+      command: [/run.sh]
+      env:
+        DATABASE_HOST: teslamate-postgres
+        DATABASE_USER: teslamate
+        DATABASE_NAME: teslamate
+        GF_SERVER_ROOT_URL: "https://${inputs.dashboardsDomain}/"
+        GF_SECURITY_ADMIN_USER: "${inputs.adminUser}"
+      secretEnv: "DATABASE_PASS=${inputs.dbPassword}\nGF_SECURITY_ADMIN_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [DATABASE_PASS, GF_SECURITY_ADMIN_PASSWORD]
+      volumes:
+        - {name: data, path: /var/lib/grafana}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:3000/api/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 3000
+        publish: true
+        host: "${inputs.dashboardsDomain}"
+        access: "${inputs.access}"
+        healthPath: /api/health
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+  - {type: resource, target: dashboards, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    TeslaMate updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, TeslaMate's PostgreSQL and its dashboards are kept, still running,
+    with your drives, your charges and what you changed in the dashboards, and so is the network they join,
+    while TeslaMate itself goes and records nothing more. They stay on the Containers page, where you can stop
+    them, or remove them, which deletes their data after a snapshot; until then TeslaMate can't be installed
+    again.
+tests:
+  inputs:
+    domain: teslamate.example.test
+    dashboardsDomain: tesla.example.test
+    adminPassword: Lanterns7Harbour
+    encryptionKey: 70c2e8f5a91b4d36e0f7c18a5d93b246
+    dbPassword: N1ghtTrainToLisbon26
+  timeoutSeconds: 600

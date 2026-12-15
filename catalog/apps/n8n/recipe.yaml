@@ -1,0 +1,109 @@
+format: 1
+kind: app
+id: n8n
+name: n8n
+# renovate: datasource=docker depName=n8nio/n8n
+version: "3.6.4"
+summary: Automates work between your apps and online services, with workflows you draw and code where you want it.
+description: >-
+  n8n joins apps and online services into workflows: when a form comes in, a file changes or the clock
+  strikes, it fetches, decides, transforms and sends, and it can hand steps to language models. You build
+  workflows on a canvas and add JavaScript or Python where that is quicker. Racksail runs its official
+  image, which keeps everything in an SQLite database. n8n isn't open source: its license lets you use it
+  for yourself and inside your business, but not sell it as a service, and Racksail asks you to accept it.
+  Whoever first opens it creates the owner's account, so do that right after installing.
+license: LicenseRef-Sustainable-Use-1.0 AND LicenseRef-n8n-Enterprise
+licenseClass: free-to-use
+homepage: https://n8n.io/
+source: https://github.com/n8n-io/n8n
+icon: icon.svg
+categories: [automation, ai]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 3072}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where n8n is served with HTTPS, such as n8n.example.com. Other services call its webhooks at this address.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit creates the owner, anyone who reaches n8n can do that, so only people signed in to
+      the panel can open it unless you choose otherwise. Once you have an account, choose n8n's own sign-in if
+      other services are to call its webhooks, which can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through n8n's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone n8n starts workflows in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: n8n
+      description: n8n workflow automation
+      # renovate: datasource=docker depName=n8nio/n8n
+      image: n8nio/n8n:3.6.4
+      digest: sha256:c2539249dee5873adad75a8e4ffb9fbe58e1de9a1ddb92991e50e7fd405c47a0
+      updates: {policy: manual}
+      # The app's volume is root's when made, and the image runs n8n as node,
+      # who couldn't write to it. The container starts as root instead, gives
+      # that user what root owns there, and only then starts n8n as that user.
+      # The image holds few programs, so these are BusyBox's, by their full
+      # names.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          busybox find /home/node/.n8n -user 0 -exec busybox chown -h node:node {} +
+          exec busybox su -s /bin/sh -c 'exec "$0" "$@"' -- node "$@"
+        - n8n
+      command: [tini, "--", /docker-entrypoint.sh]
+      env:
+        TZ: "${inputs.timezone}"
+        GENERIC_TIMEZONE: "${inputs.timezone}"
+        N8N_EDITOR_BASE_URL: "https://${inputs.domain}/"
+        N8N_WEBHOOK_URL: "https://${inputs.domain}/"
+        N8N_DIAGNOSTICS_ENABLED: "false"
+        # One proxy, the edge, adds the visitor's address.
+        N8N_PROXY_HOPS: "1"
+      volumes:
+        - {name: data, path: /home/node/.n8n}
+      healthCheck:
+        command: [node, "-e", "fetch('http://127.0.0.1:5678/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      web:
+        port: 5678
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /healthz
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    n8n updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before. Read the release notes of a new major version first, as it
+    can change how some steps work.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, n8n itself is kept, still running, with your workflows, the accounts
+    and the key that encrypts the passwords in them. It stays on the Containers page, where you can stop it, or
+    remove it, which deletes its data after a snapshot; until then n8n can't be installed again.
+tests:
+  inputs: {domain: n8n.example.test}
+  timeoutSeconds: 600

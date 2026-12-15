@@ -1,0 +1,108 @@
+format: 1
+kind: app
+id: gitea
+name: Gitea
+# renovate: datasource=docker depName=gitea/gitea
+version: "28.4.0"
+summary: A small, quick home for your Git repositories, with pull requests, issues, packages and a wiki.
+description: >-
+  Gitea hosts your Git repositories, with pull requests, issues, packages, a wiki and Actions that run your
+  builds, in one small program. Racksail runs its official image, with the repositories, its SQLite database
+  and its settings in the app's data, and Git over SSH on a port of its own. Open the address right after
+  installing to finish Gitea's setup page, which has the database, the addresses and the SSH port filled in
+  already, and create the administrator under Administrator Account Settings there: until then, anyone who
+  reaches the address could. Nobody else can register; the administrator adds people. Forgejo, also in the
+  marketplace, grew out of Gitea and does much the same.
+license: MIT
+licenseClass: open-source
+homepage: https://about.gitea.com/
+source: https://github.com/go-gitea/gitea
+icon: icon.svg
+categories: [developer-tools, git]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Gitea is served with HTTPS, such as gitea.example.com. Clone addresses name it.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit finishes its setup, anyone who reaches Gitea can do that, so open it yourself right
+      after installing. Git and the apps that work with it can't get past the panel's sign-in, so keep it open
+      to everyone unless only people with an account on the panel use it.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Gitea's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: sshPort
+    type: integer
+    label: SSH port
+    description: The port Git over SSH listens on, which clone addresses name. It is open to everyone.
+    default: 2223
+    min: 1024
+    max: 65535
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Gitea shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: gitea
+      description: Gitea Git hosting
+      # renovate: datasource=docker depName=gitea/gitea
+      image: gitea/gitea:28.4.0
+      digest: sha256:aa90e8f00b755b0d665214ab9c14447ea44d3190dbe6b6d0cb46cd9c4f55d309
+      updates: {policy: manual}
+      env:
+        TZ: "${inputs.timezone}"
+        GITEA__server__DOMAIN: "${inputs.domain}"
+        GITEA__server__SSH_DOMAIN: "${inputs.domain}"
+        GITEA__server__ROOT_URL: "https://${inputs.domain}/"
+        # Clone addresses name the SSH port.
+        GITEA__server__SSH_PORT: "${inputs.sshPort}"
+        GITEA__database__DB_TYPE: sqlite3
+        # With this on, the setup page insists on an administrator, and nobody
+        # else can register.
+        GITEA__service__DISABLE_REGISTRATION: "true"
+      # OpenSSH listens on 22 in the container.
+      ports:
+        - {name: ssh, container: 22, host: "${inputs.sshPort}", protocol: tcp, open: true}
+      volumes:
+        - {name: data, path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:3000/api/healthz || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 3000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /api/healthz
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Gitea updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before. Read the release notes first, as some versions change
+    settings.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Gitea itself is kept, still running, with your repositories, its
+    database and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Gitea can't be installed again.
+tests:
+  inputs: {domain: gitea.example.test}
+  timeoutSeconds: 600

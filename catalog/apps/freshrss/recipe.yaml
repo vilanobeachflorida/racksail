@@ -1,0 +1,108 @@
+format: 1
+kind: app
+id: freshrss
+name: FreshRSS
+# renovate: datasource=docker depName=freshrss/freshrss
+version: "1.31.0"
+summary: "Your own news reader: follow sites, blogs and channels by their feeds, in one place and without a tracker."
+description: >-
+  FreshRSS gathers the feeds of the sites you follow, RSS and Atom, and shows what is new in one list, on
+  the web and in the many phone apps that know how to talk to it. It can follow pages without a feed too,
+  filter what you don't want to see, and serve several people. Racksail runs its official image, sets it up
+  with the account you choose here and looks for news twice an hour. For phone apps, set an API password in
+  your profile first.
+license: AGPL-3.0-only
+licenseClass: open-source
+homepage: https://freshrss.org/
+source: https://github.com/FreshRSS/FreshRSS
+icon: icon.svg
+categories: [reading]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 256, diskMB: 512}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where FreshRSS is served with HTTPS, such as news.example.com. FreshRSS gives this address to phone apps.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      FreshRSS has accounts of its own, and phone apps can't get past the panel's sign-in, so it is open to
+      everyone who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through FreshRSS's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to FreshRSS with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,38}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to FreshRSS with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone FreshRSS shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: freshrss
+      description: FreshRSS news reader
+      # renovate: datasource=docker depName=freshrss/freshrss
+      image: freshrss/freshrss:1.31.0
+      digest: sha256:31b0acfcb8e11600aa6ce697ff8d9d7ea620c85d766e5e764f487b433d20d066
+      updates: {policy: manual}
+      # The two settings FRESHRSS_INSTALL and FRESHRSS_USER set FreshRSS up on
+      # its first start, and change nothing after that.
+      env:
+        TZ: "${inputs.timezone}"
+        # It looks for news at these minutes of every hour.
+        CRON_MIN: 13,43
+        # The edge's requests come from the engine's networks, whose addresses
+        # are private ones.
+        TRUSTED_PROXY: 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fd00::/8
+        FRESHRSS_INSTALL: "--api-enabled --base-url https://${inputs.domain} --db-type sqlite --default-user ${inputs.adminUser} --language en"
+      secretEnv: "FRESHRSS_USER=--user ${inputs.adminUser} --password ${inputs.adminPassword} --language en"
+      secretEnvNames: [FRESHRSS_USER]
+      volumes:
+        - {name: data, path: /var/www/FreshRSS/data}
+        - {name: extensions, path: /var/www/FreshRSS/extensions}
+      healthCheck:
+        command: [cli/health.php]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    FreshRSS updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, FreshRSS itself is kept, still running, with your feeds, what you have
+    read and its settings. It stays on the Containers page, where you can stop it, or remove it, which deletes
+    its data after a snapshot; until then FreshRSS can't be installed again.
+tests:
+  inputs: {domain: news.example.test, adminUser: reader, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

@@ -1,0 +1,185 @@
+format: 1
+kind: app
+id: photoprism
+name: PhotoPrism
+# renovate: datasource=docker depName=photoprism/photoprism
+version: "261029-ce"
+summary: Sorts and shows a large photo collection by what is in it, where it was taken and who is on it.
+description: >-
+  PhotoPrism goes through the photos and videos on a file share, recognises what they show, whose faces are
+  on them and where they were taken, all on your own server, and gives you albums, a map and a search over
+  them. Your files stay where they are and as they are. Racksail runs the official image of its Community
+  Edition with a MariaDB database of its own. The first time, press Start under Library, Index; after that
+  it looks for new files once a day. Indexing a large collection takes hours and keeps the processor busy.
+license: AGPL-3.0-only
+licenseClass: open-source
+homepage: https://www.photoprism.app/
+source: https://github.com/photoprism/photoprism
+icon: icon.svg
+categories: [photos, media]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 4096, diskMB: 10240}
+inputs:
+  - name: photos
+    type: resource
+    kind: shares.share
+    label: Photos share
+    description: >-
+      The file share with your photos and videos, at /photoprism/originals. PhotoPrism adds what you upload to
+      it and changes nothing that is there unless you delete it in PhotoPrism.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where PhotoPrism is served with HTTPS, such as photoprism.example.com. PhotoPrism puts this address in the
+      links it shares.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      PhotoPrism has accounts of its own, and the people you share albums with and phone apps can't get past the
+      panel's sign-in, so it is open to everyone who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through PhotoPrism's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The first password of PhotoPrism's user admin. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of PhotoPrism's own MariaDB. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone PhotoPrism shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: photoprism
+      description: PhotoPrism and its database
+  - name: database
+    kind: containers.app
+    spec:
+      name: photoprism-mariadb
+      description: PhotoPrism's MariaDB
+      # renovate: datasource=docker depName=mariadb versioning=regex:^(?<major>11)\.(?<minor>8)\.(?<patch>\d+)$
+      image: mariadb:11.8.10
+      digest: sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # These are the settings PhotoPrism's own compose file starts MariaDB
+      # with.
+      command:
+        - mariadbd
+        - --innodb-buffer-pool-size=512M
+        - --transaction-isolation=READ-COMMITTED
+        - --character-set-server=utf8mb4
+        - --collation-server=utf8mb4_unicode_ci
+        - --max-connections=512
+        - --innodb-rollback-on-timeout=OFF
+        - --innodb-lock-wait-timeout=120
+      env:
+        MARIADB_USER: photoprism
+        MARIADB_DATABASE: photoprism
+        MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        MARIADB_AUTO_UPGRADE: "1"
+      secretEnv: "MARIADB_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [MARIADB_PASSWORD]
+      volumes:
+        - {name: mariadb, path: /var/lib/mysql}
+      healthCheck:
+        shell: healthcheck.sh --connect --innodb_initialized || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: photoprism
+      description: PhotoPrism photo library
+      # renovate: datasource=docker depName=photoprism/photoprism
+      image: photoprism/photoprism:261029-ce
+      digest: sha256:2a0856a677dfabf67e8b78d2450549a436d08cdf970e0193cbf457b7572de89e
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PHOTOPRISM_GID, the group it runs PhotoPrism in.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PHOTOPRISM_GID=$(stat -c %g /photoprism/originals)
+          export PHOTOPRISM_GID
+          exec "$@"
+        - photoprism
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        PHOTOPRISM_SITE_URL: "https://${inputs.domain}/"
+        PHOTOPRISM_DISABLE_TLS: "true"
+        PHOTOPRISM_ADMIN_USER: admin
+        PHOTOPRISM_INDEX_SCHEDULE: daily
+        PHOTOPRISM_UID: "1000"
+        PHOTOPRISM_UMASK: "0002"
+        PHOTOPRISM_DATABASE_DRIVER: mysql
+        PHOTOPRISM_DATABASE_SERVER: photoprism-mariadb:3306
+        PHOTOPRISM_DATABASE_NAME: photoprism
+        PHOTOPRISM_DATABASE_USER: photoprism
+      secretEnv: "PHOTOPRISM_ADMIN_PASSWORD=${inputs.adminPassword}\nPHOTOPRISM_DATABASE_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [PHOTOPRISM_ADMIN_PASSWORD, PHOTOPRISM_DATABASE_PASSWORD]
+      volumes:
+        - {name: storage, path: /photoprism/storage}
+        - {name: cache, path: /photoprism/storage/cache, excludeFromBackups: true}
+        - {type: share, share: "${inputs.photos}", path: /photoprism/originals}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:2342/api/v1/status || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+      web:
+        port: 2342
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /api/v1/status
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    PhotoPrism updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, PhotoPrism and its database are kept, still running, with your albums,
+    the faces it knows and its settings, and so is the network they join. They stay on the Containers page,
+    where you can stop them, or remove them, which deletes their data after a snapshot; until then PhotoPrism
+    can't be installed again. The photos share belongs to the Shares module and is kept either way. Your photos
+    stay there.
+tests:
+  inputs:
+    photos: share_02szac8ffs7a5dwdz0t7bmjvfr
+    domain: photoprism.example.test
+    adminPassword: Lanterns7Harbour
+    dbPassword: N1ghtTrainToLisbon26
+  timeoutSeconds: 600

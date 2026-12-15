@@ -1,0 +1,102 @@
+format: 1
+kind: app
+id: bazarr
+name: Bazarr
+# renovate: datasource=docker depName=ghcr.io/linuxserver/bazarr
+version: "1.6.3"
+summary: Finds and downloads the missing subtitles of the films and series that Radarr and Sonarr keep.
+description: >-
+  Bazarr goes through the films and series that Radarr and Sonarr look after, finds which lack subtitles in
+  your languages, fetches them from the subtitle sites you choose and saves them next to the videos.
+  Racksail runs LinuxServer's image, the one most people use, since Bazarr publishes none of its own. The
+  image also holds UnRAR, which unpacks RAR files: anyone may use it for that, but its license isn't an open
+  source one, so Racksail asks you to accept it. It reaches Radarr at http://radarr:7878 and Sonarr at
+  http://sonarr:8989, with the API keys from their settings, and needs the media share they use. It has no
+  password until you set one in its settings, so only people signed in to the panel can open it.
+license: GPL-3.0-only AND LicenseRef-UnRAR
+licenseClass: free-to-use
+homepage: https://www.bazarr.media/
+source: https://github.com/morpheus65535/bazarr
+icon: icon.svg
+categories: [media, downloads]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: >-
+      The file share with your media, at /data. Choose the same one for your other media and download apps, so
+      they all find a file at the same path.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Bazarr is served with HTTPS, such as bazarr.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Bazarr shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: bazarr
+      description: Bazarr subtitle manager
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/bazarr
+      image: ghcr.io/linuxserver/bazarr:1.6.3
+      digest: sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb
+      updates: {policy: manual}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PGID, the group it runs Bazarr in.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /data)
+          export PGID
+          exec "$@"
+        - bazarr
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "002"
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:6767/api/system/ping || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 6767
+        publish: true
+        host: "${inputs.domain}"
+        access: panel
+        healthPath: /api/system/ping
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Bazarr updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Bazarr itself is kept, still running, with its settings, its history
+    and the sites it signs in to. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Bazarr can't be installed again. The media share belongs to
+    the Shares module and is kept either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: bazarr.example.test}
+  timeoutSeconds: 600

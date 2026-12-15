@@ -1,0 +1,137 @@
+format: 1
+kind: app
+id: tdarr
+name: Tdarr
+# renovate: datasource=docker depName=ghcr.io/haveagitgat/tdarr
+version: "3.12.00"
+summary: Goes through a media library and converts files by your rules, to save space or to play anywhere. Proprietary.
+description: >-
+  Tdarr looks through the films and series on your media share and converts those that don't fit the rules
+  you write: to a codec that takes less space, to one your players handle, without the sound tracks and
+  subtitles you never use. It also finds damaged files. It replaces files in place, so try your rules on a
+  few copies first. Converting keeps the processor busy for hours or days; an Intel or AMD graphics card is
+  far quicker. Racksail runs its official image, with the server and one worker in it. Sign in as admin with
+  the password you choose here. Tdarr is proprietary: it is free for personal use, and some of its features
+  need a paid plan.
+license: LicenseRef-Tdarr-EULA
+licenseClass: proprietary
+homepage: https://tdarr.io/
+source: https://github.com/HaveAGitGat/Tdarr
+icon: icon.svg
+categories: [media, automation]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 2048, diskMB: 10240}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: The file share with the films and series to convert, at /data. Tdarr reads and replaces files on it.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Tdarr is served with HTTPS, such as tdarr.example.com. Leave it empty for a temporary name under the
+      server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Tdarr is for whoever runs the server, so only people signed in to the panel can open it unless you choose
+      otherwise. Choose Tdarr's own sign-in if its workers on other computers open it by its domain.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Tdarr's own sign-in"}
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password of Tdarr's first user, admin. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: gpu
+    type: boolean
+    label: Use the server's graphics
+    description: >-
+      Gives Tdarr the server's Intel or AMD graphics (/dev/dri) for converting video. Leave it off on a server
+      without them.
+    default: false
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Tdarr keeps its schedule in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: tdarr
+      description: Tdarr media converter
+      # renovate: datasource=docker depName=ghcr.io/haveagitgat/tdarr
+      image: ghcr.io/haveagitgat/tdarr:3.12.00
+      digest: sha256:335e6744d751a96633732fc45aa3e16b895d25ba20525b7179866c4b697203ff
+      updates: {policy: manual}
+      gpu: "${inputs.gpu}"
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PGID, the group it runs Tdarr in.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /data)
+          export PGID
+          exec "$@"
+        - tdarr
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "002"
+        serverIP: "0.0.0.0"
+        serverPort: "8266"
+        webUIPort: "8265"
+        internalNode: "true"
+        nodeName: Racksail
+        auth: "true"
+      secretEnv: "seededAdminPassword=${inputs.adminPassword}"
+      secretEnvNames: [seededAdminPassword]
+      volumes:
+        - {name: server, path: /app/server}
+        - {name: configs, path: /app/configs}
+        - {name: logs, path: /app/logs, excludeFromBackups: true}
+        - {name: temp, path: /temp, excludeFromBackups: true}
+        - {type: share, share: "${inputs.media}", path: /data}
+      # The check is the image's own, for its server.
+      healthCheck:
+        shell: TDARR_CLI_CONFIG_FILE=/nonexistent/tdarr-cli.json TDARR_PROFILE=default tdarr-cli status > /dev/null || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      web:
+        port: 8265
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Tdarr updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before. Workers on other computers need the same version, so update
+    those too.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Tdarr itself is kept, still running, with its rules, its settings and
+    what it knows of your library. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Tdarr can't be installed again. The media share belongs to the
+    Shares module and is kept either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: tdarr.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

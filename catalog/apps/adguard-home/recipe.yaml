@@ -1,0 +1,157 @@
+format: 1
+kind: app
+id: adguard-home
+name: AdGuard Home
+# renovate: datasource=docker depName=adguard/adguardhome extractVersion=^v(?<version>.+)$
+version: "1.0.2"
+summary: A DNS server for your network that blocks ads and trackers, with rules for each device.
+description: >-
+  AdGuard Home answers the DNS queries of your network and refuses the ones for advertising and tracking
+  domains, so every device that uses it is covered without installing anything on them. It can also block
+  adult sites or single services, for the whole network or one device. It answers on port 53 of the server,
+  to private networks only. Racksail runs the official image and sets it up with the administrator you
+  choose here. Point your router's DHCP at the server's address, or set it as the DNS server of each device.
+  If something else on the server already answers on port 53, such as Pi-hole, give AdGuard Home one of the
+  server's addresses of its own. Its DHCP server isn't used here: it needs the server's own network, which
+  apps don't get.
+license: GPL-3.0-only
+licenseClass: open-source
+homepage: https://adguard.com/adguard-home/overview.html
+source: https://github.com/AdguardTeam/AdGuardHome
+icon: icon.svg
+categories: [dns, network, privacy]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 256, diskMB: 1024}
+inputs:
+  - name: address
+    type: string
+    label: Address to answer on
+    description: >-
+      One of the server's addresses for AdGuard Home's DNS, such as 192.168.1.10. Leave it empty to answer on
+      all of them, unless another DNS server on the server already uses port 53.
+    pattern: "[0-9]{1,3}(\\.[0-9]{1,3}){3}|[0-9A-Fa-f:]{2,39}"
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where AdGuard Home is served with HTTPS, such as adguard.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      AdGuard Home is for whoever runs the server, so only people signed in to the panel can open it unless you
+      choose otherwise. Choose AdGuard Home's own sign-in for phone apps that work with it, which can't get past
+      the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through AdGuard Home's own sign-in"}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to AdGuard Home with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to AdGuard Home with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: adguard-home
+      description: AdGuard Home DNS
+      # renovate: datasource=docker depName=adguard/adguardhome
+      image: adguard/adguardhome:v1.0.2
+      digest: sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152
+      updates: {policy: manual}
+      # A new AdGuard Home waits for whoever opens its setup page first. Here
+      # it goes through that setup by itself before anyone can reach it: it
+      # starts once on the container's own address, takes the administrator
+      # chosen here, and stops again.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          if [ ! -e /opt/adguardhome/conf/AdGuardHome.yaml ]; then
+            "$@" --web-addr 127.0.0.1:3001 &
+            setup=$!
+            until wget -q -O /dev/null http://127.0.0.1:3001/control/install/get_addresses; do
+              kill -0 "$setup"
+              sleep 1
+            done
+            wget -q -O /dev/null --header 'Content-Type: application/json' --post-data '{
+              "web": {"ip": "0.0.0.0", "port": 3000},
+              "dns": {"ip": "0.0.0.0", "port": 53},
+              "username": "'"$ADMIN_USER"'",
+              "password": "'"$ADMIN_PASSWORD"'"
+            }' http://127.0.0.1:3001/control/install/configure
+            kill "$setup"
+            wait "$setup" || :
+          fi
+          exec "$@"
+        - adguard-home
+      command:
+        - /opt/adguardhome/AdGuardHome
+        - --no-check-update
+        - -c
+        - /opt/adguardhome/conf/AdGuardHome.yaml
+        - -w
+        - /opt/adguardhome/work
+      env:
+        ADMIN_USER: "${inputs.adminUser}"
+      secretEnv: "ADMIN_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [ADMIN_PASSWORD]
+      ports:
+        - name: dns
+          container: 53
+          host: 53
+          protocol: udp
+          open: true
+          address: "${inputs.address}"
+          from: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10]
+        - name: dns-tcp
+          container: 53
+          host: 53
+          protocol: tcp
+          open: true
+          address: "${inputs.address}"
+          from: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10]
+      volumes:
+        - {name: conf, path: /opt/adguardhome/conf}
+        - {name: work, path: /opt/adguardhome/work}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:3000/login.html || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 3000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /login.html
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Your network has no DNS from it for the few seconds the new version takes to start. Its settings are
+    snapshotted first, and restoring that snapshot is the way back if a new version reads them differently.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, AdGuard Home itself is kept, still answering your network's DNS
+    queries, with its settings, its block lists and its query log. It stays on the Containers page, where you
+    can stop it, or remove it, which deletes its data after a snapshot; until then AdGuard Home can't be
+    installed again. Point your router and devices at another DNS server before you stop or remove it, or they
+    stop resolving names.
+tests:
+  inputs: {domain: adguard.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

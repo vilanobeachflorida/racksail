@@ -1,0 +1,126 @@
+format: 1
+kind: app
+id: minecraft
+name: Minecraft Server
+# renovate: datasource=docker depName=itzg/minecraft-server
+version: "2026.12.0"
+summary: "A Minecraft: Java Edition server for friends and family, with worlds that are backed up."
+description: >-
+  This runs a server for Minecraft: Java Edition, which friends join at the server's address. Racksail runs
+  itzg's image, the one most people use, since Mojang publishes none of its own; the image downloads the
+  game's server from Mojang when it first starts. Installing it accepts Minecraft's license, at
+  https://www.minecraft.net/eula, and each player needs a copy of the game. Name the players you want, or
+  anyone who finds the address can join. It answers on port 25565 of the server, open to everyone: forward
+  that port on your router for friends elsewhere. Commands go into rcon-cli in the app's console, such as
+  rcon-cli op Ana. Mods and other kinds of server, such as Paper, are chosen with the image's TYPE setting
+  among the app's environment variables.
+license: Apache-2.0 AND LicenseRef-Minecraft-EULA
+licenseClass: proprietary
+homepage: https://www.minecraft.net/
+source: https://github.com/itzg/docker-minecraft-server
+icon: icon.svg
+categories: [games]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 2560, diskMB: 4096}
+inputs:
+  - name: gameVersion
+    type: string
+    label: Minecraft version
+    description: The version of the game to run, which has to be the one your players have.
+    default: "26.4"
+    pattern: "[0-9]{1,2}(\\.[0-9]{1,2}){1,2}"
+  - name: memoryMB
+    type: integer
+    label: Memory for the game, in MB
+    description: >-
+      How much memory the game itself may use. 2048 is enough for a few players without mods; the container
+      needs about 500 more.
+    default: 2048
+    min: 1024
+    max: 65536
+  - name: players
+    type: string
+    label: Players let in
+    description: >-
+      The names of the players who may join, with commas between them and no spaces, such as Ana,Ben. Leave it
+      empty to let in anyone who finds the server.
+    default: ""
+    pattern: "([A-Za-z0-9_]{3,16}(,[A-Za-z0-9_]{3,16})*)?"
+  - name: operators
+    type: string
+    label: Operators
+    description: The names of the players who may use every command in the game, with commas between them and no spaces.
+    default: ""
+    pattern: "([A-Za-z0-9_]{3,16}(,[A-Za-z0-9_]{3,16})*)?"
+  - name: difficulty
+    type: select
+    label: Difficulty
+    description: How hard the game is. It can be changed later in the game.
+    default: normal
+    options:
+      - {value: peaceful, label: Peaceful}
+      - {value: easy, label: Easy}
+      - {value: normal, label: Normal}
+      - {value: hard, label: Hard}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone the server's log shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  # The image answers commands on a port of its own inside the network, so
+  # it gets a network that no other app joins.
+  - name: network
+    kind: containers.network
+    spec:
+      name: minecraft
+      description: Minecraft
+  - name: app
+    kind: containers.app
+    spec:
+      name: minecraft
+      description: "Minecraft: Java Edition server"
+      # renovate: datasource=docker depName=itzg/minecraft-server
+      image: itzg/minecraft-server:2026.12.0
+      digest: sha256:a24eddcd8030a3d1debf24ab0a569203838481abf77bcf8225c9ee4254b066b1
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # The installer showed Minecraft's license, and whoever installs this
+      # accepted it.
+      env:
+        EULA: "TRUE"
+        TYPE: VANILLA
+        VERSION: "${inputs.gameVersion}"
+        MEMORY: "${inputs.memoryMB}M"
+        WHITELIST: "${inputs.players}"
+        OPS: "${inputs.operators}"
+        DIFFICULTY: "${inputs.difficulty}"
+        TZ: "${inputs.timezone}"
+      ports:
+        - {name: minecraft, container: 25565, host: 25565, protocol: tcp, open: true}
+      volumes:
+        - {name: data, path: /data}
+      healthCheck:
+        shell: mc-health
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+    dependsOn: [network]
+health:
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    This updates the image the game runs in. The game's own version is the VERSION among the app's environment
+    variables, and a world can't go back to an older one. Its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Minecraft Server itself is kept, still running, with your world, its
+    players and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Minecraft Server can't be installed again.
+tests:
+  timeoutSeconds: 1200

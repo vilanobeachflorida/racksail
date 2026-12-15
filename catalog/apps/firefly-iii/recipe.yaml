@@ -1,0 +1,211 @@
+format: 1
+kind: app
+id: firefly-iii
+name: Firefly III
+# renovate: datasource=docker depName=fireflyiii/core extractVersion=^version-(?<version>.+)$
+version: "6.7.19"
+summary: "Keeps the books of your own money: accounts, budgets, bills, savings goals and reports."
+description: >-
+  Firefly III records where your money comes from and where it goes, with double-entry bookkeeping behind a
+  friendly face: accounts, budgets, categories, bills, piggy banks and rules that sort transactions for you.
+  It never connects to your bank by itself; a separate importer does that. Racksail runs its official image,
+  with a MariaDB database of its own and a small helper that has it run its daily jobs, such as recurring
+  transactions. Whoever first opens it registers as its owner, so do that right after installing; after
+  that, nobody else can register.
+license: AGPL-3.0-or-later
+licenseClass: open-source
+homepage: https://www.firefly-iii.org/
+source: https://github.com/firefly-iii/firefly-iii
+icon: icon.svg
+categories: [finance, household]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Firefly III is served with HTTPS, such as money.example.com. Firefly III puts this address in its
+      links and its mail.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its owner has registered, anyone who reaches Firefly III can do that, so only people signed in to
+      the panel can open it unless you choose otherwise. Choose Firefly III's own sign-in for phone apps that
+      work with it, which can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Firefly III's own sign-in"}
+  - name: ownerEmail
+    type: email
+    label: Your email address
+    description: Firefly III shows it to people who run into an error and uses it as the sender of its mail.
+    required: true
+  - name: appKey
+    type: secret
+    label: Encryption key
+    description: >-
+      What Firefly III encrypts its sessions and some of its data with. Keep a copy, as a restored database
+      needs the same key. Use exactly 32 letters and digits, such as openssl rand -hex 16 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32}"
+  - name: cronToken
+    type: secret
+    label: Token for the daily jobs
+    description: >-
+      What the helper asks Firefly III to run its daily jobs with. Use exactly 32 letters and digits, such as
+      openssl rand -hex 16 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Firefly III's own MariaDB. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Firefly III keeps its books in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: firefly-iii
+      description: Firefly III, its database and its daily jobs
+  - name: database
+    kind: containers.app
+    spec:
+      name: firefly-iii-mariadb
+      description: Firefly III's MariaDB
+      # renovate: datasource=docker depName=mariadb versioning=regex:^(?<major>11)\.(?<minor>8)\.(?<patch>\d+)$
+      image: mariadb:11.8.10
+      digest: sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        MARIADB_USER: firefly
+        MARIADB_DATABASE: firefly
+        MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        MARIADB_AUTO_UPGRADE: "1"
+      secretEnv: "MARIADB_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [MARIADB_PASSWORD]
+      volumes:
+        - {name: mariadb, path: /var/lib/mysql}
+      healthCheck:
+        shell: healthcheck.sh --connect --innodb_initialized || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: firefly-iii
+      description: Firefly III personal finances
+      # renovate: datasource=docker depName=fireflyiii/core versioning=regex:^version-(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$
+      image: fireflyiii/core:version-6.7.19
+      digest: sha256:973b5fb2cf533c5cfdabf521a47104c6dc0051ae0cd6fde5ea68d3149c9b4119
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # The app's volumes are root's when made, and the image runs Firefly III
+      # as www-data, 33, who couldn't write to them. The container starts as
+      # root instead, gives that user what root owns there, and only then
+      # starts Firefly III as that user. The container's output is given to
+      # that user as well, as its web server opens it by name.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          find /var/www/html/storage/upload -user 0 -exec chown -h 33:33 {} +
+          chown 33 /proc/$$/fd/1 /proc/$$/fd/2 || :
+          exec setpriv --reuid 33 --regid 33 --clear-groups -- "$@"
+        - firefly-iii
+      command: [docker-php-serversideup-entrypoint, /init]
+      env:
+        HOME: /var/www
+        TZ: "${inputs.timezone}"
+        APP_ENV: production
+        APP_URL: "https://${inputs.domain}"
+        SITE_OWNER: "${inputs.ownerEmail}"
+        # The edge is the only way in from outside, so what it says about the
+        # visitor is believed.
+        TRUSTED_PROXIES: "**"
+        DB_CONNECTION: mysql
+        DB_HOST: firefly-iii-mariadb
+        DB_PORT: "3306"
+        DB_DATABASE: firefly
+        DB_USERNAME: firefly
+      secretEnv: "APP_KEY=${inputs.appKey}\nDB_PASSWORD=${inputs.dbPassword}\nSTATIC_CRON_TOKEN=${inputs.cronToken}"
+      secretEnvNames: [APP_KEY, DB_PASSWORD, STATIC_CRON_TOKEN]
+      volumes:
+        - {name: upload, path: /var/www/html/storage/upload}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8080/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /health
+    dependsOn: [network, database]
+  - name: jobs
+    kind: containers.app
+    spec:
+      name: firefly-iii-jobs
+      description: Firefly III's daily jobs
+      # renovate: datasource=docker depName=fireflyiii/core versioning=regex:^version-(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$
+      image: fireflyiii/core:version-6.7.19
+      digest: sha256:973b5fb2cf533c5cfdabf521a47104c6dc0051ae0cd6fde5ea68d3149c9b4119
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # Firefly III runs a job when it is due and not again before the next
+      # day, however often it is asked, so asking every hour is enough.
+      entrypoint: [/bin/sh, -c]
+      command: ["while sleep 3600; do curl -fsS \"http://firefly-iii:8080/api/v1/cron/$STATIC_CRON_TOKEN\" || true; done"]
+      secretEnv: "STATIC_CRON_TOKEN=${inputs.cronToken}"
+      secretEnvNames: [STATIC_CRON_TOKEN]
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://firefly-iii:8080/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+    dependsOn: [network, app]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+  - {type: resource, target: jobs, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Firefly III updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Firefly III and its database are kept, still running, with your
+    accounts, your transactions and the files attached to them, and so is the network they join. They stay on
+    the Containers page, where you can stop them, or remove them, which deletes their data after a snapshot;
+    until then Firefly III can't be installed again. The helper that has it run its daily jobs goes, as it holds
+    nothing.
+tests:
+  inputs:
+    domain: money.example.test
+    ownerEmail: owner@example.test
+    appKey: q7Zt2LmXv9RbKc4NwPd8HsJf3GyTe6Ua
+    cronToken: b4Wn8QxZr2TyLk6VdMs9PgHc5JfEa3Uo
+    dbPassword: N1ghtTrainToLisbon26
+  timeoutSeconds: 600

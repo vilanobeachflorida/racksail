@@ -1,0 +1,109 @@
+format: 1
+kind: app
+id: lazylibrarian
+name: LazyLibrarian
+# renovate: datasource=docker depName=ghcr.io/linuxserver/lazylibrarian versioning=regex:^[0-9a-f]{8}-ls(?<major>\d+)$
+version: "a0144759-ls419"
+summary: Follows authors and collects their e-books, audiobooks and magazines through your own download apps.
+description: >-
+  LazyLibrarian looks after a library of e-books, audiobooks and magazines. You pick authors; it looks up
+  what they have written, searches the sources you give it, hands what it finds to your download app and
+  files the result under books on your media share. It brings no books and no sources of its own: those you
+  add, and what you download with them is up to you. Racksail runs LinuxServer's image, the one most people
+  use, since LazyLibrarian publishes none of its own. The image also holds UnRAR, which unpacks RAR files:
+  anyone may use it for that, but its license isn't an open source one, so Racksail asks you to accept it.
+  It follows the project's newest code rather than numbered versions, so its version is the commit it was
+  built from. The server's other apps reach it at http://lazylibrarian:5299. It has no password until you
+  set one, so only people signed in to the panel can open its page.
+license: GPL-3.0-only AND LicenseRef-UnRAR
+licenseClass: free-to-use
+homepage: https://lazylibrarian.gitlab.io/
+source: https://gitlab.com/LazyLibrarian/LazyLibrarian
+icon: icon.svg
+categories: [books, downloads, automation]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: >-
+      The file share with your media, at /data. Choose the same one for your other media and download apps, so
+      they all find a file at the same path.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where LazyLibrarian is served with HTTPS, such as lazylibrarian.example.com. Leave it empty for a
+      temporary name under the server's.
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone LazyLibrarian shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: lazylibrarian
+      description: LazyLibrarian book collection manager
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/lazylibrarian versioning=regex:^[0-9a-f]{8}-ls(?<major>\d+)$
+      image: ghcr.io/linuxserver/lazylibrarian:a0144759-ls419
+      digest: sha256:ff6afbad81ed98b74e45587bff8a23674019a0c28bfbd13bd9da30502d949fe8
+      updates: {policy: manual}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PGID, the group it runs LazyLibrarian in. Before its first
+      # start LazyLibrarian also gets the image's first settings with its
+      # folders on the share, where the other apps find them.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /data)
+          export PGID
+          if [ ! -e /config/config.ini ]; then
+            sed -e 's|= */books|= /data/books|' -e 's|= */downloads|= /data/downloads/complete|' /defaults/config.ini > /config/config.ini
+          fi
+          exec "$@"
+        - lazylibrarian
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "002"
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:5299/home || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 5299
+        publish: true
+        host: "${inputs.domain}"
+        access: panel
+        healthPath: /home
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    LazyLibrarian updates its database when a new version starts, so its data is snapshotted first, and
+    restoring that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, LazyLibrarian itself is kept, still running, with your authors and
+    books and its settings. It stays on the Containers page, where you can stop it, or remove it, which deletes
+    its data after a snapshot; until then LazyLibrarian can't be installed again. The media share belongs to the
+    Shares module and is kept either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: lazylibrarian.example.test}
+  timeoutSeconds: 600

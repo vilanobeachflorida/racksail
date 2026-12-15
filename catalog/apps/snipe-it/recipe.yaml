@@ -1,0 +1,154 @@
+format: 1
+kind: app
+id: snipe-it
+name: Snipe-IT
+# renovate: datasource=docker depName=snipe/snipe-it extractVersion=^v(?<version>.+)$
+version: "8.8.6"
+summary: Keeps track of laptops, phones, licenses and other things you own, and who has them.
+description: >-
+  Snipe-IT is an inventory for an office, a school or a club: every laptop, phone, license and cable, what
+  it cost, when its warranty ends, and who has it now. Labels with a code let you check things in and out
+  with a phone. Racksail runs its official image, with a MariaDB database of its own. Whoever first opens it
+  goes through its setup and creates the administrator, so do that right after installing. To have it send
+  mail, add MAIL_HOST and the others its documentation names to the app's variables.
+license: AGPL-3.0-or-later
+licenseClass: open-source
+homepage: https://snipeitapp.com/
+source: https://github.com/grokability/snipe-it
+icon: icon.svg
+categories: [productivity]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Snipe-IT is served with HTTPS, such as inventory.example.com. Snipe-IT puts this address in its
+      links and on its labels.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit creates the administrator, anyone who reaches Snipe-IT can do that, so only people
+      signed in to the panel can open it unless you choose otherwise. Choose Snipe-IT's own sign-in afterwards
+      for colleagues without an account on the panel and for programs that use its API, which can't get past the
+      panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Snipe-IT's own sign-in"}
+  - name: appKey
+    type: secret
+    label: Encryption key
+    description: >-
+      What Snipe-IT encrypts its sessions and some of what you enter with. Keep a copy, as a restored database
+      needs the same key. Use exactly 32 letters and digits, such as openssl rand -hex 16 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Snipe-IT's own MariaDB. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Snipe-IT shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: snipe-it
+      description: Snipe-IT and its MariaDB
+  - name: database
+    kind: containers.app
+    spec:
+      name: snipe-it-mariadb
+      description: Snipe-IT's MariaDB
+      # renovate: datasource=docker depName=mariadb versioning=regex:^(?<major>11)\.(?<minor>8)\.(?<patch>\d+)$
+      image: mariadb:11.8.10
+      digest: sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        MARIADB_USER: snipeit
+        MARIADB_DATABASE: snipeit
+        MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        MARIADB_AUTO_UPGRADE: "1"
+      secretEnv: "MARIADB_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [MARIADB_PASSWORD]
+      volumes:
+        - {name: mariadb, path: /var/lib/mysql}
+      healthCheck:
+        shell: healthcheck.sh --connect --innodb_initialized || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: snipe-it
+      description: Snipe-IT inventory
+      # renovate: datasource=docker depName=snipe/snipe-it
+      image: snipe/snipe-it:v8.8.6
+      digest: sha256:9a97631866cf9afb08c041a50d9ec3b6e3fd9f369959a9f6bba3cf08931de889
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        APP_ENV: production
+        APP_URL: "https://${inputs.domain}"
+        APP_TIMEZONE: "${inputs.timezone}"
+        DB_CONNECTION: mariadb
+        DB_HOST: snipe-it-mariadb
+        DB_PORT: "3306"
+        DB_DATABASE: snipeit
+        DB_USERNAME: snipeit
+        SECURE_COOKIES: "true"
+        # The edge's requests come from the engine's networks, whose addresses
+        # are private ones.
+        APP_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fd00::/8
+      secretEnv: "DB_PASSWORD=${inputs.dbPassword}\nAPP_KEY=${inputs.appKey}"
+      secretEnvNames: [DB_PASSWORD, APP_KEY]
+      volumes:
+        - {name: data, path: /var/lib/snipeit}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /health
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Snipe-IT updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Snipe-IT and its MariaDB are kept, still running, with your inventory,
+    its files and its users, and so is the network they join. They stay on the Containers page, where you can
+    stop them, or remove them, which deletes their data after a snapshot; until then Snipe-IT can't be installed
+    again.
+tests:
+  inputs:
+    domain: inventory.example.test
+    appKey: b4Wn8QxZr2TyLk6VdMs9PgHc5JfEa3Uo
+    dbPassword: N1ghtTrainToLisbon26
+  timeoutSeconds: 600

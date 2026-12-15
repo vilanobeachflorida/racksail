@@ -1,0 +1,69 @@
+format: 1
+kind: app
+id: cloudflared
+name: Cloudflare Tunnel
+# renovate: datasource=docker depName=cloudflare/cloudflared
+version: "2026.12.0"
+summary: Puts apps of this server on the internet through Cloudflare, without opening a port at home.
+description: >-
+  Cloudflare Tunnel connects out to Cloudflare, which then passes visitors of the addresses you choose on to
+  this server, so you open no port on your router and show nobody your home's address. Racksail runs the
+  official image. Make the tunnel in Cloudflare's dashboard first, under Networking, Tunnels, and enter its
+  token here. It needs a Cloudflare account and a domain there. The tunnel reaches the server's other apps
+  by name, such as http://jellyfin:8096, and you choose in the dashboard which address leads to which.
+  Visitors who come that way don't go through Racksail's web server, so the panel's sign-in isn't asked of
+  them: give each app a password of its own, or protect it with Cloudflare Access. Cloudflare can read what
+  passes through.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://developers.cloudflare.com/cloudflare-one/
+source: https://github.com/cloudflare/cloudflared
+icon: icon.svg
+categories: [network]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 128, diskMB: 256}
+inputs:
+  - name: token
+    type: secret
+    label: Tunnel token
+    description: >-
+      What Cloudflare's dashboard shows for the tunnel: the long text that starts with eyJ in the command it
+      gives you. Whoever has it can run the tunnel in your place. Copy that text alone.
+    required: true
+    pattern: "eyJ[A-Za-z0-9+/_-]{40,}={0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: cloudflared
+      description: Cloudflare Tunnel
+      # renovate: datasource=docker depName=cloudflare/cloudflared
+      image: cloudflare/cloudflared:2026.12.0
+      digest: sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+      updates: {policy: manual}
+      command: [tunnel, --metrics, "127.0.0.1:20241", run]
+      secretEnv: "TUNNEL_TOKEN=${inputs.token}"
+      secretEnvNames: [TUNNEL_TOKEN]
+      # It passes once the tunnel has a connection to Cloudflare.
+      healthCheck:
+        command: [cloudflared, tunnel, --metrics, "127.0.0.1:20241", ready]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    The tunnel is away for the few seconds the new version takes to connect. It keeps nothing on the server, so
+    going back to the version before is all it takes to undo an upgrade.
+uninstall:
+  keepData: true
+  notes: >-
+    Cloudflare Tunnel keeps its addresses in Cloudflare's dashboard and nothing on the server, so uninstalling
+    removes it whole, and it can be installed again at any time. Delete the tunnel in the dashboard as well if
+    you don't need it any more.
+tests:
+  inputs: {token: eyJleGFtcGxlIjoiTm90QVJlYWxUdW5uZWxUb2tlbkZvclRoZUluc3RhbGxUZXN0In0=}
+  timeoutSeconds: 600

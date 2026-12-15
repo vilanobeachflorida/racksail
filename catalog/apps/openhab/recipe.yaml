@@ -1,0 +1,92 @@
+format: 1
+kind: app
+id: openhab
+name: openHAB
+# renovate: datasource=docker depName=openhab/openhab
+version: "5.2.5"
+summary: Runs a smart home of many makers from one place, with rules of your own and no cloud.
+description: >-
+  openHAB brings the lights, heating, sensors, locks and appliances of hundreds of makers together, with
+  rules that act on them, pages to run them from and apps for phones. Racksail runs the official image.
+  Whoever first opens it creates the administrator, so do that right after installing. Out of the box
+  openHAB lets everyone who reaches it see and switch your devices without signing in: turn off Implicit
+  User Role under Settings, API Security, before you open it to more people. It is on the network the
+  server's apps share, not on the server's own, so it doesn't hear the announcements by which devices make
+  themselves known (mDNS and UPnP): add those by their address.
+license: EPL-2.0
+licenseClass: open-source
+homepage: https://www.openhab.org/
+source: https://github.com/openhab/openhab-distro
+icon: icon.svg
+categories: [home-automation, iot]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where openHAB is served with HTTPS, such as openhab.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      openHAB lets everyone who reaches it switch your devices until you turn that off in its settings, so only
+      people signed in to the panel can open it unless you choose otherwise. Choose openHAB's own sign-in
+      afterwards for its phone apps, which can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through openHAB's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone your rules and timers follow, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: openhab
+      description: openHAB home automation
+      # renovate: datasource=docker depName=openhab/openhab
+      image: openhab/openhab:5.2.5
+      digest: sha256:78bb11484098841c7a58fe101507b423d007ca0d17623dd2eea8fa26816a0f81
+      updates: {policy: manual}
+      env:
+        TZ: "${inputs.timezone}"
+      volumes:
+        - {name: conf, path: /openhab/conf}
+        - {name: userdata, path: /openhab/userdata}
+        - {name: addons, path: /openhab/addons}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8080/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    A new version brings its own data up to date as it starts, and the first start after that takes longer. Its
+    data is snapshotted first, and restoring that snapshot is the way back to the version before. Read the
+    release notes first, as some versions change how rules or add-ons work.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, openHAB itself is kept, still running, with your devices, your rules
+    and its settings. It stays on the Containers page, where you can stop it, or remove it, which deletes its
+    data after a snapshot; until then openHAB can't be installed again.
+tests:
+  inputs: {domain: openhab.example.test}
+  timeoutSeconds: 1200

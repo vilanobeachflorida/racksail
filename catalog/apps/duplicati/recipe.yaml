@@ -1,0 +1,120 @@
+format: 1
+kind: app
+id: duplicati
+name: Duplicati
+# renovate: datasource=docker depName=duplicati/duplicati
+version: "2.4.1.2"
+summary: Backs up a file share, encrypted, to cloud storage, another server or a disk.
+description: >-
+  Duplicati makes encrypted backups of a file share and keeps them in almost any storage there is: S3 and
+  the like, Google Drive, OneDrive, Backblaze, SFTP or WebDAV. After the first time it only sends what
+  changed, and you get files back from any day it kept. Racksail's own backups already cover the server and
+  its apps; Duplicati suits a share you want to keep somewhere else on terms of its own. Racksail runs its
+  official image, which also holds parts under Duplicati's own license for paying customers, so Racksail
+  asks you to accept it. It runs as root in its container, to read and restore every file of the share, and
+  gets nothing else of the server.
+license: MIT AND LicenseRef-Duplicati-Proprietary
+licenseClass: free-to-use
+homepage: https://duplicati.com/
+source: https://github.com/duplicati/duplicati
+icon: icon.svg
+categories: [backup, files]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 1024, diskMB: 2048}
+inputs:
+  - name: files
+    type: resource
+    kind: shares.share
+    label: File share
+    description: The file share to back up, at /files. Duplicati can also write to it, to restore files where they were.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Duplicati is served with HTTPS, such as duplicati.example.com. Duplicati answers only at this address.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Duplicati is for whoever runs the server, so only people signed in to the panel can open it unless you
+      choose otherwise. Choose Duplicati's own sign-in for phone apps that work with it, which can't get past
+      the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Duplicati's own sign-in"}
+  - name: adminPassword
+    type: password
+    label: Password
+    description: >-
+      The password you open Duplicati with. Use letters and digits only, at least 8 of them. Each start sets it
+      again, so change it in the app's variables, not in Duplicati.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: settingsKey
+    type: secret
+    label: Settings key
+    description: >-
+      What Duplicati encrypts its own settings with, your storage's passwords among them. Keep a copy, as a
+      restored Duplicati needs the same one. Use letters and digits only, at least 32 of them, such as openssl
+      rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Duplicati plans backups in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: duplicati
+      description: Duplicati backups
+      # renovate: datasource=docker depName=duplicati/duplicati
+      image: duplicati/duplicati:2.4.1.2
+      digest: sha256:c0bd06e8175b40ace43c3bfe1a4ba3e2f4e37127a27bd91a1b92846a35946937
+      updates: {policy: manual}
+      env:
+        TZ: "${inputs.timezone}"
+        DUPLICATI__WEBSERVICE_ALLOWED_HOSTNAMES: "${inputs.domain}"
+      secretEnv: "DUPLICATI__WEBSERVICE_PASSWORD=${inputs.adminPassword}\nSETTINGS_ENCRYPTION_KEY=${inputs.settingsKey}"
+      secretEnvNames: [DUPLICATI__WEBSERVICE_PASSWORD, SETTINGS_ENCRYPTION_KEY]
+      volumes:
+        - {name: data, path: /data}
+        - {type: share, share: "${inputs.files}", path: /files}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://127.0.0.1:8200/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 8200
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Duplicati updates its settings and its list of backups when a new version starts, so its data is snapshotted
+    first, and restoring that snapshot is the way back to the version before. Let a running backup finish first.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Duplicati itself is kept, still running, with its settings, your
+    storage's passwords among them. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Duplicati can't be installed again. The file share belongs to
+    the Shares module and is kept either way. What it has backed up stays in your storage.
+tests:
+  inputs:
+    files: share_052d6xep82czfg5thpw6qzp4n0
+    domain: duplicati.example.test
+    adminPassword: Lanterns7Harbour
+    settingsKey: 5cb17f3e8d0a4926be71c4f2093ad68e
+  timeoutSeconds: 600

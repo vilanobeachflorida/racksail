@@ -1,0 +1,114 @@
+format: 1
+kind: app
+id: gitlab
+name: GitLab
+# renovate: datasource=docker depName=gitlab/gitlab-ce
+version: "19.6.4-ce.0"
+summary: "The whole of software development in one place: Git, merge requests, issues, pipelines and packages."
+description: >-
+  GitLab holds your Git repositories together with merge requests, issues, CI/CD pipelines, packages and a
+  wiki. Racksail runs the official image of its free Community Edition, with Git over SSH on a port of its
+  own. It is large: its first start takes several minutes, and GitLab itself asks for 8 GB of memory, so
+  Racksail sets it up the way GitLab advises for a small team on a smaller server. Sign in as root with the
+  password GitLab makes up, which you read in /etc/gitlab/initial_root_password in the app's console, and
+  change it then, as GitLab deletes that file the first time it restarts after a day. Anyone can ask for an
+  account, which waits for an administrator's approval. Pipelines need a GitLab Runner, which this app
+  doesn't hold.
+license: MIT
+licenseClass: open-source
+homepage: https://about.gitlab.com/install/
+source: https://gitlab.com/gitlab-org/gitlab-foss
+icon: icon.svg
+categories: [developer-tools, git, ci]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 4096, diskMB: 10240}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where GitLab is served with HTTPS, such as gitlab.example.com. Clone addresses name it.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      GitLab has accounts of its own, and Git and runners can't get past the panel's sign-in, so it is open to
+      everyone who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through GitLab's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: sshPort
+    type: integer
+    label: SSH port
+    description: The port Git over SSH listens on, which clone addresses name. It is open to everyone.
+    default: 2225
+    min: 1024
+    max: 65535
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: gitlab
+      description: GitLab Community Edition
+      # renovate: datasource=docker depName=gitlab/gitlab-ce
+      image: gitlab/gitlab-ce:19.6.4-ce.0
+      digest: sha256:1479c25f46fd57b3aee2f4075180b8d12545f4675c160f5f2d30ca07f8e027ed
+      updates: {policy: manual}
+      # Settings in /etc/gitlab/gitlab.rb, which you can change in the app's
+      # console, win over these.
+      env:
+        GITLAB_OMNIBUS_CONFIG: |-
+          external_url 'https://${inputs.domain}'
+          # Clone addresses name the SSH port.
+          gitlab_rails['gitlab_shell_ssh_port'] = ${inputs.sshPort}
+          # The edge serves HTTPS and passes requests on without it.
+          letsencrypt['enable'] = false
+          gitlab_rails['nginx']['listen_port'] = 80
+          gitlab_rails['nginx']['listen_https'] = false
+          # The edge's requests come from the engine's networks, whose addresses are
+          # private ones. Who really visits is in the header it adds.
+          gitlab_rails['nginx']['real_ip_trusted_addresses'] = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fd00::/8']
+          gitlab_rails['nginx']['real_ip_header'] = 'X-Forwarded-For'
+          gitlab_rails['nginx']['real_ip_recursive'] = 'on'
+          # GitLab's own advice for servers with little memory.
+          puma['worker_processes'] = 0
+          sidekiq['concurrency'] = 10
+          prometheus_monitoring['enable'] = false
+      # OpenSSH listens on 22 in the container.
+      ports:
+        - {name: ssh, container: 22, host: "${inputs.sshPort}", protocol: tcp, open: true}
+      volumes:
+        - {name: config, path: /etc/gitlab}
+        - {name: data, path: /var/opt/gitlab}
+        - {name: logs, path: /var/log/gitlab, excludeFromBackups: true}
+      resources: {shmSizeMB: 256}
+      healthCheck:
+        command: [/opt/gitlab/bin/gitlab-healthcheck, --fail, --max-time, "10"]
+        intervalSeconds: 60
+        timeoutSeconds: 30
+        retries: 5
+        startPeriodSeconds: 900
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /users/sign_in
+health:
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    GitLab updates its database when a new version starts, which can take many minutes, and only goes forward
+    through certain versions: check GitLab's upgrade path before you skip any. Its data is snapshotted first,
+    and restoring that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, GitLab itself is kept, still running, with your repositories, its
+    database and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then GitLab can't be installed again.
+tests:
+  inputs: {domain: gitlab.example.test}
+  timeoutSeconds: 1200

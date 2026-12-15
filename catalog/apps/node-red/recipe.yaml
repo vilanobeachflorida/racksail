@@ -1,0 +1,137 @@
+format: 1
+kind: app
+id: node-red
+name: Node-RED
+# renovate: datasource=docker depName=nodered/node-red
+version: "5.0.10"
+summary: Wire devices, web services and apps together by drawing lines between them in the browser.
+description: >-
+  Node-RED lets you automate by drawing: you drag nodes onto a page, such as a button's message, a time of
+  day or a web request, join them with lines and deploy. Thousands of nodes connect it with home automation,
+  sensors, databases and web services. Racksail runs its official image and turns on the sign-in of its
+  editor with the account you choose here. It reaches the server's other apps by name, such as Mosquitto at
+  mosquitto on port 1883. Web pages and addresses that your own flows answer have no sign-in unless you give
+  them one with httpNodeAuth in /data/settings.js, which you change in the app's console.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://nodered.org/
+source: https://github.com/node-red/node-red
+icon: icon.svg
+categories: [automation, home-automation, iot]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 1536}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Node-RED is served with HTTPS, such as flows.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Whoever signs in to Node-RED can run code in the app, so only people signed in to the panel can open it
+      unless you choose otherwise. Choose Node-RED's own sign-in if devices or other services send messages to
+      your flows, which can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Node-RED's own sign-in"}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to Node-RED with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to Node-RED with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Node-RED runs flows in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: node-red
+      description: Node-RED flow editor
+      # renovate: datasource=docker depName=nodered/node-red
+      image: nodered/node-red:5.0.10
+      digest: sha256:3622786c15b6f57f61bf1d0ece59d06a18b742c5c8955f588d189b6bee8dc97d
+      updates: {policy: manual}
+      # Without settings of its own a new Node-RED lets anyone edit its flows,
+      # so it gets the usual settings with a sign-in added, which reads the
+      # username and password from the variables at every start. Its volume is
+      # root's when made, and the image runs Node-RED as node-red, 1000, who
+      # couldn't write to it, so the container starts as root, gives that user
+      # what root owns there, and only then starts Node-RED as that user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          if [ ! -e /data/settings.js ]; then
+            cp /usr/src/node-red/node_modules/node-red/settings.js /data/settings.js.new
+            cat >> /data/settings.js.new <<'END'
+
+          // The editor's sign-in, whose username and password are in the app's variables.
+          const crypto = require("crypto");
+          const digest = text => crypto.createHash("sha256").update(String(text)).digest();
+          const editor = { username: process.env.NODE_RED_USERNAME, permissions: "*" };
+          const password = process.env.NODE_RED_PASSWORD;
+          module.exports.adminAuth = {
+              type: "credentials",
+              users: async name => name === editor.username ? editor : null,
+              authenticate: async (name, given) =>
+                  password && name === editor.username && crypto.timingSafeEqual(digest(given), digest(password)) ? editor : null
+          };
+          END
+            mv /data/settings.js.new /data/settings.js
+          fi
+          find /data -user 0 -exec chown -h 1000:0 {} +
+          exec su -s /bin/sh -c 'exec "$0" "$@"' -- node-red "$@"
+        - node-red
+      command: [./entrypoint.sh]
+      env:
+        TZ: "${inputs.timezone}"
+        NODE_RED_USERNAME: "${inputs.adminUser}"
+      secretEnv: "NODE_RED_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [NODE_RED_PASSWORD]
+      volumes:
+        - {name: data, path: /data}
+      healthCheck:
+        command: [node, /healthcheck.js]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 1880
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Node-RED keeps your flows as plain files. They are snapshotted first, and restoring that snapshot is the way
+    back if a new version or one of your nodes doesn't get on with them.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Node-RED itself is kept, still running, with your flows, their
+    passwords and the nodes you added. It stays on the Containers page, where you can stop it, or remove it,
+    which deletes its data after a snapshot; until then Node-RED can't be installed again.
+tests:
+  inputs: {domain: flows.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

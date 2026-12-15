@@ -1,0 +1,150 @@
+format: 1
+kind: app
+id: bookstack
+name: BookStack
+# renovate: datasource=docker depName=ghcr.io/linuxserver/bookstack
+version: "26.12.20261208"
+summary: "A wiki that is ordered like a library: shelves, books, chapters and pages."
+description: >-
+  BookStack keeps documentation in a shape everyone knows: pages in chapters, chapters in books, books on
+  shelves, with a simple editor, search, history and control over who may see what. Racksail runs
+  LinuxServer's image, the one most people use, since BookStack publishes none of its own. It comes with a
+  MariaDB database of its own. The first account is admin@admin.com with the password password, which
+  everyone knows, so sign in and change both right after installing. To have it send mail, add the MAIL_
+  variables its documentation names to the app.
+license: MIT
+licenseClass: open-source
+homepage: https://www.bookstackapp.com/
+source: https://github.com/BookStackApp/BookStack
+icon: icon.svg
+categories: [documents, collaboration]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where BookStack is served with HTTPS, such as docs.example.com. BookStack puts this address in its links.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      BookStack starts with a password everyone knows, so only people signed in to the panel can open it unless
+      you choose otherwise. Once you have changed that password, choose BookStack's own sign-in for readers
+      without an account on the panel, who can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through BookStack's own sign-in"}
+  - name: appKey
+    type: secret
+    label: Encryption key
+    description: >-
+      What BookStack encrypts its sessions and the codes of two-step sign-in with. Keep a copy, as a restored
+      database needs the same key. Use exactly 32 letters and digits, such as openssl rand -hex 16 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of BookStack's own MariaDB. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone BookStack shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: bookstack
+      description: BookStack and its MariaDB
+  - name: database
+    kind: containers.app
+    spec:
+      name: bookstack-mariadb
+      description: BookStack's MariaDB
+      # renovate: datasource=docker depName=mariadb versioning=regex:^(?<major>11)\.(?<minor>8)\.(?<patch>\d+)$
+      image: mariadb:11.8.10
+      digest: sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        MARIADB_USER: bookstack
+        MARIADB_DATABASE: bookstack
+        MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        MARIADB_AUTO_UPGRADE: "1"
+      secretEnv: "MARIADB_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [MARIADB_PASSWORD]
+      volumes:
+        - {name: mariadb, path: /var/lib/mysql}
+      healthCheck:
+        shell: healthcheck.sh --connect --innodb_initialized || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: bookstack
+      description: BookStack documentation
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/bookstack
+      image: ghcr.io/linuxserver/bookstack:26.12.20261208
+      digest: sha256:bdee00a7d882e3cedc70aee7b2c66dcdca4d0008a1f92f764f3f6396516fa7be
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        TZ: "${inputs.timezone}"
+        APP_TIMEZONE: "${inputs.timezone}"
+        APP_URL: "https://${inputs.domain}"
+        DB_HOST: bookstack-mariadb
+        DB_PORT: "3306"
+        DB_USERNAME: bookstack
+        DB_DATABASE: bookstack
+        # The edge's requests come from the engine's networks, whose addresses
+        # are private ones.
+        APP_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fd00::/8
+      secretEnv: "DB_PASSWORD=${inputs.dbPassword}\nAPP_KEY=${inputs.appKey}"
+      secretEnvNames: [DB_PASSWORD, APP_KEY]
+      volumes:
+        - {name: config, path: /config}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost/status || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /status
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    BookStack updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, BookStack and its MariaDB are kept, still running, with your books,
+    your files and its users, and so is the network they join. They stay on the Containers page, where you can
+    stop them, or remove them, which deletes their data after a snapshot; until then BookStack can't be
+    installed again.
+tests:
+  inputs:
+    domain: docs.example.test
+    appKey: q7Zt2LmXv9RbKc4NwPd8HsJf3GyTe6Ua
+    dbPassword: N1ghtTrainToLisbon26
+  timeoutSeconds: 600

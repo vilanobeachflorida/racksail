@@ -1,0 +1,79 @@
+format: 1
+kind: app
+id: maildev
+name: MailDev
+# renovate: datasource=docker depName=maildev/maildev
+version: "3.0.0"
+summary: "A pretend mail server for developers: see what your app sends, as it would arrive, without sending it."
+description: >-
+  MailDev takes the mail your app sends while you work on it and shows it in the browser, as HTML at the
+  widths of a phone or a desktop, as text and as headers, and delivers none of it. The server's other apps
+  send to maildev on port 1025, and its sites to 127.0.0.1 on port 1026. Racksail runs its official image.
+  It keeps the last 500 messages, and only until it stops. Mailpit, also in the marketplace, does the same
+  and checks messages more closely.
+license: MIT
+licenseClass: open-source
+homepage: https://maildev.github.io/maildev/
+source: https://github.com/maildev/maildev
+icon: icon.svg
+categories: [developer-tools, mail]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 256, diskMB: 512}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where MailDev is served with HTTPS, such as maildev.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      MailDev has no accounts, so only people signed in to the panel can open it unless you choose otherwise.
+      Everyone who opens it reads all the mail it caught.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, without signing in"}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: maildev
+      description: MailDev test mailbox
+      # renovate: datasource=docker depName=maildev/maildev
+      image: maildev/maildev:3.0.0
+      digest: sha256:6e09695961f4aef9016a390ad391314a078220216601b15a35d389a7df2a3855
+      updates: {policy: manual}
+      env:
+        MAILDEV_MAX_EMAILS: "500"
+      # A mailbox for tests gets mail from the server's own sites and apps,
+      # not from the world, so its port is only open to the server itself.
+      ports:
+        - {name: smtp, container: 1025, host: 1026, protocol: tcp, open: false}
+      healthCheck:
+        command: [node, dist/bin/healthcheck.js]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 30
+      web:
+        port: 1080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /api/healthz
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    MailDev keeps nothing, so a new version simply takes over.
+uninstall:
+  keepData: true
+  notes: >-
+    MailDev keeps nothing, so uninstalling removes it whole, and it can be installed again at any time.
+tests:
+  inputs: {domain: maildev.example.test}
+  timeoutSeconds: 600

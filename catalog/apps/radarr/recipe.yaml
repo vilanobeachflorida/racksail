@@ -1,0 +1,114 @@
+format: 1
+kind: app
+id: radarr
+name: Radarr
+# renovate: datasource=docker depName=ghcr.io/linuxserver/radarr
+version: "7.0.3"
+summary: "Keeps a film collection: it finds the films you pick, downloads them through your own apps and files them."
+description: >-
+  Radarr looks after your film collection. You pick the films you want; it searches the indexers you give
+  it, hands what it finds to your download app, then renames each file and puts it in your library, and
+  fetches a better copy when one turns up. It brings no films and no sources of its own: those you add, and
+  what you download with them is up to you. Racksail runs LinuxServer's image, the one most people use,
+  since Radarr publishes none of its own. Add a folder under /data, where your media share is, as its root
+  folder. The server's other apps reach it at http://radarr:7878, and it reaches them the same way, such as
+  qBittorrent at http://qbittorrent:8080. It asks you to choose a username and password the first time you
+  open it.
+license: GPL-3.0-only
+licenseClass: open-source
+homepage: https://radarr.video/
+source: https://github.com/Radarr/Radarr
+icon: icon.svg
+categories: [media, downloads, automation]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: >-
+      The file share with your media, at /data. Choose the same one for your other media and download apps, so
+      they all find a file at the same path.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Radarr is served with HTTPS, such as radarr.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until you have given Radarr a username and password, anyone who reaches it runs it, so only people signed
+      in to the panel can open it unless you choose otherwise. Choose Radarr's own sign-in for phone apps that
+      work with it, which can't get past the panel's, and set its password right after installing.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Radarr's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Radarr shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: radarr
+      description: Radarr film collection manager
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/radarr
+      image: ghcr.io/linuxserver/radarr:7.0.3
+      digest: sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994
+      updates: {policy: manual}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PGID, the group it runs Radarr in.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /data)
+          export PGID
+          exec "$@"
+        - radarr
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "002"
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:7878/ping || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 7878
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /ping
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Radarr updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Radarr itself is kept, still running, with your collection, its
+    history and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Radarr can't be installed again. The media share belongs to
+    the Shares module and is kept either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: radarr.example.test}
+  timeoutSeconds: 600

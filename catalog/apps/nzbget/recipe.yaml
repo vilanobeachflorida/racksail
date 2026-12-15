@@ -1,0 +1,142 @@
+format: 1
+kind: app
+id: nzbget
+name: NZBGet
+# renovate: datasource=docker depName=ghcr.io/nzbgetcom/nzbget extractVersion=^v(?<version>.+)$
+version: "26.3"
+summary: A small, fast Usenet downloader that repairs and unpacks what it fetches.
+description: >-
+  NZBGet downloads from Usenet and is written to need little memory and processor, which suits small
+  servers. Give it an NZB file, or let Radarr, Sonarr and the like do that, and it fetches the parts from
+  the Usenet provider you have an account with, repairs and unpacks them, and leaves the result in
+  downloads/complete on your media share. What you download with it is up to you. Racksail runs the official
+  image of nzbget.com, which took the project over. The image also holds UnRAR, which unpacks RAR files:
+  anyone may use it for that, but its license isn't an open source one, so Racksail asks you to accept it.
+  The server's other apps reach it at http://nzbget:6789. Once it runs, open it and add your Usenet provider
+  under Settings, News-servers.
+license: GPL-2.0-only AND LicenseRef-UnRAR
+licenseClass: free-to-use
+homepage: https://nzbget.com/
+source: https://github.com/nzbgetcom/nzbget
+icon: icon.svg
+categories: [downloads, media]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: >-
+      The file share with your media, at /data. Choose the same one for your other media and download apps, so
+      they all find a file at the same path.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where NZBGet is served with HTTPS, such as nzbget.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      NZBGet is for whoever runs the server, so only people signed in to the panel can open it unless you choose
+      otherwise. Choose NZBGet's own sign-in for phone apps that work with it, which can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through NZBGet's own sign-in"}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to NZBGet with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to NZBGet with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone NZBGet shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: nzbget
+      description: NZBGet Usenet downloader
+      # renovate: datasource=docker depName=ghcr.io/nzbgetcom/nzbget
+      image: ghcr.io/nzbgetcom/nzbget:v26.3
+      digest: sha256:f451d98066cbc0c108146420a61a60f7638de50e067738951461e0105eeaa56d
+      updates: {policy: manual}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # start script as PGID, the group it runs NZBGet in. Before its first
+      # start NZBGet also gets its first settings, made from the image's: its
+      # downloads go to the share, where the other apps find them and may move
+      # them, and everything else to its own volume. Its page has a sign-in
+      # form, as a browser's own prompt would leave every page refusing the
+      # server's checks.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /data)
+          export PGID
+          if [ ! -e /config/nzbget.conf ]; then
+            sed -e 's|^MainDir=.*|MainDir=/config|' -e 's|^DestDir=.*|DestDir=/data/downloads/complete|' \
+              -e 's|^InterDir=.*|InterDir=/data/downloads/incomplete|' -e 's|^FormAuth=.*|FormAuth=yes|' -e 's|^UMask=.*|UMask=002|' \
+              /app/nzbget/share/nzbget/nzbget.conf > /config/nzbget.conf
+          fi
+          exec "$@"
+        - nzbget
+      command: [/entrypoint.sh]
+      env:
+        TZ: "${inputs.timezone}"
+        # The username and password are set at every start, so they are changed
+        # here and not in NZBGet's settings.
+        NZBGET_USER: "${inputs.adminUser}"
+      secretEnv: "NZBGET_PASS=${inputs.adminPassword}"
+      secretEnvNames: [NZBGET_PASS]
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /data}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:6789/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 6789
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    NZBGet updates its queue and its history when a new version starts, so its data is snapshotted first, and
+    restoring that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, NZBGet itself is kept, still running, with your provider's account,
+    its history and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then NZBGet can't be installed again. The media share belongs to
+    the Shares module and is kept either way.
+tests:
+  inputs:
+    media: share_02dsnm0c0qfvpg2evsx7xdbe00
+    domain: nzbget.example.test
+    adminPassword: Lanterns7Harbour
+  timeoutSeconds: 600

@@ -1,0 +1,129 @@
+format: 1
+kind: app
+id: shlink
+name: Shlink
+# renovate: datasource=docker depName=shlinkio/shlink
+version: "5.1.9"
+summary: Makes short links on your own domain and counts who follows them.
+description: >-
+  Shlink turns long addresses into short ones on a domain of yours and records the visits, by browser,
+  system and where they came from. Links can end on a date or after a number of visits, and have QR codes.
+  Racksail runs its official image with a PostgreSQL database of its own. This is the server, which has no
+  pages of its own: manage your links at app.shlink.io, a page that runs in your browser and talks to your
+  server straight from there, by adding a server with this address and the key you choose here. The same key
+  works in scripts and in other programs made for Shlink.
+license: MIT
+licenseClass: open-source
+homepage: https://shlink.io/
+source: https://github.com/getshlink/shlink
+icon: icon.svg
+categories: [sharing, analytics]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Shlink is served with HTTPS, such as go.example.com. Short links start with it, so choose a short one.
+    required: true
+  - name: apiKey
+    type: secret
+    label: API key
+    description: >-
+      What you and your programs manage the links with. Whoever has it can change them all. Use letters and
+      digits only, at least 32 of them, such as openssl rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Shlink's own PostgreSQL. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Shlink records visits in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: shlink
+      description: Shlink and its database
+  - name: database
+    kind: containers.app
+    spec:
+      name: shlink-postgres
+      description: Shlink's PostgreSQL
+      # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
+      image: postgres:17.12-alpine
+      digest: sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        POSTGRES_USER: shlink
+        POSTGRES_DB: shlink
+      secretEnv: "POSTGRES_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [POSTGRES_PASSWORD]
+      volumes:
+        - {name: postgres, path: /var/lib/postgresql/data}
+      healthCheck:
+        shell: pg_isready --dbname=shlink --username=shlink || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: shlink
+      description: Shlink short links
+      # renovate: datasource=docker depName=shlinkio/shlink
+      image: shlinkio/shlink:5.1.9
+      digest: sha256:248d38c8d7fdba90d9e0c3c7ea9e73ef73ec9f54f7f46faf8f369153cc889aab
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        TIMEZONE: "${inputs.timezone}"
+        DEFAULT_DOMAIN: "${inputs.domain}"
+        IS_HTTPS_ENABLED: "true"
+        DB_DRIVER: postgres
+        DB_HOST: shlink-postgres
+        DB_NAME: shlink
+        DB_USER: shlink
+      secretEnv: "DB_PASSWORD=${inputs.dbPassword}\nINITIAL_API_KEY=${inputs.apiKey}"
+      secretEnvNames: [DB_PASSWORD, INITIAL_API_KEY]
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:8080/rest/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      # Short links are for everyone, and everything else asks for the API
+      # key.
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: public
+        healthPath: /rest/health
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Shlink updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, the PostgreSQL database is kept, still running, with your links and
+    their visits, and so is the network it joins, while Shlink itself goes. The database stays on the Containers
+    page, where removing it deletes its data after a snapshot; until then Shlink can't be installed again.
+tests:
+  inputs: {domain: go.example.test, apiKey: a7d93e10c5f84b62986d1fe04c2b735a, dbPassword: N1ghtTrainToLisbon26}
+  timeoutSeconds: 600

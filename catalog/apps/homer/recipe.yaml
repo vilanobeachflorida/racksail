@@ -1,0 +1,93 @@
+format: 1
+kind: app
+id: homer
+name: Homer
+# renovate: datasource=docker depName=b4bz/homer extractVersion=^v(?<version>.+)$
+version: "26.12.1"
+summary: A very small start page with your links and apps, kept in one file.
+description: >-
+  Homer is a start page of links to your apps and sites, in groups, with a search box and themes. It is a
+  handful of static files and one configuration file, so it needs next to nothing to run. Racksail runs its
+  official image. It has no editor and no accounts: you change the file /www/assets/config.yml in the app's
+  console, and reload the page. Put no keys or passwords in that file if others can open the page, as the
+  browser reads it.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://homer-demo.netlify.app/
+source: https://github.com/homer-dashboard/homer
+icon: icon.svg
+categories: [dashboard]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 64, diskMB: 128}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Homer is served with HTTPS, such as homer.example.com. Leave it empty for a temporary name under the
+      server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Homer has no accounts, so only people signed in to the panel can open it unless you choose otherwise.
+      Nobody can change anything in the page itself, so it can also be open to everyone.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, without signing in"}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: homer
+      description: Homer start page
+      # renovate: datasource=docker depName=b4bz/homer
+      image: b4bz/homer:v26.12.1
+      digest: sha256:4cdfb406693a57bcd5d21b7bd68f0d97e6b0b4b75720346228466aacb0c6181d
+      updates: {policy: manual}
+      # The app's volumes are root's when made, and the image runs Homer as
+      # lighttpd, 1000, who couldn't write to them. The container starts as
+      # root instead, gives that user what root owns there, and only then
+      # starts Homer as that user. The container's output is given to that
+      # user as well, as its web server opens it by name.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          find /www/assets -user 0 -exec chown -h 1000:1000 {} +
+          chown 1000 /proc/$$/fd/1 /proc/$$/fd/2 || :
+          exec su -s /bin/sh -c 'exec "$0" "$@"' -- lighttpd "$@"
+        - homer
+      command: [/bin/sh, /entrypoint.sh]
+      volumes:
+        - {name: assets, path: /www/assets}
+      healthCheck:
+        shell: wget -q -O /dev/null -Y off http://127.0.0.1:8080/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Homer keeps no database. Its file is snapshotted first, and restoring that snapshot is the way back if a new
+    version reads it differently.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Homer itself is kept, still running, with your links and pictures. It
+    stays on the Containers page, where you can stop it, or remove it, which deletes its data after a snapshot;
+    until then Homer can't be installed again.
+tests:
+  inputs: {domain: homer.example.test}
+  timeoutSeconds: 600

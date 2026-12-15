@@ -1,0 +1,105 @@
+format: 1
+kind: app
+id: jenkins
+name: Jenkins
+# renovate: datasource=docker depName=jenkins/jenkins
+version: "2.580.3-lts"
+summary: Builds, tests and delivers your software by itself, with a plugin for nearly every tool.
+description: >-
+  Jenkins runs the steps you give it whenever code changes or the clock says so: build, test, package,
+  deliver. You describe them as pipelines in your repositories or as jobs in its pages, and plugins connect
+  it with nearly every tool. Racksail runs the official image of its long-term support version. Its first
+  page asks for a password that Jenkins made up, which you read in
+  /var/jenkins_home/secrets/initialAdminPassword in the app's console; then it helps you choose plugins and
+  create your account. Builds run inside the app, which holds Git and Java and not much else. For others,
+  add agents on other machines, which connect to the same address over WebSocket.
+license: MIT
+licenseClass: open-source
+homepage: https://www.jenkins.io/
+source: https://github.com/jenkinsci/jenkins
+icon: icon.svg
+categories: [developer-tools, ci, automation]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 2048, diskMB: 4096}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Jenkins is served with HTTPS, such as jenkins.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Jenkins runs whatever its jobs say, so only people signed in to the panel can open it unless you choose
+      otherwise. Choose Jenkins's own sign-in for agents and for webhooks from your Git hosting, which can't get
+      past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Jenkins's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Jenkins starts jobs in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: jenkins
+      description: Jenkins automation server
+      # renovate: datasource=docker depName=jenkins/jenkins
+      image: jenkins/jenkins:2.580.3-lts
+      digest: sha256:161ec15b027ea80911256552191034bf2aaede1aa39dd06ca1fef60d9b585be5
+      updates: {policy: manual}
+      # The app's volumes are root's when made, and the image runs Jenkins as
+      # jenkins, 1000, who couldn't write to them. The container starts as
+      # root instead, gives that user what root owns there, and only then
+      # starts Jenkins as that user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          find /var/jenkins_home -user 0 -exec chown -h 1000:1000 {} +
+          exec setpriv --reuid 1000 --regid 1000 --clear-groups -- "$@"
+        - jenkins
+      command: [/usr/bin/tini, "--", /usr/local/bin/jenkins.sh]
+      env:
+        TZ: "${inputs.timezone}"
+        HOME: /var/jenkins_home
+      volumes:
+        - {name: home, path: /var/jenkins_home}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8080/login || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /login
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Jenkins updates its own files when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before. Let running builds finish first, and update its plugins
+    afterwards.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Jenkins itself is kept, still running, with your jobs, what they
+    built, its plugins and its passwords. It stays on the Containers page, where you can stop it, or remove it,
+    which deletes its data after a snapshot; until then Jenkins can't be installed again.
+tests:
+  inputs: {domain: jenkins.example.test}
+  timeoutSeconds: 600

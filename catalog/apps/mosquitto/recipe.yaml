@@ -1,0 +1,107 @@
+format: 1
+kind: app
+id: mosquitto
+name: Mosquitto
+# renovate: datasource=docker depName=eclipse-mosquitto extractVersion=^(?<version>.+)-alpine$
+version: "2.1.4"
+summary: The MQTT broker that sensors, smart plugs and Home Assistant talk to each other through.
+description: >-
+  Mosquitto passes messages between devices and programs that speak MQTT: sensors, plugs and bridges say
+  what they see, and Home Assistant, Node-RED or openHAB listen and answer. It has no pages of its own.
+  Racksail runs its official image, with the user and the password you choose here, and nobody gets in
+  without them. Devices on your private networks reach it at port 1883 of the server's address, and the
+  server's other apps at mosquitto:1883. What passes there isn't encrypted, so the port isn't open to the
+  internet. To add a user, run mosquitto_passwd /mosquitto/config/passwords and a name in the app's console,
+  then restart the app.
+license: EPL-2.0 OR BSD-3-Clause
+licenseClass: open-source
+homepage: https://mosquitto.org/
+source: https://github.com/eclipse-mosquitto/mosquitto
+icon: icon.svg
+categories: [iot, home-automation, messaging]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 64, diskMB: 128}
+inputs:
+  - name: mqttUser
+    type: string
+    label: User name
+    description: The name your devices and programs sign in with.
+    default: mqtt
+    pattern: "[A-Za-z0-9][A-Za-z0-9._-]{0,31}"
+  - name: mqttPassword
+    type: password
+    label: Password
+    description: The password they sign in with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: mosquitto
+      description: Mosquitto MQTT broker
+      # renovate: datasource=docker depName=eclipse-mosquitto
+      image: eclipse-mosquitto:2.1.4-alpine
+      digest: sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
+      updates: {policy: manual}
+      # The image's own settings let everyone in without a password, so a new
+      # Mosquitto gets settings that let in only who signs in, and the user
+      # chosen here. Mosquitto reads them as its own user, 1883, who gets what
+      # root owns in the app's volumes.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          conf=/mosquitto/config/mosquitto.conf
+          if [ ! -e "$conf" ]; then
+            mosquitto_passwd -b -c /mosquitto/config/passwords "$MQTT_USERNAME" "$MQTT_PASSWORD"
+            cat > "$conf" <<'END'
+          listener 1883
+          allow_anonymous false
+          password_file /mosquitto/config/passwords
+          persistence true
+          persistence_location /mosquitto/data/
+          log_dest stdout
+          END
+          fi
+          find /mosquitto/config /mosquitto/data -user 0 -exec chown -h 1883:1883 {} +
+          exec "$@"
+        - mosquitto
+      command: [/docker-entrypoint.sh, /usr/sbin/mosquitto, -c, /mosquitto/config/mosquitto.conf]
+      env:
+        MQTT_USERNAME: "${inputs.mqttUser}"
+      secretEnv: "MQTT_PASSWORD=${inputs.mqttPassword}"
+      secretEnvNames: [MQTT_PASSWORD]
+      ports:
+        - name: mqtt
+          container: 1883
+          host: 1883
+          protocol: tcp
+          open: true
+          from: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10]
+      volumes:
+        - {name: config, path: /mosquitto/config}
+        - {name: data, path: /mosquitto/data}
+      healthCheck:
+        shell: nc -z -w 5 127.0.0.1 1883 || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 30
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Devices connect again by themselves after the short break. Its files are snapshotted first, and restoring
+    that snapshot is the way back if a new version reads them differently.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Mosquitto itself is kept, still running, with its users, its settings
+    and the messages it holds for devices. It stays on the Containers page, where you can stop it, or remove it,
+    which deletes its data after a snapshot; until then Mosquitto can't be installed again.
+tests:
+  inputs: {mqttPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

@@ -1,0 +1,89 @@
+format: 1
+kind: app
+id: mealie
+name: Mealie
+# renovate: datasource=docker depName=ghcr.io/mealie-recipes/mealie extractVersion=^v(?<version>.+)$
+version: "3.33.0"
+summary: "A recipe book for the household: save recipes from any site, plan the week and make the shopping list."
+description: >-
+  Mealie keeps the household's recipes. Paste the address of a recipe and it takes out the ingredients and
+  the steps, without the story around them; plan meals on a calendar, and turn them into a shopping list
+  everyone can tick off. Racksail runs its official image. The first account is changeme@example.com with
+  the password MyPassword, which everyone knows, so sign in and change both right after installing.
+license: AGPL-3.0-only
+licenseClass: open-source
+homepage: https://mealie.io/
+source: https://github.com/mealie-recipes/mealie
+icon: icon.svg
+categories: [household]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Mealie is served with HTTPS, such as recipes.example.com. Mealie puts this address in its
+      invitations and notifications.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Mealie starts with a password everyone knows, so only people signed in to the panel can open it unless you
+      choose otherwise. Once you have changed that password, choose Mealie's own sign-in for the rest of the
+      household and for phone apps, which can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Mealie's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Mealie plans meals in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: mealie
+      description: Mealie recipe book
+      # renovate: datasource=docker depName=ghcr.io/mealie-recipes/mealie
+      image: ghcr.io/mealie-recipes/mealie:v3.33.0
+      digest: sha256:43e341f29ce3929e90ba3492e6f72046793bb18833d81138b0b0149903882392
+      updates: {policy: manual}
+      env:
+        TZ: "${inputs.timezone}"
+        BASE_URL: "https://${inputs.domain}"
+        ALLOW_SIGNUP: "false"
+      volumes:
+        - {name: data, path: /app/data}
+      healthCheck:
+        shell: /app/healthcheck.sh
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 9000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /api/app/about
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Mealie updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Mealie itself is kept, still running, with your recipes, your plans
+    and the accounts. It stays on the Containers page, where you can stop it, or remove it, which deletes its
+    data after a snapshot; until then Mealie can't be installed again.
+tests:
+  inputs: {domain: recipes.example.test}
+  timeoutSeconds: 600

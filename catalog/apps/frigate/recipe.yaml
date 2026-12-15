@@ -1,0 +1,111 @@
+format: 1
+kind: app
+id: frigate
+name: Frigate
+# It needs AVX2 on Intel and AMD processors, which a recipe can only ask
+# of every server, so this one is for those alone.
+# renovate: datasource=docker depName=ghcr.io/blakeblackshear/frigate
+version: "0.18.4"
+summary: Records your security cameras and recognizes people, cars and animals in them, on your own server.
+description: >-
+  Frigate watches the streams of your IP cameras, recognizes people, cars, animals and more as they happen,
+  and records what matters, without sending a picture to anyone's cloud. Racksail runs the official image.
+  On its first start it makes a user named admin and writes that user's password to the container's log, so
+  read it there, sign in and change it; then add your cameras in its settings. It is busy work: plan for a
+  recent processor, and give it the server's Intel or AMD graphics to read the video with. The server's
+  other apps reach it without signing in at http://frigate:5000, which is how Home Assistant connects to it,
+  so add only apps you trust with your cameras. Recordings aren't part of backups.
+license: MIT
+licenseClass: open-source
+homepage: https://frigate.video/
+source: https://github.com/blakeblackshear/frigate
+icon: icon.svg
+categories: [security, home-automation]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 4096, diskMB: 20480, arch: [amd64], features: [avx2]}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Frigate is served with HTTPS, such as cameras.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Frigate shows your cameras, so only people signed in to the panel can open it unless you choose otherwise.
+      Choose Frigate's own sign-in for phone apps that work with it, which can't get past the panel's, once you
+      have changed its first password.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Frigate's own sign-in"}
+  - name: gpu
+    type: boolean
+    label: Use the server's graphics
+    description: >-
+      Gives Frigate the server's Intel or AMD graphics (/dev/dri) for reading the video and recognizing what is
+      in it. Leave it off on a server without them.
+    default: false
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Frigate shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: frigate
+      description: Frigate camera recorder
+      # renovate: datasource=docker depName=ghcr.io/blakeblackshear/frigate
+      image: ghcr.io/blakeblackshear/frigate:0.18.4
+      digest: sha256:8fb6d291e58e6ace8bf597a88090b54a4227f01f52573f3c7aec421e3de9821b
+      updates: {policy: manual}
+      gpu: "${inputs.gpu}"
+      env:
+        TZ: "${inputs.timezone}"
+      # Recordings are large and soon replaced by newer ones, so backups leave
+      # them out. Frigate writes each piece of video to memory first, to spare
+      # the disk.
+      volumes:
+        - {name: config, path: /config}
+        - {name: media, path: /media/frigate, excludeFromBackups: true}
+        - {type: tmpfs, name: cache, path: /tmp/cache, sizeMB: 1000}
+      # Each camera takes shared memory for the pictures in hand. Frigate says
+      # in its log when it needs more.
+      resources: {shmSizeMB: 512}
+      healthCheck:
+        shell: test -f /dev/shm/.frigate-is-stopping || curl -fsS -o /dev/null http://127.0.0.1:5000/api/version || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      # Frigate answers here with a certificate of its own making, and asks
+      # people to sign in. Its other port, 5000, asks nobody, so it is never
+      # published.
+      web:
+        port: 8971
+        scheme: https
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Frigate updates its settings and its database when a new version starts, so its data is snapshotted first,
+    and restoring that snapshot is the way back to the version before. Recordings stay where they are.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Frigate itself is kept, still running, with its settings, its users
+    and your recordings. It stays on the Containers page, where you can stop it, or remove it, which deletes its
+    data after a snapshot; until then Frigate can't be installed again. Recordings aren't part of that snapshot.
+tests:
+  inputs: {domain: cameras.example.test}
+  timeoutSeconds: 600

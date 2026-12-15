@@ -1,0 +1,163 @@
+format: 1
+kind: app
+id: odoo
+name: Odoo
+# renovate: datasource=docker depName=odoo versioning=regex:^(?<major>20)\.(?<minor>0)-(?<patch>\d{8})$
+version: "20.0-20261203"
+summary: "Runs a small business: customers, quotes, invoices, stock, a shop and more, one app at a time."
+description: >-
+  Odoo is a set of business apps that share their data: customers, quotes, invoices, stock, projects, staff,
+  a website and a shop. You start with the ones you need and add others later. Racksail runs the official
+  image of its free Community edition, with a PostgreSQL database of its own. Open the address to make your
+  company's database: Odoo asks for the master password you choose here, then for an email address and a
+  password, which become the administrator's. Addons you find elsewhere go into /mnt/extra-addons in the
+  app's console.
+license: LGPL-3.0-only
+licenseClass: open-source
+homepage: https://www.odoo.com/
+source: https://github.com/odoo/odoo
+icon: icon.svg
+categories: [productivity, finance]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 2048, diskMB: 4096}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Odoo is served with HTTPS, such as erp.example.com. Leave it empty for a temporary name under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Only the master password makes or removes a database, and Odoo has accounts of its own for the rest, so it
+      is open to everyone who signs in to it unless you choose otherwise. Visitors of a website or shop you make
+      with it can't get past the panel's sign-in.
+    default: public
+    options:
+      - {value: public, label: "Everyone, with Odoo's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: masterPassword
+    type: secret
+    label: Master password
+    description: >-
+      What Odoo asks for before it makes, copies, saves or removes a whole database. Use letters and digits
+      only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Odoo's own PostgreSQL. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: odoo
+      description: Odoo and its PostgreSQL
+  - name: database
+    kind: containers.app
+    spec:
+      name: odoo-postgres
+      description: Odoo's PostgreSQL
+      # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
+      image: postgres:17.12-alpine
+      digest: sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        POSTGRES_USER: odoo
+        # Odoo makes its own databases, and can't open an empty one made for it.
+        POSTGRES_DB: postgres
+      secretEnv: "POSTGRES_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [POSTGRES_PASSWORD]
+      volumes:
+        - {name: postgres, path: /var/lib/postgresql/data}
+      healthCheck:
+        shell: pg_isready --dbname=postgres --username=odoo || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: odoo
+      description: Odoo business apps
+      # renovate: datasource=docker depName=odoo versioning=regex:^(?<major>20)\.(?<minor>0)-(?<patch>\d{8})$
+      image: odoo:20.0-20261203
+      digest: sha256:d6055b1c76fab523e9e441c8ce89d8392c634a18f28f604ad4b4d89c9dcff11b
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # Without a master password in its settings, Odoo takes admin for one,
+      # so a new Odoo gets settings that have the one chosen here and that
+      # trust the edge to say who visits. Its volumes are root's when made,
+      # and the image runs Odoo as odoo, who couldn't write to them, so the
+      # container starts as root, gives that user what root owns there, and
+      # only then starts Odoo as that user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          conf=/etc/odoo/odoo.conf
+          if [ ! -e "$conf" ]; then
+            umask 077
+            cat > "$conf" <<END
+          [options]
+          addons_path = /mnt/extra-addons
+          data_dir = /var/lib/odoo
+          http_interface = 0.0.0.0
+          proxy_mode = True
+          admin_passwd = $ODOO_MASTER_PASSWORD
+          END
+            umask 022
+          fi
+          find /etc/odoo /var/lib/odoo /mnt/extra-addons -user 0 -exec chown -h odoo:odoo {} +
+          exec setpriv --reuid odoo --regid odoo --init-groups -- "$@"
+        - odoo
+      command: [/entrypoint.sh, odoo]
+      env:
+        HOST: odoo-postgres
+        USER: odoo
+        HOME: /var/lib/odoo
+      secretEnv: "PASSWORD=${inputs.dbPassword}\nODOO_MASTER_PASSWORD=${inputs.masterPassword}"
+      secretEnvNames: [PASSWORD, ODOO_MASTER_PASSWORD]
+      volumes:
+        - {name: config, path: /etc/odoo}
+        - {name: data, path: /var/lib/odoo}
+        - {name: addons, path: /mnt/extra-addons}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8069/web/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      web:
+        port: 8069
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /web/health
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    This follows the corrections to Odoo 20, not the move to the next Odoo, which needs its makers' upgrade
+    service. After an upgrade, update the apps in Odoo's Apps page if it asks for it. Its data is snapshotted
+    first, and restoring that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Odoo and its PostgreSQL are kept, still running, with your company's
+    data, its files and your addons, and so is the network they join. They stay on the Containers page, where
+    you can stop them, or remove them, which deletes their data after a snapshot; until then Odoo can't be
+    installed again.
+tests:
+  inputs: {domain: erp.example.test, masterPassword: Wh4leRidgeLantern93, dbPassword: N1ghtTrainToLisbon26}
+  timeoutSeconds: 600

@@ -1,0 +1,127 @@
+format: 1
+kind: app
+id: handbrake
+name: HandBrake
+# renovate: datasource=docker depName=jlesage/handbrake extractVersion=^v(?<version>.+)$
+version: "26.12.1"
+summary: The video converter, on a screen in your browser, with a folder that converts whatever lands in it.
+description: >-
+  HandBrake converts video from nearly any format to one that plays anywhere or takes less space. It is made
+  for a desktop, so this runs jlesage's image of it, the one most people use, which shows HandBrake's window
+  in your browser; HandBrake's own project publishes no image. Your media share is at /storage. Videos you
+  put in its handbrake/watch folder are converted by themselves into handbrake/output, and the originals
+  stay. That screen has no sign-in, so only people signed in to the panel can open it, and it runs on a
+  network of its own. The image also holds the FDK AAC sound encoder: it is free to use, but its license
+  isn't one the Open Source Initiative approved, so Racksail asks you to accept it.
+license: GPL-2.0-only AND FDK-AAC
+licenseClass: free-to-use
+homepage: https://handbrake.fr/
+source: https://github.com/jlesage/docker-handbrake
+icon: icon.svg
+categories: [media]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 2048, diskMB: 2048, arch: [amd64]}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: The file share with your videos, at /storage. HandBrake reads them there and writes to its handbrake folder.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where HandBrake's screen is served with HTTPS, such as handbrake.example.com. Leave it empty for a
+      temporary name under the server's.
+  - name: gpu
+    type: boolean
+    label: Use the server's graphics
+    description: >-
+      Gives HandBrake the server's Intel or AMD graphics (/dev/dri) for Intel Quick Sync Video, which converts
+      far quicker. Leave it off on a server without them.
+    default: false
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone HandBrake shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: handbrake
+      description: HandBrake on its own, as its screen has no sign-in
+  - name: app
+    kind: containers.app
+    spec:
+      name: handbrake
+      description: HandBrake video converter in the browser
+      # renovate: datasource=docker depName=jlesage/handbrake
+      image: jlesage/handbrake:v26.12.1
+      digest: sha256:420f78856e1d6a6edc765554eff35ee59b9c3bfe60bdc04aac7d1e5c66ff5a82
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      gpu: "${inputs.gpu}"
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as GROUP_ID, the group it runs HandBrake in. The converter's two
+      # folders on the share are made too, for that group to write to, when
+      # they aren't there.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          GROUP_ID=$(stat -c %g /storage)
+          export GROUP_ID
+          for d in /storage/handbrake /storage/handbrake/watch /storage/handbrake/output; do
+            if [ ! -d "$d" ]; then
+              mkdir "$d"
+              chown 1000:"$GROUP_ID" "$d"
+              chmod 2775 "$d"
+            fi
+          done
+          exec "$@"
+        - handbrake
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "0002"
+        KEEP_APP_RUNNING: "1"
+        AUTOMATED_CONVERSION_WATCH_DIR: /storage/handbrake/watch
+        AUTOMATED_CONVERSION_OUTPUT_DIR: /storage/handbrake/output
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /storage}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:5800/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 5800
+        publish: true
+        host: "${inputs.domain}"
+        access: panel
+        healthPath: /
+    dependsOn: [network]
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    The image is replaced, and HandBrake with it; let conversions finish first. Its settings and your presets
+    are snapshotted, and restoring that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, HandBrake itself is kept, still running, with its settings and your
+    presets. It stays on the Containers page, where you can stop it, or remove it, which deletes its data after
+    a snapshot; until then HandBrake can't be installed again. The media share belongs to the Shares module and
+    is kept either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: handbrake.example.test}
+  timeoutSeconds: 600

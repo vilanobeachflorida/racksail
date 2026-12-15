@@ -1,0 +1,149 @@
+format: 1
+kind: app
+id: litellm
+name: LiteLLM
+# The server's other apps ask LiteLLM by its name, and it asks Ollama by
+# its own, so LiteLLM and its database stay on the network they all
+# share.
+# renovate: datasource=docker depName=ghcr.io/berriai/litellm extractVersion=^v(?<version>.+)$
+version: "1.113.2"
+summary: One address and one kind of key for AI models of many makers, with budgets and a record of use.
+description: >-
+  LiteLLM stands between your programs and AI models: they all ask it in one way, and it passes the question
+  on to OpenAI, Azure, Bedrock and over a hundred others, or to Ollama on this server. You hand out keys of
+  its own, with limits on spending, and see who used what. Racksail runs the official image, with a
+  PostgreSQL database of its own. Sign in to its pages at /ui with the administrator you choose here and add
+  your models there, those of Ollama at http://ollama:11434. The server's other apps reach it at
+  http://litellm:4000. Most of it is under the MIT license; the parts for companies need a license from its
+  makers to be used, so Racksail asks you to accept both.
+license: MIT AND LicenseRef-LiteLLM-Enterprise
+licenseClass: free-to-use
+homepage: https://www.litellm.ai/
+source: https://github.com/BerriAI/litellm
+icon: icon.svg
+categories: [ai, developer-tools]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 2048, diskMB: 4096}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where LiteLLM is served with HTTPS, such as llm.example.com. LiteLLM puts this address in its links.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      LiteLLM asks everyone for a key or a password, and programs elsewhere can't get past the panel's sign-in,
+      so it is open to everyone who has one unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through LiteLLM's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to LiteLLM with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to LiteLLM with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: masterKey
+    type: secret
+    label: Master key
+    description: >-
+      The key that may do everything in LiteLLM, for your own scripts. LiteLLM puts sk- in front of it. Use
+      letters and digits only, at least 32 of them, such as openssl rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+  - name: saltKey
+    type: secret
+    label: Encryption key
+    description: >-
+      What LiteLLM encrypts the keys of your AI services with. It can never change, and a restored database
+      needs the same one, so keep a copy. Use letters and digits only, at least 32 of them, such as openssl rand
+      -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of LiteLLM's own PostgreSQL. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+resources:
+  - name: database
+    kind: containers.app
+    spec:
+      name: litellm-postgres
+      description: LiteLLM's PostgreSQL
+      # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
+      image: postgres:17.12-alpine
+      digest: sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+      updates: {policy: manual}
+      env:
+        POSTGRES_USER: litellm
+        POSTGRES_DB: litellm
+      secretEnv: "POSTGRES_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [POSTGRES_PASSWORD]
+      volumes:
+        - {name: postgres, path: /var/lib/postgresql/data}
+      healthCheck:
+        shell: pg_isready --dbname=litellm --username=litellm || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+  - name: app
+    kind: containers.app
+    spec:
+      name: litellm
+      description: LiteLLM gateway
+      # renovate: datasource=docker depName=ghcr.io/berriai/litellm
+      image: ghcr.io/berriai/litellm:v1.113.2
+      digest: sha256:c4f105ce8091b5db83d35af2a6774002e446ee72b5969761be475cb9f096993a
+      updates: {policy: manual}
+      env:
+        PROXY_BASE_URL: "https://${inputs.domain}"
+        STORE_MODEL_IN_DB: "True"
+        UI_USERNAME: "${inputs.adminUser}"
+      secretEnv: "DATABASE_URL=postgresql://litellm:${inputs.dbPassword}@litellm-postgres:5432/litellm\nLITELLM_MASTER_KEY=sk-${inputs.masterKey}\nLITELLM_SALT_KEY=sk-${inputs.saltKey}\nUI_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [DATABASE_URL, LITELLM_MASTER_KEY, LITELLM_SALT_KEY, UI_PASSWORD]
+      healthCheck:
+        shell: python -c "import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')" || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+      web:
+        port: 4000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /health/liveliness
+    dependsOn: [database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    LiteLLM updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, the PostgreSQL database is kept, still running, with your models, your
+    keys and the record of their use, while LiteLLM itself goes. The database stays on the Containers page,
+    where removing it deletes its data after a snapshot; until then LiteLLM can't be installed again.
+tests:
+  inputs:
+    domain: llm.example.test
+    adminPassword: Lanterns7Harbour
+    masterKey: 4e7a0c93d5b81f26e9340acb7d62f518
+    saltKey: b60d3f9a41e7c825f1a97d0e38c4b526
+    dbPassword: N1ghtTrainToLisbon26
+  timeoutSeconds: 1200

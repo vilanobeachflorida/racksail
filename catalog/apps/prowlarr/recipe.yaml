@@ -1,0 +1,88 @@
+format: 1
+kind: app
+id: prowlarr
+name: Prowlarr
+# renovate: datasource=docker depName=ghcr.io/linuxserver/prowlarr
+version: "3.1.0"
+summary: One place for the indexers that Radarr, Sonarr and Lidarr search, instead of setting them up in each.
+description: >-
+  Prowlarr keeps the list of torrent and Usenet indexers you use, and passes it on to Radarr, Sonarr, Lidarr
+  and others, so you set each one up once. It can also search them all from its own page. It comes with
+  descriptions of many indexers but with no accounts: those are yours to bring, and what you download with
+  them is up to you. Racksail runs LinuxServer's image, the one most people use, since Prowlarr publishes
+  none of its own. The server's other apps reach it at http://prowlarr:9696, and it reaches them the same
+  way, such as Radarr at http://radarr:7878. It asks you to choose a username and password the first time
+  you open it.
+license: GPL-3.0-only
+licenseClass: open-source
+homepage: https://prowlarr.com/
+source: https://github.com/Prowlarr/Prowlarr
+icon: icon.svg
+categories: [downloads, automation]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Prowlarr is served with HTTPS, such as prowlarr.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until you have given Prowlarr a username and password, anyone who reaches it runs it, so only people
+      signed in to the panel can open it unless you choose otherwise.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Prowlarr's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Prowlarr shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: prowlarr
+      description: Prowlarr indexer manager
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/prowlarr
+      image: ghcr.io/linuxserver/prowlarr:3.1.0
+      digest: sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67
+      updates: {policy: manual}
+      env:
+        TZ: "${inputs.timezone}"
+      volumes:
+        - {name: config, path: /config}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:9696/ping || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 9696
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /ping
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Prowlarr updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Prowlarr itself is kept, still running, with your indexers, their
+    accounts and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Prowlarr can't be installed again.
+tests:
+  inputs: {domain: prowlarr.example.test}
+  timeoutSeconds: 600

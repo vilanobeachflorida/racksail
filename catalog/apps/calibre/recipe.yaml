@@ -1,0 +1,108 @@
+format: 1
+kind: app
+id: calibre
+name: calibre
+# renovate: datasource=docker depName=ghcr.io/linuxserver/calibre
+version: "9.20.0"
+summary: "The e-book manager, on a screen in your browser: organise, convert, edit and fetch books for your e-readers."
+description: >-
+  calibre organises a library of e-books, converts them between formats, edits them, fetches covers and
+  details, and turns news sites into books. It is made for a desktop, so this runs LinuxServer's image of
+  it, which shows calibre's window in your browser; calibre's own project publishes no image. That screen
+  has no sign-in, so only people signed in to the panel can open it, and it runs on a network of its own.
+  The first time, choose /books, your books share, as the place for its library, so that Calibre-Web, from
+  this marketplace, can show the same library to readers.
+license: GPL-3.0-only
+licenseClass: open-source
+homepage: https://calibre-ebook.com/
+source: https://github.com/kovidgoyal/calibre
+icon: icon.svg
+categories: [books, media]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 2048, diskMB: 4096}
+inputs:
+  - name: books
+    type: resource
+    kind: shares.share
+    label: Books share
+    description: The file share for your Calibre library, at /books, where calibre reads and writes it.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where calibre's screen is served with HTTPS, such as calibre.example.com. Leave it empty for a temporary
+      name under the server's.
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone the screen shows, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: calibre
+      description: calibre on its own, as its screen has no sign-in
+  - name: app
+    kind: containers.app
+    spec:
+      name: calibre
+      description: calibre e-book manager in the browser
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/calibre
+      image: ghcr.io/linuxserver/calibre:9.20.0
+      digest: sha256:c70c417326a95bd2c72454c1c50448887af416b45ecc97145a4d7731b7b22612
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PGID, the group it runs calibre in.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /books)
+          export PGID
+          exec "$@"
+        - calibre
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "002"
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.books}", path: /books}
+      resources: {shmSizeMB: 1024}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8080/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: panel
+        healthPath: /
+    dependsOn: [network]
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    The image is replaced, and calibre with it. A new version may change the library's database, which is on the
+    books share and not in the app's own data, so make a snapshot of the share first. calibre's settings are
+    snapshotted, and restoring that snapshot brings them back.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, calibre itself is kept, still running, with its settings and plugins.
+    It stays on the Containers page, where you can stop it, or remove it, which deletes its data after a
+    snapshot; until then calibre can't be installed again. The books share belongs to the Shares module and is
+    kept either way. Your library stays there.
+tests:
+  inputs: {books: share_05krv70k0247r5v06tyfm4p3qh, domain: calibre.example.test}
+  timeoutSeconds: 600

@@ -1,0 +1,100 @@
+format: 1
+kind: app
+id: esphome
+name: ESPHome
+# renovate: datasource=docker depName=ghcr.io/esphome/esphome
+version: "2026.11.3"
+summary: Turns small ESP32 and ESP8266 boards into sensors and switches from a few lines of settings.
+description: >-
+  ESPHome builds the program for small Wi-Fi boards such as the ESP32 from a short file that says what is
+  wired to them, and updates them over the air. Home Assistant then finds their sensors, lights and
+  switches. Racksail runs the official image with its dashboard, behind the name and password you choose
+  here. Building a program uses a lot of processor and up to a few GB of disk. It is on the network the
+  server's apps share, not on the server's own, so it doesn't hear the announcements by which devices make
+  themselves known (mDNS and UPnP): give each board a fixed address in its settings (manual_ip).
+license: MIT AND GPL-3.0-only
+licenseClass: open-source
+homepage: https://esphome.io/
+source: https://github.com/esphome/esphome
+icon: icon.svg
+categories: [iot, home-automation, developer-tools]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 6144}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where ESPHome is served with HTTPS, such as esphome.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Whoever opens ESPHome reads your Wi-Fi password and changes what your boards do, so only people signed in
+      to the panel can open it unless you choose otherwise.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through ESPHome's own sign-in"}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to ESPHome with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to ESPHome with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: esphome
+      description: ESPHome dashboard
+      # renovate: datasource=docker depName=ghcr.io/esphome/esphome
+      image: ghcr.io/esphome/esphome:2026.11.3
+      digest: sha256:8a5dce607bbb74329710d272a093a77f4259cd5c57a072e59241f1239454f58f
+      updates: {policy: manual}
+      env:
+        ESPHOME_USERNAME: "${inputs.adminUser}"
+      secretEnv: "ESPHOME_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [ESPHOME_PASSWORD]
+      # The compilers it downloads and the programs it builds go to volumes of
+      # their own, as it makes them again when they are missing.
+      volumes:
+        - {name: config, path: /config}
+        - {name: cache, path: /cache, excludeFromBackups: true}
+        - {name: build, path: /build, excludeFromBackups: true}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:6052/version || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 6052
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /version
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Your boards keep running the program they have until you update each of them from the dashboard. The files
+    that describe them are snapshotted first, and restoring that snapshot is the way back if a new version reads
+    them differently.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, ESPHome itself is kept, still running, with the files that describe
+    your boards. It stays on the Containers page, where you can stop it, or remove it, which deletes its data
+    after a snapshot; until then ESPHome can't be installed again.
+tests:
+  inputs: {domain: esphome.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

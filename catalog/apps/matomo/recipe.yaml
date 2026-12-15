@@ -1,0 +1,162 @@
+format: 1
+kind: app
+id: matomo
+name: Matomo
+# renovate: datasource=docker depName=matomo
+version: "6.0.0"
+summary: "Web statistics that stay on your own server: who visits your sites, from where and what they read."
+description: >-
+  Matomo counts the visits to your sites and apps and shows where people come from, what they read and what
+  they buy, without handing any of it to an advertising company. Racksail runs its official image, with a
+  MariaDB database of its own. Open the address right after installing to finish its setup, which has the
+  database filled in already and creates the administrator: until then, anyone who reaches the address
+  could. Then add the piece of code it gives you to each site. Racksail's own Monitoring module can count
+  visits too, from the sites' logs; Matomo tells you much more about them.
+license: GPL-3.0-or-later
+licenseClass: open-source
+homepage: https://matomo.org/
+source: https://github.com/matomo-org/matomo
+icon: icon.svg
+categories: [analytics, privacy]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Matomo is served with HTTPS, such as analytics.example.com. The code on your sites names this address.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit finishes its setup, anyone who reaches Matomo can do that, so open it yourself right
+      after installing. The visitors of the sites it counts can't get past the panel's sign-in, so keep it open
+      to everyone unless only people with an account on the panel use it.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Matomo's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Matomo's own MariaDB. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: matomo
+      description: Matomo and its MariaDB
+  - name: database
+    kind: containers.app
+    spec:
+      name: matomo-mariadb
+      description: Matomo's MariaDB
+      # renovate: datasource=docker depName=mariadb versioning=regex:^(?<major>11)\.(?<minor>8)\.(?<patch>\d+)$
+      image: mariadb:11.8.10
+      digest: sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      command: [--max-allowed-packet=64MB]
+      env:
+        MARIADB_USER: matomo
+        MARIADB_DATABASE: matomo
+        MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        MARIADB_AUTO_UPGRADE: "1"
+      secretEnv: "MARIADB_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [MARIADB_PASSWORD]
+      volumes:
+        - {name: mariadb, path: /var/lib/mysql}
+      healthCheck:
+        shell: healthcheck.sh --connect --innodb_initialized || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: matomo
+      description: Matomo web statistics
+      # renovate: datasource=docker depName=matomo
+      image: matomo:6.0.0
+      digest: sha256:c910520f0006f49d7e7679dfcd22f9e593b237c0a3761a7a6dbb20ed6b710e3b
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # The image copies Matomo into its volume only while that is empty, so a
+      # newer Matomo is copied over the old one here; your settings and the
+      # plugins you added aren't part of what is copied. Matomo also gets a
+      # settings file that trusts the edge to say who visits, and that leaves
+      # new versions of Matomo to the app's own upgrades.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          common=config/common.config.ini.php
+          release() { sed -n "s/.*VERSION = '\([0-9][^']*\)';.*/\1/p" "$1/core/Version.php" 2>/dev/null || :; }
+          if [ -e matomo.php ]; then
+            old=$(release .) new=$(release /usr/src/matomo)
+            if [ "$old" != "$new" ] && [ "$(printf '%s\n' "$old" "$new" | sort -V | tail -n 1)" = "$new" ]; then
+              tar cf - --one-file-system -C /usr/src/matomo . | tar xf -
+              chown -R www-data:www-data .
+            fi
+          fi
+          if [ ! -e "$common" ]; then
+            mkdir -p config
+            cat > "$common" <<'END'
+          ; <?php exit; ?> DO NOT REMOVE THIS LINE
+          [General]
+          assume_secure_protocol = 1
+          proxy_client_headers[] = HTTP_X_FORWARDED_FOR
+          enable_auto_update = 0
+          END
+            chown www-data:www-data config "$common"
+          fi
+          exec "$@"
+        - matomo
+      command: [/entrypoint.sh, apache2-foreground]
+      env:
+        MATOMO_DATABASE_HOST: matomo-mariadb
+        MATOMO_DATABASE_USERNAME: matomo
+        MATOMO_DATABASE_DBNAME: matomo
+      secretEnv: "MATOMO_DATABASE_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [MATOMO_DATABASE_PASSWORD]
+      volumes:
+        - {name: html, path: /var/www/html}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost/matomo.js || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      # Matomo refuses its pages under a host name it was not given, which is
+      # how the panel checks it, except for plain files such as this one.
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /matomo.js
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Open Matomo after an upgrade, as it asks the administrator to update its database. Its data is snapshotted
+    first, and restoring that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Matomo and its MariaDB are kept, still running, with your statistics,
+    its settings and its plugins, and so is the network they join. They stay on the Containers page, where you
+    can stop them, or remove them, which deletes their data after a snapshot; until then Matomo can't be
+    installed again.
+tests:
+  inputs: {domain: analytics.example.test, dbPassword: N1ghtTrainToLisbon26}
+  timeoutSeconds: 600

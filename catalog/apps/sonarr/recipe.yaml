@@ -1,0 +1,114 @@
+format: 1
+kind: app
+id: sonarr
+name: Sonarr
+# renovate: datasource=docker depName=ghcr.io/linuxserver/sonarr
+version: "4.0.19"
+summary: "Keeps a collection of series: it watches for new episodes, downloads them through your own apps and files them."
+description: >-
+  Sonarr looks after your series. You pick the ones you follow; it watches the indexers you give it for new
+  episodes, hands what it finds to your download app, then renames each file and puts it in the right season
+  folder, and fetches a better copy when one turns up. It brings no series and no sources of its own: those
+  you add, and what you download with them is up to you. Racksail runs LinuxServer's image, the one most
+  people use, since Sonarr publishes none of its own. Add a folder under /data, where your media share is,
+  as its root folder. The server's other apps reach it at http://sonarr:8989, and it reaches them the same
+  way, such as SABnzbd at http://sabnzbd:8080. It asks you to choose a username and password the first time
+  you open it.
+license: GPL-3.0-only
+licenseClass: open-source
+homepage: https://sonarr.tv/
+source: https://github.com/Sonarr/Sonarr
+icon: icon.svg
+categories: [media, downloads, automation]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: >-
+      The file share with your media, at /data. Choose the same one for your other media and download apps, so
+      they all find a file at the same path.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Sonarr is served with HTTPS, such as sonarr.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until you have given Sonarr a username and password, anyone who reaches it runs it, so only people signed
+      in to the panel can open it unless you choose otherwise. Choose Sonarr's own sign-in for phone apps that
+      work with it, which can't get past the panel's, and set its password right after installing.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Sonarr's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Sonarr shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: sonarr
+      description: Sonarr series collection manager
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/sonarr
+      image: ghcr.io/linuxserver/sonarr:4.0.19
+      digest: sha256:82172b363f9eddc02aca544f880a044f2ceb9aaf190bc87e4454e2f705eb91d0
+      updates: {policy: manual}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PGID, the group it runs Sonarr in.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /data)
+          export PGID
+          exec "$@"
+        - sonarr
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "002"
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8989/ping || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 8989
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /ping
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Sonarr updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Sonarr itself is kept, still running, with your series, their history
+    and its settings. It stays on the Containers page, where you can stop it, or remove it, which deletes its
+    data after a snapshot; until then Sonarr can't be installed again. The media share belongs to the Shares
+    module and is kept either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: sonarr.example.test}
+  timeoutSeconds: 600

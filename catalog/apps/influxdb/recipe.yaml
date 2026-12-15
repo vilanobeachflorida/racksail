@@ -1,0 +1,114 @@
+format: 1
+kind: app
+id: influxdb
+name: InfluxDB
+# renovate: datasource=docker depName=influxdb
+version: "2.10.3"
+summary: A database for measurements over time, from sensors, smart homes and servers.
+description: >-
+  InfluxDB keeps what changes over time: temperatures, power use, the load of your machines. Home Assistant,
+  Telegraf and many devices write to it, and Grafana, also in the marketplace, draws it; its own pages show
+  charts too. Racksail runs the official image of InfluxDB 2, set up with the administrator you choose here
+  and a first bucket, which is where measurements go. Give each program that writes to it or reads from it
+  an API token of its own, which you make in InfluxDB's pages. The server's other apps reach it at
+  http://influxdb:8086.
+license: MIT
+licenseClass: open-source
+homepage: https://www.influxdata.com/
+source: https://github.com/influxdata/influxdb
+icon: icon.svg
+categories: [databases, monitoring, iot]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where InfluxDB is served with HTTPS, such as influxdb.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      InfluxDB has accounts of its own, and the programs and devices that write to it can't get past the panel's
+      sign-in, so it is open to everyone who signs in to it or has a token unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through InfluxDB's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to InfluxDB with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to InfluxDB with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: organization
+    type: string
+    label: Organization
+    description: What InfluxDB calls whoever owns the measurements. Programs that write to it ask for this name.
+    default: home
+    pattern: "[A-Za-z0-9][A-Za-z0-9._-]{0,62}"
+  - name: bucket
+    type: string
+    label: First bucket
+    description: The name of the first place to keep measurements in, which never expire there.
+    default: home
+    pattern: "[A-Za-z0-9][A-Za-z0-9._-]{0,62}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: influxdb
+      description: InfluxDB measurements
+      # renovate: datasource=docker depName=influxdb
+      image: influxdb:2.10.3
+      digest: sha256:93e3e123c9253a72b57fa67f9bef24ed2705969fee860bbd72623f8750cc87df
+      updates: {policy: manual}
+      # The setup only runs when InfluxDB first starts, with nothing in its
+      # data.
+      env:
+        DOCKER_INFLUXDB_INIT_MODE: setup
+        DOCKER_INFLUXDB_INIT_USERNAME: "${inputs.adminUser}"
+        DOCKER_INFLUXDB_INIT_ORG: "${inputs.organization}"
+        DOCKER_INFLUXDB_INIT_BUCKET: "${inputs.bucket}"
+        INFLUXD_REPORTING_DISABLED: "true"
+      secretEnv: "DOCKER_INFLUXDB_INIT_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [DOCKER_INFLUXDB_INIT_PASSWORD]
+      volumes:
+        - {name: data, path: /var/lib/influxdb2}
+        - {name: config, path: /etc/influxdb2}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8086/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 8086
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /health
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    InfluxDB updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, InfluxDB itself is kept, still running, with its measurements, its
+    users and their tokens. It stays on the Containers page, where you can stop it, or remove it, which deletes
+    its data after a snapshot; until then InfluxDB can't be installed again.
+tests:
+  inputs: {domain: influxdb.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

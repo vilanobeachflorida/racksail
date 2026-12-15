@@ -1,0 +1,95 @@
+format: 1
+kind: app
+id: komga
+name: Komga
+# renovate: datasource=docker depName=ghcr.io/gotson/komga
+version: "1.30.3"
+summary: A library and reader for comics, manga and e-books, in your browser or in your favourite reading app.
+description: >-
+  Komga shows the comics, manga, magazines and e-books on a file share as series with covers, remembers
+  where each reader left off, and lets you read in the browser, in apps such as Mihon and Paperback, or on a
+  Kobo or KOReader e-reader. It reads the share without ever writing to it. Racksail runs its official
+  image. Add your library in it as a folder under /data. Whoever first opens its address creates the
+  administrator, so open it yourself right after installing.
+license: MIT
+licenseClass: open-source
+homepage: https://komga.org/
+source: https://github.com/gotson/komga
+icon: icon.svg
+categories: [books, media]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 1024, diskMB: 1024}
+inputs:
+  - name: books
+    type: resource
+    kind: shares.share
+    label: Books share
+    description: The file share that holds your comics and books. Komga sees it at /data and only reads it.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Komga is served with HTTPS, such as komga.example.com. Leave it empty for a temporary name under the
+      server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit creates the administrator, anyone who reaches Komga can do that, so open it yourself
+      right after installing. Reading apps sign in to Komga itself and can't get past the panel's sign-in, so
+      keep it open to everyone unless you only read in a browser.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Komga's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Komga shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: komga
+      description: Komga comics library
+      # renovate: datasource=docker depName=ghcr.io/gotson/komga
+      image: ghcr.io/gotson/komga:1.30.3
+      digest: sha256:3585021bc37f2a6dd4247c7501c918cf5d760f4e20aaded6cbdc02730369e115
+      updates: {policy: manual}
+      env:
+        TZ: "${inputs.timezone}"
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.books}", path: /data, readOnly: true}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:25600/actuator/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      web:
+        port: 25600
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /actuator/health
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Komga updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Komga itself is kept, still running, with its readers, where they left
+    off and its settings. It stays on the Containers page, where you can stop it, or remove it, which deletes
+    its data after a snapshot; until then Komga can't be installed again. The books share belongs to the Shares
+    module and is kept either way.
+tests:
+  inputs: {books: share_05krv70k0247r5v06tyfm4p3qh, domain: komga.example.test}
+  timeoutSeconds: 600

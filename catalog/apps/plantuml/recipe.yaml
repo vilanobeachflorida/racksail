@@ -1,0 +1,78 @@
+format: 1
+kind: app
+id: plantuml
+name: PlantUML Server
+# renovate: datasource=docker depName=plantuml/plantuml-server extractVersion=^v(?<version>.+)$
+version: "1.2026.10"
+summary: "Turns short texts into diagrams: sequences, classes, networks, mind maps and more."
+description: >-
+  PlantUML draws diagrams from text: write who calls whom, and it lays out the picture, as PNG or SVG.
+  Sequence, class and state diagrams, networks, timelines and mind maps all have their own short language.
+  This server has a page to write in, and wikis and Git hosting can have it draw the diagrams in their
+  pages, at this address or, from the server's other apps, at http://plantuml:8080. Racksail runs its
+  official image and keeps it from fetching anything from the network, which a diagram could otherwise ask
+  for; the symbols that come with PlantUML still work. To let diagrams include files from the web, set
+  PLANTUML_SECURITY_PROFILE to INTERNET in the app's variables.
+license: GPL-3.0-or-later
+licenseClass: open-source
+homepage: https://plantuml.com/
+source: https://github.com/plantuml/plantuml-server
+icon: icon.svg
+categories: [developer-tools]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 1536}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where PlantUML is served with HTTPS, such as plantuml.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      PlantUML has no accounts, so only people signed in to the panel can open it unless you choose otherwise.
+      It keeps nothing it draws. A wiki that shows its diagrams needs it open to everyone who reads the wiki.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, without signing in"}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: plantuml
+      description: PlantUML diagram server
+      # renovate: datasource=docker depName=plantuml/plantuml-server
+      image: plantuml/plantuml-server:v1.2026.10
+      digest: sha256:3719f4a9b0b061f1aa42d14d130388f831954ca65685d521b6c5b72301e993e6
+      updates: {policy: manual}
+      env:
+        PLANTUML_SECURITY_PROFILE: SANDBOX
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://127.0.0.1:8080/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    PlantUML Server keeps nothing, so a new version simply takes over. Diagrams are drawn anew each time and can
+    look a little different.
+uninstall:
+  keepData: true
+  notes: >-
+    PlantUML Server keeps nothing, so uninstalling removes it whole, and it can be installed again at any time.
+tests:
+  inputs: {domain: plantuml.example.test}
+  timeoutSeconds: 600

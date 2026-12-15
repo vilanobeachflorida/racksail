@@ -1,0 +1,104 @@
+format: 1
+kind: app
+id: medusa
+name: Medusa
+# renovate: datasource=docker depName=ghcr.io/linuxserver/medusa
+version: "1.0.27"
+summary: Follows your series, downloads new episodes through your own apps and files them, anime included.
+description: >-
+  Medusa looks after a collection of series, anime included. You pick the ones you follow; it watches the
+  sources you give it for new episodes, hands them to your download app or fetches them itself, then renames
+  and files them and adds subtitles. It does what Sonarr does in its own way, and one of the two is enough.
+  It brings no sources' accounts of its own: those you add, and what you download with them is up to you.
+  Racksail runs LinuxServer's image, the one most people use, since Medusa publishes none of its own. The
+  image also holds UnRAR, which unpacks RAR files: anyone may use it for that, but its license isn't an open
+  source one, so Racksail asks you to accept it. Add a folder under /data, where your media share is, for
+  your series. It reaches the server's other apps by name, such as Transmission at http://transmission:9091.
+  It has no password until you set one, so only people signed in to the panel can open its page.
+license: GPL-3.0-only AND LicenseRef-UnRAR
+licenseClass: free-to-use
+homepage: https://pymedusa.com/
+source: https://github.com/pymedusa/Medusa
+icon: icon.svg
+categories: [media, downloads, automation]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: >-
+      The file share with your media, at /data. Choose the same one for your other media and download apps, so
+      they all find a file at the same path.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Medusa is served with HTTPS, such as medusa.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Medusa shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: medusa
+      description: Medusa series collection manager
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/medusa
+      image: ghcr.io/linuxserver/medusa:1.0.27
+      digest: sha256:dbec87158d62f97d2c87097c971a2339c431fc6eeb582cc5a7ae38cce5c61aee
+      updates: {policy: manual}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PGID, the group it runs Medusa in.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /data)
+          export PGID
+          exec "$@"
+        - medusa
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "002"
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8081/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 8081
+        publish: true
+        host: "${inputs.domain}"
+        access: panel
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Medusa updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Medusa itself is kept, still running, with your series, their history
+    and its settings. It stays on the Containers page, where you can stop it, or remove it, which deletes its
+    data after a snapshot; until then Medusa can't be installed again. The media share belongs to the Shares
+    module and is kept either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: medusa.example.test}
+  timeoutSeconds: 600

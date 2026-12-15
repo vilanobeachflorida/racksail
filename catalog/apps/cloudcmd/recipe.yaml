@@ -1,0 +1,109 @@
+format: 1
+kind: app
+id: cloudcmd
+name: Cloud Commander
+# renovate: datasource=docker depName=coderaiser/cloudcmd
+version: "19.25.2"
+summary: A two-panel file manager in the browser, worked from the keyboard like the commanders of old.
+description: >-
+  Cloud Commander shows the files on a file share in two panels side by side: copy and move between them,
+  rename, pack and unpack, view and edit, mostly with the function keys. Racksail runs its official image,
+  gives it that share and nothing else of the server, and runs it as an ordinary user in the share's group.
+  It also turns off the image's terminal and command line, which would let whoever opens the page run
+  commands in the app. It is set up without a sign-in of its own, so only people signed in to the panel can
+  open it, and every one of them who may use the app can change every file on that share.
+license: MIT
+licenseClass: open-source
+homepage: https://cloudcmd.io/
+source: https://github.com/coderaiser/cloudcmd
+icon: icon.svg
+categories: [files]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 256, diskMB: 2048}
+inputs:
+  - name: files
+    type: resource
+    kind: shares.share
+    label: File share
+    description: The file share to manage, at /files. Cloud Commander can change and delete everything on it.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Cloud Commander is served with HTTPS, such as files.example.com. Leave it empty for a temporary name
+      under the server's.
+resources:
+  # Cloud Commander's page has no sign-in, and whoever reaches it can
+  # change the share's files, so it gets a network of its own, away from
+  # the server's other apps.
+  - name: network
+    kind: containers.network
+    spec:
+      name: cloudcmd
+      description: Cloud Commander on its own, as it has no sign-in
+  - name: app
+    kind: containers.app
+    spec:
+      name: cloudcmd
+      description: Cloud Commander file manager
+      # renovate: datasource=docker depName=coderaiser/cloudcmd
+      image: coderaiser/cloudcmd:19.25.2
+      digest: sha256:e684b1ae4fa3382b52a219b96d9bf8c4b153fd51e894c87962af2ef5c52c0a98
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # The image runs everything as root. Here root only gives the settings
+      # to the image's user node, 1000, and then runs Cloud Commander as that
+      # user in the group of the share's files, whose number is the server's
+      # own, with a umask that lets the rest of that group change what it
+      # makes.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          gid=$(stat -c %g /files)
+          find /config -user 0 -exec chown -h 1000:1000 {} +
+          umask 002
+          exec setpriv --reuid 1000 --regid "$gid" --clear-groups -- "$@"
+        - cloudcmd
+      command: [/usr/src/cloudcmd/bin/cloudcmd.js]
+      env:
+        HOME: /config
+        CLOUDCMD_ROOT: /files
+        CLOUDCMD_TERMINAL: "false"
+        CLOUDCMD_CONSOLE: "false"
+        CLOUDCMD_CONFIG_AUTH: "false"
+        CLOUDCMD_CONFIG_PORT: "false"
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.files}", path: /files}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://127.0.0.1:8000/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 8000
+        publish: true
+        host: "${inputs.domain}"
+        access: panel
+        healthPath: /
+    dependsOn: [network]
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Cloud Commander keeps nothing but its settings, which are snapshotted first.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Cloud Commander itself is kept, still running, with its settings and
+    the network it joins. It stays on the Containers page, where you can stop it, or remove it, which deletes
+    its data after a snapshot; until then Cloud Commander can't be installed again. The file share belongs to
+    the Shares module and is kept either way.
+tests:
+  inputs: {files: share_052d6xep82czfg5thpw6qzp4n0, domain: files.example.test}
+  timeoutSeconds: 600

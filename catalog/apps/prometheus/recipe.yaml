@@ -1,0 +1,123 @@
+format: 1
+kind: app
+id: prometheus
+name: Prometheus
+# renovate: datasource=docker depName=prom/prometheus extractVersion=^v(?<version>.+)$
+version: "3.17.0"
+summary: Collects measurements from your apps and machines, keeps them and answers questions about them.
+description: >-
+  Prometheus asks your apps and machines for their measurements every few seconds, keeps them, and answers
+  questions about them in a query language of its own. Grafana, also in the marketplace, turns the answers
+  into dashboards. Racksail runs its official image. It starts out measuring only itself: list what else it
+  should ask in /etc/prometheus/prometheus.yml in the app's console, where the server's other apps are found
+  by name, and restart the app. Racksail's panel answers it as well, as the documentation of the Monitoring
+  module shows.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://prometheus.io/
+source: https://github.com/prometheus/prometheus
+icon: icon.svg
+categories: [monitoring, databases]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 4096}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Prometheus is served with HTTPS, such as prometheus.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Prometheus has no accounts, so only people signed in to the panel can open it unless you choose otherwise.
+      Anyone who reaches it can read every measurement.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, without signing in"}
+  - name: retentionDays
+    type: integer
+    label: Days to keep
+    description: How many days of measurements Prometheus keeps. You can change it in prometheus.yml later.
+    default: 30
+    min: 1
+    max: 3650
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: prometheus
+      description: Prometheus measurements
+      # renovate: datasource=docker depName=prom/prometheus
+      image: prom/prometheus:v3.17.0
+      digest: sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+      updates: {policy: manual}
+      # Prometheus takes its settings from a file alone, which the image has
+      # outside any volume, so a new Prometheus gets one in a volume of its
+      # own, where you can change it. The volumes are root's when made, and
+      # the image runs Prometheus as nobody, who couldn't write to them, so
+      # the container starts as root, gives that user what root owns there,
+      # and only then starts Prometheus as that user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          conf=/etc/prometheus/prometheus.yml
+          if [ ! -e "$conf" ]; then
+            cat > "$conf" <<END
+          # What Prometheus asks for measurements. Restart the app after changing it.
+          global:
+            scrape_interval: 15s
+
+          storage:
+            tsdb:
+              retention:
+                time: ${RETENTION_DAYS}d
+
+          scrape_configs:
+            - job_name: prometheus
+              static_configs:
+                - targets: ["localhost:9090"]
+          END
+          fi
+          find /etc/prometheus /prometheus -user 0 -exec chown -h nobody:nobody {} +
+          exec su -s /bin/sh -c 'exec "$0" "$@"' -- nobody "$@"
+        - prometheus
+      command: [/bin/prometheus, --config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus]
+      env:
+        RETENTION_DAYS: "${inputs.retentionDays}"
+      volumes:
+        - {name: config, path: /etc/prometheus}
+        - {name: data, path: /prometheus}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:9090/-/healthy || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 9090
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /-/healthy
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Prometheus can only go back to an older version while it still reads what the newer one wrote, so its
+    measurements are snapshotted first, and restoring that snapshot is the sure way back.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Prometheus itself is kept, still running, with its measurements and
+    its settings. It stays on the Containers page, where you can stop it, or remove it, which deletes its data
+    after a snapshot; until then Prometheus can't be installed again.
+tests:
+  inputs: {domain: prometheus.example.test}
+  timeoutSeconds: 600

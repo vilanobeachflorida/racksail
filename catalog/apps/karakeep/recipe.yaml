@@ -1,0 +1,157 @@
+format: 1
+kind: app
+id: karakeep
+name: Karakeep
+# renovate: datasource=docker depName=ghcr.io/karakeep-app/karakeep
+version: "0.36.0"
+summary: Save links, notes and pictures from any device, and find them again with full-text search.
+description: >-
+  Karakeep, once called Hoarder, keeps what you come across: links with a copy of the page, notes, pictures
+  and PDFs, all searchable, in lists and with tags. It has browser extensions and phone apps. It can tag
+  what you save by itself with a language model of a provider you choose, once you set that up in its
+  variables. Racksail runs its official images, with its own Meilisearch for the search and a browser of its
+  own that takes pictures of pages; that browser is Google Chrome, which is free to use but not open source,
+  so Racksail asks you to accept its terms. Whoever first opens it signs up as the administrator, so do that
+  right after installing, then turn sign-ups off in its admin settings if nobody else should join.
+license: AGPL-3.0-only AND LicenseRef-Google-Chrome
+licenseClass: free-to-use
+homepage: https://karakeep.app/
+source: https://github.com/karakeep-app/karakeep
+icon: icon.svg
+categories: [bookmarks]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 2048, diskMB: 4096}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Karakeep is served with HTTPS, such as keep.example.com. Karakeep signs people in only at this address.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until the first person has signed up, anyone who reaches Karakeep can become its administrator, so only
+      people signed in to the panel can open it unless you choose otherwise. Choose Karakeep's own sign-in for
+      its phone apps and browser extensions, which can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Karakeep's own sign-in"}
+  - name: authSecret
+    type: secret
+    label: Session key
+    description: >-
+      What Karakeep signs its sessions with. Use letters and digits only, at least 32 of them, such as openssl
+      rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+  - name: searchKey
+    type: secret
+    label: Search key
+    description: >-
+      The key of Karakeep's own Meilisearch. Use letters and digits only, at least 32 of them, such as openssl
+      rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: karakeep
+      description: Karakeep, its search and its browser
+  - name: search
+    kind: containers.app
+    spec:
+      name: karakeep-meilisearch
+      description: Karakeep's Meilisearch
+      # renovate: datasource=docker depName=getmeili/meilisearch
+      image: getmeili/meilisearch:v1.55.1
+      digest: sha256:88f2a08eb9532cc54a60d8fd014a23bf5cfda33d0c01ecbbaca9b4b463e17466
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        MEILI_NO_ANALYTICS: "true"
+        # A newer Meilisearch takes over the index of the one before.
+        MEILI_EXPERIMENTAL_DUMPLESS_UPGRADE: "true"
+      secretEnv: "MEILI_MASTER_KEY=${inputs.searchKey}"
+      secretEnvNames: [MEILI_MASTER_KEY]
+      volumes:
+        - {name: meilisearch, path: /meili_data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://127.0.0.1:7700/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: browser
+    kind: containers.app
+    spec:
+      name: karakeep-chrome
+      description: Karakeep's browser, for pictures of pages
+      # renovate: datasource=docker depName=ghcr.io/karakeep-app/karakeep-chrome
+      image: ghcr.io/karakeep-app/karakeep-chrome:158.0.8127.88-r2
+      digest: sha256:c3c6c4c0ec25cc0a843bbf3bc92f51f6c4ba0bbf2bbcbef97854fc83cf88196d
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      command: [--disable-gpu, --disable-dev-shm-usage, --hide-scrollbars, "--window-size=1440,900"]
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://127.0.0.1:9222/json/version || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: karakeep
+      description: Karakeep bookmarks
+      # renovate: datasource=docker depName=ghcr.io/karakeep-app/karakeep
+      image: ghcr.io/karakeep-app/karakeep:0.36.0
+      digest: sha256:b6edd18580d4db13093fcddc6cd1fafc9787524a265c4060352f34c91ca8c9d2
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        DATA_DIR: /data
+        NEXTAUTH_URL: "https://${inputs.domain}"
+        MEILI_ADDR: http://karakeep-meilisearch:7700
+        BROWSER_WEB_URL: http://karakeep-chrome:9222
+      secretEnv: "NEXTAUTH_SECRET=${inputs.authSecret}\nMEILI_MASTER_KEY=${inputs.searchKey}"
+      secretEnvNames: [NEXTAUTH_SECRET, MEILI_MASTER_KEY]
+      volumes:
+        - {name: data, path: /data}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      web:
+        port: 3000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /api/health
+    dependsOn: [network, search, browser]
+health:
+  - {type: resource, target: search, timeoutSeconds: 300}
+  - {type: resource, target: browser, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Karakeep updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Karakeep and its search and browser are kept, still running, with what
+    you saved and its search index, and so is the network they join. They stay on the Containers page, where you
+    can stop them, or remove them, which deletes their data after a snapshot; until then Karakeep can't be
+    installed again.
+tests:
+  inputs:
+    domain: keep.example.test
+    authSecret: c1f09ab47d5e46f2a8b3719e60d2c5f8
+    searchKey: 7be20d914fa34c6d95e1b8037ac6f24d
+  timeoutSeconds: 600

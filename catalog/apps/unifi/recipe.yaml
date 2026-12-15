@@ -1,0 +1,197 @@
+format: 1
+kind: app
+id: unifi
+name: UniFi Network
+# MongoDB needs AVX on Intel and AMD processors, which a recipe can only
+# ask of every server, so this one is for those alone.
+# renovate: datasource=docker depName=ghcr.io/linuxserver/unifi-network-application
+version: "10.6.109"
+summary: Runs Ubiquiti's UniFi access points, switches and gateways from your own server.
+description: >-
+  UniFi Network sets up and watches Ubiquiti's UniFi access points, switches and gateways, in place of one
+  of Ubiquiti's own consoles. Racksail runs LinuxServer's image, the one most people use, since Ubiquiti
+  publishes none of its own. It comes with a MongoDB database of its own. Open the address right after
+  installing: whoever first opens it makes the administrator. Your devices reach it at ports 8080, 3478 and
+  10001 of the server, from private networks only. It can't see the server's address from inside its
+  container, so turn on Inform Host Override in its settings and enter that address there, or your devices
+  won't find it. Ubiquiti's license applies to UniFi Network, and MongoDB's to the database.
+license: LicenseRef-Ubiquiti-EULA AND SSPL-1.0
+licenseClass: proprietary
+homepage: https://ui.com/
+source: https://github.com/linuxserver/docker-unifi-network-application
+icon: icon.svg
+categories: [network]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 2560, diskMB: 8192, arch: [amd64], features: [avx]}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where UniFi Network is served with HTTPS, such as unifi.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit creates the administrator, anyone who reaches UniFi Network can do that, so only
+      people signed in to the panel can open it unless you choose otherwise. Choose UniFi Network's own sign-in
+      afterwards for Ubiquiti's phone app, which can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through UniFi Network's own sign-in"}
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of UniFi Network's own MongoDB. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone UniFi Network shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: unifi
+      description: UniFi Network and its MongoDB
+  - name: database
+    kind: containers.app
+    spec:
+      name: unifi-mongodb
+      description: UniFi Network's MongoDB
+      # renovate: datasource=docker depName=mongo versioning=regex:^(?<major>8)\.(?<minor>0)\.(?<patch>\d+)$
+      image: mongo:8.0.38
+      digest: sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # MongoDB runs this script once, as it makes its first database, and it
+      # makes the user that UniFi Network signs in as.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          cat > /docker-entrypoint-initdb.d/unifi.js <<'END'
+          db.getSiblingDB("admin").createUser({
+            user: "unifi",
+            pwd: process.env.MONGO_INITDB_ROOT_PASSWORD,
+            roles: [
+              "clusterMonitor",
+              { db: "unifi", role: "dbOwner" },
+              { db: "unifi_stat", role: "dbOwner" },
+              { db: "unifi_audit", role: "dbOwner" },
+              { db: "unifi_restore", role: "dbOwner" },
+            ],
+          });
+          END
+          exec "$@"
+        - unifi-mongodb
+      command: [docker-entrypoint.sh, mongod]
+      env:
+        MONGO_INITDB_ROOT_USERNAME: root
+      secretEnv: "MONGO_INITDB_ROOT_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [MONGO_INITDB_ROOT_PASSWORD]
+      volumes:
+        - {name: mongodb, path: /data/db}
+      healthCheck:
+        shell: mongosh --quiet --eval 'db.adminCommand("ping").ok' | grep -q 1 || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: unifi
+      description: UniFi Network controller
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/unifi-network-application
+      image: ghcr.io/linuxserver/unifi-network-application:10.6.109
+      digest: sha256:a353d997851307c29c86e2b9758c66f53711e18b6c1e8da7a3c2d4f6a1a1ac7d
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # The image gives up for good when the database doesn't answer within
+      # half a minute of the first start, so it waits here until it does.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          until nc -z -w 2 unifi-mongodb 27017; do
+            echo "Waiting for unifi-mongodb"
+            sleep 2
+          done
+          exec "$@"
+        - unifi
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        MONGO_HOST: unifi-mongodb
+        MONGO_PORT: "27017"
+        MONGO_USER: unifi
+        MONGO_DBNAME: unifi
+        MONGO_AUTHSOURCE: admin
+        MEM_LIMIT: "1024"
+        MEM_STARTUP: "1024"
+      secretEnv: "MONGO_PASS=${inputs.dbPassword}"
+      secretEnvNames: [MONGO_PASS]
+      ports:
+        - name: inform
+          container: 8080
+          host: 8080
+          protocol: tcp
+          open: true
+          from: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10]
+        - name: stun
+          container: 3478
+          host: 3478
+          protocol: udp
+          open: true
+          from: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10]
+        - name: discovery
+          container: 10001
+          host: 10001
+          protocol: udp
+          open: true
+          from: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10]
+      volumes:
+        - {name: config, path: /config}
+      healthCheck:
+        shell: curl -fsSk -o /dev/null https://localhost:8443/status || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+      # It answers with a certificate of its own making.
+      web:
+        port: 8443
+        scheme: https
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /status
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    UniFi Network updates its database when a new version starts, so its data is snapshotted first, and
+    restoring that snapshot is the way back to the version before. Your access points and switches keep working
+    while it restarts.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, UniFi Network and its MongoDB are kept, still running, with your
+    network's settings, its devices and its history, and so is the network they join. They stay on the
+    Containers page, where you can stop them, or remove them, which deletes their data after a snapshot; until
+    then UniFi Network can't be installed again.
+tests:
+  inputs: {domain: unifi.example.test, dbPassword: N1ghtTrainToLisbon26}
+  timeoutSeconds: 1200

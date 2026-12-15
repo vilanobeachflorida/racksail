@@ -1,0 +1,101 @@
+format: 1
+kind: app
+id: homarr
+name: Homarr
+# renovate: datasource=docker depName=ghcr.io/homarr-labs/homarr extractVersion=^v(?<version>.+)$
+version: "2.16.0"
+summary: A dashboard for your server that you arrange by dragging, with live widgets for your apps.
+description: >-
+  Homarr is a dashboard made in the browser: boards of apps and widgets you drag into place, with live
+  figures, calendars and downloads from the apps you connect, and users and groups who each see their own
+  boards. Racksail runs its official image. It leaves out the engine's socket, which would let Homarr manage
+  the server's containers and, with them, the whole server. Whoever first opens it goes through its setup
+  and creates the administrator, so do that right after installing.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://homarr.dev/
+source: https://github.com/homarr-labs/homarr
+icon: icon.svg
+categories: [dashboard]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Homarr is served with HTTPS, such as dashboard.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit creates the administrator, anyone who reaches Homarr can do that, so only people
+      signed in to the panel can open it unless you choose otherwise. After that, Homarr's own sign-in can let
+      in the rest of the household.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Homarr's own sign-in"}
+  - name: encryptionKey
+    type: secret
+    label: Encryption key
+    description: >-
+      What Homarr encrypts the keys and passwords of your apps with. Keep a copy, as a restored Homarr needs the
+      same one. Use exactly 64 hexadecimal digits, such as openssl rand -hex 32 prints.
+    required: true
+    pattern: "[0-9a-fA-F]{64}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Homarr shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: homarr
+      description: Homarr dashboard
+      # renovate: datasource=docker depName=ghcr.io/homarr-labs/homarr
+      image: ghcr.io/homarr-labs/homarr:v2.16.0
+      digest: sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc
+      updates: {policy: manual}
+      env:
+        TZ: "${inputs.timezone}"
+        PUID: "1000"
+        PGID: "1000"
+      secretEnv: "SECRET_ENCRYPTION_KEY=${inputs.encryptionKey}"
+      secretEnvNames: [SECRET_ENCRYPTION_KEY]
+      volumes:
+        - {name: appdata, path: /appdata}
+      healthCheck:
+        command: [node, "-e", "fetch('http://127.0.0.1:7575/api/health/live').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 7575
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /api/health/live
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Homarr updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Homarr itself is kept, still running, with its boards, its users and
+    the keys of your apps. It stays on the Containers page, where you can stop it, or remove it, which deletes
+    its data after a snapshot; until then Homarr can't be installed again.
+tests:
+  inputs:
+    domain: dashboard.example.test
+    encryptionKey: 3f8a1c6e5d7b2094ea16c0f75d42b8939a7e51d0c8f3264b1e907da5c6b84f12
+  timeoutSeconds: 600

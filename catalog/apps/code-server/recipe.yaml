@@ -1,0 +1,125 @@
+format: 1
+kind: app
+id: code-server
+name: code-server
+# renovate: datasource=docker depName=codercom/code-server
+version: "4.150.0"
+summary: Visual Studio Code in the browser, so you write and run code on your server from any device.
+description: >-
+  code-server is the editor of Visual Studio Code with its terminal and extensions, running on your server
+  and opened in a browser, so your work waits where you left it whichever device you are at. Racksail runs
+  its official image. Your projects, settings and extensions are in its home directory, /home/coder, and the
+  app's console and terminal can install more tools with sudo, which last until the app is updated. Whoever
+  signs in gets a terminal, so the app has a network of its own and gets no files of the server. Extensions
+  come from Open VSX, which doesn't have all of Microsoft's.
+license: MIT
+licenseClass: open-source
+homepage: https://coder.com/docs/code-server
+source: https://github.com/coder/code-server
+icon: icon.svg
+categories: [developer-tools]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 4096}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where code-server is served with HTTPS, such as code.example.com. Browsers only let some parts of the
+      editor work at an address served with HTTPS.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Whoever signs in to code-server can run commands in the app, so only people signed in to the panel can
+      open it unless you choose otherwise.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through code-server's own sign-in"}
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password that opens code-server. Use letters and digits only, at least 12 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{12,72}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone the editor's terminal shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  # Whoever signs in to code-server has a terminal, which could open every
+  # app on a network it shares, so it gets one of its own.
+  - name: network
+    kind: containers.network
+    spec:
+      name: code-server
+      description: code-server on its own, away from the server's other apps
+  - name: app
+    kind: containers.app
+    spec:
+      name: code-server
+      description: code-server editor
+      # renovate: datasource=docker depName=codercom/code-server
+      image: codercom/code-server:4.150.0
+      digest: sha256:7d9dc40e24bc3629179e3faf6902b3878b2947897e1c0ffa57e4f9b4fe201ceb
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # The app's volume is root's when made, and the image runs code-server
+      # as coder, 1000, who couldn't write to it. The container starts as root
+      # instead, puts the usual shell settings in a new home directory, gives
+      # that user what root owns there, and only then starts code-server as
+      # that user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          if [ ! -e /home/coder/.profile ]; then
+            cp -r /etc/skel/. /home/coder/
+          fi
+          find /home/coder -user 0 -exec chown -h 1000:1000 {} +
+          exec setpriv --reuid 1000 --regid 1000 --clear-groups -- "$@"
+        - code-server
+      command: [/usr/bin/entrypoint.sh, --bind-addr, "0.0.0.0:8080", "."]
+      env:
+        TZ: "${inputs.timezone}"
+        HOME: /home/coder
+      secretEnv: "PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [PASSWORD]
+      volumes:
+        - {name: home, path: /home/coder}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://127.0.0.1:8080/healthz || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /healthz
+    dependsOn: [network]
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    code-server updates its settings when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before. What you installed with sudo goes with the old image,
+    so install it again.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, code-server itself is kept, still running, with your projects, its
+    settings and its extensions, and the network it joins. It stays on the Containers page, where you can stop
+    it, or remove it, which deletes its data after a snapshot; until then code-server can't be installed again.
+tests:
+  inputs: {domain: code.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

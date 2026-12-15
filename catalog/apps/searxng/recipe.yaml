@@ -1,0 +1,80 @@
+format: 1
+kind: app
+id: searxng
+name: SearXNG
+# renovate: datasource=docker depName=ghcr.io/searxng/searxng versioning=regex:^(?<major>\d{4})\.(?<minor>\d+)\.(?<patch>\d+)-[0-9a-f]+$
+version: "2026.12.6-760026281"
+summary: A search page that asks many search engines at once, and tells none of them who you are.
+description: >-
+  SearXNG sends what you search for to dozens of search engines and shows their results together, without
+  adverts, profiles or cookies that follow you. The engines see your server's address, not yours. Browsers
+  can use it as their search engine. Racksail runs its official image; which engines it asks, and everything
+  else, is in /etc/searxng/settings.yml, which you change in the app's console.
+license: AGPL-3.0-or-later
+licenseClass: open-source
+homepage: https://docs.searxng.org/
+source: https://github.com/searxng/searxng
+icon: icon.svg
+categories: [search, privacy]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where SearXNG is served with HTTPS, such as search.example.com. SearXNG gives browsers this address to search at.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      SearXNG has no accounts, so only people signed in to the panel can open it unless you choose otherwise.
+      Open to everyone, strangers search through your server, and the search engines soon stop answering it. A
+      browser that uses it as its search engine has to be signed in to the panel as well.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, without signing in"}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: searxng
+      description: SearXNG metasearch engine
+      # renovate: datasource=docker depName=ghcr.io/searxng/searxng versioning=regex:^(?<major>\d{4})\.(?<minor>\d+)\.(?<patch>\d+)-[0-9a-f]+$
+      image: ghcr.io/searxng/searxng:2026.12.6-760026281
+      digest: sha256:834fdc3d76da13e1a8e37a76209d327051d0a222ceed5a96d5e55de25fd173fa
+      updates: {policy: manual}
+      env:
+        SEARXNG_BASE_URL: "https://${inputs.domain}/"
+      volumes:
+        - {name: config, path: /etc/searxng}
+        - {name: cache, path: /var/cache/searxng, excludeFromBackups: true}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /healthz
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    SearXNG keeps no database. Its settings are snapshotted first, and restoring that snapshot is the way back
+    if a new version reads them differently.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, SearXNG itself is kept, still running, with its settings. It stays on
+    the Containers page, where you can stop it, or remove it, which deletes its data after a snapshot; until
+    then SearXNG can't be installed again.
+tests:
+  inputs: {domain: search.example.test}
+  timeoutSeconds: 600

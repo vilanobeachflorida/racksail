@@ -1,0 +1,78 @@
+format: 1
+kind: app
+id: nzbhydra2
+name: NZBHydra2
+# renovate: datasource=docker depName=ghcr.io/linuxserver/nzbhydra2
+version: "9.4.0"
+summary: Searches several Usenet indexers at once, for you and for apps such as Radarr and Sonarr.
+description: >-
+  NZBHydra2 asks all your Usenet indexers at once and shows what they found in one list, without the
+  duplicates, with figures on how well each indexer does. Radarr, Sonarr and others can search through it as
+  if it were a single indexer. The indexers' accounts are yours to bring, and what you download with them is
+  up to you. Racksail runs LinuxServer's image, the one most people use, since NZBHydra2 publishes none of
+  its own. The server's other apps reach it at http://nzbhydra2:5076, with the API key from its settings,
+  and it reaches SABnzbd at http://sabnzbd:8080. It has no password until you set one, so only people signed
+  in to the panel can open its page.
+license: GPL-3.0-only
+licenseClass: open-source
+homepage: https://github.com/theotherp/nzbhydra2
+source: https://github.com/theotherp/nzbhydra2
+icon: icon.svg
+categories: [downloads, search]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where NZBHydra2 is served with HTTPS, such as nzbhydra2.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone NZBHydra2 shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: nzbhydra2
+      description: NZBHydra2 Usenet search
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/nzbhydra2
+      image: ghcr.io/linuxserver/nzbhydra2:9.4.0
+      digest: sha256:fdaac2f6d2fc11e3d57da1200fd785433157d0678f120950522d4b0de66b4f24
+      updates: {policy: manual}
+      env:
+        TZ: "${inputs.timezone}"
+      volumes:
+        - {name: config, path: /config}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:5076/actuator/health/ping || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 240
+      web:
+        port: 5076
+        publish: true
+        host: "${inputs.domain}"
+        access: panel
+        healthPath: /actuator/health/ping
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    NZBHydra2 updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, NZBHydra2 itself is kept, still running, with your indexers, their
+    accounts, its history and its settings. It stays on the Containers page, where you can stop it, or remove
+    it, which deletes its data after a snapshot; until then NZBHydra2 can't be installed again.
+tests:
+  inputs: {domain: nzbhydra2.example.test}
+  timeoutSeconds: 600

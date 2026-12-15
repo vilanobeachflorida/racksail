@@ -1,0 +1,104 @@
+format: 1
+kind: app
+id: homepage
+name: Homepage
+# renovate: datasource=docker depName=ghcr.io/gethomepage/homepage extractVersion=^v(?<version>.+)$
+version: "2.9.1"
+summary: A fast start page that shows your apps with live figures from more than a hundred of them.
+description: >-
+  Homepage is a start page written in plain files: your apps and bookmarks in groups, with live figures from
+  more than a hundred kinds of apps, the weather and the server's load. It asks those apps itself, so their
+  keys never reach the browser. Racksail runs its official image and turns on its sign-in, with the password
+  you choose here. It has no editor: you change the YAML files in /app/config in the app's console, such as
+  services.yaml, where the server's other apps are found by name, such as http://radarr:7878.
+license: GPL-3.0-only
+licenseClass: open-source
+homepage: https://gethomepage.dev/
+source: https://github.com/gethomepage/homepage
+icon: icon.svg
+categories: [dashboard]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 256, diskMB: 512}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Homepage is served with HTTPS, such as homepage.example.com. Homepage answers only at this address.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Homepage has one password for everyone and doesn't slow down whoever guesses at it, so only people signed
+      in to the panel can open it unless you choose otherwise.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, with the password"}
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password that opens Homepage. Use letters and digits only, at least 12 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{12,72}"
+  - name: authSecret
+    type: secret
+    label: Session key
+    description: >-
+      What Homepage signs its sessions with. Use letters and digits only, at least 32 of them, such as openssl
+      rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: homepage
+      description: Homepage start page
+      # renovate: datasource=docker depName=ghcr.io/gethomepage/homepage
+      image: ghcr.io/gethomepage/homepage:v2.9.1
+      digest: sha256:62d91aa40aaa6ce04facb0d378d683f0b1e1b55c5d529153ecf589d87e5fd35e
+      updates: {policy: manual}
+      env:
+        PUID: "1000"
+        PGID: "1000"
+        HOMEPAGE_ALLOWED_HOSTS: "${inputs.domain}"
+        HOMEPAGE_EXTERNAL_URL: "https://${inputs.domain}"
+        HOMEPAGE_AUTH_ENABLED: "true"
+      secretEnv: "HOMEPAGE_AUTH_PASSWORD=${inputs.adminPassword}\nHOMEPAGE_AUTH_SECRET=${inputs.authSecret}"
+      secretEnvNames: [HOMEPAGE_AUTH_PASSWORD, HOMEPAGE_AUTH_SECRET]
+      volumes:
+        - {name: config, path: /app/config}
+      healthCheck:
+        shell: wget -q -O /dev/null -Y off http://127.0.0.1:3000/api/healthcheck || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      # Homepage refuses every page under a host name it was not given, which
+      # is how the panel checks it, except for this one.
+      web:
+        port: 3000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /robots.txt
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Homepage keeps no database. Its files are snapshotted first, and restoring that snapshot is the way back if
+    a new version reads them differently.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Homepage itself is kept, still running, with the files you wrote for
+    it. It stays on the Containers page, where you can stop it, or remove it, which deletes its data after a
+    snapshot; until then Homepage can't be installed again.
+tests:
+  inputs:
+    domain: homepage.example.test
+    adminPassword: Lanterns7Harbour
+    authSecret: 90f4d1c27ab34e5fb6081d7ce3a9f452
+  timeoutSeconds: 600

@@ -1,0 +1,148 @@
+format: 1
+kind: app
+id: openclaw
+name: OpenClaw
+# renovate: datasource=docker depName=ghcr.io/openclaw/openclaw
+version: "2026.12.8"
+summary: A personal assistant that runs on your server, answers in your chat apps and carries out tasks by itself.
+description: >-
+  OpenClaw is an assistant of your own: you talk to it on its web page, or from WhatsApp, Telegram, Discord
+  and the other chat apps you connect to it, and it answers with a language model from the provider you
+  choose. It also acts by itself. It runs commands, writes files, reads web pages and works on a schedule,
+  and something it reads in a message or on a page can mislead it, so connect only the accounts you would
+  trust it with. Racksail runs OpenClaw's official image in a container on a network of its own, and gives
+  it none of the server's files, shares or devices and no say over the container engine. Its commands run
+  inside that container, from where it can still reach the internet and the rest of your network. To set it
+  up, open its console on the Containers page as the user node: the command openclaw onboard asks for your
+  model provider and its key, and Pair this browser, on the page of each new browser, gives you the command
+  that lets that browser in.
+license: MIT
+licenseClass: open-source
+homepage: https://openclaw.ai/
+source: https://github.com/openclaw/openclaw
+icon: icon.svg
+categories: [ai, automation, messaging]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 2048, diskMB: 6144}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where OpenClaw is served with HTTPS, such as claw.example.com. OpenClaw answers only browsers that open it
+      at this address.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Whoever gets into OpenClaw can have it run commands, so only people signed in to the panel can open it
+      unless you choose otherwise. Choose OpenClaw's own sign-in for its phone apps, which can't get past the
+      panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through OpenClaw's own sign-in"}
+  - name: gatewayToken
+    type: secret
+    label: Gateway token
+    description: >-
+      What OpenClaw's phone apps and browsers sign in with, besides being let in one by one. Use letters and
+      digits only, at least 32 of them, such as openssl rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone OpenClaw keeps its schedules in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: openclaw
+      description: OpenClaw on its own, out of reach of the other apps
+  - name: app
+    kind: containers.app
+    spec:
+      name: openclaw
+      description: OpenClaw assistant
+      # renovate: datasource=docker depName=ghcr.io/openclaw/openclaw
+      image: ghcr.io/openclaw/openclaw:2026.12.8
+      digest: sha256:0f1dde2540c4c6fed731d0598dc544239fc4bc5c3cd55c1120f665ee5a03ceae
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # The app's volumes are root's when made, and the image runs OpenClaw as
+      # node, 1000, who couldn't write to them. The container starts as root
+      # instead, gives node what root owns there, and only then starts
+      # OpenClaw as node. Before its first start it also writes the settings
+      # OpenClaw needs behind the edge: the address browsers open it at, and
+      # the engine's gateway, which the edge's requests come from, as the one
+      # proxy it believes about who is asking.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          config=/home/node/.openclaw/openclaw.json
+          if [ ! -e "$config" ]; then
+            proxy=$(awk '$2 == "00000000" { print $3; exit }' /proc/net/route |
+              sed 's/\(..\)\(..\)\(..\)\(..\)/0x\4 0x\3 0x\2 0x\1/')
+            if [ -z "$proxy" ]; then
+              echo "no default route, so no gateway to trust" >&2
+              exit 1
+            fi
+            printf '{"gateway": {"mode": "local", "bind": "lan", "port": 18789, "auth": {"mode": "token"}, "publicOrigin": "https://%s", "trustedProxies": ["%d.%d.%d.%d"]}}\n' \
+              "$OPENCLAW_DOMAIN" $proxy > "$config"
+            chmod 600 "$config"
+          fi
+          find /home/node/.openclaw /home/node/.config/openclaw -user 0 -exec chown -h 1000:1000 {} +
+          exec setpriv --reuid 1000 --regid 1000 --clear-groups -- "$@"
+        - openclaw
+      command: [tini, -s, "--", node, /app/docker-entrypoint.mjs, node, openclaw.mjs, gateway, --bind, lan, --port, "18789"]
+      env:
+        HOME: /home/node
+        TZ: "${inputs.timezone}"
+        OPENCLAW_DOMAIN: "${inputs.domain}"
+        OPENCLAW_GATEWAY_PORT: "18789"
+        # The image's version is the recipe's, so OpenClaw doesn't update
+        # itself, and it sends no usage figures.
+        OPENCLAW_NO_AUTO_UPDATE: "1"
+        CLAWHUB_DISABLE_TELEMETRY: "1"
+      secretEnv: "OPENCLAW_GATEWAY_TOKEN=${inputs.gatewayToken}"
+      secretEnvNames: [OPENCLAW_GATEWAY_TOKEN]
+      volumes:
+        - {name: state, path: /home/node/.openclaw}
+        - {name: secrets, path: /home/node/.config/openclaw}
+      healthCheck:
+        command: [node, dist/docker-healthcheck.js]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 18789
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /healthz
+    dependsOn: [network]
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    OpenClaw updates its settings and its memory when a new version starts, so its data is snapshotted first,
+    and restoring that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, OpenClaw itself is kept, still running, with its settings, its memory,
+    the files it works on and the accounts it is connected to. It stays on the Containers page, where you can
+    stop it, or remove it, which deletes its data after a snapshot; until then OpenClaw can't be installed
+    again. Once it is gone, revoke the keys and sign-ins you gave it if you don't install it again.
+tests:
+  inputs: {domain: claw.example.test, gatewayToken: 5f0c1b7e93d84a26b1fd60c27e9a4835}
+  timeoutSeconds: 600

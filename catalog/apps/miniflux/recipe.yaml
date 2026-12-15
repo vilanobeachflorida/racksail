@@ -1,0 +1,131 @@
+format: 1
+kind: app
+id: miniflux
+name: Miniflux
+# renovate: datasource=docker depName=ghcr.io/miniflux/miniflux
+version: "2.3.6"
+summary: A small, fast and plain news reader for feeds, with nothing in the way of reading.
+description: >-
+  Miniflux reads RSS and Atom feeds and shows them plainly, with keyboard shortcuts, full-text search and
+  the whole article fetched when a feed only has the start of it. It takes trackers out of what it shows,
+  and works with many phone apps. Racksail runs its official image with a PostgreSQL database of its own,
+  and sets it up with the account you choose here.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://miniflux.app/
+source: https://github.com/miniflux/v2
+icon: icon.svg
+categories: [reading]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Miniflux is served with HTTPS, such as reader.example.com. Miniflux puts this address in its links.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Miniflux has accounts of its own, and phone apps can't get past the panel's sign-in, so it is open to
+      everyone who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Miniflux's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to Miniflux with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to Miniflux with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Miniflux's own PostgreSQL. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: miniflux
+      description: Miniflux and its database
+  - name: database
+    kind: containers.app
+    spec:
+      name: miniflux-postgres
+      description: Miniflux's PostgreSQL
+      # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
+      image: postgres:17.12-alpine
+      digest: sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        POSTGRES_USER: miniflux
+        POSTGRES_DB: miniflux
+      secretEnv: "POSTGRES_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [POSTGRES_PASSWORD]
+      volumes:
+        - {name: postgres, path: /var/lib/postgresql/data}
+      healthCheck:
+        shell: pg_isready --dbname=miniflux --username=miniflux || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: miniflux
+      description: Miniflux news reader
+      # renovate: datasource=docker depName=ghcr.io/miniflux/miniflux
+      image: ghcr.io/miniflux/miniflux:2.3.6
+      digest: sha256:80e9be0525e4aa9f73af94eeead7aa95bbbde719539ca0622ff9c344c6c7e4bf
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        RUN_MIGRATIONS: "1"
+        BASE_URL: "https://${inputs.domain}"
+        CREATE_ADMIN: "1"
+        ADMIN_USERNAME: "${inputs.adminUser}"
+      secretEnv: "DATABASE_URL=postgres://miniflux:${inputs.dbPassword}@miniflux-postgres/miniflux?sslmode=disable\nADMIN_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [DATABASE_URL, ADMIN_PASSWORD]
+      healthCheck:
+        command: [/usr/bin/miniflux, -healthcheck, auto]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /healthcheck
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Miniflux updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, the PostgreSQL database is kept, still running, with your feeds and
+    what you have read, and so is the network it joins, while Miniflux itself goes. The database stays on the
+    Containers page, where removing it deletes its data after a snapshot; until then Miniflux can't be installed
+    again.
+tests:
+  inputs: {domain: reader.example.test, adminPassword: Lanterns7Harbour, dbPassword: N1ghtTrainToLisbon26}
+  timeoutSeconds: 600

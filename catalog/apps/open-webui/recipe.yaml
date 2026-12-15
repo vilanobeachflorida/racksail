@@ -1,0 +1,120 @@
+format: 1
+kind: app
+id: open-webui
+name: Open WebUI
+# renovate: datasource=docker depName=ghcr.io/open-webui/open-webui extractVersion=^v(?<version>.+)$
+version: "0.14.0"
+summary: A chat page for AI models, on your own server or elsewhere, with accounts for everyone at home.
+description: >-
+  Open WebUI gives everyone at home or at work one place to chat with AI models: those Ollama runs on this
+  server, which is also in the marketplace, and those of services you have a key for. It keeps each person's
+  chats, reads documents you give it and searches the web if you set that up. Racksail runs the official
+  image, with the administrator you choose here, who then adds the other accounts. On the first start it
+  downloads the small model it searches documents with. Its license is open to everyone but asks you to
+  leave Open WebUI's name on it when more than 50 people use it, so Racksail asks you to accept it.
+license: LicenseRef-Open-WebUI
+licenseClass: free-to-use
+homepage: https://openwebui.com/
+source: https://github.com/open-webui/open-webui
+icon: icon.svg
+categories: [ai]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 2048, diskMB: 8192}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Open WebUI is served with HTTPS, such as ai.example.com. Open WebUI answers browsers at this address alone.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Open WebUI has accounts of its own, for people without one on the panel and for its phone app, so it is
+      open to everyone who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Open WebUI's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminEmail
+    type: email
+    label: Email address
+    description: The address you sign in to Open WebUI with.
+    required: true
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to Open WebUI with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: ollamaUrl
+    type: string
+    label: Ollama's address
+    description: >-
+      Where Open WebUI finds Ollama. Leave it as it is for the Ollama of this server's marketplace, whether you
+      have installed it yet or not.
+    default: http://ollama:11434
+    pattern: "https?://[A-Za-z0-9][A-Za-z0-9.:-]{0,200}"
+  - name: secretKey
+    type: secret
+    label: Secret key
+    description: >-
+      What Open WebUI signs people in and encrypts the keys of its services with. Keep a copy, as a restored app
+      needs the same key. Use letters and digits only, at least 32 of them, such as openssl rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: open-webui
+      description: Open WebUI chat
+      # renovate: datasource=docker depName=ghcr.io/open-webui/open-webui
+      image: ghcr.io/open-webui/open-webui:v0.14.0
+      digest: sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10
+      updates: {policy: manual}
+      # The administrator is only made when Open WebUI has no accounts yet.
+      # Most of these are only read on the first start, and changed in its
+      # settings after that.
+      env:
+        WEBUI_URL: "https://${inputs.domain}"
+        CORS_ALLOW_ORIGIN: "https://${inputs.domain}"
+        WEBUI_ADMIN_EMAIL: "${inputs.adminEmail}"
+        OLLAMA_BASE_URL: "${inputs.ollamaUrl}"
+        ENABLE_VERSION_UPDATE_CHECK: "false"
+      secretEnv: "WEBUI_ADMIN_PASSWORD=${inputs.adminPassword}\nWEBUI_SECRET_KEY=${inputs.secretKey}"
+      secretEnvNames: [WEBUI_ADMIN_PASSWORD, WEBUI_SECRET_KEY]
+      volumes:
+        - {name: data, path: /app/backend/data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8080/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 600
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /health
+health:
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Open WebUI updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Open WebUI itself is kept, still running, with everyone's chats,
+    documents and accounts. It stays on the Containers page, where you can stop it, or remove it, which deletes
+    its data after a snapshot; until then Open WebUI can't be installed again.
+tests:
+  inputs:
+    domain: ai.example.test
+    adminEmail: ana@example.test
+    adminPassword: Lanterns7Harbour
+    secretKey: 9b1f64c8e2d07a35bc41f8d960e73a52
+  timeoutSeconds: 1200

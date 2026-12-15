@@ -1,0 +1,141 @@
+format: 1
+kind: app
+id: sabnzbd
+name: SABnzbd
+# renovate: datasource=docker depName=ghcr.io/linuxserver/sabnzbd
+version: "5.2.0"
+summary: "Downloads from Usenet: it fetches, repairs and unpacks what you or your other apps hand it."
+description: >-
+  SABnzbd downloads from Usenet. Give it an NZB file, or let Radarr, Sonarr and the like do that, and it
+  fetches the parts from the Usenet provider you have an account with, repairs and unpacks them, and leaves
+  the result in downloads/complete on your media share. What you download with it is up to you. Racksail
+  runs LinuxServer's image, the one most people use, since SABnzbd publishes none of its own. The image also
+  holds UnRAR, which unpacks RAR files: anyone may use it for that, but its license isn't an open source
+  one, so Racksail asks you to accept it. The server's other apps reach it at http://sabnzbd:8080, with the
+  API key from its settings. Once it runs, open it and add your Usenet provider under Config, Servers.
+license: GPL-2.0-or-later AND LicenseRef-UnRAR
+licenseClass: free-to-use
+homepage: https://sabnzbd.org/
+source: https://github.com/sabnzbd/sabnzbd
+icon: icon.svg
+categories: [downloads, media]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 1024, diskMB: 2048}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: >-
+      The file share with your media, at /data. Choose the same one for your other media and download apps, so
+      they all find a file at the same path.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where SABnzbd is served with HTTPS, such as sabnzbd.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      SABnzbd is for whoever runs the server, so only people signed in to the panel can open it unless you
+      choose otherwise. Choose SABnzbd's own sign-in for phone apps that work with it, which can't get past the
+      panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through SABnzbd's own sign-in"}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to SABnzbd with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to SABnzbd with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone SABnzbd shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: sabnzbd
+      description: SABnzbd Usenet downloader
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/sabnzbd
+      image: ghcr.io/linuxserver/sabnzbd:5.2.0
+      digest: sha256:cdbf9cd78f076f619610afe6b426c8a56951d5f7d1a91a74aad9c4330ec9ac77
+      updates: {policy: manual}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PGID, the group it runs SABnzbd in. Before its first start
+      # SABnzbd also gets its first settings. Without a username and password
+      # it refuses every address but its own, and it lets people from outside
+      # the network in only with inet_exposure at 4, where everyone signs in.
+      # Its folders are on the share, where the other apps find them.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /data)
+          export PGID
+          if [ ! -e /config/sabnzbd.ini ]; then
+            umask 077
+            printf '%s\n' '[misc]' "username = $SABNZBD_USERNAME" "password = $SABNZBD_PASSWORD" 'inet_exposure = 4' \
+              'download_dir = /data/downloads/incomplete' 'complete_dir = /data/downloads/complete' 'permissions = 775' > /config/sabnzbd.ini
+          fi
+          exec "$@"
+        - sabnzbd
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "002"
+        SABNZBD_USERNAME: "${inputs.adminUser}"
+      secretEnv: "SABNZBD_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [SABNZBD_PASSWORD]
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8080/sabnzbd/login || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /sabnzbd/login
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    SABnzbd updates its settings and its history when a new version starts, so its data is snapshotted first,
+    and restoring that snapshot is the way back to the version before. Let downloads finish first, as a change
+    to how the queue is kept can make a new version start it over.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, SABnzbd itself is kept, still running, with your provider's account,
+    its history and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then SABnzbd can't be installed again. The media share belongs to
+    the Shares module and is kept either way.
+tests:
+  inputs:
+    media: share_02dsnm0c0qfvpg2evsx7xdbe00
+    domain: sabnzbd.example.test
+    adminPassword: Lanterns7Harbour
+  timeoutSeconds: 600

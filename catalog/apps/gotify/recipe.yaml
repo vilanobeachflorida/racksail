@@ -1,0 +1,104 @@
+format: 1
+kind: app
+id: gotify
+name: Gotify
+# renovate: datasource=docker depName=ghcr.io/gotify/server
+version: "3.2.0"
+summary: A small server that takes messages from your scripts and apps and shows them on your phone.
+description: >-
+  Gotify receives messages and passes them on at once to its page in the browser and its Android app. Each
+  script or app that sends gets a key of its own, so you can see where a message came from and stop one
+  sender without the others. Racksail runs its official image, with the administrator you choose here. There
+  is no iPhone app.
+license: MIT
+licenseClass: open-source
+homepage: https://gotify.net/
+source: https://github.com/gotify/server
+icon: icon.svg
+categories: [notifications]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 128, diskMB: 256}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Gotify is served with HTTPS, such as push.example.com. Leave it empty for a temporary name under the
+      server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Gotify has accounts of its own, and its phone app and scripts can't get past the panel's sign-in, so it is
+      open to everyone who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Gotify's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to Gotify with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to Gotify with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Gotify shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: gotify
+      description: Gotify notifications
+      # renovate: datasource=docker depName=ghcr.io/gotify/server
+      image: ghcr.io/gotify/server:3.2.0
+      digest: sha256:0d136716127ca81f2ffd451b9aaf98c3e9e335e50c0c16d5a49180b5a40468eb
+      updates: {policy: manual}
+      env:
+        TZ: "${inputs.timezone}"
+        GOTIFY_DEFAULTUSER_NAME: "${inputs.adminUser}"
+        GOTIFY_SERVER_SECURECOOKIE: "true"
+        # The edge's requests come from the engine's networks, whose addresses
+        # are private ones.
+        GOTIFY_SERVER_TRUSTEDPROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fd00::/8
+      secretEnv: "GOTIFY_DEFAULTUSER_PASS=${inputs.adminPassword}"
+      secretEnvNames: [GOTIFY_DEFAULTUSER_PASS]
+      volumes:
+        - {name: data, path: /app/data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 30
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /health
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Gotify updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Gotify itself is kept, still running, with its users, their keys and
+    their messages. It stays on the Containers page, where you can stop it, or remove it, which deletes its data
+    after a snapshot; until then Gotify can't be installed again.
+tests:
+  inputs: {domain: push.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

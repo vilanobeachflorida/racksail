@@ -1,0 +1,129 @@
+format: 1
+kind: app
+id: qbittorrent
+name: qBittorrent
+# renovate: datasource=docker depName=qbittorrentofficial/qbittorrent-nox versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)-(?<build>\d+)$
+version: "5.3.1-1"
+summary: The popular BitTorrent client, run from your browser or by apps such as Radarr and Sonarr.
+description: >-
+  qBittorrent downloads and shares torrents. Add them on its page, or let Radarr, Sonarr and the like do
+  that, and they land in downloads/complete on your media share. Torrents share what you download with
+  others while you download it and afterwards, so what you put in it is your own responsibility. Racksail
+  runs the project's official image, made for servers, and confirms qBittorrent's notice about that for you.
+  Its first password is in its log on the Containers page, where you see it under Logs; the name is admin,
+  and a new password is made at every start until you choose your own in its options. The server's other
+  apps reach it at http://qbittorrent:8080. For good speeds, let port 6881, TCP and UDP, through your router
+  to the server.
+license: GPL-3.0-or-later
+licenseClass: open-source
+homepage: https://www.qbittorrent.org/
+source: https://github.com/qbittorrent/docker-qbittorrent-nox
+icon: icon.svg
+categories: [downloads, media]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 1024, diskMB: 1024}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: >-
+      The file share with your media, at /data. Choose the same one for your other media and download apps, so
+      they all find a file at the same path.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where qBittorrent is served with HTTPS, such as qbittorrent.example.com. Leave it empty for a temporary
+      name under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      qBittorrent is for whoever runs the server, so only people signed in to the panel can open it unless you
+      choose otherwise. Choose qBittorrent's own sign-in for phone apps that work with it, which can't get past
+      the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through qBittorrent's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone qBittorrent shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: qbittorrent
+      description: qBittorrent downloader
+      # renovate: datasource=docker depName=qbittorrentofficial/qbittorrent-nox versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)-(?<build>\d+)$
+      image: qbittorrentofficial/qbittorrent-nox:5.3.1-1
+      digest: sha256:e1f616788e97894585e831da5a104aa09c6d91526fd00d5d931fff047dc3d8bf
+      updates: {policy: manual}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # start script as PGID, the group it runs qBittorrent in. Before its
+      # first start qBittorrent also gets the settings the image would write,
+      # with its downloads on the share, where the other apps find them.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /data)
+          export PGID
+          config=/config/qBittorrent/config/qBittorrent.conf
+          if [ ! -e "$config" ]; then
+            mkdir -p "${config%/*}"
+            printf '%s\n' '[BitTorrent]' 'Session\DefaultSavePath=/data/downloads/complete' 'Session\Port=6881' \
+              'Session\TempPath=/data/downloads/incomplete' 'Session\TempPathEnabled=true' '[Meta]' 'MigrationVersion=9999' \
+              '[WebUI]' 'Port=8080' > "$config"
+          fi
+          exec "$@"
+        - qbittorrent
+      command: [/sbin/tini, -g, "--", /entrypoint.sh]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "002"
+        QBT_LEGAL_NOTICE: confirm
+        QBT_WEBUI_PORT: "8080"
+        QBT_TORRENTING_PORT: "6881"
+      ports:
+        - {name: torrents, container: 6881, host: 6881, protocol: tcp, open: true}
+        - {name: torrents-udp, container: 6881, host: 6881, protocol: udp, open: true}
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://127.0.0.1:8080/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    qBittorrent updates its settings and its list of torrents when a new version starts, so its data is
+    snapshotted first, and restoring that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, qBittorrent itself is kept, still running, with your torrents and its
+    settings. It stays on the Containers page, where you can stop it, or remove it, which deletes its data after
+    a snapshot; until then qBittorrent can't be installed again. The media share belongs to the Shares module
+    and is kept either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: qbittorrent.example.test}
+  timeoutSeconds: 600

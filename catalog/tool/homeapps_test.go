@@ -54,6 +54,19 @@ import (
 var homeAppIDs = []string{
 	"jellyfin", "immich", "home-assistant", "pihole", "vaultwarden",
 	"syncthing", "paperless-ngx", "audiobookshelf", "navidrome", "plex",
+
+	"actual-budget", "adguard-home", "authentik", "autobrr", "bazarr", "beszel", "bookstack", "calibre",
+	"calibre-web", "cloudbeaver", "cloudcmd", "cloudflared", "code-server", "collabora", "deluge", "directus",
+	"duplicati", "emby", "esphome", "firefly-iii", "freshrss", "frigate", "gitea", "gitlab", "gogs", "gotify",
+	"grafana", "grocy", "handbrake", "heimdall", "homarr", "homepage", "homer", "influxdb", "iobroker", "jackett",
+	"jenkins", "karakeep", "komga", "lazylibrarian", "librespeed", "lidarr", "linkwarden", "litellm", "lm-studio",
+	"maildev", "mailpit", "matomo", "mattermost", "mealie", "medusa", "metabase", "metube", "minecraft", "miniflux",
+	"mosquitto", "n8n", "node-red", "ntfy", "nzbget", "nzbhydra2", "odoo", "ollama", "ombi", "onlyoffice",
+	"open-webui", "openclaw", "openhab", "openspeedtest", "password-pusher", "pgadmin", "photoprism", "piwigo",
+	"plantuml", "privatebin", "prometheus", "prowlarr", "qbittorrent", "radarr", "redmine", "resilio-sync",
+	"sabnzbd", "searxng", "seerr", "sftpgo", "shlink", "smokeping", "snipe-it", "sonarr", "synapse", "tautulli",
+	"tdarr", "teslamate", "transmission", "tvheadend", "unifi", "verdaccio", "wallabag", "wikijs", "xwiki",
+	"youtrack", "zigbee2mqtt",
 }
 
 // homeShares are the file shares the apps' install tests name, by ID, with
@@ -615,13 +628,141 @@ var homeData = map[string][]string{
 	"audiobookshelf":          {"config", "metadata", "podcasts"},
 	"navidrome":               {"data"},
 	"plex":                    {"config"},
+
+	"actual-budget":        {"data"},
+	"adguard-home":         {"conf", "work"},
+	"authentik-postgres":   {"postgres"},
+	"authentik":            {"data", "certs", "templates"},
+	"autobrr":              {"config"},
+	"bazarr":               {"config"},
+	"beszel":               {"data"},
+	"bookstack-mariadb":    {"mariadb"},
+	"bookstack":            {"config"},
+	"calibre":              {"config"},
+	"calibre-web":          {"config"},
+	"cloudbeaver":          {"workspace"},
+	"cloudcmd":             {"config"},
+	"cloudflared":          nil,
+	"code-server":          {"home"},
+	"collabora":            nil,
+	"deluge":               {"config"},
+	"directus":             {"database", "uploads", "extensions"},
+	"duplicati":            {"data"},
+	"emby":                 {"config"},
+	"esphome":              {"config"},
+	"firefly-iii-mariadb":  {"mariadb"},
+	"firefly-iii":          {"upload"},
+	"firefly-iii-jobs":     nil,
+	"freshrss":             {"data", "extensions"},
+	"frigate":              {"config"},
+	"gitea":                {"data"},
+	"gitlab":               {"config", "data"},
+	"gogs":                 {"data"},
+	"gotify":               {"data"},
+	"grafana":              {"data"},
+	"grocy":                {"config"},
+	"handbrake":            {"config"},
+	"heimdall":             {"config"},
+	"homarr":               {"appdata"},
+	"homepage":             {"config"},
+	"homer":                {"assets"},
+	"influxdb":             {"data", "config"},
+	"iobroker":             {"data"},
+	"jackett":              {"config"},
+	"jenkins":              {"home"},
+	"karakeep-meilisearch": {"meilisearch"},
+	"karakeep-chrome":      nil,
+	"karakeep":             {"data"},
+	"komga":                {"config"},
+	"lazylibrarian":        {"config"},
+	"librespeed":           nil,
+	"lidarr":               {"config"},
+	"linkwarden-postgres":  {"postgres"},
+	"linkwarden":           {"data"},
+	"litellm-postgres":     {"postgres"},
+	"litellm":              nil,
+	"lm-studio":            {"config"},
+	"maildev":              nil,
+	"mailpit":              nil,
+	"matomo-mariadb":       {"mariadb"},
+	"matomo":               {"html"},
+	"mattermost-postgres":  {"postgres"},
+	"mattermost":           {"config", "data", "plugins", "client-plugins"},
+	"mealie":               {"data"},
+	"medusa":               {"config"},
+	"metabase-postgres":    {"postgres"},
+	"metabase":             nil,
+	"metube":               {"state"},
+	"minecraft":            {"data"},
+	"miniflux-postgres":    {"postgres"},
+	"miniflux":             nil,
+	"mosquitto":            {"config", "data"},
+	"n8n":                  {"data"},
+	"node-red":             {"data"},
+	"ntfy":                 {"data"},
+	"nzbget":               {"config"},
+	"nzbhydra2":            {"config"},
+	"odoo-postgres":        {"postgres"},
+	"odoo":                 {"config", "data", "addons"},
+	"ollama":               nil,
+	"ombi":                 {"config"},
+	"onlyoffice":           nil,
+	"open-webui":           {"data"},
+	"openclaw":             {"state", "secrets"},
+	"openhab":              {"conf", "userdata", "addons"},
+	"openspeedtest":        nil,
+	"password-pusher":      {"storage"},
+	"pgadmin":              {"data"},
+	"photoprism-mariadb":   {"mariadb"},
+	"photoprism":           {"storage"},
+	"piwigo-mariadb":       {"mariadb"},
+	"piwigo":               {"gallery"},
+	"plantuml":             nil,
+	"privatebin":           {"data"},
+	"prometheus":           {"config", "data"},
+	"prowlarr":             {"config"},
+	"qbittorrent":          {"config"},
+	"radarr":               {"config"},
+	"redmine-postgres":     {"postgres"},
+	"redmine":              {"files"},
+	"resilio-sync":         {"config"},
+	"sabnzbd":              {"config"},
+	"searxng":              {"config"},
+	"seerr":                {"config"},
+	"sftpgo":               {"data"},
+	"shlink-postgres":      {"postgres"},
+	"shlink":               nil,
+	"smokeping":            {"config", "data"},
+	"snipe-it-mariadb":     {"mariadb"},
+	"snipe-it":             {"data"},
+	"sonarr":               {"config"},
+	"synapse-postgres":     {"postgres"},
+	"synapse":              {"data"},
+	"tautulli":             {"config"},
+	"tdarr":                {"server", "configs"},
+	"teslamate-postgres":   {"postgres"},
+	"teslamate":            nil,
+	"teslamate-grafana":    {"data"},
+	"transmission":         {"config"},
+	"tvheadend":            {"config"},
+	"unifi-mongodb":        {"mongodb"},
+	"unifi":                {"config"},
+	"verdaccio":            {"storage", "conf"},
+	"wallabag":             {"data", "images"},
+	"wikijs-postgres":      {"postgres"},
+	"wikijs":               {"content"},
+	"xwiki-postgres":       {"postgres"},
+	"xwiki":                {"data"},
+	"youtrack":             {"data", "conf", "backups"},
+	"zigbee2mqtt":          {"data"},
 }
 
 // homeNeeded are the apps, by name, that hold nothing worth keeping but
 // that an app that does can't do without, which its recipe says it
 // depends on, so they stay with it when it is kept: Paperless-ngx hands
-// its work to its broker, which it reaches by its host name.
-var homeNeeded = map[string]bool{"paperless-broker": true}
+// its work to its broker, and Karakeep takes pictures of pages with its
+// browser, which they reach by their host names.
+var homeNeeded = map[string]bool{"paperless-broker": true, "karakeep-chrome": true}
 
 // homeCheck checks what is particular to one of the apps.
 type homeCheck func(t *testing.T, h *homeEnv, apps map[string]*homeApp)
@@ -857,6 +998,8 @@ var homeChecks = map[string]homeCheck{
 		}
 		homeGroup(t, c, homeSharePath(t, app), "PLEX_GID")
 	},
+	"adguard-home": homeAdGuard,
+	"firefly-iii":  homeFireflyJobs,
 }
 
 // homeShareGID is the number of the shares' group on the server the apps'
@@ -963,9 +1106,7 @@ func homeBin(t *testing.T, fakes map[string]string, real ...string) (bin string,
 	}
 	bin = t.TempDir()
 	for name, script := range fakes {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		homeScript(t, bin, name, script)
 	}
 	for _, name := range real {
 		p, _ := exec.LookPath(name)
@@ -974,6 +1115,14 @@ func homeBin(t *testing.T, fakes map[string]string, real ...string) (bin string,
 		}
 	}
 	return bin, true
+}
+
+// homeScript writes one of those stand-ins, a script of the shell's.
+func homeScript(t *testing.T, bin, name, script string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // homeHealthCheck runs a container's shell health check on this machine,
@@ -1360,19 +1509,69 @@ func homeQuote(s string) string {
 }
 
 // homeMore are the inputs given besides each install test's, or instead of
-// them: the GPU for the apps that transcode with it, and no domain for two
-// of them, as a form left empty sends it, so they are served at a
-// temporary name under the server's.
+// them: the GPU for the apps that work with it, and no domain for two of
+// them, as a form left empty sends it, so they are served at a temporary
+// name under the server's.
 var homeMore = map[string]map[string]any{
 	"jellyfin":  {"gpu": true},
 	"immich":    {"gpu": true},
 	"plex":      {"gpu": true},
+	"emby":      {"gpu": true},
+	"frigate":   {"gpu": true},
+	"handbrake": {"gpu": true},
+	"lm-studio": {"gpu": true},
+	"ollama":    {"gpu": true},
+	"tdarr":     {"gpu": true},
 	"syncthing": {"domain": ""},
 	"navidrome": {"domain": ""},
 	// Two languages beyond the five Paperless comes with, one of them with
 	// a script.
 	"paperless-ngx": {"ocrLanguage": "deu+por+chi_sim"},
 	"vaultwarden":   {"adminToken": homeAdminTokenHash},
+	// Two DNS servers answer on port 53 of the same server, each on an
+	// address of its own.
+	"pihole":       {"address": "192.168.1.10"},
+	"adguard-home": {"address": "192.168.1.11"},
+}
+
+// homeLicenses are the apps that aren't open source, whose license the
+// panel shows before it installs them. Those free to use either hold
+// something in their image that isn't open source, such as UnRAR, or have a
+// license with limits of its own, such as on offering the app to others.
+var homeLicenses = map[string]recipes.LicenseClass{
+	"authentik":     recipes.FreeToUse,
+	"bazarr":        recipes.FreeToUse,
+	"calibre-web":   recipes.FreeToUse,
+	"collabora":     recipes.FreeToUse,
+	"deluge":        recipes.FreeToUse,
+	"directus":      recipes.FreeToUse,
+	"duplicati":     recipes.FreeToUse,
+	"handbrake":     recipes.FreeToUse,
+	"karakeep":      recipes.FreeToUse,
+	"lazylibrarian": recipes.FreeToUse,
+	"litellm":       recipes.FreeToUse,
+	"medusa":        recipes.FreeToUse,
+	"n8n":           recipes.FreeToUse,
+	"nzbget":        recipes.FreeToUse,
+	"open-webui":    recipes.FreeToUse,
+	"sabnzbd":       recipes.FreeToUse,
+	"transmission":  recipes.FreeToUse,
+	"emby":          recipes.Proprietary,
+	"lm-studio":     recipes.Proprietary,
+	"minecraft":     recipes.Proprietary,
+	"plex":          recipes.Proprietary,
+	"resilio-sync":  recipes.Proprietary,
+	"tdarr":         recipes.Proprietary,
+	"unifi":         recipes.Proprietary,
+	"youtrack":      recipes.Proprietary,
+}
+
+// homeLicense is the class of an app's license.
+func homeLicense(id string) recipes.LicenseClass {
+	if class, ok := homeLicenses[id]; ok {
+		return class
+	}
+	return recipes.OpenSource
 }
 
 // homeAdminTokenHash is an Argon2 PHC string of an admin token, as
@@ -1380,14 +1579,31 @@ var homeMore = map[string]map[string]any{
 // token.
 const homeAdminTokenHash = "$argon2id$v=19$m=65540,t=3,p=4$bm90LWEtcmVhbC1zYWx0LWF0LWFsbA$Wq3HcdTjyM9L1dV8oQ5o2dAb8f0rCj1oZ2mR4tYx6uE"
 
-// host is where an app is served, as its install test and homeMore say.
-func (h *homeEnv) host(t *testing.T, id string) string {
+// homeDomains are the apps, by name, served somewhere else than at the
+// domain their recipe asks for first, with the input that names it:
+// TeslaMate's dashboards have an address of their own.
+var homeDomains = map[string]string{"teslamate-grafana": "dashboardsDomain"}
+
+// host is where one of an item's apps is served, as its install test and
+// homeMore say.
+func (h *homeEnv) host(t *testing.T, id string, app *homeApp) string {
 	t.Helper()
-	host, _ := h.recipe(t, id).Tests.Inputs["domain"].(string)
-	if d, ok := homeMore[id]["domain"]; ok {
+	input := "domain"
+	if other, ok := homeDomains[app.Spec.Name]; ok {
+		input = other
+	}
+	host, _ := h.recipe(t, id).Tests.Inputs[input].(string)
+	if d, ok := homeMore[id][input]; ok {
 		host = d.(string)
 	}
 	return host
+}
+
+// homeRelease is the release an image's tag names, whose tags some
+// projects prefix with a v, Firefly III with more, and XWiki follows with
+// the database and the server it comes with.
+func homeRelease(tag string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(tag, "version-"), "v"), "-postgres-tomcat")
 }
 
 func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
@@ -1397,30 +1613,30 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 	h := newHomeEnv(t)
 	ctx := context.Background()
 
-	// The catalog lists Plex as proprietary, so the panel shows its license
-	// notice and never installs it without the license accepted first; the
-	// rest are open source.
+	// The catalog says which apps aren't open source, so the panel shows
+	// their license notice and never installs them without the license
+	// accepted first.
 	for _, id := range homeAppIDs {
 		it, err := h.Services.Catalogs.Item(ctx, h.cat, id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := recipes.OpenSource
-		if id == "plex" {
-			want = recipes.Proprietary
-		}
+		want := homeLicense(id)
 		if it.Kind != recipes.KindApp || it.LicenseClass != want || h.recipe(t, id).LicenseClass != want {
 			t.Errorf("%s is listed as a %s, %s", id, it.Kind, it.LicenseClass)
 		}
-	}
-	if _, err := h.installRequest(t, "plex", nil, false); !recipes.ErrLicenseNotice.Is(err) {
-		t.Errorf("Plex was offered without its license notice: %v", err)
+		if want == recipes.OpenSource {
+			continue
+		}
+		if _, err := h.installRequest(t, id, homeMore[id], false); !recipes.ErrLicenseNotice.Is(err) {
+			t.Errorf("%s was offered without its license notice: %v", id, err)
+		}
 	}
 
 	installed := map[string]*homeInstallation{}
 	secrets := map[string]map[string]string{}
 	for _, id := range homeAppIDs {
-		inst := h.install(t, id, homeMore[id], id == "plex")
+		inst := h.install(t, id, homeMore[id], homeLicense(id) != recipes.OpenSource)
 		installed[id] = inst
 		if inst.Status.Phase != store.PhaseReady || inst.Status.Applied != inst.Spec.Version || len(inst.Status.Health) == 0 {
 			t.Errorf("%s's installation: %+v", id, inst.Status)
@@ -1434,15 +1650,14 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 		if len(apps) == 0 {
 			t.Fatalf("%s made no container app", id)
 		}
-		host := h.host(t, id)
 		secrets[id] = map[string]string{}
 		for _, app := range apps {
 			web := ""
 			if app.Spec.Web != nil {
-				web = host
+				web = h.host(t, id, app)
 				// The version the catalog lists is the release of the image
-				// the app is served from, whose tags some prefix with a v.
-				if ref, err := system.ParseImageRef(app.Spec.Image); err != nil || strings.TrimPrefix(ref.Tag, "v") != inst.Spec.Version {
+				// the app is served from.
+				if ref, err := system.ParseImageRef(app.Spec.Image); err != nil || homeRelease(ref.Tag) != inst.Spec.Version {
 					t.Errorf("%s %s is served from %s", id, inst.Spec.Version, app.Spec.Image)
 				}
 			}
@@ -1465,7 +1680,21 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 		if check := homeChecks[id]; check != nil {
 			check(t, h, apps)
 		}
+		h.checkAccess(t, id, apps)
+		h.checkTogether(t, id, inst, apps)
 	}
+	// What the containers start with runs for real, several at a time, as
+	// macOS takes its time over each new program.
+	t.Run("starts", func(t *testing.T) {
+		for _, id := range homeAppIDs {
+			for _, app := range h.apps(t, installed[id]) {
+				t.Run(app.Spec.Name, func(t *testing.T) {
+					t.Parallel()
+					h.checkStep(t, app)
+				})
+			}
+		}
+	})
 	if t.Failed() {
 		return
 	}
@@ -1475,9 +1704,10 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 	// running, with it, detached from the installation, and so do the
 	// networks they join and the apps they can't do without, as
 	// Paperless-ngx's broker, while the rest, whose volumes are all
-	// caches, as Immich's machine learning with its models, go. Navidrome
-	// and Syncthing are uninstalled without their data, which goes with
-	// them, network and all. The shares are never touched.
+	// caches, as Immich's machine learning with its models, go. An item
+	// none of whose apps holds data, such as Mailpit, goes whole, and so do
+	// Navidrome and Syncthing, uninstalled without their data, which goes
+	// with them, network and all. The shares are never touched.
 	files := h.Machine.Backend().Files
 	for _, id := range homeAppIDs {
 		var in recipes.UninstallInput
@@ -1486,6 +1716,9 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 			in.KeepData = &keep
 		}
 		apps := h.apps(t, installed[id])
+		if !slices.ContainsFunc(slices.Collect(maps.Values(apps)), func(a *homeApp) bool { return len(homeData[a.Spec.Name]) > 0 }) {
+			keep = false
+		}
 		networks := h.networks(t, installed[id])
 		req, err := h.Services.Recipes.UninstallRequest(ctx, installed[id].ID, in)
 		if err != nil {
@@ -1500,7 +1733,7 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 			info, exists := h.Machine.ContainerState(homeDocker, app.Spec.Name)
 			_, statErr := files.Stat(ctx, app.Spec.DataDir)
 			switch kept := keep && (len(homeData[app.Spec.Name]) > 0 || homeNeeded[app.Spec.Name]); {
-			case kept && (err != nil || res.Labels["racksail.com/kept-from"] != id || !exists || info.State != "running" || statErr != nil):
+			case kept && (err != nil || res.Labels["racksail.com/kept-from"] != id || !exists || info.State != "running" || statErr != nil && len(app.Spec.Volumes) > 0):
 				t.Errorf("uninstalling %s didn't keep %s and its data: %v, %+v, %v", id, app.Spec.Name, err, info, statErr)
 			case !kept && (!store.ErrNotFound.Is(err) || exists || statErr == nil):
 				t.Errorf("uninstalling %s kept %s, which holds nothing to keep, or its data", id, app.Spec.Name)
@@ -1513,13 +1746,13 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 			case keep && (err != nil || res.Labels["racksail.com/kept-from"] != id || !there):
 				t.Errorf("uninstalling %s didn't keep the network %s its apps that stay join: %v", id, n.Spec.Name, err)
 			case !keep && (!store.ErrNotFound.Is(err) || there):
-				t.Errorf("uninstalling %s without its data kept the network %s", id, n.Spec.Name)
+				t.Errorf("uninstalling %s whole kept the network %s", id, n.Spec.Name)
 			}
 		}
 		// What stays holds the names the recipe gives it, so the item can't
 		// be installed again until that is removed, as its notes say, and
 		// one uninstalled without its data can.
-		req, err = h.installRequest(t, id, homeMore[id], id == "plex")
+		req, err = h.installRequest(t, id, homeMore[id], homeLicense(id) != recipes.OpenSource)
 		if err == nil {
 			var cs *changeset.ChangeSet
 			if cs, err = h.Submit(t, req); err == nil && cs.State != changeset.StateApplied {
@@ -1530,7 +1763,7 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 		case keep && !containers.ErrNameClash.Is(err) && !containers.ErrNameTaken.Is(err):
 			t.Errorf("installing %s again while what it kept is there wasn't refused for its name: %v", id, err)
 		case !keep && err != nil:
-			t.Errorf("installing %s again after uninstalling it without its data: %s", id, homeError(err))
+			t.Errorf("installing %s again after uninstalling it whole: %s", id, homeError(err))
 		case !keep:
 			h.Settle(t)
 		}
@@ -1655,7 +1888,6 @@ func TestHomeServerAppsUpgrade(t *testing.T) {
 				t.Errorf("%s's health check of %s: %s", id, hc.Target, hc.Message)
 			}
 		}
-		host := h.host(t, id)
 		for name, app := range h.apps(t, inst) {
 			old := before[id][name]
 			if old == nil || app.ID != old.ID {
@@ -1668,8 +1900,8 @@ func TestHomeServerAppsUpgrade(t *testing.T) {
 			}
 			web := ""
 			if app.Spec.Web != nil {
-				web = host
-				if ref, err := system.ParseImageRef(app.Spec.Image); err != nil || strings.TrimPrefix(ref.Tag, "v") != v[1] {
+				web = h.host(t, id, app)
+				if ref, err := system.ParseImageRef(app.Spec.Image); err != nil || homeRelease(ref.Tag) != v[1] {
 					t.Errorf("%s %s is served from %s", id, v[1], app.Spec.Image)
 				}
 			}
@@ -1799,8 +2031,9 @@ func TestContainerAppImagesArePinned(t *testing.T) {
 			t.Fatal(err)
 		}
 		// What Renovate finds: each image or version by name, value and
-		// digest.
+		// digest, and the mark on the item's own version.
 		found := map[string]bool{}
+		var version map[string]string
 		for _, re := range matchers {
 			for _, m := range re.FindAllStringSubmatch(string(text), -1) {
 				dep := map[string]string{}
@@ -1810,9 +2043,18 @@ func TestContainerAppImagesArePinned(t *testing.T) {
 				if dep["datasource"] != "docker" {
 					t.Errorf("Renovate looks %s's %s up in %s", id, dep["depName"], dep["datasource"])
 				}
+				// Tags of a form of their own are only known by what the
+				// mark says of them.
+				if form, ok := strings.CutPrefix(dep["versioning"], "regex:"); ok && !regexp.MustCompile(form).MatchString(dep["currentValue"]) {
+					t.Errorf("%s's %s of %s isn't of the form Renovate looks for, %s", id, dep["currentValue"], dep["depName"], form)
+				}
 				found[dep["depName"]+" "+dep["currentValue"]+" "+dep["currentDigest"]] = true
+				if dep["currentDigest"] == "" && dep["currentValue"] == it.Recipe.Version {
+					version = dep
+				}
 			}
 		}
+		served, tags := map[string]string{}, map[string]string{}
 		for _, res := range it.Recipe.Resources {
 			if res.Kind != containers.AppKind.Name() {
 				continue
@@ -1832,14 +2074,68 @@ func TestContainerAppImagesArePinned(t *testing.T) {
 			case !byHand[id+" "+res.Name] && !marked:
 				t.Errorf("Renovate doesn't find %s's %s pinned to %s", id, image, digest)
 			}
-			if _, web := res.Spec["web"]; web && id != "immich" && !found[name+" "+it.Recipe.Version+" "] {
-				t.Errorf("Renovate doesn't find %s's version %s as %s's", id, it.Recipe.Version, name)
+			tags[name] = ref.Tag
+			if _, web := res.Spec["web"]; web {
+				served[name] = ref.Tag
 			}
+		}
+		// The item's version moves with the image it is served from, or,
+		// for an item without a web interface, with one of its images: it
+		// is the image's tag, or the part of it the mark names. Immich's
+		// moves by hand, as its database does.
+		if len(served) > 0 {
+			tags = served
+		}
+		tag, marked := tags[version["depName"]]
+		switch release := version["extractVersion"]; {
+		case id == "immich":
+		case !marked:
+			t.Errorf("Renovate doesn't find %s's version %s as that of any of %v", id, it.Recipe.Version, tags)
+		case release != "":
+			re := regexp.MustCompile(release)
+			if m := re.FindStringSubmatch(tag); m == nil || m[re.SubexpIndex("version")] != it.Recipe.Version {
+				t.Errorf("Renovate finds the release %q in %s's tag %s with %s, not %s", m, id, tag, release, it.Recipe.Version)
+			}
+		case strings.TrimPrefix(tag, "v") != it.Recipe.Version:
+			t.Errorf("%s's version %s isn't its image's, whose tag is %s", id, it.Recipe.Version, tag)
 		}
 	}
 	for _, id := range homeAppIDs {
 		if !slices.Contains(checked, id) {
 			t.Errorf("the catalog has no container app %s", id)
+		}
+	}
+}
+
+// homeImageMakers are those whose images hold software of other projects,
+// as their images name them and as a description does.
+var homeImageMakers = map[string]string{"linuxserver": "LinuxServer", "jlesage": "jlesage", "itzg": "itzg"}
+
+// An app whose project publishes no image runs one somebody else keeps, and
+// its description says whose, since that is who its updates come from.
+func TestHomeAppsSayWhoseImageTheyRun(t *testing.T) {
+	cat, err := Load("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := map[string]bool{}
+	for _, it := range cat.Items {
+		for _, res := range it.Recipe.Resources {
+			image, _ := res.Spec["image"].(string)
+			for owner, name := range homeImageMakers {
+				if !strings.Contains("/"+image, "/"+owner+"/") {
+					continue
+				}
+				said[owner] = true
+				if !strings.Contains(it.Recipe.Description, name) {
+					t.Errorf("%s runs %s, and its description doesn't say the image is %s's", it.Recipe.ID, image, name)
+				}
+			}
+		}
+	}
+	for owner := range homeImageMakers {
+		if !said[owner] {
+			t.Errorf("no app runs an image of %s", owner)
 		}
 	}
 }
@@ -1867,11 +2163,15 @@ func homeImmichBackups(t *testing.T, h *homeEnv, c system.ContainerSpec) {
 	}
 }
 
-// homeFirstVisits are the apps whose first visitor takes them over: who
-// first opens Jellyfin, Immich, Home Assistant, Navidrome or
-// Audiobookshelf creates its administrator, and who first opens Plex's
-// domain while it isn't claimed claims the server.
-var homeFirstVisits = []string{"jellyfin", "immich", "home-assistant", "navidrome", "audiobookshelf", "plex"}
+// homeFirstVisits are the apps whose first visitor takes them over, and
+// which are open to everyone from the start unless chosen otherwise: who
+// first opens Plex's domain while it isn't claimed claims the server, and
+// who first opens any of the others creates its administrator.
+var homeFirstVisits = []string{
+	"jellyfin", "immich", "home-assistant", "navidrome", "audiobookshelf", "plex",
+
+	"emby", "gitea", "gogs", "komga", "matomo", "mattermost", "ombi", "piwigo", "seerr", "xwiki",
+}
 
 // Each app whose first visitor takes it over says so in its description
 // and where who can open it is chosen, with what to do: open it yourself

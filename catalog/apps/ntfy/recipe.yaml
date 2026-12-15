@@ -1,0 +1,124 @@
+format: 1
+kind: app
+id: ntfy
+name: ntfy
+# renovate: datasource=docker depName=binwiederhier/ntfy extractVersion=^v(?<version>.+)$
+version: "2.38.4"
+summary: Sends notifications to your phone or desktop from any script or app, with a plain web request.
+description: >-
+  ntfy turns a web request into a notification on your phone: a script, a backup job or an app sends a line
+  of text to a topic, and everyone who follows that topic gets it. It has apps for Android and iPhone and a
+  page in the browser. Many self-hosted apps can send to it. Racksail runs its official image, makes the
+  administrator you choose here and lets nobody else in until you give them access, which you do in the
+  app's console with ntfy user and ntfy access. iPhones only get messages at once by way of ntfy.sh: for
+  that, set NTFY_UPSTREAM_BASE_URL to https://ntfy.sh in the app's variables.
+license: Apache-2.0
+licenseClass: open-source
+homepage: https://ntfy.sh/
+source: https://github.com/binwiederhier/ntfy
+icon: icon.svg
+categories: [notifications]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 128, diskMB: 512}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where ntfy is served with HTTPS, such as ntfy.example.com. ntfy gives this address to its phone apps.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      ntfy has accounts of its own, and phones and scripts can't get past the panel's sign-in, so it is open to
+      everyone who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through ntfy's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to ntfy with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to ntfy with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone ntfy logs times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: ntfy
+      description: ntfy notifications
+      # renovate: datasource=docker depName=binwiederhier/ntfy
+      image: binwiederhier/ntfy:v2.38.4
+      digest: sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559
+      updates: {policy: manual}
+      # Nobody can sign in to a new ntfy until someone adds a user in its
+      # console, so before its first start it gets the administrator chosen
+      # here. The command only adds users to a file that is there, and takes
+      # an empty one as new.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          if [ ! -e "$NTFY_AUTH_FILE" ]; then
+            (umask 077; : > "$NTFY_AUTH_FILE")
+            ntfy user add --role=admin "$NTFY_ADMIN_USER" || { rm -f "$NTFY_AUTH_FILE"; exit 1; }
+          fi
+          exec "$@"
+        - ntfy
+      command: [ntfy, serve]
+      env:
+        TZ: "${inputs.timezone}"
+        NTFY_BASE_URL: "https://${inputs.domain}"
+        NTFY_BEHIND_PROXY: "true"
+        NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
+        NTFY_AUTH_FILE: /var/lib/ntfy/user.db
+        NTFY_AUTH_DEFAULT_ACCESS: deny-all
+        NTFY_ENABLE_LOGIN: "true"
+        NTFY_ATTACHMENT_CACHE_DIR: /var/lib/ntfy/attachments
+        NTFY_ADMIN_USER: "${inputs.adminUser}"
+      secretEnv: "NTFY_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [NTFY_PASSWORD]
+      volumes:
+        - {name: data, path: /var/lib/ntfy}
+      healthCheck:
+        shell: wget -q -O - http://127.0.0.1/v1/health | grep -q '"healthy":true' || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 30
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /v1/health
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    ntfy updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, ntfy itself is kept, still running, with its users, their access and
+    recent messages. It stays on the Containers page, where you can stop it, or remove it, which deletes its
+    data after a snapshot; until then ntfy can't be installed again.
+tests:
+  inputs: {domain: ntfy.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

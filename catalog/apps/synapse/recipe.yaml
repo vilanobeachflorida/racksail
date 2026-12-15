@@ -1,0 +1,154 @@
+format: 1
+kind: app
+id: synapse
+name: Matrix Synapse
+# renovate: datasource=docker depName=ghcr.io/element-hq/synapse extractVersion=^v(?<version>.+)$
+version: "1.167.0"
+summary: Your own Matrix server, for encrypted chat with people here and on every other Matrix server.
+description: >-
+  Synapse is the server behind Matrix, an open network for chat with end-to-end encryption. People with an
+  account here talk with each other and with people on any other Matrix server, through apps such as
+  Element, to which they give this address. Racksail runs the official image, with a PostgreSQL database of
+  its own. Nobody can register by themselves: you make each account in the app's console with
+  register_new_matrix_user -c /data/homeserver.yaml http://localhost:8008, starting with an administrator of
+  your own. The address becomes part of every name, such as @ana:matrix.example.com, so it can't change
+  later.
+license: AGPL-3.0-or-later
+licenseClass: open-source
+homepage: https://element-hq.github.io/synapse/latest/
+source: https://github.com/element-hq/synapse
+icon: icon.svg
+categories: [messaging, privacy, collaboration]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 4096}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Synapse is served with HTTPS, such as matrix.example.com. It becomes part of every name on this
+      server and can never change.
+    required: true
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Synapse's own PostgreSQL. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: synapse
+      description: Synapse and its PostgreSQL
+  - name: database
+    kind: containers.app
+    spec:
+      name: synapse-postgres
+      description: Synapse's PostgreSQL
+      # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
+      image: postgres:17.12-alpine
+      digest: sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        POSTGRES_USER: synapse
+        POSTGRES_DB: synapse
+        # Synapse refuses a database whose sorting depends on a language's
+        # rules.
+        POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+      secretEnv: "POSTGRES_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [POSTGRES_PASSWORD]
+      volumes:
+        - {name: postgres, path: /var/lib/postgresql/data}
+      healthCheck:
+        shell: pg_isready --dbname=synapse --username=synapse || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: synapse
+      description: Matrix Synapse chat server
+      # renovate: datasource=docker depName=ghcr.io/element-hq/synapse
+      image: ghcr.io/element-hq/synapse:v1.167.0
+      digest: sha256:f71842bcef5d2b5e233944500f60ac1e11220425dccb125f8e1212ec25e3138a
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # Synapse takes its settings from files alone. The image's own script
+      # writes the first ones, with the key other servers know this one by,
+      # and they name a small SQLite database. A second file, written anew at
+      # every start, names PostgreSQL and this address instead, and wins over
+      # the first. homeserver.yaml is yours to change. The image runs Synapse
+      # as 991 and gives it the first file, so it gets the second as well.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          if [ ! -e /data/homeserver.yaml ]; then
+            /start.py generate
+          fi
+          umask 077
+          cat > /data/install.yaml <<END
+          # Written at every start of the app. It wins over homeserver.yaml.
+          public_baseurl: "https://$SYNAPSE_SERVER_NAME/"
+          # Other servers find this one at its address, on the usual HTTPS port.
+          serve_server_wellknown: true
+          database:
+            name: psycopg2
+            args:
+              user: synapse
+              password: "$SYNAPSE_DB_PASSWORD"
+              dbname: synapse
+              host: synapse-postgres
+              cp_min: 5
+              cp_max: 10
+          END
+          chown 991:991 /data/install.yaml
+          umask 022
+          exec "$@"
+        - synapse
+      command: [/start.py, run, --config-path=/data/homeserver.yaml, --config-path=/data/install.yaml]
+      env:
+        SYNAPSE_SERVER_NAME: "${inputs.domain}"
+        SYNAPSE_REPORT_STATS: "no"
+      secretEnv: "SYNAPSE_DB_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [SYNAPSE_DB_PASSWORD]
+      volumes:
+        - {name: data, path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8008/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      # Chat apps and other Matrix servers have to reach it, which can't get
+      # past the panel's sign-in.
+      web:
+        port: 8008
+        publish: true
+        host: "${inputs.domain}"
+        access: public
+        healthPath: /health
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Synapse updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Synapse and its PostgreSQL are kept, still running, with the messages,
+    the files and the key other servers know it by, and so is the network they join. They stay on the Containers
+    page, where you can stop them, or remove them, which deletes their data after a snapshot; until then Synapse
+    can't be installed again.
+tests:
+  inputs: {domain: matrix.example.test, dbPassword: N1ghtTrainToLisbon26}
+  timeoutSeconds: 600

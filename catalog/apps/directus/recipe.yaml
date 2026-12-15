@@ -1,0 +1,125 @@
+format: 1
+kind: app
+id: directus
+name: Directus
+# renovate: datasource=docker depName=directus/directus
+version: "12.7.0"
+summary: Puts an API and a friendly editor on top of a database, for websites, apps and the people who fill them.
+description: >-
+  Directus gives a database a REST and GraphQL API, and the people who fill it a tidy place to edit, with
+  files, roles, drafts and small automations called flows. Sites and apps of any kind read from it. Racksail
+  runs its official image with the administrator you choose here, and keeps the data in an SQLite database.
+  Directus isn't open source: its license lets you use it for anything but a product that competes with it,
+  and Racksail asks you to accept it. Without a license key it runs on the free Core plan, which limits
+  people, collections and flows; Directus gives small organizations a key for nothing. It sends its makers
+  figures about how it is used, which only some of its plans can turn off.
+license: LicenseRef-MSCL-1.0-GPL
+licenseClass: free-to-use
+homepage: https://directus.com/
+source: https://github.com/directus/directus
+icon: icon.svg
+categories: [cms, databases, developer-tools]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Directus is served with HTTPS, such as cms.example.com. Directus puts this address in its links and its mail.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Directus has accounts of its own, and the sites and apps that read from it can't get past the panel's
+      sign-in, so it is open to everyone who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Directus's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminEmail
+    type: email
+    label: Email address
+    description: The address you sign in to Directus with.
+    required: true
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to Directus with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: secretKey
+    type: secret
+    label: Session key
+    description: >-
+      What Directus signs its sessions with. Use letters and digits only, at least 32 of them, such as openssl
+      rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: directus
+      description: Directus data platform
+      # renovate: datasource=docker depName=directus/directus
+      image: directus/directus:12.7.0
+      digest: sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7
+      updates: {policy: manual}
+      # The app's volumes are root's when made, and the image runs Directus as
+      # node, 1000, who couldn't write to them. The container starts as root
+      # instead, gives that user what root owns there, and only then starts
+      # Directus as that user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          find /directus/database /directus/uploads /directus/extensions -user 0 -exec chown -h 1000:1000 {} +
+          exec su -s /bin/sh -c 'exec "$0" "$@"' -- node "$@"
+        - directus
+      command: [docker-entrypoint.sh, node, docker-entrypoint.cjs]
+      env:
+        PUBLIC_URL: "https://${inputs.domain}"
+        ADMIN_EMAIL: "${inputs.adminEmail}"
+        # One proxy, the edge, adds the visitor's address.
+        IP_TRUST_PROXY: "1"
+      secretEnv: "SECRET=${inputs.secretKey}\nADMIN_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [SECRET, ADMIN_PASSWORD]
+      volumes:
+        - {name: database, path: /directus/database}
+        - {name: uploads, path: /directus/uploads}
+        - {name: extensions, path: /directus/extensions}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:8055/server/ping || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      web:
+        port: 8055
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /server/ping
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Directus updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Directus itself is kept, still running, with your data, your files and
+    the accounts. It stays on the Containers page, where you can stop it, or remove it, which deletes its data
+    after a snapshot; until then Directus can't be installed again.
+tests:
+  inputs:
+    domain: cms.example.test
+    adminEmail: owner@example.test
+    adminPassword: Lanterns7Harbour
+    secretKey: a1d7c4e92f5b4863be07d9163fa2c85e
+  timeoutSeconds: 600

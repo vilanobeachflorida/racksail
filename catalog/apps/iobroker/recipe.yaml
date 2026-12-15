@@ -1,0 +1,96 @@
+format: 1
+kind: app
+id: iobroker
+name: ioBroker
+# renovate: datasource=docker depName=ghcr.io/buanet/iobroker extractVersion=^v(?<version>.+)$
+version: "12.0.0"
+summary: Connects the smart devices of a home through adapters, with scripts and pages of your own.
+description: >-
+  ioBroker joins smart devices and services through adapters, of which it has hundreds, and lets you write
+  scripts and draw pages for them. Racksail runs the image the project names as its own. Its first page
+  takes you through the setup: turn on the sign-in there and choose a password, as it starts with neither.
+  Pages drawn with an adapter such as vis are served at a port of their own, which this app doesn't open:
+  publish it under the app's ports. The first start takes several minutes. It is on the network the server's
+  apps share, not on the server's own, so it doesn't hear the announcements by which devices make themselves
+  known (mDNS and UPnP): add those by their address.
+license: MIT
+licenseClass: open-source
+homepage: https://www.iobroker.net/
+source: https://github.com/buanet/ioBroker.docker
+icon: icon.svg
+categories: [home-automation, iot]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 3072}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where ioBroker is served with HTTPS, such as iobroker.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until you turn on ioBroker's sign-in and choose a password, anyone who reaches it runs it, so only people
+      signed in to the panel can open it unless you choose otherwise.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through ioBroker's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone your scripts and timers follow, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: iobroker
+      description: ioBroker home automation
+      # renovate: datasource=docker depName=ghcr.io/buanet/iobroker
+      image: ghcr.io/buanet/iobroker:v12.0.0
+      digest: sha256:38ac720b415f9902b0e08759a5588433f3f080f9306dd5b2b03f4b4d0b75a775
+      updates: {policy: manual}
+      # ioBroker keeps its adapters under the name of the machine they run on,
+      # so the name has to stay the same.
+      hostname: iobroker
+      # The image speaks German unless told otherwise.
+      env:
+        TZ: "${inputs.timezone}"
+        LANG: en_US.UTF-8
+        LANGUAGE: en_US:en
+        LC_ALL: en_US.UTF-8
+      volumes:
+        - {name: data, path: /opt/iobroker}
+      healthCheck:
+        command: [/bin/bash, -c, /opt/scripts/healthcheck.sh]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 600
+      web:
+        port: 8081
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    This updates the image ioBroker runs in. ioBroker itself and its adapters live in its data and are updated
+    from its own pages. That data is snapshotted first, and restoring the snapshot is the way back to the
+    version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, ioBroker itself is kept, still running, with its adapters, your
+    scripts and your devices. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then ioBroker can't be installed again.
+tests:
+  inputs: {domain: iobroker.example.test}
+  timeoutSeconds: 1200

@@ -1,0 +1,84 @@
+format: 1
+kind: app
+id: onlyoffice
+name: ONLYOFFICE Docs
+# renovate: datasource=docker depName=onlyoffice/documentserver
+version: "10.0.0.1"
+summary: Edits Word, Excel and PowerPoint files in the browser, together, inside your own cloud.
+description: >-
+  ONLYOFFICE Docs opens documents, spreadsheets, presentations and PDF forms in the browser, where several
+  people can change them at once, and keeps close to what Microsoft Office shows. It isn't an app to visit
+  by itself: Nextcloud, Seafile and other file clouds show it when you open a file there. Racksail runs the
+  official image of its free Community Edition. In Nextcloud, add the ONLYOFFICE app and give it this
+  address and the key you choose here. Nextcloud is also in the marketplace. It takes several minutes to
+  start, and 4 GB of memory.
+license: AGPL-3.0-only
+licenseClass: open-source
+homepage: https://www.onlyoffice.com/
+source: https://github.com/ONLYOFFICE/DocumentServer
+icon: icon.svg
+categories: [documents, productivity, collaboration]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 4096, diskMB: 6144}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where ONLYOFFICE Docs is served with HTTPS, such as onlyoffice.example.com. You give this address to your
+      file cloud.
+    required: true
+  - name: jwtSecret
+    type: secret
+    label: Key shared with your cloud
+    description: >-
+      What your cloud proves itself with, so that nobody else can use this server to open documents. Give your
+      cloud the same key. Use letters and digits only, at least 32 of them, such as openssl rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: onlyoffice
+      description: ONLYOFFICE document server
+      # renovate: datasource=docker depName=onlyoffice/documentserver
+      image: onlyoffice/documentserver:10.0.0.1
+      digest: sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3
+      updates: {policy: manual}
+      env:
+        JWT_ENABLED: "true"
+        # It fetches documents from your cloud, which is often on this same
+        # server or network, at a private address.
+        ALLOW_PRIVATE_IP_ADDRESS: "true"
+      secretEnv: "JWT_SECRET=${inputs.jwtSecret}"
+      secretEnvNames: [JWT_SECRET]
+      healthCheck:
+        shell: "[ \"$(curl -fsS http://127.0.0.1/healthcheck)\" = true ] || exit 1"
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 600
+      # Your cloud and the browsers of whoever opens a document there have to
+      # reach it, which can't get past the panel's sign-in.
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: public
+        healthPath: /healthcheck
+health:
+  - {type: resource, target: app, timeoutSeconds: 600}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Have people close their documents first, so that everything is back in your cloud before the new version
+    starts. It keeps no documents, so there is nothing to snapshot.
+uninstall:
+  keepData: true
+  notes: >-
+    ONLYOFFICE Docs keeps no documents, which stay in your cloud, so uninstalling removes it whole, and it can
+    be installed again at any time.
+tests:
+  inputs: {domain: onlyoffice.example.test, jwtSecret: 7b1e5fa02c9d4386b0d4f7a1539c28e6}
+  timeoutSeconds: 1200

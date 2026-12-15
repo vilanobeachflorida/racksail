@@ -1,0 +1,94 @@
+format: 1
+kind: app
+id: privatebin
+name: PrivateBin
+# renovate: datasource=docker depName=ghcr.io/privatebin/nginx-fpm-alpine
+version: "2.1.1"
+summary: "Shares a text through a link that only its readers can open: the server can't read it."
+description: >-
+  PrivateBin keeps a text for an hour, a week or until someone has read it, and gives you a link to send.
+  The browser encrypts the text before it leaves, and the key is in the part of the link a browser never
+  sends, so the server holds only what it can't read. Good for passwords, logs and notes. Racksail runs its
+  official image, with a file of its own for each text, up to 10 MB. Nobody needs an account, to write or to
+  read.
+license: Zlib
+licenseClass: open-source
+homepage: https://privatebin.info/
+source: https://github.com/PrivateBin/PrivateBin
+icon: icon.svg
+categories: [privacy, sharing]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 256, diskMB: 512}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where PrivateBin is served with HTTPS, such as paste.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Whoever you send a link to has to open it here, so everyone can open PrivateBin unless you choose
+      otherwise. Anyone who finds it can leave texts of their own.
+    default: public
+    options:
+      - {value: public, label: "Everyone, without signing in"}
+      - {value: panel, label: Only people signed in to the panel}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: privatebin
+      description: PrivateBin encrypted texts
+      # renovate: datasource=docker depName=ghcr.io/privatebin/nginx-fpm-alpine
+      image: ghcr.io/privatebin/nginx-fpm-alpine:2.1.1
+      digest: sha256:432163f3560adcb2179a2d73a4f94c9665fa17d8e2f73ea98e895bd5a459c83d
+      updates: {policy: manual}
+      # The app's volumes are root's when made, and the image runs PrivateBin
+      # as nobody in the group www-data, 65534 and 82, who couldn't write to
+      # them. The container starts as root instead, gives that user what root
+      # owns there, and only then starts PrivateBin as that user. The
+      # container's output is given to that user as well, as its web server
+      # opens it by name.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          find /srv/data -user 0 -exec chown -h 65534:82 {} +
+          chown 65534 /proc/$$/fd/1 /proc/$$/fd/2 || :
+          exec s6-setuidgid 65534:82 "$@"
+        - privatebin
+      command: [/etc/init.d/rc.local]
+      volumes:
+        - {name: data, path: /srv/data}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 30
+      web:
+        port: 8080
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    PrivateBin reads the texts of earlier versions as they are. They are snapshotted first all the same.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, PrivateBin itself is kept, still running, with its texts, which it can
+    only give to whoever has their links. It stays on the Containers page, where you can stop it, or remove it,
+    which deletes its data after a snapshot; until then PrivateBin can't be installed again.
+tests:
+  inputs: {domain: paste.example.test}
+  timeoutSeconds: 600

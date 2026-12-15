@@ -1,0 +1,129 @@
+format: 1
+kind: app
+id: tvheadend
+name: Tvheadend
+# renovate: datasource=docker depName=ghcr.io/linuxserver/tvheadend versioning=regex:^[0-9a-f]{8}-ls(?<major>\d+)$
+version: "a87be591-ls287"
+summary: Live TV and recordings from an aerial, satellite, cable or network tuner, on your own screens.
+description: >-
+  Tvheadend takes television from a tuner, or from IPTV and SAT>IP and HDHomeRun devices on your network,
+  and streams it to your browser, to Kodi and to other players, with a programme guide and recordings, which
+  go to the recordings folder of the media share you choose. Racksail runs LinuxServer's image, the one most
+  people use, since Tvheadend publishes none of its own. It follows the project's newest code rather than
+  numbered versions, so its version is the commit it was built from. Its wizard runs on the first visit;
+  create the users in it, as until then everyone who can open it runs it. A tuner plugged into the server
+  isn't passed through by the install: add its /dev/dvb adapter afterwards under the app's devices. Kodi
+  connects to port 9982, open to your own networks only.
+license: GPL-3.0-only
+licenseClass: open-source
+homepage: https://tvheadend.org/
+source: https://github.com/tvheadend/tvheadend
+icon: icon.svg
+categories: [media, streaming]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: >-
+      The file share that gets the recordings, in its recordings folder. Choose the one Jellyfin or Plex reads
+      to watch them there.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Tvheadend is served with HTTPS, such as tv.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its wizard has made the users, anyone who reaches Tvheadend runs it, so only people signed in to the
+      panel can open it unless you choose otherwise. Choose Tvheadend's own sign-in, once it has users, for
+      players that can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Tvheadend's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Tvheadend shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: tvheadend
+      description: Tvheadend TV server
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/tvheadend versioning=regex:^[0-9a-f]{8}-ls(?<major>\d+)$
+      image: ghcr.io/linuxserver/tvheadend:a87be591-ls287
+      digest: sha256:fcc4b2091c573bd0b5ec04cf09db9acf0907e23d3bca9b53b0a0111bc8ae1fc3
+      updates: {policy: manual}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PGID, the group it runs Tvheadend in. Before its first start
+      # Tvheadend also gets the image's recording profile with its folder on
+      # the share.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /data)
+          export PGID
+          profile=7a5edfbe189851e5b1d1df19c93962f0
+          if [ ! -e /config/dvr/config ]; then
+            mkdir -p /config/dvr/config
+            sed 's|"/recordings/"|"/data/recordings/"|' "/defaults/$profile" > "/config/dvr/config/$profile"
+          fi
+          exec "$@"
+        - tvheadend
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "002"
+      ports:
+        - name: htsp
+          container: 9982
+          host: 9982
+          protocol: tcp
+          open: true
+          from: [10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10]
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:9981/redir/locale.js || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      # This script is a page Tvheadend shows without a sign-in.
+      web:
+        port: 9981
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /redir/locale.js
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Tvheadend updates its settings when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Tvheadend itself is kept, still running, with your channels, its
+    schedule and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Tvheadend can't be installed again. The media share belongs to
+    the Shares module and is kept either way. Your recordings stay there.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: tv.example.test}
+  timeoutSeconds: 600

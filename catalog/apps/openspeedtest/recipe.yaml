@@ -1,0 +1,73 @@
+format: 1
+kind: app
+id: openspeedtest
+name: OpenSpeedTest
+# renovate: datasource=docker depName=openspeedtest/latest extractVersion=^v(?<version>.+)$
+version: "2.0.9"
+summary: A speed test page for your own network that works on anything with a browser, TVs included.
+description: >-
+  OpenSpeedTest measures download, upload, ping and jitter from any browser, new or old, on computers,
+  phones, TVs and consoles, with nothing to install. It measures the way between that device and this
+  server, so at home it shows how good the Wi-Fi is, and from outside how fast the server's own connection
+  is. It keeps nothing. Racksail runs its official image.
+license: MIT
+licenseClass: open-source
+homepage: https://openspeedtest.com/
+source: https://github.com/openspeedtest/Speed-Test
+icon: icon.svg
+categories: [network]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 128, diskMB: 256}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where OpenSpeedTest is served with HTTPS, such as speedtest.example.com. Leave it empty for a temporary
+      name under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      OpenSpeedTest has no accounts, so only people signed in to the panel can open it unless you choose
+      otherwise. Open to everyone, strangers can use up the server's connection with it. A TV or a console can't
+      sign in to the panel easily, so open it to everyone for as long as you test one.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, without signing in"}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: openspeedtest
+      description: OpenSpeedTest speed test
+      # renovate: datasource=docker depName=openspeedtest/latest
+      image: openspeedtest/latest:v2.0.9
+      digest: sha256:ba63bc8396e5ea334b58b96d925cd173957649935abb88efc9d8ada112cc45f8
+      updates: {policy: manual}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 30
+      web:
+        port: 3000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Nothing is kept between versions, so there is nothing to bring along.
+uninstall:
+  keepData: true
+  notes: >-
+    OpenSpeedTest keeps nothing, so uninstalling removes it whole, and it can be installed again at any time.
+tests:
+  inputs: {domain: speedtest.example.test}
+  timeoutSeconds: 600

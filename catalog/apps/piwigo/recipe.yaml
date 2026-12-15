@@ -1,0 +1,130 @@
+format: 1
+kind: app
+id: piwigo
+name: Piwigo
+# renovate: datasource=docker depName=piwigo/piwigo
+version: "16.5.0"
+summary: A photo gallery for the web, for families, clubs and photographers with many albums and visitors.
+description: >-
+  Piwigo publishes photos in albums within albums, with tags, dates, comments and permissions for each
+  visitor or group, and plugins and themes for the rest. It copes with hundreds of thousands of pictures.
+  Racksail runs its official image with a MariaDB database of its own. Its first visit sets it up: give it
+  the host piwigo-mariadb, the user piwigo, the database piwigo and the database password you choose here,
+  then your own administrator account. Until that is done anyone who reaches it can do it, so open it
+  yourself right after installing.
+license: GPL-2.0-only
+licenseClass: open-source
+homepage: https://piwigo.org/
+source: https://github.com/Piwigo/Piwigo
+icon: icon.svg
+categories: [photos, media]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Piwigo is served with HTTPS, such as gallery.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit sets it up, anyone who reaches Piwigo can do that, so open it yourself right after
+      installing. Visitors and phone apps sign in to Piwigo itself, or just look, so keep it open to everyone
+      unless the gallery is only for people with an account on the panel.
+    default: public
+    options:
+      - {value: public, label: "Everyone, with the permissions Piwigo gives them"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Piwigo's own MariaDB. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Piwigo shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: piwigo
+      description: Piwigo and its database
+  - name: database
+    kind: containers.app
+    spec:
+      name: piwigo-mariadb
+      description: Piwigo's MariaDB
+      # renovate: datasource=docker depName=mariadb versioning=regex:^(?<major>11)\.(?<minor>8)\.(?<patch>\d+)$
+      image: mariadb:11.8.10
+      digest: sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        MARIADB_USER: piwigo
+        MARIADB_DATABASE: piwigo
+        MARIADB_RANDOM_ROOT_PASSWORD: "1"
+        MARIADB_AUTO_UPGRADE: "1"
+      secretEnv: "MARIADB_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [MARIADB_PASSWORD]
+      volumes:
+        - {name: mariadb, path: /var/lib/mysql}
+      healthCheck:
+        shell: healthcheck.sh --connect --innodb_initialized || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: piwigo
+      description: Piwigo photo gallery
+      # renovate: datasource=docker depName=piwigo/piwigo
+      image: piwigo/piwigo:16.5.0
+      digest: sha256:ab7d95dbdf8a3555332f938e6a3cf8895a37fa25391d81ed1c0edd9069cc81ae
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        TZ: "${inputs.timezone}"
+      volumes:
+        - {name: gallery, path: /var/www/html/piwigo}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://127.0.0.1/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    The image copies a newer Piwigo over the one in its data, which is snapshotted first, and restoring that
+    snapshot is the way back to the version before. Then sign in as the administrator, who is shown the page
+    that updates the database.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Piwigo and its database are kept, still running, with your photos,
+    your albums and the plugins you added, and so is the network they join. They stay on the Containers page,
+    where you can stop them, or remove them, which deletes their data after a snapshot; until then Piwigo can't
+    be installed again.
+tests:
+  inputs: {domain: gallery.example.test, dbPassword: N1ghtTrainToLisbon26}
+  timeoutSeconds: 600

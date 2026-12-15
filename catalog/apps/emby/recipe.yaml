@@ -1,0 +1,113 @@
+format: 1
+kind: app
+id: emby
+name: Emby
+# renovate: datasource=docker depName=emby/embyserver
+version: "4.10.3.0"
+summary: Streams your films, shows and music to its apps on phones, TVs and consoles. Proprietary.
+description: >-
+  Emby organises the films, shows and music on your media share and streams them to its apps and to
+  browsers. It reads the share without ever writing to it, and keeps its settings, users and watch history
+  in its own data. Racksail runs Emby's official image. Emby is proprietary: the server and most of its apps
+  are free, while hardware transcoding, recording and some apps need Emby Premiere, a paid subscription.
+  Jellyfin, in this marketplace too, started from Emby's last open version and is open source. Whoever first
+  opens its address goes through its wizard and creates the administrator, so open it yourself right after
+  installing.
+license: LicenseRef-Emby-Terms-of-Service
+licenseClass: proprietary
+homepage: https://emby.media/
+source: https://github.com/MediaBrowser/Emby.Releases
+icon: icon.svg
+categories: [media, streaming]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 1024, diskMB: 2048}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: The file share that holds your films, shows and music. Emby sees it at /media and only reads it.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Emby is served with HTTPS, such as emby.example.com. Leave it empty for a temporary name under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit creates the administrator, anyone who reaches Emby can do that, so open it yourself
+      right after installing. Its apps for phones and TVs sign in to Emby itself and can't get past the panel's
+      sign-in, so keep it open to everyone unless you only watch in a browser.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Emby's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: gpu
+    type: boolean
+    label: Use the server's graphics
+    description: >-
+      Gives Emby the server's Intel or AMD graphics (/dev/dri) for hardware transcoding, which needs Emby
+      Premiere. Leave it off on a server without them.
+    default: false
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: emby
+      description: Emby Server
+      # renovate: datasource=docker depName=emby/embyserver
+      image: emby/embyserver:4.10.3.0
+      digest: sha256:b5c1a00316672f54d91fbc96b8e5376d6a06590ddf728fcb7dd59976bbf8bab5
+      updates: {policy: manual}
+      gpu: "${inputs.gpu}"
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init in GIDLIST, the other groups it runs Emby in. Its volume is
+      # root's when made, so it is given to 2, the user and group the image
+      # runs Emby as.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          GIDLIST=$(stat -c %g /media)
+          export GIDLIST
+          find /config -user 0 -exec chown -h 2:2 {} +
+          exec "$@"
+        - emby
+      command: [/init]
+      volumes:
+        - {name: config, path: /config}
+        - {name: cache, path: /config/cache, excludeFromBackups: true}
+        - {name: transcoding, path: /config/transcoding-temp, excludeFromBackups: true}
+        - {type: share, share: "${inputs.media}", path: /media, readOnly: true}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:8096/emby/System/Info/Public || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 8096
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /emby/System/Info/Public
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Emby updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Emby itself is kept, still running, with its settings, its users and
+    what they watched. It stays on the Containers page, where you can stop it, or remove it, which deletes its
+    data after a snapshot; until then Emby can't be installed again. The media share belongs to the Shares
+    module and is kept either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: emby.example.test}
+  timeoutSeconds: 600

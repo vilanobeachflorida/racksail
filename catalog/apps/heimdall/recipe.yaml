@@ -1,0 +1,89 @@
+format: 1
+kind: app
+id: heimdall
+name: Heimdall
+# renovate: datasource=docker depName=ghcr.io/linuxserver/heimdall
+version: "2.8.5"
+summary: A start page for your server, with a tile for each of your apps and sites.
+description: >-
+  Heimdall is a start page: a tile for each of your apps and sites, sorted with tags, and a search box on
+  top. For many apps a tile can also show live figures, such as what SABnzbd or Pi-hole is doing. You add
+  and arrange the tiles in the page itself. Heimdall is LinuxServer's own project, and Racksail runs their
+  image. It starts without a password: give its user one on its Users page if people are to open it without
+  signing in to the panel.
+license: MIT
+licenseClass: open-source
+homepage: https://heimdall.site/
+source: https://github.com/linuxserver/Heimdall
+icon: icon.svg
+categories: [dashboard]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 256, diskMB: 512}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Heimdall is served with HTTPS, such as start.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until you give its user a password, anyone who reaches Heimdall can change it and see the keys its tiles
+      use, so only people signed in to the panel can open it unless you choose otherwise.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Heimdall's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Heimdall shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: heimdall
+      description: Heimdall start page
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/heimdall
+      image: ghcr.io/linuxserver/heimdall:2.8.5
+      digest: sha256:05814ef2ee0ad03643050133f447983b31a9f9ac87cfed1bff8ec8e21415ac88
+      updates: {policy: manual}
+      env:
+        TZ: "${inputs.timezone}"
+        # Tiles ask the server's other apps for their figures, which are at
+        # private addresses.
+        ALLOW_INTERNAL_REQUESTS: "true"
+      volumes:
+        - {name: config, path: /config}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Heimdall updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Heimdall itself is kept, still running, with its tiles and its
+    settings. It stays on the Containers page, where you can stop it, or remove it, which deletes its data after
+    a snapshot; until then Heimdall can't be installed again.
+tests:
+  inputs: {domain: start.example.test}
+  timeoutSeconds: 600

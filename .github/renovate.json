@@ -67,6 +67,24 @@
       "groupName": "Immich in the catalog"
     },
     {
+      "description": "TeslaMate and its dashboards move together, as its releases do.",
+      "matchFileNames": ["catalog/apps/teslamate/recipe.yaml"],
+      "matchPackageNames": ["teslamate/teslamate", "teslamate/grafana"],
+      "groupName": "TeslaMate in the catalog"
+    },
+    {
+      "description": "Emby's images of x.y.0 are betas of its next version.",
+      "matchFileNames": ["catalog/apps/emby/recipe.yaml"],
+      "matchPackageNames": ["emby/embyserver"],
+      "allowedVersions": "!/^\\d+\\.\\d+\\.0\\./"
+    },
+    {
+      "description": "n8n and Mattermost publish a version's images about a week before they call it stable, so their updates wait for that.",
+      "matchFileNames": ["catalog/apps/n8n/recipe.yaml", "catalog/apps/mattermost/recipe.yaml"],
+      "matchPackageNames": ["n8nio/n8n", "mattermost/mattermost-team-edition"],
+      "minimumReleaseAge": "10 days"
+    },
+    {
       "description": "A starter project's commits carry no release time to wait from, so a catalog recipe moves to the newest commit of the branch it follows on the next run.",
       "matchFileNames": ["catalog/**"],
       "matchDatasources": ["git-refs"],
@@ -102,10 +120,10 @@
     },
     {
       "customType": "regex",
-      "description": "Catalog recipes mark the version they install, each download or variable naming a file that carries it, and each container image with the digest it is pinned to, with a renovate comment on the line before.",
+      "description": "Catalog recipes mark the version they install, each download or variable naming a file that carries it, and each container image with the digest it is pinned to, with a renovate comment on the line before. A version that its tags write with more around it, such as a v, names the part it is with extractVersion.",
       "managerFilePatterns": ["/^catalog/.+/recipe\\.yaml$/"],
       "matchStrings": [
-        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?",
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?(\\s+extractVersion=(?<extractVersion>\\S+))?\\s*\\n\\s*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?",
         "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*-?\\s*(url|[A-Z][A-Z0-9_]*_URL):\\s*\"?[^\"\\s]*?(?<currentValue>[0-9]+\\.[0-9]+(\\.[0-9]+)?(-p[0-9]+)?)[^\"\\s]*\"?",
         "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*image:\\s*\"?[^\"\\s@]+:(?<currentValue>[^\"\\s:@]+)\"?\\s*\\n\\s*digest:\\s*\"?(?<currentDigest>sha256:[a-f0-9]{64})\"?"
       ]

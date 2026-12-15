@@ -1,0 +1,155 @@
+format: 1
+kind: app
+id: verdaccio
+name: Verdaccio
+# renovate: datasource=docker depName=verdaccio/verdaccio
+version: "7.1.3"
+summary: "Your own npm registry: private packages for your team, and a quick local copy of the public ones."
+description: >-
+  Verdaccio is a registry for npm, Yarn and pnpm on your own server. You publish private packages to it, and
+  it fetches public ones from npmjs.com and keeps them, so installs are quick and still work when npmjs.com
+  doesn't. Racksail runs its official image, with the account you choose here. Nobody sees or installs
+  anything without signing in, and nobody can register by themselves: to let someone in, raise max_users in
+  /verdaccio/conf/config.yaml in the app's console, restart the app, and have them run npm adduser. Point
+  npm at it with npm login --registry and its address.
+license: MIT
+licenseClass: open-source
+homepage: https://verdaccio.org/
+source: https://github.com/verdaccio/verdaccio
+icon: icon.svg
+categories: [developer-tools, javascript]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Verdaccio is served with HTTPS, such as npm.example.com. The addresses of its packages name it.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Verdaccio has accounts of its own, and npm can't get past the panel's sign-in, so it is open to everyone
+      who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Verdaccio's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to Verdaccio with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to Verdaccio with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: verdaccio
+      description: Verdaccio npm registry
+      # renovate: datasource=docker depName=verdaccio/verdaccio
+      image: verdaccio/verdaccio:7.1.3
+      digest: sha256:f11a75a4fbdcde2fc515b7e8ab77ce0d18844788ee2988dd7c374322c49b3750
+      updates: {policy: manual}
+      # The image's own settings let anyone register and anyone read every
+      # package, so a new Verdaccio gets settings that do neither, and the
+      # account chosen here. Its volumes are root's when made, and the image
+      # runs it as verdaccio, 10001, who couldn't write to them, so the
+      # container starts as root, gives that user what root owns there, and
+      # only then starts Verdaccio as that user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          conf=/verdaccio/conf/config.yaml users=/verdaccio/storage/htpasswd
+          if [ ! -e "$conf" ]; then
+            cat > "$conf" <<'END'
+          storage: /verdaccio/storage/data
+          plugins: /verdaccio/plugins
+          web:
+            title: Verdaccio
+          auth:
+            htpasswd:
+              file: /verdaccio/storage/htpasswd
+              # How many people may register. With -1, nobody can.
+              max_users: -1
+          uplinks:
+            npmjs:
+              url: https://registry.npmjs.org/
+          packages:
+            '@*/*':
+              access: $authenticated
+              publish: $authenticated
+              unpublish: $authenticated
+              proxy: npmjs
+            '**':
+              access: $authenticated
+              publish: $authenticated
+              unpublish: $authenticated
+              proxy: npmjs
+          middlewares:
+            audit:
+              enabled: true
+          log:
+            type: stdout
+            format: pretty
+            level: http
+          END
+          fi
+          if [ ! -e "$users" ]; then
+            hash=$(printf '%s' "$FIRST_PASSWORD" | openssl passwd -apr1 -stdin)
+            (umask 077; printf '%s:%s\n' "$FIRST_USERNAME" "$hash" > "$users")
+          fi
+          find /verdaccio/conf /verdaccio/storage -user 0 -exec chown -h 10001 {} +
+          exec su -s /bin/sh -c 'exec "$0" "$@"' -- verdaccio "$@"
+        - verdaccio
+      command:
+        - uid_entrypoint
+        - /bin/sh
+        - -c
+        - verdaccio --config /verdaccio/conf/config.yaml --listen $VERDACCIO_PROTOCOL://$VERDACCIO_ADDRESS:$VERDACCIO_PORT
+      env:
+        VERDACCIO_PUBLIC_URL: "https://${inputs.domain}"
+        FIRST_USERNAME: "${inputs.adminUser}"
+      secretEnv: "FIRST_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [FIRST_PASSWORD]
+      volumes:
+        - {name: storage, path: /verdaccio/storage}
+        - {name: conf, path: /verdaccio/conf}
+      healthCheck:
+        shell: wget -q -O /dev/null http://127.0.0.1:4873/-/ping || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 4873
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /-/ping
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Verdaccio keeps its packages as plain files. They are snapshotted first, and restoring that snapshot is the
+    way back if a new version reads them differently.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Verdaccio itself is kept, still running, with your packages, its
+    accounts and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Verdaccio can't be installed again.
+tests:
+  inputs: {domain: npm.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

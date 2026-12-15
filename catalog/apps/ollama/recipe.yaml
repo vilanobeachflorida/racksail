@@ -1,0 +1,88 @@
+format: 1
+kind: app
+id: ollama
+name: Ollama
+# renovate: datasource=docker depName=ollama/ollama
+version: "0.40.21"
+summary: Runs AI language models on your own server, for the programs and chat pages that ask it.
+description: >-
+  Ollama downloads open AI models and runs them on this server, so what you ask stays here. It has no pages
+  of its own: programs talk to it, and Open WebUI, which is also in the marketplace, puts a chat page in
+  front of it. Racksail runs the official image. Fetch a model with ollama pull and its name in the app's
+  console, or from Open WebUI. The server's other apps reach it at http://ollama:11434, without a password.
+  A model needs about as much free memory as its download is large, and runs slowly on a processor alone;
+  the server's Intel or AMD graphics help, through Vulkan. Each model comes with a license of its own.
+license: MIT
+licenseClass: open-source
+homepage: https://ollama.com/
+source: https://github.com/ollama/ollama
+icon: icon.svg
+categories: [ai, developer-tools]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 8192, diskMB: 20480}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Ollama is served with HTTPS, such as ollama.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Ollama has no accounts, so only people signed in to the panel can open it unless you choose otherwise.
+      Anyone who reaches it can use your server to run models, and fetch or delete them.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, without signing in"}
+  - name: gpu
+    type: boolean
+    label: Use the server's graphics
+    description: >-
+      Gives Ollama the server's Intel or AMD graphics (/dev/dri) for running models. Leave it off on a server
+      without them.
+    default: false
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: ollama
+      description: Ollama model server
+      # renovate: datasource=docker depName=ollama/ollama
+      image: ollama/ollama:0.40.21
+      digest: sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+      updates: {policy: manual}
+      gpu: "${inputs.gpu}"
+      # Models are many GB each and can be fetched again, so backups leave
+      # them out.
+      volumes:
+        - {name: models, path: /root/.ollama, excludeFromBackups: true}
+      healthCheck:
+        command: [/bin/ollama, list]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 11434
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Your models stay where they are. Going back to the version before is all it takes to undo an upgrade, unless
+    you have fetched a model since that only the newer one can run.
+uninstall:
+  keepData: true
+  notes: >-
+    Ollama keeps nothing but the models you fetched, which can be fetched again, so uninstalling removes it
+    whole, and it can be installed again at any time.
+tests:
+  inputs: {domain: ollama.example.test}
+  timeoutSeconds: 600

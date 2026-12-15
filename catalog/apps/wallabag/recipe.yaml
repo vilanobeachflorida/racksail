@@ -1,0 +1,109 @@
+format: 1
+kind: app
+id: wallabag
+name: wallabag
+# renovate: datasource=docker depName=wallabag/wallabag
+version: "2.6.19"
+summary: Saves articles to read later, without the adverts around them, on every device you read on.
+description: >-
+  wallabag takes the article out of a page, text and pictures, and keeps it for when you have the time. Save
+  from the browser or the phone, read on either or on an e-reader, and tag, annotate and search what you
+  have kept. Racksail runs its official image. The first account is wallabag with the password wallabag,
+  which everyone knows, so change it right after installing. Nobody else can register unless you allow it.
+license: MIT
+licenseClass: open-source
+homepage: https://www.wallabag.org/
+source: https://github.com/wallabag/wallabag
+icon: icon.svg
+categories: [reading, bookmarks]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where wallabag is served with HTTPS, such as read.example.com. wallabag puts this address in every page it makes.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      wallabag starts with a password everyone knows, so only people signed in to the panel can open it unless
+      you choose otherwise. Once you have changed that password, choose wallabag's own sign-in for its phone
+      apps and browser extensions, which can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through wallabag's own sign-in"}
+  - name: appSecret
+    type: secret
+    label: Session key
+    description: >-
+      What wallabag signs its sessions and forms with. Use letters and digits only, at least 32 of them, such as
+      openssl rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: wallabag
+      description: wallabag read-it-later
+      # renovate: datasource=docker depName=wallabag/wallabag
+      image: wallabag/wallabag:2.6.19
+      digest: sha256:957dd984804462367132482c37d7bd1512cabe8a9503ec22e06efddc2872942b
+      updates: {policy: manual}
+      # The app's volumes are root's when made, and the image, which starts as
+      # root, runs wallabag as nobody, who couldn't write to them. So nobody
+      # first gets what root owns there, and an existing database is updated
+      # to the image's version, which the image leaves to whoever upgrades it.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          cd /var/www/wallabag
+          find data web/assets/images -user 0 -exec chown -h nobody: {} +
+          if [ -s data/db/wallabag.sqlite ]; then
+            /entrypoint.sh migrate
+          fi
+          exec "$@"
+        - wallabag
+      command: [/entrypoint.sh, wallabag]
+      env:
+        SYMFONY__ENV__DOMAIN_NAME: "https://${inputs.domain}"
+        SYMFONY__ENV__SERVER_NAME: wallabag
+        SYMFONY__ENV__FOSUSER_REGISTRATION: "false"
+      secretEnv: "SYMFONY__ENV__SECRET=${inputs.appSecret}"
+      secretEnvNames: [SYMFONY__ENV__SECRET]
+      volumes:
+        - {name: data, path: /var/www/wallabag/data}
+        - {name: images, path: /var/www/wallabag/web/assets/images}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost/api/info || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /api/info
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    wallabag updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, wallabag itself is kept, still running, with your articles and the
+    accounts. It stays on the Containers page, where you can stop it, or remove it, which deletes its data after
+    a snapshot; until then wallabag can't be installed again.
+tests:
+  inputs: {domain: read.example.test, appSecret: e25d70c9b13f4a86a7d41fb5980c632e}
+  timeoutSeconds: 600

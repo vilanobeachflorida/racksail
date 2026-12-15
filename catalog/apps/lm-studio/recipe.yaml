@@ -1,0 +1,111 @@
+format: 1
+kind: app
+id: lm-studio
+name: LM Studio
+# renovate: datasource=docker depName=ghcr.io/linuxserver/lm-studio versioning=regex:^(?<major>\d{4})-(?<minor>\d{2})-(?<patch>\d{2})-ls(?<build>\d+)$
+version: "2026-12-04-ls59"
+summary: Find, download and chat with language models on your own server, from a desktop in your browser. Proprietary.
+description: >-
+  LM Studio finds, downloads and runs open language models, with nothing you type leaving the server, and
+  can answer other programs the way OpenAI's API does. It is made for a desktop and has no web page, so this
+  runs LinuxServer's image of it, which shows a whole Linux desktop in your browser with LM Studio on it;
+  Element Labs, its maker, publishes no image of its own. The desktop has a terminal and no sign-in, so only
+  people signed in to the panel can open it, and it runs on a network of its own. It is a large download,
+  about 10 GB, and models take from 2 GB to far more each, on the disk and in memory. The server's AMD
+  graphics can run them, through Vulkan; without a graphics card the processor does, slowly. LM Studio is
+  proprietary: its terms let you use it yourself and inside your business. Ollama, with Open WebUI in front,
+  is an open-source alternative. To let other apps use its models, start LM Studio's server on port 1234,
+  serving the local network, and put those apps on the lm-studio network.
+license: LicenseRef-LM-Studio-Terms-of-Use
+licenseClass: proprietary
+homepage: https://lmstudio.ai/
+source: https://github.com/linuxserver/docker-lm-studio
+icon: icon.svg
+categories: [ai]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 8192, diskMB: 40960, arch: [amd64], features: [avx2]}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where the desktop is served with HTTPS, such as lmstudio.example.com. Leave it empty for a temporary name
+      under the server's.
+  - name: gpu
+    type: boolean
+    label: Use the server's graphics
+    description: >-
+      Gives LM Studio the server's Intel or AMD graphics (/dev/dri) for running models, which needs an AMD card,
+      and for showing the desktop. Leave it off on a server without them.
+    default: false
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone the desktop shows, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: lm-studio
+      description: LM Studio and the apps you let use its models
+  - name: app
+    kind: containers.app
+    spec:
+      name: lm-studio
+      description: LM Studio on a desktop in the browser
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/lm-studio versioning=regex:^(?<major>\d{4})-(?<minor>\d{2})-(?<patch>\d{2})-ls(?<build>\d+)$
+      image: ghcr.io/linuxserver/lm-studio:2026-12-04-ls59
+      digest: sha256:22f3d184767105651f53c368835800669cf23ad4bdcc7a3f52f59476701a7483
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      gpu: "${inputs.gpu}"
+      # The image runs the desktop as a user of its own, 911, and gives that
+      # user /config alone. The directories on the way to the models are
+      # root's when made, so they are given to that user too before the image
+      # starts.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          chown 911:911 /config/.lmstudio /config/.lmstudio/models
+          exec "$@"
+        - lm-studio
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+      volumes:
+        - {name: config, path: /config}
+        - {name: models, path: /config/.lmstudio/models, excludeFromBackups: true}
+      resources: {shmSizeMB: 1024}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:3000/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 3000
+        publish: true
+        host: "${inputs.domain}"
+        access: panel
+        healthPath: /
+    dependsOn: [network]
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    The image is replaced, and LM Studio and the desktop with it, while your settings and models stay. Its data
+    is snapshotted first, without the models, and restoring that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, LM Studio itself is kept, still running, with your settings, your
+    conversations and the models you downloaded. It stays on the Containers page, where you can stop it, or
+    remove it, which deletes its data after a snapshot; until then LM Studio can't be installed again.
+tests:
+  inputs: {domain: lmstudio.example.test}
+  timeoutSeconds: 600

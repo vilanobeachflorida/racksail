@@ -1,0 +1,89 @@
+format: 1
+kind: app
+id: ombi
+name: Ombi
+# renovate: datasource=docker depName=ghcr.io/linuxserver/ombi
+version: "4.53.10"
+summary: Lets your family and friends ask for films and series, and passes what you approve on to Radarr and Sonarr.
+description: >-
+  Ombi gives the people who watch your Plex, Emby or Jellyfin server a page where they search for a film or
+  a series and ask for it. You approve or refuse, or let some people's requests through by themselves, and
+  Ombi hands them to Radarr, Sonarr or Lidarr and tells whoever asked when it is ready. Racksail runs
+  LinuxServer's image, the one most people use, since Ombi publishes none of its own. It reaches the
+  server's other apps by name, such as Radarr at http://radarr:7878 and Jellyfin at http://jellyfin:8096.
+  Whoever first opens its address goes through its wizard and creates the administrator, so open it yourself
+  right after installing.
+license: GPL-2.0-only
+licenseClass: open-source
+homepage: https://ombi.io/
+source: https://github.com/Ombi-app/Ombi
+icon: icon.svg
+categories: [media]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Ombi is served with HTTPS, such as requests.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit creates the administrator, anyone who reaches Ombi can do that, so open it yourself
+      right after installing. The people who ask for things sign in to Ombi itself, so keep it open to everyone
+      unless they all have accounts on the panel.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Ombi's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Ombi shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: ombi
+      description: Ombi media requests
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/ombi
+      image: ghcr.io/linuxserver/ombi:4.53.10
+      digest: sha256:b779b2a5593bc3a79f51aa5a25bcb7b88cc321cf3d6189167b6e47a915ae1ddc
+      updates: {policy: manual}
+      env:
+        TZ: "${inputs.timezone}"
+      volumes:
+        - {name: config, path: /config}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:3579/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 3579
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Ombi updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Ombi itself is kept, still running, with its users, their requests and
+    its settings. It stays on the Containers page, where you can stop it, or remove it, which deletes its data
+    after a snapshot; until then Ombi can't be installed again.
+tests:
+  inputs: {domain: requests.example.test}
+  timeoutSeconds: 600

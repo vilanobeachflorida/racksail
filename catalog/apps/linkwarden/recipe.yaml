@@ -1,0 +1,133 @@
+format: 1
+kind: app
+id: linkwarden
+name: Linkwarden
+# renovate: datasource=docker depName=ghcr.io/linkwarden/linkwarden extractVersion=^v(?<version>.+)$
+version: "2.17.0"
+summary: Collects, sorts and archives the web pages you want to keep, alone or with a team.
+description: >-
+  Linkwarden saves links into collections with tags and keeps a copy of each page as a screenshot, a PDF and
+  a readable text, so it is still there when the page is gone. You can highlight and annotate, share
+  collections and work on them together. It has browser extensions and phone apps. Racksail runs its
+  official image with a PostgreSQL database of its own. Anyone who can open it can create an account and the
+  first one is the administrator's, so sign up right after installing; to stop more sign-ups, set
+  NEXT_PUBLIC_DISABLE_REGISTRATION to true in the app's variables.
+license: AGPL-3.0-only
+licenseClass: open-source
+homepage: https://linkwarden.app/
+source: https://github.com/linkwarden/linkwarden
+icon: icon.svg
+categories: [bookmarks, documents]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 2048, diskMB: 4096}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Linkwarden is served with HTTPS, such as links.example.com. Linkwarden signs people in only at this address.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Anyone who reaches Linkwarden can create an account, so only people signed in to the panel can open it
+      unless you choose otherwise. Choose Linkwarden's own sign-in for its phone apps and browser extensions,
+      which can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Linkwarden's own sign-in"}
+  - name: authSecret
+    type: secret
+    label: Session key
+    description: >-
+      What Linkwarden signs its sessions with. Use letters and digits only, at least 32 of them, such as openssl
+      rand -hex 32 prints.
+    required: true
+    pattern: "[A-Za-z0-9]{32,128}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Linkwarden's own PostgreSQL. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: linkwarden
+      description: Linkwarden and its database
+  - name: database
+    kind: containers.app
+    spec:
+      name: linkwarden-postgres
+      description: Linkwarden's PostgreSQL
+      # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
+      image: postgres:17.12-alpine
+      digest: sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        POSTGRES_USER: linkwarden
+        POSTGRES_DB: linkwarden
+      secretEnv: "POSTGRES_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [POSTGRES_PASSWORD]
+      volumes:
+        - {name: postgres, path: /var/lib/postgresql/data}
+      healthCheck:
+        shell: pg_isready --dbname=linkwarden --username=linkwarden || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: linkwarden
+      description: Linkwarden bookmarks and archive
+      # renovate: datasource=docker depName=ghcr.io/linkwarden/linkwarden
+      image: ghcr.io/linkwarden/linkwarden:v2.17.0
+      digest: sha256:7c11fde57d1a0c819b6de0079966eba3a33584d718464af7dacde22bd470ae46
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        NEXTAUTH_URL: "https://${inputs.domain}/api/v1/auth"
+        STORAGE_FOLDER: data
+      secretEnv: "DATABASE_URL=postgresql://linkwarden:${inputs.dbPassword}@linkwarden-postgres:5432/linkwarden\nNEXTAUTH_SECRET=${inputs.authSecret}"
+      secretEnvNames: [DATABASE_URL, NEXTAUTH_SECRET]
+      volumes:
+        - {name: data, path: /data/data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://127.0.0.1:3000/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 300
+      web:
+        port: 3000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Linkwarden updates its database when a new version starts, so its data is snapshotted first, and restoring
+    that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Linkwarden and its database are kept, still running, with your links
+    and the copies of their pages, and so is the network they join. They stay on the Containers page, where you
+    can stop them, or remove them, which deletes their data after a snapshot; until then Linkwarden can't be
+    installed again.
+tests:
+  inputs:
+    domain: links.example.test
+    authSecret: 4d8ae1f6073b4c25b9e7f1a2d6c83054
+    dbPassword: N1ghtTrainToLisbon26
+  timeoutSeconds: 600

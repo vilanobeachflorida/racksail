@@ -1,0 +1,114 @@
+format: 1
+kind: app
+id: grafana
+name: Grafana
+# renovate: datasource=docker depName=grafana/grafana
+version: "13.4.0"
+summary: Dashboards and alerts for the measurements you keep in Prometheus, InfluxDB, databases and more.
+description: >-
+  Grafana draws dashboards from wherever your measurements are: Prometheus, InfluxDB, PostgreSQL, MySQL and
+  many others, and tells you when one crosses a line. Racksail runs the official image of its open source
+  edition, with the administrator you choose here, and keeps your dashboards in the app's data. Add your
+  sources under Connections: the server's other apps are found by name, such as http://prometheus:9090,
+  which is also in the marketplace.
+license: AGPL-3.0-only
+licenseClass: open-source
+homepage: https://grafana.com/oss/grafana/
+source: https://github.com/grafana/grafana
+icon: icon.svg
+categories: [monitoring, dashboard, analytics]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 2048}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Grafana is served with HTTPS, such as grafana.example.com. Grafana puts this address in its links
+      and its alerts.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Grafana can read everything its sources hold, so only people signed in to the panel can open it unless you
+      choose otherwise. Choose Grafana's own sign-in for people without an account on the panel and for programs
+      that use its API, which can't get past the panel's.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Grafana's own sign-in"}
+  - name: adminUser
+    type: string
+    label: Username
+    description: The name you sign in to Grafana with. Use letters and digits only.
+    default: admin
+    pattern: "[A-Za-z0-9]{1,32}"
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to Grafana with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: grafana
+      description: Grafana dashboards
+      # renovate: datasource=docker depName=grafana/grafana
+      image: grafana/grafana:13.4.0
+      digest: sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+      updates: {policy: manual}
+      # The app's volumes are root's when made, and the image runs Grafana as
+      # grafana, 472, who couldn't write to them. The container starts as root
+      # instead, gives that user what root owns there, and only then starts
+      # Grafana as that user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          find /var/lib/grafana -user 0 -exec chown -h 472:0 {} +
+          exec su -s /bin/sh -c 'exec "$0" "$@"' -- grafana "$@"
+        - grafana
+      command: [/run.sh]
+      # The administrator is only made when Grafana first starts. After that,
+      # the account is changed in Grafana itself.
+      env:
+        GF_SERVER_ROOT_URL: "https://${inputs.domain}/"
+        GF_SECURITY_ADMIN_USER: "${inputs.adminUser}"
+        GF_ANALYTICS_REPORTING_ENABLED: "false"
+      secretEnv: "GF_SECURITY_ADMIN_PASSWORD=${inputs.adminPassword}"
+      secretEnvNames: [GF_SECURITY_ADMIN_PASSWORD]
+      volumes:
+        - {name: data, path: /var/lib/grafana}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:3000/api/health || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 3000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /api/health
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Grafana updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Grafana itself is kept, still running, with your dashboards, its
+    sources and its users. It stays on the Containers page, where you can stop it, or remove it, which deletes
+    its data after a snapshot; until then Grafana can't be installed again.
+tests:
+  inputs: {domain: grafana.example.test, adminPassword: Lanterns7Harbour}
+  timeoutSeconds: 600

@@ -1,0 +1,86 @@
+format: 1
+kind: app
+id: mailpit
+name: Mailpit
+# renovate: datasource=docker depName=ghcr.io/axllent/mailpit extractVersion=^v(?<version>.+)$
+version: "1.35.1"
+summary: Catches the mail your sites and apps send while you test them, and shows it instead of delivering it.
+description: >-
+  Mailpit stands in for a mail server while you develop: whatever is sent to it stays with it, and you read
+  it in the browser, with its HTML, its attachments and how it would fare with mail programs and spam
+  filters. No real person ever gets a test message. The server's other apps send to mailpit on port 1025,
+  and its sites to 127.0.0.1 on the same port; any username and password will do. Racksail runs its official
+  image. It keeps the last 500 messages.
+license: MIT
+licenseClass: open-source
+homepage: https://mailpit.axllent.org/
+source: https://github.com/axllent/mailpit
+icon: icon.svg
+categories: [developer-tools, mail]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 128, diskMB: 256}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Mailpit is served with HTTPS, such as mailpit.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Mailpit has no accounts, so only people signed in to the panel can open it unless you choose otherwise.
+      Everyone who opens it reads all the mail it caught.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, without signing in"}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: mailpit
+      description: Mailpit test mailbox
+      # renovate: datasource=docker depName=ghcr.io/axllent/mailpit
+      image: ghcr.io/axllent/mailpit:v1.35.1
+      digest: sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+      updates: {policy: manual}
+      env:
+        MP_DATABASE: /data/mailpit.db
+        # Apps that insist on signing in to a mail server can do so with any
+        # name and password.
+        MP_SMTP_AUTH_ACCEPT_ANY: "true"
+        MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+      # A mailbox for tests gets mail from the server's own sites and apps,
+      # not from the world, so its port is only open to the server itself.
+      ports:
+        - {name: smtp, container: 1025, host: 1025, protocol: tcp, open: false}
+      # It holds messages from tests, which nobody needs a backup of.
+      volumes:
+        - {name: data, path: /data, excludeFromBackups: true}
+      healthCheck:
+        command: [/mailpit, readyz]
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+      web:
+        port: 8025
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /livez
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Mailpit updates its database when a new version starts. It only holds messages from tests.
+uninstall:
+  keepData: true
+  notes: >-
+    Mailpit holds only messages from tests, so uninstalling removes it whole, and it can be installed again at
+    any time.
+tests:
+  inputs: {domain: mailpit.example.test}
+  timeoutSeconds: 600

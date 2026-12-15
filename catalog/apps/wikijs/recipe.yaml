@@ -1,0 +1,160 @@
+format: 1
+kind: app
+id: wikijs
+name: Wiki.js
+# renovate: datasource=docker depName=ghcr.io/requarks/wiki
+version: "3.10.0"
+summary: A modern wiki with several editors, search, page history and fine control over who sees what.
+description: >-
+  Wiki.js holds what your team or household knows: pages written in Markdown or in a visual editor, with
+  history, comments, search and control over who may read or change what. It can also keep a copy of every
+  page in a Git repository. A new wiki shows nothing to people without an account until you let its guests
+  read. Racksail runs its official image, with the administrator you choose here and a PostgreSQL database
+  of its own, where pages and files are kept unless you send them elsewhere under Storage. After your first
+  sign-in, go to Security in the administration area and turn on Trust X-Forwarded-* Proxy Headers: until
+  then Wiki.js takes all its visitors for one, so a stranger's wrong passwords can keep everyone from
+  signing in for a while. To bring over a wiki of version 2, update it to the newest 2.5, export it there
+  for Wiki.js 3, and import that file here.
+license: AGPL-3.0-only
+licenseClass: open-source
+homepage: https://js.wiki/
+source: https://github.com/requarks/wiki
+icon: icon.svg
+categories: [documents, collaboration]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 1024, diskMB: 4096}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Wiki.js is served with HTTPS, such as wiki.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Wiki.js has accounts of its own, and its readers can't get past the panel's sign-in, so it is open to
+      everyone who signs in to it unless you choose otherwise.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Wiki.js's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: adminEmail
+    type: email
+    label: Email address
+    description: The address you sign in to Wiki.js with.
+    required: true
+  - name: adminPassword
+    type: password
+    label: Password
+    description: The password you sign in to Wiki.js with. Use letters and digits only, at least 8 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{8,72}"
+  - name: dbPassword
+    type: secret
+    label: Database password
+    description: The password of Wiki.js's own PostgreSQL. Use letters and digits only, at least 16 of them.
+    required: true
+    pattern: "[A-Za-z0-9]{16,128}"
+resources:
+  - name: network
+    kind: containers.network
+    spec:
+      name: wikijs
+      description: Wiki.js and its PostgreSQL
+  - name: database
+    kind: containers.app
+    spec:
+      name: wikijs-postgres
+      description: Wiki.js's PostgreSQL
+      # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
+      image: postgres:17.12-alpine
+      digest: sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      env:
+        POSTGRES_USER: wikijs
+        POSTGRES_DB: wikijs
+      secretEnv: "POSTGRES_PASSWORD=${inputs.dbPassword}"
+      secretEnvNames: [POSTGRES_PASSWORD]
+      volumes:
+        - {name: postgres, path: /var/lib/postgresql/data}
+      healthCheck:
+        shell: pg_isready --dbname=wikijs --username=wikijs || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+    dependsOn: [network]
+  - name: app
+    kind: containers.app
+    spec:
+      name: wikijs
+      description: Wiki.js wiki
+      # renovate: datasource=docker depName=ghcr.io/requarks/wiki
+      image: ghcr.io/requarks/wiki:3.10.0
+      digest: sha256:47cb6f7c5020042ff7d073060338f7a916887e3d28e07ca6cfc4d4fdd3a7ad27
+      updates: {policy: manual}
+      network: {mode: network, network: "${resources.network.id}"}
+      # The app's volumes are root's when made, and the image runs Wiki.js as
+      # node, 1000, who couldn't write to them. The container starts as root
+      # instead, gives that user what root owns there, and only then starts
+      # Wiki.js as that user.
+      user: "0"
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          find /wiki/data/content -user 0 -exec chown -h 1000:1000 {} +
+          exec setpriv --reuid 1000 --regid 1000 --clear-groups -- "$@"
+        - wikijs
+      command: [tini, -s, "--", node, --no-experimental-webstorage, backend]
+      env:
+        HOME: /home/node
+        DB_HOST: wikijs-postgres
+        DB_PORT: "5432"
+        DB_USER: wikijs
+        DB_NAME: wikijs
+        ADMIN_EMAIL: "${inputs.adminEmail}"
+      secretEnv: "DB_PASS=${inputs.dbPassword}\nADMIN_PASS=${inputs.adminPassword}"
+      secretEnvNames: [DB_PASS, ADMIN_PASS]
+      # Only what its storage option for local files is given, if anyone turns
+      # that on.
+      volumes:
+        - {name: content, path: /wiki/data/content}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://127.0.0.1:3000/_ready || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 180
+      web:
+        port: 3000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /_ready
+    dependsOn: [network, database]
+health:
+  - {type: resource, target: database, timeoutSeconds: 300}
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Wiki.js updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Wiki.js and its PostgreSQL are kept, still running, with your pages,
+    your files and its users, and so is the network they join. They stay on the Containers page, where you can
+    stop them, or remove them, which deletes their data after a snapshot; until then Wiki.js can't be installed
+    again.
+tests:
+  inputs:
+    domain: wiki.example.test
+    adminEmail: owner@example.test
+    adminPassword: Lanterns7Harbour
+    dbPassword: N1ghtTrainToLisbon26
+  timeoutSeconds: 600

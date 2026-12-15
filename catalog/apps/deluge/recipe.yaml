@@ -1,0 +1,124 @@
+format: 1
+kind: app
+id: deluge
+name: Deluge
+# renovate: datasource=docker depName=ghcr.io/linuxserver/deluge
+version: "2.2.0"
+summary: A BitTorrent client that grows with plugins, run from your browser or by apps such as Radarr and Sonarr.
+description: >-
+  Deluge downloads and shares torrents, with plugins for labels, schedules and more. Add them on its page,
+  or let Radarr, Sonarr and the like do that, and they land in downloads/complete on your media share.
+  Torrents share what you download with others while you download it and afterwards, so what you put in it
+  is your own responsibility. Racksail runs LinuxServer's image, the one most people use, since Deluge
+  publishes none of its own. The image also holds UnRAR, which unpacks RAR files: anyone may use it for
+  that, but its license isn't an open source one, so Racksail asks you to accept it. The password is deluge
+  at first and everyone knows it, so change it the first time you sign in, when Deluge offers to. The
+  server's other apps reach it at http://deluge:8112. For good speeds, let port 58946, TCP and UDP, through
+  your router to the server.
+license: GPL-3.0-or-later AND LicenseRef-UnRAR
+licenseClass: free-to-use
+homepage: https://deluge-torrent.org/
+source: https://github.com/deluge-torrent/deluge
+icon: icon.svg
+categories: [downloads, media]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: media
+    type: resource
+    kind: shares.share
+    label: Media share
+    description: >-
+      The file share with your media, at /data. Choose the same one for your other media and download apps, so
+      they all find a file at the same path.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Deluge is served with HTTPS, such as deluge.example.com. Leave it empty for a temporary name under
+      the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Deluge starts with a password everyone knows, so only people signed in to the panel can open it unless you
+      choose otherwise. Choose Deluge's own sign-in only once you have changed that password.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, through Deluge's own sign-in"}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Deluge shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: deluge
+      description: Deluge downloader
+      # renovate: datasource=docker depName=ghcr.io/linuxserver/deluge
+      image: ghcr.io/linuxserver/deluge:2.2.0
+      digest: sha256:9ec59d3d46e51240159e147aa7c54769573c5f7e30163b0f6a6818c9992c4f8c
+      updates: {policy: manual}
+      # The share's files belong to the shares' group, whose number is the
+      # server's own, so it is read from the share and given to the image's
+      # /init as PGID, the group it runs Deluge in. Before its first start
+      # Deluge also gets the image's first settings, with its downloads on the
+      # share, where the other apps find them, and one port of its own rather
+      # than one it picks.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          PGID=$(stat -c %g /data)
+          export PGID
+          if [ ! -e /config/core.conf ]; then
+            sed -e 's|"/downloads"|"/data/downloads/complete"|' -e 's|"random_port": true|"random_port": false|' \
+              -e '/"listen_ports": \[/,/\]/s|[0-9][0-9]*|58946|' /defaults/core.conf > /config/core.conf
+          fi
+          exec "$@"
+        - deluge
+      command: [/init]
+      env:
+        TZ: "${inputs.timezone}"
+        UMASK: "002"
+      ports:
+        - {name: torrents, container: 58946, host: 58946, protocol: tcp, open: true}
+        - {name: torrents-udp, container: 58946, host: 58946, protocol: udp, open: true}
+      volumes:
+        - {name: config, path: /config}
+        - {type: share, share: "${inputs.media}", path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:8112/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 120
+      web:
+        port: 8112
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Deluge updates its settings and its list of torrents when a new version starts, so its data is snapshotted
+    first, and restoring that snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Deluge itself is kept, still running, with your torrents and its
+    settings. It stays on the Containers page, where you can stop it, or remove it, which deletes its data after
+    a snapshot; until then Deluge can't be installed again. The media share belongs to the Shares module and is
+    kept either way.
+tests:
+  inputs: {media: share_02dsnm0c0qfvpg2evsx7xdbe00, domain: deluge.example.test}
+  timeoutSeconds: 600

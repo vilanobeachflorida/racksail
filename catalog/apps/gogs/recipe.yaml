@@ -1,0 +1,129 @@
+format: 1
+kind: app
+id: gogs
+name: Gogs
+# renovate: datasource=docker depName=gogs/gogs
+version: "0.14.4"
+summary: The smallest way to host your own Git repositories, for servers with little to spare.
+description: >-
+  Gogs hosts Git repositories with issues, pull requests and a wiki, and needs so little that it runs on the
+  smallest of servers. Racksail runs its official image, with the repositories, its SQLite database and its
+  settings in the app's data, and Git over SSH on a port of its own. Open the address right after installing
+  to finish its setup page, which has the database, the addresses and the SSH port filled in already, and
+  create the administrator under Admin Account Settings there: until then, anyone who reaches the address
+  could. Nobody else can register unless you allow it on that page. Gitea and Forgejo, also in the
+  marketplace, grew out of Gogs and do more.
+license: MIT
+licenseClass: open-source
+homepage: https://gogs.io/
+source: https://github.com/gogs/gogs
+icon: icon.svg
+categories: [developer-tools, git]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 256, diskMB: 1024}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Gogs is served with HTTPS, such as gogs.example.com. Clone addresses name it.
+    required: true
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Until its first visit finishes its setup, anyone who reaches Gogs can do that, so open it yourself right
+      after installing. Git and the apps that work with it can't get past the panel's sign-in, so keep it open
+      to everyone unless only people with an account on the panel use it.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Gogs's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: sshPort
+    type: integer
+    label: SSH port
+    description: The port Git over SSH listens on, which clone addresses name. It is open to everyone.
+    default: 2224
+    min: 1024
+    max: 65535
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone Gogs shows times in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: gogs
+      description: Gogs Git hosting
+      # renovate: datasource=docker depName=gogs/gogs
+      image: gogs/gogs:0.14.4
+      digest: sha256:ad893b78298754fe83010b3fa3cfe6b3f6cf42dfb8944fdb42c9a75e7420056b
+      updates: {policy: manual}
+      # Gogs takes no settings from variables, and its setup page starts from
+      # what its settings file says, so a new Gogs gets one with its addresses
+      # and its SSH port, as clone addresses name them. With registration off,
+      # the page insists on an administrator.
+      entrypoint:
+        - /bin/sh
+        - -c
+        - |-
+          set -e
+          conf=/data/gogs/conf/app.ini
+          if [ ! -e "$conf" ]; then
+            mkdir -p "${conf%/*}"
+            cat > "$conf" <<END
+          [server]
+          DOMAIN = $GOGS_DOMAIN
+          EXTERNAL_URL = https://$GOGS_DOMAIN/
+          SSH_PORT = $GOGS_SSH_PORT
+
+          [database]
+          TYPE = sqlite3
+
+          [auth]
+          DISABLE_REGISTRATION = true
+          END
+          fi
+          exec "$@"
+        - gogs
+      command: [/app/gogs/docker/start.sh, /usr/bin/s6-svscan, /app/gogs/docker/s6/]
+      env:
+        TZ: "${inputs.timezone}"
+        SOCAT_LINK: "false"
+        GOGS_DOMAIN: "${inputs.domain}"
+        GOGS_SSH_PORT: "${inputs.sshPort}"
+      # OpenSSH listens on 22 in the container.
+      ports:
+        - {name: ssh, container: 22, host: "${inputs.sshPort}", protocol: tcp, open: true}
+      volumes:
+        - {name: data, path: /data}
+      healthCheck:
+        shell: curl -fsS -o /dev/null http://localhost:3000/ || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+        startPeriodSeconds: 60
+      web:
+        port: 3000
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Gogs updates its database when a new version starts, so its data is snapshotted first, and restoring that
+    snapshot is the way back to the version before.
+uninstall:
+  keepData: true
+  notes: >-
+    Unless you choose to remove the data, Gogs itself is kept, still running, with your repositories, its
+    database and its settings. It stays on the Containers page, where you can stop it, or remove it, which
+    deletes its data after a snapshot; until then Gogs can't be installed again.
+tests:
+  inputs: {domain: gogs.example.test}
+  timeoutSeconds: 600
