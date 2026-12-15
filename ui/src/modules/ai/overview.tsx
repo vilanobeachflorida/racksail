@@ -195,7 +195,12 @@ function Overview() {
               <CardContent className="flex flex-wrap gap-1">
                 {(data.models ?? []).map((c) => (
                   <Badge key={c.ref} variant={c.default ? "accent" : "neutral"}>
-                    <span className="font-mono">{c.ref}</span>
+                    {/* A local model goes by its title, as the dock names it. */}
+                    {c.local && c.title ? (
+                      intl.formatMessage(m("ai.model.local"), { name: c.title })
+                    ) : (
+                      <span className="font-mono">{c.ref}</span>
+                    )}
                   </Badge>
                 ))}
               </CardContent>

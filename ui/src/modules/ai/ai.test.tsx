@@ -1520,6 +1520,39 @@ describe("the local models", () => {
     expect(screen.queryByText(/llama\.cpp -/)).not.toBeInTheDocument();
   });
 
+  it("name a local model by its title on the overview", async () => {
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/ai",
+      api: api({
+        "GET /api/v1/ai/status": () =>
+          json({
+            ...status,
+            models: [
+              {
+                ref: "openai/gpt-4o-mini",
+                provider: "openai",
+                model: "gpt-4o-mini",
+                default: true,
+              },
+              {
+                ref: "local/qwen3-4b",
+                provider: "local",
+                model: "qwen3-4b",
+                title: "Qwen3 4B",
+                local: true,
+              },
+            ],
+          }),
+      }),
+    });
+    const main = await screen.findByRole("main");
+    expect(await within(main).findByText("Local model Qwen3 4B")).toBeInTheDocument();
+    expect(within(main).getByText("openai/gpt-4o-mini")).toBeInTheDocument();
+    expect(within(main).queryByText("local/qwen3-4b")).not.toBeInTheDocument();
+  });
+
   it("show the model answering and this month's tokens on the home screen", async () => {
     renderShell({ modules: [ai], messages, path: "/", api: api() });
     expect(await screen.findByText("Answers with gpt-4o-mini")).toBeInTheDocument();
