@@ -36,7 +36,7 @@ func waitingServer(t *testing.T) (*sim.Machine, *agent.Local, []system.Disk) {
 	call(t, agent.EnsureFilesystem, c, agent.FilesystemInput{Devices: []string{diskA, diskB}, Type: "btrfs", Label: "rs0123456789",
 		Profiles: system.BtrfsProfiles{Data: "raid1", Metadata: "raid1"}})
 	call(t, agent.EnsurePoolMount, c, agent.PoolMountInput{Name: "tank", Description: "Racksail pool tank", Source: diskA, FSType: "btrfs", Options: []string{"noatime"}})
-	call(t, agent.MoveServerData, c, agent.ServerDataInput{Pool: "tank"})
+	call(t, agent.MoveServerData, c, agent.MoveServerDataInput{ServerDataInput: agent.ServerDataInput{Pool: "tank"}})
 	disks, err := m.Backend().Disks.List(t.Context())
 	if err != nil {
 		t.Fatal(err)

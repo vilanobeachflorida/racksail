@@ -3,6 +3,7 @@ package stick_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -113,13 +114,7 @@ func (p *panel) inbox() []string {
 
 func (p *panel) usePool(pool store.ID) (*changeset.ChangeSet, error) {
 	p.t.Helper()
-	input, err := json.Marshal(stick.UsePoolInput{Pool: pool})
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	return p.Submit(p.t, changeset.Request{Title: "Move the data", Changes: []changeset.Change{{
-		Op: changeset.OpAction, Kind: stick.Kind.Name(), ID: p.sticks()[0].ID, Action: "use_pool", Input: input,
-	}}})
+	return p.act("use_pool", stick.UsePoolInput{Pool: pool})
 }
 
 func (p *panel) makePool(spec storage.PoolSpec) store.ID {
@@ -184,6 +179,105 @@ func TestUsePool(t *testing.T) {
 	}
 	if _, err := p.usePool(tank); !stick.ErrSamePool.Is(err) {
 		t.Errorf("moving where the data is: %v", err)
+	}
+}
+
+// leave puts the data of a server that ran from another stick on a pool, as
+// it is when that stick broke. version is the Racksail it had; without
+// settings, they are lost.
+func (p *panel) leave(pool, name, version string, settings bool) {
+	p.t.Helper()
+	files, data := p.Machine.Backend().Files, "/mnt/racksail/"+pool+"/"+usb.DataFolder
+	write := func(name string, content []byte) {
+		p.t.Helper()
+		if err := files.WriteFile(p.t.Context(), data+"/"+name, content, 0o600, system.Owner{}); err != nil {
+			p.t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{data, data + "/settings"} {
+		if err := files.Mkdir(p.t.Context(), dir, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			p.t.Fatal(err)
+		}
+	}
+	write("versions.json", []byte(`{"database": "`+version+`"}`))
+	if !settings {
+		return
+	}
+	cfg, err := usb.Config{Admin: "anna", Pool: &usb.Pool{Name: pool, Type: usb.PoolBtrfs, FSType: "btrfs", UUID: "0c3f5a6e-1111-4222-8333-444455556666"}}.Encode()
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	packed, err := usb.Pack([]usb.Entry{{Path: "/etc/hostname", Mode: 0o644, Data: []byte(name + "\n")}, {Path: usb.ConfigFile, Mode: 0o644, Data: cfg}})
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	write("settings/"+usb.Named(3, packed), packed)
+}
+
+// A new stick takes the place of one that broke: the server whose data is on
+// a pool comes back, or a new one begins beside its data.
+func TestBringBack(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// version is what the server had, and settings whether they are there.
+		version  string
+		settings bool
+		refused  i18n.Code
+	}{
+		{"works", "1.0.0", true, ""},
+		{"newer", "99.0.0", true, "stick.server_newer"},
+		{"damaged", "1.0.0", false, "stick.server_damaged"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newPanel(t, sim.Options{Stick: true})
+			p.TurnOn(t, "storage")
+			tank := p.makePool(storage.PoolSpec{Name: "tank", Type: storage.TypeBtrfs, Layout: "raid1", Disks: []storage.PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
+			bring := func() (*changeset.ChangeSet, error) {
+				return p.act("bring_back", stick.BringBackInput{Pool: tank})
+			}
+			if _, err := bring(); !stick.ErrNoServer.Is(err) {
+				t.Errorf("bringing nobody back: %v", err)
+			}
+			p.leave("tank", "nas", tt.version, tt.settings)
+			pools, err := p.service.Pools(t.Context())
+			if err != nil || len(pools) != 1 || pools[0].Server == nil || pools[0].Usable || pools[0].Problem == nil || pools[0].Problem.Code != "stick.other_server" {
+				t.Fatalf("the pools: %+v (%v)", pools, err)
+			}
+			if tt.settings && pools[0].Server.Name != "nas" {
+				t.Errorf("the pool has the data of %+v", pools[0].Server)
+			}
+			if _, err := p.usePool(tank); !stick.ErrOther.Is(err) {
+				t.Errorf("taking the place of another server: %v", err)
+			}
+
+			cs, err := bring()
+			if tt.refused != "" {
+				if e := i18n.From(err); err == nil || e.Code != tt.refused {
+					t.Errorf("bringing it back: %v", err)
+				}
+				// A new server can begin all the same.
+				cs, err := p.act("use_pool", stick.UsePoolInput{Pool: tank, Instead: true})
+				if err != nil || cs.State != changeset.StateApplied {
+					t.Fatalf("beginning beside it: %+v (%v)", cs, err)
+				}
+				p.look()
+				if st := p.sticks()[0].Status; st.Data != stick.DataPool || st.Pool != "tank" {
+					t.Errorf("after the move: %+v", st)
+				}
+				return
+			}
+			if err != nil || cs.State != changeset.StateApplied {
+				t.Fatalf("bringing it back: %+v (%v)", cs, err)
+			}
+			p.Machine.Reboot()
+			p.look()
+			if st := p.sticks()[0].Status; st.Data != stick.DataPool || st.Pool != "tank" || st.Admin != "anna" {
+				t.Errorf("the next start: %+v", st)
+			}
+			if _, err := bring(); !stick.ErrHasData.Is(err) {
+				t.Errorf("bringing it back again: %v", err)
+			}
+		})
 	}
 }
 

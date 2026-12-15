@@ -9660,6 +9660,39 @@
         ],
         "type": "object"
       },
+      "FoundServer": {
+        "additionalProperties": false,
+        "properties": {
+          "damaged": {
+            "description": "Whether its settings are missing or can't be read, so that it can't be brought back",
+            "type": "boolean"
+          },
+          "lastUsed": {
+            "description": "When its panel ran last",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "The server's host name",
+            "type": "string"
+          },
+          "newer": {
+            "description": "Whether its data needs a newer Racksail than the one on this stick",
+            "type": "boolean"
+          },
+          "racksail": {
+            "description": "The version of Racksail it ran last",
+            "examples": [
+              "1.2.3"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "FreezeInput": {
         "additionalProperties": false,
         "properties": {
@@ -15303,6 +15336,27 @@
         ],
         "type": "object"
       },
+      "MoveServerDataInput": {
+        "additionalProperties": false,
+        "properties": {
+          "instead": {
+            "description": "When the pool has the data of another server that ran from a USB stick, give that another name and go on; without it such a pool is refused",
+            "type": "boolean"
+          },
+          "mount": {
+            "description": "The name in /mnt/racksail of the file system that holds the data, when it isn't the pool's",
+            "type": "string"
+          },
+          "pool": {
+            "description": "The pool's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pool"
+        ],
+        "type": "object"
+      },
       "MoverInput": {
         "additionalProperties": false,
         "properties": {
@@ -19730,6 +19784,16 @@
         "required": [
           "username"
         ],
+        "type": "object"
+      },
+      "ServerOnPool": {
+        "additionalProperties": false,
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/FoundServer",
+            "description": "The server whose data is on the pool; none when there is no such data"
+          }
+        },
         "type": "object"
       },
       "ServiceSpec": {
@@ -25387,6 +25451,119 @@
           }
         },
         "summary": "Install Debian onto the new system",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/BringServerBack": {
+      "post": {
+        "description": "On a server that runs from a USB stick and keeps nothing yet, writes the settings of the server whose data is on a pool to the stick, and restarts a few seconds later: as that server, with its name, network, login and data. What the server had in memory until then is gone. The pool must be mounted.",
+        "operationId": "BringServerBack",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerDataInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Start the server whose data is on a pool",
         "tags": [
           "core"
         ]
@@ -31257,6 +31434,119 @@
         ]
       }
     },
+    "/v1/ops/FindServer": {
+      "post": {
+        "description": "On a server that runs from a USB stick, says whether a pool it has mounted holds the data of a server that ran from a stick, and which: its name, the version of Racksail it had, and when it ran last. The pool with the server's own data isn't one.",
+        "operationId": "FindServer",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerDataInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerOnPool"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Look for another server's data on a pool",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/FormatDevice": {
       "post": {
         "operationId": "FormatDevice",
@@ -34973,7 +35263,7 @@
     },
     "/v1/ops/MoveServerData": {
       "post": {
-        "description": "On a server that runs from a USB stick, puts Racksail's database, the services' data, logs and everything else that has to last on a pool: a few seconds later every service stops, the data is copied into a folder of its own on the pool, the stick's settings name the pool, and the server restarts. When that fails the data stays where it was and the services start again. The pool must be mounted, unencrypted and have room, and can't have another server's data.",
+        "description": "On a server that runs from a USB stick, puts Racksail's database, the services' data, logs and everything else that has to last on a pool: a few seconds later every service stops, the data is copied into a folder of its own on the pool, the stick's settings name the pool, and the server restarts. When that fails the data stays where it was and the services start again. The pool must be mounted, unencrypted and have room. Another server's data on it is only set aside when asked to.",
         "operationId": "MoveServerData",
         "parameters": [
           {
@@ -35000,7 +35290,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ServerDataInput"
+                "$ref": "#/components/schemas/MoveServerDataInput"
               }
             }
           },

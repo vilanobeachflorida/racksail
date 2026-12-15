@@ -69,7 +69,7 @@ func newStickServer(t *testing.T, g *github) *server {
 	if _, err := agent.EnsurePoolMount.Call(ctx, c, agent.PoolMountInput{Name: "tank", Description: "Racksail pool tank", Source: "/dev/disk/by-id/ata-SIM_HDD_4TB_H0001", FSType: "btrfs", Options: []string{"noatime"}}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := agent.MoveServerData.Call(ctx, c, agent.ServerDataInput{Pool: "tank"}, agent.CallOptions{}); err != nil {
+	if _, err := agent.MoveServerData.Call(ctx, c, agent.MoveServerDataInput{ServerDataInput: agent.ServerDataInput{Pool: "tank"}}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	s := newServerOn(t, g, m, "1.0.0", nil)

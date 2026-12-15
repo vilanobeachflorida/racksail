@@ -21,6 +21,8 @@ POST /v1/ops/AssembleArray in ?Racksail-Owner ?check name readOnly uuid!
 POST /v1/ops/AssembleArray out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/BootstrapDebian in ?Racksail-Owner ?check arch! components mirrors! packages! securityMirror! suite!
 POST /v1/ops/BootstrapDebian out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! mirror
+POST /v1/ops/BringServerBack in ?Racksail-Owner ?check mount pool!
+POST /v1/ops/BringServerBack out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/BurnInStatus in ?Racksail-Owner ?check name!
 POST /v1/ops/BurnInStatus out badBlocks! finished pass pattern percent! started state!
 POST /v1/ops/CancelReboot in ?Racksail-Owner ?check
@@ -125,6 +127,8 @@ POST /v1/ops/ExtractArchive in ?Racksail-Owner ?check archive! dest! format! max
 POST /v1/ops/ExtractArchive out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! stats! stats.bytes! stats.dirs! stats.files! stats.links! stats.skipped
 POST /v1/ops/FilesystemUsage in ?Racksail-Owner ?check mount!
 POST /v1/ops/FilesystemUsage out data devices freeBytes! metadata missingBytes missingDevices multipleProfiles sizeBytes! usedBytes!
+POST /v1/ops/FindServer in ?Racksail-Owner ?check mount pool!
+POST /v1/ops/FindServer out server server.damaged server.lastUsed server.name! server.newer server.racksail
 POST /v1/ops/FormatDevice in ?Racksail-Owner ?check spec! spec.devices! spec.label spec.profiles spec.profiles.data spec.profiles.metadata spec.type!
 POST /v1/ops/FormatDevice out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/FreezeUnit in ?Racksail-Owner ?check name!
@@ -191,7 +195,7 @@ POST /v1/ops/LookupUser in ?Racksail-Owner ?check name!
 POST /v1/ops/LookupUser out exists! user user.comment user.gid! user.groups user.home! user.locked user.name! user.shell! user.subIds user.subIds.count! user.subIds.start! user.system user.uid!
 POST /v1/ops/MountInstalledSystem in ?Racksail-Owner ?check devices! esp subvolumes! subvolumes[].data subvolumes[].mount! subvolumes[].name! subvolumes[].noCow
 POST /v1/ops/MountInstalledSystem out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
-POST /v1/ops/MoveServerData in ?Racksail-Owner ?check mount pool!
+POST /v1/ops/MoveServerData in ?Racksail-Owner ?check instead mount pool!
 POST /v1/ops/MoveServerData out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/OpenEncryptedDisk in ?Racksail-Owner ?check device! key! mount name! readOnly zpool
 POST /v1/ops/OpenEncryptedDisk out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!

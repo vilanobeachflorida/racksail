@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // Options configure a Service.
@@ -232,6 +233,8 @@ type PoolChoice struct {
 	Usable    bool     `json:"usable" doc:"Whether the server can keep its own data on it"`
 	// Problem says why not.
 	Problem *PoolProblem `json:"problem,omitempty" doc:"Why the server can't keep its own data on it"`
+	// Server is another one whose data is there.
+	Server *usb.FoundServer `json:"server,omitempty" doc:"The server that ran from a USB stick and has its data on the pool: one to bring back, or whose data is set aside first"`
 	// Rotational and ReadOnly are no reason against it, but worth knowing
 	// before.
 	Rotational bool `json:"rotational,omitempty" doc:"Whether the pool has hard disks, which the server's own data keeps awake"`
@@ -254,13 +257,30 @@ func (s *Service) Pools(ctx context.Context) ([]PoolChoice, error) {
 			ID: p.ID, Name: p.Name, Type: p.Type, SizeBytes: p.SizeBytes, FreeBytes: p.FreeBytes,
 			Current: p.Name == facts.DataPool(), Usable: p.Refused == nil, Rotational: p.Rotational, ReadOnly: p.ReadOnly,
 		}
-		if p.Refused != nil {
-			e := i18n.From(p.Refused)
+		refused := p.Refused
+		if c.Usable && !c.Current {
+			found, err := s.serverOn(ctx, p)
+			if err != nil {
+				return nil, err
+			}
+			if c.Server = found; found != nil {
+				c.Usable, refused = false, ErrOther.New("pool", p.Name)
+			}
+		}
+		if refused != nil {
+			e := i18n.From(refused)
 			c.Problem = &PoolProblem{Code: e.Code, Message: e.Message, Params: e.Params}
 		}
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+// serverOn returns the server whose data is on a pool that isn't this
+// one's, or nil.
+func (s *Service) serverOn(ctx context.Context, p capabilities.ServerDataPool) (*usb.FoundServer, error) {
+	out, err := agent.FindServer.Call(ctx, s.opts.Agent, agent.ServerDataInput{Pool: p.Name, Mount: p.Place}, agent.CallOptions{})
+	return out.Server, err
 }
 
 // pools returns the server's pools with what speaks against each.

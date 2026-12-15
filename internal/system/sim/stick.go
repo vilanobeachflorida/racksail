@@ -29,6 +29,7 @@ const (
 
 func init() {
 	RegisterProgram("/usr/bin/du", duProgram)
+	RegisterProgram("/usr/bin/systemctl", unitsProgram)
 	RegisterProgram("/usr/bin/mount", mountProgram)
 	RegisterProgram("/usr/bin/umount", mountProgram)
 	RegisterProgram("/usr/sbin/useradd", userProgram)
@@ -60,6 +61,28 @@ func mountProgram(ctx context.Context, m *Machine, cmd system.Command) (system.O
 		m.mounts = append(m.mounts, system.Mount{Source: from.Source, Target: args[6], FSType: from.FSType, Options: []string{"rw"}})
 	default:
 		return exitWith(1, "%s: the simulated machine doesn't know %s", cmd.Path, strings.Join(args, " "))
+	}
+	m.changed()
+	return system.Output{}, nil
+}
+
+// unitsProgram stops and starts units, as bringing a server back does with
+// those that keep the settings of the one that runs. The agent manages every
+// other unit through the Units of the machine's backend.
+func unitsProgram(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
+	if len(cmd.Args) < 3 || cmd.Args[1] != "--" || !slices.Contains([]string{"stop", "start"}, cmd.Args[0]) {
+		return exitWith(1, "systemctl: the simulated machine doesn't know %s", strings.Join(cmd.Args, " "))
+	}
+	if err := m.lock(ctx); err != nil {
+		return system.Output{}, err
+	}
+	defer m.mu.Unlock()
+	for _, name := range cmd.Args[2:] {
+		if cmd.Args[0] == "start" {
+			m.startUnit(name)
+		} else {
+			m.stopUnit(name)
+		}
 	}
 	m.changed()
 	return system.Output{}, nil
@@ -292,6 +315,48 @@ func (m *Machine) keepImage() error {
 	}
 	m.image = image
 	m.changed()
+	return nil
+}
+
+// becomeOther has a new server start with the settings of another one, when
+// someone wrote those to its stick. The caller holds m.mu.
+func (m *Machine) becomeOther() error {
+	var own usb.Config
+	if n := m.files[usb.ConfigFile]; n != nil {
+		var err error
+		if own, err = usb.ParseConfig(n.data); err != nil {
+			return err
+		}
+	}
+	newest := ""
+	for p := range m.files {
+		if path.Dir(p) == usb.StickDir+"/settings" {
+			newest = max(newest, p)
+		}
+	}
+	if own.Pool != nil || newest == "" {
+		return nil
+	}
+	entries, other, err := usb.Unpack(m.files[newest].data)
+	if err != nil || other.Pool == nil {
+		return err
+	}
+	for p := range m.files {
+		if usb.Kept(p, own.Admin) {
+			delete(m.files, p)
+		}
+	}
+	for _, e := range entries {
+		m.mkdirs(path.Dir(e.Path))
+		m.files[e.Path] = &node{mode: e.Mode, modTime: m.now(), data: e.Data, target: e.Target}
+		if e.Path == "/etc/hostname" {
+			m.hostname = strings.TrimSpace(string(e.Data))
+		}
+	}
+	if name := other.Admin; name != "" {
+		m.groups[name] = &system.Group{Name: name}
+		m.users[name] = &system.User{Name: name, Home: "/home/" + name, Shell: "/bin/bash", Groups: []string{"sudo"}}
+	}
 	return nil
 }
 

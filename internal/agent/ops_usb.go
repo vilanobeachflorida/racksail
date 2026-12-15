@@ -335,19 +335,36 @@ func (in ServerDataInput) Validate() error {
 // panel can say that it does.
 const moveDelay = 3 * time.Second
 
+// soon has systemctl do something in moveDelay. It runs as a unit of its
+// own, since the agent may be among what that stops.
+func soon(ctx context.Context, sys *system.Backend, unit string, args ...string) error {
+	_, err := sys.Exec.Run(ctx, system.Command{Path: progSystemdRun, Args: append([]string{
+		"--unit=" + unit, "--collect", "--quiet", fmt.Sprintf("--on-active=%ds", int(moveDelay.Seconds())), "--timer-property=AccuracySec=1s", progSystemctl,
+	}, args...), Timeout: time.Minute})
+	return err
+}
+
+// MoveServerDataInput says where the data goes, and what becomes of data
+// that is there already.
+type MoveServerDataInput struct {
+	ServerDataInput
+	// Instead sets another server's data aside.
+	Instead bool `json:"instead,omitempty" doc:"When the pool has the data of another server that ran from a USB stick, give that another name and go on; without it such a pool is refused"`
+}
+
 // MoveServerData puts the data of a server that runs from a USB stick on a
 // pool, from memory or from the pool it was on.
-var MoveServerData = Register(Def[ServerDataInput, Result]{
+var MoveServerData = Register(Def[MoveServerDataInput, Result]{
 	Name:    "MoveServerData",
 	Summary: "Move the server's own data to a pool",
 	Description: "On a server that runs from a USB stick, puts Racksail's database, the services' data, logs and everything else that has to last on a pool: " +
 		"a few seconds later every service stops, the data is copied into a folder of its own on the pool, the stick's settings name the pool, and the server " +
-		"restarts. When that fails the data stays where it was and the services start again. The pool must be mounted, unencrypted and have room, and can't " +
-		"have another server's data.",
-	Effects: func(in ServerDataInput) []system.Effect {
+		"restarts. When that fails the data stays where it was and the services start again. The pool must be mounted, unencrypted and have room. Another server's " +
+		"data on it is only set aside when asked to.",
+	Effects: func(in MoveServerDataInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectStorage, Action: "move-server-data", Target: in.Pool, Detail: "the server restarts"}}
 	},
-	Run: func(ctx context.Context, env *Env, in ServerDataInput) (Result, error) {
+	Run: func(ctx context.Context, env *Env, in MoveServerDataInput) (Result, error) {
 		refuse := func(reason string) (Result, error) {
 			return Result{}, ErrConflict.New("op", "MoveServerData", "reason", reason)
 		}
@@ -370,10 +387,12 @@ var MoveServerData = Register(Def[ServerDataInput, Result]{
 		if !whole {
 			return refuse("the pool " + in.Pool + " lacks a disk")
 		}
-		if _, err := sys.Files.Stat(ctx, path.Join(system.DataDisksDir, in.mount(), usb.DataFolder)); err == nil {
-			return refuse("the pool " + in.Pool + " has the data of a server that ran from a USB stick already")
-		} else if !errors.Is(err, system.ErrNotFound) {
+		found, err := usb.FindServer(ctx, sys, pool, path.Join(system.DataDisksDir, in.mount()))
+		if err != nil {
 			return Result{}, err
+		}
+		if found != nil && !in.Instead {
+			return refuse("the pool " + in.Pool + " has the data of a server that ran from a USB stick already")
 		}
 		space, err := sys.Mounts.Usage(ctx, path.Join(system.DataDisksDir, in.mount()))
 		if err != nil {
@@ -390,16 +409,89 @@ var MoveServerData = Register(Def[ServerDataInput, Result]{
 		if env.Check {
 			return Changed(effect), nil
 		}
-		if err := usb.WritePlan(ctx, sys.Files, usb.Plan{Pool: pool}); err != nil {
+		if err := usb.WritePlan(ctx, sys.Files, usb.Plan{Pool: pool, Instead: in.Instead}); err != nil {
 			return Result{}, err
 		}
-		// systemd stops everything else for the move, the agent and the
-		// command that asks for it too, so it runs as a unit of its own.
-		_, err = sys.Exec.Run(ctx, system.Command{Path: progSystemdRun, Args: []string{
-			"--unit=racksail-usb-move-soon", "--collect", "--quiet", fmt.Sprintf("--on-active=%ds", int(moveDelay.Seconds())), "--timer-property=AccuracySec=1s",
-			progSystemctl, "--no-block", "isolate", "--", usb.MoveTarget,
-		}, Timeout: time.Minute})
-		return Changed(effect), err
+		return Changed(effect), soon(ctx, sys, "racksail-usb-move-soon", "--no-block", "isolate", "--", usb.MoveTarget)
+	},
+})
+
+// FindServer looks for the data of a server whose stick broke.
+var FindServer = Register(Def[ServerDataInput, ServerOnPool]{
+	Name:    "FindServer",
+	Summary: "Look for another server's data on a pool",
+	Description: "On a server that runs from a USB stick, says whether a pool it has mounted holds the data of a server that ran from a stick, and which: its name, the " +
+		"version of Racksail it had, and when it ran last. The pool with the server's own data isn't one.",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *Env, in ServerDataInput) (ServerOnPool, error) {
+		own, err := dataPool(ctx, env.System)
+		if err != nil || own != nil && own.MountName() == in.mount() {
+			return ServerOnPool{}, err
+		}
+		pool, _, err := describePool(ctx, env.System, in.Pool, in.mount())
+		if err != nil {
+			return ServerOnPool{}, err
+		}
+		found, err := usb.FindServer(ctx, env.System, pool, path.Join(system.DataDisksDir, in.mount()))
+		return ServerOnPool{Server: found}, err
+	},
+})
+
+// ServerOnPool is the server whose data is on a pool, if any is.
+type ServerOnPool struct {
+	Server *usb.FoundServer `json:"server,omitempty" doc:"The server whose data is on the pool; none when there is no such data"`
+}
+
+// BringServerBack has a new stick start the server whose data is on a pool.
+var BringServerBack = Register(Def[ServerDataInput, Result]{
+	Name:    "BringServerBack",
+	Summary: "Start the server whose data is on a pool",
+	Description: "On a server that runs from a USB stick and keeps nothing yet, writes the settings of the server whose data is on a pool to the stick, and restarts a " +
+		"few seconds later: as that server, with its name, network, login and data. What the server had in memory until then is gone. The pool must be mounted.",
+	Effects: func(in ServerDataInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "bring-server-back", Target: in.Pool, Detail: "the server restarts"}}
+	},
+	Run: func(ctx context.Context, env *Env, in ServerDataInput) (Result, error) {
+		refuse := func(reason string) (Result, error) {
+			return Result{}, ErrConflict.New("op", "BringServerBack", "reason", reason)
+		}
+		sys := env.System
+		st, ok, err := usb.ReadState(ctx, sys.Files)
+		switch {
+		case err != nil:
+			return Result{}, err
+		case !ok:
+			return refuse("this server runs from a disk")
+		case st.Phase != usb.PhaseNew:
+			return refuse("this server has data of its own")
+		}
+		pool, _, err := describePool(ctx, sys, in.Pool, in.mount())
+		if err != nil {
+			return Result{}, err
+		}
+		at := path.Join(system.DataDisksDir, in.mount())
+		found, err := usb.FindServer(ctx, sys, pool, at)
+		switch {
+		case err != nil:
+			return Result{}, err
+		case found == nil:
+			return refuse("the pool " + in.Pool + " has no data of a server that ran from a USB stick")
+		case found.Damaged:
+			return refuse("the settings of the server whose data is on the pool " + in.Pool + " are missing or damaged")
+		case found.Newer:
+			return refuse("the server used Racksail " + found.Racksail + " last, and this stick has " + usb.RacksailVersion(st.Image))
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "bring-server-back", Target: in.Pool, Detail: "the server restarts"}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		switch err := usb.BringBack(ctx, sys, pool, at); {
+		case errors.Is(err, usb.ErrNoStick):
+			return refuse("the USB stick isn't plugged in")
+		case err != nil:
+			return Result{}, err
+		}
+		return Changed(effect), soon(ctx, sys, "racksail-usb-bring-back", "reboot")
 	},
 })
 
@@ -550,11 +642,7 @@ var GoBackToImage = Register(Def[Empty, Result]{
 		} else if err != nil {
 			return Result{}, err
 		}
-		_, err = env.System.Exec.Run(ctx, system.Command{Path: progSystemdRun, Args: []string{
-			"--unit=racksail-usb-go-back", "--collect", "--quiet", fmt.Sprintf("--on-active=%ds", int(moveDelay.Seconds())), "--timer-property=AccuracySec=1s",
-			progSystemctl, "reboot",
-		}, Timeout: time.Minute})
-		return Changed(effect), err
+		return Changed(effect), soon(ctx, env.System, "racksail-usb-go-back", "reboot")
 	},
 })
 

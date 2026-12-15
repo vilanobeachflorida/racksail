@@ -8748,6 +8748,19 @@
         ],
         "type": "object"
       },
+      "BringBackInput": {
+        "additionalProperties": false,
+        "properties": {
+          "pool": {
+            "description": "The pool with the server's data",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pool"
+        ],
+        "type": "object"
+      },
       "BtrfsProfiles": {
         "additionalProperties": false,
         "properties": {
@@ -28380,6 +28393,39 @@
         },
         "required": [
           "running"
+        ],
+        "type": "object"
+      },
+      "FoundServer": {
+        "additionalProperties": false,
+        "properties": {
+          "damaged": {
+            "description": "Whether its settings are missing or can't be read, so that it can't be brought back",
+            "type": "boolean"
+          },
+          "lastUsed": {
+            "description": "When its panel ran last",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "The server's host name",
+            "type": "string"
+          },
+          "newer": {
+            "description": "Whether its data needs a newer Racksail than the one on this stick",
+            "type": "boolean"
+          },
+          "racksail": {
+            "description": "The version of Racksail it ran last",
+            "examples": [
+              "1.2.3"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -57463,6 +57509,10 @@
             "description": "Whether the pool has hard disks, which the server's own data keeps awake",
             "type": "boolean"
           },
+          "server": {
+            "$ref": "#/components/schemas/FoundServer",
+            "description": "The server that ran from a USB stick and has its data on the pool: one to bring back, or whose data is set aside first"
+          },
           "sizeBytes": {
             "description": "The pool's usable size, in bytes",
             "format": "int64",
@@ -68803,6 +68853,10 @@
       "UsePoolInput": {
         "additionalProperties": false,
         "properties": {
+          "instead": {
+            "description": "When the pool has the data of another server that ran from a USB stick, give that another name and go on as this server; such a pool is refused otherwise",
+            "type": "boolean"
+          },
           "pool": {
             "description": "The pool to keep the server's own data on",
             "type": "string"
@@ -110226,6 +110280,99 @@
         "x-racksail-permission": "core.usb_stick.update",
         "x-racksail-reversible": true,
         "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/core/usb-stick/{id}/actions/bring_back": {
+      "post": {
+        "description": "For a new stick that takes the place of one that broke or was written anew: writes the settings of the server whose data is on a pool to the stick, and restarts as that server, with its name, network, users, shares and apps. What was set up on the new stick until then is gone. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "bringBackCoreUsbStick",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BringBackInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Start the server whose data is on a pool from this stick",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "bring_back",
+        "x-racksail-permission": "core.usb_stick.bring_back",
+        "x-racksail-risk": "high"
       }
     },
     "/api/v1/core/usb-stick/{id}/actions/check_image": {

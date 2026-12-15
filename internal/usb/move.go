@@ -29,6 +29,9 @@ const planFile = RunDir + "/move.json"
 // first pool, or from one pool to another.
 type Plan struct {
 	Pool Pool `json:"pool"`
+	// Instead has the data take the place of another server's there, which
+	// keeps its own under another name.
+	Instead bool `json:"instead,omitempty"`
 }
 
 // Errors a move stops with before anything has changed.
@@ -204,12 +207,15 @@ func move(ctx context.Context, sys *system.Backend, st State, log func(string)) 
 	}
 	// Whatever happens, the pool is left as it was found. A server whose
 	// data did move starts again, which lets go of it too.
-	made := false
+	made, aside := false, ""
 	defer func() {
 		ctx := context.WithoutCancel(ctx)
 		unmount(ctx, sys, next.data)
 		if err != nil && made {
 			dropData(ctx, sys, plan.Pool, next)
+		}
+		if err != nil && aside != "" {
+			err = errors.Join(err, renameData(ctx, sys, plan.Pool, next, aside, ""))
 		}
 		unmount(ctx, sys, next.pool)
 		if plan.Pool.Type == PoolZFS {
@@ -223,7 +229,12 @@ func move(ctx context.Context, sys *system.Backend, st State, log func(string)) 
 	if degraded {
 		return fmt.Errorf("the pool %s lacks a disk", plan.Pool.Name)
 	}
-	switch err := openData(ctx, sys, plan.Pool, next); {
+	switch err := hasData(ctx, sys, plan.Pool, next.pool); {
+	case err == nil && plan.Instead:
+		if aside, err = setAside(ctx, sys, plan.Pool, next); err != nil {
+			return err
+		}
+		log("another server's data on the pool is called " + DataFolder + aside + " from now on")
 	case err == nil:
 		return ErrOtherServer
 	case !errors.Is(err, errNoData):
@@ -246,6 +257,7 @@ func move(ctx context.Context, sys *system.Backend, st State, log func(string)) 
 	} else {
 		if err = openRoot(ctx, sys); err == nil {
 			err = fillFolders(ctx, sys, rootDir, next.data)
+			unmount(ctx, sys, rootDir)
 		}
 	}
 	if err != nil {
@@ -263,7 +275,7 @@ func move(ctx context.Context, sys *system.Backend, st State, log func(string)) 
 	}
 	if st.Phase == PhaseReady && st.Pool != nil {
 		// Nothing must take the folder that stays behind for the server's.
-		if err := setAside(ctx, sys, *st.Pool); err != nil {
+		if _, err := setAside(ctx, sys, *st.Pool, inUse); err != nil {
 			log("the old pool keeps the folder " + DataFolder + ": " + err.Error())
 		}
 	}
@@ -551,15 +563,22 @@ func dropData(ctx context.Context, sys *system.Backend, p Pool, at dirs) {
 	_ = removeFolder(ctx, sys, path.Join(at.pool, DataFolder))
 }
 
-// setAside gives the data folder on a pool the server has left another
-// name, so that nothing takes it for the server's. It can be deleted.
-func setAside(ctx context.Context, sys *system.Backend, p Pool) error {
-	stamp := time.Now().UTC().Format("20060102-150405")
+// setAside gives the data folder on a pool another name, so that nothing
+// takes it for the server's, and returns what the name ends in. It can be
+// deleted.
+func setAside(ctx context.Context, sys *system.Backend, p Pool, at dirs) (string, error) {
+	end := "-" + time.Now().UTC().Format("20060102-150405")
+	return end, renameData(ctx, sys, p, at, "", end)
+}
+
+// renameData changes what the name of the data folder on a pool ends in.
+func renameData(ctx context.Context, sys *system.Backend, p Pool, at dirs, from, to string) error {
 	if p.Type == PoolZFS {
-		_, err := run(ctx, sys, progZfs, "rename", "--", p.Name+zfsData, p.Name+zfsData+"-"+stamp)
+		_, err := run(ctx, sys, progZfs, "rename", "--", p.Name+zfsData+from, p.Name+zfsData+to)
 		return err
 	}
-	return sys.Files.Rename(ctx, path.Join(PoolDir, DataFolder), path.Join(PoolDir, DataFolder+"-"+stamp))
+	folder := path.Join(at.pool, DataFolder)
+	return sys.Files.Rename(ctx, folder+from, folder+to)
 }
 
 func unmount(ctx context.Context, sys *system.Backend, at string) {

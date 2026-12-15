@@ -26,6 +26,8 @@ const (
 	progZfs      = "/usr/sbin/zfs"
 	progZpool    = "/usr/sbin/zpool"
 
+	progSystemctl = "/usr/bin/systemctl"
+
 	// The units run this one.
 	progJournalctl = "/usr/bin/journalctl"
 )
@@ -129,26 +131,39 @@ func openPool(ctx context.Context, sys *system.Backend, p Pool, at dirs, wait ti
 	return degraded, nil
 }
 
-// openData mounts the folder of a pool with the server's data.
-func openData(ctx context.Context, sys *system.Backend, p Pool, at dirs) error {
-	if err := mkdirAll(ctx, sys.Files, at.data); err != nil {
-		return err
-	}
+// hasData looks for the folder with a server's data on a pool that is
+// mounted at pool, and says errNoData when there is none.
+func hasData(ctx context.Context, sys *system.Backend, p Pool, pool string) error {
 	if p.Type == PoolZFS {
 		if _, err := run(ctx, sys, progZfs, "list", "-H", "-o", "name", "--", p.Name+zfsData); err != nil {
 			return errNoData
 		}
-		return mountAlone(ctx, sys, system.Mount{Source: p.Name + zfsData, Target: at.data, FSType: "zfs"})
+		return nil
 	}
-	data := path.Join(at.pool, DataFolder)
-	if info, err := sys.Files.Stat(ctx, data); errors.Is(err, system.ErrNotFound) {
+	info, err := sys.Files.Stat(ctx, path.Join(pool, DataFolder))
+	switch {
+	case errors.Is(err, system.ErrNotFound):
 		return errNoData
-	} else if err != nil {
+	case err != nil:
 		return err
-	} else if !info.IsDir() {
+	case !info.IsDir():
 		return fmt.Errorf("%s on the pool %s isn't a folder: %w", DataFolder, p.Name, system.ErrInvalid)
 	}
-	return mountAlone(ctx, sys, bound(data, at.data))
+	return nil
+}
+
+// openData mounts the folder of a pool with the server's data.
+func openData(ctx context.Context, sys *system.Backend, p Pool, at dirs) error {
+	if err := hasData(ctx, sys, p, at.pool); err != nil {
+		return err
+	}
+	if err := mkdirAll(ctx, sys.Files, at.data); err != nil {
+		return err
+	}
+	if p.Type == PoolZFS {
+		return mountAlone(ctx, sys, system.Mount{Source: p.Name + zfsData, Target: at.data, FSType: "zfs"})
+	}
+	return mountAlone(ctx, sys, bound(path.Join(at.pool, DataFolder), at.data))
 }
 
 // makeData makes the folder for a server's data on a pool that has none.

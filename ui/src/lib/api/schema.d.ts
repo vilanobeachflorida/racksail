@@ -5964,6 +5964,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/core/usb-stick/{id}/actions/bring_back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the server whose data is on a pool from this stick
+         * @description For a new stick that takes the place of one that broke or was written anew: writes the settings of the server whose data is on a pool to the stick, and restarts as that server, with its name, network, users, shares and apps. What was set up on the new stick until then is gone. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["bringBackCoreUsbStick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/core/usb-stick/{id}/actions/check_image": {
         parameters: {
             query?: never;
@@ -23149,6 +23169,10 @@ export interface components {
             /** @description Whether it found everything as it should be */
             passed: boolean;
         };
+        BringBackInput: {
+            /** @description The pool with the server's data */
+            pool: string;
+        };
         BtrfsProfiles: {
             /** @description How file data is kept across the devices: single, dup, raid1, raid1c3, raid1c4 or raid10 */
             data?: string;
@@ -32569,6 +32593,24 @@ export interface components {
             available?: components["schemas"]["SystemImage"];
             /** @description The image the server runs */
             running: string;
+        };
+        FoundServer: {
+            /** @description Whether its settings are missing or can't be read, so that it can't be brought back */
+            damaged?: boolean;
+            /**
+             * Format: date-time
+             * @description When its panel ran last
+             */
+            lastUsed?: string;
+            /** @description The server's host name */
+            name: string;
+            /** @description Whether its data needs a newer Racksail than the one on this stick */
+            newer?: boolean;
+            /**
+             * @description The version of Racksail it ran last
+             * @example 1.2.3
+             */
+            racksail?: string;
         };
         FoundSoftware: {
             /**
@@ -46324,6 +46366,8 @@ export interface components {
             readOnly?: boolean;
             /** @description Whether the pool has hard disks, which the server's own data keeps awake */
             rotational?: boolean;
+            /** @description The server that ran from a USB stick and has its data on the pool: one to bring back, or whose data is set aside first */
+            server?: components["schemas"]["FoundServer"];
             /**
              * Format: int64
              * @description The pool's usable size, in bytes
@@ -51493,6 +51537,8 @@ export interface components {
             password: string;
         };
         UsePoolInput: {
+            /** @description When the pool has the data of another server that ran from a USB stick, give that another name and go on as this server; such a pool is refused otherwise */
+            instead?: boolean;
             /** @description The pool to keep the server's own data on */
             pool: string;
         };
@@ -72398,6 +72444,57 @@ export interface operations {
                 };
             };
             /** @description The change set; its job removes the USB stick from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    bringBackCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The USB stick's ID, which starts with usb_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BringBackInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
             202: {
                 headers: {
                     [name: string]: unknown;

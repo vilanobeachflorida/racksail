@@ -88,7 +88,17 @@ type NextImage struct {
 // UsePoolInput names the pool the server's own data goes on.
 type UsePoolInput struct {
 	Pool store.ID `json:"pool" doc:"The pool to keep the server's own data on"`
+	// Instead is for a pool that had another server's data.
+	Instead bool `json:"instead,omitempty" doc:"When the pool has the data of another server that ran from a USB stick, give that another name and go on as this server; such a pool is refused otherwise"`
 }
+
+// BringBackInput names the pool with the data of the server to bring back.
+type BringBackInput struct {
+	Pool store.ID `json:"pool" doc:"The pool with the server's data"`
+}
+
+// Validate implements the check every action input gets.
+func (in BringBackInput) Validate() error { return UsePoolInput{Pool: in.Pool}.Validate() }
 
 // Validate implements the check every action input gets.
 func (in UsePoolInput) Validate() error {
@@ -106,6 +116,11 @@ var (
 	ErrSamePool  = i18n.Define("stick.same_pool", http.StatusConflict, "The server keeps its own data on the pool {pool} already.")
 	ErrLogin     = i18n.Define("stick.login", http.StatusUnprocessableEntity, "The login needs a password or an SSH key to sign in with.")
 	ErrAway      = i18n.Define("stick.away", http.StatusConflict, "The USB stick isn't plugged in. Plug it in first.")
+	ErrOther     = i18n.Define("stick.other_server", http.StatusConflict, "The pool {pool} has the data of another server that ran from a USB stick. Bring that server back, or have its data set aside.")
+	ErrNoServer  = i18n.Define("stick.no_server", http.StatusConflict, "The pool {pool} has no data of a server that ran from a USB stick.")
+	ErrDamaged   = i18n.Define("stick.server_damaged", http.StatusConflict, "The settings of the server whose data is on the pool {pool} are missing or damaged, so it can't be brought back.")
+	ErrOlder     = i18n.Define("stick.server_newer", http.StatusConflict, "The server {server} used Racksail {version} last, which is newer than the one on this stick. Write a stick with that version or a newer one.")
+	ErrHasData   = i18n.Define("stick.has_data", http.StatusConflict, "This server keeps its own data already. Only a new one can become the server it was before.")
 	ErrNotKept   = i18n.Define("stick.not_kept", http.StatusConflict, "Choose a pool for the server's own data first. Until then a restart forgets everything.")
 	ErrNoOther   = i18n.Define("stick.no_other_image", http.StatusConflict, "The stick has no other image to go back to.")
 	ErrNotPicked = i18n.Define("stick.not_picked", http.StatusConflict, "The stick starts the image {image} from now on already.")
@@ -124,6 +139,11 @@ var Kind = store.Define[USBStickSpec, USBStickStatus](store.KindInfo{
 			"own volumes. It goes into a folder of its own, and the pool's other files stay as they are. The server restarts for it, which takes a few minutes, or " +
 			"longer when there is much to move. If it doesn't work, the data stays where it was. An SSD suits it best, since it is written to all the time and hard disks won't sleep.",
 		Risk: store.RiskHigh, Input: UsePoolInput{}, Past: "moved",
+	}, {
+		Name: "bring_back", Title: "Bring a server back", ChangeTitle: "Bring back the server whose data is on a pool", Summary: "Start the server whose data is on a pool from this stick",
+		Description: "For a new stick that takes the place of one that broke or was written anew: writes the settings of the server whose data is on a pool to the stick, and " +
+			"restarts as that server, with its name, network, users, shares and apps. What was set up on the new stick until then is gone.",
+		Risk: store.RiskHigh, Input: BringBackInput{}, Past: "brought_back",
 	}, {
 		Name: "check_image", Title: "Look for a new image", ChangeTitle: "Look for a new system image", Summary: "Look for a newer system image on the server's channel",
 		Description: "Looks through the releases on the channel of the update settings for a system image with newer updates from Debian, or with a newer Racksail, " +

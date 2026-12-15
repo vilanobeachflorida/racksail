@@ -135,7 +135,7 @@ func TestParityLeavesTheServersDataOut(t *testing.T) {
 		t.Fatalf("a pool without the server's data leaves it out:\n%s", conf())
 	}
 	// The move restarts the server, whose pools the panel puts back.
-	if _, err := agent.MoveServerData.Call(t.Context(), e.Agent, agent.ServerDataInput{Pool: "tank", Mount: "tank.d1"}, agent.CallOptions{}); err != nil {
+	if _, err := agent.MoveServerData.Call(t.Context(), e.Agent, agent.MoveServerDataInput{ServerDataInput: agent.ServerDataInput{Pool: "tank", Mount: "tank.d1"}}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	resync(t, e, tank.ID)

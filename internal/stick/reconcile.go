@@ -9,7 +9,9 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // Reconciler returns the reconciler of core.usb_stick.
@@ -49,6 +51,8 @@ func (r reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest)
 	switch req.Action {
 	case "use_pool":
 		return r.planUsePool(ctx, req)
+	case "bring_back":
+		return r.planBringBack(ctx, req)
 	case "check_image":
 		return reconcile.ActionPlan{}, nil
 	case "install_image":
@@ -91,27 +95,64 @@ func statusOf(req reconcile.ActionRequest) (USBStickStatus, error) {
 	return st, json.Unmarshal(req.Resource.Status, &st)
 }
 
+// otherPool returns a pool that the server's own data isn't on but could
+// be, and the server whose data is there, if any is.
+func (r reconciler) otherPool(ctx context.Context, req reconcile.ActionRequest, id store.ID) (capabilities.ServerDataPool, *usb.FoundServer, error) {
+	pools, err := r.s.pools(ctx, req.Read, req.Facts)
+	if err != nil {
+		return capabilities.ServerDataPool{}, nil, err
+	}
+	i := slices.IndexFunc(pools, func(p capabilities.ServerDataPool) bool { return p.ID == id })
+	if i < 0 {
+		return capabilities.ServerDataPool{}, nil, ErrNoPool.New()
+	}
+	pool := pools[i]
+	switch {
+	case pool.Name == req.Facts.DataPool():
+		return pool, nil, ErrSamePool.New("pool", pool.Name)
+	case pool.Refused != nil:
+		return pool, nil, pool.Refused
+	}
+	found, err := r.s.serverOn(ctx, pool)
+	return pool, found, err
+}
+
+func (r reconciler) planBringBack(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	var in BringBackInput
+	if err := json.Unmarshal(req.Input, &in); err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	if req.Facts.Stick.Phase != system.StickNew {
+		return reconcile.ActionPlan{}, ErrHasData.New()
+	}
+	pool, found, err := r.otherPool(ctx, req, in.Pool)
+	switch {
+	case err != nil:
+		return reconcile.ActionPlan{}, err
+	case found == nil:
+		return reconcile.ActionPlan{}, ErrNoServer.New("pool", pool.Name)
+	case found.Damaged:
+		return reconcile.ActionPlan{}, ErrDamaged.New("pool", pool.Name)
+	case found.Newer:
+		return reconcile.ActionPlan{}, ErrOlder.New("server", found.Name, "version", found.Racksail)
+	}
+	step := agent.BringServerBack.Titled("Bring the server "+found.Name+" back and restart", agent.ServerDataInput{Pool: pool.Name, Mount: pool.Place})
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
+}
+
 func (r reconciler) planUsePool(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
 	var in UsePoolInput
 	if err := json.Unmarshal(req.Input, &in); err != nil {
 		return reconcile.ActionPlan{}, err
 	}
-	pools, err := r.s.pools(ctx, req.Read, req.Facts)
+	pool, found, err := r.otherPool(ctx, req, in.Pool)
 	if err != nil {
 		return reconcile.ActionPlan{}, err
 	}
-	i := slices.IndexFunc(pools, func(p capabilities.ServerDataPool) bool { return p.ID == in.Pool })
-	if i < 0 {
-		return reconcile.ActionPlan{}, ErrNoPool.New()
+	if found != nil && !in.Instead {
+		return reconcile.ActionPlan{}, ErrOther.New("pool", pool.Name)
 	}
-	pool := pools[i]
-	switch {
-	case pool.Name == req.Facts.DataPool():
-		return reconcile.ActionPlan{}, ErrSamePool.New("pool", pool.Name)
-	case pool.Refused != nil:
-		return reconcile.ActionPlan{}, pool.Refused
-	}
-	step := agent.MoveServerData.Titled("Move the server's own data to "+pool.Name+" and restart", agent.ServerDataInput{Pool: pool.Name, Mount: pool.Place})
+	step := agent.MoveServerData.Titled("Move the server's own data to "+pool.Name+" and restart", agent.MoveServerDataInput{ServerDataInput: agent.ServerDataInput{Pool: pool.Name, Mount: pool.Place}, Instead: in.Instead})
 	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
 }
 

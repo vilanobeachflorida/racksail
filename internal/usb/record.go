@@ -77,8 +77,12 @@ var ErrNewer = errors.New("the server's data is from a newer Racksail")
 // ReadRecord reads the record of the pool the server runs with; a new one
 // has none.
 func ReadRecord(ctx context.Context, files system.Files) (Record, error) {
+	return readRecordIn(ctx, files, DataDir)
+}
+
+func readRecordIn(ctx context.Context, files system.Files, data string) (Record, error) {
 	var r Record
-	raw, err := files.ReadFile(ctx, RecordFile, 1<<20)
+	raw, err := files.ReadFile(ctx, path.Join(data, path.Base(RecordFile)), 1<<20)
 	if errors.Is(err, system.ErrNotFound) {
 		return r, nil
 	}

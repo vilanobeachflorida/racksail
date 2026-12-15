@@ -41,6 +41,10 @@ func makePool(t *testing.T, c *Local) PoolMountInput {
 	return in
 }
 
+func moveTo(pool string) MoveServerDataInput {
+	return MoveServerDataInput{ServerDataInput: ServerDataInput{Pool: pool}}
+}
+
 func state(t *testing.T, m *sim.Machine) usb.State {
 	t.Helper()
 	st, ok, err := usb.ReadState(t.Context(), m.Backend().Files)
@@ -67,7 +71,7 @@ func TestMoveServerData(t *testing.T) {
 	m, c := newStick(t)
 	files := m.Backend().Files
 	in := makePool(t, c)
-	move := ServerDataInput{Pool: "tank"}
+	move := moveTo("tank")
 	res, err := MoveServerData.Call(t.Context(), c, move, CallOptions{Check: true})
 	if err != nil || !res.Changed || len(res.Effects) != 1 {
 		t.Fatalf("preview = %+v, %v", res, err)
@@ -169,7 +173,7 @@ func TestMoveServerData(t *testing.T) {
 func TestSnapshotsOnAStick(t *testing.T) {
 	m, c := newStick(t)
 	pool := makePool(t, c)
-	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
+	must(t, MoveServerData, c, moveTo("tank"))
 	pool.Source = system.DiskByUUIDDir + "/" + state(t, m).Pool.UUID
 	must(t, EnsurePoolMount, c, pool)
 	b := m.Backend()
@@ -257,7 +261,7 @@ func TestSetServerLogin(t *testing.T) {
 }
 
 func TestMoveServerDataRefuses(t *testing.T) {
-	move := func(t *testing.T, c *Local, in ServerDataInput, want string) {
+	move := func(t *testing.T, c *Local, in MoveServerDataInput, want string) {
 		t.Helper()
 		if _, err := MoveServerData.Call(t.Context(), c, in, CallOptions{Check: true}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), want) {
 			t.Errorf("the preview says %v, want %q", err, want)
@@ -269,11 +273,11 @@ func TestMoveServerDataRefuses(t *testing.T) {
 	t.Run("an installed server", func(t *testing.T) {
 		_, c := newLocal(t)
 		makePool(t, c)
-		move(t, c, ServerDataInput{Pool: "tank"}, "runs from a disk")
+		move(t, c, moveTo("tank"), "runs from a disk")
 	})
 	t.Run("no such pool", func(t *testing.T) {
 		_, c := newStick(t)
-		move(t, c, ServerDataInput{Pool: "tank"}, "isn't mounted")
+		move(t, c, moveTo("tank"), "isn't mounted")
 	})
 	t.Run("another server's data", func(t *testing.T) {
 		m, c := newStick(t)
@@ -281,7 +285,14 @@ func TestMoveServerDataRefuses(t *testing.T) {
 		if err := m.Backend().Files.Mkdir(t.Context(), "/mnt/racksail/tank/"+usb.DataFolder, 0o700, system.Owner{}); err != nil {
 			t.Fatal(err)
 		}
-		move(t, c, ServerDataInput{Pool: "tank"}, "has the data of a server")
+		move(t, c, moveTo("tank"), "has the data of a server")
+		// It can be set aside.
+		in := moveTo("tank")
+		in.Instead = true
+		must(t, MoveServerData, c, in)
+		if st := state(t, m); st.Phase != usb.PhaseReady {
+			t.Errorf("the server is %+v", st)
+		}
 	})
 	t.Run("too little room", func(t *testing.T) {
 		m, c := newStick(t)
@@ -289,7 +300,7 @@ func TestMoveServerDataRefuses(t *testing.T) {
 		m.SetProgram("/usr/bin/du", func(context.Context, *sim.Machine, system.Command) (system.Output, error) {
 			return system.Output{Stdout: []byte("9000000000000\ttotal\n")}, nil
 		})
-		move(t, c, ServerDataInput{Pool: "tank"}, "MB free")
+		move(t, c, moveTo("tank"), "MB free")
 	})
 }
 
@@ -300,7 +311,7 @@ func TestDataPoolOnArray(t *testing.T) {
 	must(t, EnsureFilesystem, c, FilesystemInput{Devices: []string{system.MDByID(uuid)}, Type: "xfs", Label: "rs0123456789"})
 	in := PoolMountInput{Name: "tank", Description: "Racksail pool tank", Source: system.MDByID(uuid), FSType: "xfs", Options: []string{"noatime"}}
 	must(t, EnsurePoolMount, c, in)
-	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
+	must(t, MoveServerData, c, moveTo("tank"))
 	p := state(t, m).Pool
 	if p == nil || p.Type != usb.PoolMD || p.Array != uuid || p.FSType != "xfs" || len(p.Disks) != 2 {
 		t.Fatalf("the data pool is %+v", p)
@@ -364,7 +375,7 @@ func TestDataPoolOnZFS(t *testing.T) {
 	}
 	spec := system.ZPoolCreate{Name: "tank", Mountpoint: "/mnt/racksail/tank", Vdevs: []system.ZVdevSpec{{Type: "mirror", Devices: []string{diskA, diskB}}}}
 	must(t, CreateZpool, c, CreateZpoolInput{Pool: spec})
-	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
+	must(t, MoveServerData, c, moveTo("tank"))
 	p := state(t, m).Pool
 	if p == nil || p.Type != usb.PoolZFS || len(p.Disks) != 2 {
 		t.Fatalf("the data pool is %+v", p)
@@ -416,7 +427,7 @@ func TestStartOver(t *testing.T) {
 		}
 	}
 	refused("with the data in memory")
-	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
+	must(t, MoveServerData, c, moveTo("tank"))
 	if st := must(t, StickStatus, c, Empty{}); len(st.Missing) != 0 {
 		t.Errorf("the pool is whole, and lacks %+v", st.Missing)
 	}
@@ -488,7 +499,7 @@ func TestForgetGone(t *testing.T) {
 	m, c := newStick(t)
 	files := m.Backend().Files
 	makePool(t, c)
-	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
+	must(t, MoveServerData, c, moveTo("tank"))
 	must(t, EnsureUnit, c, EnsureUnitInput{Name: "racksail-test.target", Content: []byte("[Unit]\nDescription=Test\n")})
 	for _, p := range []string{"/run/racksail/test.conf", "/srv/racksail/test.conf"} {
 		must(t, WriteFile, c, WriteFileInput{Path: p, Content: []byte("x=1\n"), Mode: 0o644})
@@ -514,5 +525,63 @@ func TestForgetGone(t *testing.T) {
 	}
 	if got := missing(); !slices.Equal(got, []string{"/srv/racksail/test.conf"}) {
 		t.Errorf("the ledger misses %v, and only the file on the pool should be", got)
+	}
+}
+
+// A server whose stick broke comes back on a new one, from what is on its
+// pool.
+func TestBringServerBack(t *testing.T) {
+	m, c := newStick(t)
+	makePool(t, c)
+	in := ServerDataInput{Pool: "tank"}
+	if out := must(t, FindServer, c, in); out.Server != nil {
+		t.Errorf("an empty pool has the data of %+v", out.Server)
+	}
+	refused := func(want string) {
+		t.Helper()
+		for _, check := range []bool{true, false} {
+			if _, err := BringServerBack.Call(t.Context(), c, in, CallOptions{Check: check}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), want) {
+				t.Errorf("bringing a server back says %v, want %q", err, want)
+			}
+		}
+	}
+	refused("has no data of a server")
+
+	cfg, err := usb.Config{Admin: "anna", Pool: &usb.Pool{Name: "tank", Type: usb.PoolBtrfs, FSType: "btrfs", UUID: "0c3f5a6e-1111-4222-8333-444455556666"}}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	packed, err := usb.Pack([]usb.Entry{{Path: "/etc/hostname", Mode: 0o644, Data: []byte("nas\n")}, {Path: usb.ConfigFile, Mode: 0o644, Data: cfg}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := "/mnt/racksail/tank/" + usb.DataFolder
+	write := func(p string, content []byte) {
+		t.Helper()
+		if err := m.Backend().Files.WriteFile(t.Context(), p, content, 0o600, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mkdirs(t, m.Backend().Files, data, data+"/settings")
+	write(data+"/settings/"+usb.Named(7, packed), packed)
+	write(data+"/versions.json", []byte(`{"database": "99.0.0"}`))
+	if out := must(t, FindServer, c, in); out.Server == nil || out.Server.Name != "nas" || !out.Server.Newer {
+		t.Errorf("the pool has the data of %+v", out.Server)
+	}
+	refused("99.0.0 last")
+
+	write(data+"/versions.json", []byte(`{"database": "1.0.0"}`))
+	if res := must(t, BringServerBack, c, in); !res.Changed {
+		t.Error("nothing changed")
+	}
+	m.Reboot()
+	st := must(t, StickStatus, c, Empty{})
+	if st.Phase != usb.PhaseReady || st.Admin != "anna" || st.Pool == nil || len(st.Pool.Disks) != 2 {
+		t.Errorf("the next start is %+v", st)
+	}
+	// It is the server now, and no other takes its place.
+	refused("has data of its own")
+	if out := must(t, FindServer, c, in); out.Server != nil {
+		t.Errorf("the server finds itself: %+v", out.Server)
 	}
 }

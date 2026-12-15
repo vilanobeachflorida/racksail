@@ -17603,6 +17603,15 @@
           "hasInput": true
         },
         {
+          "name": "bring_back",
+          "title": "Bring a server back",
+          "summary": "Start the server whose data is on a pool from this stick",
+          "description": "For a new stick that takes the place of one that broke or was written anew: writes the settings of the server whose data is on a pool to the stick, and restarts as that server, with its name, network, users, shares and apps. What was set up on the new stick until then is gone.",
+          "risk": "high",
+          "event": "core.usb_stick.brought_back",
+          "hasInput": true
+        },
+        {
           "name": "check_image",
           "title": "Look for a new image",
           "summary": "Look for a newer system image on the server's channel",
@@ -17646,6 +17655,7 @@
         "core.usb_stick.failed",
         "core.usb_stick.drifted",
         "core.usb_stick.moved",
+        "core.usb_stick.brought_back",
         "core.usb_stick.checked",
         "core.usb_stick.image_installed",
         "core.usb_stick.went_back",
@@ -17932,6 +17942,20 @@
         "type": "object"
       },
       "inputs": {
+        "bring_back": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "pool": {
+              "description": "The pool with the server's data",
+              "type": "string"
+            }
+          },
+          "required": [
+            "pool"
+          ],
+          "type": "object"
+        },
         "install_image": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
@@ -17954,6 +17978,10 @@
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
           "properties": {
+            "instead": {
+              "description": "When the pool has the data of another server that ran from a USB stick, give that another name and go on as this server; such a pool is refused otherwise",
+              "type": "boolean"
+            },
             "pool": {
               "description": "The pool to keep the server's own data on",
               "type": "string"
