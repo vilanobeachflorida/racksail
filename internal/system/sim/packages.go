@@ -564,9 +564,10 @@ func (p simPackages) Upgradable(ctx context.Context, full bool) ([]system.Packag
 	}
 	defer m.mu.Unlock()
 	var out []system.Package
+	image := m.ofImage()
 	for name, pkg := range m.packages {
 		// A new kernel brings new packages, so a plain upgrade keeps it back.
-		if name == kernelPackage[m.facts.Arch] && !full {
+		if name == kernelPackage[m.facts.Arch] && !full || image[name] != nil {
 			continue
 		}
 		if v := m.newestVersion(name); v != pkg.Version {
@@ -602,9 +603,10 @@ func (p simPackages) Upgrade(ctx context.Context, full bool) error {
 	if err := m.record("packages", "upgrade", fmt.Sprint(full)); err != nil {
 		return err
 	}
+	image := m.ofImage()
 	for name, pkg := range m.packages {
 		v := m.newestVersion(name)
-		if v == pkg.Version || m.holds[name] {
+		if v == pkg.Version || m.holds[name] || image[name] != nil {
 			continue
 		}
 		// A new kernel brings new packages, which only a full upgrade

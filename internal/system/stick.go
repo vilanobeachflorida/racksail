@@ -129,3 +129,8 @@ func MarkStick(disks []Disk, uuid string) {
 		}
 	}
 }
+
+// StickPackagesFile lists the packages that come with the image a server
+// runs from its stick, one to a line. They are updated with the image, not
+// in the memory of a running server. Other servers don't have the file.
+const StickPackagesFile = "/usr/share/racksail/image-packages"

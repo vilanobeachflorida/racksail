@@ -132,6 +132,18 @@ func (m *Machine) PullStick(out bool) {
 	m.changed()
 }
 
+// ofImage returns the packages that come with the image of a server that
+// runs from a stick, and nil on any other. The caller holds m.mu.
+func (m *Machine) ofImage() map[string]json.RawMessage {
+	var image struct {
+		Packages map[string]json.RawMessage `json:"packages"`
+	}
+	if m.facts.Stick == nil || json.Unmarshal(m.image, &image) != nil {
+		return nil
+	}
+	return image.Packages
+}
+
 // KeepImage makes what the server has now the image it starts with from its
 // stick: whatever is added to its memory later is gone after a restart.
 func (m *Machine) KeepImage() error {

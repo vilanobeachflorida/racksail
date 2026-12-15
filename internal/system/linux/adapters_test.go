@@ -845,3 +845,39 @@ func TestUpgradablePreviewsTheRightUpgrade(t *testing.T) {
 		t.Errorf("commands = %q", got)
 	}
 }
+
+// On a server that runs from a USB stick, only what came on top of its image
+// is upgraded. The rest would take up its memory, and be gone after a
+// restart.
+func TestUpgradesLeaveTheImageAlone(t *testing.T) {
+	ctx := t.Context()
+	offered := "Inst sudo [1.9.16p2-3] (1.9.17-1 Debian:13/stable [amd64])\nInst redis-server [5:8.0.2-3] (5:8.0.4-1 Debian-Security:13/stable-security [amd64])\n"
+	b, runner, _, root := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		if slices.Contains(cmd.Args, "--simulate") {
+			return system.Output{Stdout: []byte(offered)}, nil
+		}
+		return system.Output{}, nil
+	})
+	list := filepath.Join(root, system.StickPackagesFile)
+	if err := os.MkdirAll(filepath.Dir(list), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(list, []byte("bash\nsudo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ups, err := b.Packages.Upgradable(ctx, true); err != nil || len(ups) != 1 || ups[0].Name != "redis-server" {
+		t.Errorf("upgradable = %+v, %v", ups, err)
+	}
+	if err := b.Packages.Upgrade(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	want := "/usr/bin/apt-get install --only-upgrade --no-install-recommends -y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -- redis-server"
+	if got := runner.argv(); got[len(got)-1] != want {
+		t.Errorf("commands = %q", got)
+	}
+	offered = "Inst sudo [1.9.16p2-3] (1.9.17-1 Debian:13/stable [amd64])\n"
+	before := len(runner.argv())
+	if err := b.Packages.Upgrade(ctx, true); err != nil || len(runner.argv()) != before+1 {
+		t.Errorf("with nothing to upgrade but the image: %v, %q", err, runner.argv()[before:])
+	}
+}

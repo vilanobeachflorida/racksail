@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -217,8 +218,30 @@ func (p *packages) Upgradable(ctx context.Context, full bool) ([]system.Package,
 		return nil, fmt.Errorf("listing upgrades: %w", err)
 	}
 	pkgs := parseInst(out)
+	image, err := p.ofImage()
+	if err != nil {
+		return nil, err
+	}
+	pkgs = slices.DeleteFunc(pkgs, func(pkg system.Package) bool { return image[pkg.Name] })
 	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].Name < pkgs[j].Name })
 	return pkgs, nil
+}
+
+// ofImage returns the packages that come with the image of a server that
+// runs from a USB stick, and nil on any other server.
+func (p *packages) ofImage() (map[string]bool, error) {
+	data, err := os.ReadFile(p.h.path(system.StickPackagesFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("listing the packages of the system image: %w", err)
+	}
+	names := map[string]bool{}
+	for name := range strings.FieldsSeq(string(data)) {
+		names[name] = true
+	}
+	return names, nil
 }
 
 func (p *packages) Upgrade(ctx context.Context, full bool) error {
@@ -227,6 +250,21 @@ func (p *packages) Upgrade(ctx context.Context, full bool) error {
 		verb = "full-upgrade"
 	}
 	args := []string{verb, "-y", "-q", "-o", lockWait, "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
+	image, err := p.ofImage()
+	if err != nil {
+		return err
+	}
+	if image != nil {
+		// Only what came on top of the image, and what that needs.
+		pkgs, err := p.Upgradable(ctx, full)
+		if err != nil || len(pkgs) == 0 {
+			return err
+		}
+		args = append(append([]string{"install", "--only-upgrade", "--no-install-recommends"}, args[1:]...), "--")
+		for _, pkg := range pkgs {
+			args = append(args, pkg.Name)
+		}
+	}
 	if _, err := p.h.run.Run(ctx, system.Command{Path: progAptGet, Args: args, Timeout: 2 * time.Hour}); err != nil {
 		return fmt.Errorf("upgrading packages: %w", err)
 	}
