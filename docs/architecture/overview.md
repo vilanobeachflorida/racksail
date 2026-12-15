@@ -10,6 +10,7 @@ This document is the map. The details live next to it:
 - [decisions.md](decisions.md): technology choices, defaults and conventions we settled on
 - [conventions.md](conventions.md): how we write code, tests and docs, and when a feature is done
 - [features.md](features.md): the complete feature list
+- [usb.md](usb.md): a proposal, not built yet: running Racksail from a USB stick
 
 ## Principles
 
