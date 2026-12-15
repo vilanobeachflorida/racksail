@@ -64,7 +64,7 @@ const Room = 4 << 30
 func Need(ctx context.Context, sys *system.Backend, st State, free int64) (int64, error) {
 	args := []string{"--summarize", "--total", "--block-size=1"}
 	if st.Phase == PhaseReady {
-		used, err := sys.Mounts.Usage(ctx, dataDir)
+		used, err := sys.Mounts.Usage(ctx, DataDir)
 		if err != nil {
 			return 0, err
 		}
@@ -73,7 +73,7 @@ func Need(ctx context.Context, sys *system.Backend, st State, free int64) (int64
 		}
 		for _, f := range folders {
 			if f.Path != snapshotsDir {
-				args = append(args, path.Join(dataDir, f.name()))
+				args = append(args, path.Join(DataDir, f.name()))
 			}
 		}
 	} else {
@@ -235,7 +235,7 @@ func move(ctx context.Context, sys *system.Backend, st State, log func(string)) 
 	}
 	log("copying the server's data to the pool " + plan.Pool.Name)
 	if st.Phase == PhaseReady {
-		err = copyFolders(ctx, sys, dataDir, next.data)
+		err = copyFolders(ctx, sys, DataDir, next.data)
 	} else {
 		if err = openRoot(ctx, sys); err == nil {
 			err = fillFolders(ctx, sys, rootDir, next.data)
@@ -315,7 +315,7 @@ func moveSettings(ctx context.Context, sys *system.Backend, st State, plan Plan)
 	number, _, _ := settingsNumber(onStick)
 	if st.Phase == PhaseReady {
 		// The pool may have settings the stick never got.
-		last, _, err := newestSettings(ctx, sys.Files, path.Join(dataDir, keptSettings))
+		last, _, err := newestSettings(ctx, sys.Files, path.Join(DataDir, keptSettings))
 		if err != nil {
 			return err
 		}

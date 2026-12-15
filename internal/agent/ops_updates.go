@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // UpgradeInput asks for package upgrades.
@@ -471,6 +472,14 @@ var RebootStatus = Register(Def[Empty, RebootInfo]{
 		if _, err := env.System.Files.Stat(ctx, rebootFlag); err == nil {
 			info.Required = true
 			info.Reasons = append(info.Reasons, "an update asked for a reboot")
+		}
+		next, needed, err := usb.Next(ctx, env.System.Files)
+		if err != nil {
+			return info, err
+		}
+		if needed {
+			info.Required = true
+			info.Reasons = append(info.Reasons, "the image "+next+" is on the USB stick")
 		}
 		if st, err := env.System.Units.Status(ctx, rebootTimer); err == nil && st.Active() {
 			if content, err := env.System.Units.ReadUnit(ctx, rebootTimer); err == nil {

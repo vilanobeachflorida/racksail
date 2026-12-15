@@ -2,9 +2,12 @@ package sim
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -26,8 +29,40 @@ const (
 
 func init() {
 	RegisterProgram("/usr/bin/du", duProgram)
+	RegisterProgram("/usr/bin/mount", mountProgram)
+	RegisterProgram("/usr/bin/umount", mountProgram)
 	RegisterProgram("/usr/sbin/useradd", userProgram)
 	RegisterProgram("/usr/sbin/usermod", userProgram)
+}
+
+// mountProgram shows a file in the place of another, and stops doing so,
+// as the Racksail on the data pool takes the place of the image's. Folders
+// and disks are mounted through the Mounts of the machine's backend.
+func mountProgram(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
+	if err := m.lock(ctx); err != nil {
+		return system.Output{}, err
+	}
+	defer m.mu.Unlock()
+	switch args := cmd.Args; {
+	case strings.HasSuffix(cmd.Path, "/umount") && len(args) == 3 && args[0] == "--lazy" && args[1] == "--":
+		i := slices.IndexFunc(m.mounts, func(mt system.Mount) bool { return mt.Target == args[2] })
+		if i < 0 {
+			return exitWith(32, "umount: %s: not mounted.", args[2])
+		}
+		m.mounts = slices.Delete(m.mounts, i, i+1)
+	case strings.HasSuffix(cmd.Path, "/mount") && len(args) == 7 && slices.Equal(args[:5], []string{"-t", "none", "-o", "bind", "--"}):
+		for _, p := range args[5:] {
+			if n := m.files[p]; n == nil || !n.mode.IsRegular() {
+				return exitWith(32, "mount: %s: mount point does not exist.", p)
+			}
+		}
+		from, _ := m.mountOf(args[5])
+		m.mounts = append(m.mounts, system.Mount{Source: from.Source, Target: args[6], FSType: from.FSType, Options: []string{"rw"}})
+	default:
+		return exitWith(1, "%s: the simulated machine doesn't know %s", cmd.Path, strings.Join(args, " "))
+	}
+	m.changed()
+	return system.Output{}, nil
 }
 
 // duProgram counts what folders take, all of them together.
@@ -99,7 +134,7 @@ func stickDisk() *system.Disk {
 // seedStick puts the system on a stick instead of on the first disk, which
 // is empty then.
 func (m *Machine) seedStick(now time.Time) {
-	m.facts.Stick = &system.StickFact{UUID: stickUUID, Image: stickImage, MemoryBytes: 443 << 20}
+	m.facts.Stick = &system.StickFact{UUID: stickUUID}
 	m.disks[0].System, m.disks[0].Partitions = false, nil
 	m.disks = append(m.disks, stickDisk())
 	// What manages pools comes with the image; the rest of it is installed
@@ -108,11 +143,104 @@ func (m *Machine) seedStick(now time.Time) {
 		m.packages[name] = catalogEntry(name).pkg(name, m.facts.Arch)
 	}
 	m.btrfsFS, m.subvols = map[string]*btrfsFS{}, map[string]*system.Subvolume{}
-	for _, dir := range []string{"/dev", "/dev/disk", system.DiskByUUIDDir, "/etc/racksail-usb", "/etc/sudoers.d", "/var/spool", "/var/cache", "/var/tmp", usb.RunDir, usb.PoolDir} {
+	for _, dir := range []string{"/dev", "/dev/disk", system.DiskByUUIDDir, "/etc/racksail-usb", "/etc/sudoers.d", "/var/spool", "/var/cache", "/var/tmp", usb.RunDir, usb.PoolDir, usb.DataDir} {
 		m.files[dir] = &node{mode: fs.ModeDir | 0o755, modTime: now}
 	}
+	for _, p := range usb.StartFiles() {
+		for dir := path.Dir(p); m.files[dir] == nil; dir = path.Dir(dir) {
+			m.files[dir] = &node{mode: fs.ModeDir | 0o755, modTime: now}
+		}
+		m.files[p] = &node{mode: 0o644, modTime: now, data: []byte("simulated " + path.Base(p) + "\n")}
+	}
 	m.files[stickLink] = &node{mode: fs.ModeSymlink | 0o777, modTime: now, target: "/dev/sdc2"}
+	if err := m.fillStick(stickImage, now); err != nil {
+		panic(err) // it is always the same image
+	}
 	m.startStick()
+}
+
+// fillStick writes a stick as one that was just made: with an image and
+// what starts it.
+func (m *Machine) fillStick(version string, now time.Time) error {
+	image := SystemImage(version)
+	put := func(name string, data []byte) {
+		p := path.Join(usb.StickDir, name)
+		for dir := path.Dir(p); m.files[dir] == nil; dir = path.Dir(dir) {
+			m.files[dir] = &node{mode: fs.ModeDir | 0o700, modTime: now}
+		}
+		m.files[p] = &node{mode: 0o600, modTime: now, data: data}
+	}
+	choice, err := usb.Choice{Image: version}.Render()
+	if err != nil {
+		return err
+	}
+	trial, err := usb.Trial{}.Render()
+	if err != nil {
+		return err
+	}
+	desc, err := image.Encode()
+	if err != nil {
+		return err
+	}
+	dir := "images/" + version + "/"
+	put(usb.ChoiceFile, choice)
+	put(usb.TrialFile, trial)
+	put(dir+usb.LayersFile, image.LayersList())
+	put(dir+usb.ManifestFile, desc)
+	for _, f := range image.Files() {
+		if strings.HasSuffix(f.Name, ".squashfs") {
+			put("layers/"+f.Name, ImageFile(version, f.Name))
+		} else {
+			put(dir+f.Name, ImageFile(version, f.Name))
+		}
+	}
+	return nil
+}
+
+// SystemImage describes a simulated image for sticks. Images of one
+// Racksail share its layer, and those of one day Debian's.
+func SystemImage(version string) usb.Image {
+	image := usb.Image{Version: version, Kernel: "6.12.48+deb13-amd64"}
+	image.Built, _ = time.Parse("20060102", usb.DebianDate(version))
+	for _, name := range []string{"vmlinuz", "initrd"} {
+		data := ImageFile(version, name)
+		image.Boot = append(image.Boot, usb.File{Name: name, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), Size: int64(len(data))})
+	}
+	for _, kind := range []string{usb.LayerDebian, usb.LayerRacksail} {
+		data := ImageFile(version, kind)
+		image.Layers = append(image.Layers, usb.Layer{Kind: kind, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), Size: int64(len(data))})
+	}
+	return image
+}
+
+// ImageFile is what a file of such an image holds.
+func ImageFile(version, name string) []byte {
+	of := usb.DebianDate(version)
+	if strings.HasPrefix(name, usb.LayerRacksail) {
+		of = usb.RacksailVersion(version)
+	}
+	kind, _, _ := strings.Cut(name, "-")
+	return []byte("simulated " + kind + " of " + of + "\n")
+}
+
+// PutImage puts an image on the stick for the next start to try, as the
+// agent does with one it downloaded.
+func (m *Machine) PutImage(ctx context.Context, version string) error {
+	sys, image := m.Backend(), SystemImage(version)
+	on, err := usb.Open(sys, stickUUID)
+	if err != nil {
+		return err
+	}
+	const dir = "/var/tmp/image"
+	if err := sys.Files.Mkdir(ctx, dir, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+		return err
+	}
+	for _, f := range image.Files() {
+		if err := sys.Files.WriteFile(ctx, path.Join(dir, f.Name), ImageFile(version, f.Name), 0o600, system.Owner{}); err != nil {
+			return err
+		}
+	}
+	return errors.Join(on.PutImage(ctx, image, dir), usb.Allow(ctx, sys.Files, version), usb.SetNext(ctx, sys.Files, version), sys.Files.RemoveAll(ctx, dir))
 }
 
 // stickLink is where programs find the stick while it is plugged in.
@@ -181,7 +309,7 @@ func (m *Machine) forgetMemory() error {
 		admin, placed = cfg.Admin, cfg.Pool != nil
 	}
 	for p := range m.files {
-		if isUnder(p, system.DataDisksDir) || placed && usb.OnPool(p) || usb.Kept(p, admin) {
+		if isUnder(p, usb.StickDir) || isUnder(p, system.DataDisksDir) || placed && (usb.OnPool(p) || isUnder(p, usb.DataDir)) || usb.Kept(p, admin) {
 			continue
 		}
 		delete(m.files, p)
@@ -222,19 +350,71 @@ func (m *Machine) startStick() {
 		{Source: "racksail", Target: "/", FSType: "overlay", Options: []string{"rw", "relatime"}},
 		{Source: "racksail-pools", Target: system.DataDisksDir, FSType: "tmpfs", Options: []string{"rw", "nosuid", "nodev", "size=64k"}},
 	}
-	st := usb.State{Phase: usb.PhaseNew, Stick: stickUUID, Image: stickImage}
+	st := usb.State{Phase: usb.PhaseNew, Stick: stickUUID}
+	if err := m.startImage(&st); err != nil {
+		m.logSystemd("", system.PriorityError, "Starting from the USB stick: %v", err)
+	}
 	if n, ok := m.files[usb.ConfigFile]; ok {
 		if cfg, err := usb.ParseConfig(n.data); err == nil && cfg.Pool != nil {
 			st.Phase, st.Pool = usb.PhaseWaiting, cfg.Pool
 			if source, degraded, ok := m.stickPool(*cfg.Pool); ok {
 				st.Phase, st.Degraded = usb.PhaseReady, degraded
-				for _, dir := range append([]string{usb.PoolDir}, stickFolders...) {
+				for _, dir := range append([]string{usb.PoolDir, usb.DataDir}, stickFolders...) {
 					m.mounts = append(m.mounts, system.Mount{Source: source, Target: dir, FSType: cfg.Pool.FSType, Options: append([]string{"rw", "noatime"}, cfg.Pool.Options...)})
+					if cfg.Pool.FSType == "btrfs" && dir != usb.PoolDir && dir != usb.DataDir && m.subvols[dir] == nil {
+						m.addSubvolume(dir, false, "")
+					}
 				}
+				m.noteFailed(st)
 			}
 		}
 	}
+	if st.Trial && st.Phase == usb.PhaseReady {
+		m.files[usb.ProvingFile] = &node{mode: 0o644, modTime: m.now()}
+	}
 	m.writeStickState(st)
+}
+
+// startImage starts the image GRUB would, as the boot script tells the rest
+// of the start about it. The caller holds m.mu.
+func (m *Machine) startImage(st *usb.State) error {
+	read := func(name string) []byte {
+		if n := m.files[path.Join(usb.StickDir, name)]; n != nil {
+			return n.data
+		}
+		return nil
+	}
+	choice, err := usb.ParseChoice(read(usb.ChoiceFile))
+	if err != nil {
+		return err
+	}
+	var trial usb.Trial
+	st.Image, trial = choice.Start(usb.ParseTrial(read(usb.TrialFile)))
+	block, err := trial.Render()
+	if err != nil {
+		return err
+	}
+	m.files[path.Join(usb.StickDir, usb.TrialFile)] = &node{mode: 0o600, modTime: m.now(), data: block}
+	dir := "images/" + st.Image + "/"
+	st.Started(read(dir+usb.LayersFile), choice, trial)
+	m.facts.Stick.Image, m.facts.Stick.MemoryBytes = st.Image, 443<<20
+	return nil
+}
+
+// noteFailed has the data pool know of an image that the stick gave up on
+// before it could say why. The caller holds m.mu.
+func (m *Machine) noteFailed(st usb.State) {
+	var rec usb.Record
+	if n := m.files[usb.RecordFile]; n != nil {
+		_ = json.Unmarshal(n.data, &rec)
+	}
+	if st.Failed == "" || rec.WentBack != nil && rec.WentBack.Image == st.Failed {
+		return
+	}
+	rec.WentBack = &usb.WentBack{Image: st.Failed}
+	if data, err := json.Marshal(rec); err == nil {
+		m.files[usb.RecordFile] = &node{mode: 0o644, modTime: m.now(), data: data}
+	}
 }
 
 func (m *Machine) writeStickState(st usb.State) {

@@ -132,6 +132,7 @@
   "cli.root.promote": "promoting the standby panel",
   "cli.root.usb_start": "starting from a USB stick",
   "cli.root.usb_keep": "keeping the USB stick's settings",
+  "cli.root.usb_guard": "going back from an update",
   "cli.root.usb_move": "moving a server's data to a pool",
   "cli.root.usb_stick": "writing a USB stick",
   "cli.config.invalid": "configuration {file}: {error}",

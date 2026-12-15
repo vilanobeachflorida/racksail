@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -12,23 +14,30 @@ import (
 // The units only a server that runs from a stick has. They come with the
 // image, so no installed server ever sees them.
 const (
-	StartUnit   = "racksail-usb-start.service"
-	KeepUnit    = "racksail-usb-keep.service"
-	keepPath    = "racksail-usb-keep.path"
-	keepTimer   = "racksail-usb-keep.timer"
-	sshDropIn   = system.UnitDir + "/ssh.service.d/racksail-usb.conf"
-	udevRule    = system.UdevRulesDir + "/90-racksail-usb.rules"
-	docs        = "https://vilanobeachflorida.github.io/racksail/install/usb-stick/"
-	fromStick   = "boot=racksail"
-	startBudget = "20min"
+	StartUnit     = "racksail-usb-start.service"
+	KeepUnit      = "racksail-usb-keep.service"
+	keepPath      = "racksail-usb-keep.path"
+	keepTimer     = "racksail-usb-keep.timer"
+	guardUnit     = "racksail-usb-guard.service"
+	guardTimer    = "racksail-usb-guard.timer"
+	sshDropIn     = system.UnitDir + "/ssh.service.d/racksail-usb.conf"
+	journalDropIn = system.UnitDir + "/systemd-journal-flush.service.d/racksail-usb.conf"
+	udevRule      = system.UdevRulesDir + "/90-racksail-usb.rules"
+	docs          = "https://vilanobeachflorida.github.io/racksail/install/usb-stick/"
+	fromStick     = "boot=racksail"
+	startBudget   = "20min"
 )
 
 //go:embed grub.cfg
 var grubConfig []byte
 
+// TrialTime is how long what a server tries has to prove itself.
+const TrialTime = 15 * time.Minute
+
 // watched are the files and folders whose changes are kept. The others of
 // keptFiles are looked at every hour.
 var watched = []string{
+	RecordFile,
 	"/etc/passwd", "/etc/shadow", "/etc/group", "/etc/gshadow", "/etc/subuid", "/etc/subgid",
 	"/etc/hostname", "/etc/hosts", "/etc/machine-id", "/etc/localtime", "/etc/default/keyboard", "/etc/default/locale",
 	"/etc/ssh", system.SSHConfigDir, system.NetworkdDir, ConfigFile, system.ConfigFile, panelCert, system.FirewallBootFile,
@@ -59,7 +68,7 @@ func Units(binary string) (map[string][]byte, error) {
 		Add("ConditionKernelCommandLine", fromStick).Add("After", StartUnit).
 		// It runs as often as files change, which is in bursts.
 		Add("StartLimitIntervalSec", "0")
-	keep.Section("Service").Add("Type", "oneshot").Add("Environment", "HOME=/root").Add("ExecStart", binary+" usb keep")
+	keep.Section("Service").Add("Type", "oneshot").Add("Environment", "HOME=/root").Add("ExecStart", binary+" usb keep").Add("Nice", "10")
 	files[KeepUnit] = keep
 
 	var watch system.UnitFile
@@ -75,6 +84,21 @@ func Units(binary string) (map[string][]byte, error) {
 	timer.Section("Timer").Add("OnBootSec", "1min").Add("OnUnitActiveSec", "1h").Add("Unit", KeepUnit)
 	timer.Section("Install").Add("WantedBy", "timers.target")
 	files[keepTimer] = timer
+
+	// An image that doesn't prove itself leaves by the server starting
+	// again, into the one before.
+	var guard system.UnitFile
+	guard.Section("Unit").Add("Description", "Go back from an image or a Racksail that doesn't work").Add("Documentation", docs).
+		Add("ConditionKernelCommandLine", fromStick).Add("ConditionPathExists", ProvingFile)
+	guard.Section("Service").Add("Type", "oneshot").Add("Environment", "HOME=/root").Add("ExecStart", binary+" usb guard")
+	files[guardUnit] = guard
+
+	var trial system.UnitFile
+	trial.Section("Unit").Add("Description", "Give what the server tries time to prove itself").Add("Documentation", docs).
+		Add("ConditionKernelCommandLine", fromStick).Add("ConditionPathExists", ProvingFile)
+	trial.Section("Timer").Add("OnActiveSec", strconv.Itoa(int(TrialTime.Minutes()))+"min").Add("Unit", guardUnit)
+	trial.Section("Install").Add("WantedBy", "timers.target")
+	files[guardTimer] = trial
 
 	// The data moves with nothing running that could change it meanwhile:
 	// the server changes to a target that has only this service, and back to
@@ -112,19 +136,21 @@ func Units(binary string) (map[string][]byte, error) {
 }
 
 // EnabledUnits are the units of Units that start with the server.
-func EnabledUnits() []string { return []string{StartUnit, keepPath, keepTimer} }
+func EnabledUnits() []string { return []string{StartUnit, keepPath, keepTimer, guardTimer} }
 
 // OtherFiles are the rest of what only a server that runs from a stick has,
 // by path: the udev rule that writes what the stick missed as soon as it is
 // plugged in again, the network configuration of a server that has none of
-// its own yet, and what makes a new server's SSH keys, since the image
-// can't have any.
+// its own yet, what makes a new server's SSH keys, since the image can't
+// have any, and what has the journal let go of the data pool in time when
+// the server stops, which systemd sees to itself only for mounts it makes.
 func OtherFiles() map[string][]byte {
 	return map[string][]byte{
 		udevRule: []byte(system.GeneratedHeader + "\n" +
 			`ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="` + system.StickLabel + `", TAG+="systemd", ENV{SYSTEMD_WANTS}+="` + KeepUnit + "\"\n"),
 		DefaultNetworkFile: []byte("# Every wired port asks for an address until the server has a network\n# configuration of its own, whose files come before this one.\n" +
 			"[Match]\nType=ether\nKind=!*\n\n[Network]\nDHCP=yes\nIPv6AcceptRA=yes\nLinkLocalAddressing=ipv6\n\n[DHCPv4]\nUseDomains=yes\n"),
-		sshDropIn: []byte(system.GeneratedHeader + "\n[Service]\nExecStartPre=\nExecStartPre=/usr/bin/ssh-keygen -A\nExecStartPre=/usr/sbin/sshd -t\n"),
+		sshDropIn:     []byte(system.GeneratedHeader + "\n[Service]\nExecStartPre=\nExecStartPre=/usr/bin/ssh-keygen -A\nExecStartPre=/usr/sbin/sshd -t\n"),
+		journalDropIn: []byte(system.GeneratedHeader + "\n[Unit]\nConflicts=shutdown.target\nBefore=shutdown.target\n"),
 	}
 }

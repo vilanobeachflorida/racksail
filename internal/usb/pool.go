@@ -21,6 +21,7 @@ const (
 	progMdadm    = "/usr/sbin/mdadm"
 	progModprobe = "/usr/sbin/modprobe"
 	progMount    = "/usr/bin/mount"
+	progUmount   = "/usr/bin/umount"
 	progZfs      = "/usr/sbin/zfs"
 	progZpool    = "/usr/sbin/zpool"
 
@@ -29,10 +30,10 @@ const (
 )
 
 // PoolDir is where the data pool is mounted while the server runs, and
-// dataDir its folder with the server's data.
+// DataDir is its folder with the server's data.
 const (
 	PoolDir = RunDir + "/pool"
-	dataDir = RunDir + "/data"
+	DataDir = RunDir + "/data"
 )
 
 // DataFolder is the name of the folder on a pool with a server's data, and
@@ -46,7 +47,7 @@ const (
 type dirs struct{ pool, data string }
 
 var (
-	inUse = dirs{pool: PoolDir, data: dataDir}
+	inUse = dirs{pool: PoolDir, data: DataDir}
 	// next are those of a pool the data moves to.
 	next = dirs{pool: RunDir + "/next-pool", data: RunDir + "/next-data"}
 )

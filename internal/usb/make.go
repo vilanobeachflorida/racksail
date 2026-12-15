@@ -27,6 +27,15 @@ var efiFiles = []struct{ name, from string }{
 	{efiDir + "/grubx64.efi", "/usr/lib/grub/x86_64-efi-signed/gcdx64.efi.signed"},
 }
 
+// StartFiles are the files of the system that start a stick with UEFI.
+func StartFiles() []string {
+	out := make([]string, len(efiFiles))
+	for i, f := range efiFiles {
+		out[i] = f.from
+	}
+	return out
+}
+
 // biosSize is the partition GRUB for BIOS machines is in.
 const biosSize = 1 << 20
 
@@ -195,10 +204,11 @@ func (s *Stick) PutStart(ctx context.Context) error {
 	})
 }
 
-// PutImage writes an image, whose files are in the folder from, beside the
-// ones the stick has. It is what a stick without any starts from then on;
-// otherwise the stick tries it once at its next start, and goes back to
-// the one before unless Keep says that it works.
+// PutImage writes an image beside the ones the stick has. Its files are in
+// the folder from, but for those another image on the stick has too. It is
+// what a stick without any starts from then on; otherwise the stick tries
+// it once at its next start, and goes back to the one before unless Keep
+// says that it works.
 //
 // Without room for it, the image before the current one goes first.
 func (s *Stick) PutImage(ctx context.Context, i Image, from string) error {
@@ -213,7 +223,7 @@ func (s *Stick) PutImage(ctx context.Context, i Image, from string) error {
 	if i.Version == on.Choice.Image {
 		return fmt.Errorf("the stick starts image %s already: %w", i.Version, system.ErrExists)
 	}
-	if on.Choice.Image != "" && on.FreeBytes > 0 && on.FreeBytes < s.lacks(on, i)+room {
+	if on.full(i) {
 		if err := s.Forget(ctx, on.Choice.Image); err != nil {
 			return err
 		}
@@ -226,7 +236,11 @@ func (s *Stick) PutImage(ctx context.Context, i Image, from string) error {
 			}
 		}
 		for _, f := range i.Boot {
-			puts = append(puts, s.file(path.Join(imageDir(i.Version), f.Name), path.Join(from, f.Name), f.SHA256, f.Size))
+			file := path.Join(from, f.Name)
+			if dir, ok := on.bootFile(f); ok {
+				file = s.path(path.Join(dir, f.Name))
+			}
+			puts = append(puts, s.file(path.Join(imageDir(i.Version), f.Name), file, f.SHA256, f.Size))
 		}
 		puts = append(puts, content(path.Join(imageDir(i.Version), LayersFile), i.LayersList()),
 			content(path.Join(imageDir(i.Version), ManifestFile), desc))
@@ -245,20 +259,59 @@ func (s *Stick) PutImage(ctx context.Context, i Image, from string) error {
 // room is what is left free on a stick beside an image, for its settings.
 const room = 16 << 20
 
-// lacks is what an image takes on the stick beyond what it has already.
-func (s *Stick) lacks(on OnStick, i Image) int64 {
-	n := i.Size()
+// full reports whether an image only fits on the stick once the one before
+// the current one is gone.
+func (o OnStick) full(i Image) bool {
+	need := int64(room)
+	for _, f := range i.Boot {
+		need += f.Size
+	}
 	for _, l := range i.Layers {
-		if on.has(l) {
-			n -= l.Size
+		if !o.has(l) {
+			need += l.Size
 		}
 	}
-	return n
+	return o.Choice.Image != "" && o.FreeBytes > 0 && o.FreeBytes < need
 }
 
 // has reports whether the stick has a layer. Its name is its checksum, and
 // nothing gets that name without having been compared.
 func (o OnStick) has(l Layer) bool { return slices.Contains(o.layers, l.Name()) }
+
+// bootFile finds the folder of an image on the stick that starts from the
+// same file.
+func (o OnStick) bootFile(f File) (string, bool) {
+	for _, i := range o.Images {
+		if slices.Contains(i.Boot, f) {
+			return imageDir(i.Version), true
+		}
+	}
+	return "", false
+}
+
+// Lacks lists the files of an image that PutImage needs from elsewhere, by
+// the names it looks for them under.
+func (o OnStick) Lacks(i Image) []File {
+	if current, ok := o.Image(o.Choice.Image); ok && o.full(i) {
+		// What only the image before has goes to make room.
+		o.Images, o.layers = []Image{current}, nil
+		for _, l := range current.Layers {
+			o.layers = append(o.layers, l.Name())
+		}
+	}
+	var out []File
+	for _, f := range i.Boot {
+		if _, ok := o.bootFile(f); !ok {
+			out = append(out, f)
+		}
+	}
+	for _, l := range i.Layers {
+		if !o.has(l) {
+			out = append(out, File{Name: l.Name(), SHA256: l.SHA256, Size: l.Size})
+		}
+	}
+	return out
+}
 
 func starts(c Choice, t Trial) ([]put, error) {
 	choice, err := c.Render()
@@ -269,7 +322,7 @@ func starts(c Choice, t Trial) ([]put, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []put{content(grubImageFile, choice), content(grubEnvFile, trial)}, nil
+	return []put{content(ChoiceFile, choice), content(TrialFile, trial)}, nil
 }
 
 // Keep says that an image works, so the stick starts it from now on, with

@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/linux"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
 	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
@@ -26,10 +27,10 @@ func newUSBCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "usb",
 		Short: "Run from a USB stick instead of a system disk",
-		Long: "Has the commands behind a server that runs from a USB stick (decision R6). The server runs start, keep and move by itself, " +
+		Long: "Has the commands behind a server that runs from a USB stick (decision R6). The server runs start, keep, guard and move by itself, " +
 			"and the build of the stick's image runs the others. The panel does everything a person needs.",
 	}
-	cmd.AddCommand(newUSBStartCommand(), newUSBKeepCommand(), newUSBMoveCommand(), newUSBLayerCommand(), newUSBImageCommand(), newUSBStickCommand())
+	cmd.AddCommand(newUSBStartCommand(), newUSBKeepCommand(), newUSBGuardCommand(), newUSBMoveCommand(), newUSBLayerCommand(), newUSBImageCommand(), newUSBStickCommand())
 	return cmd
 }
 
@@ -57,6 +58,10 @@ func newUSBStartCommand() *cobra.Command {
 			out, sys := cmd.OutOrStdout(), usbBackend()
 			st, err := usb.Start(cmd.Context(), sys, string(cmdline), usb.PoolWait, func(s string) { fmt.Fprintln(out, s) })
 			fmt.Fprintf(out, "image %s: %s\n", st.Image, st.Phase)
+			if errors.Is(err, usb.ErrStartAgain) {
+				fmt.Fprintln(out, err)
+				return restart(cmd.Context(), sys)
+			}
 			if err != nil || st.Phase != usb.PhaseReady {
 				return err
 			}
@@ -70,12 +75,51 @@ func newUSBStartCommand() *cobra.Command {
 	}
 }
 
+// restart has systemd restart the server once what asks for it is done.
+func restart(ctx context.Context, sys *system.Backend) error {
+	_, err := sys.Exec.Run(ctx, system.Command{Path: "/usr/bin/systemctl", Args: []string{"--no-block", "reboot"}})
+	return err
+}
+
+func newUSBGuardCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "guard",
+		Short: "Go back from an image or a release that doesn't work",
+		Long: "Runs on a server that runs from a USB stick fifteen minutes after it started into a new image, or into a Racksail it was updated to " +
+			"just before. Unless that has proved itself by then, the server goes back: to the image before with a restart, or to the Racksail before.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requireRoot("cli.root.usb_guard"); err != nil {
+				return err
+			}
+			ctx, out := cmd.Context(), cmd.OutOrStdout()
+			sys, err := linux.New(ctx)
+			if err != nil {
+				return err
+			}
+			st, ok, err := usb.ReadState(ctx, sys.Files)
+			if err != nil || !ok {
+				return err
+			}
+			if !st.Trial {
+				_, err := updates.Guard(ctx, sys, false)
+				return err
+			}
+			fmt.Fprintf(out, "image %s didn't prove itself within %s, so the server starts %s again\n", st.Image, usb.TrialTime, st.Previous)
+			if err := usb.RejectImage(ctx, sys, fmt.Sprintf("it didn't prove itself within %d minutes", int(usb.TrialTime.Minutes()))); err != nil {
+				fmt.Fprintln(out, "noting why on the data pool:", err)
+			}
+			return restart(ctx, sys)
+		},
+	}
+}
+
 func newUSBKeepCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "keep",
-		Short: "Write changed settings to the server's USB stick",
-		Long: "Runs on a server that runs from a USB stick when its users or its basic settings change, such as its name, network or SSH keys: " +
-			"it writes them to the data pool, and to the stick if that lacks them. With the stick pulled out they wait until it is back.",
+		Short: "Write what changed to the server's USB stick",
+		Long: "Runs on a server that runs from a USB stick when its users or its basic settings change, such as its name, network or SSH keys, and when " +
+			"Racksail was updated: it writes them to the data pool, and to the stick if that lacks them. With the stick pulled out they wait until it is back.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireRoot("cli.root.usb_keep"); err != nil {

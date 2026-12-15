@@ -211,8 +211,8 @@ func imageDir(version string) string { return path.Join(imagesDir, version) }
 // settings their machine needs, which Racksail never writes.
 const (
 	grubConfigFile = grubDir + "/grub.cfg"
-	grubImageFile  = grubDir + "/image.cfg"
-	grubEnvFile    = grubDir + "/grubenv"
+	ChoiceFile     = grubDir + "/image.cfg"
+	TrialFile      = grubDir + "/grubenv"
 )
 
 // Choice is what GRUB starts: the current image, and the one before it,
@@ -246,6 +246,19 @@ func ParseChoice(data []byte) (Choice, error) {
 		return Choice{}, err
 	}
 	return c, sc.Err()
+}
+
+// Start is what grub.cfg does when nobody touches its menu: the image it
+// starts, and what it writes back.
+func (c Choice) Start(t Trial) (image string, after Trial) {
+	switch {
+	case t.Trying == "":
+		return c.Image, t
+	case t.Tried == t.Trying:
+		return c.Image, Trial{Failed: t.Trying}
+	}
+	t.Tried = t.Trying
+	return t.Trying, t
 }
 
 // GRUB's environment block: a fixed 1024 bytes that GRUB itself changes in

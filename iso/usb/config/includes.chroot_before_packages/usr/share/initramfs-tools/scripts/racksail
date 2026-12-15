@@ -42,6 +42,8 @@ mountroot() {
 	mount -t vfat -o ro,noatime "$dev" /run/racksail-usb/boot || panic "The Racksail USB stick can't be read."
 	[ -f "boot/images/$image/layers" ] || panic "The Racksail USB stick has no image $image."
 	cp "boot/images/$image/layers" layers.list
+	# What GRUB went by, and whether it is trying this image.
+	cp boot/boot/grub/image.cfg boot/boot/grub/grubenv . || say "the USB stick doesn't say which image it tries"
 
 	# The image takes the memory it needs and not more, for as long as the
 	# server runs.

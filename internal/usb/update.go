@@ -1,0 +1,281 @@
+package usb
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+const progMksquashfs = "/usr/bin/mksquashfs"
+
+// squashOptions are those the image's own layers are packed with, and
+// limits that leave a small server room for its work meanwhile.
+var squashOptions = []string{"-comp", "zstd", "-Xcompression-level", "19", "-b", "1M", "-noappend", "-no-progress", "-quiet", "-xattrs-exclude", "^system.", "-all-root", "-processors", "2", "-mem", "256M"}
+
+// keepImageFile is there while the stick doesn't know yet that the image
+// the server runs has proved itself.
+const keepImageFile = RunDir + "/keep-image"
+
+// ProveImage says that the image the server tries works: the stick starts
+// it from now on, with the one before it as the way back. The stick also
+// gets the GRUB and shim that came with it. While the stick is pulled out
+// the data pool knows, and Keep tells the stick once it is back; the error
+// is ErrNoStick then.
+func ProveImage(ctx context.Context, sys *system.Backend) error {
+	st, ok, err := ReadState(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	if !ok || !st.Trial {
+		return nil
+	}
+	if st.Phase != PhaseReady {
+		return ErrNoData
+	}
+	rec, err := ReadRecord(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	rec.Works, rec.WentBack = st.Image, nil
+	// The program that stood in for the Racksail of the image before isn't
+	// needed any more when this one has it.
+	if rec.Program != nil && !rec.Program.standsIn(st) {
+		rec.Program = nil
+	}
+	if err := writeRecord(ctx, sys.Files, rec); err != nil {
+		return err
+	}
+	if err := dropPrograms(ctx, sys, rec); err != nil {
+		return err
+	}
+	if err := sys.Files.WriteFile(ctx, keepImageFile, nil, 0o644, system.Owner{}); err != nil {
+		return err
+	}
+	st.Trial = false
+	if err := writeState(ctx, sys.Files, st); err != nil {
+		return err
+	}
+	if err := removeAll(ctx, sys.Files, ProvingFile); err != nil {
+		return err
+	}
+	return lacking(ctx, sys.Files, keepImage(ctx, sys, st))
+}
+
+// keepImage tells the stick what ProveImage couldn't.
+func keepImage(ctx context.Context, sys *system.Backend, st State) error {
+	if _, err := sys.Files.Stat(ctx, keepImageFile); errors.Is(err, system.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	stick, err := Open(sys, st.Stick)
+	if err != nil {
+		return err
+	}
+	if err := stick.Keep(ctx, st.Image); err != nil {
+		return err
+	}
+	// What starts the images is the one thing on the stick that can't be
+	// tried first, so it only comes from an image that works.
+	if err := stick.PutStart(ctx); err != nil {
+		return err
+	}
+	return removeAll(ctx, sys.Files, keepImageFile)
+}
+
+// NoteProblem keeps what still speaks against the image the server tries,
+// for RejectImage.
+func NoteProblem(ctx context.Context, files system.Files, problem string) error {
+	if _, err := files.Stat(ctx, ProvingFile); errors.Is(err, system.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return files.WriteFile(ctx, ProvingFile, []byte(problem+"\n"), 0o644, system.Owner{})
+}
+
+// RejectImage gives up on the image the server tries, for the reason given
+// and whatever NoteProblem was told last. The server has to restart, and
+// starts the image before.
+func RejectImage(ctx context.Context, sys *system.Backend, reason string) error {
+	st, ok, err := ReadState(ctx, sys.Files)
+	if err != nil || !ok || !st.Trial || st.Phase != PhaseReady {
+		return err
+	}
+	if raw, err := sys.Files.ReadFile(ctx, ProvingFile, 64<<10); err == nil {
+		if problem := strings.TrimSpace(string(raw)); problem != "" {
+			reason += ": " + problem
+		}
+	}
+	return note(ctx, sys.Files, func(r *Record) { r.WentBack = &WentBack{Image: st.Image, Reason: reason} })
+}
+
+// GoBack has the stick start the image before the one the server runs, and
+// returns its version. The server has to restart for it.
+func GoBack(ctx context.Context, sys *system.Backend) (string, error) {
+	st, ok, err := ReadState(ctx, sys.Files)
+	if err != nil {
+		return "", err
+	}
+	if !ok || st.Phase != PhaseReady {
+		return "", ErrNoData
+	}
+	if st.Previous == "" {
+		return "", fmt.Errorf("an image before %s: %w", st.Image, system.ErrNotFound)
+	}
+	stick, err := Open(sys, st.Stick)
+	if err != nil {
+		return "", err
+	}
+	if err := stick.Start(ctx, st.Previous); err != nil {
+		return "", err
+	}
+	// A Racksail that was updated without a restart goes with the image.
+	return st.Previous, note(ctx, sys.Files, func(r *Record) {
+		r.Works, r.Program, r.WentBack = st.Previous, nil, &WentBack{Image: st.Image, ByHand: true}
+	})
+}
+
+// Start has the stick start an image it has from now on, with the one it
+// started until now as the way back.
+func (s *Stick) Start(ctx context.Context, version string) error {
+	return s.change(ctx, func(on OnStick) ([]put, []string, error) {
+		if _, ok := on.Image(version); !ok {
+			return nil, nil, fmt.Errorf("image %s on the stick: %w", version, system.ErrNotFound)
+		}
+		c := on.Choice
+		if c.Image != version {
+			c = Choice{Image: version, Previous: c.Image}
+		}
+		puts, err := starts(c, Trial{})
+		return puts, nil, err
+	})
+}
+
+// Try has the stick try an image it has at its next start.
+func (s *Stick) Try(ctx context.Context, version string) error {
+	return s.change(ctx, func(on OnStick) ([]put, []string, error) {
+		if _, ok := on.Image(version); !ok {
+			return nil, nil, fmt.Errorf("image %s on the stick: %w", version, system.ErrNotFound)
+		}
+		puts, err := starts(on.Choice, Trial{Trying: version})
+		return puts, nil, err
+	})
+}
+
+// keepProgram puts the Racksail that a server was updated to without a
+// restart on the stick, as an image to try at the next start: the newest
+// one the stick has, with another Racksail in it.
+func keepProgram(ctx context.Context, sys *system.Backend, st State) error {
+	rec, err := ReadRecord(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	p := rec.Program
+	if p == nil || !p.Proved || !p.standsIn(st) {
+		return nil
+	}
+	stick, err := Open(sys, st.Stick)
+	if err != nil {
+		return err
+	}
+	on, err := stick.Read(ctx)
+	if err != nil {
+		return err
+	}
+	base, ok := on.Image(on.Trial.Trying)
+	if !ok {
+		if base, ok = on.Image(st.Image); !ok {
+			return fmt.Errorf("image %s on the stick: %w", st.Image, system.ErrNotFound)
+		}
+	}
+	if olderThan(p.Version, RacksailVersion(base.Version)) {
+		// The image that waits has a newer one still.
+		return nil
+	}
+	version := p.Version + "+" + DebianDate(base.Version)
+	if version == base.Version || version == on.Choice.Image || rec.WentBack != nil && rec.WentBack.Image == version {
+		return nil
+	}
+	if _, ok := on.Image(version); ok {
+		err = stick.Try(ctx, version)
+	} else {
+		err = putProgram(ctx, sys, stick, *p, base, version)
+	}
+	if err != nil {
+		return err
+	}
+	return SetNext(ctx, sys.Files, version)
+}
+
+// putProgram makes an image of another one with a program in the place of
+// its Racksail, and puts it on the stick.
+func putProgram(ctx context.Context, sys *system.Backend, stick *Stick, p Program, base Image, version string) error {
+	dir := path.Join(DataDir, programsName, "layer")
+	if err := removeAll(ctx, sys.Files, dir); err != nil {
+		return err
+	}
+	defer func() { _ = removeAll(context.WithoutCancel(ctx), sys.Files, dir) }()
+	if err := sys.Files.Mkdir(ctx, dir, 0o700, system.Owner{}); err != nil {
+		return err
+	}
+	root, packed := path.Join(dir, "root"), path.Join(dir, LayerRacksail+".squashfs")
+	if _, err := run(ctx, sys, p.path(), "usb", "layer", root); err != nil {
+		return fmt.Errorf("writing out what Racksail %s is made of: %w", p.Version, err)
+	}
+	if _, err := run(ctx, sys, progMksquashfs, append([]string{root, packed}, squashOptions...)...); err != nil {
+		return fmt.Errorf("packing Racksail %s for the stick: %w", p.Version, err)
+	}
+	sum, size, err := sumFile(ctx, sys.Files, packed)
+	if err != nil {
+		return err
+	}
+	l := Layer{Kind: LayerRacksail, SHA256: sum, Size: size}
+	if err := sys.Files.Rename(ctx, packed, path.Join(dir, l.Name())); err != nil {
+		return err
+	}
+	next := base.With(l)
+	next.Version = version
+	return stick.PutImage(ctx, next, dir)
+}
+
+// nextFile names the image the next start tries.
+const nextFile = RunDir + "/next"
+
+// SetNext notes which image the next start tries.
+func SetNext(ctx context.Context, files system.Files, version string) error {
+	return files.WriteFile(ctx, nextFile, []byte(version+"\n"), 0o644, system.Owner{})
+}
+
+// Next returns the image the next start tries, empty when it starts the
+// same one. A server needs that start when the image has a newer Debian
+// system: a newer Racksail runs already.
+func Next(ctx context.Context, files system.Files) (version string, needed bool, err error) {
+	raw, err := files.ReadFile(ctx, nextFile, 256)
+	if errors.Is(err, system.ErrNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	version = strings.TrimSpace(string(raw))
+	st, ok, err := ReadState(ctx, files)
+	return version, ok && DebianDate(st.Image) != DebianDate(version), err
+}
+
+// Downloads is the folder on the data pool for the files of an image on
+// their way to the stick.
+const Downloads = DataDir + "/images"
+
+// Allow has the stick try an image again that the server went back from.
+func Allow(ctx context.Context, files system.Files, version string) error {
+	return note(ctx, files, func(r *Record) {
+		if r.WentBack != nil && r.WentBack.Image == version {
+			r.WentBack = nil
+		}
+	})
+}

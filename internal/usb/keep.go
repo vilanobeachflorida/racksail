@@ -16,14 +16,14 @@ import (
 // started with, as the boot script notes, or the ones written since.
 const onStickFile = RunDir + "/on-stick"
 
-// pendingFile is there while the stick lacks settings the server has.
+// pendingFile is there while the stick lacks something the server has.
 const pendingFile = RunDir + "/pending"
 
-// Keep writes what has changed of the server's users and settings to where
-// it is kept: the users to the data pool, and the settings to the pool and
-// the stick. The stick is left alone unless it lacks something. On a server
-// whose data has no place yet there is nothing to keep, since it forgets
-// everything when it stops.
+// Keep brings the stick up to date with the server: its users and settings,
+// which go to the data pool too, the image that proved itself, and the
+// Racksail the server was updated to without a restart. The stick is left
+// alone unless it lacks something. On a server whose data has no place yet
+// there is nothing to keep, since it forgets everything when it stops.
 //
 // With the stick pulled out, ErrNoStick says so and Pending too, until Keep
 // runs again with the stick back.
@@ -37,13 +37,38 @@ func Keep(ctx context.Context, sys *system.Backend) error {
 	if st.Phase == PhaseWaiting {
 		return nil
 	}
+	steps := []func(context.Context, *system.Backend, State) error{keepServer}
+	if st.Phase == PhaseReady {
+		// Packing a program takes a while. Nothing says what changed
+		// meanwhile once this is done, so it looks again.
+		steps = append(steps, keepImage, keepProgram, keepServer)
+	}
+	for _, step := range steps {
+		if err = step(ctx, sys, st); err != nil {
+			break
+		}
+	}
+	return lacking(ctx, sys.Files, err)
+}
+
+// lacking notes whether the stick lacks something, which the error of
+// writing to it says.
+func lacking(ctx context.Context, files system.Files, err error) error {
+	if err != nil {
+		return errors.Join(err, files.WriteFile(ctx, pendingFile, nil, 0o644, system.Owner{}))
+	}
+	return removeAll(ctx, files, pendingFile)
+}
+
+// keepServer keeps the server's users and settings.
+func keepServer(ctx context.Context, sys *system.Backend, st State) error {
 	if _, err := sys.Files.Stat(ctx, ConfigFile); errors.Is(err, system.ErrNotFound) {
 		return nil
 	} else if err != nil {
 		return err
 	}
 	if st.Phase == PhaseReady {
-		if err := keepAccounts(ctx, sys, dataDir); err != nil {
+		if err := keepAccounts(ctx, sys, DataDir); err != nil {
 			return err
 		}
 	}
@@ -62,33 +87,23 @@ func Keep(ctx context.Context, sys *system.Backend) error {
 	newest, _, _ := settingsNumber(onStick)
 	name := Named(newest, packed)
 	if st.Phase == PhaseReady {
-		if name, err = keepSettings(ctx, sys, path.Join(dataDir, keptSettings), newest, packed); err != nil {
+		if name, err = keepSettings(ctx, sys, path.Join(DataDir, keptSettings), newest, packed); err != nil {
 			return err
 		}
 	} else if name != onStick {
 		name = Named(newest+1, packed)
 	}
 	if name == onStick {
-		return clearPending(ctx, sys.Files)
+		return nil
 	}
 	stick, err := Open(sys, st.Stick)
 	if err != nil {
 		return err
 	}
 	if err := stick.PutSettings(ctx, name, packed); err != nil {
-		return errors.Join(err, sys.Files.WriteFile(ctx, pendingFile, nil, 0o644, system.Owner{}))
-	}
-	if err := sys.Files.WriteFile(ctx, onStickFile, []byte(name+"\n"), 0o644, system.Owner{}); err != nil {
 		return err
 	}
-	return clearPending(ctx, sys.Files)
-}
-
-func clearPending(ctx context.Context, files system.Files) error {
-	if err := files.Remove(ctx, pendingFile); err != nil && !errors.Is(err, system.ErrNotFound) {
-		return err
-	}
-	return nil
+	return sys.Files.WriteFile(ctx, onStickFile, []byte(name+"\n"), 0o644, system.Owner{})
 }
 
 // readName returns the name of the settings the stick has, empty when it
@@ -134,8 +149,8 @@ func keepSettings(ctx context.Context, sys *system.Backend, dir string, onStick 
 	return name, nil
 }
 
-// Pending reports whether the stick lacks settings the server has, since it
-// was pulled out or doesn't take them.
+// Pending reports whether the stick lacks something the server has, since
+// it was pulled out or doesn't take it.
 func Pending(ctx context.Context, files system.Files) bool {
 	_, err := files.Stat(ctx, pendingFile)
 	return err == nil

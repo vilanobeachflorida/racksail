@@ -388,6 +388,10 @@ type StickState struct {
 	Pending bool `json:"pending" doc:"Whether the stick lacks settings the server has, which are written once it is plugged in again"`
 	// Missing are the disks of the data pool that aren't there now.
 	Missing []usb.PoolDisk `json:"missing,omitempty" doc:"The disks of the pool with the server's data that aren't connected now"`
+	// Next is the image the next start tries.
+	Next string `json:"next,omitempty" doc:"The image the next start tries, when it is another one"`
+	// WentBack is the last image the server gave up on.
+	WentBack *usb.WentBack `json:"wentBack,omitempty" doc:"The last image the server went back from, and why"`
 }
 
 // StickStatus reads how a server that runs from a USB stick is doing.
@@ -403,6 +407,16 @@ var StickStatus = Register(Def[Empty, StickState]{
 			return StickState{}, err
 		}
 		out := StickState{State: st, Pending: usb.Pending(ctx, env.System.Files)}
+		if out.Next, _, err = usb.Next(ctx, env.System.Files); err != nil {
+			return StickState{}, err
+		}
+		if st.Phase == usb.PhaseReady {
+			rec, err := usb.ReadRecord(ctx, env.System.Files)
+			if err != nil {
+				return StickState{}, err
+			}
+			out.WentBack = rec.WentBack
+		}
 		if st.Pool != nil {
 			disks, err := env.System.Disks.List(ctx)
 			if err != nil {
@@ -422,6 +436,98 @@ var StickStatus = Register(Def[Empty, StickState]{
 		}
 		out.Present = stick.Present(ctx)
 		return out, nil
+	},
+})
+
+// ConfirmImageInput says how the image a server tries is doing.
+type ConfirmImageInput struct {
+	// Problem becomes the reason when the server goes back.
+	Problem string `json:"problem,omitempty" maxLength:"1000" doc:"What still speaks against the image, as the panel sees it; empty once all is well"`
+}
+
+// Validate implements Input.
+func (in ConfirmImageInput) Validate() error {
+	if len(in.Problem) > maxProblem {
+		return fmt.Errorf("the problem is longer than %d characters", maxProblem)
+	}
+	return nil
+}
+
+const maxProblem = 1000
+
+// ConfirmImage records that the image a server tries works.
+var ConfirmImage = Register(Def[ConfirmImageInput, Result]{
+	Name:    "ConfirmImage",
+	Summary: "Confirm that a new system image works",
+	Description: "On a server that runs from a USB stick and tries a new image, has the stick start that image from now on, with the one before it as the way back. " +
+		"With the stick pulled out, it is told once it is plugged in again. A server that doesn't confirm its image within fifteen minutes restarts into the one before. " +
+		"With a problem nothing is confirmed, and the problem is kept as the reason should it come to that.",
+	Effects: func(in ConfirmImageInput) []system.Effect {
+		if in.Problem != "" {
+			return nil
+		}
+		return []system.Effect{{Type: system.EffectStorage, Action: "keep-image", Target: "usb stick"}}
+	},
+	Run: func(ctx context.Context, env *Env, in ConfirmImageInput) (Result, error) {
+		st, ok, err := usb.ReadState(ctx, env.System.Files)
+		if err != nil || !ok || !st.Trial {
+			return Unchanged(), err
+		}
+		if in.Problem != "" {
+			if env.Check {
+				return Unchanged(), nil
+			}
+			return Unchanged(), usb.NoteProblem(ctx, env.System.Files, in.Problem)
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "keep-image", Target: st.Image}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		if err := usb.ProveImage(ctx, env.System); err != nil && !errors.Is(err, usb.ErrNoStick) {
+			return Result{}, err
+		}
+		return Changed(effect), nil
+	},
+})
+
+// GoBackToImage has a server start the image before the one it runs.
+var GoBackToImage = Register(Def[Empty, Result]{
+	Name:    "GoBackToImage",
+	Summary: "Start the system image before again",
+	Description: "On a server that runs from a USB stick, has the stick start the image before the one that runs, and restarts the server a few seconds later. " +
+		"When that image has an earlier Racksail, the panel gets its database back as that one left it. The stick must be plugged in.",
+	Effects: func(Empty) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "start-image", Target: "usb stick", Detail: "the server restarts"}}
+	},
+	Run: func(ctx context.Context, env *Env, _ Empty) (Result, error) {
+		refuse := func(reason string) (Result, error) {
+			return Result{}, ErrConflict.New("op", "GoBackToImage", "reason", reason)
+		}
+		st, ok, err := usb.ReadState(ctx, env.System.Files)
+		switch {
+		case err != nil:
+			return Result{}, err
+		case !ok:
+			return refuse("this server runs from a disk")
+		case st.Phase != usb.PhaseReady:
+			return refuse("the server has no pool with its own data")
+		case st.Previous == "":
+			return refuse("the stick has no image before " + st.Image)
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "start-image", Target: st.Previous, Detail: "the server restarts"}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		if _, err := usb.GoBack(ctx, env.System); errors.Is(err, usb.ErrNoStick) {
+			return refuse("the USB stick isn't plugged in")
+		} else if err != nil {
+			return Result{}, err
+		}
+		_, err = env.System.Exec.Run(ctx, system.Command{Path: progSystemdRun, Args: []string{
+			"--unit=racksail-usb-go-back", "--collect", "--quiet", fmt.Sprintf("--on-active=%ds", int(moveDelay.Seconds())), "--timer-property=AccuracySec=1s",
+			progSystemctl, "reboot",
+		}, Timeout: time.Minute})
+		return Changed(effect), err
 	},
 })
 

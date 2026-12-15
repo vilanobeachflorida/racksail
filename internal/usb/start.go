@@ -33,7 +33,18 @@ type State struct {
 	Phase string `json:"phase" enum:"new,ready,waiting" doc:"new until the server's data has a place, ready with its data pool, waiting while that pool isn't there"`
 	Stick string `json:"stick" doc:"The file system of the stick the server started from"`
 	Image string `json:"image" doc:"The image it runs"`
-	Pool  *Pool  `json:"pool,omitempty" doc:"The pool with its data"`
+	// Layers are the files that image is made of.
+	Layers []string `json:"layers,omitempty" doc:"The files that image is made of, each named after its kind and its checksum"`
+	// Trial says that this is the first start with that image, which has to
+	// prove itself before the stick starts it again.
+	Trial bool `json:"trial,omitempty" doc:"Whether the server tries this image for the first time, and goes back to the one before unless it proves itself"`
+	// Chosen says that someone picked the image in the stick's menu.
+	Chosen bool `json:"chosen,omitempty" doc:"Whether someone picked this image in the menu the stick starts with, so that the next start uses the other one"`
+	// Previous is the image to go back to, and Failed the last one the
+	// stick tried, if it didn't work.
+	Previous string `json:"previous,omitempty" doc:"The image the server can go back to"`
+	Failed   string `json:"failed,omitempty" doc:"The last image the stick tried, if the server gave up on it"`
+	Pool     *Pool  `json:"pool,omitempty" doc:"The pool with its data"`
 	// Degraded says the pool runs without one of its disks.
 	Degraded bool `json:"degraded,omitempty" doc:"Whether the data pool runs without one of its disks"`
 	// Problem says why the pool can't be used, in the words of the program
@@ -107,6 +118,9 @@ func Start(ctx context.Context, sys *system.Backend, cmdline string, wait time.D
 		return State{}, errors.New("this server didn't start from a Racksail USB stick")
 	}
 	st := State{Phase: PhaseNew, Stick: stick.UUID, Image: stick.Image}
+	if err := readStarted(ctx, sys.Files, &st); err != nil {
+		log("reading which image the stick tries: " + err.Error())
+	}
 	// Should this start be cut off, the server still must not come up as a
 	// new one. A really new one has no settings.
 	if setUp(ctx, sys) {
@@ -123,6 +137,11 @@ func Start(ctx context.Context, sys *system.Backend, cmdline string, wait time.D
 		log("keeping the folder of the pools out of the system's memory: " + err.Error())
 	}
 	err := start(ctx, sys, &st, wait, log)
+	if errors.Is(err, errNotTold) {
+		if err = tellStick(ctx, sys, st); err == nil {
+			err = ErrStartAgain
+		}
+	}
 	if err != nil {
 		// Whatever it is, this server has been set up before, so it must
 		// not come up as a new one.
@@ -135,6 +154,73 @@ func Start(ctx context.Context, sys *system.Backend, cmdline string, wait time.D
 		err = nil
 	}
 	return st, errors.Join(err, writeState(ctx, sys.Files, st))
+}
+
+// The boot script's copies of what GRUB went by and wrote.
+const (
+	startedChoice = RunDir + "/image.cfg"
+	startedTrial  = RunDir + "/grubenv"
+	startedLayers = RunDir + "/layers.list"
+)
+
+// readStarted finds out why the stick started the image that runs.
+func readStarted(ctx context.Context, files system.Files, st *State) error {
+	layers, err := files.ReadFile(ctx, startedLayers, 64<<10)
+	if err != nil {
+		return err
+	}
+	raw, err := files.ReadFile(ctx, startedChoice, 64<<10)
+	if err != nil {
+		return err
+	}
+	choice, err := ParseChoice(raw)
+	if err != nil {
+		return err
+	}
+	if raw, err = files.ReadFile(ctx, startedTrial, 64<<10); err != nil {
+		return err
+	}
+	st.Started(layers, choice, ParseTrial(raw))
+	if !st.Trial {
+		return nil
+	}
+	return files.WriteFile(ctx, ProvingFile, nil, 0o644, system.Owner{})
+}
+
+// Started fills in what the image that runs is made of, from its list of
+// layers, and why the stick started it, from what GRUB went by and wrote:
+// since it is the one to start, as a trial, after another that failed, or
+// since someone picked it.
+func (st *State) Started(layers []byte, choice Choice, trial Trial) {
+	for line := range strings.Lines(string(layers)) {
+		if f := strings.Fields(line); len(f) == 2 && layerNamePattern.MatchString(f[1]) {
+			st.Layers = append(st.Layers, f[1])
+		}
+	}
+	st.Trial = trial.Trying != "" && trial.Trying == st.Image && trial.Tried == st.Image
+	st.Previous, st.Failed = choice.Previous, trial.Failed
+	if st.Image != choice.Image {
+		st.Chosen, st.Previous = !st.Trial, choice.Image
+	}
+}
+
+// Has reports whether the running image has a layer of a kind.
+func (st State) Has(kind string) bool {
+	return slices.ContainsFunc(st.Layers, func(name string) bool { return strings.HasPrefix(name, kind+"-") })
+}
+
+// ErrStartAgain says that the server has to start once more, into the image
+// the stick knows about now.
+var ErrStartAgain = errors.New("the server starts again into the image that works")
+
+// tellStick says to the stick what it missed while it was pulled out: the
+// image GRUB took for one that fails is the one to start.
+func tellStick(ctx context.Context, sys *system.Backend, st State) error {
+	stick, err := Open(sys, st.Stick)
+	if err != nil {
+		return err
+	}
+	return stick.Keep(ctx, st.Failed)
 }
 
 // setUp reports whether the stick brought settings, readable or not.
@@ -179,6 +265,9 @@ func start(ctx context.Context, sys *system.Backend, st *State, wait time.Durati
 	}
 	if err == nil {
 		err = place(ctx, sys, kept, st.Image, log)
+	}
+	if err == nil {
+		err = settle(ctx, sys, st, log)
 	}
 	if err != nil {
 		log("starting without the data pool " + cfg.Pool.Name + ": " + err.Error())
@@ -235,7 +324,7 @@ func letGo(ctx context.Context, sys *system.Backend) {
 		return
 	}
 	for _, m := range slices.Backward(mounts) {
-		ours := m.Target == PoolDir || m.Target == dataDir || m.Target == rootDir || slices.Contains(imageFolders, m.Target) ||
+		ours := m.Target == PoolDir || m.Target == DataDir || m.Target == rootDir || slices.Contains(imageFolders, m.Target) ||
 			slices.ContainsFunc(folders, func(f folder) bool { return f.Path == m.Target })
 		if ours {
 			_ = sys.Mounts.Unmount(ctx, m.Target)
@@ -244,17 +333,17 @@ func letGo(ctx context.Context, sys *system.Backend) {
 }
 
 // place gives the server its users and puts the folders of its data, which
-// is mounted at dataDir, in their places.
+// is mounted at DataDir, in their places.
 func place(ctx context.Context, sys *system.Backend, kept Accounts, image string, log func(string)) error {
 	// The system's own files stay within reach, where what is mounted over
 	// them doesn't show.
 	if err := openRoot(ctx, sys); err != nil {
 		return err
 	}
-	if err := catchUp(ctx, sys, dataDir); err != nil {
+	if err := catchUp(ctx, sys, DataDir); err != nil {
 		log("reading the settings on the data pool: " + err.Error())
 	}
-	accounts, err := readAccounts(ctx, sys.Files, path.Join(dataDir, accountsName))
+	accounts, err := readAccounts(ctx, sys.Files, path.Join(DataDir, accountsName))
 	if err != nil {
 		return err
 	}
@@ -264,25 +353,25 @@ func place(ctx context.Context, sys *system.Backend, kept Accounts, image string
 	if err := giveAccounts(ctx, sys, accounts, log); err != nil {
 		return err
 	}
-	if err := fillFolders(ctx, sys, rootDir, dataDir); err != nil {
+	if err := fillFolders(ctx, sys, rootDir, DataDir); err != nil {
 		return err
 	}
-	seen, err := sys.Files.ReadFile(ctx, path.Join(dataDir, seenName), 256)
+	seen, err := sys.Files.ReadFile(ctx, path.Join(DataDir, seenName), 256)
 	if err != nil && !errors.Is(err, system.ErrNotFound) {
 		return err
 	}
 	if strings.TrimSpace(string(seen)) != image {
-		if err := addNew(ctx, sys, rootDir, dataDir); err != nil {
+		if err := addNew(ctx, sys, rootDir, DataDir); err != nil {
 			return err
 		}
 	}
-	if err := mountFolders(ctx, sys, dataDir, rootDir); err != nil {
+	if err := mountFolders(ctx, sys, DataDir, rootDir); err != nil {
 		return err
 	}
-	if err := keepAccounts(ctx, sys, dataDir); err != nil {
+	if err := keepAccounts(ctx, sys, DataDir); err != nil {
 		return err
 	}
-	return sys.Files.WriteFile(ctx, path.Join(dataDir, seenName), []byte(image+"\n"), 0o644, system.Owner{})
+	return sys.Files.WriteFile(ctx, path.Join(DataDir, seenName), []byte(image+"\n"), 0o644, system.Owner{})
 }
 
 // giveAccounts merges the server's users and groups with the image's.

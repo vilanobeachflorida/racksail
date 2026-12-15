@@ -15,6 +15,34 @@
 ==> /etc/systemd/system/racksail-firewall.service 0644
 ==> /etc/systemd/system/racksail-panel.service 0644
 ==> /etc/systemd/system/racksail-panel.socket 0644
+==> /etc/systemd/system/racksail-usb-guard.service 0644
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Go back from an image or a Racksail that doesn't work
+Documentation=https://vilanobeachflorida.github.io/racksail/install/usb-stick/
+ConditionKernelCommandLine=boot=racksail
+ConditionPathExists=/run/racksail-usb/trial
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStart=/usr/local/bin/racksail usb guard
+==> /etc/systemd/system/racksail-usb-guard.timer 0644
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Give what the server tries time to prove itself
+Documentation=https://vilanobeachflorida.github.io/racksail/install/usb-stick/
+ConditionKernelCommandLine=boot=racksail
+ConditionPathExists=/run/racksail-usb/trial
+
+[Timer]
+OnActiveSec=15min
+Unit=racksail-usb-guard.service
+
+[Install]
+WantedBy=timers.target
 ==> /etc/systemd/system/racksail-usb-keep.path 0644
 # Managed by Racksail. Changes made here are overwritten.
 
@@ -25,6 +53,7 @@ ConditionKernelCommandLine=boot=racksail
 After=racksail-usb-start.service
 
 [Path]
+PathChanged=/run/racksail-usb/data/versions.json
 PathChanged=/etc/passwd
 PathChanged=/etc/shadow
 PathChanged=/etc/group
@@ -62,6 +91,7 @@ StartLimitIntervalSec=0
 Type=oneshot
 Environment=HOME=/root
 ExecStart=/usr/local/bin/racksail usb keep
+Nice=10
 ==> /etc/systemd/system/racksail-usb-keep.timer 0644
 # Managed by Racksail. Changes made here are overwritten.
 
@@ -141,6 +171,11 @@ WantedBy=local-fs.target
 ExecStartPre=
 ExecStartPre=/usr/bin/ssh-keygen -A
 ExecStartPre=/usr/sbin/sshd -t
+==> /etc/systemd/system/systemd-journal-flush.service.d/racksail-usb.conf 0644
+# Managed by Racksail. Changes made here are overwritten.
+[Unit]
+Conflicts=shutdown.target
+Before=shutdown.target
 ==> /etc/udev/rules.d/90-racksail-usb.rules 0644
 # Managed by Racksail. Changes made here are overwritten.
 ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="RACKSAILUSB", TAG+="systemd", ENV{SYSTEMD_WANTS}+="racksail-usb-keep.service"
@@ -153,4 +188,5 @@ ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="RACKSAILUSB", TAG+="system
 /etc/systemd/system/sockets.target.wants/racksail-edge.socket -> /etc/systemd/system/racksail-edge.socket
 /etc/systemd/system/sockets.target.wants/racksail-panel.socket -> /etc/systemd/system/racksail-panel.socket
 /etc/systemd/system/sysinit.target.wants/racksail-firewall.service -> /etc/systemd/system/racksail-firewall.service
+/etc/systemd/system/timers.target.wants/racksail-usb-guard.timer -> /etc/systemd/system/racksail-usb-guard.timer
 /etc/systemd/system/timers.target.wants/racksail-usb-keep.timer -> /etc/systemd/system/racksail-usb-keep.timer

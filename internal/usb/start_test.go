@@ -153,8 +153,8 @@ func TestStartWithPool(t *testing.T) {
 		}
 	}
 	order := []string{
-		PoolDir + "/.racksail " + dataDir, "/ " + rootDir, dataDir + "/var-lib /var/lib", dataDir + "/var-lib-racksail /var/lib/racksail",
-		dataDir + "/etc-racksail /etc/racksail", rootDir + "/var/lib/dpkg /var/lib/dpkg",
+		PoolDir + "/.racksail " + DataDir, "/ " + rootDir, DataDir + "/var-lib /var/lib", DataDir + "/var-lib-racksail /var/lib/racksail",
+		DataDir + "/etc-racksail /etc/racksail", rootDir + "/var/lib/dpkg /var/lib/dpkg",
 	}
 	at := -1
 	for _, want := range order {
@@ -356,7 +356,7 @@ func TestStartZFS(t *testing.T) {
 		t.Errorf("started as %+v after looking %d times, not waiting for the second disk", st, listed)
 	}
 	for _, want := range []string{progModprobe + " zfs", progZpool + " import -N -f -o cachefile=none -d /dev/disk/by-id -- " + guid,
-		progMount + " -t zfs -- tank/racksail " + dataDir} {
+		progMount + " -t zfs -- tank/racksail " + DataDir} {
 		if !slices.Contains(m.ran, want) {
 			t.Errorf("%q wasn't run:\n%s", want, strings.Join(m.ran, "\n"))
 		}

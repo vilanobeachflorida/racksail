@@ -20,8 +20,9 @@ import (
 // RunDir holds what a server that runs from a stick has mounted, and what
 // its start found. Everything in it is gone with the memory it is in.
 const (
-	RunDir   = "/run/racksail-usb"
-	stickDir = RunDir + "/stick"
+	RunDir = "/run/racksail-usb"
+	// StickDir is where the stick is mounted while something uses it.
+	StickDir = RunDir + "/stick"
 	lockFile = RunDir + "/stick.lock"
 )
 
@@ -50,7 +51,7 @@ func Open(sys *system.Backend, uuid string) (*Stick, error) {
 	if !system.ValidStickUUID(uuid) {
 		return nil, fmt.Errorf("the stick %q: %w", uuid, system.ErrInvalid)
 	}
-	s := &Stick{sys: sys, device: path.Join(system.DiskByUUIDDir, uuid), dir: stickDir, lock: lockAt}
+	s := &Stick{sys: sys, device: path.Join(system.DiskByUUIDDir, uuid), dir: StickDir, lock: lockAt}
 	if sys.Name == "sim" {
 		// Nothing but this process uses a simulated one.
 		s.lock = ""
@@ -163,14 +164,14 @@ func (s *Stick) read(ctx context.Context) (OnStick, error) {
 	var on OnStick
 	files := s.sys.Files
 	// A new stick has none yet.
-	data, err := files.ReadFile(ctx, s.path(grubImageFile), 64<<10)
+	data, err := files.ReadFile(ctx, s.path(ChoiceFile), 64<<10)
 	if err == nil {
 		on.Choice, err = ParseChoice(data)
 	}
 	if err != nil && !errors.Is(err, system.ErrNotFound) {
 		return on, fmt.Errorf("finding what the stick starts: %w", err)
 	}
-	if data, err = files.ReadFile(ctx, s.path(grubEnvFile), 64<<10); err == nil {
+	if data, err = files.ReadFile(ctx, s.path(TrialFile), 64<<10); err == nil {
 		on.Trial = ParseTrial(data)
 	} else if !errors.Is(err, system.ErrNotFound) {
 		return on, err

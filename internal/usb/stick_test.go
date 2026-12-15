@@ -44,7 +44,7 @@ func newStick(t *testing.T) (*machine, *Stick) {
 		t.Fatal(err)
 	}
 	for name, data := range map[string]string{
-		grubImageFile: string(choice), grubEnvFile: string(trial),
+		ChoiceFile: string(choice), TrialFile: string(trial),
 		"images/1.2.3+20261215/image.json": string(desc), "images/1.2.3+20261215/layers": string(i.LayersList()),
 		"images/1.2.3+20261215/vmlinuz": "kernel", "images/1.2.3+20261215/initrd": "initrd",
 		"layers/" + i.Layers[0].Name(): "debian", "layers/" + i.Layers[1].Name(): "racksail",
