@@ -33,7 +33,7 @@ Releases come on three channels: stable releases, betas and nightly builds; [Upd
 Racksail has no stable release yet, so for now every release is a nightly build, named like `0.1.0-alpha.nightly.20261214.55`. Only the 14 newest nightly builds are kept, so a link to one stops working once 14 newer builds are out. Until the first stable release:
 
 - run the install script with `--channel nightly`, since it installs from the stable channel otherwise
-- a server installed from the ISO follows the stable channel, and gets no updates until there is a stable release; to keep getting nightly builds, choose the nightly channel in **Settings → Updates**, or give `channel: nightly` in an [answers file](../unattended/)
+- a server installed from the ISO follows the channel of the build it was installed from, so one installed from a nightly build keeps getting nightly builds; choose another channel in **Settings → Updates**, or give `channel` in an [answers file](../unattended/)
 - `https://github.com/vilanobeachflorida/racksail/releases/latest/download/install.sh`, which serves the newest stable release's install script, doesn't work yet
 
 ## Check a download

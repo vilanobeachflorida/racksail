@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
 	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
@@ -327,10 +328,21 @@ func settingsFile(a *Answers) []byte {
 	b.WriteString("# Racksail's settings. The installer wrote the update channel; anything\n# left out keeps its default, and the panel's settings change the rest.\n")
 	channel := a.Channel
 	if channel == "" {
-		channel = "stable"
+		channel = defaultChannel(updates.Build().Channel)
 	}
 	fmt.Fprintf(&b, "\n[updates]\nchannel = %q\n", channel)
 	return b.Bytes()
+}
+
+// defaultChannel is the update channel of a server whose answers don't
+// choose one: the channel of the release that installs it, so a server
+// installed from a nightly or beta build keeps getting those, and stable
+// for a build that isn't a release.
+func defaultChannel(build string) string {
+	if build == "beta" || build == "nightly" {
+		return build
+	}
+	return "stable"
 }
 
 // sysusers and tmpfiles render what the convert plan creates as systemd's
