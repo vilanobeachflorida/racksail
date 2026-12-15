@@ -238,7 +238,11 @@ func move(ctx context.Context, sys *system.Backend, st State, log func(string)) 
 	}
 	log("copying the server's data to the pool " + plan.Pool.Name)
 	if st.Phase == PhaseReady {
-		err = copyFolders(ctx, sys, DataDir, next.data)
+		var inside map[string][]string
+		if plan.Pool.FSType == "btrfs" {
+			inside = ownSubvolumes(ctx, sys)
+		}
+		err = copyFolders(ctx, sys, DataDir, next.data, inside, log)
 	} else {
 		if err = openRoot(ctx, sys); err == nil {
 			err = fillFolders(ctx, sys, rootDir, next.data)
@@ -453,8 +457,10 @@ func openRoot(ctx context.Context, sys *system.Backend) error {
 }
 
 // copyFolders copies the folders of a server's data from one pool to
-// another, whatever is in them.
-func copyFolders(ctx context.Context, sys *system.Backend, from, data string) error {
+// another, where the subvolumes inside them are subvolumes too. Their
+// snapshots stay behind: they share what they have with the folders, and
+// copied they would take all of it again, each.
+func copyFolders(ctx context.Context, sys *system.Backend, from, data string, inside map[string][]string, log func(string)) error {
 	for _, f := range folders {
 		source := path.Join(from, f.name())
 		if _, err := sys.Files.Stat(ctx, source); errors.Is(err, system.ErrNotFound) {
@@ -466,9 +472,72 @@ func copyFolders(ctx context.Context, sys *system.Backend, from, data string) er
 		if err := makeFolder(ctx, sys, f, to); err != nil {
 			return err
 		}
+		if f.Path == snapshotsDir {
+			if err := sys.Files.Chmod(ctx, to, fileMode(f.Mode)); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, name := range inside[f.Path] {
+			if err := makeSubvolume(ctx, sys, path.Join(source, name), path.Join(to, name)); err != nil {
+				log("the new pool has a plain folder for " + path.Join(f.Path, name) + ": " + err.Error())
+			}
+		}
+		// Folders that are there already get their owners, modes and times
+		// from this too.
 		if _, err := run(ctx, sys, progCp, "-a", "--", source+"/.", to+"/"); err != nil {
 			return fmt.Errorf("copying %s: %w", f.Path, err)
 		}
+	}
+	return nil
+}
+
+// ownSubvolumes returns the subvolumes that are in the folders of the
+// server's data, by folder and from the outermost in, such as those an
+// account's quota goes by. Only Btrfs has any.
+func ownSubvolumes(ctx context.Context, sys *system.Backend) map[string][]string {
+	all, err := sys.Btrfs.Subvolumes(ctx, PoolDir)
+	if err != nil {
+		return nil
+	}
+	out := map[string][]string{}
+	for _, sv := range all {
+		folder, name := "", ""
+		for _, f := range folders {
+			if sv.Path == f.Path {
+				name = ""
+				break
+			}
+			if rel, ok := strings.CutPrefix(sv.Path, f.Path+"/"); ok && len(f.Path) > len(folder) {
+				folder, name = f.Path, rel
+			}
+		}
+		if name != "" {
+			out[folder] = append(out[folder], name)
+		}
+	}
+	for _, names := range out {
+		slices.Sort(names)
+	}
+	return out
+}
+
+// makeSubvolume makes an empty subvolume at to for what is in the one at
+// from, which holds databases or disks of VMs if files in it aren't copied
+// on write.
+func makeSubvolume(ctx context.Context, sys *system.Backend, from, to string) error {
+	if err := mkdirAll(ctx, sys.Files, path.Dir(to)); err != nil {
+		return err
+	}
+	if err := sys.Btrfs.CreateSubvolume(ctx, to); err != nil {
+		return err
+	}
+	flags, err := run(ctx, sys, progLsattr, "-d", "--", from)
+	if err != nil {
+		return err
+	}
+	if flags, _, _ = strings.Cut(flags, " "); strings.Contains(flags, "C") {
+		return sys.Btrfs.SetNoCOW(ctx, to)
 	}
 	return nil
 }

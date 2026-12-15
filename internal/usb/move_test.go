@@ -1,6 +1,7 @@
 package usb
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -139,6 +140,74 @@ func TestMoveToAnotherPool(t *testing.T) {
 	aside, err := filepath.Glob(m.path(old) + "-*/var-lib-racksail/state.db")
 	if err != nil || len(aside) != 1 {
 		t.Errorf("the old pool keeps %v (%v)", aside, err)
+	}
+}
+
+// withSubvolumes is a Btrfs file system with these subvolumes on it.
+type withSubvolumes struct {
+	system.Btrfs
+	paths []string
+}
+
+func (b withSubvolumes) Subvolumes(context.Context, string) ([]system.Subvolume, error) {
+	var out []system.Subvolume
+	for _, p := range b.paths {
+		out = append(out, system.Subvolume{Path: p})
+	}
+	return out, nil
+}
+
+// An account's quota goes by the subvolume its files are in, so that has to
+// be one on another pool too.
+func TestMoveKeepsSubvolumes(t *testing.T) {
+	const other = "11111111-2222-4333-8444-555566667777"
+	for _, fsType := range []string{"btrfs", "xfs"} {
+		m := newServer(t, &Config{Admin: "admin", Pool: btrfsPool()})
+		m.withStick()
+		m.plug("")
+		begin(t, m, "1.2.3+20261215", time.Second)
+		m.plugEmpty(other)
+		m.sys.Btrfs = withSubvolumes{m.sys.Btrfs, []string{
+			"/var/lib", "/var/lib/racksail", "/srv", "/srv/racksail/accounts/shop", "/srv/racksail/accounts/shop/disks", "/.snapshots", "/.snapshots/before-update", "/mnt/racksail/tank/photos",
+		}}
+		old := PoolDir + "/" + DataFolder
+		m.write(old+"/srv/racksail/accounts/shop/index.html", "a shop")
+		m.write(old+"/srv/racksail/accounts/shop/disks/vm.raw", "a disk")
+		m.write(old+"/snapshots/before-update/index.html", "a shop of before")
+		m.reply = func(line string) (string, error) {
+			if line == "/usr/bin/lsattr -d -- "+DataDir+"/srv/racksail/accounts/shop/disks" {
+				return "---------------C------ " + DataDir + "/srv/racksail/accounts/shop/disks\n", nil
+			}
+			return "---------------------- /somewhere/Called C\n", nil
+		}
+		if err := WritePlan(t.Context(), m.sys.Files, Plan{Pool: Pool{Name: "fast", Type: PoolSingle, FSType: fsType, UUID: other}}); err != nil {
+			t.Fatal(err)
+		}
+		m.ran = nil
+		if err := Move(t.Context(), m.sys, func(s string) { t.Log(s) }); err != nil {
+			t.Fatal(err)
+		}
+		made := slices.DeleteFunc(slices.Clone(m.ran), func(l string) bool {
+			return !strings.HasPrefix(l, progBtrfs+" subvolume create -- "+next.data+"/srv/") && !strings.HasPrefix(l, "/usr/bin/chattr") || strings.HasSuffix(l, "-db")
+		})
+		var want []string
+		if fsType == "btrfs" {
+			want = []string{
+				progBtrfs + " subvolume create -- " + next.data + "/srv/racksail/accounts/shop",
+				progBtrfs + " subvolume create -- " + next.data + "/srv/racksail/accounts/shop/disks",
+				"/usr/bin/chattr +C -- " + next.data + "/srv/racksail/accounts/shop/disks",
+			}
+		}
+		if !slices.Equal(made, want) {
+			t.Errorf("a pool with %s gets the subvolumes %q, not %q", fsType, made, want)
+		}
+		data := system.DiskByUUIDDir + "/" + other + "/" + DataFolder
+		if got := m.read(data+"/srv/racksail/accounts/shop/index.html") + m.read(data+"/srv/racksail/accounts/shop/disks/vm.raw"); got != "a shopa disk" {
+			t.Errorf("the new pool has %q", got)
+		}
+		if got := m.list(data + "/snapshots"); len(got) > 0 {
+			t.Errorf("the new pool has snapshots copied in full: %v", got)
+		}
 	}
 }
 

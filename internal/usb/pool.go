@@ -17,6 +17,7 @@ const (
 	progCp       = "/usr/bin/cp"
 	progDu       = "/usr/bin/du"
 	progFind     = "/usr/bin/find"
+	progLsattr   = "/usr/bin/lsattr"
 	progHostname = "/usr/bin/hostname"
 	progMdadm    = "/usr/sbin/mdadm"
 	progModprobe = "/usr/sbin/modprobe"
