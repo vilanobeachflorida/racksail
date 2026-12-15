@@ -163,8 +163,8 @@ func catchUp(ctx context.Context, sys *system.Backend, data string) error {
 	}
 	for _, e := range entries {
 		// The machine's ID is in use already, and is the same; and the
-		// accounts come from the pool itself.
-		if e.Path == "/etc/machine-id" || strings.HasPrefix(e.Path, accountsDir) || strings.HasPrefix(e.Path, "/home/") {
+		// accounts and whatever is on the pool come from the pool itself.
+		if e.Path == "/etc/machine-id" || strings.HasPrefix(e.Path, accountsDir) || OnPool(e.Path) {
 			continue
 		}
 		if err := apply(ctx, sys, e); err != nil {

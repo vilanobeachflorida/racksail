@@ -31,7 +31,7 @@ var grubConfig []byte
 var watched = []string{
 	"/etc/passwd", "/etc/shadow", "/etc/group", "/etc/gshadow", "/etc/subuid", "/etc/subgid",
 	"/etc/hostname", "/etc/hosts", "/etc/machine-id", "/etc/localtime", "/etc/default/keyboard", "/etc/default/locale",
-	"/etc/ssh", system.NetworkdDir, ConfigFile,
+	"/etc/ssh", system.SSHConfigDir, system.NetworkdDir, ConfigFile, system.ConfigFile, panelCert, system.FirewallBootFile,
 }
 
 // Units renders the units, which run the racksail at binary.

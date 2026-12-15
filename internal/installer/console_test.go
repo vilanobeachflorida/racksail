@@ -2,13 +2,17 @@ package installer
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 func TestConsoleStatusGolden(t *testing.T) {
@@ -61,6 +65,74 @@ func TestGatherStatusOnTheSimulatedServer(t *testing.T) {
 	}
 	if len(s.Services) != 3 || s.Services[1].Unit != PanelUnit || s.Services[2].State != "listening" || !s.Services[2].Running() {
 		t.Errorf("services = %+v", s.Services)
+	}
+}
+
+// The server's screen says what a server that runs from a USB stick waits
+// for, with the code of the page about it.
+func TestWaitingStatus(t *testing.T) {
+	m := sim.New(sim.Options{Hostname: "nas", Stick: true})
+	b := m.Backend()
+	ctx := t.Context()
+	disks, err := b.Disks.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	there := usb.PoolDisk{Serial: disks[0].Serial, Model: disks[0].Model}
+	gone := func(n int) []usb.PoolDisk {
+		out := []usb.PoolDisk{there}
+		for i := range n {
+			out = append(out, usb.PoolDisk{Serial: fmt.Sprintf("WD-WX12D500%d", i), Model: "WDC WD80EFAX"})
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		st      usb.State
+		want    []string
+		without string
+	}{
+		"new":      {usb.State{Phase: usb.PhaseNew}, nil, ""},
+		"ready":    {usb.State{Phase: usb.PhaseReady, Pool: &usb.Pool{Name: "tank", Disks: gone(1)}}, nil, ""},
+		"one disk": {usb.State{Phase: usb.PhaseWaiting, Pool: &usb.Pool{Name: "tank", Disks: gone(1)}}, []string{"the pool tank isn't there", "Missing: WDC WD80EFAX, serial number ending in 5000. "}, there.Serial},
+		"five disks": {usb.State{Phase: usb.PhaseWaiting, Pool: &usb.Pool{Name: "tank", Disks: gone(5)}},
+			[]string{"ending in 5001; 3 more disks. Once"}, "WD-WX12D5000"},
+		"back":       {usb.State{Phase: usb.PhaseWaiting, Pool: &usb.Pool{Name: "tank", Disks: gone(0)}}, []string{"All of its disks are connected now"}, ""},
+		"unusable":   {usb.State{Phase: usb.PhaseWaiting, Problem: "bad superblock", Pool: &usb.Pool{Name: "tank"}}, []string{"the pool tank can't be used: bad superblock"}, ""},
+		"unreadable": {usb.State{Phase: usb.PhaseWaiting, Problem: "they are damaged"}, []string{"USB stick can't be read: they are damaged"}, ""},
+	} {
+		raw, err := json.Marshal(c.st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Files.WriteFile(ctx, system.StickStateFile, raw, 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+		s := GatherStatus(ctx, b, "1.4.0", "[::]:8443")
+		text := s.Render(Words{})
+		if waits := c.st.Phase == usb.PhaseWaiting; (s.Waiting != nil) != waits || waits != strings.Contains(text, "runs without its data") {
+			t.Errorf("%s: %+v, and it says %q", name, s.Waiting, text)
+		}
+		for _, want := range c.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: %q lacks %q", name, text, want)
+			}
+		}
+		if c.without != "" && strings.Contains(text, c.without) {
+			t.Errorf("%s: %q has a whole serial number", name, text)
+		}
+	}
+
+	// The page's code is another than the one for the first admin.
+	for file, code := range map[string]string{SetupCodeFile: "SETUP", WaitingCodeFile: "WAITS"} {
+		if err := simWrite(ctx, b.Files, "/var/lib/racksail/"+file, []byte(code+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code := (ConsoleStatus{}).ReadCode(ctx, b, "/var/lib/racksail"); code != "SETUP" {
+		t.Errorf("the screen shows the code %q", code)
+	}
+	if code := (ConsoleStatus{Waiting: &WaitingStatus{}}).ReadCode(ctx, b, "/var/lib/racksail"); code != "WAITS" {
+		t.Errorf("while it waits, the screen shows the code %q", code)
 	}
 }
 

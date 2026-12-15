@@ -48,6 +48,13 @@ type State struct {
 // machine's facts take the server's phase and its data pool from it.
 const stateFile = system.StickStateFile
 
+// damagedFile is there when the stick has settings that the boot script
+// couldn't use.
+const damagedFile = RunDir + "/damaged"
+
+// errSettings says a server has been set up, and nobody can tell how.
+var errSettings = errors.New("the settings on the USB stick are damaged")
+
 // rootDir is another way to the system's own files in memory, which the
 // folders on the data pool cover.
 const rootDir = RunDir + "/root"
@@ -63,10 +70,17 @@ func ReadState(ctx context.Context, files system.Files) (State, bool, error) {
 	if err != nil {
 		return st, false, err
 	}
+	st, err = ParseState(data)
+	return st, err == nil, err
+}
+
+// ParseState reads what system.StickStateFile says.
+func ParseState(data []byte) (State, error) {
+	var st State
 	if err := json.Unmarshal(data, &st); err != nil {
-		return st, false, fmt.Errorf("reading what the start found: %w", err)
+		return st, fmt.Errorf("reading what the start found: %w", err)
 	}
-	return st, true, nil
+	return st, nil
 }
 
 func writeState(ctx context.Context, files system.Files, st State) error {
@@ -93,6 +107,15 @@ func Start(ctx context.Context, sys *system.Backend, cmdline string, wait time.D
 		return State{}, errors.New("this server didn't start from a Racksail USB stick")
 	}
 	st := State{Phase: PhaseNew, Stick: stick.UUID, Image: stick.Image}
+	// Should this start be cut off, the server still must not come up as a
+	// new one. A really new one has no settings.
+	if setUp(ctx, sys) {
+		unfinished := st
+		unfinished.Phase, unfinished.Problem = PhaseWaiting, "the server's start from its USB stick didn't finish"
+		if err := writeState(ctx, sys.Files, unfinished); err != nil {
+			return unfinished, err
+		}
+	}
 	if err := tune(ctx, sys); err != nil {
 		log("setting the kernel up: " + err.Error())
 	}
@@ -114,9 +137,20 @@ func Start(ctx context.Context, sys *system.Backend, cmdline string, wait time.D
 	return st, errors.Join(err, writeState(ctx, sys.Files, st))
 }
 
+// setUp reports whether the stick brought settings, readable or not.
+func setUp(ctx context.Context, sys *system.Backend) bool {
+	return slices.ContainsFunc([]string{ConfigFile, damagedFile}, func(p string) bool {
+		_, err := sys.Files.Stat(ctx, p)
+		return err == nil
+	})
+}
+
 func start(ctx context.Context, sys *system.Backend, st *State, wait time.Duration, log func(string)) error {
 	raw, err := sys.Files.ReadFile(ctx, ConfigFile, maxSettings)
 	if errors.Is(err, system.ErrNotFound) {
+		if setUp(ctx, sys) {
+			return errSettings
+		}
 		return nil
 	}
 	if err != nil {
@@ -131,10 +165,15 @@ func start(ctx context.Context, sys *system.Backend, st *State, wait time.Durati
 		return err
 	}
 	if cfg.Pool == nil {
-		return giveAccounts(ctx, sys, kept, log)
+		return giveKept(ctx, sys, kept, log)
 	}
 	st.Pool = cfg.Pool
-	st.Degraded, err = openPool(ctx, sys, *cfg.Pool, inUse, wait)
+	for range poolTries {
+		if st.Degraded, err = openPool(ctx, sys, *cfg.Pool, inUse, wait); !errors.Is(err, errMissing) {
+			break
+		}
+		log("the data pool " + cfg.Pool.Name + " isn't there yet")
+	}
 	if err == nil {
 		err = openData(ctx, sys, *cfg.Pool, inUse)
 	}
@@ -144,9 +183,33 @@ func start(ctx context.Context, sys *system.Backend, st *State, wait time.Durati
 	if err != nil {
 		log("starting without the data pool " + cfg.Pool.Name + ": " + err.Error())
 		letGo(ctx, sys)
-		return errors.Join(err, giveAccounts(ctx, sys, kept, log))
+		return errors.Join(err, giveKept(ctx, sys, kept, log))
 	}
 	st.Phase = PhaseReady
+	return nil
+}
+
+// giveKept gives a server that has only what the stick keeps its
+// administrator, and the panel its certificate, whose user may have another
+// number in this image.
+func giveKept(ctx context.Context, sys *system.Backend, kept Accounts, log func(string)) error {
+	if err := giveAccounts(ctx, sys, kept, log); err != nil {
+		return err
+	}
+	if _, err := sys.Files.Stat(ctx, panelCertDir); err != nil {
+		return nil
+	}
+	panel := system.Owner{User: "racksail", Group: "racksail"}
+	errs := []error{sys.Files.Chmod(ctx, panelCertDir, 0o700), sys.Files.Chown(ctx, panelCertDir, panel)}
+	for _, p := range []string{panelCert, panelKey} {
+		if err := sys.Files.Chown(ctx, p, panel); err != nil && !errors.Is(err, system.ErrNotFound) {
+			errs = append(errs, err)
+		}
+	}
+	// Without it, the panel makes another one.
+	if err := errors.Join(errs...); err != nil {
+		log("giving the panel its certificate: " + err.Error())
+	}
 	return nil
 }
 

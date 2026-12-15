@@ -386,14 +386,16 @@ type StickState struct {
 	// settings the server has.
 	Present bool `json:"present" doc:"Whether the stick is plugged in"`
 	Pending bool `json:"pending" doc:"Whether the stick lacks settings the server has, which are written once it is plugged in again"`
+	// Missing are the disks of the data pool that aren't there now.
+	Missing []usb.PoolDisk `json:"missing,omitempty" doc:"The disks of the pool with the server's data that aren't connected now"`
 }
 
 // StickStatus reads how a server that runs from a USB stick is doing.
 var StickStatus = Register(Def[Empty, StickState]{
 	Name:    "StickStatus",
 	Summary: "Read how the server and its USB stick are doing",
-	Description: "On a server that runs from a USB stick, says which image it runs, which pool has its data and whether that lacks a disk, whether the stick is " +
-		"plugged in, and why the last move of its data failed. It doesn't read the stick itself. Every other server answers with an empty phase.",
+	Description: "On a server that runs from a USB stick, says which image it runs, which pool has its data and which of its disks aren't connected, whether the " +
+		"stick is plugged in, and why the last move of its data failed. It doesn't read the stick itself. Every other server answers with an empty phase.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, _ Empty) (StickState, error) {
 		st, ok, err := usb.ReadState(ctx, env.System.Files)
@@ -401,8 +403,16 @@ var StickStatus = Register(Def[Empty, StickState]{
 			return StickState{}, err
 		}
 		out := StickState{State: st, Pending: usb.Pending(ctx, env.System.Files)}
+		if st.Pool != nil {
+			disks, err := env.System.Disks.List(ctx)
+			if err != nil {
+				return StickState{}, err
+			}
+			out.Missing = st.Pool.Missing(disks)
+		}
 		cfg, err := usb.ReadConfig(ctx, env.System.Files)
-		if err != nil {
+		// A server that can't read its settings waits, and says so.
+		if err != nil && st.Phase != usb.PhaseWaiting {
 			return StickState{}, err
 		}
 		out.Admin = cfg.Admin
@@ -412,6 +422,43 @@ var StickStatus = Register(Def[Empty, StickState]{
 		}
 		out.Present = stick.Present(ctx)
 		return out, nil
+	},
+})
+
+// StartOver has a server that waits for the pool with its data go on
+// without it.
+var StartOver = Register(Def[Empty, Result]{
+	Name:    "StartOver",
+	Summary: "Have the server forget the pool with its data",
+	Description: "On a server that runs from a USB stick and started without its data, since the pool with it isn't there, takes that pool out of the settings on " +
+		"the stick: the next start finds a server with its name, its network and its administrator's login, and nothing else. What is on the pool stays as it is. " +
+		"The stick must be plugged in.",
+	Effects: func(Empty) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "start-over", Target: "server", Detail: "the next start is a new server's"}}
+	},
+	Run: func(ctx context.Context, env *Env, _ Empty) (Result, error) {
+		refuse := func(reason string) (Result, error) {
+			return Result{}, ErrConflict.New("op", "StartOver", "reason", reason)
+		}
+		st, ok, err := usb.ReadState(ctx, env.System.Files)
+		switch {
+		case err != nil:
+			return Result{}, err
+		case !ok:
+			return refuse("this server runs from a disk")
+		case st.Phase != usb.PhaseWaiting:
+			return refuse("the server has its data")
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "start-over", Target: "server", Detail: "the next start is a new server's"}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		if err := usb.StartOver(ctx, env.System); errors.Is(err, usb.ErrNoStick) {
+			return refuse("the USB stick isn't plugged in")
+		} else if err != nil {
+			return Result{}, err
+		}
+		return Changed(effect), nil
 	},
 })
 
@@ -438,10 +485,14 @@ var SetServerLogin = Register(Def[ServerLoginInput, Result]{
 			return Result{}, ErrConflict.New("op", "SetServerLogin", "reason", reason)
 		}
 		sys := env.System
-		if _, ok, err := usb.ReadState(ctx, sys.Files); err != nil {
+		st, ok, err := usb.ReadState(ctx, sys.Files)
+		switch {
+		case err != nil:
 			return Result{}, err
-		} else if !ok {
+		case !ok:
 			return refuse("this server runs from a disk")
+		case st.Phase == usb.PhaseWaiting:
+			return refuse("this server runs without its data, whose pool isn't there")
 		}
 		user, err := sys.Users.LookupUser(ctx, in.Username)
 		if err != nil && !errors.Is(err, system.ErrNotFound) {

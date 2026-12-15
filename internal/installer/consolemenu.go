@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -52,14 +51,11 @@ func (c *Console) clock() time.Time {
 }
 
 // Status reads what the status screen shows, with the panel's one-time
-// setup code while it has no admin.
+// setup code while it has no admin, or the code of the page it shows while
+// it waits for its data.
 func (c *Console) Status(ctx context.Context) (ConsoleStatus, string) {
 	s := GatherStatus(ctx, c.Backend, c.Version, c.Listen)
-	code, err := c.Backend.Files.ReadFile(ctx, filepath.Join(c.StateDir, "setup-code"), 256)
-	if err != nil {
-		return s, ""
-	}
-	return s, strings.TrimSpace(string(code))
+	return s, s.ReadCode(ctx, c.Backend, c.StateDir)
 }
 
 // Ports lists the server's network ports, for the network screen.

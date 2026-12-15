@@ -291,6 +291,8 @@ POST /v1/ops/StartBurnIn in ?Racksail-Owner ?check name! passes!
 POST /v1/ops/StartBurnIn out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/StartDiskSelfTest in ?Racksail-Owner ?check long name!
 POST /v1/ops/StartDiskSelfTest out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/StartOver in ?Racksail-Owner ?check
+POST /v1/ops/StartOver out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/StartPoolRun in ?Racksail-Owner ?check parity pool! run!
 POST /v1/ops/StartPoolRun out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/StartPoolTask in ?Racksail-Owner ?check before before.data before.metadata device disk pool! profiles profiles.data profiles.metadata task!
@@ -300,7 +302,7 @@ POST /v1/ops/StartUnit out changed! effects effects[].action! effects[].contribu
 POST /v1/ops/StatPath in ?Racksail-Owner ?check path!
 POST /v1/ops/StatPath out exists! info info.changeTime info.gid! info.group! info.modTime! info.mode! info.owner! info.path! info.size! info.target info.uid!
 POST /v1/ops/StickStatus in ?Racksail-Owner ?check
-POST /v1/ops/StickStatus out admin degraded image! moveProblem pending! phase! pool pool.array pool.disks! pool.disks[].model pool.disks[].serial! pool.fsType! pool.mount pool.name! pool.options pool.type! pool.uuid! present! problem stick!
+POST /v1/ops/StickStatus out admin degraded image! missing missing[].model missing[].serial! moveProblem pending! phase! pool pool.array pool.disks! pool.disks[].model pool.disks[].serial! pool.fsType! pool.mount pool.name! pool.options pool.type! pool.uuid! present! problem stick!
 POST /v1/ops/StopArray in ?Racksail-Owner ?check name!
 POST /v1/ops/StopArray out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/StopBurnIn in ?Racksail-Owner ?check name!

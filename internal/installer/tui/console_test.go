@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // fakeConsole is a server's console that records what its menu did. Like
@@ -237,6 +239,9 @@ func TestConsoleKeepsANetworkChangeAndClosesAnIdleMenu(t *testing.T) {
 	}
 }
 
+// escapes are the codes that color text.
+var escapes = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
 func TestConsoleStatusFitsTheScreen(t *testing.T) {
 	m := NewConsole(context.Background(), &fakeConsole{}, ConsoleOptions{Version: "1.2.3", Palette: theme.Default().Console, Depth: theme.Color16})
 	m.width, m.height = 80, 25
@@ -259,14 +264,39 @@ func TestConsoleStatusFitsTheScreen(t *testing.T) {
 	if view := m.View(); !strings.Contains(view, "web1") || !strings.Contains(view, "not running (failed)") {
 		t.Errorf("status:\n%s", view)
 	}
+	// A server that waits for its data says so, with room to spare for the
+	// names of several disks.
+	waits := s
+	waits.Waiting = &installer.WaitingStatus{Pool: "tank"}
+	for range 8 {
+		waits.Waiting.Missing = append(waits.Waiting.Missing, usb.PoolDisk{Serial: "WD-WX12D5000000", Model: "WDC WD80EFAX-68KNBN0"})
+	}
+	m.Update(consoleStatusMsg{status: waits, code: code})
+	view := m.View()
+	// The text beside the code to scan, without its line breaks.
+	var beside []string
+	for _, l := range strings.Split(escapes.ReplaceAllString(view, ""), "\n") {
+		if l := []rune(l); len(l) > 36 && strings.ContainsRune("█▀", l[0]) {
+			beside = append(beside, string(l[36:]))
+		}
+	}
+	text := strings.Join(strings.Fields(strings.Join(beside, " ")), " ")
+	for _, want := range []string{"the pool tank isn't there. Missing: WDC", "; 6 more disks. ", "Open this page to see what is missing: https://", "starts it without its pool: " + code} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the status lacks %q:\n%s", want, view)
+		}
+	}
+	if lines := strings.Split(view, "\n"); len(lines) > 25 {
+		t.Errorf("the status has %d lines:\n%s", len(lines), view)
+	}
 	// Without an address there is no code to scan, and the small mark
 	// stands in its place with the text beside it in one column, the
 	// warning wrapped to the width beside it, as in any language.
 	s.PanelURLs = nil
 	m.Update(consoleStatusMsg{status: s})
-	view := m.View()
-	beside := theme.MarkWidth(theme.MarkSmall) + 3
-	texts := append(strings.Split(wrap(installer.Words{}.T("installer.console.no_address"), 80-beside), "\n"), "Agent")
+	view = m.View()
+	column := theme.MarkWidth(theme.MarkSmall) + 3
+	texts := append(strings.Split(wrap(installer.Words{}.T("installer.console.no_address"), 80-column), "\n"), "Agent")
 	if len(texts) < 3 {
 		t.Fatalf("the warning fits on one line beside the mark, so its lines can't be seen to line up: %q", texts)
 	}
@@ -279,7 +309,7 @@ func TestConsoleStatusFitsTheScreen(t *testing.T) {
 			}
 			if i := strings.Index(l, text); i >= 0 {
 				found = true
-				if col := visibleWidth(l[:i]); col != beside {
+				if col := visibleWidth(l[:i]); col != column {
 					t.Errorf("%q starts in column %d beside the mark: %q", text, col, l)
 				}
 			}

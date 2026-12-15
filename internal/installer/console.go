@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"path"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // ServiceStatus is one of Racksail's services as the console shows it.
@@ -40,6 +42,97 @@ type ConsoleStatus struct {
 	Addresses []string        `json:"addresses"`
 	PanelURLs []string        `json:"panelUrls"`
 	Services  []ServiceStatus `json:"services"`
+	// Waiting says why a server that runs from a USB stick runs without its
+	// data. The panel's address has a page about it then.
+	Waiting *WaitingStatus `json:"waiting,omitempty"`
+}
+
+// WaitingStatus is what a server that runs from a USB stick lacks.
+type WaitingStatus struct {
+	// Pool has the server's data, and is empty when the stick's settings
+	// can't be read.
+	Pool string `json:"pool,omitempty"`
+	// Missing are the pool's disks that aren't connected.
+	Missing []usb.PoolDisk `json:"missing,omitempty"`
+	// Problem says why the pool can't be used though its disks are there.
+	Problem string `json:"problem,omitempty"`
+}
+
+// waitingStatus is nil on a server that has its data.
+func waitingStatus(ctx context.Context, b *system.Backend) *WaitingStatus {
+	st, ok, err := usb.ReadState(ctx, b.Files)
+	if err != nil || !ok || st.Phase != usb.PhaseWaiting {
+		return nil
+	}
+	s := &WaitingStatus{Problem: st.Problem}
+	if st.Pool != nil {
+		s.Pool = st.Pool.Name
+		if disks, err := b.Disks.List(ctx); err == nil {
+			s.Missing = st.Pool.Missing(disks)
+		}
+	}
+	return s
+}
+
+// Text says it in the words' language.
+func (s WaitingStatus) Text(w Words) string {
+	switch {
+	case s.Pool == "":
+		return w.T("installer.status.waiting_unreadable", "problem", s.Problem)
+	case s.Problem != "":
+		return w.T("installer.status.waiting_unusable", "pool", s.Pool, "problem", s.Problem)
+	case len(s.Missing) == 0:
+		return w.T("installer.status.waiting_back", "pool", s.Pool)
+	}
+	// The screen has room for two; the page lists them all.
+	const most = 2
+	var names []string
+	for _, d := range s.Missing[:min(len(s.Missing), most)] {
+		names = append(names, PoolDiskName(w, d))
+	}
+	if more := len(s.Missing) - most; more > 0 {
+		names = append(names, w.T("installer.status.more_disks", "count", more))
+	}
+	return w.T("installer.status.waiting", "pool", s.Pool, "disks", strings.Join(names, "; "))
+}
+
+// PoolDiskName tells a disk of the pool with a server's data by its model
+// and the end of its serial number, which is on its label too. Whoever sees
+// this isn't signed in, so it leaves out the rest of the number.
+func PoolDiskName(w Words, d usb.PoolDisk) string {
+	end := d.Serial
+	if r := []rune(end); len(r) > 4 {
+		end = string(r[len(r)-4:])
+	}
+	switch {
+	case end == "":
+		return d.Model
+	case d.Model == "":
+		return w.T("installer.waiting.disk_unnamed", "end", end)
+	}
+	return w.T("installer.waiting.disk", "model", d.Model, "end", end)
+}
+
+// The files in the panel's state directory that have a code for the
+// server's own screen: to create the first admin with, and to use the page
+// with that a server without its data shows.
+const (
+	SetupCodeFile   = "setup-code"
+	WaitingCodeFile = "waiting-code"
+)
+
+// ReadCode returns the code the server's own screen shows with a status,
+// empty when there is none.
+func (s ConsoleStatus) ReadCode(ctx context.Context, b *system.Backend, stateDir string) string {
+	name := SetupCodeFile
+	if s.Waiting != nil {
+		name = WaitingCodeFile
+	}
+	code, err := b.Files.ReadFile(ctx, path.Join(stateDir, name), 256)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(code))
 }
 
 // consoleServices are the services the console shows, in its order.
@@ -90,6 +183,7 @@ func GatherStatus(ctx context.Context, b *system.Backend, version, listen string
 		}
 		s.Services = append(s.Services, svc)
 	}
+	s.Waiting = waitingStatus(ctx, b)
 	return s
 }
 
@@ -138,8 +232,8 @@ func (s ServiceStatus) Title(w Words) string {
 	return s.Name
 }
 
-// Attention lists what needs looking at, in sentences in the words'
-// language.
+// Attention lists what needs looking at besides what the server waits for,
+// in sentences in the words' language.
 func (s ConsoleStatus) Attention(w Words) []string {
 	var out []string
 	if len(s.PanelURLs) == 0 {
@@ -233,6 +327,9 @@ func (s ConsoleStatus) summary(w Words) []string {
 // before it, or nothing when all is well.
 func (s ConsoleStatus) attention(w Words) string {
 	att := s.Attention(w)
+	if s.Waiting != nil {
+		att = append([]string{s.Waiting.Text(w)}, att...)
+	}
 	if len(att) == 0 {
 		return ""
 	}

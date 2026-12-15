@@ -16,12 +16,17 @@ func TestConsoleAndMotd(t *testing.T) {
 	if err := os.WriteFile(cfg, []byte("[panel]\nlisten = \"[::]:9443\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := consoleStatus{SetupCode: "4KQ7-M2XD"}
+	s := consoleStatus{Code: "4KQ7-M2XD"}
 	if screen := consoleScreen(s); !strings.Contains(screen, "    4KQ7-M2XD\n") || !strings.Contains(screen, "no network address") {
 		t.Errorf("screen = %s", screen)
 	}
 	if strings.Contains(s.Render(s.Words), "4KQ7") {
 		t.Error("the setup code is for the server's own screen only, never for SSH logins")
+	}
+	s.PanelURLs, s.Waiting = []string{"https://203.0.113.10:9443"}, &installer.WaitingStatus{Pool: "tank"}
+	if screen := consoleScreen(s); !strings.Contains(screen, "in a browser to see what is missing") || !strings.Contains(screen, "starts it without its pool:\n\n    4KQ7-M2XD\n") ||
+		!strings.Contains(screen, "the pool tank wasn't there") {
+		t.Errorf("without its data the server's screen says:\n%s", screen)
 	}
 	out, err := run(t, "console", "--once", "--sim", "--config", cfg)
 	if err != nil {

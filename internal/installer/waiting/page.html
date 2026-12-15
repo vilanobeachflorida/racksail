@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="{{.Lang}}" dir="{{.Dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+{{if or (eq .What "state") (eq .What "restarts")}}<noscript><meta http-equiv="refresh" content="15"></noscript>{{end}}
+<title>{{.W.T "installer.waiting.title" "name" .Hostname}}</title>
+<style nonce="{{.Nonce}}">{{.CSS}}</style>
+<style nonce="{{.Nonce}}">
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--rs-surface); color: var(--rs-text); font: var(--rs-text-base)/1.5 var(--rs-font-sans); }
+  main { max-width: 40rem; margin: 0 auto; padding: 3rem 1rem 4rem; }
+  .brand { display: flex; align-items: center; gap: 0.625rem; font-weight: var(--rs-weight-semibold); margin-bottom: 2rem; }
+  .brand svg { width: 1.75rem; height: 1.75rem; }
+  .ink { fill: var(--rs-text); }
+  .sea { fill: #007CFD; }
+  h1 { font-size: var(--rs-text-3xl); line-height: var(--rs-leading-3xl); margin: 0 0 0.75rem; }
+  h2 { font-size: var(--rs-text-base); margin: 0 0 0.5rem; }
+  p { margin: 0 0 1rem; overflow-wrap: anywhere; }
+  .muted { color: var(--rs-text-muted); }
+  .card { background: var(--rs-surface-raised); border: 1px solid var(--rs-border); border-radius: var(--rs-radius-lg); padding: 1rem 1.25rem; margin: 0 0 1.5rem; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; gap: 1rem; justify-content: space-between; padding: 0.625rem 0; border-top: 1px solid var(--rs-border); overflow-wrap: anywhere; }
+  li:first-child { border-top: 0; }
+  .gone, .there { flex: none; font-weight: var(--rs-weight-semibold); }
+  .gone { color: var(--rs-danger); }
+  .there { color: var(--rs-success); }
+  .problem { font-family: var(--rs-font-mono); font-size: var(--rs-text-sm); white-space: pre-wrap; margin: 0; }
+  code { font-family: var(--rs-font-mono); font-size: 0.9em; background: var(--rs-surface-sunken); border-radius: var(--rs-radius-sm); padding: 0.1em 0.35em; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .button { display: inline-block; font: inherit; font-weight: var(--rs-weight-medium); line-height: 1.5; padding: 0.5rem 1rem; cursor: pointer; text-decoration: none;
+    color: var(--rs-text); background: var(--rs-surface-raised); border: 1px solid var(--rs-border-strong); border-radius: var(--rs-radius-md); }
+  .button.main { color: var(--rs-accent-text); background: var(--rs-accent); border-color: var(--rs-accent); }
+  .button.danger { color: var(--rs-danger-text); background: var(--rs-danger); border-color: var(--rs-danger); }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--rs-focus); outline-offset: 2px; }
+  label { display: block; font-weight: var(--rs-weight-semibold); margin-bottom: 0.25rem; }
+  input { width: 100%; max-width: 18rem; font: 1.25rem var(--rs-font-mono); letter-spacing: 0.1em; text-transform: uppercase; padding: 0.5rem 0.75rem;
+    color: var(--rs-text); background: var(--rs-surface); border: 1px solid var(--rs-border-strong); border-radius: var(--rs-radius-md); }
+  .hint { margin: 0.5rem 0 1.25rem; font-size: var(--rs-text-sm); }
+  .error { color: var(--rs-danger); background: var(--rs-danger-subtle); border-radius: var(--rs-radius-md); padding: 0.5rem 0.75rem; }
+</style>
+</head>
+<body>
+<main>
+<div class="brand"><svg viewBox="0 -10.79 100 100" aria-hidden="true"><path class="ink" d="M48.77 0C69.38 12.2 80.31 31.24 87.76 51.85C72.84 51.48 58.62 53.12 45.2 56.4C54.39 38.4 57.87 19.36 48.77 0ZM99.45 54.31C93.69 59.71 87.31 65.08 81.24 70.05C56.33 65.14 33.11 59.93 7.69 67.84C18.39 60.62 39.61 59.26 53.44 57.13C68.31 54.86 83.71 53.62 99.45 54.31Z"/><path class="sea" d="M50.49 15.31C53.32 29.76 48.64 43.86 42.62 55.78C33.81 57.51 24.76 59.07 15.81 60.46C30.69 47.72 43.78 32.21 50.49 15.31ZM100 68.94C86.16 82.93 66.93 78.59 50.12 73.86C32.61 68.93 16.59 70.33 0 76.45C12.28 65.97 33.96 64.2 50 67.84C65.86 71.43 84.23 77.23 100 68.94Z"/></svg><span>Racksail</span></div>
+<div id="view" aria-live="polite">
+{{if eq .What "restarts"}}
+  <h1>{{.W.T "installer.waiting.restarts"}}</h1>
+  {{if .Over}}<p>{{.W.T "installer.waiting.restarts_new"}}</p>{{end}}
+  <p>{{.W.T "installer.waiting.goes_on"}}</p>
+{{else if eq .What "state"}}
+  <h1>{{.W.T "installer.waiting.title" "name" .Hostname}}</h1>
+  {{if not .Pool}}
+  <p>{{.W.T "installer.waiting.unreadable"}}</p>
+  {{else if .Problem}}
+  <p>{{.W.T "installer.waiting.unusable" "pool" .Pool}}</p>
+  {{else}}
+  <p>{{.W.T "installer.waiting.missing" "pool" .Pool}}</p>
+  {{end}}
+  <p>{{.W.T "installer.waiting.safe"}}</p>
+  {{if .Problem}}<section class="card"><h2>{{.W.T "installer.waiting.problem"}}</h2><p class="problem">{{.Problem}}</p></section>{{end}}
+  {{if .Disks}}
+  <section class="card">
+    <h2>{{.W.T "installer.waiting.disks" "pool" .Pool}}</h2>
+    <ul>
+    {{range .Disks}}<li><span>{{.Name}}</span>{{if not .Known}}{{else if .There}}<span class="there">{{$.W.T "installer.waiting.there"}}</span>{{else}}<span class="gone">{{$.W.T "installer.waiting.gone"}}</span>{{end}}</li>
+    {{end}}
+    </ul>
+  </section>
+  {{end}}
+  {{if .Missing}}
+  <p>{{.W.T "installer.waiting.connect"}}</p>
+  <p>{{.W.T "installer.waiting.broken"}}</p>
+  {{else if .Back}}
+  <p>{{.W.T "installer.waiting.back"}}</p>
+  {{end}}
+  <p class="actions"><a class="button" href="/restart">{{.W.T "installer.waiting.restart"}}</a> <a class="button" href="/start-over">{{.W.T "installer.waiting.start_over"}}</a></p>
+  <p class="muted">{{.W.T "installer.waiting.ssh"}}</p>
+{{else}}
+  {{if eq .What "restart"}}
+  <h1>{{.W.T "installer.waiting.restart"}}</h1>
+  <p>{{.W.T "installer.waiting.restart_text"}}</p>
+  {{else}}
+  <h1>{{.W.T "installer.waiting.start_over"}}</h1>
+  <p>{{if .Pool}}{{.W.T "installer.waiting.start_over_text" "pool" .Pool}}{{else}}{{.W.T "installer.waiting.start_over_unknown"}}{{end}} {{.W.T "installer.waiting.start_over_keeps"}}</p>
+  <p>{{.W.T "installer.waiting.start_over_disks"}}</p>
+  {{end}}
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+  <form method="post" action="/{{.What}}">
+    <label for="code">{{.W.T "installer.waiting.code"}}</label>
+    <input id="code" name="code" required autofocus autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="code-hint">
+    <p class="hint muted" id="code-hint">{{.W.T "installer.waiting.code_hint"}} <code dir="ltr">sudo racksail console --once</code></p>
+    <p class="actions"><button class="button {{if eq .What "restart"}}main{{else}}danger{{end}}">{{if eq .What "restart"}}{{.W.T "installer.waiting.restart_now"}}{{else}}{{.W.T "installer.waiting.start_over_now"}}{{end}}</button> <a class="button" href="/">{{.W.T "installer.waiting.cancel"}}</a></p>
+  </form>
+{{end}}
+</div>
+</main>
+{{if or (eq .What "state") (eq .What "restarts")}}
+<script nonce="{{.Nonce}}">
+  // The page follows what the server sees of its disks, and goes on to the
+  // panel once the server has started with its data.
+  const view = document.getElementById("view");
+  const look = async () => {
+    try {
+      const answer = await fetch("/", { cache: "no-store" });
+      if (answer.ok) return location.replace("/");
+      const now = new DOMParser().parseFromString(await answer.text(), "text/html").getElementById("view");
+      if (now && now.innerHTML !== view.innerHTML) view.innerHTML = now.innerHTML;
+    } catch {
+      // The server restarts.
+    }
+    setTimeout(look, 5000);
+  };
+  setTimeout(look, 5000);
+</script>
+{{end}}
+</body>
+</html>

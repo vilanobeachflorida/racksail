@@ -225,6 +225,7 @@
   "error.stick.no_storage": "Turn the storage module on first. It makes the pool the server keeps its own data on.",
   "error.stick.none": "This server runs from a disk, not from a USB stick.",
   "error.stick.same_pool": "The server keeps its own data on the pool {pool} already.",
+  "error.stick.waiting": "This server waits for the pool with its data, {pool}. Open the panel's address in a browser to see which disks are missing.",
   "error.store.id_used": "{id} belonged to a resource that was deleted, so a new resource can't use it. Leave the ID out to get a new one.",
   "error.themes.bad_package": "The theme package can't be used: {reason}",
   "error.themes.custom_css_server_only": "Only the server's theme can have custom CSS, which a server admin writes for their own server.",

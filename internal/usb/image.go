@@ -162,12 +162,11 @@ func (i Image) LayersList() []byte {
 	return b.Bytes()
 }
 
-// ParseImage reads an image's description.
+// ParseImage reads an image's description, which a later version may have
+// added to: after a step back, an older one reads it.
 func ParseImage(data []byte) (Image, error) {
 	var i Image
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&i); err != nil {
+	if err := json.Unmarshal(data, &i); err != nil {
 		return Image{}, fmt.Errorf("reading the image's description: %w", err)
 	}
 	return i, i.Validate()

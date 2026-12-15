@@ -37,6 +37,9 @@ var (
 	ErrOtherServer = errors.New("the pool has the data of a server that ran from a USB stick already")
 	// ErrNotNow says the server's data is nowhere it could move from.
 	ErrNotNow = errors.New("the server runs without its data")
+	// ErrNotWaiting says a server has its data, which it doesn't start over
+	// without.
+	ErrNotWaiting = errors.New("the server doesn't wait for a pool with its data")
 )
 
 // WritePlan leaves a plan for the unit that carries it out.
@@ -338,6 +341,67 @@ func moveSettings(ctx context.Context, sys *system.Backend, st State, plan Plan)
 		}
 	}
 	return err
+}
+
+// StartOver has a server whose data pool isn't coming back forget it: the
+// next start finds a server with its name, network and login, and nothing
+// else. What is on the pool stays there.
+func StartOver(ctx context.Context, sys *system.Backend) error {
+	st, ok, err := ReadState(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	if !ok || st.Phase != PhaseWaiting {
+		return ErrNotWaiting
+	}
+	old, err := sys.Files.ReadFile(ctx, ConfigFile, maxSettings)
+	if err != nil && !errors.Is(err, system.ErrNotFound) {
+		return err
+	}
+	// The settings may be what is damaged.
+	cfg, err := ParseConfig(old)
+	if err != nil {
+		cfg = Config{}
+	}
+	cfg.Pool = nil
+	data, err := cfg.Encode()
+	if err != nil {
+		return err
+	}
+	if err := mkdirAll(ctx, sys.Files, ConfigDir); err != nil {
+		return err
+	}
+	if err := sys.Files.WriteFile(ctx, ConfigFile, data, 0o644, system.Owner{}); err != nil {
+		return err
+	}
+	err = putOver(ctx, sys, st)
+	if err != nil && len(old) > 0 {
+		err = errors.Join(err, sys.Files.WriteFile(context.WithoutCancel(ctx), ConfigFile, old, 0o644, system.Owner{}))
+	}
+	return err
+}
+
+// putOver writes the settings the server has now to its stick as the
+// newest ones.
+func putOver(ctx context.Context, sys *system.Backend, st State) error {
+	entries, err := Collect(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	packed, err := Pack(entries)
+	if err != nil {
+		return err
+	}
+	onStick, err := readName(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	number, _, _ := settingsNumber(onStick)
+	stick, err := Open(sys, st.Stick)
+	if err != nil {
+		return err
+	}
+	return stick.PutSettings(ctx, Named(number+1, packed), packed)
 }
 
 // letGoOfPool unmounts what the storage module has mounted, so that the

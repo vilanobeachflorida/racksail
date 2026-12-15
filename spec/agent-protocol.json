@@ -21141,6 +21141,16 @@
             "description": "The image it runs",
             "type": "string"
           },
+          "missing": {
+            "description": "The disks of the pool with the server's data that aren't connected now",
+            "items": {
+              "$ref": "#/components/schemas/PoolDisk"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "moveProblem": {
             "description": "Why the server's data didn't move to the pool chosen last; it stayed where it was",
             "type": "string"
@@ -40468,6 +40478,119 @@
         ]
       }
     },
+    "/v1/ops/StartOver": {
+      "post": {
+        "description": "On a server that runs from a USB stick and started without its data, since the pool with it isn't there, takes that pool out of the settings on the stick: the next start finds a server with its name, its network and its administrator's login, and nothing else. What is on the pool stays as it is. The stick must be plugged in.",
+        "operationId": "StartOver",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Have the server forget the pool with its data",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/StartPoolRun": {
       "post": {
         "description": "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing.",
@@ -40920,7 +41043,7 @@
     },
     "/v1/ops/StickStatus": {
       "post": {
-        "description": "On a server that runs from a USB stick, says which image it runs, which pool has its data and whether that lacks a disk, whether the stick is plugged in, and why the last move of its data failed. It doesn't read the stick itself. Every other server answers with an empty phase.",
+        "description": "On a server that runs from a USB stick, says which image it runs, which pool has its data and which of its disks aren't connected, whether the stick is plugged in, and why the last move of its data failed. It doesn't read the stick itself. Every other server answers with an empty phase.",
         "operationId": "StickStatus",
         "parameters": [
           {

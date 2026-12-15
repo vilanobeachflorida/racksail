@@ -50,7 +50,12 @@ func Open(sys *system.Backend, uuid string) (*Stick, error) {
 	if !system.ValidStickUUID(uuid) {
 		return nil, fmt.Errorf("the stick %q: %w", uuid, system.ErrInvalid)
 	}
-	return &Stick{sys: sys, device: path.Join(system.DiskByUUIDDir, uuid), dir: stickDir, lock: lockAt}, nil
+	s := &Stick{sys: sys, device: path.Join(system.DiskByUUIDDir, uuid), dir: stickDir, lock: lockAt}
+	if sys.Name == "sim" {
+		// Nothing but this process uses a simulated one.
+		s.lock = ""
+	}
+	return s, nil
 }
 
 // Present reports whether the stick is plugged in.

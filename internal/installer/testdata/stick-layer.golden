@@ -38,8 +38,12 @@ PathChanged=/etc/localtime
 PathChanged=/etc/default/keyboard
 PathChanged=/etc/default/locale
 PathChanged=/etc/ssh
+PathChanged=/etc/ssh/sshd_config.d
 PathChanged=/etc/systemd/network
 PathChanged=/etc/racksail-usb/server.json
+PathChanged=/etc/racksail/racksail.toml
+PathChanged=/var/lib/racksail/tls/panel.crt
+PathChanged=/var/lib/racksail-agent/firewall-boot.nft
 Unit=racksail-usb-keep.service
 
 [Install]

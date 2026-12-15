@@ -51,9 +51,14 @@ var (
 	next = dirs{pool: RunDir + "/next-pool", data: RunDir + "/next-data"}
 )
 
-// PoolWait is how long a start waits for the data pool's disks, some of
-// which take their time to spin up.
+// PoolWait is how long a start waits for the data pool's last disks, some
+// of which take their time to spin up, before it uses the pool without
+// them.
 var PoolWait = 30 * time.Second
+
+// poolTries is how often it waits that long for a pool that can't be used
+// without them.
+const poolTries = 3
 
 // errMissing says too few of the data pool's disks are there to use it.
 var errMissing = errors.New("the data pool isn't there")

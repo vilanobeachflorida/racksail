@@ -317,6 +317,85 @@ func TestDataPoolOnZFS(t *testing.T) {
 	}
 }
 
+// A server whose data pool is gone says which disks it lacks, comes back
+// with them, and forgets the pool when it is told to.
+func TestStartOver(t *testing.T) {
+	m, c := newStick(t)
+	makePool(t, c)
+	must(t, SetServerLogin, c, ServerLoginInput{Username: "sam", PasswordHash: testHash})
+	refused := func(when string) {
+		t.Helper()
+		if _, err := StartOver.Call(t.Context(), c, Empty{}, CallOptions{}); !errors.Is(err, ErrConflict) {
+			t.Errorf("started over %s: %v", when, err)
+		}
+	}
+	refused("with the data in memory")
+	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
+	if st := must(t, StickStatus, c, Empty{}); len(st.Missing) != 0 {
+		t.Errorf("the pool is whole, and lacks %+v", st.Missing)
+	}
+	refused("with the data on its pool")
+
+	var pulled []system.Disk
+	pull := func() {
+		t.Helper()
+		pulled = nil
+		disks, err := m.Backend().Disks.List(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range disks {
+			if d.ByID == diskA || d.ByID == diskB {
+				pulled = append(pulled, d)
+				if err := m.RemoveDisk(d.Name); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	pull()
+	m.Reboot()
+	st := must(t, StickStatus, c, Empty{})
+	if st.Phase != usb.PhaseWaiting || len(st.Missing) != 2 || st.Admin != "sam" || !st.Present {
+		t.Fatalf("without its pool the server is %+v", st)
+	}
+	if _, err := SetServerLogin.Call(t.Context(), c, ServerLoginInput{Username: "eve", PasswordHash: testHash}, CallOptions{}); !errors.Is(err, ErrConflict) {
+		t.Errorf("a server without its data took another login: %v", err)
+	}
+	for _, d := range pulled {
+		if err := m.AddDisk(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st := must(t, StickStatus, c, Empty{}); len(st.Missing) != 0 || st.Phase != usb.PhaseWaiting {
+		t.Errorf("with its disks back the server is %+v", st)
+	}
+	m.Reboot()
+	if st := state(t, m); st.Phase != usb.PhaseReady {
+		t.Fatalf("with its pool back the server starts as %+v", st)
+	}
+
+	pull()
+	m.Reboot()
+	m.PullStick(true)
+	refused("without the stick")
+	m.PullStick(false)
+	if res, err := StartOver.Call(t.Context(), c, Empty{}, CallOptions{Check: true}); err != nil || !res.Changed {
+		t.Errorf("preview = %+v, %v", res, err)
+	}
+	must(t, StartOver, c, Empty{})
+	if st := state(t, m); st.Phase != usb.PhaseWaiting {
+		t.Errorf("before it starts again the server is %+v", st)
+	}
+	m.Reboot()
+	if st := state(t, m); st.Phase != usb.PhaseNew || st.Pool != nil {
+		t.Errorf("started over, the server is %+v", st)
+	}
+	if st := must(t, StickStatus, c, Empty{}); st.Admin != "sam" || m.PasswordHash("sam") != testHash {
+		t.Errorf("the administrator is %q", st.Admin)
+	}
+}
+
 // A server that has started again from its stick has none of what was
 // written to its memory, which isn't someone's change by hand.
 func TestForgetGone(t *testing.T) {

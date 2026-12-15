@@ -22,12 +22,24 @@ func TestCollect(t *testing.T) {
 	m.write("/etc/hostname", "nas\n")
 	m.write("/etc/machine-id", "0123456789abcdef0123456789abcdef\n")
 	m.write("/etc/ssh/ssh_host_ed25519_key", "a key")
-	m.write("/etc/ssh/sshd_config", "the image's own")
+	m.write("/etc/ssh/sshd_config", "its package's own")
+	m.write("/usr/share/openssh/sshd_config", "its package's own")
+	m.write("/etc/ssh/sshd_config.d/10-keys-only.conf", "PasswordAuthentication no\n")
+	m.write("/etc/ssh/sshd_config.d/racksail-shop-anna.conf", "Match User shop-anna\n")
 	m.write("/etc/systemd/network/90-racksail-installer-uplink.network", "[Network]\nDHCP=yes\n")
 	m.write(DefaultNetworkFile, "the image's own")
 	m.write("/etc/fstab", "not a setting")
 	m.write("/home/admin/.ssh/authorized_keys", "ssh-ed25519 AAAA admin\n")
 	m.write("/home/admin/notes.txt", "not a setting")
+	m.write("/etc/racksail/racksail.toml", "[panel]\nlisten = \"[::]:443\"\n")
+	m.write("/etc/racksail/branding.toml", "not a setting")
+	m.write(panelCert, "a certificate")
+	m.write("/var/lib/racksail/state.db", "not a setting")
+	m.write("/var/lib/racksail-agent/firewall-boot.nft", "of a server that has no data yet")
+	// The panel's user can't have the stick keep another file this way.
+	if err := os.Symlink("/etc/shadow", m.path(panelKey)); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink("/usr/share/zoneinfo/Europe/Madrid", m.path("/etc/localtime")); err != nil {
 		t.Fatal(err)
 	}
@@ -56,8 +68,9 @@ func TestCollect(t *testing.T) {
 	want := []string{
 		"/etc/hostname", "/etc/localtime", "/etc/machine-id",
 		"/etc/racksail-usb/accounts/group", "/etc/racksail-usb/accounts/passwd", "/etc/racksail-usb/accounts/shadow", "/etc/racksail-usb/server.json",
-		"/etc/ssh/ssh_host_ed25519_key", "/etc/systemd/network/90-racksail-installer-uplink.network",
-		"/home/admin", "/home/admin/.ssh", "/home/admin/.ssh/authorized_keys",
+		"/etc/racksail/racksail.toml",
+		"/etc/ssh/ssh_host_ed25519_key", "/etc/ssh/sshd_config.d/10-keys-only.conf", "/etc/systemd/network/90-racksail-installer-uplink.network",
+		"/home/admin", "/home/admin/.ssh", "/home/admin/.ssh/authorized_keys", "/var/lib/racksail/tls/panel.crt",
 	}
 	if !slices.Equal(paths, want) {
 		t.Errorf("collected %v, want %v", paths, want)
@@ -85,28 +98,96 @@ func TestCollect(t *testing.T) {
 	}
 }
 
-// Settings may come from a file someone gives the panel, so nothing in them
-// may land outside the settings.
-func TestUnpackRefusesOthers(t *testing.T) {
-	archive := func(h tar.Header, data string) []byte {
-		var b bytes.Buffer
-		w := tar.NewWriter(&b)
-		h.Size = int64(len(data))
-		if err := errors.Join(w.WriteHeader(&h), func() error { _, err := w.Write([]byte(data)); return err }(), w.Close()); err != nil {
+// A server with data keeps who may reach it on the stick too, for a start
+// without that data: its firewall, and SSH settings changed by hand.
+func TestCollectWhoMayReachTheServer(t *testing.T) {
+	m := newMachine(t)
+	cfg, err := Config{Pool: &Pool{Name: "tank", Type: PoolBtrfs, FSType: "btrfs", UUID: "0c3f5a6e-1111-4222-8333-444455556666"}}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.write(ConfigFile, string(cfg))
+	m.write("/usr/share/openssh/sshd_config", "its package's own")
+	m.write("/etc/ssh/sshd_config", "PasswordAuthentication no\n")
+	rules := "table inet racksail\ndelete table inet racksail\ntable inet racksail {\n\tset admins { type ipv4_addr; }\n}\nadd element inet racksail admins { 192.0.2.7 }\n"
+	country := "add element inet racksail country { " + strings.Repeat("203.0.113.0/24, ", 1000) + "198.51.100.0/24 }\n"
+	m.write(system.FirewallBootFile, rules+strings.Repeat(country, 500))
+	find := func(p string) *Entry {
+		t.Helper()
+		all, err := Collect(t.Context(), m.sys.Files)
+		if err != nil {
 			t.Fatal(err)
 		}
-		return b.Bytes()
+		if i := slices.IndexFunc(all, func(e Entry) bool { return e.Path == p }); i >= 0 {
+			return &all[i]
+		}
+		return nil
 	}
+	if e := find("/etc/ssh/sshd_config"); e == nil || string(e.Data) != "PasswordAuthentication no\n" {
+		t.Errorf("the SSH server's settings are %+v", e)
+	}
+	if e := find(system.FirewallBootFile); e == nil || string(e.Data) != rules {
+		t.Errorf("the firewall is %+v", e)
+	}
+	m.write(system.FirewallBootFile, strings.Repeat("# a rule\n", 1<<17))
+	if e := find(system.FirewallBootFile); e != nil {
+		t.Errorf("rules of %d bytes go to the stick", len(e.Data))
+	}
+}
+
+// archive is a tar file with one entry.
+func archive(t *testing.T, h tar.Header, data string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	h.Size = int64(len(data))
+	if err := errors.Join(w.WriteHeader(&h), func() error { _, err := w.Write([]byte(data)); return err }(), w.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// Settings may come from a newer version, which keeps more, or from a file
+// someone gives the panel, so whatever isn't one is left out.
+func TestUnpackLeavesOthersOut(t *testing.T) {
+	for name, h := range map[string]tar.Header{
+		"another file":        {Name: "etc/cron.d/job", Typeflag: tar.TypeReg, Mode: 0o644},
+		"a path that goes up": {Name: "etc/ssh/../../usr/bin/id", Typeflag: tar.TypeReg, Mode: 0o755},
+		"another user's home": {Name: "home/anna/.ssh/authorized_keys", Typeflag: tar.TypeReg, Mode: 0o600},
+		"a login's settings":  {Name: "etc/ssh/sshd_config.d/racksail-shop-anna.conf", Typeflag: tar.TypeReg, Mode: 0o644},
+	} {
+		if got, _, err := Unpack(archive(t, h, "x")); err != nil || len(got) != 0 {
+			t.Errorf("%s was taken for a setting: %+v (%v)", name, got, err)
+		}
+	}
+}
+
+func TestUnpackRefusesWhatIsNoArchiveOfSettings(t *testing.T) {
 	for name, data := range map[string][]byte{
-		"another file":          archive(tar.Header{Name: "etc/cron.d/job", Typeflag: tar.TypeReg, Mode: 0o644}, "* * * * * root id"),
-		"a path that goes up":   archive(tar.Header{Name: "etc/ssh/../../usr/bin/id", Typeflag: tar.TypeReg, Mode: 0o755}, "x"),
-		"another user's home":   archive(tar.Header{Name: "home/anna/.ssh/authorized_keys", Typeflag: tar.TypeReg, Mode: 0o600}, "ssh-ed25519 AAAA"),
-		"a device":              archive(tar.Header{Name: "etc/hostname", Typeflag: tar.TypeChar, Mode: 0o600}, ""),
-		"a pool that isn't one": archive(tar.Header{Name: strings.TrimPrefix(ConfigFile, "/"), Typeflag: tar.TypeReg, Mode: 0o600}, `{"pool":{"name":"tank","type":"btrfs","fsType":"btrfs","uuid":"$(id)"}}`),
+		"a device":              archive(t, tar.Header{Name: "etc/hostname", Typeflag: tar.TypeChar, Mode: 0o600}, ""),
+		"a pool that isn't one": archive(t, tar.Header{Name: strings.TrimPrefix(ConfigFile, "/"), Typeflag: tar.TypeReg, Mode: 0o600}, `{"pool":{"name":"tank","type":"btrfs","fsType":"btrfs","uuid":"$(id)"}}`),
 		"no archive":            []byte("settings"),
 	} {
 		if _, _, err := Unpack(data); err == nil {
 			t.Errorf("%s was taken for settings", name)
+		}
+	}
+}
+
+func TestPoolMissing(t *testing.T) {
+	p := Pool{Disks: []PoolDisk{{Serial: "WD-1", Model: "WDC"}, {Serial: "WD-2", Model: "WDC"}, {Model: "USB Bridge"}}}
+	disk := func(serial, model string) system.Disk { return system.Disk{Serial: serial, Model: model} }
+	for _, c := range []struct {
+		disks []system.Disk
+		want  []PoolDisk
+	}{
+		{nil, p.Disks},
+		{[]system.Disk{disk("WD-2", "WDC, on another port")}, []PoolDisk{{Serial: "WD-1", Model: "WDC"}, {Model: "USB Bridge"}}},
+		{[]system.Disk{disk("", "Another Bridge"), disk("WD-1", "WDC"), disk("WD-2", "WDC")}, []PoolDisk{{Model: "USB Bridge"}}},
+		{[]system.Disk{disk("", "USB Bridge"), disk("WD-1", "WDC"), disk("WD-2", "WDC")}, nil},
+	} {
+		if got := p.Missing(c.disks); !slices.Equal(got, c.want) {
+			t.Errorf("with %+v the pool lacks %+v", c.disks, got)
 		}
 	}
 }

@@ -102,6 +102,16 @@ func (p Pool) MountName() string {
 	return p.Name
 }
 
+// Missing returns the pool's disks that aren't among those of a server. A
+// disk without a serial number is only told apart by its model.
+func (p Pool) Missing(disks []system.Disk) []PoolDisk {
+	return slices.DeleteFunc(slices.Clone(p.Disks), func(d PoolDisk) bool {
+		return slices.ContainsFunc(disks, func(have system.Disk) bool {
+			return have.Serial == d.Serial && (d.Serial != "" || have.Model == d.Model)
+		})
+	})
+}
+
 // Validate checks that the pool is one a server's data can be on.
 func (p Pool) Validate() error {
 	ok := fsUUIDPattern.MatchString(p.UUID)
@@ -159,15 +169,35 @@ type Entry struct {
 }
 
 // keptFiles are what the stick keeps of a server: its name and identity,
-// its network, its clock, keyboard and language, the keys SSH knows it by,
-// and how its administrator signs in. Everything else Racksail writes
-// again from its database, once the data pool is there.
+// its network, its clock, keyboard and language, the keys SSH and browsers
+// know it by, where the panel answers, who may reach it, and how its
+// administrator signs in. Everything else Racksail writes again from its
+// database, once the data pool is there.
 var keptFiles = []string{
 	"/etc/hostname", "/etc/hosts", "/etc/machine-id", "/etc/localtime", "/etc/timezone",
 	"/etc/default/keyboard", "/etc/default/locale", "/etc/locale.conf", "/etc/locale.gen", "/etc/vconsole.conf",
-	"/etc/ssh/ssh_host_*", system.NetworkdDir + "/*", system.TimesyncdDropIn,
+	"/etc/ssh/ssh_host_*", sshConfig, system.SSHConfigDir + "/*.conf", system.NetworkdDir + "/*", system.TimesyncdDropIn,
 	adminSudoFile, ConfigFile, accountsDir + "/*",
+	system.ConfigFile, panelCert, panelKey, system.FirewallBootFile,
 }
+
+// sshConfig has the SSH server's settings. Until someone changes them they
+// are those of its package, which the image has.
+const (
+	sshConfig        = "/etc/ssh/sshd_config"
+	packageSSHConfig = "/usr/share/openssh/sshd_config"
+)
+
+// ownSSHFiles starts the names of the files Racksail writes for the logins
+// in its database, next to those someone made by hand.
+const ownSSHFiles = system.SSHConfigDir + "/racksail-"
+
+// The panel's own certificate and its key, which are the panel's user's.
+const (
+	panelCertDir = system.StateDir + "/tls"
+	panelCert    = panelCertDir + "/panel.crt"
+	panelKey     = panelCertDir + "/panel.key"
+)
 
 // adminSudoFile lets an administrator who signs in with a key use sudo, as
 // the installer writes it.
@@ -193,7 +223,7 @@ func adminHome(admin string) []string {
 // Kept reports whether a path is one of those the settings of a server with
 // that administrator hold.
 func Kept(p, admin string) bool {
-	if path.Clean(p) != p || slices.Contains(imageFiles, p) {
+	if path.Clean(p) != p || slices.Contains(imageFiles, p) || strings.HasPrefix(p, ownSSHFiles) {
 		return false
 	}
 	if admin != "" && slices.Contains(adminHome(admin), p) {
@@ -221,10 +251,27 @@ func Collect(ctx context.Context, files system.Files) ([]Entry, error) {
 		if errors.Is(err, system.ErrNotFound) {
 			return nil
 		}
-		if err == nil && !strings.HasPrefix(p, accountsDir) {
-			out = append(out, e)
+		if err != nil {
+			return err
 		}
-		return err
+		switch {
+		case strings.HasPrefix(p, accountsDir):
+			return nil
+		case path.Dir(p) == panelCertDir && !e.Mode.IsRegular():
+			// The panel's user could put a link in the place of its files.
+			return nil
+		case p == sshConfig:
+			if original, err := files.ReadFile(ctx, packageSSHConfig, maxSettings); err == nil && bytes.Equal(original, e.Data) {
+				return nil
+			}
+		case p == system.FirewallBootFile:
+			// A server that keeps nothing else starts without rules too.
+			if e.Data = shortRules(e.Data); cfg.Pool == nil || len(e.Data) > maxRules {
+				return nil
+			}
+		}
+		out = append(out, e)
+		return nil
 	}
 	for _, pattern := range keptFiles {
 		dir, name := path.Split(pattern)
@@ -277,9 +324,31 @@ func readEntry(ctx context.Context, files system.Files, p string) (Entry, error)
 	}
 	e := Entry{Path: p, Mode: info.Mode, UID: info.UID, GID: info.GID, Target: info.Target}
 	if info.Mode.IsRegular() {
-		e.Data, err = files.ReadFile(ctx, p, maxSettings)
+		most := int64(maxSettings)
+		if p == system.FirewallBootFile {
+			most = 64 << 20
+		}
+		e.Data, err = files.ReadFile(ctx, p, most)
 	}
 	return e, err
+}
+
+// maxRules is far more than the firewall rules of any server take without
+// their long lists.
+const maxRules = 1 << 20
+
+// shortRules leaves the long lists of addresses, such as those of a whole
+// country, out of a server's firewall rules, so that they fit on the stick.
+// They are for a server that waits for its data: the pool has all of them.
+func shortRules(script []byte) []byte {
+	const longest = 4 << 10
+	var out []byte
+	for line := range bytes.Lines(script) {
+		if len(line) <= longest || !bytes.HasPrefix(line, []byte("add element ")) {
+			out = append(out, line...)
+		}
+	}
+	return out
 }
 
 // readAccounts reads the files that name users and groups below dir.
@@ -336,10 +405,11 @@ func Pack(entries []Entry) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// Unpack reads an archive Pack made. One that holds anything but settings
-// is refused, since it may come from a file someone gave the panel.
+// Unpack reads an archive Pack made. Files that aren't settings are left
+// out: another version of Racksail may keep more of them, and the archive
+// may come from anywhere.
 func Unpack(data []byte) ([]Entry, Config, error) {
-	var out []Entry
+	var all []Entry
 	var cfg Config
 	r := tar.NewReader(io.LimitReader(bytes.NewReader(data), maxSettings))
 	for {
@@ -369,14 +439,9 @@ func Unpack(data []byte) ([]Entry, Config, error) {
 				return nil, Config{}, err
 			}
 		}
-		out = append(out, e)
+		all = append(all, e)
 	}
-	for _, e := range out {
-		if !Kept(e.Path, cfg.Admin) {
-			return nil, Config{}, fmt.Errorf("the settings hold %s, which isn't one of them: %w", e.Path, system.ErrInvalid)
-		}
-	}
-	return out, cfg, nil
+	return slices.DeleteFunc(all, func(e Entry) bool { return !Kept(e.Path, cfg.Admin) }), cfg, nil
 }
 
 // checksum is the SHA-256 of data, as sha256sum writes it.

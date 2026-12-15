@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,10 +18,12 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/config"
+	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/stick"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 	"github.com/vilanobeachflorida/racksail/modules/storage"
 )
 
@@ -226,6 +231,118 @@ func TestAServerRunsFromAStick(t *testing.T) {
 	time.Sleep(time.Second)
 	if now, err := os.Stat(noted); err != nil || !now.ModTime().Equal(was.ModTime()) {
 		t.Errorf("everything was set up again though the server hadn't restarted (%v)", err)
+	}
+}
+
+// panelOfStick runs racksail panel on a server whose start from its USB
+// stick left files behind, by their names in its folder. It returns the
+// panel's state folder and address, and a channel with how the panel ended.
+func panelOfStick(t *testing.T, files map[string]string) (state, addr string, ended chan error, stop context.CancelFunc) {
+	t.Helper()
+	dir := shortTemp(t)
+	cfg, err := config.Dev(dir, config.DevAddresses{Panel: freeAddr(t), EdgeHTTP: "127.0.0.1:0", EdgeHTTPS: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A certificate of the server's own is on the pool that is missing. No
+	// agent answers either.
+	cfg.Panel.Insecure, cfg.Panel.TLSCert, cfg.Panel.TLSKey = false, filepath.Join(dir, "pool/nas.crt"), filepath.Join(dir, "pool/nas.key")
+	was := stickRunDir
+	stickRunDir = filepath.Join(dir, "stick")
+	t.Cleanup(func() { stickRunDir = was })
+	for _, d := range []string{stickRunDir, cfg.Paths.State} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(stickRunDir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	ended = make(chan error, 1)
+	go func() { ended <- runPanel(ctx, cfg, io.Discard, slog.New(slog.DiscardHandler)) }()
+	return cfg.Paths.State, cfg.Panel.Listen, ended, stop
+}
+
+// Without the pool with its data, a server that runs from a stick has a
+// page about that in its panel's place, and nothing that would make it a
+// new server, whether or not the agent answers.
+func TestThePanelWaitsForItsData(t *testing.T) {
+	waits, err := json.Marshal(usb.State{Phase: usb.PhaseWaiting, Pool: &usb.Pool{Name: "tank", Disks: []usb.PoolDisk{{Serial: "WD-WX12D5000123", Model: "WDC WD80EFAX"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, addr, ended, stop := panelOfStick(t, map[string]string{"state.json": string(waits)})
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, Timeout: 5 * time.Second}
+	var page string
+	for deadline := time.Now().Add(20 * time.Second); page == ""; time.Sleep(20 * time.Millisecond) {
+		resp, err := client.Get("https://" + addr + "/")
+		if err != nil {
+			select {
+			case err := <-ended:
+				t.Fatalf("the panel ended: %v", err)
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no page answers: %v", err)
+			}
+			continue
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Errorf("the page answers %d", resp.StatusCode)
+		}
+		page = string(body)
+	}
+	if !strings.Contains(page, "tank") || !strings.Contains(page, "serial number ending in 0123") {
+		t.Errorf("the page says:\n%s", page)
+	}
+	stop()
+	if err := <-ended; err != nil {
+		t.Errorf("the panel ended with %v", err)
+	}
+	var made []string
+	entries, err := os.ReadDir(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		made = append(made, e.Name())
+	}
+	if !slices.Equal(made, []string{"tls", installer.WaitingCodeFile}) {
+		t.Errorf("the panel made %q", made)
+	}
+	if info, err := os.Stat(filepath.Join(state, installer.WaitingCodeFile)); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the page's code is there for others to read: %v, %v", info, err)
+	}
+	// The stick keeps the certificate that browsers were told to trust.
+	for _, name := range []string{"panel.crt", "panel.key"} {
+		if _, err := os.Stat(filepath.Join(state, "tls", name)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// A start that went so wrong that it says nothing, or nothing that can be
+// read, stops the panel.
+func TestThePanelNeedsToKnowWhatTheStartFound(t *testing.T) {
+	for name, files := range map[string]map[string]string{"nothing": {"image": ""}, "nonsense": {"image": "", "state.json": "{"}} {
+		state, _, ended, _ := panelOfStick(t, files)
+		select {
+		case err := <-ended:
+			if err == nil {
+				t.Errorf("%s: the panel ended without saying why", name)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s: the panel runs", name)
+		}
+		if entries, err := os.ReadDir(state); err != nil || len(entries) > 0 {
+			t.Errorf("%s: the panel made %v (%v)", name, entries, err)
+		}
 	}
 }
 

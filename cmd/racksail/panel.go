@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -35,63 +36,79 @@ func newPanelCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			log := useLogger(os.Stderr, cfg.Log)
-			ctx := cmd.Context()
-			started := startingUp()
-			// The edge reaches the panel over the Unix socket systemd passes
-			// in, where requests carry a forwarded client address the panel
-			// believes, and add-ons call it over another. Started by hand, or
-			// by units from before the sockets, there are none: the panel only
-			// serves its own port, and the edge reaches it there.
-			sockets, err := panelSockets(log)
-			if err != nil {
-				return err
-			}
-			if sockets.edge == nil {
-				log.Info("no edge socket from systemd; the panel serves its own port only, which the edge reaches it on")
-			}
-			agentClient := agent.DialUnix(cfg.Agent.Socket)
-			link := edgeLink(ctx, cfg, agentClient, sockets.edge != nil, log)
-			defer link.Close()
-			c, err := newCore(ctx, cfg, log, agentClient, link, sockets, outside{})
-			if err != nil {
-				return err
-			}
-			defer c.stop(context.WithoutCancel(ctx))
-			if err := c.bootstrap(ctx, cmd.ErrOrStderr()); err != nil {
-				return err
-			}
-			// The edge serves the panel at the server's addresses too, and
-			// the certificates it keeps for them reach the panel's port.
-			hosts := newPanelHosts(cfg, sockets.edge != nil, link, c.sharedAddresses, system.PublicAddress, log)
-			c.background(func(ctx context.Context) { hosts.run(ctx, panelRefresh) })
-			c.serveConsoleRequests(ctx)
-			apiServer, err := c.apiServer(c.identity, false)
-			if err != nil {
-				return err
-			}
-			if len(cfg.Panel.AllowFrom) > 0 {
-				log.Info("the panel only accepts requests from panel.allow_from", "networks", cfg.Panel.AllowFrom)
-			}
-			if sockets.edge != nil {
-				servePanelSocket(ctx, sockets.edge, c.handler(apiServer), log)
-			}
-			srv := newHTTPServer(cfg.Panel.Listen, c.handler(apiServer), apiServer, log)
-			started(ctx)
-			if cfg.Panel.Insecure {
-				return serveUntilDone(ctx, srv, false)
-			}
-			cert, err := panelCertificate(cfg.Panel.TLSCert, cfg.Panel.TLSKey, filepath.Join(cfg.Paths.State, "tls"), cfg.Panel.Hostname)
-			if err != nil {
-				return err
-			}
-			srv.TLSConfig = hosts.tlsConfig(cert)
-			log.Info("panel listening", "address", "https://"+cfg.Panel.Listen)
-			return serveUntilDone(ctx, srv, true)
+			return runPanel(cmd.Context(), cfg, cmd.ErrOrStderr(), useLogger(os.Stderr, cfg.Log))
 		},
 	}
 	addConfigFlag(cmd, &configPath)
 	return cmd
+}
+
+// runPanel runs the panel until ctx ends, and writes the address to set a
+// new server up at to errOut.
+func runPanel(ctx context.Context, cfg config.Config, errOut io.Writer, log *slog.Logger) error {
+	started := startingUp()
+	// The edge reaches the panel over the Unix socket systemd passes
+	// in, where requests carry a forwarded client address the panel
+	// believes, and add-ons call it over another. Started by hand, or
+	// by units from before the sockets, there are none: the panel only
+	// serves its own port, and the edge reaches it there.
+	sockets, err := panelSockets(log)
+	if err != nil {
+		return err
+	}
+	if sockets.edge == nil {
+		log.Info("no edge socket from systemd; the panel serves its own port only, which the edge reaches it on")
+	}
+	agentClient := agent.DialUnix(cfg.Agent.Socket)
+	// Without its data a server that runs from a USB stick has no
+	// panel, only a page that says what is missing. The sockets lead
+	// to neither.
+	waits, err := waitsForData()
+	if err != nil {
+		return err
+	}
+	if waits != nil {
+		sockets.close()
+		started(ctx)
+		return serveWaiting(ctx, cfg, *waits, agentClient, log)
+	}
+	link := edgeLink(ctx, cfg, agentClient, sockets.edge != nil, log)
+	defer link.Close()
+	c, err := newCore(ctx, cfg, log, agentClient, link, sockets, outside{})
+	if err != nil {
+		return err
+	}
+	defer c.stop(context.WithoutCancel(ctx))
+	if err := c.bootstrap(ctx, errOut); err != nil {
+		return err
+	}
+	// The edge serves the panel at the server's addresses too, and
+	// the certificates it keeps for them reach the panel's port.
+	hosts := newPanelHosts(cfg, sockets.edge != nil, link, c.sharedAddresses, system.PublicAddress, log)
+	c.background(func(ctx context.Context) { hosts.run(ctx, panelRefresh) })
+	c.serveConsoleRequests(ctx)
+	apiServer, err := c.apiServer(c.identity, false)
+	if err != nil {
+		return err
+	}
+	if len(cfg.Panel.AllowFrom) > 0 {
+		log.Info("the panel only accepts requests from panel.allow_from", "networks", cfg.Panel.AllowFrom)
+	}
+	if sockets.edge != nil {
+		servePanelSocket(ctx, sockets.edge, c.handler(apiServer), log)
+	}
+	srv := newHTTPServer(cfg.Panel.Listen, c.handler(apiServer), apiServer, log)
+	started(ctx)
+	if cfg.Panel.Insecure {
+		return serveUntilDone(ctx, srv, false)
+	}
+	cert, err := panelCertificate(cfg.Panel.TLSCert, cfg.Panel.TLSKey, filepath.Join(cfg.Paths.State, "tls"), cfg.Panel.Hostname)
+	if err != nil {
+		return err
+	}
+	srv.TLSConfig = hosts.tlsConfig(cert)
+	log.Info("panel listening", "address", "https://"+cfg.Panel.Listen)
+	return serveUntilDone(ctx, srv, true)
 }
 
 // passedSockets are the Unix sockets systemd passes the panel, each nil
@@ -102,6 +119,14 @@ type passedSockets struct {
 	edge net.Listener
 	// addons is racksail-addons.socket's, where add-ons call the panel.
 	addons net.Listener
+}
+
+func (s passedSockets) close() {
+	for _, ln := range []net.Listener{s.edge, s.addons} {
+		if ln != nil {
+			ln.Close()
+		}
+	}
 }
 
 // panelSockets returns the sockets systemd passes in, told apart by the

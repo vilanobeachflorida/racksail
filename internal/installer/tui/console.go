@@ -164,7 +164,9 @@ func (m *Model) signOut() {
 }
 
 // statusScreen shows where the panel is, with a QR code to open it with a
-// phone, the panel's setup code while it has no admin, and the services.
+// phone, the panel's setup code while it has no admin, and the services. On
+// a server that waits for its data, the page about that takes the panel's
+// place.
 type statusScreen struct{}
 
 func (*statusScreen) title(m *Model) string { return "" }
@@ -207,8 +209,18 @@ func (s *statusScreen) view(m *Model) string {
 	}
 	plain := func(s string) string { return s }
 	var right []string
+	w := m.words()
+	services := st.Services
+	open, code := m.t("installer.console.open"), m.t("installer.console.setup_code")
+	if st.Waiting != nil {
+		// What is missing takes the services' room; one that should run
+		// and doesn't is still named below.
+		right = append(lines(m.st.warning, st.Waiting.Text(w)), "")
+		services = nil
+		open, code = m.t("installer.console.open_waiting"), m.t("installer.console.waiting_code")
+	}
 	if len(st.PanelURLs) > 0 {
-		right = append(right, lines(m.st.bold, m.t("installer.console.open"))...)
+		right = append(right, lines(m.st.bold, open)...)
 		right = append(right, m.st.accent(st.PanelURLs[0]))
 		for _, u := range st.PanelURLs[1:min(len(st.PanelURLs), 3)] {
 			right = append(right, m.st.dim(u))
@@ -220,16 +232,17 @@ func (s *statusScreen) view(m *Model) string {
 	}
 	if m.con.code != "" {
 		right = append(right, "")
-		right = append(right, lines(plain, m.t("installer.console.setup_code"))...)
+		right = append(right, lines(plain, code)...)
 		right = append(right, "", "    "+m.st.bold(m.con.code))
 	}
-	right = append(right, "")
-	w := m.words()
+	if len(services) > 0 {
+		right = append(right, "")
+	}
 	nameWidth := 6
-	for _, svc := range st.Services {
+	for _, svc := range services {
 		nameWidth = max(nameWidth, utf8.RuneCountInString(svc.Title(w)))
 	}
-	for _, svc := range st.Services {
+	for _, svc := range services {
 		state := m.st.success(m.t("installer.status.running"))
 		switch {
 		case svc.State == "listening":

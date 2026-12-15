@@ -59,7 +59,8 @@ mountroot() {
 	done <layers.list
 
 	# The newest settings that are whole. Their names start with a number
-	# and end with the start of their checksum.
+	# and end with the start of their checksum. With none but damaged ones,
+	# the server has to know that it isn't a new one.
 	: >on-stick
 	for settings in boot/settings/[0-9][0-9][0-9][0-9][0-9][0-9]-*.tar; do
 		[ -f "$settings" ] || continue
@@ -69,6 +70,7 @@ mountroot() {
 			cp "$settings" settings.new && mv settings.new settings.tar && echo "$name" >on-stick
 		else
 			say "the settings $name on the USB stick are damaged"
+			: >damaged
 		fi
 	done
 	umount /run/racksail-usb/boot || say "the USB stick is still in use"
@@ -89,7 +91,11 @@ mountroot() {
 	mount -t overlay -o "lowerdir=$lower,upperdir=/run/racksail-usb/changes/upper,workdir=/run/racksail-usb/changes/work" racksail "$rootmnt" ||
 		panic "The system in memory can't be mounted."
 	if [ -s on-stick ]; then
-		tar -xf settings.tar -C "$rootmnt" || say "the settings on the USB stick can't be applied"
+		rm -f damaged
+		if ! tar -xf settings.tar -C "$rootmnt"; then
+			say "the settings on the USB stick can't be applied"
+			: >damaged
+		fi
 	fi
 	rm -f /run/racksail-usb/settings.tar
 	cd / || true

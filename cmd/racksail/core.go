@@ -396,7 +396,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	ids := identity.New(identity.Options{
 		Store: people, Resources: st, Pipeline: pipeline, Refresh: runner.Enqueue, Secrets: vault, Channels: notifier.Env,
 		Events: timeline, Audit: timeline, Hooks: hookRunner, Authorizer: authorizer, Hostname: cfg.Panel.Hostname, PanelHosts: hosts,
-		SetupFile: filepath.Join(cfg.Paths.State, setupCodeFile), Log: log,
+		SetupFile: filepath.Join(cfg.Paths.State, installer.SetupCodeFile), Log: log,
 	})
 	// Users and sign-in providers are reconciled by the service that signs
 	// people in, which only exists once the pipeline that changes them does.

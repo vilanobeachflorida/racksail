@@ -34,11 +34,12 @@ func statusBackend(cmd *cobra.Command, simulated bool) (*system.Backend, error) 
 }
 
 // consoleStatus is the status screen's content: the login message's, and
-// the panel's one-time setup code while it has no admin, which only the
-// server's own screen shows.
+// the panel's one-time setup code while it has no admin, or the code of the
+// page a server that waits for its data shows. Only the server's own screen
+// shows either.
 type consoleStatus struct {
 	installer.ConsoleStatus
-	SetupCode string
+	Code string
 	// Words are in the installed system's language.
 	Words installer.Words
 }
@@ -56,9 +57,7 @@ func gatherStatus(cmd *cobra.Command, b *system.Backend, configPath string) (con
 		ConsoleStatus: installer.GatherStatus(cmd.Context(), b, updates.Build().Version, cfg.Panel.Listen),
 		Words:         installer.WordsFor(installer.SystemLocale(cmd.Context(), b)),
 	}
-	if code, err := b.Files.ReadFile(cmd.Context(), filepath.Join(cfg.Paths.State, setupCodeFile), 256); err == nil {
-		s.SetupCode = strings.TrimSpace(string(code))
-	}
+	s.Code = s.ReadCode(cmd.Context(), b, cfg.Paths.State)
 	return s, nil
 }
 
@@ -70,15 +69,19 @@ func consoleScreen(s consoleStatus) string {
 	w := s.Words
 	var b strings.Builder
 	b.WriteString(w.T("installer.header.console") + "\n\n")
+	open, code := "installer.console.open_url", "installer.console.setup_code_there"
+	if s.Waiting != nil {
+		open, code = "installer.console.open_url_waiting", "installer.console.waiting_code"
+	}
 	if len(s.PanelURLs) > 0 {
-		b.WriteString(w.T("installer.console.open_url", "url", s.PanelURLs[0]) + "\n\n")
+		b.WriteString(w.T(open, "url", s.PanelURLs[0]) + "\n\n")
 		if code, err := installer.QRCode(s.PanelURLs[0]); err == nil {
 			b.WriteString(code)
 			b.WriteString("\n")
 		}
 	}
-	if s.SetupCode != "" {
-		b.WriteString(w.T("installer.console.setup_code_there") + "\n\n    " + s.SetupCode + "\n\n")
+	if s.Code != "" {
+		b.WriteString(w.T(code) + "\n\n    " + s.Code + "\n\n")
 	}
 	b.WriteString(s.Render(w))
 	b.WriteString("\n" + w.T("installer.console.updates_itself") + "\n")
