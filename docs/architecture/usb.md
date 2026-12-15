@@ -1,6 +1,6 @@
 # Running from a USB stick
 
-**Proposed as decision R6 and waiting for approval. None of this is built.** The figures come from a prototype image started in virtual machines for this note. It hasn't been tried on a real stick yet.
+**Decision R6, approved on 2026-12-15 and being built.** The figures come from a prototype image started in virtual machines for this note. It hasn't been tried on a real stick yet.
 
 Many home servers have no free bay for a system disk, and Unraid's owners are used to starting theirs from a stick. This gives Racksail a second, optional way to run: the whole system starts from a USB stick, copies itself into memory and runs there. The stick is written only when settings change or an update arrives. Everything that has to last lives on a pool of the server's own disks, called the data pool here.
 
@@ -10,7 +10,7 @@ Installing to a disk stays the normal way and doesn't change: installed servers 
 
 | | Measured on the prototype |
 |---|---|
-| Image | 500 MB, as a download too: Debian with the NAS software 409, Racksail 42, the kernel and its start files 50. 378 packages, 1.2 GB unpacked, Podman among them with 34 MB (question 1 below). It builds in about 5 minutes on four cores |
+| Image | 500 MB, as a download too: Debian with the NAS software 409, Racksail 42, the kernel and its start files 50. 378 packages, 1.2 GB unpacked, Podman among them with 34 MB, which the real image leaves out. It builds in about 5 minutes on four cores |
 | Stick | About 1 GB with the current image and the one before it |
 | Start | 7 seconds from the kernel's start until every service runs. 20 seconds from a stick that reads 30 MB a second, about what USB 2 allows |
 | Memory in use, nothing turned on | 0.8 GB, of which the image takes 0.42 and Racksail's own services 0.1 |
@@ -132,16 +132,14 @@ Each phase adds start-to-finish tests beside the installer's: a first start, set
 - **Keeping software outside the image ready as a layer on the pool**, instead of installing it at each start. It would save a hosting server 22 seconds and most of the 0.4 GB. The stick's layers allow it later.
 - **Two raw partitions** instead of files on FAT32. No other computer could read the stick, and checksums and the second copy give the same safety.
 
-## Open questions
+## Settled with the approval
 
-Each has a suggested answer, which approving the design accepts unless someone says otherwise.
-
-1. **Podman in the image?** The server's own apps use Docker. Podman, for accounts' containers, adds 34 MB to every stick and to every server's memory. *Suggested: leave it out, and install it when someone turns it on.*
-2. **The panel's settings on the stick too?** A copy, encrypted with the server's backup key, would bring back shares, users and apps even if the data pool is lost. *Suggested: yes, at most once a day and only after a change.*
-3. **How often do images come out?** *Suggested: with every Racksail release, and within a day when Debian fixes a security hole in something the image has.*
-4. **Firmware that isn't free?** All of Debian's is 0.4 GB. What a server can use, for processors, network, storage, graphics and Wi-Fi, is about 120 MB. *Suggested: a second download with that part, as the ISO has two.*
-5. **Is an SSD required for the data pool?** *Suggested: recommended, with a warning on hard disks, which won't sleep.*
-6. **An encrypted data pool?** Its key would be on the stick or typed at every start. *Suggested: not in the first version. Other pools can be encrypted, as now.*
-7. **Racksail's data on Unraid's old cache pool?** Often it's the only place. It adds one folder there, on a pool the array's parity doesn't cover, and the rest stays read-only. *Suggested: yes, after saying so.*
-8. **A script for changes made by hand**, as Unraid has? *Suggested: not in the first version, and say plainly that such changes don't last.*
-9. **What to ask for?** *Suggested: 2 GB of memory, 4 recommended and 8 with VMs or ZFS, a stick of 8 GB, and amd64 only at first.*
+1. **Podman isn't in the image.** The server's own apps use Docker. Podman, for accounts' containers, would add 34 MB to every stick and to every server's memory, so it's installed when someone turns it on.
+2. **The panel's settings are on the stick too**, as a copy encrypted with the server's backup key, at most once a day and only after a change. It brings back shares, users and apps even if the data pool is lost.
+3. **Images come out with every Racksail release**, and within a day when Debian fixes a security hole in something the image has.
+4. **Firmware that isn't free is a second download**, as the ISO has two. It holds what a server can use, for processors, network, storage, graphics and Wi-Fi: about 120 MB of the 0.4 GB Debian has.
+5. **An SSD is recommended for the data pool**, with a warning on hard disks, which won't sleep.
+6. **The data pool isn't encrypted in the first version**, since its key would be on the stick or typed at every start. Other pools can be, as now.
+7. **Racksail's data can go on Unraid's old cache pool**, after saying so, since often it's the only place. It adds one folder there, on a pool the array's parity doesn't cover, and the rest stays read-only.
+8. **There's no script for changes made by hand** in the first version, and the docs say plainly that such changes don't last.
+9. **A server needs 2 GB of memory**, 4 recommended and 8 with VMs or ZFS, and a stick of 8 GB. Images are for amd64 only at first.
