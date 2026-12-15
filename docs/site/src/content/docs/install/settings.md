@@ -105,7 +105,7 @@ Addresses on the server itself, on private networks and link-local ones, a cloud
 
 | Setting | Default | What it does |
 |---|---|---|
-| `channel` | `"stable"` | The release channel the server starts on: `stable`, `beta` or `nightly` |
+| `channel` | `"stable"` | The release channel the server starts on: `stable`, `beta` or `nightly`. Left out, a beta or nightly build starts on its own channel |
 
 The panel reads `channel` the first time it starts, to set up **Settings → Updates**, and the channel is changed there from then on, as a change you preview. See [Updates](../updates/).
 

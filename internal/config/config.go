@@ -224,6 +224,21 @@ type Updates struct {
 	Channel string `toml:"channel"`
 }
 
+// BuildChannel is the release channel of the running binary, which it sets
+// before reading racksail.toml. A server whose file names no channel starts
+// on the channel of the release it runs, so one converted with a nightly
+// build keeps getting nightly builds.
+var BuildChannel string
+
+// defaultChannel is the update channel when racksail.toml names none:
+// BuildChannel, or stable for a build that isn't a release.
+func defaultChannel() string {
+	if BuildChannel == "beta" || BuildChannel == "nightly" {
+		return BuildChannel
+	}
+	return "stable"
+}
+
 // Log configures logging.
 type Log struct {
 	// Level is debug, info, warn or error.
@@ -248,7 +263,7 @@ func Default() Config {
 			Accounts: system.AccountsDir, Runtimes: system.RuntimesDir, Modules: system.ModulesDir,
 			Run: system.RunDir, DataDisks: system.DataDisksDir,
 		},
-		Updates: Updates{Channel: "stable"},
+		Updates: Updates{Channel: defaultChannel()},
 		Log:     Log{Level: "info", Format: "json"},
 	}
 }

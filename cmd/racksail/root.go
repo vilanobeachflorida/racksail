@@ -23,6 +23,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
 
 	_ "github.com/vilanobeachflorida/racksail/modules/all"
 	"github.com/vilanobeachflorida/racksail/modules/files/shellhost"
@@ -161,6 +162,11 @@ func (h requestIDs) WithGroup(name string) slog.Handler { return requestIDs{h.Ha
 
 // defaultLog is how roles that read no configuration log.
 func defaultLog() config.Log { return config.Default().Log }
+
+// A server whose racksail.toml names no update channel starts on the
+// channel of the release it runs; this is set before anything reads the
+// defaults.
+func init() { config.BuildChannel = updates.Build().Channel }
 
 // loadConfig reads the configuration file named by the --config flag.
 func loadConfig(path string) (config.Config, error) {
