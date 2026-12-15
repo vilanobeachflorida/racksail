@@ -19,6 +19,30 @@ Every item shows:
 - where it comes from: **Official** for Racksail's own catalog, whose items are reviewed and tested on every release, or the name of the third-party catalog that offers it.
 - **Broken** when its install test fails at the moment, so it can't be installed until it's fixed, and **Unmaintained** when nobody looks after it any more. Both are left out of the list unless you choose **Show broken and unmaintained items**.
 
+## What Racksail's catalog has
+
+Racksail's own catalog has more than 100 apps, besides the runtimes, the services and the rest:
+
+| For | Apps, among others |
+|---|---|
+| Films, series and music | Jellyfin, Plex Media Server, Emby, Navidrome, Radarr, Sonarr, Lidarr, Seerr, Tautulli |
+| Downloads | qBittorrent, Transmission, Deluge, SABnzbd, NZBGet, Prowlarr, Jackett, MeTube |
+| Photos, books and papers | Immich, PhotoPrism, Audiobookshelf, Calibre-Web, Komga, Paperless-ngx |
+| Files and passwords | Nextcloud, Syncthing, Duplicati, SFTPGo, Vaultwarden |
+| The household | Mealie, Grocy, Actual Budget, Firefly III, FreshRSS |
+| Home automation | Home Assistant, Zigbee2MQTT, Mosquitto, ESPHome, Frigate, Node-RED, openHAB |
+| AI | Ollama, Open WebUI, LM Studio, LiteLLM, OpenClaw |
+| Websites and shops | WordPress, WordPress with WooCommerce, Drupal, Joomla, Magento Open Source, Ghost, Matomo |
+| Teams | Mattermost, Matrix Synapse, BookStack, Wiki.js, Redmine, Odoo, ONLYOFFICE Docs |
+| Development | Forgejo, Gitea, GitLab, Jenkins, code-server, n8n, pgAdmin |
+| The network | Pi-hole, AdGuard Home, UniFi Network, Cloudflare Tunnel, LibreSpeed |
+| Dashboards and monitoring | Homepage, Homarr, Heimdall, Uptime Kuma, Grafana, Prometheus, Beszel |
+| Games | Minecraft Server |
+
+Most apps you install onto the server share a network, on which they find each other by name: Seerr, for example, reaches Jellyfin at `http://jellyfin:8096` and Radarr at `http://radarr:7878`. An app's page gives its address where others need it. An app that others shouldn't reach, or that shouldn't reach them, has a network of its own.
+
+Any other software that comes as a container image can run here too, from its image, its compose file or an Unraid template: see [Containers](../containers/#installing-an-app).
+
 ## Before you install
 
 An item's page says what it is, who looks after it and under which license, and checks it against this server, one requirement at a time:
@@ -40,7 +64,7 @@ The page also lists the files installing it downloads, each with its size and wh
 **Install** asks only what the item needs, one step at a time:
 
 1. **Where** it goes: into an account, where it belongs to the account and stays within its plan's limits, or onto the server, for everyone on it. Runtimes, services, models and themes go onto the server.
-2. **Settings**, the values its recipe asks for, such as a domain or an admin password. Passwords go straight into the secret store, never into the installation's record or the audit log.
+2. **Settings**, the values its recipe asks for, such as a domain or an admin password. Many apps also ask who can open them: everyone, who then signs in to the app itself, or only people signed in to the panel. Passwords go straight into the secret store, never into the installation's record or the audit log.
 3. For an add-on, its **permissions**, to approve. See [Add-ons](#add-ons).
 4. For software that isn't open source, its **license**, to accept.
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -135,6 +136,68 @@ func TestPagesNameTheOfficialItemsTheyMean(t *testing.T) {
 		if is := r.Name + " " + kindWords[r.Kind]; m[2] != is {
 			t.Errorf("the catalogs page says %s describes the official catalog's %s; it describes its %s", m[1], m[2], is)
 		}
+	}
+}
+
+var (
+	// appCount is how the README and the pages say how many apps the
+	// official catalog has.
+	appCount = regexp.MustCompile(`more than (\d+) apps`)
+	// listedApps is a row of the marketplace page's table of what is in the
+	// official catalog: what its apps are for, and their names.
+	listedApps = regexp.MustCompile(`(?m)^\| ([^|]+) \| ([^|]+) \|$`)
+)
+
+// TestPagesCountAndNameTheCatalogsApps holds what the README and the pages
+// say of the official catalog's apps to the catalog: it has more of them
+// than they say, and each one the marketplace page lists has that name
+// there, which is the one to search for.
+func TestPagesCountAndNameTheCatalogsApps(t *testing.T) {
+	names := map[string]bool{}
+	for _, r := range officialRecipes(t) {
+		if r.Kind == recipes.KindApp {
+			names[r.Name] = true
+		}
+	}
+	texts := map[string]string{"README.md": read(t, "../README.md")}
+	for _, p := range pages(t) {
+		texts[p.file] = p.body
+	}
+	counted := 0
+	for file, text := range texts {
+		for _, m := range appCount.FindAllStringSubmatch(text, -1) {
+			counted++
+			if n, err := strconv.Atoi(m[1]); err != nil || len(names) <= n {
+				t.Errorf("%s says the catalog has %s, and it has %d", file, m[0], len(names))
+			}
+		}
+	}
+	if counted == 0 {
+		t.Error("neither the README nor any page says how many apps the catalog has")
+	}
+
+	_, list, ok := strings.Cut(read(t, page("modules/marketplace")), "## What Racksail's catalog has\n")
+	if !ok {
+		t.Fatal("the marketplace page no longer says what Racksail's catalog has")
+	}
+	list, _, _ = strings.Cut(list, "\n## ")
+	listed := map[string]bool{}
+	for i, row := range listedApps.FindAllStringSubmatch(list, -1) {
+		if i == 0 {
+			continue // the table's headings
+		}
+		for _, name := range strings.Split(row[2], ", ") {
+			if !names[name] {
+				t.Errorf("the marketplace page lists %s for %q, and the catalog has no app of that name", name, row[1])
+			}
+			if listed[name] {
+				t.Errorf("the marketplace page lists %s twice", name)
+			}
+			listed[name] = true
+		}
+	}
+	if len(listed) == 0 {
+		t.Error("found no apps in the marketplace page's table")
 	}
 }
 

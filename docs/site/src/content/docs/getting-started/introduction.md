@@ -11,7 +11,7 @@ Racksail turns a Debian 13 server into a self-hosted platform for websites, emai
 - **Email**: mail domains, mailboxes, aliases, spam filtering, deliverability checks and webmail.
 - **DNS**: zones and records with DNSSEC, templates for common mail providers, and secondary servers.
 - **Databases**: MariaDB, MySQL, Percona Server, PostgreSQL, Valkey and Memcached, side by side.
-- **Apps**: containers, compose stacks and a catalog of apps you install with a preview first.
+- **Apps**: containers, compose stacks and a catalog of more than 100 apps you install with a preview first.
 - **Virtual machines**: VMs and system containers through Incus, with consoles in the browser.
 - **Storage**: disks, pools, parity arrays, network shares and backups with restic.
 - **Hosting business**: plans, resellers, white-labelling and billing integration.

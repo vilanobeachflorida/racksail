@@ -34,7 +34,7 @@ It's an open source alternative to hosting panels such as cPanel, Plesk, DirectA
 - **Email**: mail domains, mailboxes, aliases, spam filtering, deliverability checks and webmail
 - **DNS**: zones and records with DNSSEC, templates for common mail providers, and secondary servers
 - **Databases**: MariaDB, MySQL, Percona Server, PostgreSQL, Valkey and Memcached, side by side
-- **Apps**: containers, compose stacks and a catalog of apps you install with a preview first
+- **Apps**: containers, compose stacks and a catalog of more than 100 apps you install with a preview first
 - **Virtual machines**: VMs and system containers through Incus, with consoles in the browser
 - **Storage**: disks, pools, parity arrays, network shares and backups with restic
 - **Hosting business**: plans, resellers, white-labelling and billing integration
@@ -50,7 +50,7 @@ Each area is a module. Modules ship in the binary but install nothing, open no p
 | ![The preview of adding a DNS zone, with the records the DNS module adds to it, the change's risk and the disk it takes](docs/site/src/assets/screenshots/change-preview.png) | ![A site's overview: its state and domain, its memory, CPU and requests, its uptime and where its files live](docs/site/src/assets/screenshots/site.png) |
 | **Every site on the server, with how it is doing** | **Monitoring: every service, the server's CPU and memory, and what needs attention** |
 | ![Web hosting, Sites: the server's sites, each with its main domain, whether it runs PHP or serves static files, its live release and that it is running](docs/site/src/assets/screenshots/sites.png) | ![The monitoring overview: the server's CPU and memory, every service working, no alert firing and no early warning, and a chart of its CPU and memory over the last hour](docs/site/src/assets/screenshots/monitoring.png) |
-| **A catalog of apps, each installed with a preview first** | **Backups, with each destination's integrity check and restore test** |
+| **A catalog of more than 100 apps, each installed with a preview first** | **Backups, with each destination's integrity check and restore test** |
 | ![The marketplace showing only apps, with cards for apps such as Ghost, Home Assistant, Jellyfin, Nextcloud, Vaultwarden and WordPress, each with its version and what it does](docs/site/src/assets/screenshots/apps.png) | ![The backups overview: when the last backup ran and when the next one runs, the backup key's fingerprint, a nightly policy whose last backup worked, and a destination that passed its integrity check and restore test](docs/site/src/assets/screenshots/backups.png) |
 | **A signed DNS zone, with the records mail keeps in it** | **Mailboxes, with the mail each one keeps against its quota** |
 | ![A DNS zone's records, signed with DNSSEC, with the mail records marked as kept for another resource](docs/site/src/assets/screenshots/dns-zone.png) | ![The list of mailboxes, with the mail each one keeps against its quota, its last sign-in and its state](docs/site/src/assets/screenshots/mailboxes.png) |
