@@ -31,11 +31,14 @@ type Module struct {
 	// signIns locks share users out of WebDAV after too many wrong
 	// passwords.
 	signIns *signInWatch
+	// unannounced are the announcers that couldn't be set up when they
+	// were last tried, by who they announce the server to.
+	unannounced map[string]failedAnnouncer
 }
 
 // New returns the module.
 func New() *Module {
-	m := &Module{Base: modules.NewBase(manifest)}
+	m := &Module{Base: modules.NewBase(manifest), unannounced: map[string]failedAnnouncer{}}
 	m.signIns = newSignInWatch(m)
 	return m
 }

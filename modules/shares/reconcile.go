@@ -133,12 +133,6 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 	} else {
 		steps = append(steps, StopServices.Titled("Stop Samba, which no share uses", UnitsInput{Units: []string{smbdUnit, nmbdUnit}}))
 	}
-	announce, announceChecks, err := m.announceSteps(ctx, req, w)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	steps = append(steps, announce...)
-	checks = append(checks, announceChecks...)
 	if w.uses(nfs) {
 		install, err := modules.InstallSteps(ctx, req.Read, man, upstreamNFS, modules.Install{})
 		if err != nil {
@@ -199,64 +193,6 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 		)
 	}
 	return steps, effects, checks, nil
-}
-
-// announceSteps keep the server announced to the computers around it
-// while a share is reached over SMB: to Macs by Avahi, with the shares
-// Time Machine backs up to, and to Windows by wsdd, each unless the
-// settings turn it off. What announces nothing is stopped, but an Avahi
-// the module didn't install, that announces something else, or that
-// another module uses keeps running without the shares' service.
-func (m *Module) announceSteps(ctx context.Context, req reconcile.Request, w world) ([]agent.Step, []reconcile.HealthCheck, error) {
-	var steps []agent.Step
-	var checks []reconcile.HealthCheck
-	man := m.Manifest()
-	if w.uses(smb) && w.Settings.announceMacs() {
-		install, err := modules.InstallSteps(ctx, req.Read, man, upstreamAvahi, modules.Install{})
-		if err != nil {
-			return nil, nil, err
-		}
-		steps = append(steps, ClaimAvahi.Titled("Note whether Racksail installs Avahi", agent.Empty{}))
-		steps = append(steps, install...)
-		steps = append(steps,
-			ApplyBonjour.Titled("Announce the shares to Macs", BonjourInput{TimeMachine: w.bonjourShares()}),
-			agent.EnableUnits.Step(agent.UnitsInput{Names: []string{avahiUnit}}),
-			agent.StartUnit.Titled("Start Avahi", agent.UnitInput{Name: avahiUnit}),
-		)
-		checks = append(checks, reconcile.HealthCheck{Name: "Avahi runs", Type: reconcile.CheckUnit, Target: avahiUnit})
-	} else {
-		steps = append(steps, RemoveBonjour.Titled("Stop announcing the shares to Macs", agent.Empty{}))
-		used, err := m.usedElsewhere(ctx, req.Read, avahiUnit)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !used {
-			steps = append(steps, ReleaseAvahi.Titled("Stop Avahi, which announces nothing now", agent.Empty{}))
-		}
-	}
-	if w.uses(smb) && w.Settings.announceWindows() {
-		install, err := modules.InstallSteps(ctx, req.Read, man, upstreamWSDD, modules.Install{})
-		if err != nil {
-			return nil, nil, err
-		}
-		steps = append(steps, install...)
-		steps = append(steps,
-			StopServices.Titled("Keep the wsdd Debian starts stopped", UnitsInput{Units: []string{debianWSDDUnit}}),
-			agent.EnsureUser.Titled("Make wsdd's user", agent.EnsureUserInput{
-				Name: wsddUser, System: true, Locked: true, Home: "/nonexistent", Comment: "Racksail WS-Discovery",
-			}),
-			ApplyWSDD.Titled("Announce the server to Windows", WSDDInput{Workgroup: w.Settings.Workgroup}),
-			agent.EnableUnits.Step(agent.UnitsInput{Names: []string{wsddUnit}}),
-			agent.StartUnit.Titled("Start wsdd", agent.UnitInput{Name: wsddUnit}),
-		)
-		checks = append(checks, reconcile.HealthCheck{Name: "wsdd runs", Type: reconcile.CheckUnit, Target: wsddUnit})
-	} else {
-		steps = append(steps,
-			agent.RemoveUnit.Titled("Stop announcing the server to Windows", agent.UnitInput{Name: wsddUnit}),
-			agent.DeleteUser.Step(agent.DeleteUserInput{Name: wsddUser}),
-		)
-	}
-	return steps, checks, nil
 }
 
 // sambaAccounts are every share user's Samba account, for the users who
@@ -322,6 +258,11 @@ func (r *shareReconciler) Plan(ctx context.Context, obj *store.Object[ShareSpec,
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
+	quiet, announce, err := r.m.announceSteps(ctx, req, w)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	steps = append(steps, quiet...)
 	ref := ShareRef{Share: string(obj.ID)}
 	if obj.Deleted() {
 		var own []agent.Step
@@ -331,7 +272,7 @@ func (r *shareReconciler) Plan(ctx context.Context, obj *store.Object[ShareSpec,
 		own = append(own, RemoveExport.Step(ref))
 		// The share's snapshots go before the storage module removes its
 		// volume, which the same change set does.
-		return reconcile.Plan{Steps: append(own, steps...), Effects: effects}, nil
+		return reconcile.Plan{Steps: slices.Concat(own, steps, announce), Effects: effects}, nil
 	}
 	self, _ := w.share(obj.ID)
 	if self.Spec.Protocols.NFS && self.Path != "" && len(self.Spec.NFS.Clients) > 0 {
@@ -345,17 +286,29 @@ func (r *shareReconciler) Plan(ctx context.Context, obj *store.Object[ShareSpec,
 	if self.Path != "" {
 		steps = append(steps, InspectShare.Step(InspectInput{Path: self.Path, Dataset: self.Dataset}))
 	}
-	return reconcile.Plan{Steps: steps, Effects: effects, Checks: checks}, nil
+	return reconcile.Plan{Steps: append(steps, announce...), Effects: effects, Checks: checks}, nil
 }
 
+// Apply carries out a share's plan. What announces the server, which the
+// plan has last, runs apart: people reach a share without it, so a share
+// whose announcement fails works in part rather than not at all.
 func (r *shareReconciler) Apply(ctx context.Context, obj *store.Object[ShareSpec, ShareStatus], plan reconcile.Plan, ex reconcile.Executor) (ShareStatus, error) {
 	st := obj.Status
 	c := &capture{Executor: ex}
 	now := time.Now()
+	steps, announcers := cutAnnouncers(plan.Steps)
+	plan.Steps = steps
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, c, &st.Status, now)
 	// Share users turned away while the plan ran may have their sign-ins
 	// back; their own reconcile takes them away again.
 	r.m.recheckSignIns(ctx, plan)
+	if err != nil {
+		return st, err
+	}
+	why, err := r.m.announce(ctx, announcers, ex)
+	if err != nil {
+		failed(&st.Status, obj.Generation, err, now)
+	}
 	if err != nil || obj.Deleted() {
 		return st, err
 	}
@@ -382,7 +335,18 @@ func (r *shareReconciler) Apply(ctx context.Context, obj *store.Object[ShareSpec
 	} else {
 		waiting(&st.Status, obj.Generation, now)
 	}
+	if e := notAnnounced(why); e != nil && obj.Spec.Protocols.SMB && st.Phase == store.PhaseReady {
+		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, e.Message, e.Code, e.Params
+	}
 	return st, nil
+}
+
+// failed marks a share whose reconcile stopped before its end, as
+// reconcile.ApplySteps marks one whose steps fail.
+func failed(st *store.Status, generation int64, err error, now time.Time) {
+	e := i18n.From(err)
+	st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
+	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, Params: e.Params, ObservedGeneration: generation}, now)
 }
 
 // waiting marks a share whose volume the storage module hasn't made yet:

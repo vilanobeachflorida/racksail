@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 4.0.0
+version 4.1.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -849,6 +849,8 @@ POST /v1/ops/shares.ImportShareFiles in ?Racksail-Owner ?check from! path! unpac
 POST /v1/ops/shares.ImportShareFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/shares.InspectShare in ?Racksail-Owner ?check dataset path!
 POST /v1/ops/shares.InspectShare out exists! hostname recycleBytes recycleFiles snapshots
+POST /v1/ops/shares.InstallWSDD in ?Racksail-Owner ?check
+POST /v1/ops/shares.InstallWSDD out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/shares.LockWebDAVUser in ?Racksail-Owner ?check minutes! user!
 POST /v1/ops/shares.LockWebDAVUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! until
 POST /v1/ops/shares.LookupGroup in ?Racksail-Owner ?check group!

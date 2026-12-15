@@ -76,7 +76,9 @@ func (m *Module) housekeepOnce(ctx context.Context, now time.Time) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if s.Status.Path == "" || s.Status.Phase != store.PhaseReady {
+		// One that works in part, as the server isn't announced, is kept
+		// like any other.
+		if s.Status.Path == "" || s.Status.Phase != store.PhaseReady && s.Status.Phase != store.PhaseDegraded {
 			continue
 		}
 		m.snapshotIfDue(ctx, svc, storage, s, now)

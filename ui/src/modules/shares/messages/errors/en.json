@@ -13,5 +13,7 @@
   "error.shares.foreign_member": "{name} belongs to someone else, so it can't be given access here. Choose share users and groups of the share's own owner.",
   "error.shares.nfs_account": "NFS trusts whole machines rather than people, so only the server's own shares are reached over it. Use SMB or WebDAV for an account's shares.",
   "error.shares.no_snapshots_left": "{share} has no snapshots to remove.",
-  "error.shares.not_a_snapshot": "{name} isn't the name of a snapshot the share took, such as GMT-2026.10.20-05.30.00."
+  "error.shares.not_a_snapshot": "{name} isn't the name of a snapshot the share took, such as GMT-2026.10.20-05.30.00.",
+  "error.shares.not_announced": "The share works, but {to, select, macs {Macs} other {Windows computers}} may not list the server, since Racksail couldn't set up announcing it to them. It tries again by itself. {reason}",
+  "error.shares.announced_to_nobody": "The share works, but Macs and Windows computers may not list the server, since Racksail couldn't set up announcing it to them. It tries again by itself. For Macs: {macs} For Windows: {windows}"
 }

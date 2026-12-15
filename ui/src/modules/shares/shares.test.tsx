@@ -476,6 +476,27 @@ describe("a share's screen", () => {
     ).toBeInTheDocument();
   });
 
+  it("says why computers may not list the server, and still how to reach the share", async () => {
+    const message =
+      "The share works, but Windows computers may not list the server, since Racksail couldn't set up announcing it to them. It tries again by itself. The network is unreachable.";
+    show(`/shares/shares/${media.id}`, {
+      [`GET /api/v1/shares/shares/${media.id}`]: () =>
+        json({
+          ...media,
+          status: {
+            ...media.status,
+            phase: "degraded",
+            code: "shares.not_announced",
+            params: { to: "windows", reason: { code: "", message: "The network is unreachable." } },
+            message,
+          },
+        }),
+    });
+    expect(await screen.findByText("The share needs attention")).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByText("\\\\nas\\Media")).toBeInTheDocument();
+  });
+
   it("removes a snapshot once its name is typed", async () => {
     const { sent } = show(`/shares/shares/${media.id}`, {
       [`POST /api/v1/shares/shares/${media.id}/actions/delete_snapshots`]: () =>

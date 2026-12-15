@@ -1,6 +1,7 @@
 package shares
 
 import (
+	"context"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -32,6 +33,13 @@ func lifecycleUse(keep bool) modulestest.Use {
 			e.RequireUnit(t, smbdUnit, "active")
 			e.RequireUnit(t, nfsUnit, "active")
 			e.RequireUnit(t, webdavUnits[0], "active")
+			// Turning the module on has its shares reconciled again, which
+			// sets up what announces the server; no queue runs here.
+			if err := each(context.Background(), e.Store, Share, func(s *store.Object[ShareSpec, ShareStatus]) error {
+				return e.Runner.Reconcile(context.Background(), s.ID, nil)
+			}); err != nil {
+				t.Fatal(err)
+			}
 			e.RequireUnit(t, avahiUnit, "active")
 			e.RequireUnit(t, wsddUnit, "active")
 		},

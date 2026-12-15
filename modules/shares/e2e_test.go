@@ -73,8 +73,8 @@ func TestShareFlow(t *testing.T) {
 	if !te.installed(t, "avahi-daemon") || !te.active(t, avahiUnit) || !strings.Contains(te.read(t, avahiServiceFile), "<type>_smb._tcp</type>") {
 		t.Error("Avahi doesn't announce the server's SMB service")
 	}
-	if !te.installed(t, "wsdd") || !te.active(t, wsddUnit) || te.active(t, debianWSDDUnit) {
-		t.Error("wsdd doesn't announce the server, or Debian's own wsdd runs")
+	if !te.exists(wsddScript()) || !te.installed(t, pythonPackage) || !te.active(t, wsddUnit) {
+		t.Error("wsdd doesn't announce the server to Windows")
 	}
 	vols, _ := te.storage.Volumes(ctx, te.Store, media)
 	if len(vols) != 1 || !strings.Contains(vols[0].Path, string(media)) {

@@ -3,6 +3,7 @@ package shares
 import (
 	"context"
 	"encoding/json"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func TestBonjourShares(t *testing.T) {
 func TestAnnouncingOps(t *testing.T) {
 	ctx := context.Background()
 	m, c := newSim(t)
-	install(t, c, "avahi-daemon", "wsdd")
+	install(t, c, "avahi-daemon")
 	in := BonjourInput{TimeMachine: []string{"Backups"}}
 	for i, want := range []bool{true, false} {
 		res, err := ApplyBonjour.Call(ctx, c, in, agent.CallOptions{})
@@ -101,6 +102,53 @@ func TestAnnouncingOps(t *testing.T) {
 	}
 }
 
+// wsdd is its pinned release, checked against the pinned SHA-256, and takes
+// the place of the release before.
+func TestInstallWSDD(t *testing.T) {
+	ctx := context.Background()
+	m, c := newSim(t)
+	files := m.Backend().Files
+	older := modules.RuntimeDir(upstreamWSDD, "0.8")
+	if err := files.Mkdir(ctx, modules.RuntimeDir(upstreamWSDD, ""), 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Mkdir(ctx, older, 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := InstallWSDD.Call(ctx, c, agent.Empty{}, agent.CallOptions{Check: true})
+	if err != nil || len(res.Effects) != 3 || res.Effects[0].Source != wsddRelease.URL || res.Effects[0].DownloadBytes != wsddRelease.Size {
+		t.Errorf("the preview = %+v, %v", res, err)
+	}
+	if fileThere(ctx, m, wsddScript()) || !fileThere(ctx, m, older) {
+		t.Fatal("the preview installed the release, or removed the one before")
+	}
+	for i, want := range []bool{true, false} {
+		if res, err := InstallWSDD.Call(ctx, c, agent.Empty{}, agent.CallOptions{}); err != nil || res.Changed != want {
+			t.Fatalf("installing %d = %+v, %v", i, res, err)
+		}
+	}
+	marker, err := files.ReadFile(ctx, path.Dir(wsddScript())+"/.racksail-archive", 0)
+	if err != nil || !strings.Contains(string(marker), "sha256="+wsddRelease.SHA256) {
+		t.Errorf("the release was checked as %s, %v", marker, err)
+	}
+	if !fileThere(ctx, m, wsddScript()) || fileThere(ctx, m, older) {
+		t.Error("the release isn't there, or the one before still is")
+	}
+	// Nothing but the operation puts a program where wsdd runs from.
+	if agent.CheckWrite(wsddScript()) == nil {
+		t.Error("the panel could write what runs as wsdd")
+	}
+	// The manifest tells people the release that is installed, and the
+	// checksum it is held to.
+	for _, u := range New().Manifest().Upstream {
+		if u.ID == upstreamWSDD && (!strings.HasSuffix(u.Source.URL, "/v"+wsddRelease.Version) ||
+			!strings.Contains(u.Source.Verification, "release "+wsddRelease.Version+"'s") ||
+			!strings.Contains(u.Source.Verification, "("+wsddRelease.SHA256[:8]+"…)")) {
+			t.Errorf("the manifest's wsdd is %+v, not release %s with checksum %s", u.Source, wsddRelease.Version, wsddRelease.SHA256)
+		}
+	}
+}
+
 // setSettings changes the module's settings, as its settings page does.
 func (te *testEnv) setSettings(t *testing.T, set map[string]any) {
 	t.Helper()
@@ -117,6 +165,39 @@ func (te *testEnv) setSettings(t *testing.T, set map[string]any) {
 		t.Fatal(err)
 	}
 	te.apply(t, "The shares' settings", changeset.Change{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: id, Spec: raw})
+}
+
+// A wsdd someone installed as a package, from another release of Debian,
+// holds the ports the module's own needs, so it is stopped for good.
+func TestDebianWSDDStaysStopped(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	units := te.Machine.Backend().Units
+	if err := units.WriteUnit(ctx, debianWSDDUnit, []byte("[Service]\nExecStart=/usr/bin/wsdd --shortlog\n\n[Install]\nWantedBy=multi-user.target\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, do := range []func() error{
+		func() error { return units.DaemonReload(ctx) },
+		func() error { return units.Enable(ctx, debianWSDDUnit) },
+		func() error { return units.Start(ctx, debianWSDDUnit) },
+	} {
+		if err := do(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	docs, alice := store.NewID("share"), store.NewID("shuser")
+	te.apply(t, "Documents",
+		create(t, User.Name(), alice, store.ServerScope(), UserSpec{Name: "alice"}, map[string]string{"password": "correct horse"}),
+		create(t, Share.Name(), docs, store.ServerScope(), ShareSpec{Name: "Documents", Protocols: Protocols{SMB: true},
+			Access: []Grant{{User: alice, Access: AccessWrite}}}, nil))
+	te.makeVolumes(t, docs)
+	st, err := units.Status(ctx, debianWSDDUnit)
+	if err != nil || st.Active() || st.UnitFileState == "enabled" {
+		t.Errorf("Debian's wsdd is %s and %s, %v", st.ActiveState, st.UnitFileState, err)
+	}
+	if s := te.share(t, docs); s.Status.Phase != store.PhaseReady || !te.active(t, wsddUnit) {
+		t.Errorf("the share is %s, and the module's wsdd runs: %v", s.Status.Phase, te.active(t, wsddUnit))
+	}
 }
 
 // Both announcements are on unless the settings turn them off, which

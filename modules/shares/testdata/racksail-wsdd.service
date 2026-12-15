@@ -7,7 +7,7 @@ After=network-online.target
 
 [Service]
 Type=exec
-ExecStart=/usr/sbin/wsdd --shortlog --workgroup HOME
+ExecStart=/usr/bin/python3 -I /opt/racksail/runtimes/wsdd/0.9/wsdd.py --shortlog --source-port 5357 --workgroup HOME
 Restart=on-failure
 RestartSec=5s
 SyslogIdentifier=racksail-wsdd
@@ -34,6 +34,7 @@ InaccessiblePaths=-/run/racksail
 MemoryDenyWriteExecute=yes
 SocketBindDeny=any
 SocketBindAllow=udp:3702
+SocketBindAllow=udp:5357
 SocketBindAllow=tcp:5357
 
 [Install]

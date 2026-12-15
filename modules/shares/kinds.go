@@ -27,6 +27,8 @@ var (
 	ErrNFSAccount        = i18n.Define("shares.nfs_account", http.StatusUnprocessableEntity, "NFS trusts whole machines rather than people, so only the server's own shares are reached over it. Use SMB or WebDAV for an account's shares.")
 	ErrNoSnapshotsLeft   = i18n.Define("shares.no_snapshots_left", http.StatusConflict, "{share} has no snapshots to remove.")
 	ErrNotASnapshot      = i18n.Define("shares.not_a_snapshot", http.StatusUnprocessableEntity, "{name} isn't the name of a snapshot the share took, such as GMT-2026.10.20-05.30.00.")
+	ErrNotAnnounced      = i18n.Define("shares.not_announced", http.StatusServiceUnavailable, "The share works, but {to, select, macs {Macs} other {Windows computers}} may not list the server, since Racksail couldn't set up announcing it to them. It tries again by itself. {reason}")
+	ErrAnnouncedToNobody = i18n.Define("shares.announced_to_nobody", http.StatusServiceUnavailable, "The share works, but Macs and Windows computers may not list the server, since Racksail couldn't set up announcing it to them. It tries again by itself. For Macs: {macs} For Windows: {windows}")
 )
 
 // Action names.

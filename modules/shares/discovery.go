@@ -10,10 +10,12 @@ import (
 	"io/fs"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -37,17 +39,55 @@ const (
 	// before has none and keeps running, as does one an admin removes the
 	// note of.
 	avahiClaim = "/etc/avahi/racksail-shares"
-	// debianWSDDUnit is the wsdd Debian's package starts, which the module
-	// keeps stopped for its own, wsddUnit, that runs sandboxed as wsddUser
-	// with the workgroup in the settings.
-	debianWSDDUnit = "wsdd.service"
+	// wsddUnit runs wsdd sandboxed as wsddUser, with the workgroup in the
+	// settings. debianWSDDUnit is the one Debian's own package of wsdd
+	// starts, which Debian 13 has no package of but a server upgraded from
+	// Debian 12 may still run: the module keeps it stopped, since both
+	// answer on the same ports.
 	wsddUnit       = "racksail-wsdd.service"
 	wsddUser       = "racksail-wsdd"
-	wsddBinary     = "/usr/sbin/wsdd"
+	debianWSDDUnit = "wsdd.service"
+	// pythonBinary runs wsdd. It is Debian's Python, from pythonPackage.
+	pythonBinary  = "/usr/bin/python3"
+	pythonPackage = "python3"
 )
 
+// wsddRelease is the wsdd release Racksail installs: one Python file, as it
+// is in the project's repository at the commit its release is tagged at,
+// since the project attaches no files to its releases. It is checked
+// against the SHA-256 pinned here, so nothing fetched beside it decides
+// what is trusted. Debian 13 has no package of wsdd; its wsdd2 is another
+// program, in C, which anyone on the network can crash.
+var wsddRelease = struct {
+	Version, URL, SHA256 string
+	Size                 int64
+}{
+	Version: "0.9",
+	URL:     "https://raw.githubusercontent.com/christgau/wsdd/e9325b5ce312423f9b83f7175949694097a161b2/src/wsdd.py",
+	SHA256:  "54e4a5503c029e3fbbfb774291b1e66b1cef695aa6adba9e95fe762a7bda5d0a",
+	Size:    79173,
+}
+
+// wsddFile is the release's file, and wsddDownload how long fetching it may
+// take: it is small, and a share waits for it.
+const (
+	wsddFile     = "wsdd.py"
+	wsddDownload = time.Minute
+)
+
+// wsddScript is where the release's file is.
+func wsddScript() string {
+	return modules.RuntimeDir(upstreamWSDD, wsddRelease.Version) + "/" + wsddFile
+}
+
+func init() {
+	// Only InstallWSDD puts anything where wsdd runs from.
+	agent.Guard(modules.RuntimeDir(upstreamWSDD, ""))
+}
+
 // The ports announcing takes: mDNS queries, WS-Discovery's probes and the
-// HTTP its metadata is fetched over.
+// HTTP its metadata is fetched over, whose number wsdd also sends its
+// announcements from, over UDP.
 const (
 	mdnsPort    = 5353
 	wsdPort     = 3702
@@ -337,10 +377,72 @@ func (m *Module) usedElsewhere(ctx context.Context, rd store.Reader, unit string
 	return used, nil
 }
 
+// wsddEffects are what installing the release does.
+func wsddEffects() []system.Effect {
+	return []system.Effect{
+		{Type: system.EffectDownload, Action: "download", Target: "wsdd " + wsddRelease.Version, Source: wsddRelease.URL, DownloadBytes: wsddRelease.Size},
+		{Type: system.EffectFile, Action: "unpack", Target: modules.RuntimeDir(upstreamWSDD, wsddRelease.Version), DiskBytes: wsddRelease.Size},
+	}
+}
+
+// InstallWSDD installs the wsdd release Racksail pins.
+var InstallWSDD = agent.Register(agent.Def[agent.Empty, agent.Result]{
+	Name:    "shares.InstallWSDD",
+	Summary: "Install wsdd",
+	Description: "Downloads the wsdd release Racksail pins, one Python file, from the project's repository on GitHub, checks it against the " +
+		"SHA-256 pinned in Racksail, keeps it in a directory of its release under /opt/racksail/runtimes/wsdd and removes older releases. " +
+		"Nothing happens when the release is there already.",
+	Effects: func(agent.Empty) []system.Effect { return wsddEffects() },
+	Run: func(ctx context.Context, env *agent.Env, _ agent.Empty) (agent.Result, error) {
+		files := env.System.Files
+		dir := modules.RuntimeDir(upstreamWSDD, wsddRelease.Version)
+		entries, err := files.ReadDir(ctx, path.Dir(dir))
+		if err != nil && !errors.Is(err, system.ErrNotFound) && !errors.Is(err, fs.ErrNotExist) {
+			return agent.Result{}, err
+		}
+		var effects []system.Effect
+		installed := slices.ContainsFunc(entries, func(e system.FileInfo) bool { return e.Path == dir })
+		if !installed {
+			effects = wsddEffects()
+		}
+		var older []string
+		for _, e := range entries {
+			if e.Path != dir {
+				older = append(older, e.Path)
+				effects = append(effects, system.Effect{Type: system.EffectFile, Action: "remove", Target: e.Path})
+			}
+		}
+		if len(effects) == 0 {
+			return agent.Unchanged(), nil
+		}
+		if env.Check {
+			return agent.Changed(effects...), nil
+		}
+		if !installed {
+			ctx, cancel := context.WithTimeout(ctx, wsddDownload)
+			defer cancel()
+			if err := env.System.Packages.InstallArchive(ctx, system.Archive{
+				URL: wsddRelease.URL, SHA256: wsddRelease.SHA256, Size: wsddRelease.Size, Format: system.FormatFile, File: wsddFile, Dest: dir,
+			}); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		for _, p := range older {
+			if err := files.RemoveAll(ctx, p); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		return agent.Changed(effects...), nil
+	},
+})
+
 // wsddUnitFile renders the unit that runs wsdd: sandboxed as a user of its
 // own, binding WS-Discovery's port and the HTTP its metadata is fetched
 // over alone, and naming the workgroup Windows computers see the server
-// in.
+// in. Python runs isolated, so nothing but its own library is imported.
+// wsdd asks the system for any free port to send from unless it is told
+// one, which the sandbox refuses: it would go on without, but log that the
+// port is taken for each of the server's addresses.
 func wsddUnitFile(workgroup string) ([]byte, error) {
 	if workgroup == "" {
 		workgroup = "WORKGROUP"
@@ -349,12 +451,12 @@ func wsddUnitFile(workgroup string) ([]byte, error) {
 		Description: "Announces the server to Windows computers with WS-Discovery",
 		After:       []string{"network-online.target"},
 		Wants:       []string{"network-online.target"},
-		ExecStart:   []string{wsddBinary, "--shortlog", "--workgroup", workgroup},
+		ExecStart:   []string{pythonBinary, "-I", wsddScript(), "--shortlog", "--source-port", strconv.Itoa(wsdHTTPPort), "--workgroup", workgroup},
 		Restart:     "on-failure", RestartDelay: 5 * time.Second,
 		SyslogIdentifier: "racksail-wsdd",
 		Sandbox: &system.Sandbox{
 			User:            wsddUser,
-			SocketBindAllow: []string{fmt.Sprintf("udp:%d", wsdPort), fmt.Sprintf("tcp:%d", wsdHTTPPort)},
+			SocketBindAllow: []string{fmt.Sprintf("udp:%d", wsdPort), fmt.Sprintf("udp:%d", wsdHTTPPort), fmt.Sprintf("tcp:%d", wsdHTTPPort)},
 		},
 		WantedBy: []string{"multi-user.target"},
 	}.Render()

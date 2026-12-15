@@ -5,7 +5,7 @@ description: "SMB, NFS and WebDAV shares, share users, permissions, Time Machine
 
 The shares module shares folders with the computers, phones and TVs on your network. A share is reached over SMB, which Windows, macOS, Linux, Android and iOS all speak, over NFS for Linux and other Unix machines, and over WebDAV through the edge, with HTTPS, from anywhere you let in. Each share keeps its data in a volume of its own in a storage pool, so it has its own quota and snapshots.
 
-The module needs the storage module, and a pool to keep shares in. Its software is installed the first time a share needs it: Samba, with Avahi and wsdd, which announce the server to Macs and to Windows, for the first share reached over SMB; the kernel's NFS server for the first reached over NFS; and Apache, which serves WebDAV, for the first reached over WebDAV. Each stops while no share uses it, except an Avahi that was installed before, announces services of its own, or another module uses: that one keeps running.
+The module needs the storage module, and a pool to keep shares in. Its software is installed the first time a share needs it: Samba, with Avahi and wsdd, which announce the server to Macs and to Windows, for the first share reached over SMB; the kernel's NFS server for the first reached over NFS; and Apache, which serves WebDAV, for the first reached over WebDAV. Each stops while no share uses it, except an Avahi that was installed before, announces services of its own, or another module uses: that one keeps running. All of it comes from Debian but wsdd, which Debian 13 has no package of: that is one small file from its own project's release, checked against the checksum pinned in Racksail, which Debian's Python runs.
 
 ## Adding a share
 
@@ -36,6 +36,8 @@ While a share is reached over SMB, the computers on your network find the server
 - **Windows** lists it under **Network** in File Explorer, in the workgroup in the module's settings, through WS-Discovery, which wsdd answers for.
 
 Both are on unless you turn them off under **Settings → Shares**, as you might on a network you don't trust, such as a data center's. Then open a share by its address; once connected, computers remember it. Hidden Time Machine shares aren't listed in Time Machine's settings either: they open by name only.
+
+Shares don't depend on being found this way. When Racksail can't set up what announces the server, such as while the server has no way out to the internet to install it, its shares open by their address all the same. Their pages say which computers may not list the server and why, and Racksail tries again every 15 minutes.
 
 ## Share users and groups
 
@@ -153,4 +155,4 @@ Add-ons patch Samba's settings through two hook points: `system.samba.global` fo
 
 ## Turning the module off
 
-Turning the module off stops Samba, the NFS server, the WebDAV server and wsdd, and keeps everything. The server is no longer announced to Macs, and Avahi stops too unless it was installed before, announces services of its own, or another module uses it; turning it on again starts those its shares use. Removing it uninstalls them, with the configuration Racksail wrote and the Linux users and groups made for share users, and deletes the shares, share users and groups with the shares' data unless you choose to keep them. Kept share users and groups get their Linux users and groups again, and kept shares their files, when the module is added again.
+Turning the module off stops Samba, the NFS server, the WebDAV server and wsdd, and keeps everything. The server is no longer announced to Macs, and Avahi stops too unless it was installed before, announces services of its own, or another module uses it; turning it on again starts those its shares use. Removing it uninstalls them, but for Python, which other software may use by then, with the configuration Racksail wrote and the Linux users and groups made for share users, and deletes the shares, share users and groups with the shares' data unless you choose to keep them. Kept share users and groups get their Linux users and groups again, and kept shares their files, when the module is added again.

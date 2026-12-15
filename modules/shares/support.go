@@ -207,7 +207,9 @@ func (m *Module) Hints() []modules.Hint {
 
 // PlanTransition implements modules.TransitionPlanner. Turning the module
 // off stops the services shares use, keeping every share's data and
-// settings; turning it on again starts them. Removing it also removes the
+// settings; turning it on again starts them, but for what announces the
+// server, which the shares set up as they are reconciled once it is on, so
+// an announcer that can't run never keeps it off. Removing it also removes the
 // WebDAV server's units, the share users' and groups' Linux users and
 // groups and the configuration the module wrote; Samba, the NFS server
 // and Apache are uninstalled from what the manifest names. Shares' data
@@ -225,7 +227,6 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 			unit string
 		}{
 			{w.uses(smb), smbdUnit}, {w.uses(nfs), nfsUnit}, {w.uses(webdav), webdavUnits[0]},
-			{w.uses(smb) && w.Settings.announceMacs(), avahiUnit}, {w.uses(smb) && w.Settings.announceWindows(), wsddUnit},
 		} {
 			if s.used {
 				steps = append(steps,
