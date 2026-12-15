@@ -19,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // The agent replaces the racksail binary, since only root may. It
@@ -306,6 +307,37 @@ func copyFile(ctx context.Context, files system.Files, src, dest string, perm fs
 	return files.WriteFrom(ctx, dest, r, perm, owner)
 }
 
+// putBinary puts a racksail in the place of the one that runs. Servers that
+// run from a USB stick keep it on their data pool, since what is in their
+// memory is gone with the next start; database is the copy of the panel's
+// database they need to go back to the version before by starting an earlier
+// image, and proved says that the binary ran here before.
+func putBinary(ctx context.Context, sys *system.Backend, from, to, version, database string, proved bool) error {
+	_, stick, err := usb.ReadState(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	if !stick {
+		return copyFile(ctx, sys.Files, from, to, 0o755, system.Owner{})
+	}
+	return usb.UseProgram(ctx, sys, usb.NewProgram{File: from, Version: version, Database: database, Proved: proved})
+}
+
+// stickReady says why a server that runs from a USB stick can't be updated
+// now, and nothing on any other.
+func stickReady(ctx context.Context, files system.Files) error {
+	st, stick, err := usb.ReadState(ctx, files)
+	switch {
+	case err != nil || !stick:
+		return err
+	case st.Phase != usb.PhaseReady:
+		return usb.ErrNoData
+	case st.Trial:
+		return fmt.Errorf("the server is still trying the image %s", st.Image)
+	}
+	return nil
+}
+
 // panelState is the view of the panel's state the agent works through.
 // The panel's user owns that state and could put a symbolic link anywhere
 // in it, so the view follows none; the state directory itself sits in a
@@ -383,6 +415,9 @@ var InstallRelease = agent.Register(agent.Def[InstallReleaseInput, InstallReleas
 		if err == nil && next.Compare(current) <= 0 {
 			return InstallReleaseResult{}, fmt.Errorf("%s is no newer than the running %s", next, current)
 		}
+		if err := stickReady(ctx, files); err != nil {
+			return InstallReleaseResult{}, err
+		}
 		if env.Check {
 			return InstallReleaseResult{Result: agent.Changed(effects...)}, nil
 		}
@@ -442,7 +477,7 @@ var InstallRelease = agent.Register(agent.Def[InstallReleaseInput, InstallReleas
 		// Only the last update can be rolled back, so what earlier ones
 		// kept goes once this one is recorded.
 		removeOtherUpdates(ctx, files, in.Tag)
-		if err := copyFile(ctx, files, staged, in.Binary, 0o755, system.Owner{}); err != nil {
+		if err := putBinary(ctx, env.System, staged, in.Binary, st.To, st.PanelBackup, false); err != nil {
 			return InstallReleaseResult{}, fmt.Errorf("installing the new binary: %w", err)
 		}
 		files.Remove(ctx, staged)
@@ -560,7 +595,13 @@ var ConfirmRelease = agent.Register(agent.Def[ConfirmReleaseInput, agent.Result]
 		}
 		now := time.Now().UTC()
 		st.State, st.ConfirmedAt = StateConfirmed, &now
-		return agent.Changed(effect), writeState(ctx, env.System.Files, st)
+		if err := writeState(ctx, env.System.Files, st); err != nil {
+			return agent.Result{}, err
+		}
+		if _, stick, err := usb.ReadState(ctx, env.System.Files); err != nil || !stick {
+			return agent.Changed(effect), err
+		}
+		return agent.Changed(effect), usb.ProveProgram(ctx, env.System)
 	},
 })
 
@@ -677,7 +718,7 @@ func Guard(ctx context.Context, sys *system.Backend, now bool) (bool, error) {
 			}
 		}
 	}
-	if err := copyFile(ctx, files, PreviousBinary, st.Binary, 0o755, system.Owner{}); err != nil {
+	if err := putBinary(ctx, sys, PreviousBinary, st.Binary, st.From, "", true); err != nil {
 		return false, fmt.Errorf("putting back the binary: %w", err)
 	}
 	at := time.Now().UTC()

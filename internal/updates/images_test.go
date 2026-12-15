@@ -1,0 +1,339 @@
+package updates
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore/sigstoretest"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
+)
+
+// publishImage adds the files of a system image to a release, as the
+// release workflow does. A tag with a day after a plus is a release of
+// nothing but an image.
+func (g *github) publishImage(tag, version string) usb.Image {
+	g.t.Helper()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	rel, err := imageTag(tag)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	id, err := rel.identity()
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	image := sim.SystemImage(version)
+	base := "/dl/" + tag + "/"
+	for _, f := range image.Files() {
+		g.put(base+usb.ReleaseFile("amd64", f), sim.ImageFile(version, f.Name))
+	}
+	desc, err := image.Encode()
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	g.put(base+usb.ReleaseImage("amd64", false), desc)
+	g.put(base+usb.ReleaseImage("amd64", false)+BundleSuffix, g.sig.Sign(desc, id.Subject, id.Issuer, sigstoretest.Options{}))
+	if !slices.Contains(g.tags, tag) {
+		g.tags = append(g.tags, tag)
+	}
+	return image
+}
+
+// running makes the agent one of a version of Racksail, as the panel is.
+func running(t *testing.T, v string) {
+	t.Helper()
+	was := version
+	version = v
+	t.Cleanup(func() { version = was })
+}
+
+// newStickServer is a server that runs from a stick with version 1.0.0 and
+// Debian of 15 December, and has its data on a pool.
+func newStickServer(t *testing.T, g *github) *server {
+	t.Helper()
+	running(t, "1.0.0")
+	m := sim.New(sim.Options{Stick: true})
+	ctx, c := t.Context(), agent.NewLocal(m.Backend(), slog.New(slog.DiscardHandler))
+	if _, err := agent.EnsureFilesystem.Call(ctx, c, agent.FilesystemInput{Devices: []string{"/dev/disk/by-id/ata-SIM_HDD_4TB_H0001"}, Type: "btrfs", Label: "tank"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.EnsurePoolMount.Call(ctx, c, agent.PoolMountInput{Name: "tank", Description: "Racksail pool tank", Source: "/dev/disk/by-id/ata-SIM_HDD_4TB_H0001", FSType: "btrfs", Options: []string{"noatime"}}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.MoveServerData.Call(ctx, c, agent.ServerDataInput{Pool: "tank"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s := newServerOn(t, g, m, "1.0.0", nil)
+	if st := s.stick(t); st.Phase != usb.PhaseReady || st.Image != "1.0.0+20261215" {
+		t.Fatalf("the server is %+v", st)
+	}
+	return s
+}
+
+func (s *server) stick(t *testing.T) agent.StickState {
+	t.Helper()
+	st, err := agent.StickStatus.Call(t.Context(), s.agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func (s *server) find(t *testing.T) *SystemImage {
+	t.Helper()
+	found, err := s.updater.FindImage(t.Context(), s.stick(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func TestImageTag(t *testing.T) {
+	for tag, want := range map[string]imageRelease{
+		"v1.2.3":                         {channel: Stable},
+		"v1.2.3+20261222":                {channel: Stable, day: "20261222"},
+		"v1.3.0-beta.1+20261222":         {channel: Beta, day: "20261222"},
+		"v1.3.0-rc.1":                    {channel: Beta},
+		"v1.3.0-rc.1.nightly.20261015.7": {channel: Nightly},
+	} {
+		got, err := imageTag(tag)
+		if err != nil || got.channel != want.channel || got.day != want.day || got.tag != tag {
+			t.Errorf("%s is %+v, %v", tag, got, err)
+		}
+	}
+	for _, tag := range []string{"1.2.3", "v1.2.3+build", "v1.2.3+19991231", "v1.2", "v1.3.0-preview.1", "v1.3.0-preview.1+20261222", "catalog-2026", ""} {
+		if got, err := imageTag(tag); err == nil {
+			t.Errorf("%q passes for the release %+v", tag, got)
+		}
+	}
+	release, _ := imageTag("v1.2.3")
+	rebuild, _ := imageTag("v1.2.3+20261222")
+	if id, err := release.identity(); err != nil || id.Subject != Workflow+"@refs/tags/v1.2.3" {
+		t.Errorf("a release is signed by %+v, %v", id, err)
+	}
+	if id, err := rebuild.identity(); err != nil || id.Subject != Workflow+"@refs/heads/main" {
+		t.Errorf("an image made later is signed by %+v, %v", id, err)
+	}
+}
+
+func TestFindImage(t *testing.T) {
+	g := newGitHub(t, release{"v1.0.0", []byte("racksail 1.0.0")})
+	s := newStickServer(t, g)
+	if found := s.find(t); found != nil {
+		t.Errorf("a release without an image has %+v", found)
+	}
+	// The one it runs is no news, and neither is an older one.
+	g.publishImage("v1.0.0", "1.0.0+20261215")
+	g.publishImage("v0.9.0+20261220", "0.9.0+20261220")
+	if found := s.find(t); found != nil {
+		t.Errorf("found %+v", found)
+	}
+	// Debian fixed something.
+	g.publishImage("v1.0.0+20261222", "1.0.0+20261222")
+	found := s.find(t)
+	if found == nil || found.Version != "1.0.0+20261222" || found.Tag != "v1.0.0+20261222" || found.Racksail != "1.0.0" || found.Built.Format(time.DateOnly) != "2026-12-22" {
+		t.Fatalf("found %+v", found)
+	}
+	// The server has its Racksail.
+	whole := sim.SystemImage("1.0.0+20261222")
+	if l, _ := whole.Layer(usb.LayerRacksail); found.DownloadBytes != whole.Size()-l.Size {
+		t.Errorf("%d of %d bytes are to download", found.DownloadBytes, whole.Size())
+	}
+	// A newer Racksail is better still, even when its image couldn't be
+	// made for a few releases.
+	g.publish("v1.1.0", []byte("racksail 1.1.0"))
+	g.publishImage("v1.1.0", "1.1.0+20261221")
+	g.publish("v1.1.1", []byte("racksail 1.1.1"))
+	if found = s.find(t); found == nil || found.Version != "1.1.0+20261221" {
+		t.Errorf("found %+v", found)
+	}
+	// Another channel's is none for this server.
+	g.publishImage("v1.2.0-beta.1", "1.2.0-beta.1+20261223")
+	if found = s.find(t); found == nil || found.Version != "1.1.0+20261221" {
+		t.Errorf("a stable server found %+v", found)
+	}
+	// What the next start tries needs no finding again.
+	st := s.stick(t)
+	st.Next = "1.1.0+20261221"
+	if found, err := s.updater.FindImage(t.Context(), st); err != nil || found != nil {
+		t.Errorf("found %+v though the stick has it, %v", found, err)
+	}
+	// Installed servers know nothing of releases with only an image.
+	if found, err := s.updater.Check(t.Context()); err != nil || found.Available == nil || found.Available.Version != "1.1.1" {
+		t.Errorf("a check for releases found %+v, %v", found, err)
+	}
+}
+
+func TestInstallImage(t *testing.T) {
+	g := newGitHub(t, release{"v1.0.0", []byte("racksail 1.0.0")})
+	s := newStickServer(t, g)
+	g.publishImage("v1.0.0", "1.0.0+20261215")
+	image := g.publishImage("v1.1.0", "1.1.0+20261222")
+	found := s.find(t)
+	if found == nil || found.Version != "1.1.0+20261222" {
+		t.Fatalf("found %+v", found)
+	}
+	effects, err := s.updater.PlanImage(t.Context(), *found, false)
+	if err != nil || len(effects) != 2 || effects[0].DownloadBytes != found.DownloadBytes {
+		t.Errorf("the plan is %+v, %v", effects, err)
+	}
+	if err := s.updater.InstallImage(t.Context(), *found, false, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	st := s.stick(t)
+	if st.Next != "1.1.0+20261222" || st.Image != "1.0.0+20261215" {
+		t.Errorf("the stick is %+v", st)
+	}
+	files := s.machine.Backend().Files
+	if _, err := files.Stat(t.Context(), usb.Downloads); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the downloads are still there: %v", err)
+	}
+	for _, l := range image.Layers {
+		if _, err := files.Stat(t.Context(), usb.StickDir+"/layers/"+l.Name()); err != nil {
+			t.Errorf("the stick lacks %s: %v", l.Name(), err)
+		}
+	}
+	// The settings don't let the server restart by itself, so it says that
+	// it needs to.
+	if set, err := s.updater.Settings(t.Context()); err != nil || set.Status.OS == nil || !set.Status.OS.RebootRequired || set.Status.OS.RebootAt != nil ||
+		!slices.Contains(set.Status.OS.RebootReasons, "the image 1.1.0+20261222 is on the USB stick") {
+		t.Errorf("the server says %+v, %v", set.Status.OS, err)
+	}
+
+	// The next start tries it, and it stays once it works.
+	s.machine.Reboot()
+	if st = s.stick(t); st.Image != "1.1.0+20261222" || !st.Trial || st.Next != "" || st.Previous != "1.0.0+20261215" {
+		t.Fatalf("after a restart the server is %+v", st)
+	}
+	if _, err := agent.ConfirmImage.Call(t.Context(), s.agent, agent.ConfirmImageInput{}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.machine.Reboot()
+	if st = s.stick(t); st.Image != "1.1.0+20261222" || st.Trial || st.WentBack != nil {
+		t.Errorf("after proving itself the server is %+v", st)
+	}
+	if _, err := agent.GoBackToImage.Call(t.Context(), s.agent, agent.Empty{}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.machine.Reboot()
+	if st = s.stick(t); st.Image != "1.0.0+20261215" || st.WentBack == nil || st.WentBack.Image != "1.1.0+20261222" || !st.WentBack.ByHand {
+		t.Errorf("after going back the server is %+v", st)
+	}
+}
+
+// An image that doesn't work is started once.
+func TestImageThatFails(t *testing.T) {
+	g := newGitHub(t)
+	s := newStickServer(t, g)
+	g.publishImage("v1.1.0", "1.1.0+20261222")
+	if err := s.updater.InstallImage(t.Context(), *s.find(t), false, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.machine.Reboot()
+	s.machine.Reboot()
+	if st := s.stick(t); st.Image != "1.0.0+20261215" || st.Failed != "1.1.0+20261222" || st.WentBack == nil || st.WentBack.ByHand {
+		t.Errorf("after an image that failed the server is %+v", st)
+	}
+}
+
+// Debian's updates don't bring a new Racksail to whoever updates that
+// themselves.
+func TestInstallImageKeepsRacksail(t *testing.T) {
+	g := newGitHub(t)
+	s := newStickServer(t, g)
+	g.publishImage("v1.1.0", "1.1.0+20261222")
+	if err := s.updater.InstallImage(t.Context(), *s.find(t), true, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.stick(t); st.Next != "1.0.0+20261222" {
+		t.Errorf("the stick is %+v", st)
+	}
+	s.machine.Reboot()
+	if st := s.stick(t); st.Image != "1.0.0+20261222" || !st.Trial || len(st.Layers) != 2 ||
+		!slices.ContainsFunc(sim.SystemImage("1.0.0+20261215").Layers, func(l usb.Layer) bool { return l.Kind == usb.LayerRacksail && slices.Contains(st.Layers, l.Name()) }) {
+		t.Errorf("the server is %+v", st)
+	}
+	// The whole image is still there to have.
+	if found := s.find(t); found == nil || found.Version != "1.1.0+20261222" {
+		t.Errorf("found %+v", found)
+	}
+}
+
+func TestInstallImageRefuses(t *testing.T) {
+	g := newGitHub(t)
+	s := newStickServer(t, g)
+	g.publishImage("v1.1.0", "1.1.0+20261222")
+	found := *s.find(t)
+	base := "/dl/v1.1.0/"
+	refused := func(what, want string) {
+		t.Helper()
+		err := s.updater.InstallImage(t.Context(), found, false, agent.CallOptions{})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", what, err)
+		}
+		if st := s.stick(t); st.Next != "" {
+			t.Errorf("%s: the stick is %+v", what, st)
+		}
+	}
+	serve := func(name string, data []byte) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.put(base+name, data)
+	}
+	name := usb.ReleaseImage("amd64", false)
+	desc := g.files[base+name]
+	bundle := g.files[base+name+BundleSuffix]
+
+	// Someone else's signature, and someone else's image under ours.
+	serve(name+BundleSuffix, g.sig.Sign(desc, "https://github.com/someone/else/.github/workflows/release.yml@refs/tags/v1.1.0", Issuer, sigstoretest.Options{}))
+	refused("a stranger's signature", "isn't signed by Racksail's release workflow")
+	serve(name+BundleSuffix, bundle)
+	other, _ := sim.SystemImage("1.1.0+20261223").Encode()
+	serve(name, other)
+	refused("another description", "isn't signed by Racksail's release workflow")
+	serve(name, desc)
+
+	// A layer that isn't what the description says.
+	image := sim.SystemImage("1.1.0+20261222")
+	l, _ := image.Layer(usb.LayerDebian)
+	layer := usb.ReleaseFile("amd64", usb.File{Name: l.Name(), SHA256: l.SHA256, Size: l.Size})
+	serve(layer, []byte("something else"))
+	refused("another layer", "downloading "+l.Name())
+	serve(layer, sim.ImageFile("1.1.0+20261222", l.Name()))
+
+	s.machine.PullStick(true)
+	refused("without the stick", "plugged in")
+	s.machine.PullStick(false)
+
+	old := found
+	old.Tag, old.Version = "v1.0.0", "1.0.0+20261215"
+	if err := s.updater.InstallImage(t.Context(), old, false, agent.CallOptions{}); err == nil || !strings.Contains(err.Error(), "no newer") {
+		t.Errorf("the image that runs: %v", err)
+	}
+	if err := s.updater.InstallImage(t.Context(), found, false, agent.CallOptions{}); err != nil {
+		t.Errorf("after all that: %v", err)
+	}
+}
+
+// A server that was installed to a disk has no use for images.
+func TestInstalledServersTakeNoImages(t *testing.T) {
+	g := newGitHub(t, release{"v1.0.0", []byte("racksail 1.0.0")})
+	s := newServer(t, g, "1.0.0", nil)
+	g.publishImage("v1.1.0+20261222", "1.1.0+20261222")
+	if out, err := s.updater.Check(context.Background()); err != nil || out.Available != nil {
+		t.Errorf("found %+v, %v", out.Available, err)
+	}
+	in := InstallImageInput{Tag: "v1.1.0+20261222", Image: "1.1.0+20261222", Arch: "amd64", Folders: []string{g.srv.URL + "/dl/v1.1.0+20261222"}, TrustedRootURLs: g.client(nil).TrustedRootURLs()}
+	if _, err := InstallImage.Call(t.Context(), s.agent, in, agent.CallOptions{}); err == nil || !strings.Contains(err.Error(), "runs from a disk") {
+		t.Errorf("putting an image on no stick: %v", err)
+	}
+}

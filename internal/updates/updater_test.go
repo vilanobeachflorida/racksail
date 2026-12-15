@@ -214,10 +214,15 @@ const binaryPath = "/usr/local/bin/racksail"
 
 func newServer(t *testing.T, g *github, version string, configure func(*Options)) *server {
 	t.Helper()
+	return newServerOn(t, g, sim.New(sim.Options{}), version, configure)
+}
+
+func newServerOn(t *testing.T, g *github, machine *sim.Machine, version string, configure func(*Options)) *server {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	log := slog.New(slog.DiscardHandler)
-	s := &server{machine: sim.New(sim.Options{}), state: t.TempDir(), hooks: hooks.NewRegistry(),
+	s := &server{machine: machine, state: t.TempDir(), hooks: hooks.NewRegistry(),
 		admin: &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}}
 	g.attach(s.machine)
 	files := s.machine.Backend().Files

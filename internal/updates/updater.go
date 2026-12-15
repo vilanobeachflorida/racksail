@@ -517,6 +517,11 @@ func (r settingsReconciler) Plan(ctx context.Context, obj *store.Object[Settings
 		// updates, as it does when they are left empty.
 		p = SettingsSpec{}.packages()
 	}
+	if req.Facts.Stick != nil {
+		// Debian's updates come with a new image there. What isn't part of
+		// the image is upgraded every day, as scheduled says.
+		p.Security = false
+	}
 	steps := []agent.Step{agent.ConfigureUpdates.Step(unattended(p))}
 	reboot, err := agent.RebootStatus.Call(ctx, r.u.opts.Agent, agent.Empty{}, agent.CallOptions{})
 	if err != nil {

@@ -171,6 +171,9 @@ func (c *Client) get(ctx context.Context, target string, max int64, w io.Writer)
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%s answered %s: %w", target, resp.Status, errNotThere)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s answered %s", target, resp.Status)
 	}
@@ -187,27 +190,42 @@ func (c *Client) get(ctx context.Context, target string, max int64, w io.Writer)
 	return nil
 }
 
+// errNotThere says that none of the places a file may be at has it. An
+// error that only some of them don't is another one, since the file may be
+// where nobody answered.
+var errNotThere = errors.New("there is no such file")
+
 // fetch returns the first answer of the URLs that works.
 func (c *Client) fetch(ctx context.Context, urls []string, max int64) ([]byte, error) {
-	var errs []error
+	var errs, others []error
 	for _, u := range urls {
 		var buf strings.Builder
 		if err := c.get(ctx, u, max, &buf); err != nil {
-			errs = append(errs, err)
+			if errs = append(errs, err); !errors.Is(err, errNotThere) {
+				others = append(others, err)
+			}
 			continue
 		}
 		return []byte(buf.String()), nil
 	}
+	if len(others) > 0 {
+		errs = others
+	}
 	return nil, errors.Join(errs...)
+}
+
+// releaseFolders are where a release's files can be fetched from.
+func (c *Client) releaseFolders(tag string) []string {
+	var out []string
+	for _, m := range c.Mirrors {
+		out = append(out, strings.TrimSuffix(m, "/")+"/"+tag)
+	}
+	return append(out, strings.TrimSuffix(c.Downloads, "/")+"/"+tag)
 }
 
 // releaseURLs are where a release's file can be fetched from.
 func (c *Client) releaseURLs(tag, name string) []string {
-	var out []string
-	for _, m := range c.Mirrors {
-		out = append(out, strings.TrimSuffix(m, "/")+"/"+tag+"/"+name)
-	}
-	return append(out, strings.TrimSuffix(c.Downloads, "/")+"/"+tag+"/"+name)
+	return inFolders(c.releaseFolders(tag), name)
 }
 
 // TrustedRootURLs are where the pinned trusted root can be fetched from.
@@ -278,6 +296,25 @@ type githubRelease struct {
 // signed, but it only names tags and each release's manifest is checked
 // against its signature, so a mirror can at worst hold releases back.
 func (c *Client) Releases(ctx context.Context) ([]Release, error) {
+	list, err := c.list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []Release
+	for _, r := range list {
+		ch, err := ChannelOf(r.TagName)
+		if r.Draft || err != nil || !strings.HasPrefix(r.TagName, "v") {
+			continue
+		}
+		v, _ := ParseVersion(r.TagName)
+		out = append(out, Release{Version: v, Tag: r.TagName, Channel: ch})
+	}
+	slices.SortFunc(out, func(a, b Release) int { return b.Version.Compare(a.Version) })
+	return out, nil
+}
+
+// list fetches the list of releases as GitHub's API serves it.
+func (c *Client) list(ctx context.Context) ([]githubRelease, error) {
 	var urls []string
 	for _, m := range c.Mirrors {
 		urls = append(urls, strings.TrimSuffix(m, "/")+"/"+ReleasesFile)
@@ -291,17 +328,7 @@ func (c *Client) Releases(ctx context.Context) ([]Release, error) {
 	if err := json.Unmarshal(data, &list); err != nil {
 		return nil, fmt.Errorf("reading the list of releases: %w", err)
 	}
-	var out []Release
-	for _, r := range list {
-		ch, err := ChannelOf(r.TagName)
-		if r.Draft || err != nil || !strings.HasPrefix(r.TagName, "v") {
-			continue
-		}
-		v, _ := ParseVersion(r.TagName)
-		out = append(out, Release{Version: v, Tag: r.TagName, Channel: ch})
-	}
-	slices.SortFunc(out, func(a, b Release) int { return b.Version.Compare(a.Version) })
-	return out, nil
+	return list, nil
 }
 
 // Manifest fetches a release's manifest and checks it was signed by the
