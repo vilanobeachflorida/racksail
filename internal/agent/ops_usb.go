@@ -285,9 +285,6 @@ type ServerDataInput struct {
 	// Mount is where the pool's file system is when it isn't at the pool's
 	// own name: a pool that is one disk shows what is at that disk's place.
 	Mount string `json:"mount,omitempty" doc:"The name in /mnt/racksail of the file system that holds the data, when it isn't the pool's"`
-	// Login is who administers the server over SSH and at its screen, for
-	// a server nobody can sign in to yet.
-	Login *TargetAdmin `json:"login,omitempty" doc:"The login to make for whoever administers the server over SSH and at its screen"`
 }
 
 func (in ServerDataInput) mount() string {
@@ -304,9 +301,6 @@ func (in ServerDataInput) Validate() error {
 			return err
 		}
 	}
-	if in.Login != nil {
-		return in.Login.validate()
-	}
 	return nil
 }
 
@@ -322,14 +316,9 @@ var MoveServerData = Register(Def[ServerDataInput, Result]{
 	Description: "On a server that runs from a USB stick, puts Racksail's database, the services' data, logs and everything else that has to last on a pool: " +
 		"a few seconds later every service stops, the data is copied into a folder of its own on the pool, the stick's settings name the pool, and the server " +
 		"restarts. When that fails the data stays where it was and the services start again. The pool must be mounted, unencrypted and have room, and can't " +
-		"have another server's data. It also makes the login of whoever administers the server over SSH, when one is given.",
-	Sensitive: true,
+		"have another server's data.",
 	Effects: func(in ServerDataInput) []system.Effect {
-		out := []system.Effect{{Type: system.EffectStorage, Action: "move-server-data", Target: in.Pool, Detail: "the server restarts"}}
-		if in.Login != nil {
-			out = append(out, system.Effect{Type: system.EffectUser, Action: "create", Target: in.Login.Username})
-		}
-		return out
+		return []system.Effect{{Type: system.EffectStorage, Action: "move-server-data", Target: in.Pool, Detail: "the server restarts"}}
 	},
 	Run: func(ctx context.Context, env *Env, in ServerDataInput) (Result, error) {
 		refuse := func(reason string) (Result, error) {
@@ -370,21 +359,11 @@ var MoveServerData = Register(Def[ServerDataInput, Result]{
 		if space.FreeBytes < need {
 			return refuse(fmt.Sprintf("the pool %s has %d MB free, and the server's data needs %d MB", in.Pool, space.FreeBytes>>20, need>>20))
 		}
-		effects := []system.Effect{{Type: system.EffectStorage, Action: "move-server-data", Target: in.Pool, Detail: "the server restarts"}}
-		if in.Login != nil {
-			effects = append(effects, system.Effect{Type: system.EffectUser, Action: "create", Target: in.Login.Username})
-		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "move-server-data", Target: in.Pool, Detail: "the server restarts"}
 		if env.Check {
-			return Changed(effects...), nil
+			return Changed(effect), nil
 		}
-		plan := usb.Plan{Pool: pool}
-		if in.Login != nil {
-			if err := makeLogin(ctx, sys, *in.Login); err != nil {
-				return Result{}, err
-			}
-			plan.Admin = in.Login.Username
-		}
-		if err := usb.WritePlan(ctx, sys.Files, plan); err != nil {
+		if err := usb.WritePlan(ctx, sys.Files, usb.Plan{Pool: pool}); err != nil {
 			return Result{}, err
 		}
 		// systemd stops everything else for the move, the agent and the
@@ -393,23 +372,104 @@ var MoveServerData = Register(Def[ServerDataInput, Result]{
 			"--unit=racksail-usb-move-soon", "--collect", "--quiet", fmt.Sprintf("--on-active=%ds", int(moveDelay.Seconds())), "--timer-property=AccuracySec=1s",
 			progSystemctl, "--no-block", "isolate", "--", usb.MoveTarget,
 		}, Timeout: time.Minute})
-		return Changed(effects...), err
+		return Changed(effect), err
+	},
+})
+
+// StickState is how a server that runs from a USB stick and its stick are
+// doing.
+type StickState struct {
+	usb.State
+	// Admin is who administers the server over SSH and at its screen.
+	Admin string `json:"admin,omitempty" doc:"The login that administers the server over SSH and at its screen"`
+	// Present says the stick is plugged in, and Pending that it lacks
+	// settings the server has.
+	Present bool `json:"present" doc:"Whether the stick is plugged in"`
+	Pending bool `json:"pending" doc:"Whether the stick lacks settings the server has, which are written once it is plugged in again"`
+}
+
+// StickStatus reads how a server that runs from a USB stick is doing.
+var StickStatus = Register(Def[Empty, StickState]{
+	Name:    "StickStatus",
+	Summary: "Read how the server and its USB stick are doing",
+	Description: "On a server that runs from a USB stick, says which image it runs, which pool has its data and whether that lacks a disk, whether the stick is " +
+		"plugged in, and why the last move of its data failed. It doesn't read the stick itself. Every other server answers with an empty phase.",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *Env, _ Empty) (StickState, error) {
+		st, ok, err := usb.ReadState(ctx, env.System.Files)
+		if err != nil || !ok {
+			return StickState{}, err
+		}
+		out := StickState{State: st, Pending: usb.Pending(ctx, env.System.Files)}
+		cfg, err := usb.ReadConfig(ctx, env.System.Files)
+		if err != nil {
+			return StickState{}, err
+		}
+		out.Admin = cfg.Admin
+		stick, err := usb.Open(env.System, st.Stick)
+		if err != nil {
+			return StickState{}, err
+		}
+		out.Present = stick.Present(ctx)
+		return out, nil
+	},
+})
+
+// ServerLoginInput is the login of whoever administers the server.
+type ServerLoginInput TargetAdmin
+
+// Validate implements Input.
+func (in ServerLoginInput) Validate() error { return TargetAdmin(in).validate() }
+
+// SetServerLogin gives a server that runs from a USB stick a login like the
+// one the installer makes on a system disk.
+var SetServerLogin = Register(Def[ServerLoginInput, Result]{
+	Name:    "SetServerLogin",
+	Summary: "Make the login that administers the server",
+	Description: "On a server that runs from a USB stick, makes the login of whoever administers it over SSH and at its screen, who may use sudo, or gives the " +
+		"one it has another password and other SSH keys. The stick keeps it, so it works when the server starts without its data too. A name that another " +
+		"user of the server has is refused.",
+	Sensitive: true,
+	Effects: func(in ServerLoginInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectUser, Action: "set-login", Target: in.Username}}
+	},
+	Run: func(ctx context.Context, env *Env, in ServerLoginInput) (Result, error) {
+		refuse := func(reason string) (Result, error) {
+			return Result{}, ErrConflict.New("op", "SetServerLogin", "reason", reason)
+		}
+		sys := env.System
+		if _, ok, err := usb.ReadState(ctx, sys.Files); err != nil {
+			return Result{}, err
+		} else if !ok {
+			return refuse("this server runs from a disk")
+		}
+		user, err := sys.Users.LookupUser(ctx, in.Username)
+		if err != nil && !errors.Is(err, system.ErrNotFound) {
+			return Result{}, err
+		}
+		exists := err == nil
+		if exists && !slices.Contains(user.Groups, "sudo") {
+			return refuse("the server has another user called " + in.Username)
+		}
+		effect := system.Effect{Type: system.EffectUser, Action: "set-login", Target: in.Username}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		if err := makeLogin(ctx, sys, TargetAdmin(in), exists); err != nil {
+			return Result{}, err
+		}
+		return Changed(effect), usb.SetAdmin(ctx, sys.Files, in.Username)
 	},
 })
 
 // makeLogin makes the login of whoever administers the server, as the
 // installer makes it on a system disk, or gives one that is there already
 // the password and keys.
-func makeLogin(ctx context.Context, sys *system.Backend, a TargetAdmin) error {
+func makeLogin(ctx context.Context, sys *system.Backend, a TargetAdmin, exists bool) error {
 	run := func(prog string, args ...string) error {
 		_, err := sys.Exec.Run(ctx, system.Command{Path: prog, Args: args})
 		return err
 	}
-	_, err := sys.Users.LookupUser(ctx, a.Username)
-	if err != nil && !errors.Is(err, system.ErrNotFound) {
-		return err
-	}
-	exists := err == nil
 	var password []string
 	if a.PasswordHash != "" {
 		password = []string{"--password", a.PasswordHash}

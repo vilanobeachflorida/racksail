@@ -66,23 +66,23 @@ func TestMoveServerData(t *testing.T) {
 	m, c := newStick(t)
 	files := m.Backend().Files
 	in := makePool(t, c)
-	move := ServerDataInput{Pool: "tank", Login: &TargetAdmin{Username: "sam", PasswordHash: testHash}}
+	move := ServerDataInput{Pool: "tank"}
 	res, err := MoveServerData.Call(t.Context(), c, move, CallOptions{Check: true})
-	if err != nil || !res.Changed || len(res.Effects) != 2 {
+	if err != nil || !res.Changed || len(res.Effects) != 1 {
 		t.Fatalf("preview = %+v, %v", res, err)
 	}
-	users := m.Backend().Users
-	if _, err := users.LookupUser(t.Context(), "sam"); !errors.Is(err, system.ErrNotFound) {
-		t.Fatalf("the preview made the login (%v)", err)
+	must(t, SetServerLogin, c, ServerLoginInput{Username: "sam", PasswordHash: testHash})
+	if st := must(t, StickStatus, c, Empty{}); st.Phase != usb.PhaseNew || st.Admin != "sam" || !st.Present || st.Pool != nil {
+		t.Errorf("before the move the stick is %+v", st)
 	}
 	if res := must(t, MoveServerData, c, move); !res.Changed {
 		t.Fatal("nothing changed")
 	}
-	if u, err := users.LookupUser(t.Context(), "sam"); err != nil || !slices.Contains(u.Groups, "sudo") || m.PasswordHash("sam") != testHash {
-		t.Errorf("the administrator is %+v (%v)", u, err)
-	}
 
 	// The server has started again, with its data there.
+	if u, err := m.Backend().Users.LookupUser(t.Context(), "sam"); err != nil || !slices.Contains(u.Groups, "sudo") || m.PasswordHash("sam") != testHash {
+		t.Errorf("the administrator is %+v (%v)", u, err)
+	}
 	st := state(t, m)
 	if st.Phase != usb.PhaseReady || st.Pool == nil {
 		t.Fatalf("the server is %+v", st)
@@ -91,8 +91,18 @@ func TestMoveServerData(t *testing.T) {
 	if p.Name != "tank" || p.Type != usb.PoolBtrfs || p.UUID == "" || len(p.Disks) != 2 || !slices.Equal(p.Options, []string{"compress=zstd:1"}) {
 		t.Errorf("the data pool is %+v", p)
 	}
-	if res := must(t, MoveServerData, c, ServerDataInput{Pool: "tank", Login: move.Login}); res.Changed {
+	if res := must(t, MoveServerData, c, move); res.Changed {
 		t.Error("moved the data to the pool it's on")
+	}
+
+	// It runs on without the stick.
+	m.PullStick(true)
+	if st := must(t, StickStatus, c, Empty{}); st.Phase != usb.PhaseReady || st.Present || st.Admin != "sam" {
+		t.Errorf("without its stick the server is %+v", st)
+	}
+	m.PullStick(false)
+	if st := must(t, StickStatus, c, Empty{}); !st.Present {
+		t.Error("the stick is back and nobody noticed")
 	}
 
 	// The storage module finds its pool in the usual place, without a unit
@@ -150,6 +160,64 @@ func TestMoveServerData(t *testing.T) {
 		if err := call(); err == nil {
 			t.Errorf("the data pool was %s", name)
 		}
+	}
+}
+
+func TestSetServerLogin(t *testing.T) {
+	m, c := newStick(t)
+	users, files := m.Backend().Users, m.Backend().Files
+	in := ServerLoginInput{Username: "sam", PasswordHash: testHash, SSHKeys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF0000000000000000000000000000000000000000 sam"}}
+	if _, err := SetServerLogin.Call(t.Context(), c, in, CallOptions{Check: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := users.LookupUser(t.Context(), "sam"); !errors.Is(err, system.ErrNotFound) {
+		t.Fatalf("the preview made the login (%v)", err)
+	}
+	must(t, SetServerLogin, c, in)
+	if u, err := users.LookupUser(t.Context(), "sam"); err != nil || !slices.Contains(u.Groups, "sudo") || m.PasswordHash("sam") != testHash {
+		t.Errorf("the administrator is %+v (%v)", u, err)
+	}
+	if keys, err := files.ReadFile(t.Context(), "/home/sam/.ssh/authorized_keys", 1<<10); err != nil || string(keys) != in.SSHKeys[0]+"\n" {
+		t.Errorf("the keys are %q (%v)", keys, err)
+	}
+
+	// With keys alone, sudo can't ask for a password.
+	in.PasswordHash = ""
+	must(t, SetServerLogin, c, in)
+	if _, err := files.Stat(t.Context(), adminSudoers); err != nil {
+		t.Errorf("an administrator without a password can't use sudo: %v", err)
+	}
+
+	// The stick keeps the login before the server's data has a place.
+	m.Reboot()
+	if st := must(t, StickStatus, c, Empty{}); st.Admin != "sam" {
+		t.Errorf("after a restart the stick is %+v", st)
+	}
+	if _, err := users.LookupUser(t.Context(), "sam"); err != nil {
+		t.Errorf("the login is gone after a restart: %v", err)
+	}
+
+	// It never takes over what another user is.
+	if err := users.CreateUser(t.Context(), system.User{Name: "shop", Home: "/srv/racksail/shop", Shell: "/usr/sbin/nologin"}); err != nil {
+		t.Fatal(err)
+	}
+	in.Username = "shop"
+	if _, err := SetServerLogin.Call(t.Context(), c, in, CallOptions{}); !errors.Is(err, ErrConflict) {
+		t.Errorf("an account's user became the administrator: %v", err)
+	}
+	in.Username = "root"
+	if _, err := SetServerLogin.Call(t.Context(), c, in, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("root became the administrator: %v", err)
+	}
+
+	// An installed server has the login its installer made.
+	in.Username = "sam"
+	installed := NewLocal(sim.New(sim.Options{}).Backend(), nil)
+	if _, err := SetServerLogin.Call(t.Context(), installed, in, CallOptions{}); !errors.Is(err, ErrConflict) {
+		t.Errorf("made a login on an installed server: %v", err)
+	}
+	if st := must(t, StickStatus, installed, Empty{}); st.Phase != "" || st.Present {
+		t.Errorf("an installed server has the stick %+v", st)
 	}
 }
 
@@ -257,7 +325,7 @@ func TestForgetGone(t *testing.T) {
 	makePool(t, c)
 	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
 	must(t, EnsureUnit, c, EnsureUnitInput{Name: "racksail-test.target", Content: []byte("[Unit]\nDescription=Test\n")})
-	for _, p := range []string{"/etc/sysctl.d/90-racksail-test.conf", "/srv/racksail/test.conf"} {
+	for _, p := range []string{"/run/racksail/test.conf", "/srv/racksail/test.conf"} {
 		must(t, WriteFile, c, WriteFileInput{Path: p, Content: []byte("x=1\n"), Mode: 0o644})
 	}
 	// The agent starts anew with the server.

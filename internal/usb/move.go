@@ -29,8 +29,6 @@ const planFile = RunDir + "/move.json"
 // first pool, or from one pool to another.
 type Plan struct {
 	Pool Pool `json:"pool"`
-	// Admin is who administers the server over SSH and at its screen.
-	Admin string `json:"admin,omitempty"`
 }
 
 // Errors a move stops with before anything has changed.
@@ -43,7 +41,7 @@ var (
 
 // WritePlan leaves a plan for the unit that carries it out.
 func WritePlan(ctx context.Context, files system.Files, p Plan) error {
-	if err := (Config{Admin: p.Admin, Pool: &p.Pool}).Validate(); err != nil {
+	if err := p.Pool.Validate(); err != nil {
 		return err
 	}
 	data, err := json.Marshal(p)
@@ -94,6 +92,37 @@ func Need(ctx context.Context, sys *system.Backend, st State, free int64) (int64
 		return 0, fmt.Errorf("counting the server's data: %w", errors.Join(err, system.ErrInvalid))
 	}
 	return total + Room, nil
+}
+
+// ReadConfig returns what the server knows of itself, which is nothing on a
+// new one.
+func ReadConfig(ctx context.Context, files system.Files) (Config, error) {
+	raw, err := files.ReadFile(ctx, ConfigFile, maxSettings)
+	if errors.Is(err, system.ErrNotFound) {
+		return Config{}, nil
+	}
+	if err != nil {
+		return Config{}, err
+	}
+	return ParseConfig(raw)
+}
+
+// SetAdmin notes who administers the server over SSH and at its screen, so
+// that the stick keeps their login. It is there without the data pool too.
+func SetAdmin(ctx context.Context, files system.Files, name string) error {
+	cfg, err := ReadConfig(ctx, files)
+	if err != nil || cfg.Admin == name {
+		return err
+	}
+	cfg.Admin = name
+	data, err := cfg.Encode()
+	if err != nil {
+		return err
+	}
+	if err := mkdirAll(ctx, files, ConfigDir); err != nil {
+		return err
+	}
+	return files.WriteFile(ctx, ConfigFile, data, 0o644, system.Owner{})
 }
 
 // ChangePool changes what the server knows of its data pool, for the next
@@ -240,16 +269,13 @@ func moveSettings(ctx context.Context, sys *system.Backend, st State, plan Plan)
 		return err
 	}
 	was := err == nil
-	cfg := Config{Admin: plan.Admin, Pool: &plan.Pool}
+	var cfg Config
 	if was {
-		have, err := ParseConfig(old)
-		if err != nil {
+		if cfg, err = ParseConfig(old); err != nil {
 			return err
 		}
-		if cfg.Admin == "" {
-			cfg.Admin = have.Admin
-		}
 	}
+	cfg.Pool = &plan.Pool
 	data, err := cfg.Encode()
 	if err != nil {
 		return err

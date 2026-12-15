@@ -63,9 +63,11 @@ func TestMoveNewServer(t *testing.T) {
 	m.plugEmpty(testPool)
 	m.write("/etc/hostname", "nas\n")
 	m.write("/var/lib/racksail/state.db", "the admin's account")
-	plan := Plan{Pool: *btrfsPool(), Admin: "admin"}
 	m.write("/etc/passwd", m.read("/etc/passwd")+"admin:x:1000:1000:Admin:/home/admin:/bin/bash\n")
-	if err := WritePlan(t.Context(), m.sys.Files, plan); err != nil {
+	if err := SetAdmin(t.Context(), m.sys.Files, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := WritePlan(t.Context(), m.sys.Files, Plan{Pool: *btrfsPool()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := Move(t.Context(), m.sys, func(string) {}); err != nil {
@@ -171,7 +173,7 @@ func TestMoveFails(t *testing.T) {
 			begin(t, m, "1.2.3+20261215", 0)
 			tt.prepare(m)
 			was := m.files(system.DiskByUUIDDir)
-			if err := WritePlan(t.Context(), m.sys.Files, Plan{Pool: *btrfsPool(), Admin: "admin"}); err != nil {
+			if err := WritePlan(t.Context(), m.sys.Files, Plan{Pool: *btrfsPool()}); err != nil {
 				t.Fatal(err)
 			}
 			wait := PoolWait

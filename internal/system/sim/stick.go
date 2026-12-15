@@ -83,12 +83,9 @@ var stickFolders = []string{
 	"/srv", "/opt", "/home", "/root", "/.snapshots", system.ConfigDir,
 }
 
-// seedStick puts the system on a stick instead of on the first disk, which
-// is empty then.
-func (m *Machine) seedStick(now time.Time) {
-	m.facts.Stick = &system.StickFact{UUID: stickUUID, Image: stickImage, MemoryBytes: 443 << 20}
-	m.disks[0].System, m.disks[0].Partitions = false, nil
-	m.disks = append(m.disks, &system.Disk{
+// stickDisk is the stick itself.
+func stickDisk() *system.Disk {
+	return &system.Disk{
 		Name: "sdc", Path: "/dev/sdc", ByID: "/dev/disk/by-id/usb-SIM_USB_16GB_U0001-0:0", Model: "SIM USB 16GB", Serial: "U0001",
 		SizeBytes: 16 * 1000 * 1000 * 1000, Removable: true, Transport: "usb",
 		Partitions: []system.Partition{
@@ -96,17 +93,43 @@ func (m *Machine) seedStick(now time.Time) {
 			{Name: "sdc2", Path: "/dev/sdc2", Number: 2, SizeBytes: 15 * 1000 * 1000 * 1000, FSType: "vfat", Label: system.StickLabel, UUID: stickUUID,
 				PartUUID: "9e2b7c41-0000-4000-8000-000000000004"},
 		},
-	})
+	}
+}
+
+// seedStick puts the system on a stick instead of on the first disk, which
+// is empty then.
+func (m *Machine) seedStick(now time.Time) {
+	m.facts.Stick = &system.StickFact{UUID: stickUUID, Image: stickImage, MemoryBytes: 443 << 20}
+	m.disks[0].System, m.disks[0].Partitions = false, nil
+	m.disks = append(m.disks, stickDisk())
 	// What manages pools comes with the image; the rest of it is installed
 	// when a module wants it, as on every server.
 	for _, name := range []string{"mdadm", "mergerfs", "snapraid", "smartmontools", "hd-idle", "cryptsetup-bin"} {
 		m.packages[name] = catalogEntry(name).pkg(name, m.facts.Arch)
 	}
 	m.btrfsFS, m.subvols = map[string]*btrfsFS{}, map[string]*system.Subvolume{}
-	for _, dir := range []string{"/etc/racksail-usb", "/var/spool", "/var/cache", "/var/tmp", usb.RunDir, usb.PoolDir} {
+	for _, dir := range []string{"/etc/racksail-usb", "/etc/sudoers.d", "/var/spool", "/var/cache", "/var/tmp", usb.RunDir, usb.PoolDir} {
 		m.files[dir] = &node{mode: fs.ModeDir | 0o755, modTime: now}
 	}
+	m.files[stickLink] = &node{mode: fs.ModeSymlink | 0o777, modTime: now, target: "/dev/sdc2"}
 	m.startStick()
+}
+
+// stickLink is where programs find the stick while it is plugged in.
+const stickLink = system.DiskByUUIDDir + "/" + stickUUID
+
+// PullStick pulls the stick a server runs from out, or plugs it in again.
+func (m *Machine) PullStick(out bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if out {
+		m.disks = slices.DeleteFunc(m.disks, func(d *system.Disk) bool { return d.Serial == "U0001" })
+		delete(m.files, stickLink)
+	} else if _, ok := m.files[stickLink]; !ok {
+		m.disks = append(m.disks, stickDisk())
+		m.files[stickLink] = &node{mode: fs.ModeSymlink | 0o777, modTime: m.now(), target: "/dev/sdc2"}
+	}
+	m.changed()
 }
 
 // KeepImage makes what the server has now the image it starts with from its
@@ -146,7 +169,7 @@ func (m *Machine) forgetMemory() error {
 		admin, placed = cfg.Admin, cfg.Pool != nil
 	}
 	for p := range m.files {
-		if isUnder(p, system.DataDisksDir) || placed && (usb.OnPool(p) || usb.Kept(p, admin)) {
+		if isUnder(p, system.DataDisksDir) || placed && usb.OnPool(p) || usb.Kept(p, admin) {
 			continue
 		}
 		delete(m.files, p)
@@ -169,6 +192,11 @@ func (m *Machine) forgetMemory() error {
 	m.packages, m.sources, m.archives, m.holds = image.packages, image.sources, image.archives, image.holds
 	m.ruleset, m.sets, m.sysctl = image.ruleset, image.sets, image.sysctl
 	if !placed {
+		// The stick knows its administrator all the same.
+		if u, ok := m.users[admin]; ok {
+			image.users[admin], image.groups[admin] = u, m.groups[admin]
+			image.loginsState().Hashes[admin] = m.loginsState().Hashes[admin]
+		}
 		m.users, m.groups, m.logins = image.users, image.groups, image.logins
 		m.engines, m.virt = image.engines, image.virt
 	}
@@ -262,7 +290,15 @@ func (m *Machine) moveStick() error {
 	if err := json.Unmarshal(n.data, &plan); err != nil {
 		return fmt.Errorf("reading where the server's data goes: %w", err)
 	}
-	data, err := usb.Config{Admin: plan.Admin, Pool: &plan.Pool}.Encode()
+	var cfg usb.Config
+	if n, ok := m.files[usb.ConfigFile]; ok {
+		var err error
+		if cfg, err = usb.ParseConfig(n.data); err != nil {
+			return err
+		}
+	}
+	cfg.Pool = &plan.Pool
+	data, err := cfg.Encode()
 	if err != nil {
 		return err
 	}

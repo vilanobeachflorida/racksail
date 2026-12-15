@@ -53,6 +53,12 @@ func Open(sys *system.Backend, uuid string) (*Stick, error) {
 	return &Stick{sys: sys, device: path.Join(system.DiskByUUIDDir, uuid), dir: stickDir, lock: lockAt}, nil
 }
 
+// Present reports whether the stick is plugged in.
+func (s *Stick) Present(ctx context.Context) bool {
+	_, err := s.sys.Files.Stat(ctx, s.device)
+	return err == nil
+}
+
 // OnStick is what a stick holds.
 type OnStick struct {
 	Choice Choice
