@@ -1,6 +1,9 @@
 package capabilities
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // An Unraid template's WebUI names the container's port as [PORT:n], the
 // port the app's address is reached at as a number, or no port for the
@@ -53,6 +56,30 @@ func TestUnraidWebUIContainerPort(t *testing.T) {
 		web, _ := ParseUnraidWebUI(c.webUI)
 		if got, ok := web.ContainerPort(c.bridged, hostPorts); got != c.want || ok != c.ok {
 			t.Errorf("%q, bridged %v: %d, %v; want %d, %v", c.webUI, c.bridged, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+// dockerMan splits ExtraNetworks at commas and spaces and joins the app to
+// each network besides its own; Unraid's Tailscale hook runs for true.
+func TestUnraidExtraNetworksAndTailscale(t *testing.T) {
+	for _, c := range []struct {
+		field, network string
+		want           []string
+	}{
+		{"proxynet, Bridge,db proxynet", "bridge", []string{"proxynet", "db"}},
+		{" proxynet\tdb\n", "br0", []string{"proxynet", "db"}},
+		{"ProxyNet", "proxynet", nil},
+		{" , ", "bridge", nil},
+		{"", "bridge", nil},
+	} {
+		if got := UnraidExtraNetworks(c.field, c.network); !slices.Equal(got, c.want) {
+			t.Errorf("%q beside %s: %q, want %q", c.field, c.network, got, c.want)
+		}
+	}
+	for enabled, want := range map[string]bool{"true": true, " True ": true, "false": false, "": false, "yes": false, "1": false} {
+		if got := UnraidTailscale(enabled); got != want {
+			t.Errorf("TailscaleEnabled %q: %v, want %v", enabled, got, want)
 		}
 	}
 }

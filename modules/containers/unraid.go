@@ -35,7 +35,13 @@ type unraidTemplate struct {
 	PostArgs    string         `xml:"PostArgs"`
 	Shell       string         `xml:"Shell"`
 	Configs     []unraidConfig `xml:"Config"`
-	Networking  struct {
+	// ExtraNetworks names the networks dockerMan joins the app to besides
+	// its own, and TailscaleEnabled says Unraid's own hook joins it to a
+	// tailnet, by the name TailscaleHostname gives when it is set.
+	ExtraNetworks     string `xml:"ExtraNetworks"`
+	TailscaleEnabled  string `xml:"TailscaleEnabled"`
+	TailscaleHostname string `xml:"TailscaleHostname"`
+	Networking        struct {
 		Mode    string `xml:"Mode"`
 		Publish struct {
 			Ports []struct {
@@ -192,6 +198,19 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 			}
 		}
 		warn("unraid.custom_network", "network", mode)
+	}
+	// Unraid joins an app to a tailnet with a hook of its own, and to the
+	// networks ExtraNetworks names besides its own; neither comes here,
+	// where an app joins one network.
+	if capabilities.UnraidTailscale(t.TailscaleEnabled) {
+		tailnet := []any{"named", "no"}
+		if host := strings.TrimSpace(t.TailscaleHostname); host != "" {
+			tailnet = []any{"named", "yes", "hostname", host}
+		}
+		warn("unraid.tailscale", tailnet...)
+	}
+	if extra := capabilities.UnraidExtraNetworks(t.ExtraNetworks, mode); len(extra) > 0 {
+		warn("unraid.extra_networks", "count", len(extra), "networks", strings.Join(extra, ", "))
 	}
 	env := map[string]string{}
 	volumeNames := map[string]bool{}

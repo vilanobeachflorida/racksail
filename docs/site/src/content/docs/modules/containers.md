@@ -36,7 +36,7 @@ Name the image and its tag, such as `jellyfin/jellyfin:10.10` or `ghcr.io/home-a
 
 ### From an Unraid template
 
-Paste a template from `/boot/config/plugins/dockerMan/templates-user` on an Unraid server, or choose its file, and **Read the template**. Its appdata paths become the app's data volumes, its masked variables secret variables, its ports and paths the app's, and its extra parameters the settings they stand for. What the template asks for that the app does differently, such as a share path that needs a directory of this server, is listed above the settings, which you check and change before reviewing the change.
+Paste a template from `/boot/config/plugins/dockerMan/templates-user` on an Unraid server, or choose its file, and **Read the template**. Its appdata paths become the app's data volumes, its masked variables secret variables, its ports and paths the app's, and its extra parameters the settings they stand for. What the template asks for that the app does differently, such as a share path that needs a directory of this server, is listed above the settings, which you check and change before reviewing the change. So is what stays with Unraid: the tailnet its Tailscale integration joins the app to, and the networks besides the app's own that the template's `ExtraNetworks` names, since an app here joins one network. To keep the app on your tailnet, run it in a stack beside a Tailscale container, on whose network it runs with `network_mode: service:`.
 
 ### From a compose file
 

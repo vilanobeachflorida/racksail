@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 )
 
 // maxXML bounds a Docker template or a libvirt definition.
@@ -169,16 +171,11 @@ func parseTemplate(data []byte) (Template, error) {
 		network = strings.TrimSpace(t.Networking.Mode)
 	}
 	priv, _ := strconv.ParseBool(strings.TrimSpace(t.Privileged))
-	var extra []string
-	for _, n := range strings.FieldsFunc(t.ExtraNetworks, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
-		if !strings.EqualFold(n, network) && !slices.ContainsFunc(extra, func(e string) bool { return strings.EqualFold(e, n) }) {
-			extra = append(extra, n)
-		}
-	}
 	return Template{
 		Name: strings.TrimSpace(t.Name), Repository: strings.TrimSpace(t.Repository), Network: network, MyIP: strings.TrimSpace(t.MyIP),
 		Privileged: priv, WebUI: strings.TrimSpace(t.WebUI), ExtraParams: strings.TrimSpace(t.ExtraParams), Configs: slices.Concat(t.Configs, t.legacyConfigs()),
-		ExtraNetworks: extra, Tailscale: strings.EqualFold(strings.TrimSpace(t.TailscaleEnabled), "true"), TailscaleHostname: strings.TrimSpace(t.TailscaleHostname),
+		ExtraNetworks: capabilities.UnraidExtraNetworks(t.ExtraNetworks, network), Tailscale: capabilities.UnraidTailscale(t.TailscaleEnabled),
+		TailscaleHostname: strings.TrimSpace(t.TailscaleHostname),
 	}, nil
 }
 

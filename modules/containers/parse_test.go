@@ -337,6 +337,41 @@ func TestUnraidTemplateOnATunnel(t *testing.T) {
 	}
 }
 
+// Unraid joins an app to a tailnet with a hook of its own, and to the
+// networks its template's ExtraNetworks names besides its own, split at
+// commas and spaces; an app here has neither, and the import says so.
+func TestUnraidTemplateOnATailnetOrFurtherNetworks(t *testing.T) {
+	for _, c := range []struct {
+		fields string
+		// tailnet and networks are what the warnings say, or empty for
+		// none.
+		tailnet, networks string
+	}{
+		{`<Network>bridge</Network><TailscaleEnabled>true</TailscaleEnabled><TailscaleHostname>plex-at-home</TailscaleHostname><ExtraNetworks>proxynet, Bridge,db proxynet</ExtraNetworks>`,
+			"The template joins the app to your tailnet as plex-at-home through Unraid's Tailscale integration, which doesn't come here, so the app is reached like this server's other apps. To keep it on your tailnet, run it in a stack beside a Tailscale container.",
+			"The template also joins the app to the networks proxynet, db on Unraid. An app here joins one network, so check that the apps it shared them with still reach it."},
+		{`<Network>br0</Network><TailscaleEnabled> True </TailscaleEnabled><TailscaleHostname> </TailscaleHostname><ExtraNetworks>proxynet</ExtraNetworks>`,
+			"The template joins the app to your tailnet through Unraid's Tailscale integration, which doesn't come here, so the app is reached like this server's other apps. To keep it on your tailnet, run it in a stack beside a Tailscale container.",
+			"The template also joins the app to the network proxynet on Unraid. An app here joins one network, so check that the apps it shared it with still reach it."},
+		{`<Network>proxynet</Network><TailscaleEnabled>false</TailscaleEnabled><TailscaleHostname>plex</TailscaleHostname><ExtraNetworks>ProxyNet</ExtraNetworks>`, "", ""},
+		{`<Network>bridge</Network>`, "", ""},
+	} {
+		app, err := ParseUnraidTemplate([]byte(`<Container version="2"><Name>Plex</Name><Repository>plexinc/pms-docker</Repository>` + c.fields + `</Container>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := map[string]string{}
+		for _, w := range app.Warnings {
+			if w.Code == "unraid.tailscale" || w.Code == "unraid.extra_networks" {
+				said[w.Code] = w.Message
+			}
+		}
+		if said["unraid.tailscale"] != c.tailnet || said["unraid.extra_networks"] != c.networks {
+			t.Errorf("%s: the import says %q", c.fields, said)
+		}
+	}
+}
+
 // Version 1 templates keep their ports, paths and variables in Networking,
 // Data and Environment, and some keep them in Config elements as well:
 // each comes over once.

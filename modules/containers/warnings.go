@@ -59,6 +59,8 @@ var warningMessages = map[string]string{
 	"unraid.container_network":   "The template runs the app in the network of the container {container}, which apps here don't, so it gets the bridge instead.",
 	"unraid.custom_network":      "The template puts the app on the network {network}. Choose a container network for it, such as one with addresses on the LAN.",
 	"unraid.vpn_network":         "The template sends the app's traffic through the Unraid server's WireGuard tunnel {network}, which doesn't come here, so it gets the bridge instead, and its traffic leaves through this server's own connection. To keep it in a tunnel, run it in a stack behind a VPN container.",
+	"unraid.tailscale":           "The template joins the app to your tailnet{named, select, yes { as {hostname}} other {}} through Unraid's Tailscale integration, which doesn't come here, so the app is reached like this server's other apps. To keep it on your tailnet, run it in a stack beside a Tailscale container.",
+	"unraid.extra_networks":      "The template also joins the app to {count, plural, one {the network} other {the networks}} {networks} on Unraid. An app here joins one network, so check that the apps it shared {count, plural, one {it} other {them}} with still reach it.",
 	"unraid.unraid_path":         "{path} mounts {source}, a place on the Unraid server. Map it to a share or a directory of this server.",
 	"unraid.bad_port":            "The port {port} of {setting} isn't a port, so it is left out.",
 	"unraid.bad_variable":        "The variable {variable} of {setting} isn't a variable's name, so it is left out.",

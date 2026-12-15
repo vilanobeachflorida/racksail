@@ -2,8 +2,10 @@ package capabilities
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -31,6 +33,27 @@ var UnraidLANNetwork = lazyregexp.New(`^(br|bond|eth)[0-9]+(\.[0-9]+)?$`)
 // one comes over stopped rather than sending that traffic out through
 // this server's own connection.
 var UnraidVPNNetwork = lazyregexp.New(`^wg[0-9]+$`)
+
+// UnraidExtraNetworks are the networks an Unraid template's ExtraNetworks
+// joins an app to besides network, its own, read as dockerMan reads them:
+// split at commas and spaces. Each comes once, as the template first names
+// it. An app here joins one network, so it leaves these behind.
+func UnraidExtraNetworks(field, network string) []string {
+	var out []string
+	for _, n := range strings.FieldsFunc(field, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		if !strings.EqualFold(n, network) && !slices.ContainsFunc(out, func(e string) bool { return strings.EqualFold(e, n) }) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// UnraidTailscale says an Unraid template's TailscaleEnabled joins the app
+// to a tailnet with Unraid 7's own hook, which runs Tailscale inside the
+// container. The hook stays with the old server.
+func UnraidTailscale(enabled string) bool {
+	return strings.EqualFold(strings.TrimSpace(enabled), "true")
+}
 
 // UnraidWebUI is the web interface an Unraid template's WebUI names, such
 // as http://[IP]:[PORT:8096]/web, where dockerMan puts the app's address
