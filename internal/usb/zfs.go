@@ -221,7 +221,7 @@ func (b *zfsBuild) clear(ctx context.Context) error {
 		return err
 	}
 	// Most of the time there is no such unit any more, which is an error.
-	_ = b.sys.Units.Stop(ctx, zfsUnit)
+	_, _ = run(ctx, b.sys, progSystemctl, "stop", "--", zfsUnit)
 	mounts, err := b.sys.Mounts.List(ctx)
 	if err != nil {
 		return err

@@ -67,13 +67,6 @@ func (free memory) System(context.Context) (system.SystemMetrics, error) {
 
 func (memory) Units(context.Context, ...string) ([]system.UnitMetrics, error) { return nil, nil }
 
-// idle is a systemd without any unit to stop.
-type idle struct{ system.Units }
-
-func (idle) Stop(_ context.Context, name string) error {
-	return errors.New("Unit " + name + " not loaded.")
-}
-
 // roomy has the same room on every mount.
 type roomy struct {
 	system.Mounts
@@ -113,7 +106,7 @@ func (m *machine) room(bytes int64) {
 // Each build gets a key of its own, unless the server has one.
 func (m *machine) compiles() {
 	m.room(20 << 30)
-	m.sys.Metrics, m.sys.Units = memory(2200<<20), idle{}
+	m.sys.Metrics = memory(2200 << 20)
 	m.write("/usr/lib/modules/"+testKernel+"/modules.builtin", "")
 	m.write(system.StickPackagesFile, "libc6\nsamba\n")
 	m.reply = func(line string) (string, error) {
