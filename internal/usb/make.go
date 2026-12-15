@@ -54,12 +54,13 @@ func ReadImage(ctx context.Context, files system.Files, dir string) (Image, erro
 }
 
 // Describe makes an image of the files in a folder: the kernel, its start
-// files and one squashfs for each kind of layer, such as debian.squashfs.
+// files, its headers and one squashfs for each kind of layer, such as
+// debian.squashfs.
 // It names the layers after their checksums and writes the description
 // beside them.
 func Describe(ctx context.Context, files system.Files, dir, version, kernel string, built time.Time) (Image, error) {
 	i := Image{Version: version, Kernel: kernel, Built: built.UTC().Truncate(time.Second)}
-	for _, name := range []string{KernelFile, InitrdFile} {
+	for _, name := range []string{KernelFile, InitrdFile, HeadersFile} {
 		sum, size, err := sumFile(ctx, files, path.Join(dir, name))
 		if err != nil {
 			return Image{}, err
@@ -204,14 +205,14 @@ func (s *Stick) PutStart(ctx context.Context) error {
 	})
 }
 
-// PutImage writes an image beside the ones the stick has. Its files are in
-// the folder from, but for those another image on the stick has too. It is
-// what a stick without any starts from then on; otherwise the stick tries
-// it once at its next start, and goes back to the one before unless Keep
-// says that it works.
+// PutImage writes an image beside the ones the stick has. Each of its files
+// is in one of the folders from, but for those another image on the stick
+// has too. It is what a stick without any starts from then on; otherwise
+// the stick tries it once at its next start, and goes back to the one before
+// unless Keep says that it works.
 //
 // Without room for it, the image before the current one goes first.
-func (s *Stick) PutImage(ctx context.Context, i Image, from string) error {
+func (s *Stick) PutImage(ctx context.Context, i Image, from ...string) error {
 	desc, err := i.Encode()
 	if err != nil {
 		return err
@@ -228,17 +229,27 @@ func (s *Stick) PutImage(ctx context.Context, i Image, from string) error {
 			return err
 		}
 	}
+	find := func(name string) string {
+		for _, dir := range from {
+			if _, err := s.sys.Files.Stat(ctx, path.Join(dir, name)); err == nil {
+				return path.Join(dir, name)
+			}
+		}
+		return name
+	}
 	return s.change(ctx, func(on OnStick) ([]put, []string, error) {
 		var puts []put
 		for _, l := range i.Layers {
 			if !on.has(l) {
-				puts = append(puts, s.file(path.Join(layersDir, l.Name()), path.Join(from, l.Name()), l.SHA256, l.Size))
+				puts = append(puts, s.file(path.Join(layersDir, l.Name()), find(l.Name()), l.SHA256, l.Size))
 			}
 		}
 		for _, f := range i.Boot {
-			file := path.Join(from, f.Name)
+			file := ""
 			if dir, ok := on.bootFile(f); ok {
 				file = s.path(path.Join(dir, f.Name))
+			} else {
+				file = find(f.Name)
 			}
 			puts = append(puts, s.file(path.Join(imageDir(i.Version), f.Name), file, f.SHA256, f.Size))
 		}
@@ -253,6 +264,28 @@ func (s *Stick) PutImage(ctx context.Context, i Image, from string) error {
 		}
 		more, err := starts(choice, trial)
 		return append(puts, more...), nil, err
+	})
+}
+
+// addZFS adds the ZFS layer that was built for an image, whose file is in
+// the folder from, to every image on the stick with the same Debian system,
+// so that the way back has ZFS too.
+func (s *Stick) addZFS(ctx context.Context, i Image, l Layer, from string) error {
+	return s.change(ctx, func(on OnStick) ([]put, []string, error) {
+		puts := []put{s.file(path.Join(layersDir, l.Name()), path.Join(from, l.Name()), l.SHA256, l.Size)}
+		for _, have := range on.Images {
+			if !sameSystem(have, i) {
+				continue
+			}
+			have = have.With(l)
+			desc, err := have.Encode()
+			if err != nil {
+				return nil, nil, err
+			}
+			puts = append(puts, content(path.Join(imageDir(have.Version), LayersFile), have.LayersList()),
+				content(path.Join(imageDir(have.Version), ManifestFile), desc))
+		}
+		return puts, nil, nil
 	})
 }
 

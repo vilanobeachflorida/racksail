@@ -50935,6 +50935,8 @@ export interface components {
              * @enum {string}
              */
             channel: "stable" | "beta" | "nightly";
+            /** @description Whether the server compiles ZFS for the image before it writes it to the stick, which takes a few minutes and downloads the compiler from Debian */
+            compilesZfs?: boolean;
             /**
              * Format: int64
              * @description How much of the image there is to download, in bytes

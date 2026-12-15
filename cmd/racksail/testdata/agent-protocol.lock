@@ -153,7 +153,7 @@ POST /v1/ops/InstallCertificate in ?Racksail-Owner ?check chain! group key! name
 POST /v1/ops/InstallCertificate out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/InstallConsoleScreen in ?Racksail-Owner ?check binary!
 POST /v1/ops/InstallConsoleScreen out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
-POST /v1/ops/InstallImage in ?Racksail-Owner ?check arch! downloadBytes folders! image! keepRacksail tag! trustedRootUrls!
+POST /v1/ops/InstallImage in ?Racksail-Owner ?check arch! compileZfs downloadBytes folders! image! keepRacksail tag! trustedRootUrls!
 POST /v1/ops/InstallImage out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/InstallPackages in ?Racksail-Owner ?check packages! packages[].name! packages[].version
 POST /v1/ops/InstallPackages out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!

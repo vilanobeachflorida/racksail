@@ -134,7 +134,12 @@ func TestBootScript(t *testing.T) {
 	if !strings.Contains(text, "dev=/dev/disk/by-uuid/$stick\n") {
 		t.Error("the boot script must find its stick by the file system GRUB names")
 	}
-	for _, want := range []string{"racksail.stick=*", "racksail.image=*", system.StickImageDir, ">memory\n", "sha256sum -c"} {
+	for _, want := range []string{"racksail.stick=*", "racksail.image=*", system.StickImageDir, ">memory\n", "sha256sum -c",
+		// A layer that was made after the caches were doesn't have systemd
+		// make them again at every start.
+		`touch -r "$rootmnt/etc/.updated" "$rootmnt/usr"` + "\n",
+		`echo "options zfs zfs_arc_max=$((size * 512))" >"$rootmnt/etc/modprobe.d/`,
+	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the boot script lacks %q", want)
 		}
@@ -173,10 +178,34 @@ func TestHooks(t *testing.T) {
 	}
 }
 
+// The kernel's headers are only for servers that compile ZFS, so they are
+// on the stick and not in the system, where every server would have them in
+// its memory.
+func TestHeadersStayOnTheStick(t *testing.T) {
+	if hook := read(t, "config/hooks/normal/9100-racksail-headers.hook.chroot"); !strings.Contains(hook, "\ncd /headers\napt-get download ") {
+		t.Errorf("the hook installs the headers:\n%s", hook)
+	}
+	build := read(t, "build.sh")
+	for line := range strings.Lines(build) {
+		if strings.Contains(line, "/image/debian.squashfs\" ") && !strings.Contains(line, " headers ") {
+			t.Errorf("the system gets the headers: %s", line)
+		}
+	}
+	if !strings.Contains(build, `"$dir/image/`+usb.HeadersFile+`"`) {
+		t.Error("the image lacks the headers")
+	}
+	for name := range packages(t) {
+		if strings.HasPrefix(name, "linux-headers") {
+			t.Errorf("%s is in the system", name)
+		}
+	}
+}
+
 func TestScriptsParse(t *testing.T) {
 	scripts := map[string]string{
 		"auto/config": "sh",
 		"config/hooks/normal/9000-racksail-usb.hook.chroot":                             "sh",
+		"config/hooks/normal/9100-racksail-headers.hook.chroot":                         "sh",
 		"config/hooks/normal/9900-racksail-trim.hook.chroot":                            "sh",
 		"config/includes.chroot_before_packages/etc/initramfs-tools/hooks/racksail-usb": "sh",
 		"build.sh": "bash",

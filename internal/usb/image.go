@@ -29,8 +29,12 @@ var layerKinds = []string{LayerDebian, LayerFirmware, LayerRacksail, LayerZFS}
 
 // The files an image has in its own folder, and the file that describes it.
 const (
-	KernelFile   = "vmlinuz"
-	InitrdFile   = "initrd"
+	KernelFile = "vmlinuz"
+	InitrdFile = "initrd"
+	// HeadersFile has Debian's packages of the kernel's headers, which a
+	// server that uses ZFS compiles its module with. It takes no memory,
+	// since it stays on the stick.
+	HeadersFile  = "headers"
 	ManifestFile = "image.json"
 	// LayersFile lists the layers for the boot script, which reads no JSON:
 	// a checksum and a name a line, from the bottom up.
@@ -46,7 +50,7 @@ type Image struct {
 	Kernel string `json:"kernel"`
 	// Built is when the Debian system was built.
 	Built time.Time `json:"built"`
-	// Boot are the kernel and its start files.
+	// Boot are the kernel, its start files and its headers.
 	Boot []File `json:"boot"`
 	// Layers are the file systems the system is made of, from the bottom up.
 	Layers []Layer `json:"layers"`
@@ -100,8 +104,8 @@ func (i Image) Validate() error {
 		}
 		names = append(names, f.Name)
 	}
-	if !slices.Equal(names, []string{KernelFile, InitrdFile}) {
-		return fmt.Errorf("image %s starts from %v, not from %s and %s: %w", i.Version, names, KernelFile, InitrdFile, system.ErrInvalid)
+	if !slices.Equal(names, []string{KernelFile, InitrdFile, HeadersFile}) {
+		return fmt.Errorf("image %s has the files %v, not %s, %s and %s: %w", i.Version, names, KernelFile, InitrdFile, HeadersFile, system.ErrInvalid)
 	}
 	last := -1
 	for _, l := range i.Layers {

@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 var (
@@ -58,7 +60,9 @@ func packageEffects(pkgs []system.Package) []system.Effect {
 
 // InstallPackages installs Debian packages that aren't installed yet, from
 // Debian or from a pinned vendor source. In check mode it reports every
-// package that would be installed, dependencies included, with sizes.
+// package that would be installed, dependencies included, with sizes. On a
+// server that runs from a USB stick, the ZFS module becomes part of the
+// image on the stick instead.
 var InstallPackages = Register(Def[InstallPackagesInput, Result]{
 	Name:    "InstallPackages",
 	Summary: "Install packages",
@@ -97,6 +101,22 @@ var InstallPackages = Register(Def[InstallPackagesInput, Result]{
 		}
 		// A check changes nothing, the package lists included.
 		fresh := env.Check
+		var effects []system.Effect
+		if i := slices.Index(missingNames, system.ZFSModulePackage); i >= 0 {
+			_, stick, err := usb.ReadState(ctx, env.System.Files)
+			if err != nil {
+				return Result{}, err
+			}
+			if stick {
+				missing, missingNames = slices.Delete(missing, i, i+1), slices.Delete(missingNames, i, i+1)
+				if effects, err = addZFS(ctx, env, &fresh); err != nil {
+					return Result{}, err
+				}
+			}
+		}
+		if len(missing) == 0 {
+			return Changed(effects...), nil
+		}
 		var candidates []system.Package
 		err = withFreshLists(ctx, pk, &fresh, func() (err error) {
 			candidates, err = pk.Candidates(ctx, missingNames...)
@@ -105,7 +125,7 @@ var InstallPackages = Register(Def[InstallPackagesInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
-		effects := packageEffects(candidates)
+		effects = append(effects, packageEffects(candidates)...)
 		if env.Check {
 			return Changed(effects...), nil
 		}

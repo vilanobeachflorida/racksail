@@ -135,6 +135,9 @@ func GoBack(ctx context.Context, sys *system.Backend) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := canRead(ctx, stick, *st.Pool, st.Previous); err != nil {
+		return "", err
+	}
 	if err := stick.Start(ctx, st.Previous); err != nil {
 		return "", err
 	}
@@ -142,6 +145,27 @@ func GoBack(ctx context.Context, sys *system.Backend) (string, error) {
 	return st.Previous, note(ctx, sys.Files, func(r *Record) {
 		r.Works, r.Program, r.WentBack = st.Previous, nil, &WentBack{Image: st.Image, ByHand: true}
 	})
+}
+
+// ErrNoZFS says that an image can't bring up the pool with the server's
+// data.
+var ErrNoZFS = errors.New("the server's data is on a ZFS pool, and the image has no ZFS")
+
+// canRead refuses an image that can't read the pool with the server's data.
+func canRead(ctx context.Context, stick *Stick, p Pool, image string) error {
+	if p.Type != PoolZFS {
+		return nil
+	}
+	on, err := stick.Read(ctx)
+	if err != nil {
+		return err
+	}
+	if i, ok := on.Image(image); ok {
+		if _, ok := i.Layer(LayerZFS); !ok {
+			return fmt.Errorf("going back to the image %s: %w", image, ErrNoZFS)
+		}
+	}
+	return nil
 }
 
 // Stay has the stick start the image the server runs from now on, which
@@ -297,8 +321,9 @@ func Next(ctx context.Context, files system.Files) (version string, needed bool,
 
 // Offer puts an image on the stick, whose files are in from as far as the
 // stick lacks them, and has the next start try it, whatever became of it
-// before.
-func Offer(ctx context.Context, sys *system.Backend, i Image, from string) error {
+// before. On a server with ZFS the image gets that first, compiled for its
+// kernel, which takes a few minutes.
+func Offer(ctx context.Context, sys *system.Backend, i Image, from string, log func(string)) error {
 	st, ok, err := ReadState(ctx, sys.Files)
 	switch {
 	case err != nil:
@@ -312,8 +337,15 @@ func Offer(ctx context.Context, sys *system.Backend, i Image, from string) error
 	if err != nil {
 		return err
 	}
-	if err := stick.PutImage(ctx, i, from); err != nil {
-		return fmt.Errorf("writing the image %s to the stick: %w", i.Version, err)
+	err = withZFS(ctx, sys, stick, st, i, from, log, func(i Image, from ...string) error {
+		log("writing the image " + i.Version + " to the stick")
+		if err := stick.PutImage(ctx, i, from...); err != nil {
+			return fmt.Errorf("writing the image %s to the stick: %w", i.Version, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	// Someone wants the one that the server went back from once more.
 	err = note(ctx, sys.Files, func(r *Record) {

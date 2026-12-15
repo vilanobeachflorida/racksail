@@ -77,7 +77,15 @@ func (p *packages) Installed(ctx context.Context, names ...string) ([]system.Pac
 	if err != nil && !(errors.As(err, &exitErr) && exitErr.ExitCode == 1) {
 		return nil, fmt.Errorf("querying installed packages: %w", err)
 	}
-	return parseDpkgQuery(out), nil
+	pkgs := parseDpkgQuery(out)
+	if slices.Contains(names, system.ZFSModulePackage) && !slices.ContainsFunc(pkgs, func(p system.Package) bool { return p.Name == system.ZFSModulePackage }) {
+		// The image of a server that runs from a USB stick has what was
+		// compiled of that one instead.
+		if version, err := os.ReadFile(p.h.path(system.StickZFSFile)); err == nil {
+			pkgs = append(pkgs, system.Package{Name: system.ZFSModulePackage, Version: strings.TrimSpace(string(version)), Arch: "all"})
+		}
+	}
+	return pkgs, nil
 }
 
 func parseDpkgQuery(out []byte) []system.Package {

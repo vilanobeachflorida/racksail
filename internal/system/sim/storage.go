@@ -954,6 +954,9 @@ func (s simMounts) Mount(ctx context.Context, mt system.Mount) error {
 		// the link it was reached through.
 		mt.Source = kernelPath
 	}
+	if mt.FSType == "squashfs" {
+		m.unpack(mt.Source, target)
+	}
 	mt.Options = slices.Clone(mt.Options)
 	m.mounts = append(m.mounts, mt)
 	return nil
@@ -984,6 +987,11 @@ func (s simMounts) Unmount(ctx context.Context, target string) error {
 	for i, mt := range m.mounts {
 		if mt.Target == target {
 			m.mounts = slices.Delete(m.mounts, i, i+1)
+			for _, o := range mt.Options {
+				if upper, ok := strings.CutPrefix(o, "upperdir="); ok {
+					m.moveBelow(target, upper)
+				}
+			}
 			return nil
 		}
 	}

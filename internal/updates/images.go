@@ -37,6 +37,7 @@ type SystemImage struct {
 	NotesURL string    `json:"notesUrl,omitempty" doc:"The release notes"`
 	// DownloadBytes leaves out what the running image has too.
 	DownloadBytes int64 `json:"downloadBytes" doc:"How much of the image there is to download, in bytes"`
+	CompilesZFS   bool  `json:"compilesZfs,omitempty" doc:"Whether the server compiles ZFS for the image before it writes it to the stick, which takes a few minutes and downloads the compiler from Debian"`
 }
 
 // imageRelease is a release that may have an image.
@@ -200,7 +201,7 @@ func (u *Updater) FindImage(ctx context.Context, st agent.StickState) (*SystemIm
 		}
 		return &SystemImage{
 			Tag: r.tag, Version: i.Version, Racksail: r.version.String(), Channel: r.channel, Built: i.Built,
-			NotesURL: "https://github.com/" + Repository + "/releases/tag/" + r.tag, DownloadBytes: toDownload(i, st.Layers),
+			NotesURL: "https://github.com/" + Repository + "/releases/tag/" + r.tag, DownloadBytes: toDownload(i, st.Layers), CompilesZFS: usb.CompilesZFS(st.State, i),
 		}, nil
 	}
 	return nil, nil
@@ -230,7 +231,7 @@ func (u *Updater) installImageInput(spec SettingsSpec, i SystemImage, keepRacksa
 	c := u.client(spec)
 	return InstallImageInput{
 		Tag: i.Tag, Image: i.Version, Arch: u.opts.Arch, KeepRacksail: keepRacksail,
-		Folders: c.releaseFolders(i.Tag), TrustedRootURLs: c.TrustedRootURLs(), DownloadBytes: i.DownloadBytes,
+		Folders: c.releaseFolders(i.Tag), TrustedRootURLs: c.TrustedRootURLs(), DownloadBytes: i.DownloadBytes, CompileZFS: i.CompilesZFS,
 	}
 }
 
@@ -298,6 +299,7 @@ type InstallImageInput struct {
 	Folders         []string `json:"folders" doc:"The folders the release's files can be downloaded from, mirrors first"`
 	TrustedRootURLs []string `json:"trustedRootUrls" doc:"Where Sigstore's trusted root, which the agent pins, can be downloaded"`
 	DownloadBytes   int64    `json:"downloadBytes,omitempty" doc:"About how much there is to download, for the preview"`
+	CompileZFS      bool     `json:"compileZfs,omitempty" doc:"Whether ZFS has to be compiled for the image, for the preview"`
 }
 
 // Validate implements agent.Input.
@@ -318,10 +320,11 @@ func (in InstallImageInput) Validate() error {
 }
 
 func installImageEffects(in InstallImageInput) []system.Effect {
-	return []system.Effect{
-		{Type: system.EffectDownload, Action: "download", Target: usb.Downloads + "/" + in.Image, Source: firstOf(in.Folders), DownloadBytes: in.DownloadBytes},
-		{Type: system.EffectStorage, Action: "put-image", Target: "usb stick", Detail: in.Image},
+	effects := []system.Effect{{Type: system.EffectDownload, Action: "download", Target: usb.Downloads + "/" + in.Image, Source: firstOf(in.Folders), DownloadBytes: in.DownloadBytes}}
+	if in.CompileZFS {
+		effects = append(effects, system.Effect{Type: system.EffectDownload, Action: "compile", Target: system.ZFSModulePackage, Source: "Debian"})
 	}
+	return append(effects, system.Effect{Type: system.EffectStorage, Action: "put-image", Target: "usb stick", Detail: in.Image})
 }
 
 // InstallImage puts a release's system image on the stick the server runs
@@ -331,7 +334,7 @@ var InstallImage = agent.Register(agent.Def[InstallImageInput, agent.Result]{
 	Summary: "Put a new system image on the USB stick",
 	Description: "On a server that runs from a USB stick, downloads what its stick lacks of a release's system image, checks it against the image's description and " +
 		"that against its Sigstore signature by Racksail's release workflow, and writes it beside the images the stick has. The next start tries it, and goes back to the one " +
-		"before unless it proves itself within fifteen minutes. The running system stays as it is.",
+		"before unless it proves itself within fifteen minutes. A server that uses ZFS compiles it for an image with another Debian system first. The running system stays as it is.",
 	Effects: installImageEffects,
 	Run: func(ctx context.Context, env *agent.Env, in InstallImageInput) (agent.Result, error) {
 		sys, effects := env.System, installImageEffects(in)
@@ -350,7 +353,11 @@ var InstallImage = agent.Register(agent.Def[InstallImageInput, agent.Result]{
 			return agent.Result{}, err
 		}
 		running, err := semver.Parse(Build().Version)
-		if err == nil && compareImages(rel.version, running, usb.DebianDate(in.Image), usb.DebianDate(st.Image)) <= 0 {
+		racksail := rel.version
+		if in.KeepRacksail {
+			racksail = running
+		}
+		if err == nil && compareImages(racksail, running, usb.DebianDate(in.Image), usb.DebianDate(st.Image)) <= 0 {
 			return agent.Result{}, fmt.Errorf("the image %s is no newer than what the server runs", in.Image)
 		}
 		if env.Check {
@@ -380,7 +387,12 @@ var InstallImage = agent.Register(agent.Def[InstallImageInput, agent.Result]{
 		if image.Version != in.Image {
 			return agent.Result{}, fmt.Errorf("%s has the image %s, not %s", in.Tag, image.Version, in.Image)
 		}
-		return agent.Changed(effects...), putImage(ctx, sys, st, image, in)
+		say := func(line string) {
+			if env.Log != nil {
+				env.Log.Info(line)
+			}
+		}
+		return agent.Changed(effects...), putImage(ctx, sys, st, image, in, say)
 	},
 })
 
@@ -394,7 +406,7 @@ func inFolders(folders []string, name string) []string {
 
 // putImage downloads what the stick lacks of an image to the data pool and
 // writes the image to the stick from there.
-func putImage(ctx context.Context, sys *system.Backend, st usb.State, image usb.Image, in InstallImageInput) error {
+func putImage(ctx context.Context, sys *system.Backend, st usb.State, image usb.Image, in InstallImageInput, say func(string)) error {
 	stick, err := usb.Open(sys, st.Stick)
 	if err != nil {
 		return err
@@ -424,7 +436,7 @@ func putImage(ctx context.Context, sys *system.Backend, st usb.State, image usb.
 			return fmt.Errorf("downloading %s of the image %s: %w", f.Name, image.Version, err)
 		}
 	}
-	return usb.Offer(ctx, sys, image, dir)
+	return usb.Offer(ctx, sys, image, dir, say)
 }
 
 // withRacksail is an image with a version of Racksail in the place of its

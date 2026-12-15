@@ -64,6 +64,33 @@ func isDataPool(ctx context.Context, sys *system.Backend, p usb.Pool, device str
 	return ok && strings.EqualFold(d.UUID(), p.UUID), nil
 }
 
+// addZFS compiles the ZFS module for the image of a server that runs from a
+// USB stick and puts it there, where a server with a system disk installs
+// the package that does so.
+func addZFS(ctx context.Context, env *Env, fresh *bool) ([]system.Effect, error) {
+	var needed []system.Package
+	err := withFreshLists(ctx, env.System.Packages, fresh, func() (err error) {
+		needed, err = env.System.Packages.Candidates(ctx, system.ZFSModulePackage)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The compiler and all that comes with it is gone again afterwards.
+	download := system.Effect{Type: system.EffectDownload, Action: "compile", Target: system.ZFSModulePackage}
+	for _, p := range needed {
+		download.DownloadBytes += p.DownloadBytes
+		if p.Name == system.ZFSModulePackage {
+			download.Detail, download.Source = p.Version, p.Origin
+		}
+	}
+	effects := []system.Effect{download, {Type: system.EffectStorage, Action: "add-zfs", Target: "usb stick"}}
+	if env.Check {
+		return effects, nil
+	}
+	return effects, usb.AddZFS(ctx, env.System, env.say)
+}
+
 // kernelOptions are the mount options of a pool that change how its file
 // system works, without those for systemd and those every mount here has.
 func kernelOptions(options []string) []string {

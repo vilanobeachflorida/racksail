@@ -23,8 +23,10 @@ type machine struct {
 	t    *testing.T
 	root string
 	sys  *system.Backend
-	// mounted are the devices by where they are mounted.
+	// mounted are the devices by where they are mounted, and order the places
+	// in the order they were mounted.
 	mounted map[string]string
+	order   []string
 	// ran are the commands run, one a line.
 	ran []string
 	// onUnmount runs as a device is unmounted, with where its files are.
@@ -99,8 +101,8 @@ func (m *machine) files(p string) []string {
 
 func (m *machine) saveMounts() {
 	var b strings.Builder
-	for target, source := range m.mounted {
-		fmt.Fprintf(&b, "30 1 0:30 / %s rw - vfat %s rw\n", target, source)
+	for _, target := range m.order {
+		fmt.Fprintf(&b, "30 1 0:30 / %s rw - vfat %s rw\n", target, m.mounted[target])
 	}
 	m.write("/proc/self/mountinfo", b.String())
 }
@@ -146,6 +148,18 @@ func (m *machine) Run(_ context.Context, c system.Command) (system.Output, error
 			return system.Output{}, nil
 		}
 		source := c.Args[len(c.Args)-2]
+		switch {
+		case slices.Contains(c.Args, "overlay"):
+			// What is written to it is all there is to see of it.
+			_, source, _ = strings.Cut(line, "upperdir=")
+			source, _, _ = strings.Cut(source, ",")
+		case slices.Contains(c.Args, "squashfs"):
+			source = m.unpack(source)
+		case source == "racksail-zfs":
+			if err := errors.Join(os.RemoveAll(m.path(source)), os.Mkdir(m.path(source), 0o755)); err != nil {
+				return system.Output{}, err
+			}
+		}
 		if slices.Contains(c.Args, "bind") {
 			if !strings.HasPrefix(last, RunDir) {
 				return system.Output{}, nil
@@ -159,6 +173,7 @@ func (m *machine) Run(_ context.Context, c system.Command) (system.Output, error
 			return system.Output{}, err
 		}
 		m.mounted[last] = source
+		m.order = append(m.order, last)
 		m.saveMounts()
 		return system.Output{}, nil
 	case "/usr/bin/umount":
@@ -170,6 +185,7 @@ func (m *machine) Run(_ context.Context, c system.Command) (system.Output, error
 			m.onUnmount(last, m.path(last))
 		}
 		delete(m.mounted, last)
+		m.order = slices.DeleteFunc(m.order, func(p string) bool { return p == last })
 		m.saveMounts()
 		return system.Output{}, errors.Join(os.Rename(m.path(last), m.path(source)), os.Mkdir(m.path(last), 0o755))
 	}

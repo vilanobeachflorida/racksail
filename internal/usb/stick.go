@@ -117,15 +117,21 @@ func (s *Stick) with(ctx context.Context, option string, do func() error) error 
 
 // locked runs do while no other program uses the stick.
 func (s *Stick) locked(ctx context.Context, do func() error) error {
-	if s.lock == "" {
+	return locked(ctx, s.sys.Files, s.lock, "the USB stick", do)
+}
+
+// locked runs do while no other program has the lock file, which stands for
+// what it names. An empty one is for nothing anyone else could use.
+func locked(ctx context.Context, files system.Files, lock, what string, do func() error) error {
+	if lock == "" {
 		return do()
 	}
-	if err := mkdirAll(ctx, s.sys.Files, path.Dir(s.lock)); err != nil {
+	if err := mkdirAll(ctx, files, path.Dir(lock)); err != nil {
 		return err
 	}
-	fd, err := syscall.Open(s.lock, syscall.O_CREAT|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)
+	fd, err := syscall.Open(lock, syscall.O_CREAT|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)
 	if err != nil {
-		return fmt.Errorf("opening %s: %w", s.lock, err)
+		return fmt.Errorf("opening %s: %w", lock, err)
 	}
 	defer syscall.Close(fd)
 	for {
@@ -134,11 +140,11 @@ func (s *Stick) locked(ctx context.Context, do func() error) error {
 			break
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
-			return fmt.Errorf("waiting for the USB stick: %w", err)
+			return fmt.Errorf("waiting for %s: %w", what, err)
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("waiting for the USB stick: %w", ctx.Err())
+			return fmt.Errorf("waiting for %s: %w", what, ctx.Err())
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
@@ -369,6 +375,39 @@ func (s *Stick) compare(ctx context.Context, p put) error {
 
 // errDamaged marks files that don't hold what they should.
 var errDamaged = errors.New("the checksum doesn't match")
+
+// take copies a file of one of the stick's images off it, and checks it.
+func (s *Stick) take(ctx context.Context, f File, to string) error {
+	return s.locked(ctx, func() error {
+		return s.with(ctx, "ro", func() error {
+			from := path.Join(layersDir, f.Name)
+			if !layerNamePattern.MatchString(f.Name) {
+				on, err := s.read(ctx)
+				if err != nil {
+					return err
+				}
+				dir, ok := on.bootFile(f)
+				if !ok {
+					return fmt.Errorf("%s on the stick: %w", f.Name, system.ErrNotFound)
+				}
+				from = path.Join(dir, f.Name)
+			}
+			in, err := s.sys.Files.Open(ctx, s.path(from))
+			if err != nil {
+				return fmt.Errorf("reading %s off the stick: %w", f.Name, err)
+			}
+			defer in.Close()
+			h := sha256.New()
+			if err := s.sys.Files.WriteFrom(ctx, to, io.TeeReader(in, h), 0o600, system.Owner{}); err != nil {
+				return fmt.Errorf("copying %s off the stick: %w", f.Name, err)
+			}
+			if got := hex.EncodeToString(h.Sum(nil)); got != f.SHA256 {
+				return fmt.Errorf("%s on the stick isn't what was written there, so the stick may be failing: %w", f.Name, errDamaged)
+			}
+			return nil
+		})
+	})
+}
 
 // drop removes what a change that failed wrote.
 func (s *Stick) drop(ctx context.Context, puts []put) {

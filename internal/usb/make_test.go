@@ -16,7 +16,9 @@ import (
 // download puts the files of an image in a folder and describes them.
 func download(t *testing.T, m *machine, dir, version, debian, racksail string) Image {
 	t.Helper()
-	for name, data := range map[string]string{KernelFile: "kernel of " + debian, InitrdFile: "start of " + debian, "debian.squashfs": debian, "racksail.squashfs": racksail} {
+	for name, data := range map[string]string{
+		KernelFile: "kernel of " + debian, InitrdFile: "start of " + debian, HeadersFile: "headers of " + debian, "debian.squashfs": debian, "racksail.squashfs": racksail,
+	} {
 		m.write(dir+"/"+name, data)
 	}
 	i, err := Describe(t.Context(), m.sys.Files, dir, version, "6.12.57+deb13-amd64", time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC))

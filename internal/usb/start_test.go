@@ -79,6 +79,23 @@ func (m *machine) dataDisk() string {
 	return dir
 }
 
+// started leaves what the boot script does when the stick starts its only
+// image.
+func (m *machine) started(i Image) {
+	m.t.Helper()
+	choice, err := Choice{Image: i.Version}.Render()
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	trial, err := Trial{}.Render()
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	m.write(startedLayers, string(i.LayersList()))
+	m.write(startedChoice, string(choice))
+	m.write(startedTrial, string(trial))
+}
+
 func begin(t *testing.T, m *machine, image string, wait time.Duration) State {
 	t.Helper()
 	var said []string
@@ -336,6 +353,7 @@ func TestOnPool(t *testing.T) {
 func TestStartZFS(t *testing.T) {
 	const guid = "1234567890123456789"
 	m := newServer(t, &Config{Pool: &Pool{Name: "tank", Type: PoolZFS, FSType: "zfs", UUID: guid}})
+	m.started(testImage("1.2.3+20261215", "debian").With(Layer{Kind: LayerZFS, SHA256: sum("zfs"), Size: 3}))
 	listed := 0
 	m.reply = func(line string) (string, error) {
 		if line == progZpool+" import -d /dev/disk/by-id" {

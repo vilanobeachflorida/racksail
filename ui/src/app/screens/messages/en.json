@@ -1458,6 +1458,7 @@
   "core.kinds.usb_stick.actions.check_image.output.available": "Image available",
   "core.kinds.usb_stick.actions.check_image.output.available.built": "Debian from",
   "core.kinds.usb_stick.actions.check_image.output.available.channel": "Channel",
+  "core.kinds.usb_stick.actions.check_image.output.available.compilesZfs": "Compiles ZFS first",
   "core.kinds.usb_stick.actions.check_image.output.available.downloadBytes": "Download, in bytes",
   "core.kinds.usb_stick.actions.check_image.output.available.notesUrl": "Release notes",
   "core.kinds.usb_stick.actions.check_image.output.available.racksail": "Racksail version",

@@ -72,16 +72,7 @@ func (s *stickServer) restart() {
 
 func (s *stickServer) submit(change changeset.Change) error {
 	s.t.Helper()
-	ctx := s.t.Context()
-	admin := &auth.Actor{Type: auth.ActorUser, ID: "usr_admin", Name: "admin", Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
-	cs, err := s.core.services.Pipeline.Submit(ctx, changeset.Request{Actor: admin, Changes: []changeset.Change{change}})
-	if err != nil {
-		return err
-	}
-	if _, err := s.core.queue.Wait(ctx, cs.Job); err != nil {
-		return err
-	}
-	final, err := s.core.services.Pipeline.Get(ctx, cs.ID)
+	final, err := s.try(change)
 	if err != nil {
 		return err
 	}
@@ -89,6 +80,22 @@ func (s *stickServer) submit(change changeset.Change) error {
 		s.t.Fatalf("the change ended %s: %s", final.State, final.Error)
 	}
 	return nil
+}
+
+// try submits a change that may fail while it is applied, and returns how
+// it ended.
+func (s *stickServer) try(change changeset.Change) (*changeset.ChangeSet, error) {
+	s.t.Helper()
+	ctx := s.t.Context()
+	admin := &auth.Actor{Type: auth.ActorUser, ID: "usr_admin", Name: "admin", Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+	cs, err := s.core.services.Pipeline.Submit(ctx, changeset.Request{Actor: admin, Changes: []changeset.Change{change}})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.core.queue.Wait(ctx, cs.Job); err != nil {
+		return nil, err
+	}
+	return s.core.services.Pipeline.Get(ctx, cs.ID)
 }
 
 func (s *stickServer) must(change changeset.Change) {
@@ -126,9 +133,8 @@ func (s *stickServer) mounted(target string) bool {
 	return slices.ContainsFunc(mounts, func(m system.Mount) bool { return m.Target == target })
 }
 
-// makePool turns the storage module on and makes a Btrfs pool of the
-// server's two disks.
-func (s *stickServer) makePool() store.ID {
+// storageModule turns the storage module on and returns its resource.
+func (s *stickServer) storageModule() store.ID {
 	s.t.Helper()
 	id, ok := s.core.services.Modules.Resource("storage")
 	if !ok {
@@ -137,23 +143,79 @@ func (s *stickServer) makePool() store.ID {
 	if s.core.manager.State("storage") == modules.StateOff {
 		s.must(changeset.Change{Op: changeset.OpAction, Kind: modules.Kind.Name(), ID: id, Action: "turn_on"})
 	}
+	return id
+}
+
+// makePool makes a Btrfs pool of the server's two disks.
+func (s *stickServer) makePool() store.ID {
+	s.t.Helper()
+	return s.makePoolOf(storage.PoolSpec{Name: "tank", Type: storage.TypeBtrfs, Layout: "raid1"}, s.disks()...)
+}
+
+// disks returns the serial numbers of the server's disks without its stick.
+func (s *stickServer) disks() []string {
+	s.t.Helper()
 	disks, err := s.machine.Backend().Disks.List(s.t.Context())
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	spec := storage.PoolSpec{Name: "tank", Type: storage.TypeBtrfs, Layout: "raid1"}
+	var serials []string
 	for _, d := range disks {
 		if d.Transport != "usb" {
-			spec.Disks = append(spec.Disks, storage.PoolDisk{Serial: d.Serial})
+			serials = append(serials, d.Serial)
 		}
+	}
+	return serials
+}
+
+func (s *stickServer) makePoolOf(spec storage.PoolSpec, serials ...string) store.ID {
+	s.t.Helper()
+	s.storageModule()
+	change := s.newPool(spec, serials...)
+	s.must(change)
+	return change.ID
+}
+
+// newPool is the change that makes a pool.
+func (s *stickServer) newPool(spec storage.PoolSpec, serials ...string) changeset.Change {
+	s.t.Helper()
+	for _, serial := range serials {
+		spec.Disks = append(spec.Disks, storage.PoolDisk{Serial: serial})
 	}
 	raw, err := json.Marshal(spec)
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	pool := store.NewID(storage.Pool.Info().Prefix)
-	s.must(changeset.Change{Op: changeset.OpCreate, Kind: storage.Pool.Name(), ID: pool, Scope: store.ServerScope(), Spec: raw, Confirm: "tank"})
-	return pool
+	return changeset.Change{Op: changeset.OpCreate, Kind: storage.Pool.Name(), ID: store.NewID(storage.Pool.Info().Prefix), Scope: store.ServerScope(), Spec: raw, Confirm: spec.Name}
+}
+
+// usePool moves the server's data to a pool, which it restarts for.
+func (s *stickServer) usePool(pool store.ID, name string) {
+	s.t.Helper()
+	input, err := json.Marshal(stick.UsePoolInput{Pool: pool})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.must(changeset.Change{Op: changeset.OpAction, Kind: stick.Kind.Name(), ID: s.stick().ID, Action: "use_pool", Input: input})
+	s.wait("the server to move its data to "+name, func() bool { return s.facts().DataPool() == name })
+	s.restart()
+}
+
+func (s *stickServer) facts() system.MachineFacts {
+	s.t.Helper()
+	f, err := agent.GetFacts.Call(s.t.Context(), s.core.agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return f
+}
+
+// setUp reports whether the panel has set everything up since the server
+// started.
+func (s *stickServer) setUp() bool {
+	boot, image := lastSetUp(s.cfg.Paths.State)
+	f := s.facts()
+	return boot == f.BootID && image == f.Stick.Image
 }
 
 // A new server that runs from a stick keeps nothing until someone chooses a
@@ -178,33 +240,21 @@ func TestAServerRunsFromAStick(t *testing.T) {
 	input, _ := json.Marshal(stick.UsePoolInput{Pool: pool})
 	move := changeset.Change{Op: changeset.OpAction, Kind: stick.Kind.Name(), ID: s.stick().ID, Action: "use_pool", Input: input}
 	s.must(move)
-	facts := func() system.MachineFacts {
-		f, err := agent.GetFacts.Call(ctx, s.core.agent, agent.Empty{}, agent.CallOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return f
-	}
-	before := facts().BootID
-	s.wait("the server to move its data and restart", func() bool { return facts().DataPool() == "tank" })
+	before := s.facts().BootID
+	s.wait("the server to move its data and restart", func() bool { return s.facts().DataPool() == "tank" })
 	if s.mounted("/mnt/racksail/tank") {
 		t.Fatal("the pool is in its place before the panel put it there")
 	}
 
 	s.restart()
-	if after := facts().BootID; after == before {
+	if after := s.facts().BootID; after == before {
 		t.Error("the server didn't restart")
 	}
 	if !s.mounted("/mnt/racksail/tank") {
 		t.Error("the panel runs, and the pool isn't in its place")
 	}
 	noted := filepath.Join(s.cfg.Paths.State, setUpFile)
-	setUp := func() bool {
-		boot, image := lastSetUp(s.cfg.Paths.State)
-		f := facts()
-		return boot == f.BootID && image == f.Stick.Image
-	}
-	s.wait("everything to be set up again", setUp)
+	s.wait("everything to be set up again", s.setUp)
 	s.wait("the panel to notice", func() bool { return s.stick().Status.Pool == "tank" })
 	if st := s.stick().Status; st.Data != stick.DataPool || st.PoolID != pool || st.Admin != "anna" || st.MoveProblem != "" {
 		t.Errorf("the stick is %+v", st)
@@ -253,10 +303,10 @@ func TestAServerRunsFromAStick(t *testing.T) {
 	}
 	s.machine.Reboot()
 	s.restart()
-	if f := facts(); f.Stick.Image != "1.0.0+20261222" {
+	if f := s.facts(); f.Stick.Image != "1.0.0+20261222" {
 		t.Fatalf("the server runs %+v", f.Stick)
 	}
-	s.wait("everything to be set up on the new image", setUp)
+	s.wait("everything to be set up on the new image", s.setUp)
 	if n := listed() - lists; n != 1 {
 		t.Errorf("the package lists were downloaded %d times for the new image", n)
 	}
@@ -264,6 +314,89 @@ func TestAServerRunsFromAStick(t *testing.T) {
 	s.wait("the new image to prove itself", func() bool { st := s.stick().Status; return st.Image == "1.0.0+20261222" && !st.Trial })
 	if st, _, err := usb.ReadState(ctx, s.machine.Backend().Files); err != nil || st.Trial {
 		t.Errorf("the server is %+v (%v)", st, err)
+	}
+}
+
+// ZFS becomes part of the server's image, so that its data can move to a ZFS
+// pool, and every image after that one has ZFS before it starts.
+func TestAStickServerOnZFS(t *testing.T) {
+	s := newStickServer(t)
+	ctx := t.Context()
+	disks := s.disks()
+	s.usePool(s.makePoolOf(storage.PoolSpec{Name: "first", Type: storage.TypeBtrfs, Layout: "single"}, disks[0]), "first")
+
+	module, err := modules.Kind.Get(ctx, s.core.services.Store, s.storageModule())
+	if err != nil {
+		t.Fatal(err)
+	}
+	module.Spec.OptIn = []string{"zfs"}
+	spec, err := json.Marshal(module.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.must(changeset.Change{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: module.ID, Spec: spec})
+	zfs := func() agent.ZFSState {
+		t.Helper()
+		st, err := agent.ZFSStatus.Call(ctx, s.core.agent, agent.Empty{}, agent.CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	// The first pool that needs ZFS installs it. Secure Boot loads its module
+	// once the server's key is enrolled.
+	deep := s.newPool(storage.PoolSpec{Name: "deep", Type: storage.TypeZFS, Layout: "single"}, disks[1])
+	if cs, err := s.try(deep); err != nil || cs.State == changeset.StateApplied {
+		t.Fatalf("a ZFS pool without ZFS's module ended %+v (%v)", cs, err)
+	}
+	if st := zfs(); !st.Installed || st.Loaded || !st.SecureBoot {
+		t.Fatalf("once a pool needs it, ZFS is %+v", st)
+	}
+	if _, err := agent.EnrollModuleKey.Call(ctx, s.core.agent, agent.EnrollKeyInput{Password: "only for this once"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	layers := func() []string {
+		t.Helper()
+		st, _, err := usb.ReadState(ctx, s.machine.Backend().Files)
+		if err != nil || st.Phase != usb.PhaseReady {
+			t.Fatalf("the server is %+v (%v)", st, err)
+		}
+		if !st.Has(usb.LayerZFS) {
+			t.Errorf("the image %s has no ZFS: %v", st.Image, st.Layers)
+		}
+		return st.Layers
+	}
+	s.machine.Reboot()
+	s.restart()
+	was := layers()
+	if st := zfs(); !st.Installed || !st.Loaded || !st.KeyEnrolled {
+		t.Fatalf("after a restart ZFS is %+v", st)
+	}
+
+	s.wait("the panel to make the pool", func() bool { return s.mounted("/mnt/racksail/deep") })
+	s.usePool(deep.ID, "deep")
+	s.wait("the panel to notice", func() bool { return s.stick().Status.Pool == "deep" })
+	if st := s.stick().Status; st.MoveProblem != "" || !s.mounted("/mnt/racksail/deep") {
+		t.Errorf("the server's data is on ZFS, and the stick is %+v", st)
+	}
+
+	// The module of one kernel does nothing for another.
+	if err := s.machine.PutImage(ctx, "1.0.0+20261222"); err != nil {
+		t.Fatal(err)
+	}
+	s.machine.Reboot()
+	s.restart()
+	if now := layers(); slices.Equal(now, was) {
+		t.Errorf("the new image has the layers of the one before: %v", now)
+	}
+	s.wait("everything to be set up on the new image", s.setUp)
+	s.restart()
+	s.wait("the new image to prove itself", func() bool { st := s.stick().Status; return st.Image == "1.0.0+20261222" && !st.Trial })
+	if st := zfs(); !st.Loaded || len(st.Pools) != 1 || !s.mounted("/mnt/racksail/deep") {
+		t.Errorf("in the new image ZFS is %+v", st)
+	}
+	if drift, err := agent.CheckDrift.Call(ctx, s.core.agent, agent.Empty{}, agent.CallOptions{}); err != nil || len(drift.Drift) > 0 {
+		t.Errorf("what the server set up again counts as changed: %+v (%v)", drift.Drift, err)
 	}
 }
 

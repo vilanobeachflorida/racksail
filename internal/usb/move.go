@@ -196,6 +196,9 @@ func move(ctx context.Context, sys *system.Backend, st State, log func(string)) 
 	if st.Pool != nil && st.Pool.UUID == plan.Pool.UUID {
 		return fmt.Errorf("the server's data is on the pool %s already: %w", plan.Pool.Name, system.ErrExists)
 	}
+	if plan.Pool.Type == PoolZFS && !st.Has(LayerZFS) {
+		return fmt.Errorf("the pool %s is a ZFS pool, and the image on the stick has no ZFS yet: %w", plan.Pool.Name, system.ErrInvalid)
+	}
 	if err := letGoOfPool(ctx, sys, plan.Pool); err != nil {
 		return err
 	}

@@ -17736,6 +17736,10 @@
                 ],
                 "type": "string"
               },
+              "compilesZfs": {
+                "description": "Whether the server compiles ZFS for the image before it writes it to the stick, which takes a few minutes and downloads the compiler from Debian",
+                "type": "boolean"
+              },
               "downloadBytes": {
                 "description": "How much of the image there is to download, in bytes",
                 "format": "int64",
@@ -17980,6 +17984,10 @@
                     "nightly"
                   ],
                   "type": "string"
+                },
+                "compilesZfs": {
+                  "description": "Whether the server compiles ZFS for the image before it writes it to the stick, which takes a few minutes and downloads the compiler from Debian",
+                  "type": "boolean"
                 },
                 "downloadBytes": {
                   "description": "How much of the image there is to download, in bytes",

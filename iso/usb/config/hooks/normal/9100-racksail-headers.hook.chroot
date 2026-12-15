@@ -1,0 +1,12 @@
+#!/bin/sh
+# Keeps the kernel's headers, which a server that uses ZFS compiles its
+# module with: Debian's servers soon only have those of newer kernels. They
+# go on the stick beside the kernel, not into the system, where they would
+# take memory on every server.
+set -e
+
+kernel=$(basename "$(find /boot -name 'vmlinuz-*' | sort -V | tail -1)")
+kernel=${kernel#vmlinuz-}
+mkdir /headers
+cd /headers
+apt-get download "linux-headers-$kernel" "linux-headers-${kernel%-*}-common" "linux-kbuild-${kernel%-*}"

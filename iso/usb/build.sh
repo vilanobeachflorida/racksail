@@ -119,14 +119,15 @@ touch --date="@$built" "$root/usr" "$root/etc/.updated" "$root/var/.updated" "$d
 
 if [ -n "$debian" ]; then
 	kernel=$(about kernel)
-	cp "$debian/vmlinuz" "$debian/initrd" "$dir/image/"
+	cp "$debian/vmlinuz" "$debian/initrd" "$debian/headers" "$dir/image/"
 	cp "$debian"/debian-*.squashfs "$dir/image/debian.squashfs"
 else
 	kernel=$(basename "$(find "$root/boot" -name 'vmlinuz-*' | sort -V | tail -1)")
 	kernel=${kernel#vmlinuz-}
 	cp "$root/boot/vmlinuz-$kernel" "$dir/image/vmlinuz"
 	cp "$root/boot/initrd.img-$kernel" "$dir/image/initrd"
-	squash "$root" "$dir/image/debian.squashfs" -wildcards -e 'boot/*' 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' debootstrap
+	tar --create --file="$dir/image/headers" --directory="$root/headers" --sort=name --mtime="@$built" --owner=0 --group=0 --numeric-owner .
+	squash "$root" "$dir/image/debian.squashfs" -wildcards -e 'boot/*' 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' headers debootstrap
 fi
 squash "$dir/racksail" "$dir/image/racksail.squashfs" -all-root
 "$binary" usb image --version "$version+$(date -u -d "@$built" +%Y%m%d)" --kernel "$kernel" --built "$built" "$dir/image"

@@ -37,6 +37,8 @@ type USBRun struct {
 	vm     *vm
 	qmp    *QMP
 	starts int
+	// pool is the one with the server's data.
+	pool string
 	// hostname is the server's last name. It is empty while a start may
 	// find another one.
 	hostname string
@@ -314,9 +316,15 @@ func (u *USBRun) ready(ctx context.Context, phase string) (usb.State, error) {
 	if name, err := u.says(ctx, "hostname"); err != nil || u.hostname != "" && name != u.hostname {
 		return st, errors.Join(err, fmt.Errorf("the server is called %q, not %q", name, u.hostname))
 	}
-	// Nothing may hold the stick, so that it can be pulled out.
-	if out, err := u.ssh.Run(ctx, "findmnt --real --source LABEL=RACKSAILUSB"); err == nil {
-		return st, fmt.Errorf("the stick is mounted:\n%s", out)
+	// Nothing may hold the stick for longer than it takes to write to it, so
+	// that it can be pulled out.
+	within, cancel := context.WithTimeout(ctx, stickKeeps)
+	defer cancel()
+	if err := until(within, "the stick stays mounted", func() (bool, error) {
+		_, err := u.ssh.Run(within, "findmnt --real --source LABEL=RACKSAILUSB")
+		return err != nil, nil
+	}); err != nil {
+		return st, err
 	}
 	memory, err := u.says(ctx, "free -m | awk 'NR == 2 {print $2 \" MB, \" $3 \" used, \" $5 \" shared, \" $7 \" available\"}'")
 	if err != nil {
@@ -393,22 +401,66 @@ func (u *USBRun) moveData(ctx context.Context) error {
 	for i := range u.m.Disks {
 		disks = append(disks, map[string]string{"serial": DiskSerial(i)})
 	}
-	spec := map[string]any{"name": "tank", "type": u.c.USBPool, "layout": "raid1", "disks": disks}
-	if u.c.USBPool == "mdadm" {
+	if u.c.USBPool == "zfs" {
+		// A server this small has no memory to compile ZFS in, so its data
+		// goes to another pool before ZFS gets one.
+		last := len(disks) - 1
+		if err := u.makePool(ctx, "first", map[string]any{"type": "btrfs", "layout": "single", "disks": disks[last:]}); err != nil {
+			return err
+		}
+		if err := u.usePool(ctx, "first"); err != nil {
+			return err
+		}
+		if err := u.allowZFS(ctx); err != nil {
+			return err
+		}
+		disks = disks[:last]
+	}
+	spec := map[string]any{"type": u.c.USBPool, "layout": "raid1", "disks": disks}
+	switch u.c.USBPool {
+	case "mdadm":
 		spec["fileSystem"] = "xfs"
+	case "zfs":
+		spec["layout"] = "mirror"
 	}
-	if err := u.admin.change(ctx, "/storage/pools", map[string]any{"confirm": "tank", "spec": spec}, time.Second); err != nil {
+	if err := u.makePool(ctx, "tank", spec); err != nil {
 		return err
 	}
-	if _, err := u.says(ctx, "echo kept | sudo tee /mnt/racksail/tank/note"); err != nil {
+	return u.usePool(ctx, "tank")
+}
+
+// makePool makes a pool with a note on it. The first one on ZFS has the
+// server compile ZFS.
+func (u *USBRun) makePool(ctx context.Context, name string, spec map[string]any) error {
+	spec["name"] = name
+	started := time.Now()
+	if err := u.admin.change(ctx, "/storage/pools", map[string]any{"confirm": name, "spec": spec}, time.Second); err != nil {
 		return err
 	}
-	var pools struct{ Items []struct{ ID string } }
+	log.Printf("  making the pool %s took %s", name, time.Since(started).Round(time.Second))
+	_, err := u.says(ctx, "echo kept | sudo tee /mnt/racksail/"+name+"/note")
+	return err
+}
+
+// usePool has the server keep its data on a pool.
+func (u *USBRun) usePool(ctx context.Context, name string) error {
+	var pools struct {
+		Items []struct {
+			ID   string
+			Spec struct{ Name string }
+		}
+	}
 	if err := u.admin.call(ctx, http.MethodGet, "/storage/pools", nil, &pools); err != nil {
 		return err
 	}
-	if len(pools.Items) != 1 {
-		return fmt.Errorf("the panel has %d pools", len(pools.Items))
+	id := ""
+	for _, p := range pools.Items {
+		if p.Spec.Name == name {
+			id = p.ID
+		}
+	}
+	if id == "" {
+		return fmt.Errorf("the panel has no pool %s: %+v", name, pools.Items)
 	}
 	stick, err := u.panelStick(ctx)
 	if err != nil {
@@ -418,13 +470,33 @@ func (u *USBRun) moveData(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := u.admin.change(ctx, "/core/usb-stick/"+stick.ID+"/actions/use_pool", map[string]string{"pool": pools.Items[0].ID}, time.Second); err != nil {
+	if err := u.admin.change(ctx, "/core/usb-stick/"+stick.ID+"/actions/use_pool", map[string]string{"pool": id}, time.Second); err != nil {
 		return err
 	}
 	if err := u.startsAgain(ctx, before); err != nil {
 		return err
 	}
+	u.pool = name
 	return u.withData(ctx, false)
+}
+
+// allowZFS lets the panel install ZFS once a pool needs it.
+func (u *USBRun) allowZFS(ctx context.Context) error {
+	var modules struct {
+		Items []struct {
+			ID   string
+			Spec map[string]any
+		}
+	}
+	if err := u.admin.call(ctx, http.MethodGet, "/core/modules?module=storage", nil, &modules); err != nil {
+		return err
+	}
+	if len(modules.Items) != 1 {
+		return fmt.Errorf("the panel has %d storage modules", len(modules.Items))
+	}
+	mod := modules.Items[0]
+	mod.Spec["optIn"] = []string{"zfs"}
+	return u.admin.apply(ctx, http.MethodPut, "/core/modules/"+mod.ID, map[string]any{"spec": mod.Spec}, time.Second)
 }
 
 // withData checks a server that started with its data.
@@ -433,7 +505,7 @@ func (u *USBRun) withData(ctx context.Context, degraded bool) error {
 	if err != nil {
 		return err
 	}
-	if st.Pool == nil || st.Pool.Name != "tank" || st.Degraded != degraded || st.MoveProblem != "" {
+	if st.Pool == nil || st.Pool.Name != u.pool || st.Degraded != degraded || st.MoveProblem != "" {
 		return fmt.Errorf("the start found %+v", st)
 	}
 	if err := u.answers(ctx); err != nil {
@@ -442,12 +514,12 @@ func (u *USBRun) withData(ctx context.Context, degraded bool) error {
 	// Whoever was signed in still is, so the panel's data came along.
 	if err := until(ctx, "the panel doesn't see its stick", func() (bool, error) {
 		stick, err := u.panelStick(ctx)
-		return stick.Status.Pool == "tank" && stick.Status.Image == st.Image && stick.Status.Present, err
+		return stick.Status.Pool == u.pool && stick.Status.Image == st.Image && stick.Status.Present, err
 	}); err != nil {
 		return err
 	}
 	if err := until(ctx, "the pool isn't in its place", func() (bool, error) {
-		note, err := u.says(ctx, "cat /mnt/racksail/tank/note")
+		note, err := u.says(ctx, "cat /mnt/racksail/"+u.pool+"/note")
 		return note == "kept", err
 	}); err != nil {
 		return err
@@ -642,7 +714,7 @@ racksail usb layer "$dir/root"
 printf '#!/bin/sh\nexit 1\n' >"$dir/root/usr/local/bin/racksail"
 sed -i 's/^OnActiveSec=.*/OnActiveSec=1min/' "$dir/root/etc/systemd/system/racksail-usb-guard.timer"
 mksquashfs "$dir/root" "$dir/racksail.squashfs" -comp zstd -noappend -no-progress -quiet -all-root
-ln "$1/vmlinuz" "$1/initrd" "$dir/"
+ln "$1/vmlinuz" "$1/initrd" "$1/headers" "$dir/"
 ln "$1"/debian-*.squashfs "$dir/debian.squashfs"
 racksail usb image --version "$2" --kernel "$3" "$dir"
 racksail usb update "$dir"
@@ -712,6 +784,15 @@ func (u *USBRun) goBack(ctx context.Context) error {
 	return u.kept(ctx)
 }
 
+// dataDisks is how many of the machine's disks the pool with the server's
+// data is on, from the first one on.
+func (u *USBRun) dataDisks() int {
+	if u.c.USBPool == "zfs" {
+		return len(u.m.Disks) - 1
+	}
+	return len(u.m.Disks)
+}
+
 // missingPool starts the server without its disks, and plugs them in again
 // while it waits for them.
 func (u *USBRun) missingPool(ctx context.Context) error {
@@ -748,7 +829,7 @@ func (u *USBRun) missingPool(ctx context.Context) error {
 	if err := os.WriteFile(filepath.Join(u.logs, "waiting.html"), []byte(page), 0o644); err != nil {
 		return err
 	}
-	for i := range u.m.Disks {
+	for i := range u.dataDisks() {
 		serial := DiskSerial(i)
 		if end := serial[len(serial)-4:]; !strings.Contains(page, "tank") || !strings.Contains(page, end) {
 			return fmt.Errorf("the page doesn't name the pool or the disk that ends in %s:\n%s", end, page)

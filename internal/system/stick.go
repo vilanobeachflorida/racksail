@@ -134,3 +134,12 @@ func MarkStick(disks []Disk, uuid string) {
 // runs from its stick, one to a line. They are updated with the image, not
 // in the memory of a running server. Other servers don't have the file.
 const StickPackagesFile = "/usr/share/racksail/image-packages"
+
+// StickZFSFile is there when the image a server runs from its stick has
+// ZFS, and holds the version of ZFSModulePackage that its module was
+// compiled from. The package itself isn't in the image.
+const StickZFSFile = "/usr/share/racksail/zfs-dkms"
+
+// ZFSModulePackage is Debian's package with the source code of the ZFS
+// module, which compiles it for the server's kernel.
+const ZFSModulePackage = "zfs-dkms"

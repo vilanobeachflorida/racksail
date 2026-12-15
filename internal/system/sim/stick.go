@@ -146,11 +146,10 @@ func (m *Machine) seedStick(now time.Time) {
 	for _, dir := range []string{"/dev", "/dev/disk", system.DiskByUUIDDir, "/etc/racksail-usb", "/etc/sudoers.d", "/var/spool", "/var/cache", "/var/tmp", usb.RunDir, usb.PoolDir, usb.DataDir} {
 		m.files[dir] = &node{mode: fs.ModeDir | 0o755, modTime: now}
 	}
+	m.mkdirs(path.Dir(system.StickZFSFile))
+	m.mkdirs("/usr/lib/modules/" + m.facts.Kernel)
 	for _, p := range usb.StartFiles() {
-		for dir := path.Dir(p); m.files[dir] == nil; dir = path.Dir(dir) {
-			m.files[dir] = &node{mode: fs.ModeDir | 0o755, modTime: now}
-		}
-		m.files[p] = &node{mode: 0o644, modTime: now, data: []byte("simulated " + path.Base(p) + "\n")}
+		m.put(p, []byte("simulated "+path.Base(p)+"\n"))
 	}
 	m.files[stickLink] = &node{mode: fs.ModeSymlink | 0o777, modTime: now, target: "/dev/sdc2"}
 	if err := m.fillStick(stickImage, now); err != nil {
@@ -202,7 +201,7 @@ func (m *Machine) fillStick(version string, now time.Time) error {
 func SystemImage(version string) usb.Image {
 	image := usb.Image{Version: version, Kernel: "6.12.48+deb13-amd64"}
 	image.Built, _ = time.Parse("20060102", usb.DebianDate(version))
-	for _, name := range []string{"vmlinuz", "initrd"} {
+	for _, name := range []string{usb.KernelFile, usb.InitrdFile, usb.HeadersFile} {
 		data := ImageFile(version, name)
 		image.Boot = append(image.Boot, usb.File{Name: name, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), Size: int64(len(data))})
 	}
@@ -236,7 +235,7 @@ func (m *Machine) PutImage(ctx context.Context, version string) error {
 			return err
 		}
 	}
-	return errors.Join(usb.Offer(ctx, sys, image, dir), sys.Files.RemoveAll(ctx, dir))
+	return errors.Join(usb.Offer(ctx, sys, image, dir, func(string) {}), sys.Files.RemoveAll(ctx, dir))
 }
 
 // stickLink is where programs find the stick while it is plugged in.
@@ -327,12 +326,6 @@ func (m *Machine) forgetMemory() error {
 		image.stopUnit(name)
 	}
 	m.units, m.enabled, m.builtin = image.units, image.enabled, image.builtin
-	// ZFS is a layer of its own on the stick once it has been built.
-	for name, pkg := range m.packages {
-		if strings.HasPrefix(name, "zfs") {
-			image.packages[name] = pkg
-		}
-	}
 	m.packages, m.sources, m.archives, m.holds = image.packages, image.sources, image.archives, image.holds
 	m.ruleset, m.sets, m.sysctl = image.ruleset, image.sets, image.sysctl
 	if !placed {
@@ -404,6 +397,7 @@ func (m *Machine) startImage(st *usb.State) error {
 	}
 	dir := "images/" + st.Image + "/"
 	st.Started(read(dir+usb.LayersFile), choice, trial)
+	m.startZFS(*st)
 	m.facts.Stick.Image, m.facts.Stick.MemoryBytes = st.Image, 443<<20
 	return nil
 }

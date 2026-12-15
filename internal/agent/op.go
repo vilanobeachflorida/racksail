@@ -47,6 +47,13 @@ type Env struct {
 	InProcess bool
 }
 
+// say tells the agent's log how far an operation that takes long is.
+func (env *Env) say(line string) {
+	if env.Log != nil {
+		env.Log.Info(line)
+	}
+}
+
 // remember records what an operation put on the machine for its owner, so
 // drift can be reported. Operations call it after a change succeeded.
 func (env *Env) remember(ctx context.Context, kind, target string, content []byte) {

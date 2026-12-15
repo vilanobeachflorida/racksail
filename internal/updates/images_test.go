@@ -262,9 +262,53 @@ func TestInstallImageKeepsRacksail(t *testing.T) {
 		!slices.ContainsFunc(sim.SystemImage("1.0.0+20261215").Layers, func(l usb.Layer) bool { return l.Kind == usb.LayerRacksail && slices.Contains(st.Layers, l.Name()) }) {
 		t.Errorf("the server is %+v", st)
 	}
-	// The whole image is still there to have.
-	if found := s.find(t); found == nil || found.Version != "1.1.0+20261222" {
-		t.Errorf("found %+v", found)
+	// The whole image is still there to have, but no other part of it.
+	found := s.find(t)
+	if found == nil || found.Version != "1.1.0+20261222" {
+		t.Fatalf("found %+v", found)
+	}
+	if _, err := agent.ConfirmImage.Call(t.Context(), s.agent, agent.ConfirmImageInput{}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.updater.InstallImage(t.Context(), *found, true, agent.CallOptions{}); err == nil || !strings.Contains(err.Error(), "no newer") {
+		t.Errorf("the Debian system that runs: %v", err)
+	}
+}
+
+// A server that uses ZFS says that it compiles it for a new Debian system,
+// and does so before the image is on the stick.
+func TestInstallImageWithZFS(t *testing.T) {
+	g := newGitHub(t)
+	s := newStickServer(t, g)
+	zfs := []system.PackageRequest{{Name: "zfs-dkms"}, {Name: "zfsutils-linux"}}
+	if _, err := agent.InstallPackages.Call(t.Context(), s.agent, agent.InstallPackagesInput{Packages: zfs}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	was := s.stick(t).Layers
+	if len(was) != 3 {
+		t.Fatalf("the server has the layers %v", was)
+	}
+	// The same Debian system with another Racksail keeps its ZFS.
+	same := sim.SystemImage("1.1.0+20261215")
+	if usb.CompilesZFS(s.stick(t).State, same) {
+		t.Errorf("ZFS is compiled again for %+v", same)
+	}
+	g.publishImage("v1.1.0", "1.1.0+20261222")
+	found := s.find(t)
+	if found == nil || !found.CompilesZFS {
+		t.Fatalf("found %+v", found)
+	}
+	effects, err := s.updater.PlanImage(t.Context(), *found, false)
+	if err != nil || !slices.ContainsFunc(effects, func(e system.Effect) bool { return e.Action == "compile" && e.Target == "zfs-dkms" }) {
+		t.Errorf("the plan is %+v, %v", effects, err)
+	}
+	if err := s.updater.InstallImage(t.Context(), *found, false, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.machine.Reboot()
+	st := s.stick(t)
+	if st.Image != "1.1.0+20261222" || !st.Has(usb.LayerZFS) || len(st.Layers) != 3 || slices.ContainsFunc(st.Layers, func(l string) bool { return slices.Contains(was, l) }) {
+		t.Errorf("after a restart the server is %+v, and had the layers %v", st, was)
 	}
 }
 

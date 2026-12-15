@@ -133,6 +133,14 @@ func Start(ctx context.Context, sys *system.Backend, cmdline string, wait time.D
 	if err := tune(ctx, sys); err != nil {
 		log("setting the kernel up: " + err.Error())
 	}
+	if st.Has(LayerZFS) {
+		// The panel brings pools in, which Debian's units would do before it
+		// with the module. Where Secure Boot is on, someone may have to
+		// enroll the server's key first.
+		if _, err := run(ctx, sys, progModprobe, "zfs"); err != nil {
+			log("loading the ZFS module: " + err.Error())
+		}
+	}
 	if err := guardPools(ctx, sys); err != nil {
 		log("keeping the folder of the pools out of the system's memory: " + err.Error())
 	}
@@ -260,12 +268,7 @@ func start(ctx context.Context, sys *system.Backend, st *State, wait time.Durati
 		return giveKept(ctx, sys, kept, log)
 	}
 	st.Pool = cfg.Pool
-	for range poolTries {
-		if st.Degraded, err = openPool(ctx, sys, *cfg.Pool, inUse, wait); !errors.Is(err, errMissing) {
-			break
-		}
-		log("the data pool " + cfg.Pool.Name + " isn't there yet")
-	}
+	err = findPool(ctx, sys, st, wait, log)
 	if err == nil {
 		err = openData(ctx, sys, *cfg.Pool, inUse)
 	}
@@ -282,6 +285,21 @@ func start(ctx context.Context, sys *system.Backend, st *State, wait time.Durati
 	}
 	st.Phase = PhaseReady
 	return nil
+}
+
+// findPool brings the pool with the server's data up, which may take its
+// disks a while.
+func findPool(ctx context.Context, sys *system.Backend, st *State, wait time.Duration, log func(string)) (err error) {
+	if st.Pool.Type == PoolZFS && !st.Has(LayerZFS) {
+		return fmt.Errorf("starting with the image %s: %w", st.Image, ErrNoZFS)
+	}
+	for range poolTries {
+		if st.Degraded, err = openPool(ctx, sys, *st.Pool, inUse, wait); !errors.Is(err, errMissing) {
+			break
+		}
+		log("the data pool " + st.Pool.Name + " isn't there yet")
+	}
+	return err
 }
 
 // giveKept gives a server that has only what the stick keeps its
@@ -494,7 +512,7 @@ func fileMode(m uint32) fs.FileMode {
 }
 
 // tune writes the kernel settings that depend on the server's memory, which
-// the image can't know.
+// the image can't know. The boot script limits what ZFS takes of it.
 func tune(ctx context.Context, sys *system.Backend) error {
 	data, err := sys.Files.ReadFile(ctx, "/proc/meminfo", 64<<10)
 	if err != nil {

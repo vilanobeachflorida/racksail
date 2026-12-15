@@ -233,7 +233,8 @@ func newUSBImageCommand() *cobra.Command {
 		Use:   "image DIR",
 		Short: "Describe the files of a USB image",
 		Long: "Names the layers of a USB image after their checksums and writes the image's description beside them. The folder holds " +
-			"vmlinuz, initrd, debian.squashfs, racksail.squashfs and, for the image with non-free firmware, firmware.squashfs.",
+			"vmlinuz, initrd, headers with the packages of the kernel's headers, debian.squashfs, racksail.squashfs and, for the image with non-free " +
+			"firmware, firmware.squashfs.",
 		Example: "  racksail usb image --version 1.2.3+20261215 --kernel 6.12.57+deb13-amd64 build/usb/image",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -314,7 +315,8 @@ func newUSBUpdateCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := usb.Offer(cmd.Context(), sys, image, dir); err != nil {
+			say := func(line string) { fmt.Fprintln(cmd.OutOrStdout(), line) }
+			if err := usb.Offer(cmd.Context(), sys, image, dir, say); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "the next start tries the image %s\n", image.Version)

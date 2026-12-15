@@ -306,6 +306,8 @@ func (p simPackages) Installed(ctx context.Context, names ...string) ([]system.P
 	for _, n := range names {
 		if pkg, ok := m.packages[n]; ok {
 			out = append(out, pkg)
+		} else if pkg, ok := m.compiledZFS(); ok && n == pkg.Name {
+			out = append(out, pkg)
 		}
 	}
 	return out, nil

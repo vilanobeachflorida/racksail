@@ -48,6 +48,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -135,7 +136,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.StringVar(&c.USBImage, "usb-image", "", "image for USB sticks to run the server from, instead of -iso or -cloud-image")
 	flags.StringVar(&c.USBUpdate, "usb-update", "", "folder with the files of another image for USB sticks, to update the server to and to go back from")
 	flags.IntVar(&c.StickSizeGB, "stick-size", 8, "size of the USB stick in GB")
-	flags.StringVar(&c.USBPool, "usb-pool", "btrfs", "the pool a server that runs from a stick keeps its data on: btrfs or mdadm")
+	flags.StringVar(&c.USBPool, "usb-pool", "btrfs", "the pool a server that runs from a stick keeps its data on: btrfs, mdadm or zfs")
 	flags.StringVar(&c.Answers, "answers", "test/fixtures/answers/install-single.yaml", "answers file for the ISO; the harness puts in its own SSH key and the machine's disks")
 	flags.StringVar(&c.Convert, "convert-answers", "test/fixtures/answers/convert.yaml", "convert answers file for the cloud image")
 	flags.StringVar(&c.Arch, "arch", "", "amd64 or arm64; taken from the image's name by default")
@@ -164,13 +165,17 @@ func parseFlags(args []string) (Config, error) {
 	switch {
 	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool):
 		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from and -pool")
-	case c.USBImage != "" && c.USBPool != "btrfs" && c.USBPool != "mdadm":
-		return c, fmt.Errorf("-usb-pool is btrfs or mdadm, not %q", c.USBPool)
+	case c.USBImage != "" && !slices.Contains([]string{"btrfs", "mdadm", "zfs"}, c.USBPool):
+		return c, fmt.Errorf("-usb-pool is btrfs, mdadm or zfs, not %q", c.USBPool)
 	case c.USBUpdate != "" && c.USBImage == "":
 		return c, errors.New("-usb-update needs -usb-image, the image the server runs first")
 	case c.USBImage != "":
-		// A mirror, which can lose a disk.
+		// A mirror, which can lose a disk, and for ZFS another disk that has
+		// the server's data until then.
 		c.Disks = max(c.Disks, 2)
+		if c.USBPool == "zfs" {
+			c.Disks = max(c.Disks, 3)
+		}
 	case c.ISO == "" && c.CloudImage == "":
 		return c, errors.New("give -iso, -cloud-image or -usb-image")
 	case c.ISO != "" && c.CloudImage != "":

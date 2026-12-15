@@ -1644,7 +1644,7 @@ func (z simZFS) EnrollKey(ctx context.Context, password string) error {
 	if !m.facts.Firmware.SecureBoot {
 		return invalid("Secure Boot is off, so no key needs enrolling")
 	}
-	if _, ok := m.packages["zfs-dkms"]; !ok {
+	if _, ok := m.packages[system.ZFSModulePackage]; !ok && m.files["/var/lib/dkms/mok.pub"] == nil {
 		return notFound("the key DKMS signs modules with, which installing ZFS makes")
 	}
 	if len(password) < 8 || len(password) > 256 {

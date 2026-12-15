@@ -214,7 +214,18 @@ const binaryPath = "/usr/local/bin/racksail"
 
 func newServer(t *testing.T, g *github, version string, configure func(*Options)) *server {
 	t.Helper()
-	return newServerOn(t, g, sim.New(sim.Options{}), version, configure)
+	machine := sim.New(sim.Options{})
+	machine.SetProgram("/usr/bin/systemd-run", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		var unit string
+		for _, a := range cmd.Args {
+			if v, ok := strings.CutPrefix(a, "--unit="); ok {
+				unit = v
+			}
+		}
+		m.Log(unit+".service", 6, "scheduled: "+strings.Join(cmd.Args, " "))
+		return system.Output{}, nil
+	})
+	return newServerOn(t, g, machine, version, configure)
 }
 
 func newServerOn(t *testing.T, g *github, machine *sim.Machine, version string, configure func(*Options)) *server {
@@ -234,16 +245,6 @@ func newServerOn(t *testing.T, g *github, machine *sim.Machine, version string, 
 	if err := files.WriteFile(ctx, binaryPath, []byte("racksail "+version), 0o755, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
-	s.machine.SetProgram("/usr/bin/systemd-run", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-		var unit string
-		for _, a := range cmd.Args {
-			if v, ok := strings.CutPrefix(a, "--unit="); ok {
-				unit = v
-			}
-		}
-		m.Log(unit+".service", 6, "scheduled: "+strings.Join(cmd.Args, " "))
-		return system.Output{}, nil
-	})
 	s.agent = agent.NewLocal(s.machine.Backend(), log)
 	kinds := store.NewKindRegistry()
 	if err := kinds.Register(Kind); err != nil {

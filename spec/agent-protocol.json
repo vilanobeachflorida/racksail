@@ -11122,6 +11122,10 @@
             "description": "The server's architecture, such as amd64",
             "type": "string"
           },
+          "compileZfs": {
+            "description": "Whether ZFS has to be compiled for the image, for the preview",
+            "type": "boolean"
+          },
           "downloadBytes": {
             "description": "About how much there is to download, for the preview",
             "format": "int64",
@@ -32833,7 +32837,7 @@
     },
     "/v1/ops/InstallImage": {
       "post": {
-        "description": "On a server that runs from a USB stick, downloads what its stick lacks of a release's system image, checks it against the image's description and that against its Sigstore signature by Racksail's release workflow, and writes it beside the images the stick has. The next start tries it, and goes back to the one before unless it proves itself within fifteen minutes. The running system stays as it is.",
+        "description": "On a server that runs from a USB stick, downloads what its stick lacks of a release's system image, checks it against the image's description and that against its Sigstore signature by Racksail's release workflow, and writes it beside the images the stick has. The next start tries it, and goes back to the one before unless it proves itself within fifteen minutes. A server that uses ZFS compiles it for an image with another Debian system first. The running system stays as it is.",
         "operationId": "InstallImage",
         "parameters": [
           {

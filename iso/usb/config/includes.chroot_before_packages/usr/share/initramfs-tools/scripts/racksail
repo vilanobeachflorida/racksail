@@ -104,6 +104,16 @@ mountroot() {
 		fi
 	fi
 	rm -f /run/racksail-usb/settings.tar
+
+	# systemd makes its caches again at every start when /usr is newer than
+	# they are, as a layer that was made later would have it.
+	touch -r "$rootmnt/etc/.updated" "$rootmnt/usr"
+	# ZFS would keep what it read in all of the memory but a gigabyte, and
+	# the system is in there too. udev loads the module as soon as it sees a
+	# disk of a pool, so the limit has to be there before the system runs.
+	while read -r what size _; do
+		[ "$what" != MemTotal: ] || echo "options zfs zfs_arc_max=$((size * 512))" >"$rootmnt/etc/modprobe.d/racksail-zfs.conf"
+	done </proc/meminfo
 	cd / || true
 	say "starting image $image from memory"
 }

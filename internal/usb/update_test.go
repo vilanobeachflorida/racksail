@@ -464,7 +464,7 @@ func TestUpdateAfterAnImagePickedByHand(t *testing.T) {
 func TestOffer(t *testing.T) {
 	m := updated(t)
 	offer := func(version string) error {
-		return Offer(t.Context(), m.sys, download(t, m, "/srv/offer", version, "debian fixed", "racksail "+RacksailVersion(version)), "/srv/offer")
+		return Offer(t.Context(), m.sys, download(t, m, "/srv/offer", version, "debian fixed", "racksail "+RacksailVersion(version)), "/srv/offer", func(string) {})
 	}
 	if err := note(t.Context(), m.sys.Files, func(r *Record) { r.WentBack = &WentBack{Image: "1.3.0+20261222"} }); err != nil {
 		t.Fatal(err)

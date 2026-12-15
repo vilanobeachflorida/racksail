@@ -21,7 +21,9 @@ func sum(s string) string { return checksum([]byte(s)) }
 func testImage(version, debian string) Image {
 	return Image{
 		Version: version, Kernel: "6.12.57+deb13-amd64", Built: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
-		Boot:   []File{{Name: KernelFile, SHA256: sum("kernel"), Size: 6}, {Name: InitrdFile, SHA256: sum("initrd"), Size: 6}},
+		Boot: []File{
+			{Name: KernelFile, SHA256: sum("kernel"), Size: 6}, {Name: InitrdFile, SHA256: sum("initrd"), Size: 6}, {Name: HeadersFile, SHA256: sum("headers"), Size: 7},
+		},
 		Layers: []Layer{{Kind: LayerDebian, SHA256: sum(debian), Size: int64(len(debian))}, {Kind: LayerRacksail, SHA256: sum("racksail"), Size: 8}},
 	}
 }
@@ -46,7 +48,7 @@ func newStick(t *testing.T) (*machine, *Stick) {
 	for name, data := range map[string]string{
 		ChoiceFile: string(choice), TrialFile: string(trial),
 		"images/1.2.3+20261215/image.json": string(desc), "images/1.2.3+20261215/layers": string(i.LayersList()),
-		"images/1.2.3+20261215/vmlinuz": "kernel", "images/1.2.3+20261215/initrd": "initrd",
+		"images/1.2.3+20261215/vmlinuz": "kernel", "images/1.2.3+20261215/initrd": "initrd", "images/1.2.3+20261215/headers": "headers",
 		"layers/" + i.Layers[0].Name(): "debian", "layers/" + i.Layers[1].Name(): "racksail",
 	} {
 		m.write(testDevice+"/"+name, data)

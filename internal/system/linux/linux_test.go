@@ -434,6 +434,43 @@ func TestPackagesCommands(t *testing.T) {
 	}
 }
 
+// On a server that runs from a USB stick, ZFS's module is part of the image,
+// and dpkg knows nothing of the package it was compiled from.
+func TestZFSOfTheImageIsInstalled(t *testing.T) {
+	ctx := context.Background()
+	b, _, _, root := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		return system.Output{Stdout: []byte("zfsutils-linux\t2.3.9-0+deb13u1\tamd64\t10\tinstalled\n"), ExitCode: 1}, &system.ExitError{Program: cmd.Path, ExitCode: 1}
+	})
+	installed := func(names ...string) string {
+		t.Helper()
+		pkgs, err := b.Packages.Installed(ctx, names...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range pkgs {
+			out = append(out, p.Name+" "+p.Version)
+		}
+		return strings.Join(out, ", ")
+	}
+	if got := installed("zfs-dkms", "zfsutils-linux"); got != "zfsutils-linux 2.3.9-0+deb13u1" {
+		t.Errorf("without a module these are installed: %s", got)
+	}
+	marker := filepath.Join(root, system.StickZFSFile)
+	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, []byte("2.3.9-0+deb13u1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := installed("zfs-dkms", "zfsutils-linux"); got != "zfsutils-linux 2.3.9-0+deb13u1, zfs-dkms 2.3.9-0+deb13u1" {
+		t.Errorf("with a module in the image these are installed: %s", got)
+	}
+	if got := installed("zfsutils-linux"); got != "zfsutils-linux 2.3.9-0+deb13u1" {
+		t.Errorf("asked for one package, these are installed: %s", got)
+	}
+}
+
 // What apt says when its package lists have no such package or version, or
 // name a file the mirror no longer has, counts as not found; its other
 // failures don't.

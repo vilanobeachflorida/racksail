@@ -318,10 +318,50 @@ func TestDataPoolOnArray(t *testing.T) {
 
 func TestDataPoolOnZFS(t *testing.T) {
 	m, c := newStick(t)
-	install(t, c, "zfsutils-linux", "zfs-dkms")
+	files := m.Backend().Files
+	layer := func(image string) usb.Layer {
+		t.Helper()
+		raw, err := files.ReadFile(t.Context(), usb.StickDir+"/images/"+image+"/image.json", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i, err := usb.ParseImage(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, _ := i.Layer(usb.LayerZFS)
+		return l
+	}
+	zfs := InstallPackagesInput{Packages: []system.PackageRequest{{Name: "zfs-dkms"}, {Name: "zfsutils-linux"}}}
+	// The compiler is nothing the server keeps, so the preview doesn't list it.
+	plan, err := InstallPackages.Call(t.Context(), c, zfs, CallOptions{Check: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var planned []string
+	for _, e := range plan.Effects {
+		planned = append(planned, string(e.Type)+" "+e.Target)
+	}
+	if want := []string{"download zfs-dkms", "storage usb stick", "package zfsutils-linux"}; !slices.Equal(planned, want) || plan.Effects[0].DownloadBytes == 0 {
+		t.Errorf("installing ZFS plans %+v", plan.Effects)
+	}
+	if layer("1.0.0+20261215") != (usb.Layer{}) {
+		t.Error("the preview built ZFS")
+	}
+	must(t, InstallPackages, c, zfs)
+	was := layer("1.0.0+20261215")
+	if st := state(t, m); was.Size == 0 || !st.Has(usb.LayerZFS) {
+		t.Errorf("the stick has the layer %+v, and the server is %+v", was, st)
+	}
+	if res := must(t, InstallPackages, c, zfs); res.Changed {
+		t.Errorf("installing ZFS again did %+v", res.Effects)
+	}
 	// Secure Boot loads the module once its key is enrolled.
 	must(t, EnrollModuleKey, c, EnrollKeyInput{Password: "only for this once"})
 	m.Reboot()
+	if res := must(t, InstallPackages, c, zfs); res.Changed {
+		t.Errorf("after a restart ZFS had to be installed again: %+v", res.Effects)
+	}
 	spec := system.ZPoolCreate{Name: "tank", Mountpoint: "/mnt/racksail/tank", Vdevs: []system.ZVdevSpec{{Type: "mirror", Devices: []string{diskA, diskB}}}}
 	must(t, CreateZpool, c, CreateZpoolInput{Pool: spec})
 	must(t, MoveServerData, c, ServerDataInput{Pool: "tank"})
@@ -349,6 +389,17 @@ func TestDataPoolOnZFS(t *testing.T) {
 	}
 	if _, err := ExportZpool.Call(t.Context(), c, ZpoolNameInput{Name: "tank"}, CallOptions{}); !errors.Is(err, ErrConflict) {
 		t.Errorf("exported the pool with the server's data: %v", err)
+	}
+	// The next image gets a module for its own kernel before it starts.
+	if err := m.PutImage(t.Context(), "1.1.0+20261222"); err != nil {
+		t.Fatal(err)
+	}
+	m.Reboot()
+	if st, l := state(t, m), layer("1.1.0+20261222"); st.Image != "1.1.0+20261222" || st.Phase != usb.PhaseReady || !slices.Contains(st.Layers, l.Name()) || l == was {
+		t.Errorf("the server starts as %+v, with the layer %+v", st, l)
+	}
+	if res := must(t, InstallPackages, c, zfs); res.Changed {
+		t.Errorf("in the new image ZFS had to be installed again: %+v", res.Effects)
 	}
 }
 
