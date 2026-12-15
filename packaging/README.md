@@ -11,6 +11,7 @@ This directory is for what turns a `racksail` binary into something people insta
 | [release/](release/) | Release channels, nightly versions, checksums and the release manifest |
 | [licenses/](licenses/) | The license allowlist check and the notices releases ship with |
 | [vulncheck/](vulncheck/) and [osv-scanner.toml](osv-scanner.toml) | govulncheck's runs, and the advisories that don't affect Racksail |
+| [debcheck/](debcheck/) | The check that Debian 13 has every package Racksail installs |
 | [spdx/](spdx/) | SPDX license expressions, shared with the catalog tool |
 
 ## systemd units
@@ -79,3 +80,15 @@ Release binaries come from `make cross` with `VERSION` and `CHANNEL` set. `make 
 ## Vulnerabilities
 
 `make vulncheck` runs govulncheck on the Go code, which reports only vulnerabilities the code can reach, and osv-scanner on every `go.mod` and npm lockfile. An advisory that doesn't affect Racksail, such as one about parsing untrusted input in a tool that only reads the repository's own files at build time, goes in [osv-scanner.toml](osv-scanner.toml) with the reason and a date when it lapses, so it gets looked at again. govulncheck has no way to be told that, so [vulncheck/](vulncheck/) runs it on each Go module and sets aside the advisories the file lists, by their IDs or aliases, until their dates. Renovate reads the same advisories, from GitHub and from the OSV database, and proposes fixed versions as soon as they are published, without the usual wait.
+
+## Packages from Debian
+
+Racksail installs most software from Debian 13 when something first needs it, and a package Debian doesn't have fails there and then, on someone's server. `make debcheck` reads Debian's package lists for amd64 and arm64, and those of PostgreSQL's and PHP's repositories, and fails when one lacks a package that a module's manifest, the installer, the Debian package or the code installs from there. CI runs it on every change and once a day, since Debian can drop a package in a point release.
+
+The tests run without the network, so they go by [`internal/system/debian`](../internal/system/debian/), which records the packages Debian has out of the ones Racksail installs. A test fails when a manifest names one that isn't recorded, and the simulated server refuses to install it. After naming a new package, write the record again and commit it:
+
+```sh
+go run ./packaging/debcheck update
+```
+
+It prints what Debian doesn't have. A package that only the code installs, and no manifest names, goes in the list in [debcheck/wanted.go](debcheck/wanted.go) first. The rare package that is missing for a reason is in `KnownMissing` in `internal/system/debian`, with that reason, or in `vendorsLack` beside that list when it is PostgreSQL's or PHP's repository that lacks it.

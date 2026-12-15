@@ -769,3 +769,43 @@ func TestPackageStateGoesWithAPurge(t *testing.T) {
 		}
 	}
 }
+
+// The simulated archive has the packages Debian 13 has for the machine's
+// architecture and no others, as apt would find, except for those another
+// repository the machine has provides.
+func TestPackagesDebianLacks(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		arch, name string
+		has        bool
+	}{
+		{"amd64", "gdisk", true},
+		{"arm64", "gdisk", true},
+		{"amd64", "wsdd", false},
+		{"arm64", "wsdd", false},
+		{"amd64", "grub-efi-arm64", false},
+		{"arm64", "grub-efi-arm64", true},
+	} {
+		b := New(Options{Arch: tc.arch}).Backend()
+		_, candidates := b.Packages.Candidates(ctx, tc.name)
+		install := b.Packages.Install(ctx, system.PackageRequest{Name: tc.name})
+		installed, err := b.Packages.Installed(ctx, tc.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.has {
+			if candidates != nil || install != nil || len(installed) != 1 {
+				t.Errorf("%s on %s: candidates %v, install %v, installed %v", tc.name, tc.arch, candidates, install, installed)
+			}
+			continue
+		}
+		for _, err := range []error{candidates, install} {
+			if !errors.Is(err, system.ErrNotFound) || !strings.Contains(err.Error(), "package "+tc.name+" has no installation candidate") {
+				t.Errorf("%s on %s: %v", tc.name, tc.arch, err)
+			}
+		}
+		if len(installed) != 0 {
+			t.Errorf("%s was installed on %s", tc.name, tc.arch)
+		}
+	}
+}

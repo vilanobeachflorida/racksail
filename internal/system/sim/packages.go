@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/debian"
 )
 
 // PackageInfo describes a simulated Debian package.
@@ -74,6 +75,8 @@ type catalogItem struct {
 	dirs      []string
 	files     map[string]string
 	state     []string
+	// madeUp marks an entry for a name the archive was never told of.
+	madeUp bool
 }
 
 func (c catalogItem) pkg(name, arch string) system.Package {
@@ -185,9 +188,26 @@ func RegisterPackage(name string, info PackageInfo) {
 	}
 }
 
+// Archive lists the packages the simulated archive was told of, the ones
+// RegisterPackage added among them, with the host of the repository each
+// comes from. packaging/debcheck holds them to the real repositories.
+func Archive() map[string]string {
+	catalogMu.RLock()
+	defer catalogMu.RUnlock()
+	out := make(map[string]string, len(catalog))
+	for name, c := range catalog {
+		out[name] = c.origin
+		if c.origin == "" {
+			out[name] = debianOrigin
+		}
+	}
+	return out
+}
+
 // catalogEntry returns the archive entry for a package. Unknown names get a
-// generated entry, so modules can install anything Debian ships without
-// teaching the simulation about it first.
+// generated entry, so modules can install what Debian ships without teaching
+// the simulation about it first; resolve refuses the ones Debian doesn't
+// have.
 func catalogEntry(name string) catalogItem {
 	catalogMu.RLock()
 	defer catalogMu.RUnlock()
@@ -209,6 +229,7 @@ func catalogEntry(name string) catalogItem {
 		origin:    debianOrigin,
 		download:  int64(64<<10 + h%(4<<20)),
 		installed: int64(256<<10 + h%(16<<20)),
+		madeUp:    true,
 	}
 }
 
@@ -235,6 +256,10 @@ func (m *Machine) resolve(names []string) ([]system.Package, error) {
 		if e.origin != debianOrigin && !m.hasSourceFor(e.origin, name) {
 			return fmt.Errorf("package %s has no installation candidate; it comes from %s: %w", name, e.origin, system.ErrNotFound)
 		}
+		if e.madeUp && !debian.Has(m.facts.Arch, name) && !m.hasSourceFor("", name) {
+			return fmt.Errorf("package %s has no installation candidate; Debian %s has none for %s, as internal/system/debian records: %w",
+				name, debian.Release, m.facts.Arch, system.ErrNotFound)
+		}
 		out = append(out, e.pkg(name, m.facts.Arch))
 		for _, d := range e.depends {
 			if err := visit(d); err != nil {
@@ -251,11 +276,14 @@ func (m *Machine) resolve(names []string) ([]system.Package, error) {
 	return out, nil
 }
 
+// hasSourceFor reports whether one of the vendor repositories the machine
+// has may provide a package: the one at origin, or any when it is empty.
+// The caller holds m.mu.
 func (m *Machine) hasSourceFor(origin, pkg string) bool {
 	for _, src := range m.sources {
 		for _, u := range src.URIs {
 			parsed, err := url.Parse(u)
-			if err != nil || parsed.Hostname() != origin {
+			if err != nil || origin != "" && parsed.Hostname() != origin {
 				continue
 			}
 			for _, pattern := range src.Packages {

@@ -33,7 +33,7 @@ Every transition is a change set with a preview. The preview lists every downloa
 
 Each module lives in `modules/<id>/` (Go) and `ui/src/modules/<id>/` (UI), with docs in `docs/site/src/content/docs/modules/<id>.md`. A module provides:
 
-- `manifest.yaml` (embedded): id, name, description, version, license, category, dependencies, profiles it's on by default in, hardware requirements, resource cost estimates, upstream software it can install (with sources, pinning and verification), capabilities it provides and needs, settings schema, permissions it adds, hook points it adds beyond the generated ones, recipes it ships
+- `manifest.yaml` (embedded): id, name, description, version, license, category, dependencies, profiles it's on by default in, hardware requirements, resource cost estimates, upstream software it can install (with sources, pinning and verification), capabilities it provides and needs, settings schema, permissions it adds, hook points it adds beyond the generated ones, recipes it ships. The Debian packages it names must be ones Debian 13 has on each architecture the module runs on: a test holds them to the record in `internal/system/debian`, so after naming a new one, run `go run ./packaging/debcheck update`, which reads Debian's package lists and writes it
 - kinds: Go types for spec and status, JSON Schema (generated from the types), validation, actions with risk levels, UI hints
 - reconcilers: plan and apply, using agent operations only
 - API: anything beyond the generated kind operations, registered with the API server

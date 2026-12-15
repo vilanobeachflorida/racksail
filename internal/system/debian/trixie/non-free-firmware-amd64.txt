@@ -1,0 +1,18 @@
+# The packages Racksail installs that non-free-firmware of Debian trixie has for amd64.
+# Written by go run ./packaging/debcheck update, from Debian's package lists.
+amd64-microcode
+firmware-amd-graphics
+firmware-atheros
+firmware-bnx2
+firmware-bnx2x
+firmware-brcm80211
+firmware-intel-graphics
+firmware-intel-misc
+firmware-iwlwifi
+firmware-mediatek
+firmware-misc-nonfree
+firmware-netronome
+firmware-nvidia-graphics
+firmware-qlogic
+firmware-realtek
+intel-microcode

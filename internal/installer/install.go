@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -13,12 +14,13 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/debian"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
 	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
 // Suite is the Debian release Racksail installs.
-const Suite = "trixie"
+const Suite = debian.Release
 
 // Mirrors are tried in order after the one the answers name, if any:
 // Debian's own content delivery network first, then its main archive. They
@@ -227,6 +229,17 @@ func packages(arch string) []string {
 		return append(out, "grub-efi-arm64", "grub-efi-arm64-signed")
 	}
 	return append(out, "grub-efi-amd64", "grub-efi-amd64-signed", "grub-pc-bin")
+}
+
+// DebianPackages are all the packages an installation may get on an
+// architecture, by the component of Debian's archive they come from.
+// packaging/debcheck checks that Debian has them.
+func DebianPackages(arch string) map[string][]string {
+	firmware := slices.Compact(slices.Sorted(maps.Values(firmwareByDriver)))
+	if arch == "amd64" {
+		firmware = append(firmware, "intel-microcode", "amd64-microcode")
+	}
+	return map[string][]string{debian.Main: packages(arch), debian.Firmware: firmware}
 }
 
 // mirrors lists the mirrors to try, the answers' own first.
@@ -443,7 +456,7 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	}})
 	bootstrap := agent.BootstrapInput{Suite: Suite, Arch: opts.Arch, Mirrors: mirrors(a), SecurityMirror: SecurityMirror, Packages: packages(opts.Arch)}
 	if len(opts.Firmware) > 0 {
-		bootstrap.Components = []string{"non-free-firmware"}
+		bootstrap.Components = []string{debian.Firmware}
 		bootstrap.Packages = append(bootstrap.Packages, opts.Firmware...)
 	}
 	steps = append(steps, Step{Title: w.T("installer.step.debian"), Ops: []agent.Step{agent.BootstrapDebian.Step(bootstrap)}})

@@ -96,6 +96,7 @@ help:
 	@echo "make catalog-publish  build the catalog's index signed with CATALOG_SIGNING_KEY and verify it, as CI publishes it"
 	@echo "make licenses    check that every dependency's license is allowed"
 	@echo "make vulncheck   scan the Go code and every lockfile for known vulnerabilities"
+	@echo "make debcheck    check that Debian 13 has every package Racksail installs, on amd64 and arm64"
 	@echo "make fuzz        run every fuzz target for FUZZ_TIME ($(FUZZ_TIME)) each, or FUZZ_TARGET=dir:FuzzName alone"
 	@echo "make fuzz-list   list the fuzz targets as dir:FuzzName, as CI's daily fuzzing runs them"
 	@echo "make gen-check   fail when the generated files differ from what make gen writes"
@@ -278,7 +279,7 @@ CATALOG_PUBLIC ?= catalog/keys/official.pub
 FUZZ_TIME ?= 1m
 
 .PHONY: release deb sbom notices iso e2e e2e-local e2e-journeys e2e-pseudo e2e-screenshots e2e-check cloud-image catalog \
-	catalog-check catalog-publish licenses vulncheck fuzz fuzz-list gen-check sdk-check ci-lint
+	catalog-check catalog-publish licenses vulncheck debcheck fuzz fuzz-list gen-check sdk-check ci-lint
 
 check: sdk-check e2e-check
 
@@ -431,6 +432,12 @@ licenses:
 vulncheck:
 	$(GO) run ./packaging/vulncheck -govulncheck $(GOVULNCHECK) -config packaging/osv-scanner.toml . sdk/go addons
 	$(GO) run $(OSV_SCANNER) scan source --config packaging/osv-scanner.toml $(foreach f,$(shell git ls-files '*go.mod' '*package-lock.json' | grep -v '^\.'),--lockfile $(f))
+
+# Reads the package lists of Debian and of the repositories beside it, over
+# the network. make check holds the same packages to what
+# internal/system/debian records of Debian's lists, without it.
+debcheck:
+	$(GO) run ./packaging/debcheck check
 
 # Every fuzz target in the code, as its package's directory and its name,
 # such as catalog/tool:FuzzCheckSVG; a nested module's targets count too.

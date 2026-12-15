@@ -3,6 +3,7 @@ package web
 import (
 	_ "embed"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -317,6 +318,24 @@ var debianPackages = map[string][]string{
 	RuntimeGit:    {"git"},
 	RuntimeHugo:   {"hugo"},
 	RuntimePodman: {"podman", "uidmap", "passt", "catatonit"},
+}
+
+// AptPackages are the packages of the runtimes and tools apt installs, those
+// of every PHP version with each extension among them, by the host of the
+// repository they come from. packaging/debcheck checks that the repositories
+// have them.
+func AptPackages() map[string][]string {
+	out := map[string][]string{}
+	for _, name := range slices.Sorted(maps.Keys(debianPackages)) {
+		out["deb.debian.org"] = append(out["deb.debian.org"], debianPackages[name]...)
+	}
+	for _, l := range phpLines {
+		out["packages.sury.org"] = append(out["packages.sury.org"], phpPackages(l.Version)...)
+		for _, ext := range phpExtensions {
+			out["packages.sury.org"] = append(out["packages.sury.org"], phpExtensionPackage(l.Version, ext))
+		}
+	}
+	return out
 }
 
 // systemUnits are the services packages start on their own, which

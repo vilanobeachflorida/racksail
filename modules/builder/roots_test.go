@@ -1,12 +1,10 @@
 package builder
 
 import (
-	"bufio"
 	"compress/gzip"
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/system/debian"
 )
 
 var updateRoots = flag.Bool("update-roots", false, "read the package lists of the build roots' snapshots and rewrite testdata/roots; needs the network")
@@ -37,42 +37,6 @@ func rootCandidates() []string {
 
 func rootsFixture(codename, arch string) string {
 	return filepath.Join("testdata", "roots", codename+"-"+arch+".txt")
-}
-
-// packageIndex reads the names a Packages index lists, and the virtual
-// names exactly one of its packages provides, which apt installs that
-// package for.
-func packageIndex(r io.Reader) (map[string]bool, error) {
-	have := map[string]bool{}
-	providers := map[string]map[string]bool{}
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 1<<20), 16<<20)
-	current := ""
-	for sc.Scan() {
-		line := sc.Text()
-		switch {
-		case strings.HasPrefix(line, "Package: "):
-			current = strings.TrimSpace(strings.TrimPrefix(line, "Package: "))
-			have[current] = true
-		case strings.HasPrefix(line, "Provides: "):
-			for _, p := range strings.Split(strings.TrimPrefix(line, "Provides: "), ",") {
-				name, _, _ := strings.Cut(strings.TrimSpace(p), " ")
-				if providers[name] == nil {
-					providers[name] = map[string]bool{}
-				}
-				providers[name][current] = true
-			}
-		}
-	}
-	if err := sc.Err(); err != nil {
-		return nil, err
-	}
-	for name, by := range providers {
-		if !have[name] && len(by) == 1 {
-			have[name] = true
-		}
-	}
-	return have, nil
 }
 
 // writeRootFixtures reads the main Packages index of every release's
@@ -105,7 +69,7 @@ func writeRootFixtures(t *testing.T) {
 				resp.Body.Close()
 				t.Fatal(err)
 			}
-			have, err := packageIndex(gz)
+			have, err := debian.ReadIndex(gz)
 			resp.Body.Close()
 			if err != nil {
 				t.Fatal(err)
@@ -180,19 +144,6 @@ func TestRootPackagesExist(t *testing.T) {
 			if ok && !slices.Contains(installed, actual) {
 				t.Errorf("%s needs %s, which the Debian %s build root doesn't install", what, actual, d.Version)
 			}
-		}
-	}
-}
-
-func TestPackageIndex(t *testing.T) {
-	index := "Package: libfoo-dev\nProvides: libfoo-api\n\nPackage: one\nProvides: virtual-a, shared (= 1)\n\nPackage: two\nProvides: shared\n"
-	have, err := packageIndex(strings.NewReader(index))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, want := range map[string]bool{"libfoo-dev": true, "one": true, "libfoo-api": true, "virtual-a": true, "shared": false, "nothing": false} {
-		if have[name] != want {
-			t.Errorf("%s: %v, want %v", name, have[name], want)
 		}
 	}
 }
