@@ -81,7 +81,9 @@ function RoutesInUse() {
                 </span>
               )}
             </TableCell>
-            <TableCell>{r.interface ? <Mono>{r.interface}</Mono> : null}</TableCell>
+            <TableCell>
+              {r.interface ? <Mono className="whitespace-nowrap">{r.interface}</Mono> : null}
+            </TableCell>
             <TableCell className="tabular-nums">{r.metric ?? 0}</TableCell>
             <TableCell>
               {intl.formatMessage(m("network.routing.table_name"), {

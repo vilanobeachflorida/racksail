@@ -90,7 +90,7 @@ function Inventory({ onConfigure }: { onConfigure: (iface: InventoryInterface) =
             <TableRow key={iface.name}>
               <TableCell>
                 <div className="flex flex-col gap-1">
-                  <Mono className="font-medium text-sm">{iface.name}</Mono>
+                  <Mono className="whitespace-nowrap font-medium text-sm">{iface.name}</Mono>
                   <span className="text-muted-foreground text-xs">
                     {iface.master
                       ? intl.formatMessage(m("network.interfaces.member_of"), {
@@ -130,7 +130,7 @@ function Inventory({ onConfigure }: { onConfigure: (iface: InventoryInterface) =
               </TableCell>
               <TableCell className="text-muted-foreground text-xs">
                 <div className="flex flex-col gap-0.5">
-                  {iface.mac ? <Mono>{iface.mac}</Mono> : null}
+                  {iface.mac ? <Mono className="whitespace-nowrap">{iface.mac}</Mono> : null}
                   <span>
                     {iface.speedMbps
                       ? intl.formatMessage(m("network.interfaces.speed"), {
@@ -364,7 +364,7 @@ function InterfacesScreen() {
               {interfaces.items.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell>
-                    <Mono className="font-medium text-sm">{r.spec.name}</Mono>
+                    <Mono className="whitespace-nowrap font-medium text-sm">{r.spec.name}</Mono>
                   </TableCell>
                   <TableCell>
                     {intl.formatMessage(m("network.interface_type"), { type: r.spec.type })}
@@ -449,7 +449,7 @@ function InterfacesScreen() {
                 <TableRow key={r.id}>
                   <TableCell>
                     <div className="flex flex-col gap-1">
-                      <Mono className="font-medium text-sm">{r.spec.name}</Mono>
+                      <Mono className="whitespace-nowrap font-medium text-sm">{r.spec.name}</Mono>
                       {r.spec.auto ? (
                         <span className="text-muted-foreground text-xs">
                           {intl.formatMessage(m("network.bridges.auto"))}
