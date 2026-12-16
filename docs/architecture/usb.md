@@ -120,7 +120,9 @@ If it doesn't, the server restarts into the image before, with the panel's datab
 
 ### Where images come from
 
-Each release has both images to download, and their files by checksum, which servers update from. Nightly builds have them as well, unless they fail to build, which doesn't hold up a nightly build for installed servers. Once a day the workflow compares the Debian source packages the newest stable and beta images were made from with Debian's security updates. When one of them has a newer version there, it makes the images again with the same Racksail, updates a test server from the last one to the new one, and publishes a release of its own, tagged such as `v1.2.3+20261222`. Installed servers pass those over.
+Each release has both images to download, and their files by checksum, which servers update from. If the images fail to build, the release goes out without them, so installed servers never wait for an image. Once a day the workflow compares the Debian source packages the newest stable and beta images were made from with Debian's security updates. When one of them has a newer version there, it makes the images again with the same Racksail, updates a test server from the last one to the new one, and publishes a release of its own, tagged such as `v1.2.3+20261222`. Installed servers pass those over.
+
+Every server finds updates in GitHub's list of the newest hundred releases, which describes each file of each release, so USB images must not swell it. Only the two newest image releases stay, of the newest stable version and of a newer beta. An image's parts come without signatures of their own, because its signed description has their checksums. Servers read the list in pages, so a long one doesn't keep them from updates.
 
 ## ZFS
 

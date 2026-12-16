@@ -12,11 +12,13 @@
 //	git tag --list 'v*' | go run ./packaging/release previous -version 1.3.0
 //	git tag --list 'v*' | go run ./packaging/release latest -version 1.2.5
 //	go run ./packaging/release checksums -dir dist
+//	go run ./packaging/release to-sign -dir dist
 //	go run ./packaging/release manifest -dir dist -tag v1.2.3 -base-url URL
 //	go run ./packaging/release notes -dir dist -tag v1.2.3
 //	go run ./packaging/release check-pins [-write]
 //	go run ./packaging/release usb-files -dir build/usb-out -out dist [-again]
 //	git tag --list 'v*' | go run ./packaging/release usb-releases
+//	git tag --list 'v*' | go run ./packaging/release usb-old
 //	go run ./packaging/release usb-fixed -sources racksail-usb-amd64-sources.txt
 //	go run ./packaging/release usb-notes -dir dist -tag v1.2.3+20261222 -before FILE
 package main
@@ -48,8 +50,8 @@ func main() {
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: release channel | nightly-version | previous | latest | checksums | manifest | notes | check-pins | " +
-			"usb-files | usb-releases | usb-fixed | usb-notes")
+		return errors.New("usage: release channel | nightly-version | previous | latest | checksums | to-sign | manifest | notes | check-pins | " +
+			"usb-files | usb-releases | usb-old | usb-fixed | usb-notes")
 	}
 	cmd, args := args[0], args[1:]
 	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
@@ -141,6 +143,20 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 		}
 		return os.WriteFile(filepath.Join(*dir, ChecksumsFile), data, 0o644)
 
+	case "to-sign":
+		dir := flags.String("dir", "dist", "the release's directory, with its checksums")
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		names, err := ToSign(*dir)
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			fmt.Fprintln(stdout, name)
+		}
+		return nil
+
 	case "manifest":
 		dir := flags.String("dir", "dist", "the release's directory, with every artifact signed")
 		tag := flags.String("tag", "", "the release's tag, such as v1.2.3")
@@ -217,6 +233,19 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 			return err
 		}
 		return json.NewEncoder(stdout).Encode(append([]USBRelease{}, USBReleases(strings.Fields(string(tags)))...))
+
+	case "usb-old":
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		tags, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+		if err != nil {
+			return err
+		}
+		for _, tag := range USBOld(strings.Fields(string(tags))) {
+			fmt.Fprintln(stdout, tag)
+		}
+		return nil
 
 	case "usb-fixed":
 		sources := flags.String("sources", "", "the list of source packages published with the images")

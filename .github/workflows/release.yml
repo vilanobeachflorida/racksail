@@ -4,10 +4,11 @@ name: Release
 # and every night from main for the nightly channel. Every file is signed
 # keyless with Sigstore by this workflow, which is the identity install.sh
 # and the panel's updater check: release.yml at the version's tag, or at
-# main for nightly builds. Nothing is published until servers running the
-# previous release on the channel, and the newest stable release, upgrade to
-# the new one in a test. Running it by hand on a tag publishes that tag's
-# release again; on main it publishes a nightly build.
+# main for nightly builds. Only the parts of USB images go without, since
+# their signed description has their checksums. Nothing is published until
+# servers running the previous release on the channel, and the newest stable
+# release, upgrade to the new one in a test. Running it by hand on a tag
+# publishes that tag's release again; on main it publishes a nightly build.
 #
 # On main it also looks every night whether Debian has fixed something in
 # the images for USB sticks of the newest stable release and of a newer
@@ -235,11 +236,11 @@ jobs:
     needs: [version, build, iso, usb, upgrade, assistant]
     # A release goes out when the upgrade tests passed, or when there was
     # nothing to upgrade from, and the assistant's scripted evaluation passed.
-    # A nightly build goes out without the images for USB sticks when those
-    # don't build, since installed servers update to it too.
+    # Images for USB sticks that don't build hold nothing up, since installed
+    # servers wait for the release too: it goes out without them, and running
+    # the failed jobs again adds them.
     if: >-
       ${{ !cancelled() && needs.build.result == 'success' && needs.iso.result == 'success'
-      && (needs.usb.result == 'success' || needs.version.outputs.channel == 'nightly')
       && needs.assistant.result == 'success'
       && (needs.upgrade.result == 'success' || needs.upgrade.result == 'skipped') }}
     runs-on: ubuntu-24.04
@@ -282,9 +283,9 @@ jobs:
           cat dist/SHA256SUMS
       - name: Sign
         run: |
-          for file in dist/*; do
-            case $file in *.sigstore.json) continue ;; esac
-            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+          files=$(go run ./packaging/release to-sign -dir dist)
+          for file in $files; do
+            cosign sign-blob --yes --bundle "dist/$file.sigstore.json" "dist/$file"
           done
       - name: Manifest
         run: |
@@ -502,8 +503,9 @@ jobs:
           cat dist/SHA256SUMS
       - name: Sign
         run: |
-          for file in dist/*; do
-            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+          files=$(go run ./packaging/release to-sign -dir dist)
+          for file in $files; do
+            cosign sign-blob --yes --bundle "dist/$file.sigstore.json" "dist/$file"
           done
       - name: Check a signature as servers will
         run: |
@@ -524,13 +526,29 @@ jobs:
             flags+=(--prerelease)
           fi
           gh release create "$NEW" "${flags[@]}" dist/*
-      - name: Keep the newest images of each version
-        env:
+
+  usb-old:
+    name: Delete superseded USB images
+    needs: [usb-fixes, usb-publish]
+    if: ${{ !cancelled() && needs.usb-fixes.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Servers list the hundred newest releases, and only take the
-          # newest image. The list comes newest first.
-          gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -F "$TAG+" | tail -n +4 |
-            while read -r tag; do
-              gh release delete "$tag" --cleanup-tag --yes
-            done
+          # Servers list the hundred newest releases to find those for them,
+          # and only ever take the newest image.
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | select(.draft | not) | select(any(.assets[]; .name == "racksail-usb-amd64-sources.txt")) | .tag_name' >tags
+          go run ./packaging/release usb-old <tags >old
+          while read -r tag; do
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          done <old

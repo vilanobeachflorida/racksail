@@ -11,11 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/updates"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // Names of the files a release carries besides its artifacts.
@@ -187,6 +189,22 @@ func artifacts(dir string) ([]string, error) {
 	return out, nil
 }
 
+// ToSign lists the files of a release that need a signature: all but those
+// of the images for USB sticks, which are checked against the signed
+// description of their image. Servers read a list of releases that names
+// every file of each, so there are no more of them than it takes.
+func ToSign(dir string) ([]string, error) {
+	names, err := artifacts(dir)
+	if err != nil {
+		return nil, err
+	}
+	names = slices.DeleteFunc(names, usb.IsReleaseFile)
+	if _, err := os.Stat(filepath.Join(dir, ChecksumsFile)); err != nil {
+		return nil, fmt.Errorf("the checksums are signed too, so they come first: %w", err)
+	}
+	return append(names, ChecksumsFile), nil
+}
+
 func hashFile(file string) (string, int64, error) {
 	f, err := os.Open(file)
 	if err != nil {
@@ -223,8 +241,9 @@ func Checksums(dir string) ([]byte, error) {
 }
 
 // Manifest describes a release for servers that update themselves and for
-// mirrors: every artifact with its size, checksum and signature bundle, as
-// internal/updates reads it. Artifacts are expected at baseURL/<name>.
+// mirrors: every artifact with its size, checksum and signature bundle, if
+// ToSign lists it, as internal/updates reads it. Artifacts are expected at
+// baseURL/<name>.
 func Manifest(dir, tag, baseURL, notesURL string, published time.Time) (*updates.Release, error) {
 	ch, err := Channel(tag)
 	if err != nil {
@@ -241,11 +260,15 @@ func Manifest(dir, tag, baseURL, notesURL string, published time.Time) (*updates
 		if err != nil {
 			return nil, err
 		}
-		bundle := name + BundleSuffix
-		if _, err := os.Stat(filepath.Join(dir, bundle)); err != nil {
-			return nil, fmt.Errorf("%s has no signature bundle %s; sign every artifact before writing the manifest", name, bundle)
+		asset := updates.Asset{Name: name, URL: baseURL + "/" + name, Size: size, SHA256: sum}
+		if !usb.IsReleaseFile(name) {
+			bundle := name + BundleSuffix
+			if _, err := os.Stat(filepath.Join(dir, bundle)); err != nil {
+				return nil, fmt.Errorf("%s has no signature bundle %s; sign every artifact before writing the manifest", name, bundle)
+			}
+			asset.Bundle = baseURL + "/" + bundle
 		}
-		rel.Assets = append(rel.Assets, updates.Asset{Name: name, URL: baseURL + "/" + name, Size: size, SHA256: sum, Bundle: baseURL + "/" + bundle})
+		rel.Assets = append(rel.Assets, asset)
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		if _, ok := rel.Binary(arch); !ok {

@@ -31,7 +31,7 @@ Every release is on [GitHub Releases](https://github.com/vilanobeachflorida/rack
 - `SHA256SUMS`, with the checksum of every file
 - `release.json`, which lists every file with its size, checksum and signature, for the panel and for mirrors
 
-Every file is signed keyless with Sigstore by Racksail's release workflow, and the signature is the `.sigstore.json` file next to it. The panel, the install script and anyone else can check that a file came from that workflow at that release's tag:
+Every file is signed keyless with Sigstore by Racksail's release workflow, and the signature is the `.sigstore.json` file next to it. Only the parts of the images for USB sticks have none: `racksail-usb-amd64.json` and `racksail-usb-amd64-firmware.json`, which are signed, have their checksums. The panel, the install script and anyone else can check that a file came from that workflow at that release's tag:
 
 ```sh
 cosign verify-blob \

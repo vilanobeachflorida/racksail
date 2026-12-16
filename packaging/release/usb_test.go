@@ -87,11 +87,28 @@ func TestUSBFiles(t *testing.T) {
 		"racksail-1.2.3-amd64-usb.img.xz", "racksail-1.2.3-amd64-usb-firmware.img.xz",
 		usb.ReleaseImage("amd64", false), usb.ReleaseImage("amd64", true), SourcesFile,
 	}
+	signed := append(slices.Clone(want), ChecksumsFile)
 	for _, f := range image.Files() {
 		want = append(want, usb.ReleaseFile("amd64", f))
 	}
 	if len(names) != len(want)+1 {
 		t.Errorf("the release has %v", names)
+	}
+
+	// Servers check those files against the description, which is signed.
+	if err := run(t.Context(), []string{"to-sign", "-dir", out}, nil, &printed); err == nil {
+		t.Error("the files to sign are known without the checksums")
+	}
+	if err := run(t.Context(), []string{"checksums", "-dir", out}, nil, &printed); err != nil {
+		t.Fatal(err)
+	}
+	printed.Reset()
+	if err := run(t.Context(), []string{"to-sign", "-dir", out}, nil, &printed); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(signed)
+	if got := slices.Sorted(strings.Lines(printed.String())); strings.Join(got, "") != strings.Join(signed, "\n")+"\n" {
+		t.Errorf("the release signs %q, not %q", got, signed)
 	}
 	for _, name := range want {
 		if !slices.Contains(names, name) {
@@ -154,6 +171,28 @@ func TestUSBReleases(t *testing.T) {
 	out.Reset()
 	if err := run(t.Context(), []string{"usb-releases"}, strings.NewReader(""), &out); err != nil || out.String() != "[]\n" {
 		t.Errorf("without releases the command printed %q, %v", out.String(), err)
+	}
+}
+
+// Superseded images go, and nothing else does.
+func TestUSBOld(t *testing.T) {
+	for name, c := range map[string]struct{ tags, want string }{
+		"nothing released":   {"catalog v1.3.0-alpha.nightly.20261215.7", ""},
+		"nothing made again": {"v1.2.2 v1.2.3 v1.2.3-rc.1", ""},
+		"two of one":         {"v1.2.3 v1.2.3+20261218 v1.2.3+20261222", ""},
+		"more of one":        {"v1.2.3+20261222 v1.2.3 v1.2.3+20261218 v1.2.3+20270104 v1.2.3+20261230", "v1.2.3+20261218 v1.2.3+20261222"},
+		"another release":    {"v1.2.4 v1.2.3 v1.2.3+20261218 v1.2.3+20261222", "v1.2.3+20261218 v1.2.3+20261222"},
+		"a beta of the next": {"v1.2.3 v1.2.3+20261218 v1.3.0-beta.1 v1.3.0-beta.1+20261218 v1.3.0-beta.2 v1.3.0-beta.2+20261222", "v1.3.0-beta.1+20261218"},
+		"the beta came out":  {"v1.3.0 v1.3.0-beta.2 v1.3.0-beta.2+20261222", "v1.3.0-beta.2+20261222"},
+		"not a day":          {"v1.2.3 v1.2.2+build.7 1.2.2+20261222", ""},
+	} {
+		if got := strings.Join(USBOld(strings.Fields(c.tags)), " "); got != c.want {
+			t.Errorf("%s: %q, not %q", name, got, c.want)
+		}
+	}
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"usb-old"}, strings.NewReader("v1.2.4\nv1.2.3\nv1.2.3+20261222\n"), &out); err != nil || out.String() != "v1.2.3+20261222\n" {
+		t.Errorf("the command printed %q, %v", out.String(), err)
 	}
 }
 

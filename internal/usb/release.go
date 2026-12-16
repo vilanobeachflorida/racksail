@@ -1,6 +1,10 @@
 package usb
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
+)
 
 // A release has the files of its image apart, so that a server only
 // downloads what its stick lacks: the description, and each file under a
@@ -25,6 +29,13 @@ func ReleaseFile(arch string, f File) string {
 	}
 	return releasePrefix(arch) + f.Name + "-" + f.SHA256[:12]
 }
+
+var releaseFilePattern = lazyregexp.New(`^racksail-usb-[a-z0-9]+-[a-z]+-[0-9a-f]{12}(\.squashfs)?$`)
+
+// IsReleaseFile reports whether a file of a release is one that ReleaseFile
+// names. The description of its image has its checksum, and is signed, so
+// it needs no signature of its own.
+func IsReleaseFile(name string) bool { return releaseFilePattern.MatchString(name) }
 
 // Files lists all the files of an image, by the names PutImage looks for
 // them under.

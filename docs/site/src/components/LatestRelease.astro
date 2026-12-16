@@ -117,7 +117,7 @@ const releases = `https://github.com/${repository}/releases`;
 
   async function fill(box: HTMLElement) {
     const repository = box.dataset.repository;
-    const answer = await fetch(`https://api.github.com/repos/${repository}/releases?per_page=20`, {
+    const answer = await fetch(`https://api.github.com/repos/${repository}/releases?per_page=30`, {
       headers: { Accept: "application/vnd.github+json" },
     });
     if (!answer.ok) return;

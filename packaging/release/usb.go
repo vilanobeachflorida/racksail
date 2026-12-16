@@ -190,6 +190,33 @@ func USBReleases(tags []string) []USBRelease {
 	return out
 }
 
+// USBOld lists, among the tags of all releases, those with nothing but
+// images that no server needs any more. The two newest stay of each release
+// whose images are kept up to date: the newest, and the one before for
+// servers that found it just before that came out.
+func USBOld(tags []string) []string {
+	kept := map[string]bool{}
+	for _, r := range USBReleases(tags) {
+		kept[r.Tag] = true
+	}
+	again := map[string][]string{}
+	for _, tag := range tags {
+		if name, day, ok := strings.Cut(tag, "+"); ok && strings.HasPrefix(tag, "v") && dateFormat.MatchString(day) {
+			again[name] = append(again[name], tag)
+		}
+	}
+	var out []string
+	for name, list := range again {
+		slices.Sort(list)
+		if kept[name] {
+			list = list[:max(len(list)-2, 0)]
+		}
+		out = append(out, list...)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Fix is a package Debian has fixed.
 type Fix struct {
 	Source, From, To string

@@ -277,6 +277,21 @@ func TestManifest(t *testing.T) {
 		t.Errorf("round trip = %+v, %v", back, err)
 	}
 
+	// Files of images have their checksums in their description.
+	const layer = "racksail-usb-amd64-debian-0123456789ab.squashfs"
+	if err := os.WriteFile(filepath.Join(dir, layer), []byte("a layer"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rel, err = Manifest(dir, "v1.2.3", "https://example.com", "", published)
+	if err != nil || len(rel.Assets) != 7 {
+		t.Fatalf("with a layer of an image: %+v, %v", rel, err)
+	}
+	for _, a := range rel.Assets {
+		if (a.Bundle == "") != (a.Name == layer) {
+			t.Errorf("%s is signed by %q", a.Name, a.Bundle)
+		}
+	}
+
 	if _, err := Manifest(writeRelease(t, false), "v1.2.3", "https://example.com", "", published); err == nil {
 		t.Error("a manifest of unsigned artifacts must fail")
 	}
