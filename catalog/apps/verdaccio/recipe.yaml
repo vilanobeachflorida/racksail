@@ -3,7 +3,7 @@ kind: app
 id: verdaccio
 name: Verdaccio
 # renovate: datasource=docker depName=verdaccio/verdaccio
-version: "7.1.3"
+version: "7.2.0"
 summary: "Your own npm registry: private packages for your team, and a quick local copy of the public ones."
 description: >-
   Verdaccio is a registry for npm, Yarn and pnpm on your own server. You publish private packages to it, and
@@ -55,8 +55,8 @@ resources:
       name: verdaccio
       description: Verdaccio npm registry
       # renovate: datasource=docker depName=verdaccio/verdaccio
-      image: verdaccio/verdaccio:7.1.3
-      digest: sha256:f11a75a4fbdcde2fc515b7e8ab77ce0d18844788ee2988dd7c374322c49b3750
+      image: verdaccio/verdaccio:7.2.0
+      digest: sha256:246ec50392b5c89f78fd1b8670d047d264ee1ea392963b1b970309e57ece8b5a
       updates: {policy: manual}
       # The image's own settings let anyone register and anyone read every
       # package, so a new Verdaccio gets settings that do neither, and the
