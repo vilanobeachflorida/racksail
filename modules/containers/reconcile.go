@@ -746,14 +746,15 @@ func (m *Module) webState(ctx context.Context, owner store.ID, w *AppWeb, mode s
 		ws.Local = fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, port, w.Path)
 	}
 	if w.Publish {
-		m.published(ctx, ws, owner, "web")
+		m.published(ctx, ws, owner, "web", w.Path)
 	}
 	return ws
 }
 
-// published fills in where the edge serves a publication of an owner, or
-// why it doesn't, in words the screens translate.
-func (m *Module) published(ctx context.Context, ws *WebState, owner store.ID, name string) {
+// published fills in where the edge serves a publication of an owner, with
+// the path its pages start at, or why it doesn't, in words the screens
+// translate.
+func (m *Module) published(ctx context.Context, ws *WebState, owner store.ID, name, start string) {
 	svc := m.services()
 	if svc == nil {
 		return
@@ -774,7 +775,7 @@ func (m *Module) published(ctx context.Context, ws *WebState, owner store.ID, na
 	}
 	for _, p := range pubs {
 		if p.Name == name {
-			ws.URL = "https://" + p.Host + p.Path
+			ws.URL = "https://" + p.Host + start
 			return
 		}
 	}
@@ -1151,7 +1152,7 @@ func (m *Module) stackWebState(ctx context.Context, owner store.ID, service stri
 		ws.Local = fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, w.LocalPort, w.Path)
 	}
 	if w.Publish {
-		m.published(ctx, ws, owner, publicationName(service))
+		m.published(ctx, ws, owner, publicationName(service), w.Path)
 	}
 	return ws
 }

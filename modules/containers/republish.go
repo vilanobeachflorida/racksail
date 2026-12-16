@@ -59,8 +59,9 @@ func (r *republishTries) forget(id store.ID) {
 	delete(r.tried, id)
 }
 
-// unpublished reports whether the edge serves none of some of the
-// publications an owner asks for.
+// unpublished reports whether the edge doesn't serve some of the
+// publications an owner asks for, or only a part of one: they were once
+// published at the path their pages start at alone.
 func unpublished(ctx context.Context, edge capabilities.EdgePublishing, rd store.Reader, owner store.ID, want []capabilities.EdgePublication) (bool, error) {
 	if len(want) == 0 {
 		return false, nil
@@ -70,7 +71,7 @@ func unpublished(ctx context.Context, edge capabilities.EdgePublishing, rd store
 		return false, err
 	}
 	for _, w := range want {
-		if !slices.ContainsFunc(have, func(p capabilities.EdgePublication) bool { return p.Name == w.Name }) {
+		if !slices.ContainsFunc(have, func(p capabilities.EdgePublication) bool { return p.Name == w.Name && p.Path == w.Path }) {
 			return true, nil
 		}
 	}

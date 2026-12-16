@@ -176,12 +176,15 @@ func appPublications(s AppSpec) []capabilities.EdgePublication {
 	if s.Network.Mode == NetworkHost {
 		port = w.Port
 	}
-	return []capabilities.EdgePublication{publication("web", w.Host, w.Path, port, w.Scheme, w.Access, w.HealthPath)}
+	return []capabilities.EdgePublication{publication("web", w.Host, port, w.Scheme, w.Access, w.HealthPath)}
 }
 
-func publication(name, host, path string, port uint16, scheme, access, health string) capabilities.EdgePublication {
+// publication serves a web interface through the edge, and all of it: the
+// path its pages start at is where people open it, while what those pages
+// load may be anywhere on the host.
+func publication(name, host string, port uint16, scheme, access, health string) capabilities.EdgePublication {
 	p := capabilities.EdgePublication{
-		Name: name, Host: host, Path: path, Access: capabilities.EdgeAccess(access), HealthPath: health,
+		Name: name, Host: host, Access: capabilities.EdgeAccess(access), HealthPath: health,
 		Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: fmt.Sprintf("127.0.0.1:%d", port), TLS: scheme == "https"},
 	}
 	if p.Access == "" {
@@ -196,7 +199,7 @@ func stackPublications(s StackSpec) []capabilities.EdgePublication {
 	var out []capabilities.EdgePublication
 	for _, w := range s.Web {
 		if port := webPort(p, w); w.Publish && port != 0 {
-			out = append(out, publication(publicationName(w.Service), w.Host, w.Path, port, w.Scheme, w.Access, w.HealthPath))
+			out = append(out, publication(publicationName(w.Service), w.Host, port, w.Scheme, w.Access, w.HealthPath))
 		}
 	}
 	return out

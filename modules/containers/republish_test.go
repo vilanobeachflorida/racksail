@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -68,6 +69,59 @@ func TestPublishesAgainWhatTheEdgeLost(t *testing.T) {
 	if after := changesOf(t, e.Services.Pipeline, app); after != before {
 		t.Errorf("%d more changes of what is published", after-before)
 	}
+}
+
+// What an interface's pages load isn't below the path they start at, so the
+// edge serves the whole of it, and the path is only where it is opened. One
+// that was published at that path alone is published again.
+func TestWebInterfacesArePublishedWhole(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	m := moduleOf(t, e)
+	app := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{
+		Name: "plex", Image: "plexinc/pms-docker:1.43",
+		Web: &AppWeb{Port: 32400, Path: "/web", Publish: true, Access: AccessPublic, Host: "media.example.com"},
+	}, nil)
+	stack := create(t, e, StackKind.Name(), store.ServerScope(), StackSpec{
+		Name: "wiki", Compose: "services:\n  app:\n    image: ghcr.io/example/wiki:1\n",
+		Web: []StackWeb{{Service: "app", Port: 3000, Path: "/", Publish: true, Access: AccessPublic, Host: "wiki.example.com"}},
+	}, nil)
+	check := func(when string) {
+		t.Helper()
+		for id, host := range map[store.ID]string{app: "media.example.com", stack: "wiki.example.com"} {
+			if pubs, err := f.edge.Publications(ctx, e.Store, id); err != nil || len(pubs) != 1 || pubs[0].Host != host || pubs[0].Path != "" {
+				t.Errorf("%s, %s is published as %+v, %v", when, host, pubs, err)
+			}
+		}
+		a, err := AppKind.Get(ctx, e.Store, app)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := StackKind.Get(ctx, e.Store, stack)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Status.Web == nil || a.Status.Web.URL != "https://media.example.com/web" || len(s.Status.Web) != 1 || s.Status.Web[0].URL != "https://wiki.example.com/" {
+			t.Errorf("%s, they are opened at %+v and %+v", when, a.Status.Web, s.Status.Web)
+		}
+	}
+	check("at first")
+	pubs, err := f.edge.Publications(ctx, e.Store, app)
+	if err != nil || len(pubs) != 1 {
+		t.Fatalf("the app's publications: %+v, %v", pubs, err)
+	}
+	pubs[0].Path = "/web"
+	if _, err := f.edge.Publish(ctx, e.Store, capabilities.PublishRequest{
+		Owner: capabilities.Owner{ID: app, Kind: AppKind.Name(), Scope: store.ServerScope()}, Publications: pubs,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.republish(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	check("published again")
 }
 
 // changesOf counts the change sets that changed a resource.
