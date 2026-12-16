@@ -49,12 +49,6 @@ func simDone(context.Context, *sim.Machine, system.Command) (system.Output, erro
 	return system.Output{}, nil
 }
 
-// simInstalled reports whether a package is installed on the machine.
-func simInstalled(ctx context.Context, m *sim.Machine, name string) bool {
-	pkgs, err := m.Backend().Packages.Installed(ctx, name)
-	return err == nil && len(pkgs) > 0
-}
-
 // simUPSNames are the UPSes ups.conf lists.
 func simUPSNames(ctx context.Context, m *sim.Machine) []string {
 	data, err := m.Backend().Files.ReadFile(ctx, nutDir+"/"+upsConf, 1<<20)
@@ -74,9 +68,6 @@ func simUPSNames(ctx context.Context, m *sim.Machine) []string {
 
 // simUpsc answers for a UPS on line power, fully charged.
 func simUpsc(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	if !simInstalled(ctx, m, "nut") {
-		return system.Output{}, fmt.Errorf("%s: %w", cmd.Path, system.ErrNotFound)
-	}
 	if len(cmd.Args) != 1 {
 		return simExit(1, "Error: give the UPS as name@host")
 	}
@@ -184,9 +175,6 @@ func simNetworkctl(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 // simWG answers wg show <interface> dump from the interface's key and
 // netdev: its peers have never connected.
 func simWG(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	if !simInstalled(ctx, m, "wireguard-tools") {
-		return system.Output{}, fmt.Errorf("%s: %w", cmd.Path, system.ErrNotFound)
-	}
 	if len(cmd.Args) != 3 || cmd.Args[0] != "show" || cmd.Args[2] != "dump" {
 		return simExit(1, "Usage: wg show <interface> dump")
 	}
@@ -214,9 +202,6 @@ func simWG(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Outp
 // simSensors answers sensors -j for a small server: a CPU with two cores,
 // an NVMe drive and a board with two fans.
 func simSensors(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	if !simInstalled(ctx, m, "lm-sensors") {
-		return system.Output{}, fmt.Errorf("%s: %w", cmd.Path, system.ErrNotFound)
-	}
 	out := `{
   "coretemp-isa-0000": {"Adapter": "ISA adapter",
     "Package id 0": {"temp1_input": 48.0, "temp1_max": 80.0, "temp1_crit": 100.0, "temp1_crit_alarm": 0.0},

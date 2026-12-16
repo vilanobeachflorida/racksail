@@ -86,7 +86,7 @@ func TestRendering(t *testing.T) {
 // simulation, which takes what the panel writes.
 func TestSimulatedMbsync(t *testing.T) {
 	ctx := context.Background()
-	m := sim.New(sim.Options{})
+	m := sim.New(sim.Options{Packages: []string{"isync"}})
 	t.Cleanup(func() { _ = m.Close() })
 	if _, err := agent.EnsureUser.Call(ctx, agent.NewLocal(m.Backend(), nil), agent.EnsureUserInput{
 		Name: User, System: true, Home: "/nonexistent", Locked: true,
@@ -557,7 +557,7 @@ func TestReadBudget(t *testing.T) {
 // reads next; a link is never read through.
 func TestReadsInTurns(t *testing.T) {
 	ctx := context.Background()
-	m := sim.New(sim.Options{})
+	m := sim.New(sim.Options{Packages: []string{"sshpass"}})
 	t.Cleanup(func() { _ = m.Close() })
 	client := agent.NewLocal(m.Backend(), nil)
 	if _, err := agent.EnsureUser.Call(ctx, client, agent.EnsureUserInput{Name: User, System: true, Home: "/nonexistent", Locked: true}, agent.CallOptions{}); err != nil {

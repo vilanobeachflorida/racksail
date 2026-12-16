@@ -1120,6 +1120,20 @@ func TestOSRunner(t *testing.T) {
 	if _, err := r.Run(ctx, system.Command{Path: "/bin/echo", StdoutRate: 1024}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("an output rate without a writer: %v", err)
 	}
+
+	// A program that isn't on the server is told from anything else that
+	// isn't there, and from one that can't be started.
+	gone := filepath.Join(dir, "gone")
+	_, err = r.Run(ctx, system.Command{Path: gone})
+	if !errors.Is(err, system.ErrNotInstalled) || errors.Is(err, system.ErrNotFound) || err.Error() != gone+": not installed" {
+		t.Errorf("a program that isn't there: %v", err)
+	}
+	if err := r.Stream(ctx, system.Command{Path: gone}, strings.NewReader(""), io.Discard); !errors.Is(err, system.ErrNotInstalled) {
+		t.Errorf("a stream of a program that isn't there: %v", err)
+	}
+	if _, err := r.Run(ctx, system.Command{Path: in}); err == nil || errors.Is(err, system.ErrNotInstalled) {
+		t.Errorf("a file that isn't a program: %v", err)
+	}
 }
 
 // failingWriter fails every write, as a full disk does.

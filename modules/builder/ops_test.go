@@ -285,6 +285,9 @@ func TestRecipesTheRegistryLacksAreBuiltHere(t *testing.T) {
 		t.Fatalf("state %s", preview.State)
 	}
 
+	if err := m.Backend().Packages.Install(ctx, system.PackageRequest{Name: "mmdebstrap"}); err != nil {
+		t.Fatal(err)
+	}
 	limits := BuildInput{Recipe: c, Arch: AMD64, Jobs: 2, MemoryMB: 1024, Minutes: 30}
 	if _, err := Build.Call(ctx, client, limits, agent.CallOptions{}); !ErrNoRoot.Is(err) {
 		t.Fatalf("a build without its root: %v", err)
@@ -616,7 +619,7 @@ func TestCleanupRemovesSourcesButNotWhatABuildUses(t *testing.T) {
 	// The machine's clock runs behind while the build's work directory is
 	// made, so it is old enough to be a leftover once the build is gone.
 	var behind atomic.Int64
-	m := sim.New(sim.Options{Clock: func() time.Time { return time.Now().Add(-time.Duration(behind.Load())) }})
+	m := sim.New(sim.Options{Packages: []string{"mmdebstrap"}, Clock: func() time.Time { return time.Now().Add(-time.Duration(behind.Load())) }})
 	client := agent.NewLocal(m.Backend(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	files := m.Backend().Files
 	c := content(RecipeSpec{Runtime: PHP, Version: "7.4", Extensions: []RecipeExtension{{Name: "redis"}}})

@@ -56,6 +56,8 @@ func (m *Module) installSteps(ctx context.Context, rd store.Reader, ref ServerRe
 			steps = append(steps, StopDistroUnit.Step(DistroUnitInput{Unit: "mariadb.service"}))
 		case engineMemcached:
 			steps = append(steps, StopDistroUnit.Step(DistroUnitInput{Unit: "memcached.service"}))
+		case engineValkey:
+			steps = append(steps, StopDistroUnit.Step(DistroUnitInput{Unit: "valkey-server.service"}))
 		}
 		return steps, nil
 	case sourcePGDG:

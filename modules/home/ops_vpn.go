@@ -396,7 +396,7 @@ var ReadWireGuard = agent.Register(agent.Def[InterfaceInput, WireGuardState]{
 		}
 		out, err := env.System.Exec.Run(ctx, system.Command{Path: progWG, Args: []string{"show", in.Interface, "dump"}, Timeout: 15 * time.Second})
 		if err != nil {
-			if errors.Is(err, system.ErrNotFound) {
+			if errors.Is(err, system.ErrNotInstalled) {
 				return WireGuardState{Up: true}, nil
 			}
 			return WireGuardState{}, fmt.Errorf("wg show %s: %s", in.Interface, exitMessage(err))

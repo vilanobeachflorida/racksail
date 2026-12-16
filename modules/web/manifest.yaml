@@ -141,6 +141,16 @@ upstream:
       type: debian
       packages: [apache2]
     install: When the first site needs .htaccess support; it runs per account behind the edge.
+  - id: acl
+    name: ACL utilities
+    license: GPL-2.0-or-later
+    homepage: https://savannah.nongnu.org/projects/acl/
+    source:
+      type: debian
+      packages: [acl]
+    install: >-
+      When the first site with files the web server reads itself is created. They let the web server read those
+      files alone, and nothing else of the account's.
   - id: git
     name: Git
     license: GPL-2.0-only

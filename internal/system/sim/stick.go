@@ -179,9 +179,10 @@ func (m *Machine) seedStick(now time.Time) {
 	m.facts.Stick = &system.StickFact{UUID: stickUUID}
 	m.disks[0].System, m.disks[0].Partitions = false, nil
 	m.disks = append(m.disks, stickDisk())
-	// What manages pools comes with the image; the rest of it is installed
-	// when a module wants it, as on every server.
-	for _, name := range []string{"mdadm", "mergerfs", "snapraid", "smartmontools", "hd-idle", "cryptsetup-bin"} {
+	// What manages pools comes with the image, and what packs the layers a
+	// server adds to it; the rest is installed when a module wants it, as on
+	// every server.
+	for _, name := range []string{"mdadm", "mergerfs", "snapraid", "smartmontools", "hd-idle", "cryptsetup-bin", "squashfs-tools"} {
 		m.packages[name] = catalogEntry(name).pkg(name, m.facts.Arch)
 	}
 	m.btrfsFS, m.subvols = map[string]*btrfsFS{}, map[string]*system.Subvolume{}

@@ -60,6 +60,7 @@ func TestAnnouncingOps(t *testing.T) {
 	ctx := context.Background()
 	m, c := newSim(t)
 	install(t, c, "avahi-daemon")
+	install(t, c, pythonPackage)
 	in := BonjourInput{TimeMachine: []string{"Backups"}}
 	for i, want := range []bool{true, false} {
 		res, err := ApplyBonjour.Call(ctx, c, in, agent.CallOptions{})

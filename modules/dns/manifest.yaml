@@ -35,7 +35,7 @@ upstream:
     homepage: https://www.knot-dns.cz/
     source:
       type: debian
-      packages: [knot]
+      packages: [knot, knot-dnssecutils]
       verification: Debian's signed archive.
     install: "When the first zone is created; it answers on the server's addresses and signs zones automatically."
   - id: unbound

@@ -406,11 +406,11 @@ var InstallRelease = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 
 // distroUnits are the units Debian's packages start a server of their own
 // with, which Racksail keeps stopped: every server is one of its units.
-var distroUnits = []string{"mariadb.service", "memcached.service"}
+var distroUnits = []string{"mariadb.service", "memcached.service", "valkey-server.service"}
 
 // DistroUnitInput names one of them.
 type DistroUnitInput struct {
-	Unit string `json:"unit" enum:"mariadb.service,memcached.service" doc:"The unit the package started"`
+	Unit string `json:"unit" enum:"mariadb.service,memcached.service,valkey-server.service" doc:"The unit the package started"`
 }
 
 // Validate implements agent.Input.

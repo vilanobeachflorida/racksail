@@ -37,6 +37,7 @@ func init() {
 	// which Racksail stops: every server is one of its units.
 	agent.AllowUnit("mariadb.service")
 	agent.AllowUnit("memcached.service")
+	agent.AllowUnit("valkey-server.service")
 	agent.AllowUnit("postgresql.service")
 	agent.AllowUnit("postgresql@*.service")
 }

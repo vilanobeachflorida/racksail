@@ -106,7 +106,7 @@ func (r *previewReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	steps, err := r.planRun(ctx, c, p)
+	steps, err := r.planRun(ctx, req.Read, c, p)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -123,7 +123,7 @@ func (r *previewReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 
 // planRun plans what keeps the preview running: its directories, its
 // configuration and its web process.
-func (r *previewReconciler) planRun(ctx context.Context, c *siteConfig, p *store.Object[PreviewSpec, PreviewStatus]) ([]agent.Step, error) {
+func (r *previewReconciler) planRun(ctx context.Context, rd store.Reader, c *siteConfig, p *store.Object[PreviewSpec, PreviewStatus]) ([]agent.Step, error) {
 	out, _, err := r.site.m.render(ctx, c)
 	if err != nil {
 		return nil, err
@@ -142,7 +142,11 @@ func (r *previewReconciler) planRun(ctx context.Context, c *siteConfig, p *store
 		steps = append(steps, agent.WriteFile.Step(agent.WriteFileInput{Path: f.Path, Content: f.Content, Mode: agent.Mode(f.Mode), Owner: system.Owner{Group: f.Group}}))
 	}
 	if readsFiles(c) {
-		steps = append(steps, EnsureEdgeAccess.Step(EdgeAccessInput{Site: c.siteDir()}))
+		access, err := r.site.m.edgeAccess(ctx, rd, c.siteDir())
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, access...)
 	}
 	units := slices.Sorted(maps.Keys(out.Units))
 	for _, name := range units {

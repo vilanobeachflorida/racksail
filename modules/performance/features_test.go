@@ -759,6 +759,12 @@ func TestMeasuringASite(t *testing.T) {
 // simulated server.
 func TestMeasuringServers(t *testing.T) {
 	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.Machine.Backend().Packages.Install(ctx, system.PackageRequest{Name: "mariadb-server"}, system.PackageRequest{Name: "valkey-server"}); err != nil {
+		t.Fatal(err)
+	}
+	// PostgreSQL's client comes from a repository of its own.
+	e.Machine.SetProgram(progPsql, simPsql)
 	main := e.server(t, store.ServerScope(), serverSpec{Name: "main", Engine: engineMariaDB, Version: "11.8"})
 	cache := e.server(t, e.scope, serverSpec{Name: "cache-1", Engine: engineValkey, Version: "8.1"})
 	pg := e.server(t, store.ServerScope(), serverSpec{Name: "reports", Engine: enginePostgreSQL, Version: "17"})
@@ -771,7 +777,6 @@ func TestMeasuringServers(t *testing.T) {
 	}
 	e.clock.Add(5 * time.Minute)
 	e.round(t)
-	ctx := context.Background()
 	for _, id := range []store.ID{main.ID, cache.ID, pg.ID} {
 		f := e.findings(t, id)
 		if f.State != stateMeasured {

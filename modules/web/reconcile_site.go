@@ -18,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -354,6 +355,16 @@ func readsFiles(c *siteConfig) bool {
 	return c.Stack == StackStatic || c.Stack == StackPHP || len(c.Static) > 0
 }
 
+// edgeAccess plans what lets the edge read a site's files. Few servers have
+// the tools that set access control lists, so they are installed first.
+func (m *Module) edgeAccess(ctx context.Context, rd store.Reader, site SiteDir) ([]agent.Step, error) {
+	steps, err := modules.InstallSteps(ctx, rd, m.Manifest(), "acl", modules.Install{})
+	if err != nil {
+		return nil, err
+	}
+	return append(steps, EnsureEdgeAccess.Step(EdgeAccessInput{Site: site})), nil
+}
+
 // Plan implements reconcile.Reconciler.
 func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
 	obj, err := Site.Decode(req.Resource)
@@ -419,7 +430,11 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 		steps = append(steps, WriteSecretFile.Titled("Write the site's deploy key", SecretFileInput{Path: path.Join(c.Dir, ".racksail", "deploy_key"), Content: data, Account: c.Account}))
 	}
 	if readsFiles(c) {
-		steps = append(steps, EnsureEdgeAccess.Step(EdgeAccessInput{Site: site}))
+		access, err := r.m.edgeAccess(ctx, req.Read, site)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		steps = append(steps, access...)
 	}
 	if c.Source != SourceDirect && c.Release != "" {
 		steps = append(steps, SwitchRelease.Titled("Make release "+c.Release+" live", SwitchInput{Site: site, Release: c.Release, IfReady: true}))

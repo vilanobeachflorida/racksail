@@ -20,11 +20,7 @@ import (
 // running, and an agent to call.
 func installed(t *testing.T) (*sim.Machine, *agent.Local) {
 	t.Helper()
-	m := sim.New(sim.Options{})
-	ctx := context.Background()
-	if err := m.Backend().Packages.Install(ctx, system.PackageRequest{Name: "knot"}, system.PackageRequest{Name: "unbound"}); err != nil {
-		t.Fatal(err)
-	}
+	m := sim.New(sim.Options{Packages: []string{"knot", "knot-dnssecutils", "unbound"}})
 	return m, agent.NewLocal(m.Backend(), slog.New(slog.DiscardHandler))
 }
 
@@ -322,7 +318,7 @@ func TestSimulatedKnotKeepsItsKeys(t *testing.T) {
 	signed.Zones[0].Policy = "p"
 	serve := func(m *sim.Machine, a *agent.Local) []string {
 		t.Helper()
-		if err := m.Backend().Packages.Install(ctx, system.PackageRequest{Name: "knot"}); err != nil {
+		if err := m.Backend().Packages.Install(ctx, system.PackageRequest{Name: "knot"}, system.PackageRequest{Name: "knot-dnssecutils"}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := PublishZone.Call(ctx, a, PublishZoneInput{Zone: "example.com", Content: string(smallZone())}, agent.CallOptions{}); err != nil {

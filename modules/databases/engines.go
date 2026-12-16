@@ -127,7 +127,7 @@ var engines = []engine{
 	},
 	{
 		ID: engineValkey, Title: "Valkey", Family: capabilities.DatabaseKeyValue, Upstream: "valkey", Port: 6379, Source: sourceDebian,
-		Versions: []engineVersion{{Version: "8.1", Default: true, Packages: []string{"valkey-tools"}}},
+		Versions: []engineVersion{{Version: "8.1", Default: true, Packages: []string{"valkey-server"}}},
 	},
 	{
 		ID: engineMemcached, Title: "Memcached", Family: capabilities.DatabaseKeyValue, Upstream: "memcached", Port: 11211, Source: sourceDebian,

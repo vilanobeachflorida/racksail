@@ -3,11 +3,13 @@ package sim
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/debian"
 )
 
 // Program simulates an external program. It may read and change the
@@ -38,6 +40,19 @@ func (m *Machine) SetProgram(path string, p Program) {
 
 type simExec struct{ m *Machine }
 
+// brings reports whether a program is on the machine: Debian has it on
+// every server, or a package that is installed brings it.
+func (m *Machine) brings(program string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.hasProgram(program)
+}
+
+// hasProgram is brings for a caller that holds m.mu.
+func (m *Machine) hasProgram(program string) bool {
+	return debian.Brings(program, maps.Keys(m.packages))
+}
+
 func (e simExec) Run(ctx context.Context, cmd system.Command) (system.Output, error) {
 	if err := cmd.Validate(); err != nil {
 		return system.Output{}, err
@@ -66,6 +81,9 @@ func (e simExec) Run(ctx context.Context, cmd system.Command) (system.Output, er
 		programsMu.RLock()
 		p, ok = programs[cmd.Path]
 		programsMu.RUnlock()
+		if ok && !m.brings(cmd.Path) {
+			return system.Output{}, fmt.Errorf("%s: %w", cmd.Path, system.ErrNotInstalled)
+		}
 	}
 	if !ok {
 		return system.Output{}, fmt.Errorf("%s: %w", cmd.Path, ErrNotSimulated)

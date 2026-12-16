@@ -16,7 +16,8 @@ import (
 // command.
 type Exec interface {
 	// Run starts the program and waits for it. A non-zero exit status is
-	// returned as an *ExitError together with the output.
+	// returned as an *ExitError together with the output. Without the
+	// program on the server, the error is ErrNotInstalled.
 	Run(ctx context.Context, cmd Command) (Output, error)
 }
 

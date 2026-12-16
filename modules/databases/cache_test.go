@@ -51,6 +51,10 @@ func TestCacheSignIn(t *testing.T) {
 	if err != nil || len(made) < 24 || requirePass("kv") != string(made) {
 		t.Fatalf("the shared server's password: %q, configured %q (%v)", made, requirePass("kv"), err)
 	}
+	te.RequireUnit(t, "racksail-db-kv.service", "active")
+	if st, _ := te.Machine.Backend().Units.Status(ctx, "valkey-server.service"); st.Active() {
+		t.Error("the package's own server still runs")
+	}
 	conn, err := p.Connection(ctx, te.Store, shared)
 	if err != nil || conn.Password != generatedRef(shared) || conn.Port == 0 || conn.Host != "127.0.0.1" {
 		t.Errorf("connecting to the shared server: %+v (%v)", conn, err)

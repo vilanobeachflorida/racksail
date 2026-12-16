@@ -44,6 +44,8 @@ type Options struct {
 	// Stick simulates a server that runs from a USB stick and is new, so
 	// its data has no place yet.
 	Stick bool
+	// Packages are installed already, besides those every server has.
+	Packages []string
 }
 
 // Machine is a simulated server. All methods are safe for concurrent use.
@@ -196,6 +198,16 @@ func New(opts Options) *Machine {
 		rootless:  map[string]time.Time{},
 	}
 	m.seed(opts)
+	if len(opts.Packages) > 0 {
+		var pkgs []system.PackageRequest
+		for _, name := range opts.Packages {
+			pkgs = append(pkgs, system.PackageRequest{Name: name})
+		}
+		if err := (simPackages{m}).Install(context.Background(), pkgs...); err != nil {
+			panic(err) // Debian has no such package
+		}
+		m.calls = nil
+	}
 	if opts.Stick {
 		if err := m.keepImage(); err != nil {
 			panic(err) // what was just made always has a JSON form

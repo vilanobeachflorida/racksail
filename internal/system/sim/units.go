@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"fmt"
 	"path"
 	"sort"
 	"strings"
@@ -333,6 +334,12 @@ func (m *Machine) startUnit(name string) error {
 	case ".service":
 		content, _ := m.unitFile(name)
 		m.logSystemd(name, system.PriorityInfo, "Starting %s...", desc)
+		if program := m.missingProgram(content); program != "" {
+			rt.active, rt.sub = "failed", "failed"
+			m.logSystemd(name, system.PriorityError, "%s: Unable to locate executable '%s': No such file or directory", name, program)
+			m.logSystemd(name, system.PriorityError, "%s: Failed with result 'exit-code'.", name)
+			return fmt.Errorf("starting %s: %s: %w", name, program, system.ErrNotInstalled)
+		}
 		if unitDirective(content, "Type") == "oneshot" {
 			rt.sub, rt.pid = "exited", 0
 			if unitDirective(content, "RemainAfterExit") != "yes" {
@@ -363,6 +370,25 @@ func (m *Machine) startUnit(name string) error {
 		m.logSystemd(name, system.PriorityInfo, "Reached %s.", desc)
 	}
 	return nil
+}
+
+// missingProgram returns the program a service runs when no installed
+// package brings it, so the service can't start. One that may fail, as a
+// dash in front of it says, may be missing too. The caller holds m.mu.
+func (m *Machine) missingProgram(content []byte) string {
+	for _, key := range []string{"ExecStartPre", "ExecStart"} {
+		for _, line := range unitDirectives(content, key) {
+			command := strings.TrimLeft(line, "-@:+!")
+			args := strings.Fields(command)
+			if len(args) == 0 || strings.Contains(strings.TrimSuffix(line, command), "-") {
+				continue
+			}
+			if _, scripted := m.programs[args[0]]; !scripted && !m.hasProgram(args[0]) {
+				return args[0]
+			}
+		}
+	}
+	return ""
 }
 
 // spawn creates the main process of a service. The caller holds m.mu.

@@ -102,7 +102,7 @@ func layerFiles(t *testing.T, layer []byte) []string {
 
 func TestPrebuildsAreBuiltSignedAndPublishedAsServersLookThemUp(t *testing.T) {
 	dir := t.TempDir()
-	m, err := sim.Open(filepath.Join(dir, "machine"), sim.Options{})
+	m, err := sim.Open(filepath.Join(dir, "machine"), sim.Options{Packages: []string{"mmdebstrap"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +303,7 @@ func TestTheCommandRefusesWhatIsntAPopularRecipe(t *testing.T) {
 // The roots the recipes of a job need are made once each, before the
 // job builds in them.
 func TestRootsAreMadeOncePerRelease(t *testing.T) {
-	m := sim.New(sim.Options{})
+	m := sim.New(sim.Options{Packages: []string{"mmdebstrap"}})
 	client := agent.NewLocal(m.Backend(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	recipes := []builder.RecipeContent{recipe(t, builder.PHP, "8.4.26"), recipe(t, builder.PHP, "8.3.35"), recipe(t, builder.PHP, "7.4.33")}
 	var log bytes.Buffer

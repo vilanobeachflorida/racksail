@@ -22,10 +22,14 @@ type Env struct {
 	Agent   agent.Client
 }
 
-// New returns a simulated machine with the migration's user on it.
+// Packages are what migrations reach other servers with.
+var Packages = []string{"sshpass", "rsync", "isync", "openssl", "curl"}
+
+// New returns a simulated machine with the migration's user on it, and what
+// reaching other servers takes.
 func New(t testing.TB) *Env {
 	t.Helper()
-	m := sim.New(sim.Options{})
+	m := sim.New(sim.Options{Packages: Packages})
 	t.Cleanup(func() { _ = m.Close() })
 	client := agent.NewLocal(m.Backend(), nil)
 	if _, err := agent.EnsureUser.Call(context.Background(), client, agent.EnsureUserInput{

@@ -33,8 +33,8 @@ func init() {
 		Dirs:  []string{"/etc/avahi", avahiServices},
 	})
 	sim.RegisterProgram(testparmPath, simTestparm)
-	sim.RegisterProgram(smbcontrolPath, simServiceControl("samba", smbdUnit))
-	sim.RegisterProgram(exportfsPath, simServiceControl("nfs-kernel-server", nfsUnit))
+	sim.RegisterProgram(smbcontrolPath, simServiceControl(smbdUnit))
+	sim.RegisterProgram(exportfsPath, simServiceControl(nfsUnit))
 	sim.RegisterProgram(pdbeditPath, simPdbedit)
 	sim.RegisterProgram(smbpasswdPath, simSmbpasswd)
 	sim.RegisterProgram(apacheBinary, simApache)
@@ -43,9 +43,6 @@ func init() {
 // simApache checks a configuration as apache2 -t -f does: it loads only
 // what it can read, and needs somewhere to listen.
 func simApache(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	if out, ok, err := simInstalled(ctx, m, "apache2", "apache2"); !ok || err != nil {
-		return out, err
-	}
 	if len(cmd.Args) != 3 || cmd.Args[0] != "-t" || cmd.Args[1] != "-f" {
 		return system.Output{ExitCode: 1, Stderr: []byte("usage: apache2 -t -f <config file>\n")}, nil
 	}
@@ -75,23 +72,7 @@ func simApache(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 	return system.Output{Stderr: []byte("Syntax OK\n")}, nil
 }
 
-// simInstalled fails like a missing program when its package isn't
-// installed.
-func simInstalled(ctx context.Context, m *sim.Machine, pkg, program string) (system.Output, bool, error) {
-	installed, err := m.Backend().Packages.Installed(ctx, pkg)
-	if err != nil {
-		return system.Output{}, false, err
-	}
-	if len(installed) == 0 {
-		return system.Output{ExitCode: 127, Stderr: []byte(program + ": command not found\n")}, false, nil
-	}
-	return system.Output{}, true, nil
-}
-
 func simTestparm(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	if out, ok, err := simInstalled(ctx, m, "samba", "testparm"); !ok || err != nil {
-		return out, err
-	}
 	if len(cmd.Args) != 2 || cmd.Args[0] != "-s" {
 		return system.Output{ExitCode: 1, Stderr: []byte("usage: testparm -s <config file>\n")}, nil
 	}
@@ -119,11 +100,8 @@ func simTestparm(ctx context.Context, m *sim.Machine, cmd system.Command) (syste
 
 // simServiceControl answers for smbcontrol and exportfs: they reach their
 // service, which must run.
-func simServiceControl(pkg, unit string) sim.Program {
+func simServiceControl(unit string) sim.Program {
 	return func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-		if out, ok, err := simInstalled(ctx, m, pkg, cmd.Path); !ok || err != nil {
-			return out, err
-		}
 		st, err := m.Backend().Units.Status(ctx, unit)
 		if err != nil || !st.Active() {
 			return system.Output{ExitCode: 1, Stderr: []byte(unit + " isn't running\n")}, nil
@@ -288,9 +266,6 @@ func simPassword(stdin []byte) (string, bool) {
 }
 
 func simPdbedit(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	if out, ok, err := simInstalled(ctx, m, "samba", "pdbedit"); !ok || err != nil {
-		return out, err
-	}
 	args := cmd.Args
 	if slices.Contains(args, "-P") {
 		return simPolicy(ctx, m, args)
@@ -356,9 +331,6 @@ func simPdbedit(ctx context.Context, m *sim.Machine, cmd system.Command) (system
 }
 
 func simSmbpasswd(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	if out, ok, err := simInstalled(ctx, m, "samba", "smbpasswd"); !ok || err != nil {
-		return out, err
-	}
 	if len(cmd.Args) != 2 {
 		return system.Output{ExitCode: 1, Stderr: []byte("smbpasswd: the simulator knows -s, -d and -e with a user\n")}, nil
 	}

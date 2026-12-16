@@ -1,5 +1,6 @@
 # The packages Racksail installs that main of Debian trixie has for amd64.
 # Written by go run ./packaging/debcheck update, from Debian's package lists.
+acl
 adminer
 apache2
 avahi-daemon
@@ -12,6 +13,7 @@ clamav
 clamav-base
 clamav-daemon
 clamav-freshclam
+clamdscan
 console-setup
 cron
 cryptsetup-bin
@@ -37,6 +39,7 @@ isync
 jpegoptim
 keyboard-configuration
 knot
+knot-dnssecutils
 libaio1t64
 libclamav12
 libncurses6

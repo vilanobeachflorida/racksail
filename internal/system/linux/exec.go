@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"strconv"
@@ -85,8 +86,17 @@ func (r *OSRunner) Run(ctx context.Context, c system.Command) (system.Output, er
 	case ctx.Err() != nil:
 		return out, fmt.Errorf("%s: %w", c.Path, ctx.Err())
 	default:
-		return out, fmt.Errorf("running %s: %w", c.Path, err)
+		return out, notStarted(c.Path, err)
 	}
+}
+
+// notStarted is why a program didn't start: it isn't on the server, or
+// something else is wrong.
+func notStarted(program string, err error) error {
+	if _, gone := os.Stat(program); errors.Is(gone, fs.ErrNotExist) {
+		return fmt.Errorf("%s: %w", program, system.ErrNotInstalled)
+	}
+	return fmt.Errorf("running %s: %w", program, err)
 }
 
 // endedBy returns the signal that ended a program, or 0 when it exited. A
@@ -117,7 +127,7 @@ func (r *OSRunner) Stream(ctx context.Context, c system.Command, in io.Reader, o
 		return &system.ExitError{Program: c.Path, ExitCode: exitErr.ExitCode(), Signal: endedBy(exitErr), Stderr: stderr.buf.String()}
 	}
 	if err != nil {
-		return fmt.Errorf("running %s: %w", c.Path, err)
+		return notStarted(c.Path, err)
 	}
 	return nil
 }

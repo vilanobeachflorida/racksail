@@ -53,7 +53,6 @@ func init() {
 		}
 	}
 	sim.RegisterPackage("postgresql-common", sim.PackageInfo{Version: "283.pgdg13+1", Origin: "apt.postgresql.org", DownloadBytes: 200 << 10, InstalledBytes: 800 << 10, Units: []string{"postgresql.service"}})
-	sim.RegisterPackage("valkey-tools", sim.PackageInfo{Version: "8.1.1+dfsg1-3", DownloadBytes: 1 << 20, InstalledBytes: 5 << 20})
 	sim.RegisterPackage("adminer", sim.PackageInfo{Version: "5.3.0-1", DownloadBytes: 300 << 10, InstalledBytes: 1 << 20})
 	for _, p := range []string{"php8.4-cli", "php8.4-mysql", "php8.4-pgsql"} {
 		sim.RegisterPackage(p, sim.PackageInfo{Version: "8.4.11-1", DownloadBytes: 1 << 20, InstalledBytes: 4 << 20})

@@ -112,7 +112,7 @@ upstream:
     homepage: https://valkey.io/
     source:
       type: debian
-      packages: [valkey-tools]
+      packages: [valkey-server]
     install: "When the first Valkey server is created, such as an object cache for a site."
   - id: memcached
     name: Memcached

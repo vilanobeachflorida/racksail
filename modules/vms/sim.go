@@ -43,12 +43,9 @@ func sampleImage(label string) []byte {
 }
 
 // simDistrobuilder puts simulated drivers into simulated Windows media, as
-// distrobuilder repack-windows does, once it is installed.
+// distrobuilder repack-windows does.
 func simDistrobuilder(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	b := m.Backend()
-	if pkgs, err := b.Packages.Installed(ctx, "distrobuilder"); err != nil || len(pkgs) == 0 {
-		return system.Output{ExitCode: 127, Stderr: []byte(cmd.Path + ": not found\n")}, nil
-	}
 	if len(cmd.Args) == 0 || cmd.Args[0] != "repack-windows" {
 		return system.Output{ExitCode: 1, Stderr: []byte("Error: unknown command\n")}, nil
 	}

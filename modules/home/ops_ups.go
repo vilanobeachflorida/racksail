@@ -290,7 +290,7 @@ var ReadUPS = agent.Register(agent.Def[UPSTargetInput, UPSReading]{
 	Run: func(ctx context.Context, env *agent.Env, in UPSTargetInput) (UPSReading, error) {
 		out, err := env.System.Exec.Run(ctx, system.Command{Path: progUpsc, Args: []string{in.Target}, Timeout: 15 * time.Second})
 		if err != nil {
-			if errors.Is(err, system.ErrNotFound) {
+			if errors.Is(err, system.ErrNotInstalled) {
 				return UPSReading{Error: "Network UPS Tools isn't installed"}, nil
 			}
 			return UPSReading{Error: exitMessage(err)}, nil

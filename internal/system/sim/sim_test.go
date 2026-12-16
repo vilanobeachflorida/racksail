@@ -685,6 +685,49 @@ func TestExecAndFailures(t *testing.T) {
 	}
 }
 
+// A program that Debian keeps in a package isn't there before the package
+// is, whether something runs it or a service does.
+func TestProgramsComeWithTheirPackages(t *testing.T) {
+	ctx := context.Background()
+	m, b := newMachine(t)
+	const program, unit = "/usr/bin/cwebp", "pictures.service"
+	RegisterProgram(program, func(context.Context, *Machine, system.Command) (system.Output, error) {
+		return system.Output{Stdout: []byte("done\n")}, nil
+	})
+	t.Cleanup(func() {
+		programsMu.Lock()
+		defer programsMu.Unlock()
+		delete(programs, program)
+	})
+	// systemd goes on without a program when the line says it may fail.
+	content := []byte("[Service]\nType=oneshot\nExecStartPre=-/usr/bin/optipng in.png\nExecStart=" + program + " in.png -o out.webp\n")
+	if err := b.Units.WriteUnit(ctx, unit, content); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Exec.Run(ctx, system.Command{Path: program}); !errors.Is(err, system.ErrNotInstalled) {
+		t.Errorf("running it: %v", err)
+	}
+	if err := b.Units.Start(ctx, unit); !errors.Is(err, system.ErrNotInstalled) {
+		t.Errorf("starting its service: %v", err)
+	}
+	if st, err := b.Units.Status(ctx, unit); err != nil || st.ActiveState != "failed" {
+		t.Errorf("its service is %s, %v", st.ActiveState, err)
+	}
+
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "webp"}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := b.Exec.Run(ctx, system.Command{Path: program}); err != nil || string(out.Stdout) != "done\n" {
+		t.Errorf("once it is installed: %q, %v", out.Stdout, err)
+	}
+	if err := b.Units.Start(ctx, unit); err != nil {
+		t.Errorf("starting its service once it is installed: %v", err)
+	}
+	if !m.brings("/usr/bin/systemctl") {
+		t.Error("a program every server has isn't there")
+	}
+}
+
 func TestCertificates(t *testing.T) {
 	ctx := context.Background()
 	_, b := newMachine(t)

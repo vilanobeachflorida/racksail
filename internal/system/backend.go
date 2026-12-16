@@ -82,6 +82,9 @@ var (
 	ErrNotEmpty = errors.New("not empty")
 	ErrInvalid  = errors.New("invalid argument")
 	ErrTooLarge = errors.New("too large")
+	// ErrNotInstalled is what running a program that isn't on the server
+	// fails with.
+	ErrNotInstalled = errors.New("not installed")
 	// ErrDenied is what a view reading for a user who isn't root refuses
 	// what the user may not reach, list or read with, as ReadingAs
 	// describes; the kernel's own refusals are never it.

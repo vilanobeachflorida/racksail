@@ -5130,7 +5130,8 @@
             "description": "The unit the package started",
             "enum": [
               "mariadb.service",
-              "memcached.service"
+              "memcached.service",
+              "valkey-server.service"
             ],
             "type": "string"
           }
