@@ -262,6 +262,18 @@ func DatabaseHash(h string) (string, bool) {
 	return "", false
 }
 
+var firstTwoNumbers = lazyregexp.New(`^([0-9]{1,3}\.[0-9]{1,3})(?:[^0-9]|$)`)
+
+// MajorMinor keeps the first two numbers of the version a database server
+// or its dump names, such as 10.11 of 10.11.6-MariaDB, and is empty when it
+// doesn't start with two.
+func MajorMinor(version string) string {
+	if m := firstTwoNumbers.FindStringSubmatch(version); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 // HashInPassword reports whether a MySQL or MariaDB server of the version
 // SELECT VERSION() answers with keeps a password's hash in mysql.user's
 // Password column, as MariaDB before 10.4 and MySQL before 5.7 do, with

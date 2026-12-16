@@ -723,7 +723,7 @@ func (srv *server) inventory() (*hooks.ImportInventory, map[string]htaccess.Resu
 			}
 			it := capabilities.ArchiveItem{
 				Type: capabilities.ItemDatabase, Key: source.Key(capabilities.ItemDatabase, name), Title: name,
-				Database: &capabilities.DatabaseItem{Engine: srv.dbEngine, Version: majorMinor(srv.dbVersion), Name: name, Charset: d[1]},
+				Database: &capabilities.DatabaseItem{Engine: srv.dbEngine, Version: source.MajorMinor(srv.dbVersion), Name: name, Charset: d[1]},
 				Data: []capabilities.ItemData{{Name: "dump", Type: capabilities.ContentDatabase, Format: capabilities.FormatSQL,
 					Engine: engineVersion(srv.dbEngine, srv.dbVersion), SizeBytes: srv.dbSizes[name]}},
 			}
@@ -798,20 +798,6 @@ func hostname(h string) string {
 	return h
 }
 
-// majorMinor keeps a version's first two numbers, such as 10.4 of
-// 10.4.31-MariaDB.
-func majorMinor(v string) string {
-	parts := strings.SplitN(v, ".", 3)
-	if len(parts) < 2 {
-		return ""
-	}
-	minor := strings.TrimRightFunc(parts[1], func(r rune) bool { return r < '0' || r > '9' })
-	if _, err := strconv.Atoi(parts[0]); err != nil || minor == "" {
-		return ""
-	}
-	return parts[0] + "." + minor
-}
-
 // usersQuery names the query of Queries that reads the database users'
 // hashes on a server of the version SELECT VERSION() answers with:
 // databaseUsersPassword where the hashes are in Password, and
@@ -824,7 +810,7 @@ func usersQuery(version string) string {
 }
 
 func engineVersion(engine, version string) string {
-	if v := majorMinor(version); v != "" {
+	if v := source.MajorMinor(version); v != "" {
 		return engine + " " + v
 	}
 	return engine

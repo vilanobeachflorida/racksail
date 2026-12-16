@@ -223,6 +223,20 @@ func TestReadsHtaccess(t *testing.T) {
 	}
 }
 
+// Whatever follows a version's first two numbers stays out, and so does a
+// version that doesn't start with them.
+func TestMajorMinor(t *testing.T) {
+	for version, want := range map[string]string{
+		"10.11.6-MariaDB-0+deb12u1": "10.11", "5.7.44-log": "5.7", "8.0.36": "8.0", "8.4": "8.4", "8.0-rc1-2": "8.0",
+		"10.5a7": "10.5", "10.5\xf67": "10.5",
+		"": "", "unknown": "", "10": "", "10.": "", ".5": "", "+8.0": "", "1000.5": "", "10.1234": "",
+	} {
+		if got := MajorMinor(version); got != want {
+			t.Errorf("MajorMinor(%q) = %q, want %q", version, got, want)
+		}
+	}
+}
+
 // MariaDB before 10.4 and MySQL before 5.7 keep a password's hash in
 // mysql.user's Password, and later ones in authentication_string.
 func TestHashInPassword(t *testing.T) {

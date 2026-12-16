@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("-- MariaDB dump 00000 Distrib 000.0\xf60")

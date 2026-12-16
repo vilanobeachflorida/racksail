@@ -130,7 +130,7 @@ func (srv *mysqlServer) read(rows map[string][][]string) {
 		if strings.Contains(strings.ToLower(v[0][0]), "mariadb") {
 			srv.engine = "mariadb"
 		}
-		srv.version = majorMinor(v[0][0])
+		srv.version = source.MajorMinor(v[0][0])
 	}
 	for _, r := range rows["databases"] {
 		size, _ := strconv.ParseInt(r[2], 10, 64)

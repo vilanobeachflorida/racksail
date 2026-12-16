@@ -21,6 +21,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
 // The files a cpmove archive keeps are the account's own files on the
@@ -993,22 +994,9 @@ func DumpEngine(head []byte) (engine, version string) {
 		engine = "mariadb"
 	}
 	if m != nil {
-		version = majorMinor(string(m[1]))
+		version = source.MajorMinor(string(m[1]))
 	}
 	return engine, version
 }
 
 var dumpDistrib = lazyregexp.New(`Distrib ([0-9]+\.[0-9]+[0-9.]*)`)
-
-// majorMinor keeps a version's first two numbers.
-func majorMinor(v string) string {
-	parts := strings.SplitN(v, ".", 3)
-	if len(parts) < 2 {
-		return ""
-	}
-	minor := strings.TrimRightFunc(parts[1], func(r rune) bool { return r < '0' || r > '9' })
-	if _, err := strconv.Atoi(parts[0]); err != nil || minor == "" {
-		return ""
-	}
-	return parts[0] + "." + minor
-}

@@ -25,6 +25,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
 // confPair is one KEY='value' pair of a settings line. A value never holds
@@ -301,7 +302,7 @@ const maxDumpHead = 64 << 10
 var (
 	serverVersion = lazyregexp.New(`(?m)^-- Server version\s+([0-9]+\.[0-9]+[^\s]*)`)
 	distrib       = lazyregexp.New(`(?m)^-- (?:MySQL|MariaDB) dump [0-9.]+\s+Distrib ([0-9]+\.[0-9]+[^\s,]*)`)
-	pgVersion     = lazyregexp.New(`(?m)^-- Dumped from database version ([0-9]+)(?:\.[0-9]+)?`)
+	pgVersion     = lazyregexp.New(`(?m)^-- Dumped from database version ([0-9]{1,3})(?:[^0-9]|$)`)
 )
 
 // DumpEngine reads the engine and version a dump came from in its first
@@ -323,11 +324,11 @@ func DumpEngine(data []byte) (engine, version string, ok bool) {
 	}
 	switch {
 	case bytes.Contains(head, []byte("MariaDB")):
-		return "mariadb", majorMinor(v), true
+		return "mariadb", source.MajorMinor(v), true
 	case bytes.HasPrefix(bytes.TrimSpace(head), []byte("-- MySQL dump")):
 		// MariaDB's own dumps say so in their version; one that doesn't
 		// came from MySQL.
-		return "mysql", majorMinor(v), true
+		return "mysql", source.MajorMinor(v), true
 	}
 	return "", "", false
 }
@@ -445,20 +446,6 @@ func (c *capped) Read(p []byte) (int, error) {
 // matches it alone, its wildcards escaped.
 func globEscape(p string) string {
 	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(p)
-}
-
-// majorMinor keeps a version's first two numbers, such as 10.11 of
-// 10.11.6-MariaDB.
-func majorMinor(v string) string {
-	parts := strings.SplitN(v, ".", 3)
-	if len(parts) < 2 {
-		return ""
-	}
-	minor := strings.TrimRightFunc(parts[1], func(r rune) bool { return r < '0' || r > '9' })
-	if _, err := strconv.Atoi(parts[0]); err != nil || minor == "" || len(parts[0]) > 3 || len(minor) > 3 {
-		return ""
-	}
-	return parts[0] + "." + minor
 }
 
 func engineVersion(engine, version string) string {

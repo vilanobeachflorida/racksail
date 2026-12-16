@@ -5,7 +5,6 @@ import (
 	"maps"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
@@ -87,6 +86,7 @@ func TestDumpEngine(t *testing.T) {
 		{fixture.Compress([]byte(fixture.MySQLDump), true), "mysql", "5.7", true},
 		{[]byte(fixture.PostgresDump), "postgresql", "15", true},
 		{[]byte("-- MySQL dump 10.16  Distrib 10.1.48-MariaDB, for debian-linux-gnu\n"), "mariadb", "10.1", true},
+		{[]byte("-- Dumped from database version 123456789\n"), "", "", false},
 		{[]byte("CREATE TABLE t (id int);\n"), "", "", false},
 		{[]byte{0x28, 0xb5, 0x2f, 0xfd, 1, 2, 3}, "", "", false},
 	} {
@@ -168,7 +168,7 @@ func FuzzDumpEngine(f *testing.F) {
 	f.Add(fixture.Compress([]byte(fixture.PostgresDump), false))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		engine, version, ok := DumpEngine(data)
-		if ok && (engine == "" || !utf8.ValidString(version) || len(version) > 7) {
+		if ok && (engine == "" || strings.Trim(version, "0123456789.") != "" || len(version) > 7) {
 			t.Fatalf("%q %q", engine, version)
 		}
 	})

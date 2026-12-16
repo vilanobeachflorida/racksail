@@ -1252,22 +1252,8 @@ func hostname(h string) string {
 	return h
 }
 
-// majorMinor keeps a version's first two numbers, such as 10.6 of
-// 10.6.18-MariaDB.
-func majorMinor(v string) string {
-	parts := strings.SplitN(v, ".", 3)
-	if len(parts) < 2 {
-		return ""
-	}
-	minor := strings.TrimRightFunc(parts[1], func(r rune) bool { return r < '0' || r > '9' })
-	if _, err := strconv.Atoi(parts[0]); err != nil || minor == "" {
-		return ""
-	}
-	return parts[0] + "." + minor
-}
-
 func engineVersion(engine, version string) string {
-	if v := majorMinor(version); v != "" {
+	if v := source.MajorMinor(version); v != "" {
 		return engine + " " + v
 	}
 	return engine
@@ -1344,7 +1330,7 @@ func (srv *server) databaseItems(sub subscription, clash clashes, items *[]capab
 			it.Database = &capabilities.DatabaseItem{Engine: enginePostgres, Version: v, Name: d.name}
 			it.Data = []capabilities.ItemData{{Name: "dump", Type: capabilities.ContentDatabase, Format: capabilities.FormatSQL, Engine: engine, SizeBytes: srv.pgSizes[d.name]}}
 		} else {
-			it.Database = &capabilities.DatabaseItem{Engine: srv.dbEngine, Version: majorMinor(srv.dbVersion), Name: d.name}
+			it.Database = &capabilities.DatabaseItem{Engine: srv.dbEngine, Version: source.MajorMinor(srv.dbVersion), Name: d.name}
 			it.Data = []capabilities.ItemData{{Name: "dump", Type: capabilities.ContentDatabase, Format: capabilities.FormatSQL,
 				Engine: engineVersion(srv.dbEngine, srv.dbVersion), SizeBytes: srv.dbSizes[d.name]}}
 		}
