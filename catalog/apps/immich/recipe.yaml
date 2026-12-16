@@ -2,9 +2,7 @@ format: 1
 kind: app
 id: immich
 name: Immich
-# Immich's images are tagged v3.4.1, and each release's compose file moves
-# PostgreSQL and Valkey too, so a new version is brought in by hand from
-# it; the catalog's tests hold this version to the server's tag.
+# renovate: datasource=docker depName=ghcr.io/immich-app/immich-server extractVersion=^v(?<version>.+)$
 version: "3.4.1"
 summary: Backs up the photos and videos from your phones and lets you browse, search and share them.
 description: >-
@@ -82,8 +80,9 @@ resources:
     spec:
       name: immich
       description: Immich's server, machine learning, Valkey and PostgreSQL
-  # PostgreSQL and Valkey are the images and digests the release's compose
-  # file pins, and move only with Immich.
+  # PostgreSQL and Valkey are the images and digests an Immich release's
+  # compose file pins. Renovate leaves them alone: they are brought in by
+  # hand, from the compose file of a release that needs newer ones.
   - name: database
     kind: containers.app
     spec:

@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -1894,7 +1895,18 @@ func TestHomeServerAppsUpgrade(t *testing.T) {
 	}
 	h := newHomeEnv(t)
 	ctx := context.Background()
-	versions := map[string][2]string{"jellyfin": {"12.4", "12.5"}, "immich": {"3.4.1", "3.4.2"}}
+	// From the version the catalog has to one with its last number one up,
+	// as an app's next release has it.
+	versions := map[string][2]string{}
+	for _, id := range []string{"jellyfin", "immich"} {
+		from := h.recipe(t, id).Version
+		i := strings.LastIndexByte(from, '.') + 1
+		n, err := strconv.Atoi(from[i:])
+		if err != nil {
+			t.Fatalf("%s's version %s doesn't end in a number", id, from)
+		}
+		versions[id] = [2]string{from, from[:i] + strconv.Itoa(n+1)}
+	}
 	installed := map[string]*homeInstallation{}
 	before := map[string]map[string]*homeApp{}
 	networks := map[string][]*homeNetwork{}
@@ -2035,9 +2047,8 @@ func homeBump(t *testing.T, root, id, from, to string) {
 // Renovate's manager for the catalog finds with the image's tag, as it
 // finds the version an app is marked with, so a new release comes as a
 // pull request that moves them together. Immich's PostgreSQL and Valkey
-// move with the compose file of an Immich release, and its version, whose
-// tags have a v the version hasn't, with them, by hand: the install test
-// holds the version to the server's tag.
+// are the ones the compose file of an Immich release pins, and are brought
+// in by hand from it when a release needs newer ones.
 func TestContainerAppImagesArePinned(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "renovate.json"))
 	if err != nil {
@@ -2130,14 +2141,12 @@ func TestContainerAppImagesArePinned(t *testing.T) {
 		}
 		// The item's version moves with the image it is served from, or,
 		// for an item without a web interface, with one of its images: it
-		// is the image's tag, or the part of it the mark names. Immich's
-		// moves by hand, as its database does.
+		// is the image's tag, or the part of it the mark names.
 		if len(served) > 0 {
 			tags = served
 		}
 		tag, marked := tags[version["depName"]]
 		switch release := version["extractVersion"]; {
-		case id == "immich":
 		case !marked:
 			t.Errorf("Renovate doesn't find %s's version %s as that of any of %v", id, it.Recipe.Version, tags)
 		case release != "":

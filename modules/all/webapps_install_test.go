@@ -889,7 +889,7 @@ func TestWebStaticSiteInstalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cs.State != changeset.StateFailed || !strings.Contains(cs.Error, "Nothing of Static site 9.0.1 was installed") {
+	if cs.State != changeset.StateFailed || !strings.Contains(cs.Error, "Nothing of Static site "+r.Version+" was installed") {
 		t.Errorf("a tampered release ended %s: %s", cs.State, cs.Error)
 	}
 	for _, ch := range cs.Changes[1:] {

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -115,6 +116,18 @@ func webBump(t *testing.T, dir, to string) (func(p string, data []byte) []byte, 
 	}, next
 }
 
+// webNext is a version with its last number one up, as a next release of
+// it has.
+func webNext(t *testing.T, version string) string {
+	t.Helper()
+	i := strings.LastIndexByte(version, '.') + 1
+	n, err := strconv.Atoi(version[i:])
+	if err != nil {
+		t.Fatalf("the version %s doesn't end in a number", version)
+	}
+	return version[:i] + strconv.Itoa(n+1)
+}
+
 // webEnvs are the variables of each of a workload's containers.
 func webEnvs(w webWorkload) map[string]map[string]string {
 	out := map[string]map[string]string{}
@@ -129,11 +142,11 @@ func webEnvs(w webWorkload) map[string]map[string]string {
 // with the data directory it was given when it was made and the secrets
 // given at install, after a snapshot of its data.
 func TestWebAppsUpgrade(t *testing.T) {
-	for _, tc := range []struct{ item, kind, to string }{
-		{item: "ghost", kind: "stack", to: "6.77.0"},
-		{item: "umami", kind: "stack", to: "3.4.2"},
-		{item: "forgejo", kind: "app", to: "17.0.2"},
-		{item: "uptime-kuma", kind: "app", to: "2.5.10"},
+	for _, tc := range []struct{ item, kind string }{
+		{item: "ghost", kind: "stack"},
+		{item: "umami", kind: "stack"},
+		{item: "forgejo", kind: "app"},
+		{item: "uptime-kuma", kind: "app"},
 	} {
 		t.Run(tc.item, func(t *testing.T) {
 			ctx := context.Background()
@@ -146,6 +159,7 @@ func TestWebAppsUpgrade(t *testing.T) {
 			id := webResource(t, inst, tc.kind)
 			before := e.workload(t, tc.kind, id)
 			from := webRecipeOf(t, dir).Version
+			to := webNext(t, from)
 			// What the app wrote stays where it is.
 			files := e.Machine.Backend().Files
 			written := path.Join(before.dataDir, "written-before-the-upgrade")
@@ -153,7 +167,7 @@ func TestWebAppsUpgrade(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			bump, next := webBump(t, dir, tc.to)
+			bump, next := webBump(t, dir, to)
 			cat.publish(t, []string{dir}, bump)
 			e.sync(t)
 			e.Machine.ResetCalls()
@@ -163,8 +177,8 @@ func TestWebAppsUpgrade(t *testing.T) {
 			}
 			e.MustApply(t, req)
 			inst = e.installation(t, inst.ID)
-			if inst.Spec.Version != tc.to || inst.Status.Applied != tc.to {
-				t.Errorf("the installation is at %s, applied at %s, after upgrading to %s", inst.Spec.Version, inst.Status.Applied, tc.to)
+			if inst.Spec.Version != to || inst.Status.Applied != to {
+				t.Errorf("the installation is at %s, applied at %s, after upgrading to %s", inst.Spec.Version, inst.Status.Applied, to)
 			}
 			e.healthy(t, inst, 1)
 			if got := webResource(t, inst, tc.kind); got != id {
