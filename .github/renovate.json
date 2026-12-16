@@ -143,6 +143,12 @@
       "allowedVersions": "!/^(18\\.04\\.1|8\\.1\\.2135)$/"
     },
     {
+      "description": "Drupal 12 is installed and looked after with its own command, dr, and goes with Drush 15, which isn't released yet. The recipe does that with the Drush of Drupal 11.",
+      "matchFileNames": ["catalog/apps/drupal/recipe.yaml"],
+      "matchDepNames": ["drupal/recommended-project"],
+      "allowedVersions": "<12"
+    },
+    {
       "description": "The Symfony recipe deploys the skeleton of the 7.4 long-term support release, whose tags go on to 8 and later.",
       "matchFileNames": ["catalog/apps/symfony/recipe.yaml"],
       "matchDepNames": ["symfony/skeleton"],
