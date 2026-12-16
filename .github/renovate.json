@@ -91,6 +91,18 @@
       "minimumReleaseAge": null
     },
     {
+      "description": "Calibre-Web's image has tags from before it was numbered as the app is, such as 5.30.0 and 2021.12.16.",
+      "matchFileNames": ["catalog/apps/calibre-web/recipe.yaml"],
+      "matchPackageNames": ["ghcr.io/linuxserver/calibre-web"],
+      "allowedVersions": "<5"
+    },
+    {
+      "description": "Deluge's and Lidarr's images each have one tag that isn't a version of the app and is higher than all that are.",
+      "matchFileNames": ["catalog/apps/deluge/recipe.yaml", "catalog/apps/lidarr/recipe.yaml"],
+      "matchPackageNames": ["ghcr.io/linuxserver/deluge", "ghcr.io/linuxserver/lidarr"],
+      "allowedVersions": "!/^(18\\.04\\.1|8\\.1\\.2135)$/"
+    },
+    {
       "description": "The Symfony recipe deploys the skeleton of the 7.4 long-term support release, whose tags go on to 8 and later.",
       "matchFileNames": ["catalog/apps/symfony/recipe.yaml"],
       "matchDepNames": ["symfony/skeleton"],

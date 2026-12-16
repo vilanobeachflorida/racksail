@@ -102,7 +102,7 @@ resources:
     spec:
       name: litellm
       description: LiteLLM gateway
-      # renovate: datasource=docker depName=ghcr.io/berriai/litellm
+      # renovate: datasource=docker depName=ghcr.io/berriai/litellm versioning=regex:^v(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$
       image: ghcr.io/berriai/litellm:v1.113.2
       digest: sha256:c4f105ce8091b5db83d35af2a6774002e446ee72b5969761be475cb9f096993a
       updates: {policy: manual}

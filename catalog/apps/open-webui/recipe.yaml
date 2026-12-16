@@ -69,7 +69,7 @@ resources:
     spec:
       name: open-webui
       description: Open WebUI chat
-      # renovate: datasource=docker depName=ghcr.io/open-webui/open-webui
+      # renovate: datasource=docker depName=ghcr.io/open-webui/open-webui versioning=regex:^v(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$
       image: ghcr.io/open-webui/open-webui:v0.14.0
       digest: sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10
       updates: {policy: manual}
