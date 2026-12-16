@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -61,10 +62,16 @@ func socketArgs(s ServerRef, user string) []string {
 	return args
 }
 
-// scriptArgs are how a MySQL-family client runs a script on a server, never
-// sending a file of this machine's when the server asks for one.
+// scriptArgs are how a MySQL-family client runs a script on a server: never
+// sending a file of this machine's when the server asks for one, and never
+// repeating a statement that fails, as MariaDB's client otherwise does,
+// since it may hold rows of a database or someone's new password.
 func scriptArgs(s ServerRef, user string) []string {
-	return append(socketArgs(s, user), "--batch", "--default-character-set=utf8mb4", "--local-infile=0")
+	args := append(socketArgs(s, user), "--batch", "--default-character-set=utf8mb4", "--local-infile=0")
+	if s.Engine == engineMariaDB {
+		args = append(args, "--skip-print-query-on-error")
+	}
+	return args
 }
 
 // clientCommand is the command that runs SQL on a server as its
@@ -103,17 +110,27 @@ func runSQL(ctx context.Context, env *agent.Env, s ServerRef, database, script s
 	return string(out.Stdout), nil
 }
 
-// sqlError turns a client's failure into what happened on the server.
+// clientError finds where a client says what ended it, such as ERROR 1146
+// (42S02) at line 2: or psql's ERROR: and FATAL:, the last time it does.
+var clientError = lazyregexp.New(`(?s)^.*(?:^|\n)((?:psql:[^\n]*? )?(?:ERROR|FATAL|PANIC)\b[^:\n]*: .*)$`)
+
+// sqlError turns a client's failure into what happened on the server: the
+// error that ended it, without the warnings and notices before that.
 func sqlError(s ServerRef, err error) error {
 	var exit *system.ExitError
-	if errors.As(err, &exit) {
-		msg := strings.TrimSpace(exit.Stderr)
-		if strings.Contains(msg, "Can't connect") || strings.Contains(msg, "No such file or directory") || strings.Contains(msg, "connection to server") {
-			return ErrNotRunning.Wrap(err, "server", s.Name)
-		}
-		return fmt.Errorf("%s: %s", engineTitle(s.Engine, s.Version), msg)
+	if !errors.As(err, &exit) {
+		return err
 	}
-	return err
+	msg := strings.TrimSpace(exit.Stderr)
+	if end := clientError.FindStringSubmatch(msg); end != nil {
+		msg = end[1]
+	}
+	if strings.Contains(msg, "Can't connect") || strings.Contains(msg, "No such file or directory") || strings.Contains(msg, "connection to server") {
+		said := *exit
+		said.Stderr = msg
+		return ErrNotRunning.Wrap(&said, "server", s.Name)
+	}
+	return fmt.Errorf("%s: %s", engineTitle(s.Engine, s.Version), msg)
 }
 
 // running reports whether a server's unit is active.

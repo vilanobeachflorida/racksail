@@ -188,7 +188,8 @@ func releaseLoader(ctx context.Context, env *agent.Env, s ServerRef, database st
 // database as its loader. MySQL-family clients take the file in binary
 // mode, which leaves nothing but SQL and delimiters to them, with their
 // shell command turned off besides; psql takes it in restricted mode, which
-// the file starts with under a key it can't know.
+// the file starts with under a key it can't know. What psql says of an
+// error is kept to the error itself: the rest may be rows of the database.
 func loadCommand(s ServerRef, database, staged, password string) system.Command {
 	bin := binariesOf(s.Engine, s.Version)
 	name := loaderName(s, database)
@@ -206,7 +207,7 @@ func loadCommand(s ServerRef, database, staged, password string) system.Command 
 	}
 	return system.Command{
 		Path: bin.Client,
-		Args: []string{"--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", "--no-password", "--host=" + s.Socket(),
+		Args: []string{"--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", "--set=VERBOSITY=terse", "--no-password", "--host=" + s.Socket(),
 			"--port=" + strconv.Itoa(s.postgresPort()), "--username=" + name, "--dbname=" + database},
 		StdinFile: staged, User: loadOSUser(s), Timeout: bulkTimeout, Env: []string{"PGPASSWORD=" + password},
 	}

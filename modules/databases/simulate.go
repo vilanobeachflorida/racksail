@@ -454,8 +454,10 @@ type simSession struct {
 	columns, raw bool
 	// looks is whether MySQL was told to look at its tables for their size.
 	looks bool
-	// conf is a MySQL-family server's my.cnf.
-	conf string
+	// conf is a MySQL-family server's my.cnf, and repeats whether the client
+	// repeats a statement that fails before the error.
+	conf    string
+	repeats bool
 	// before is what the server held as the session began.
 	before []byte
 }
@@ -554,6 +556,7 @@ func simMySQLClient(ctx context.Context, m *sim.Machine, cmd system.Command) (sy
 		return fail(1, simNoTLS)
 	}
 	s.columns, s.raw = !slices.Contains(cmd.Args, "--skip-column-names"), slices.Contains(cmd.Args, "--raw")
+	s.repeats = s.st.Engine == engineMariaDB && !slices.Contains(cmd.Args, "--skip-print-query-on-error")
 	conf, err := m.Backend().Files.ReadFile(ctx, configRoot+"/"+path.Base(path.Dir(s.dir))+"/my.cnf", 0)
 	if err != nil && !errors.Is(err, system.ErrNotFound) {
 		return system.Output{}, err
@@ -584,13 +587,13 @@ func simMySQLClient(ctx context.Context, m *sim.Machine, cmd system.Command) (sy
 			word, _, _ := strings.Cut(upper, " ")
 			switch {
 			case strings.HasPrefix(line, "\\"), slices.Contains([]string{"SYSTEM", "SOURCE", "TEE", "CONNECT", "PAGER"}, word):
-				return fail(1, "ERROR 1064 (42000): You have an error in your SQL syntax near '%s'", line)
+				return s.refuse(line, "ERROR 1064 (42000): You have an error in your SQL syntax near '%s'", line)
 			case user != "root" && slices.ContainsFunc([]string{"GRANT ", "REVOKE ", "SET PASSWORD", "CREATE USER", "ALTER USER", "DROP USER", "RENAME USER"},
 				func(p string) bool { return strings.HasPrefix(upper, p) }):
 				// A loader has privileges on its database alone.
-				return fail(1, "ERROR 1227 (42000): Access denied; you need (at least one of) the CREATE USER privilege(s) for this operation")
+				return s.refuse(line, "ERROR 1227 (42000): Access denied; you need (at least one of) the CREATE USER privilege(s) for this operation")
 			case user != "root" && simLogged.MatchString(upper) && s.logsWrites() && !strings.Contains(s.conf, "\nlog_bin_trust_function_creators = ON\n"):
-				return fail(1, "ERROR 1419 (HY000): You do not have the SUPER privilege and binary logging is enabled "+
+				return s.refuse(line, "ERROR 1419 (HY000): You do not have the SUPER privilege and binary logging is enabled "+
 					"(you *might* want to use the less safe log_bin_trust_function_creators variable)")
 			}
 		}
@@ -613,13 +616,23 @@ func simMySQLClient(ctx context.Context, m *sim.Machine, cmd system.Command) (sy
 	}
 	for _, stmt := range statements(script) {
 		if err := s.mysql(stmt); err != nil {
-			return fail(1, "ERROR 1064 (42000): %v", err)
+			return s.refuse(stmt, "ERROR 1064 (42000): %v", err)
 		}
 	}
 	if err := s.save(ctx); err != nil {
 		return system.Output{}, err
 	}
 	return system.Output{Stdout: []byte(s.out.String())}, nil
+}
+
+// refuse is a MySQL-family client's end at a statement its server refused.
+func (s *simSession) refuse(stmt, format string, args ...any) (system.Output, error) {
+	msg := fmt.Sprintf(format, args...)
+	if s.repeats {
+		const line = "--------------\n"
+		msg = line + stmt + "\n" + line + "\n" + msg
+	}
+	return fail(1, "%s", msg)
 }
 
 // simLogged are the statements a server with a binary log takes from no one

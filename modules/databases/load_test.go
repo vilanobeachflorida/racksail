@@ -3,11 +3,15 @@ package databases
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -58,8 +62,9 @@ func TestLoadCommandNeverRunsAsTheSuperuser(t *testing.T) {
 }
 
 // MariaDB's clients need a server with TLS unless told otherwise, which
-// those before version 11.4 aren't. The other engines' clients don't know
-// the option.
+// those before version 11.4 aren't, and repeat a statement that fails. psql
+// says of one what the rows were that it failed on. None of that is asked
+// of the other engines' clients, which don't know the options.
 func TestClientsTakeAServerAsItIs(t *testing.T) {
 	for _, e := range engines {
 		if !e.sql() {
@@ -74,7 +79,82 @@ func TestClientsTakeAServerAsItIs(t *testing.T) {
 					t.Errorf("%s %s runs %s with %v", e.ID, v.Version, c.Path, c.Args)
 				}
 			}
+			for _, c := range []system.Command{load, client} {
+				if slices.Contains(c.Args, "--skip-print-query-on-error") != maria {
+					t.Errorf("%s %s runs %s with %v", e.ID, v.Version, c.Path, c.Args)
+				}
+			}
+			if slices.Contains(load.Args, "--set=VERBOSITY=terse") != (e.ID == enginePostgreSQL) {
+				t.Errorf("%s %s loads with %v", e.ID, v.Version, load.Args)
+			}
 		}
+	}
+}
+
+// What is said of a statement that failed is the client's last error, not
+// what it printed before that: notices, and from an older client of
+// MariaDB's the statement itself, with the rows it holds.
+func TestSQLErrorKeepsToTheError(t *testing.T) {
+	maria, pg := ServerRef{Name: "main", Engine: engineMariaDB, Version: "11.8"}, ServerRef{Name: "main", Engine: enginePostgreSQL, Version: "17"}
+	for _, tc := range []struct {
+		name   string
+		ref    ServerRef
+		stderr string
+		want   string
+		down   bool
+	}{
+		{"a repeated statement", maria, "--------------\nINSERT INTO t VALUES ('ann@example.com',\n'ERROR: no')\n--------------\n\nERROR 1062 (23000) at line 7: Duplicate entry '1' for key 'PRIMARY'\n",
+			"MariaDB 11.8: ERROR 1062 (23000) at line 7: Duplicate entry '1' for key 'PRIMARY'", false},
+		{"a statement about a missing file", maria, "--------------\nINSERT INTO t VALUES ('No such file or directory')\n--------------\n\nERROR 1146 (42S02) at line 1: Table 'a.t' doesn't exist\n",
+			"MariaDB 11.8: ERROR 1146 (42S02) at line 1: Table 'a.t' doesn't exist", false},
+		{"an error of more lines", maria, "ERROR 1064 (42000) at line 1: You have an error in your SQL syntax near 'a\nb' at line 2\n",
+			"MariaDB 11.8: ERROR 1064 (42000) at line 1: You have an error in your SQL syntax near 'a\nb' at line 2", false},
+		{"notices", pg, "NOTICE:  table \"a\" does not exist, skipping\nNOTICE:  table \"b\" does not exist, skipping\nERROR:  type \"geometry\" does not exist at character 31\n",
+			"PostgreSQL 17: ERROR:  type \"geometry\" does not exist at character 31", false},
+		{"a file's line", pg, "psql:<stdin>:3: NOTICE:  x\npsql:<stdin>:4: ERROR:  relation \"b\" already exists\n", "PostgreSQL 17: psql:<stdin>:4: ERROR:  relation \"b\" already exists", false},
+		{"no server", maria, "ERROR 2002 (HY000): Can't connect to local server through socket '/run/x.sock' (2)\n", "Can't connect to local server", true},
+		{"no server to dump", maria, "mariadb-dump: Got error: 2002: \"Can't connect to local server through socket '/run/x.sock' (2)\" when trying to connect\n", "mariadb-dump: Got error: 2002", true},
+		{"no PostgreSQL server", pg, "psql: error: connection to server on socket \"/run/x/.s.PGSQL.5432\" failed: No such file or directory\n\tIs the server running locally?\n", "connection to server on socket", true},
+		{"the client itself", maria, "mariadb: unknown option '--sandbox'\n", "MariaDB 11.8: mariadb: unknown option '--sandbox'", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := sqlError(tc.ref, fmt.Errorf("running it: %w", &system.ExitError{Program: "/usr/bin/client", ExitCode: 1, Stderr: tc.stderr}))
+			if ErrNotRunning.Is(err) != tc.down {
+				t.Errorf("the server isn't running: %v", err)
+			}
+			if tc.down {
+				if cause := errors.Unwrap(err); cause == nil || !strings.Contains(cause.Error(), tc.want) {
+					t.Errorf("a server that isn't running, for %v", cause)
+				}
+			} else if err.Error() != tc.want {
+				t.Errorf("said %q, want %q", err, tc.want)
+			}
+		})
+	}
+	if err := sqlError(maria, system.ErrNotInstalled); !errors.Is(err, system.ErrNotInstalled) {
+		t.Errorf("a missing client became %v", err)
+	}
+}
+
+// An import that fails says why, and nothing of what the file holds.
+func TestAFailedImportKeepsItsRowsToItself(t *testing.T) {
+	for _, engineID := range []string{engineMariaDB, engineMySQL} {
+		t.Run(engineID, func(t *testing.T) {
+			f := newFixture(t, engineID, "")
+			f.writeFile(t, system.AccountDir(f.slug)+"/app.sql", sqlFile(map[string]int{"customers": 2})+"CREATE USER 'x'@'%' IDENTIFIED BY 'open sesame';\n", system.Owner{User: f.slug, Group: f.slug})
+			cs, err := f.Submit(t, changeset.Request{Changes: []changeset.Change{action(f.db, Database.Name(), "import", ImportInput{Path: "app.sql"})}})
+			if err != nil || cs.State == changeset.StateApplied {
+				t.Fatalf("importing a user = %v, %v", cs.State, err)
+			}
+			f.Settle(t)
+			said := string(modulestest.JSON(t, cs))
+			if !strings.Contains(said, "CREATE USER privilege") {
+				t.Errorf("the import doesn't say why it failed: %s", said)
+			}
+			if strings.Contains(said, "sesame") || strings.Contains(said, "someone@example.com") {
+				t.Errorf("the import repeats the file: %s", said)
+			}
+		})
 	}
 }
 
