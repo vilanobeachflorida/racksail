@@ -154,6 +154,8 @@ Crashes and failing health checks are events, so notification rules and automati
 
 Racksail writes Docker Engine's `daemon.json` and Podman's `containers.conf` from these settings, and hooks at `system.docker.daemon` and `system.podman.containers` may add to them, such as a log driver or DNS servers. Whoever asks, the engine never answers anywhere but its own socket, which only root reaches, runs no programs but its own, such as another runtime or hooks, keeps its state in its own directories, and gives no container more than the engine's defaults: settings that would, such as `hosts`, `runtimes` or `authorization-plugins` in `daemon.json`, are refused before anything is written.
 
+A program in one of Docker Engine's containers may have 65,536 files open, and up to 524,288 when it asks for more. Debian's own setting is no limit at all, which makes some programs take minutes to start.
+
 ## Apps from the catalog
 
 Apps in the catalog that ship as container images install as container apps, with their settings, their database and their web interface in one change, previewed like any other. What the install asks for, such as a domain or an admin password, goes where the app reads it.

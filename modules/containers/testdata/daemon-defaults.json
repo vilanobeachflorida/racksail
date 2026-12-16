@@ -1,4 +1,11 @@
 {
+  "default-ulimits": {
+    "nofile": {
+      "Hard": 524288,
+      "Name": "nofile",
+      "Soft": 65536
+    }
+  },
   "live-restore": true,
   "log-driver": "json-file",
   "log-opts": {

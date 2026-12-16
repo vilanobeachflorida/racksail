@@ -29,6 +29,16 @@ const (
 	podmanRegistriesFile = "/etc/containers/registries.conf.d/racksail.conf"
 )
 
+// How many files a program in one of Docker Engine's containers may have
+// open, and how many it may ask for. Debian's containerd sets no limit,
+// which leaves the kernel's of a billion, and a program that closes every
+// file it could have open before it starts another, as Tvheadend does,
+// takes minutes for that.
+const (
+	openFiles    = 65536
+	maxOpenFiles = 524288
+)
+
 // engineOf returns the engine an owner's containers run in: the account's
 // own rootless Podman, or the server's engine.
 func engineOf(ctx context.Context, rd store.Reader, scope store.Scope) (system.EngineRef, error) {
@@ -80,16 +90,17 @@ func ip6tablesExperimental(version string) bool {
 }
 
 // DaemonConfig renders Docker Engine's daemon.json from the engine's
-// settings: the size of containers' logs, mirrors, containers that keep
-// running while the daemon restarts, and with IPv6 the rules that route
-// it, published ports included.
+// settings: the size of containers' logs, how many files their programs may
+// have open, mirrors, containers that keep running while the daemon
+// restarts, and with IPv6 the rules that route it, published ports included.
 func DaemonConfig(s EngineSpec, needs DaemonNeeds) []byte {
 	applyEngineDefaults(&s)
 	cfg := map[string]any{
-		"log-driver":     "json-file",
-		"log-opts":       map[string]string{"max-size": strconv.Itoa(s.LogMaxSizeMB) + "m", "max-file": strconv.Itoa(s.LogMaxFiles)},
-		"live-restore":   true,
-		"userland-proxy": false,
+		"log-driver":      "json-file",
+		"log-opts":        map[string]string{"max-size": strconv.Itoa(s.LogMaxSizeMB) + "m", "max-file": strconv.Itoa(s.LogMaxFiles)},
+		"default-ulimits": map[string]any{"nofile": map[string]any{"Name": "nofile", "Soft": openFiles, "Hard": maxOpenFiles}},
+		"live-restore":    true,
+		"userland-proxy":  false,
 	}
 	if len(s.RegistryMirrors) > 0 {
 		cfg["registry-mirrors"] = s.RegistryMirrors

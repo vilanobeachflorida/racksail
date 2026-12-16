@@ -1,4 +1,11 @@
 {
+  "default-ulimits": {
+    "nofile": {
+      "Hard": 524288,
+      "Name": "nofile",
+      "Soft": 65536
+    }
+  },
   "experimental": true,
   "ip6tables": true,
   "live-restore": true,
