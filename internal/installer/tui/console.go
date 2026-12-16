@@ -127,7 +127,11 @@ func (m *Model) consoleUpdate(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 		m.con.status, m.con.code, m.con.loaded, m.con.uplink = msg.status, msg.code, true, msg.uplink
 		return true, nil
 	case consoleTickMsg:
-		cmds := []tea.Cmd{m.refreshStatus(), m.consoleTick()}
+		// The kernel and systemd print what goes wrong on this screen, too,
+		// over what it shows. Only lines that change are written again, so
+		// that would stay there, and the lines it pushed off the top would
+		// stay away. Asking for the screen's size has all of it written.
+		cmds := []tea.Cmd{m.refreshStatus(), m.consoleTick(), tea.WindowSize()}
 		if m.con.by != "" && time.Since(m.con.lastKey) > m.con.opts.Idle {
 			if _, busy := m.cur.(*keepUplinkScreen); !busy {
 				m.signOut()
