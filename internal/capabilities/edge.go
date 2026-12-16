@@ -122,9 +122,8 @@ type EdgePublication struct {
 	// Permission is what panel access asks of the person, on the owner;
 	// the owner kind's read permission when empty.
 	Permission string `json:"permission,omitempty" doc:"The permission on what it belongs to that people need when the panel signs them in"`
-	// HealthPath has the edge check the upstream there and say when it
-	// doesn't answer.
-	HealthPath string `json:"healthPath,omitempty" doc:"A path the edge checks the upstream on"`
+	// HealthPath is a path that answers when the upstream works.
+	HealthPath string `json:"healthPath,omitempty" doc:"A path that answers when the upstream works"`
 	// SignIns has the edge log the upstream's sign-ins that fail, so the
 	// network module bans the addresses that keep failing, for upstreams
 	// that only see the edge's.

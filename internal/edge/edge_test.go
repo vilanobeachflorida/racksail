@@ -402,6 +402,37 @@ func TestEdgeServesRoutesWithoutReloading(t *testing.T) {
 	}
 }
 
+// An app may answer a check of its health with a redirect, as Ghost does for
+// whatever didn't arrive with HTTPS. With one copy of it there is nowhere
+// else to send people, so they reach it whatever a check would make of it.
+func TestALoneUpstreamIsNeverRefused(t *testing.T) {
+	ctx := context.Background()
+	checked := make(chan struct{}, 10)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Forwarded-Proto") != "https" {
+			http.Redirect(w, r, "https://blog.test"+r.URL.Path, http.StatusMovedPermanently)
+			checked <- struct{}{}
+			return
+		}
+		io.WriteString(w, "the blog")
+	}))
+	defer app.Close()
+	te := startEdge(t, Options{Dev: true})
+	if err := te.admin.SetRoutes(ctx, store.NewID("app"), []Route{{ID: "app", Hosts: []string{"blog.test"}, Handler: Handler{
+		Type: HandleProxy, HealthPath: "/health", Upstreams: []Upstream{{Network: "tcp", Address: strings.TrimPrefix(app.URL, "http://")}},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	select {
+	case <-checked:
+	case <-time.After(200 * time.Millisecond):
+	}
+	if r, b := get(t, te.client(t), "https://blog.test/"); r.StatusCode != http.StatusOK || b != "the blog" {
+		t.Errorf("the app's home page = %d %q", r.StatusCode, b)
+	}
+}
+
 // Removing a site's automatic-certificate route leaves its certificate in
 // Caddy's cache until the edge reloads to drop it, which it does a while
 // later. This is the one reload a site change causes, so the docs and

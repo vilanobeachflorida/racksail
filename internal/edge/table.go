@@ -79,8 +79,9 @@ type Handler struct {
 	Fallback string `json:"fallback,omitempty" doc:"File served when a static path doesn't exist"`
 	// StripPath removes the route's path prefix before proxying.
 	StripPath bool `json:"stripPath,omitempty" doc:"Remove the route's path prefix before proxying"`
-	// HealthPath turns on active health checks of the upstreams.
-	HealthPath string `json:"healthPath,omitempty" doc:"Path upstreams answer health checks on"`
+	// HealthPath has the edge check each of several upstreams there, and go
+	// round those that fail. A lone upstream isn't checked.
+	HealthPath string `json:"healthPath,omitempty" doc:"Path upstreams answer health checks on, when there are several"`
 	// To is where a redirect points; it may end with {uri}.
 	To   string `json:"to,omitempty"`
 	Code int    `json:"code,omitempty"`

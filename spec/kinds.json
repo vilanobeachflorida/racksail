@@ -8138,7 +8138,7 @@
                 "type": "string"
               },
               "healthPath": {
-                "description": "A path that answers when the app works, which the edge and monitoring check",
+                "description": "A path that answers when the app works, which monitoring checks",
                 "maxLength": 512,
                 "type": "string"
               },
@@ -14489,7 +14489,7 @@
             "type": "string"
           },
           "healthPath": {
-            "description": "A path the edge checks the upstream on",
+            "description": "A path that answers when the upstream works",
             "type": "string"
           },
           "host": {

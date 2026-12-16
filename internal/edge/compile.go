@@ -236,14 +236,15 @@ func proxyHandler(h Handler, transport obj) json.RawMessage {
 			"delete": []string{"True-Client-Ip"},
 		}},
 	}
-	health := obj{}
+	// Checks are for going round an upstream that fails when there are
+	// others. Requests always go to a lone one: it answers as soon as it has
+	// started, and a redirect, which a check takes for a failure, is as good
+	// an answer as any.
 	if len(upstreams) > 1 {
-		health["passive"] = obj{"fail_duration": "30s", "max_fails": 2}
-	}
-	if h.HealthPath != "" {
-		health["active"] = obj{"uri": h.HealthPath, "interval": "15s", "timeout": "5s"}
-	}
-	if len(health) > 0 {
+		health := obj{"passive": obj{"fail_duration": "30s", "max_fails": 2}}
+		if h.HealthPath != "" {
+			health["active"] = obj{"uri": h.HealthPath, "interval": "15s", "timeout": "5s"}
+		}
 		fields["health_checks"] = health
 	}
 	return module("reverse_proxy", fields)

@@ -25911,7 +25911,7 @@ export interface components {
              * @enum {string}
              */
             access?: "public" | "panel";
-            /** @description A path that answers when the app works, which the edge and monitoring check */
+            /** @description A path that answers when the app works, which monitoring checks */
             healthPath?: string;
             /**
              * @description The host name it is served at; a temporary name under the server's when left out
@@ -46898,7 +46898,7 @@ export interface components {
              * @enum {string}
              */
             access: "public" | "panel";
-            /** @description A path the edge checks the upstream on */
+            /** @description A path that answers when the upstream works */
             healthPath?: string;
             /**
              * @description The host name it is served at

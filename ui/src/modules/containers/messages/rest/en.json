@@ -446,7 +446,7 @@
   "containers.kinds.app.help.volumes[].type": "data: kept with the app and backed up with it; share: a file share, for the server's apps; host: a directory of the server; tmpfs: memory; data when left out",
   "containers.kinds.app.help.web": "The app's web interface and how it is published",
   "containers.kinds.app.help.web.access": "public lets everyone reach it, for interfaces with a sign-in of their own; panel lets in only people signed in to the panel who may use the app",
-  "containers.kinds.app.help.web.healthPath": "A path that answers when the app works, which the edge and monitoring check",
+  "containers.kinds.app.help.web.healthPath": "A path that answers when the app works, which monitoring checks",
   "containers.kinds.app.help.web.host": "The host name it is served at; a temporary name under the server's when left out",
   "containers.kinds.app.help.web.localPort": "The port on the server's loopback address the edge reaches the interface at; chosen when left out",
   "containers.kinds.app.help.web.path": "The path its pages start at; / when left out",

@@ -174,7 +174,7 @@ type AppWeb struct {
 	// LocalPort is where the server reaches the interface, on loopback.
 	LocalPort uint16 `json:"localPort,omitempty" doc:"The port on the server's loopback address the edge reaches the interface at; chosen when left out"`
 	// HealthPath is checked to say whether the interface answers.
-	HealthPath string `json:"healthPath,omitempty" maxLength:"512" doc:"A path that answers when the app works, which the edge and monitoring check"`
+	HealthPath string `json:"healthPath,omitempty" maxLength:"512" doc:"A path that answers when the app works, which monitoring checks"`
 }
 
 // Update policies.
