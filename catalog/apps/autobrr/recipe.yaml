@@ -3,7 +3,7 @@ kind: app
 id: autobrr
 name: autobrr
 # renovate: datasource=docker depName=ghcr.io/autobrr/autobrr extractVersion=^v(?<version>.+)$
-version: "1.92.0"
+version: "1.93.0"
 summary: Watches trackers and indexers for new releases and hands those you want to your download apps within seconds.
 description: >-
   autobrr listens to the announcement channels of torrent trackers and to feeds, matches each new release
@@ -50,8 +50,8 @@ resources:
       name: autobrr
       description: autobrr release watcher
       # renovate: datasource=docker depName=ghcr.io/autobrr/autobrr
-      image: ghcr.io/autobrr/autobrr:v1.92.0
-      digest: sha256:31e3bddf14c9e9ade98610b3f105626dbc67e99b9574e03f3c3866dac01f5fb4
+      image: ghcr.io/autobrr/autobrr:v1.93.0
+      digest: sha256:c6ef24a1a9d04161e2f27889a7fb2628e4188340bc5d59c0ce122c7081930285
       updates: {policy: manual}
       env:
         TZ: "${inputs.timezone}"
