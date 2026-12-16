@@ -32,6 +32,7 @@ The simulated server looks like a fresh install with a few empty disks and a net
 | `--edge-http`, `--edge-https` | Where the edge serves sites once a module adds a route; port 0 picks free ports |
 | `--data` | The directory it keeps the simulated server, the panel's state and its sockets in, `.dev` by default |
 | `--fresh` | Starts over with a newly installed server and no saved state; deleting the data directory does the same |
+| `--usb` | Has a newly installed server run from a [USB stick](../../install/usb-stick/), so give it with `--fresh`. Start `racksail dev` again after that server restarts |
 | `--sign-in` | Asks you to sign in, as a server does, instead of signing you in as the developer. The first start prints a setup code for making the first admin |
 | `--downloads` | A directory whose files the simulated server downloads, each at `https://` and its path there, such as stand-ins for the archives a catalog's items download, which installs check and unpack |
 

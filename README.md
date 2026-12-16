@@ -80,6 +80,7 @@ The [Download page](https://vilanobeachflorida.github.io/racksail/install/downlo
 |---|---|---|
 | A new machine or a virtual machine | `racksail-<version>-amd64.iso`, or `-arm64.iso` for Arm | [Install from the ISO](https://vilanobeachflorida.github.io/racksail/install/iso/): it installs Debian 13 with Racksail, and erases the disks you choose |
 | Hardware that needs non-free firmware, such as some network cards, storage controllers and Wi-Fi | `racksail-<version>-<arch>-firmware.iso` | The same, with Debian's non-free firmware added |
+| A USB stick the server runs from, as Unraid does, with every drive bay free for data | `racksail-<version>-amd64-usb.img.xz` | [Run from a USB stick](https://vilanobeachflorida.github.io/racksail/install/usb-stick/): write it to a stick of 8 GB or more, and start the server from it |
 | A fresh Debian 13 server, such as a new VPS | `racksail_<version>_<arch>.deb`, or `install.sh` | [Convert an existing server](https://vilanobeachflorida.github.io/racksail/install/existing-server/) without reinstalling. Until there's a stable release, run `install.sh` with `--channel nightly` |
 
 Every build also has the `racksail-linux-amd64` and `racksail-linux-arm64` binaries, `SHA256SUMS`, a Sigstore signature for every file, and SBOMs. [Check the download](https://vilanobeachflorida.github.io/racksail/install/iso/#check-the-download) shows how to verify what you downloaded.

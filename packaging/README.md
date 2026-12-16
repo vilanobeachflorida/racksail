@@ -62,7 +62,7 @@ Cloud images start from Debian's official images and run the same conversion thr
 
 ## Releases
 
-Release binaries come from `make cross` with `VERSION` and `CHANNEL` set. `make release VERSION=1.2.3` collects everything a release publishes in `dist/`: the binaries, the Debian packages, an SPDX software bill of materials for each binary and for the web UI, the third-party license notices, `install.sh`, `SHA256SUMS` and, once CI has signed every file with cosign, `release.json`, the manifest servers read to update themselves. The [release workflow](../.github/workflows/release.yml) signs each file keyless with Sigstore, attaches the installer ISOs and publishes a GitHub Release (decision R1 in [docs/architecture/decisions.md](../docs/architecture/decisions.md)).
+Release binaries come from `make cross` with `VERSION` and `CHANNEL` set. `make release VERSION=1.2.3` collects everything a release publishes in `dist/`: the binaries, the Debian packages, an SPDX software bill of materials for each binary and for the web UI, the third-party license notices, `install.sh`, `SHA256SUMS` and, once CI has signed every file with cosign, `release.json`, the manifest servers read to update themselves. The [release workflow](../.github/workflows/release.yml) signs each file keyless with Sigstore, attaches the installer ISOs and the images for USB sticks, and publishes a GitHub Release (decision R1 in [docs/architecture/decisions.md](../docs/architecture/decisions.md)).
 
 [release/](release/) decides what the workflow publishes:
 
@@ -71,6 +71,8 @@ Release binaries come from `make cross` with `VERSION` and `CHANNEL` set. `make 
 - `previous` reads release tags and names the newest release before a version on a channel, which is where the upgrade test starts: the workflow publishes nothing until servers on that release, and on the newest stable release, upgrade to the new one in the [QEMU harness](../test/README.md#upgrades).
 - `latest` tells whether a stable release is newer than every one published, and so becomes GitHub's latest release, which `releases/latest/download/install.sh` serves; a patch to an older release line doesn't.
 - `checksums` and `manifest` write `SHA256SUMS` and `release.json`, the second in the format `internal/updates` reads.
+- `usb-files` puts the images for USB sticks that `iso/usb/build.sh` built among a release's files: one image per stick to download, and the files of both by their checksums, which servers update their sticks from.
+- `usb-releases`, `usb-fixed` and `usb-notes` are for the images the workflow makes again between releases: which releases' images are worth it, what in them Debian has security updates for, going by the source packages each release lists in `racksail-usb-amd64-sources.txt`, and the new release's notes. Its tag is the release's with the day, such as `v1.2.3+20261222`, and it has nothing but the images. Nightly builds' images aren't made again.
 - `notes` writes the start of the release notes, which GitHub's list of changes follows: what the release is, which of its files to download for what, with the install script's command for its channel, and how to check a download.
 
 ## Licenses

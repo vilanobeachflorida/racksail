@@ -127,6 +127,7 @@ CI runs every installation every night, and no release is published until server
 | `make cross` | `bin/racksail-linux-amd64` and `bin/racksail-linux-arm64`, with the UI |
 | `make deb` | The Debian packages, into `dist/` |
 | `make iso` | The installer ISO with live-build, in a Debian 13 container with Docker or Podman; `ISO_ARCH=arm64` and `ISO_VARIANT=firmware` choose the others |
+| `make usb` | The image a server runs from a USB stick with, in a Debian 13 container too; `USB_FLAGS=--firmware` makes the one with non-free firmware as well |
 | `make catalog` | The official catalog's index, unsigned, into `bin/catalog/` |
 | `make release VERSION=1.2.3` | Everything a release publishes, into `dist/`, unsigned |
 

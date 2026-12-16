@@ -80,6 +80,8 @@ ZFS can't ship with Linux itself, so it is optional software, built on the serve
 
 Without Secure Boot, steps 3 and 4 aren't needed.
 
+A server that runs from a [USB stick](../../install/usb-stick/#zfs) compiles ZFS in step 2 and keeps it on the stick, so it's there after each start.
+
 ## Volumes and snapshots
 
 A volume is a place on a pool for one share, app, VM or backup: a Btrfs subvolume or ZFS dataset with its own quota and snapshots, or a folder on a pool that has neither. Other modules make the volumes they need, which you find under **Storage → Volumes** and on their own pages. **Take a snapshot** keeps a volume as it is; **Restore** puts it back as a snapshot has it, losing what was written since, and asks for the volume's name. Snapshots on a schedule come from the [backups module](../backups/). A volume goes with what it was made for, never before it: while the share, app, VM or backup destination still keeps its data there, the volume can't be deleted on its own, and deleting that share, app, VM or destination deletes the volume with it, or keeps it. When what a volume was made for is removed with its data kept, the volume stays as a kept volume, closed to everything else, until you delete it.

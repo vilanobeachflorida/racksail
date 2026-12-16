@@ -5,6 +5,8 @@ description: "Bring shares, containers and virtual machines over from an Unraid 
 
 Racksail brings an Unraid server's shares, Docker containers and virtual machines over in one of two ways. Its disks can move into this server, which either keeps them with their files, the array's data disks becoming a pool of this server's, its cache pools coming with them and everything else coming over on top of them, or copies their files onto its own pools and lets the disks go. Nothing on the old disks is written while the migration reads them, and the old parity disk is never touched, so the old server can be put back together until the new parity checks out. Or the old server keeps its disks and runs on, and the files are copied over the network. See [Moving to Racksail](../overview/) for the steps every migration goes through.
 
+The server Unraid runs on can also become the Racksail server itself: [start it from another USB stick](#on-the-old-server-from-a-usb-stick), with its disks where they are.
+
 Turn on [Storage](../../modules/storage/) for the disks, [Shares](../../modules/shares/) for the shares and their users, [Containers](../../modules/containers/) for the Docker containers and [Virtual machines](../../modules/vms/) for the VMs before you scan. The plan says which of them are still off.
 
 ## Read the server
@@ -85,6 +87,25 @@ The scan refuses to move an array whose data disk is disabled, missing or emulat
 
 - **Run the mover.** A share whose new files go to its primary pool first, set to **Yes**, keeps them there until the mover moves them to its secondary storage: the array, or the second pool Unraid 7 lets a share name instead, as on a server with no array. A share set to **Prefer** is kept on its pool, and what didn't fit there is on the secondary storage until the mover moves it back. Only one place's files come over for each such share, so the plan lists them: run the mover on the old server and wait for it to finish, or what it would have moved stays behind, with any app's data or VM disk among it. Once the disks are mounted here, a scan lists the folders at the top of each, and the plan then says which shares really have files in more than one place.
 - **Stop the array**, then shut the server down, and move the disks, the cache pools' too, and the flash drive into this server. Their slots don't matter: each disk is found by its serial number.
+
+## On the old server, from a USB stick
+
+Racksail can [run from a USB stick](../../install/usb-stick/) as Unraid does, so the old server can become the new one without a system disk. Unraid's own stick stays as it is, and is the way back.
+
+1. On Unraid, run the commands from [Read the server](#read-the-server) that copy what the migration needs onto its flash drive, [run the mover](#before-you-move-the-disks), stop the array and shut the server down.
+2. [Write a stick](../../install/usb-stick/#write-the-stick) with Racksail, take Unraid's out, and start the server from Racksail's. It touches none of the disks until you choose one.
+3. In the setup wizard's **Data** step, choose where the server keeps its own data: a pool on an empty disk, or the old cache pool. Take that in with **Take in a pool**. It stays read-only and gets one folder more, `.racksail`, for the server's data. A cache pool with ZFS needs ZFS allowed first, and about 4 GB of memory to compile it.
+4. Give the server a login in the same step, since the next one needs SSH.
+5. Plug Unraid's stick into another port, sign in over SSH with that login and mount the stick read-only:
+
+```sh
+sudo mkdir -p /mnt/unraid
+sudo mount -o ro /dev/disk/by-label/UNRAID /mnt/unraid
+```
+
+6. Start a migration from **Unraid**, have it read the flash drive at `/mnt/unraid`, and go on as if the disks had been moved here. It uses the cache pool as the pool it already is. A restart forgets the mount, so run both commands again if you scan again after one.
+
+To go back, shut the server down and swap the sticks. The array's disks were only read, so Unraid's parity still fits them. That ends once you make the old pools writable.
 
 ## What comes over
 

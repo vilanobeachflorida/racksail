@@ -24,6 +24,7 @@ Every release is on [GitHub Releases](https://github.com/vilanobeachflorida/rack
 - the `racksail` binary for amd64 and arm64, with the web UI built in
 - the Debian packages
 - the installer ISOs, and the firmware ISOs
+- the images for [USB sticks](../usb-stick/) servers run from, and the files such servers update their sticks from
 - the install script
 - software bills of materials in SPDX format, for each binary and for the web UI
 - the licenses of everything built into the binary
@@ -43,6 +44,8 @@ cosign verify-blob \
 Nightly builds are signed by the same workflow running on `main`, so their identity ends in `@refs/heads/main`.
 
 No release is published until it has passed an upgrade test: CI installs the previous release on the same channel, and the newest stable release, on test servers, upgrades them to the new one and checks that they come back with their state.
+
+Between releases, the workflow looks once a day whether Debian has a security update for something in the images for USB sticks. If it does, it makes those anew with the same Racksail, updates a test server to them, and publishes them as a release of their own, whose tag has the day after a plus, such as `v1.2.3+20261222`. Other servers get these updates from Debian and pass such releases over.
 
 ## Updating
 
@@ -79,6 +82,8 @@ Racksail keeps the server's own packages up to date too, as **Settings → Updat
 
 The panel publishes `core.packages.upgraded` when packages were upgraded, `core.packages.failed` when an upgrade failed, with the snapshots to restore, and `core.reboot.scheduled` when the server will reboot by itself.
 
+On a server that runs from a [USB stick](../usb-stick/#updates), Debian's updates come as a new image instead. **Settings → Updates** shows it as **System image**, the same switches say whether it installs by itself and when the server restarts into it, and a server whose new image doesn't work goes back to the one before. What isn't in the image, such as databases and PHP, updates as everywhere.
+
 ## Debian's next release
 
 The server stays on its Debian release until you choose to move: apt's preferences keep packages of newer releases out. When Racksail knows the next release, **Settings → Updates** offers **Preview upgrading to** it, one release at a time:
@@ -90,7 +95,7 @@ The server stays on its Debian release until you choose to move: apt's preferenc
 5. Every package is upgraded.
 6. Modules check their services, through `core.os_upgrade.after`, and the panel publishes `core.os_upgrade.finished`.
 
-The server then needs a reboot to finish. If the upgrade fails, apt is pointed back at the release before, modules are told, the panel publishes `core.os_upgrade.failed`, and the snapshots are there to restore.
+The server then needs a reboot to finish. A server that runs from a USB stick never does this itself: it gets Debian's next release as an image too. If the upgrade fails, apt is pointed back at the release before, modules are told, the panel publishes `core.os_upgrade.failed`, and the snapshots are there to restore.
 
 ## Mirrors
 

@@ -17,6 +17,15 @@ What the server needs beyond the minimum depends on what you run on it. The pane
 
 UEFI and BIOS machines both boot the ISO, and Secure Boot can stay on: the ISO boots Debian's signed bootloader and kernel. Hardware that needs non-free firmware, such as some network cards, storage controllers and Wi-Fi, needs the [firmware ISO](../iso/#the-firmware-iso).
 
+### From a USB stick
+
+A server can also [run from a USB stick](../usb-stick/) and keep every drive bay for data. It needs:
+
+- a USB stick of 8 GB or more
+- an amd64 processor
+- 2 GB of memory; 4 GB are better, and 8 GB with virtual machines or ZFS
+- a disk for the server's own data, best an SSD, which your files can be on too
+
 ## The network
 
 The server needs to reach:

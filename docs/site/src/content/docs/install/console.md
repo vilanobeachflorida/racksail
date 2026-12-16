@@ -15,6 +15,8 @@ The first console runs it through a systemd drop-in, `getty@tty1.service.d/racks
 
 It updates every few seconds on its own, so it's the first place to look when the panel doesn't answer. When the server has no network address, it says so instead of showing one.
 
+A server that runs from a [USB stick](../usb-stick/#the-pool-with-the-data-isnt-there) and waits for the pool with its data says here which disks are missing, and shows the code the panel's address asks for.
+
 The status screen, the menu and the login message speak the server's language, the one it was installed in, which `LANG` names in `/etc/default/locale`, wherever there's a translation, and English otherwise.
 
 ## The menu

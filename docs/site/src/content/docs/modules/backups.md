@@ -138,6 +138,8 @@ To bring a server back after reinstalling it, or onto new hardware, install Rack
 
 The panel's settings, people and secrets come back from the backup and take the place of the new panel's, which restarts as the old one, with its secrets' key sealed for the new machine. How far the old server's setup wizard got comes back too, so a server whose wizard was finished or closed doesn't offer it again. That panel then makes every account's resources again and puts their data back from the backups of the same run, then puts back the data that belongs to the server, and the further folders the policy took, from the backup of the server itself. What the new panel had is kept aside under `/var/lib/racksail/backups`. Sign in again with the old server's people once it has.
 
+The backup of a server that runs from a [USB stick](../../install/usb-stick/) also has what its stick keeps, such as its name, network and keys. A new server that runs from a stick takes those over too, and waits with everything but its pools until you choose the one for its data. Such a server also keeps an encrypted copy of the panel's settings on its stick, which brings them back without a destination.
+
 ## Settings
 
 Under **Settings → Backups**:

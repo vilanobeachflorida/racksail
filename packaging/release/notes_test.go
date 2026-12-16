@@ -18,7 +18,9 @@ func nightlyFiles(version string) []string {
 		"chat-notifier-1.0.0-linux-amd64.tar.gz", "install.sh",
 		"racksail-" + version + "-amd64-firmware.iso", "racksail-" + version + "-amd64.iso",
 		"racksail-" + version + "-arm64-firmware.iso", "racksail-" + version + "-arm64.iso",
+		"racksail-" + version + "-amd64-usb-firmware.img.xz", "racksail-" + version + "-amd64-usb.img.xz",
 		"racksail-linux-amd64", "racksail-linux-amd64.spdx.json", "racksail-linux-arm64", "racksail-linux-arm64.spdx.json",
+		"racksail-usb-amd64-firmware.json", "racksail-usb-amd64-sources.txt", "racksail-usb-amd64.json",
 		"racksail_" + version + "_amd64.deb", "racksail_" + version + "_arm64.deb", "third-party-licenses.txt",
 	}
 }

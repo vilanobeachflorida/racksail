@@ -120,6 +120,28 @@ Options choose the machine: `-arch amd64|arm64`, `-firmware bios|uefi|secureboot
 
 The harness gives disks to the installer as `/dev/disk/by-id/` paths, so a USB stick or the CD-ROM can never take a disk's name. It needs QEMU, `qemu-img`, the UEFI firmware (`ovmf`, `qemu-efi-aarch64`), `dosfstools`, `mtools` and OpenSSH, and runs fastest on Linux with KVM; on macOS it uses Hypervisor.framework for guests of the Mac's own architecture. CI runs the installs from the ISO, the conversion and the package install every night, on the matrix in [.github/workflows/e2e.yml](../.github/workflows/e2e.yml), and the upgrade tests before every release, nightly builds included (features.md, section 37).
 
+## Running from a USB stick
+
+```sh
+make usb                        # builds dist/racksail-<version>-amd64-usb.img.xz in a Debian container
+go run ./test/qemu -usb-image dist/racksail-0.0.0-dev-amd64-usb.img.xz
+```
+
+With `-usb-image` the harness writes the image to a USB stick, gives the stick an SSH key to sign in with, and starts a machine with empty disks from it. It then takes the server through what happens to one (decision R6 in [decisions.md](../docs/architecture/decisions.md)):
+
+1. it starts as a new server, and its data moves to a pool, then to another one of the type `-usb-pool` gives: `btrfs`, `mdadm` or `zfs`, which it compiles first,
+2. it keeps its settings across a restart,
+3. its stick is pulled out while it runs, a setting changes, and the stick gets it once it's back,
+4. with `-usb-update DIR`, the files of another image, it updates to that, refuses to stay with one that doesn't work, and goes back to the first,
+5. it makes a spare stick and starts from that alone,
+6. it comes back on a new stick from its pool, except with ZFS, which a server this small can't compile in its memory,
+7. it starts without its pool, waits, and goes on once the pool's disks are back, and starts with a pool that lacks one disk,
+8. the panel's settings come back from a copy onto a new stick and a new disk.
+
+After every start it checks that no service failed, that the server has its name, and that nothing holds the stick, so that it can be pulled out, and writes down the memory in use and how long the start took. `-stick-size` is the stick's size in GB.
+
+`make usb` builds a whole Debian system, which takes a few minutes. With `USB_FLAGS="--debian dist/racksail-0.0.0-dev-amd64-usb"` it takes that from an image built before and only packs Racksail anew.
+
 ## Servers people already have
 
 With `-cloud-image` the harness boots one of Debian's cloud images instead of the ISO, with a cloud-init seed that creates the admin it signs in as, and sets the server up one of two ways:

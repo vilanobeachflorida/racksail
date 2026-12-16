@@ -27,6 +27,7 @@ const sidebar = [
       "install/unattended",
       "install/existing-server",
       "install/cloud-images",
+      "install/usb-stick",
       "install/console",
       "install/updates",
       "install/settings",

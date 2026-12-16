@@ -1,6 +1,6 @@
 # Installer image
 
-This directory is for the configuration Debian's live-build turns into Racksail's installer ISO, and the branding a machine shows while it boots and installs.
+This directory is for the configuration Debian's live-build turns into Racksail's installer ISO, and the branding a machine shows while it boots and installs. [usb/](usb/) is for [the image a server runs from a USB stick with](#the-image-for-usb-sticks).
 
 The ISO is a small network installer for amd64 and arm64 that boots with BIOS or UEFI. It boots Debian's own signed shim, GRUB and kernel, so Secure Boot works, and installs Debian 13 from the official mirrors. A second image adds Debian's non-free firmware for hardware that needs it, and says so in its name and on its boot menu. Both are built in GitHub Actions and published on GitHub Releases, signed like every release (decisions R1 and R2 in [docs/architecture/decisions.md](../docs/architecture/decisions.md)).
 
@@ -41,6 +41,27 @@ The image carries no installer logic of its own. It runs `racksail install` from
 - The kernel command line the boot menu's entry gave, whose `console=` values and `nomodeset` the installed server keeps, with its own boot menu on the serial port when the kernel finds a UART there (`/sys/class/tty/ttyS<n>/type` isn't 0), guarded as the image's is, as GRUB shows the error of a serial port it lacks on every boot even when guarded.
 - The tools the install engine runs: mmdebstrap and Debian's archive keys, partitioning and file system tools for Btrfs, FAT, ext4 and XFS, mdadm, LVM and cryptsetup to recognize existing volumes, efibootmgr, restic and rsync for restores, and the console's keyboard and font tools.
 - The Racksail splash in `/usr/share/plymouth/themes/racksail/` and the boot theme in `/boot/grub/racksail/` on the medium, which an install can copy to the server it sets up.
+
+## The image for USB sticks
+
+A server can run from a USB stick instead of a system disk (decision R6, described in [docs/architecture/usb.md](../docs/architecture/usb.md)). Its image is for amd64 and has the whole system in it, with the software a NAS uses and without an installer. live-build only makes the Debian system; how it starts from a stick, runs in memory and updates is Racksail's own, in [internal/usb](../internal/usb/).
+
+| Path | For |
+|---|---|
+| `usb/build.sh` | Builds the image as root on Debian 13; `in-container.sh --usb` runs it in a Debian 13 container |
+| `usb/auto/config` | The `lb config` options |
+| `usb/config/package-lists/` | What every server has, what a NAS uses, and the firmware that is free software |
+| `usb/config/includes.chroot_before_packages/` | The boot script that finds the stick, copies the system into memory and checks it, and what it needs in the kernel's start files |
+| `usb/config/hooks/normal/` | Which services start, the kernel's headers that ZFS is compiled with, and what is left out to save memory |
+| `usb/firmware.list` | The firmware that isn't free software, for the second image |
+
+```sh
+make usb                                      # from bin/racksail-linux-amd64, in a container
+make usb USB_FLAGS=--firmware VERSION=1.2.3   # with non-free firmware too
+sudo iso/usb/build.sh --binary bin/racksail-linux-amd64 --version 1.2.3   # on Debian 13
+```
+
+It leaves `dist/racksail-<version>-amd64-usb.img.xz`, which goes on a stick, and the folder `dist/racksail-<version>-amd64-usb/` with the same image's files, which servers update their sticks from. The firmware is a layer over the same Debian system, so a release has that only once. `--debian` takes the Debian system from the files of an image built before, which makes trying a change to Racksail quick.
 
 ## Requirements
 

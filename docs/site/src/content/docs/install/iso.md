@@ -109,6 +109,7 @@ Open the address in a browser. The admin from the **Account** step is already th
 
 - [From a browser](../browser/), when you'd rather answer the questions from another computer.
 - [Unattended](../unattended/), with the answers in a file, for many servers or for automation.
+- [On a USB stick](../usb-stick/) that the server runs from, when every drive bay is for data.
 
 ## The firmware ISO
 

@@ -18,13 +18,17 @@ Racksail is free to download from [GitHub Releases](https://github.com/vilanobea
 | `racksail-<version>-amd64.iso` | Installing on most PCs, servers and virtual machines: the installer erases the disks you choose and installs Debian 13 with Racksail. See [Install from the ISO](../iso/) |
 | `racksail-<version>-arm64.iso` | The same, on Arm servers and virtual machines with UEFI |
 | `racksail-<version>-<arch>-firmware.iso` | The same, with Debian's non-free firmware, for network cards, disks or Wi-Fi the standard image doesn't find. See [The firmware ISO](../iso/#the-firmware-iso) |
+| `racksail-<version>-amd64-usb.img.xz` | Running a server from a USB stick, without a system disk, as Unraid does. See [Run from a USB stick](../usb-stick/) |
+| `racksail-<version>-amd64-usb-firmware.img.xz` | The same, with Debian's non-free firmware |
 | `install.sh` | Converting a server that already runs a fresh Debian 13, such as a cloud server: the script downloads the binary, checks its signatures and sets the server up. See [Convert an existing server](../existing-server/) |
 | `racksail_<version>_amd64.deb`, `racksail_<version>_arm64.deb` | Installing with apt on Debian 13. See [With the Debian package](../existing-server/#with-the-debian-package) |
 | `racksail-linux-amd64`, `racksail-linux-arm64` | The binary alone, which the install script downloads itself |
 | `SHA256SUMS` | The SHA-256 checksum of every file |
 | `<file>.sigstore.json` | The Sigstore signature of the file it's named after |
 
-A release also has the official catalog's add-ons, as `.tar.gz` files, software bills of materials in SPDX format, and `third-party-licenses.txt`, the licenses of everything built into the binary.
+A release also has the official catalog's add-ons, as `.tar.gz` files, software bills of materials in SPDX format, and `third-party-licenses.txt`, the licenses of everything built into the binary. Servers that run from a USB stick update it from the files whose names start with `racksail-usb-`.
+
+Releases such as `1.2.3+20261222` have nothing but new images for USB sticks: Racksail 1.2.3 with Debian's updates until that day.
 
 ## Which release
 
