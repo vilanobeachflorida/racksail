@@ -3,7 +3,7 @@ kind: app
 id: navidrome
 name: Navidrome
 # renovate: datasource=docker depName=deluan/navidrome
-version: "0.64.2"
+version: "0.65.0"
 summary: A light music server that streams your collection to the browser and to Subsonic apps.
 description: >-
   Navidrome streams the music collection on one of your file shares to its web player and to the many apps
@@ -48,8 +48,8 @@ resources:
       name: navidrome
       description: Navidrome music server
       # renovate: datasource=docker depName=deluan/navidrome
-      image: deluan/navidrome:0.64.2
-      digest: sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52
+      image: deluan/navidrome:0.65.0
+      digest: sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
       updates: {policy: manual}
       # Requests reach Navidrome from the engine's gateway, the edge's and
       # any other process's on the server alike, so its login limit would
