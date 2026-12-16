@@ -53,7 +53,7 @@ Each account is a Linux user and a systemd slice, so the kernel keeps accounts a
 - a read-only system, a home with nothing but the account's own directory in it, and their own `/tmp`;
 - no devices, no new privileges, no set-user-ID programs, no namespaces of their own, and no access to the kernel's tunables, modules or control groups;
 - system calls limited to those services need, and memory that can't be both written and run where the runtime allows it;
-- only their own socket or port to listen on, and the panel's and agent's sockets out of reach.
+- only their own socket or port to listen on, and the panel's and agent's sockets out of reach. The programs of a build may also listen on a free port the system picks, as Next.js's do to talk to each other. The system picks none of the ports the panel gives out.
 
 The agent refuses to install a service for an account without these settings.
 

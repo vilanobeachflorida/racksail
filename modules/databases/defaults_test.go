@@ -5,7 +5,16 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
+
+// The kernel picks none of the ports accounts' servers are given for
+// something else.
+func TestPortsServersAreGivenAreKept(t *testing.T) {
+	if accountPortFirst < system.FirstGivenPort || accountPortLast > system.LastGivenPort {
+		t.Error("system.KeepGivenPorts leaves out ports accounts' servers are given")
+	}
+}
 
 // New settings that leave a server's version and port out keep the ones
 // it was made with, rather than the version that is the default now and

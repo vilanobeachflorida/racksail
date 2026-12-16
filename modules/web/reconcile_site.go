@@ -402,6 +402,7 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	// switches to it.
 	waiting := c.Runtime.waiting()
 	steps := []agent.Step{
+		agent.SetSysctl.Titled("Keep the ports sites and apps are given", agent.SysctlInput{Name: "ports", Values: system.KeepGivenPorts()}),
 		agent.EnsureDir.Titled("Make the site's directory", agent.EnsureDirInput{Path: c.Dir, Mode: 0o750, Owner: owner, Parents: true}),
 	}
 	for _, d := range []string{"releases", "shared", "logs", "tmp", ".home", ".racksail"} {

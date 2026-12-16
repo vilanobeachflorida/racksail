@@ -221,6 +221,7 @@ func TestCheckUnitFileRefusesWhatCouldTakeTheServer(t *testing.T) {
 		"system service calls taken away": account + accountSandboxLines + "SystemCallFilter=~@system-service\n",
 		"the agent's socket shown again":  account + accountSandboxLines + "InaccessiblePaths=\n",
 		"any socket bound":                account + accountSandboxLines + "SocketBindDeny=\n",
+		"any free port bound":             account + strings.Replace(accountSandboxLines, "SocketBindDeny=any", "SocketBindDeny=1-65535", 1),
 	} {
 		_, err := CheckUnitFile("racksail-x.service", []byte(content), testUnitRules())
 		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "runs as an account") {

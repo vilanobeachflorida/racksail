@@ -102,6 +102,29 @@ func TestSandboxRejectsUnsafeInput(t *testing.T) {
 	}
 }
 
+// What a build runs may ask for any free port, though not for one by its
+// number. A service of an account's may not.
+func TestSandboxWithAnyFreePort(t *testing.T) {
+	for _, free := range []bool{false, true} {
+		e, err := Sandbox{User: "blog", AnyFreePort: free}.Entries()
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(e, func(u UnitEntry) bool { return u.Key == "SocketBindDeny" })
+		if want := map[bool]string{false: "any", true: "1-65535"}[free]; i < 0 || e[i].Value != want {
+			t.Errorf("AnyFreePort %t: entries = %v", free, e)
+		}
+		u := UnitFile{Sections: []UnitSection{{Name: "Service", Entries: append([]UnitEntry{{"ExecStart", "/usr/bin/true"}}, e...)}}}
+		unit, err := u.Render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CheckUnitFile("racksail-site-blog.service", unit, testUnitRules()); (err != nil) != free {
+			t.Errorf("AnyFreePort %t: as a service: %v", free, err)
+		}
+	}
+}
+
 // A hidden directory is an empty one the workload can't write to, which
 // what is bound inside it shows through.
 func TestSandboxHidesDirectories(t *testing.T) {

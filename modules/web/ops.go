@@ -163,9 +163,11 @@ func (r SandboxRun) Validate() error {
 
 // systemdRun is the argument vector that runs r in a transient unit.
 func (r SandboxRun) systemdRun(unit string) ([]string, error) {
+	// The processes of a build may talk to each other over a port, as those
+	// of Next.js's do.
 	box := system.Sandbox{
 		User: r.Site.Account, Group: r.Site.Account, BindPaths: []string{r.Site.Path()},
-		BindReadOnlyPaths: r.ReadOnly, AllowWriteExecute: r.JIT, Legacy: r.Legacy,
+		BindReadOnlyPaths: r.ReadOnly, AnyFreePort: true, AllowWriteExecute: r.JIT, Legacy: r.Legacy,
 	}
 	entries, err := box.Entries()
 	if err != nil {

@@ -79,6 +79,22 @@ func KernelDefaults(memoryBytes int64, zram bool) map[string]string {
 	return v
 }
 
+// The ports Racksail gives out: 20000-29999 to accounts' database servers,
+// 30000-45999 to sites and 46000-55999 to their previews, 56000-56999 to
+// apps' web interfaces and 57000-61999 to what accounts' apps publish.
+const (
+	FirstGivenPort = 20000
+	LastGivenPort  = 61999
+)
+
+// KeepGivenPorts are the kernel parameters that keep those ports for what
+// was given one. The kernel picks a port for every connection the server
+// makes and for every program that asks for any, and what it picked isn't
+// there for a site that starts. It has some 13,500 others to pick from.
+func KeepGivenPorts() map[string]string {
+	return map[string]string{"net.ipv4.ip_local_reserved_ports": fmt.Sprintf("%d-%d", FirstGivenPort, LastGivenPort)}
+}
+
 // tunableSysctls are the kernel parameters Racksail sets: its defaults, and
 // what its services need, such as forwarding for containers and VMs or more
 // memory maps for databases. Nothing else can be set, so no operation can
@@ -91,7 +107,8 @@ var tunableSysctls = []string{
 	"net.ipv4.tcp_slow_start_after_idle", "net.ipv4.tcp_notsent_lowat", "net.ipv4.tcp_fin_timeout", "net.ipv4.tcp_keepalive_time",
 	"net.ipv4.tcp_keepalive_intvl", "net.ipv4.tcp_keepalive_probes", "net.ipv4.tcp_rfc1337", "net.ipv4.tcp_syncookies",
 	"net.ipv4.tcp_tw_reuse", "net.ipv4.tcp_max_tw_buckets", "net.ipv4.tcp_rmem", "net.ipv4.tcp_wmem", "net.ipv4.udp_rmem_min",
-	"net.ipv4.udp_wmem_min", "net.ipv4.ip_local_port_range", "net.ipv4.ip_forward", "net.ipv4.ip_nonlocal_bind",
+	"net.ipv4.udp_wmem_min", "net.ipv4.ip_local_port_range", "net.ipv4.ip_local_reserved_ports", "net.ipv4.ip_forward",
+	"net.ipv4.ip_nonlocal_bind",
 	"net.ipv4.ping_group_range", "net.ipv6.ip_nonlocal_bind",
 	"net.ipv4.neigh.default.gc_thresh1", "net.ipv4.neigh.default.gc_thresh2", "net.ipv4.neigh.default.gc_thresh3",
 	"net.ipv6.neigh.default.gc_thresh1", "net.ipv6.neigh.default.gc_thresh2", "net.ipv6.neigh.default.gc_thresh3",

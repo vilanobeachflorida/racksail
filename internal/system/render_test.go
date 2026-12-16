@@ -538,6 +538,9 @@ func TestTuningGolden(t *testing.T) {
 	if small["net.netfilter.nf_conntrack_max"] != "65536" || small["vm.swappiness"] != "10" || small["net.ipv4.tcp_congestion_control"] != "bbr" {
 		t.Errorf("defaults for 1 GiB = %v", small)
 	}
+	if ports, err := RenderSysctl(KeepGivenPorts()); err != nil || !strings.HasSuffix(string(ports), "\nnet.ipv4.ip_local_reserved_ports = 20000-61999\n") {
+		t.Errorf("the ports Racksail gives out: %q, %v", ports, err)
+	}
 	// Every default is a parameter Racksail may set.
 	for k := range KernelDefaults(4<<30, true) {
 		if !TunableSysctl(k) {

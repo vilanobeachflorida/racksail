@@ -111,6 +111,11 @@ type Sandbox struct {
 	// SocketBindAllow lists what the workload may bind, in systemd's syntax
 	// ("tcp:8080"). Everything else is denied.
 	SocketBindAllow []string
+	// AnyFreePort lets the workload ask for whatever port is free, as the
+	// steps of a build do to talk to each other, while the ports it names
+	// itself stay denied. The kernel picks none of those Racksail gives out
+	// (FirstGivenPort).
+	AnyFreePort bool
 	// IPAddressDeny blocks addresses the workload must not reach, such as a
 	// cloud's metadata service. Nothing is denied by default. The agent's
 	// socket and the edge's admin socket are Unix sockets in /run/racksail,
@@ -196,7 +201,12 @@ func (s Sandbox) Entries() ([]UnitEntry, error) {
 	for _, p := range s.BindReadOnlyPaths {
 		e = append(e, UnitEntry{"BindReadOnlyPaths", p})
 	}
-	e = append(e, UnitEntry{"SocketBindDeny", "any"})
+	// Asking for any free port is asking for port 0, which no rule can name.
+	deny := "any"
+	if s.AnyFreePort {
+		deny = "1-65535"
+	}
+	e = append(e, UnitEntry{"SocketBindDeny", deny})
 	for _, v := range s.SocketBindAllow {
 		e = append(e, UnitEntry{"SocketBindAllow", v})
 	}

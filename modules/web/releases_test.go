@@ -110,6 +110,42 @@ func TestReleasesFromGitAreCheckedBeforeTheyGoLive(t *testing.T) {
 	}
 }
 
+// The steps of a build talk to each other over ports the kernel picks, as
+// those of Next.js's do, and the kernel picks none of those Racksail gives
+// out, which a site may be about to start on.
+func TestBuildsAskForAnyFreePort(t *testing.T) {
+	e := newTestEnv(t)
+	url := "https://git.example.com/acme/next.git"
+	SimulateRepository(url, map[string]SimCommit{"main": {Author: "Ann", Message: "First", Files: map[string]string{"package.json": "{}"}}})
+	s := e.create(t, SiteSpec{Name: "next", Stack: StackNode, Runtime: RuntimeRef{Version: "24"}, Processes: []Process{{Name: "web", Command: "node server.js"}},
+		Source: SiteSource{Type: SourceGit, Git: GitSource{URL: url}}, Build: BuildSettings{Commands: []string{"npm run build"}}}, nil)
+	ctx := context.Background()
+	if got, err := e.Machine.Backend().Sysctl.Get(ctx, "net.ipv4.ip_local_reserved_ports"); err != nil || got != "20000-61999" {
+		t.Errorf("the ports the kernel doesn't pick are %q, %v", got, err)
+	}
+	if got := e.file(t, "/etc/sysctl.d/90-racksail-ports.conf"); !strings.Contains(got, "net.ipv4.ip_local_reserved_ports = 20000-61999") {
+		t.Errorf("after the next boot: %q", got)
+	}
+	if s.Spec.Port < system.FirstGivenPort || portFirst < system.FirstGivenPort || portLast > system.LastGivenPort ||
+		previewPortFirst < system.FirstGivenPort || previewPortLast > system.LastGivenPort {
+		t.Errorf("the site is on port %d; not every port sites and previews are given is kept for them", s.Spec.Port)
+	}
+	cs := e.act(t, Site.Name(), s.ID, actionDeploy, DeployInput{})
+	i := slices.IndexFunc(cs.Changes[0].Steps, func(s agent.Step) bool { return s.Op == Build.Name() })
+	if i < 0 {
+		t.Fatalf("nothing is built: %+v", cs.Changes[0].Steps)
+	}
+	var in BuildInput
+	if err := json.Unmarshal(modulestest.JSON(t, cs.Changes[0].Steps[i].Input), &in); err != nil {
+		t.Fatal(err)
+	}
+	in.Run.Argv = []string{"/usr/bin/true"}
+	args, err := in.Run.systemdRun("racksail-run-x.service")
+	if err != nil || !slices.Contains(args, "--property=SocketBindDeny=1-65535") || slices.Contains(args, "--property=SocketBindDeny=any") {
+		t.Errorf("a build runs with %q, %v", args, err)
+	}
+}
+
 // An app's release the reconcile installs or upgrades to is read before it
 // goes live too, and one whose check fails isn't tried again by itself.
 func TestAppReleasesAreCheckedBeforeTheyGoLive(t *testing.T) {

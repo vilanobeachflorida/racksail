@@ -6,7 +6,15 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
+
+// The kernel picks none of the ports apps are given for something else.
+func TestPortsAppsAreGivenAreKept(t *testing.T) {
+	if firstLocalPort < system.FirstGivenPort || lastLocalPort > system.LastGivenPort || firstAccountPort < system.FirstGivenPort || lastAccountPort > system.LastGivenPort {
+		t.Error("system.KeepGivenPorts leaves out ports apps are given")
+	}
+}
 
 // New settings that leave out an app's local port and data directory keep
 // the ones chosen when it was made, rather than the first port free then.
