@@ -38,7 +38,9 @@ type TransientUnit struct {
 	Properties map[string][]string
 	// Timer holds the --on-* options of a unit that runs later rather
 	// than now.
-	Timer   []string
+	Timer []string
+	// Command is what the unit runs, with what systemd makes of a $ in it
+	// unless it was told to leave the command alone.
 	Command []string
 }
 
@@ -102,7 +104,7 @@ func transientProgram(cmd system.Command) (Program, bool) {
 	if cmd.Path != systemdRunPath {
 		return nil, false
 	}
-	u, err := parseSystemdRun(cmd.Args)
+	u, err := ParseSystemdRun(cmd.Args)
 	if err == nil && isolates(u.Command) {
 		return systemdRun, true
 	}
@@ -115,10 +117,11 @@ func transientProgram(cmd system.Command) (Program, bool) {
 	return systemdRun, true
 }
 
-// parseSystemdRun reads systemd-run's arguments: its options, then the
+// ParseSystemdRun reads systemd-run's arguments: its options, then the
 // command after them or after --.
-func parseSystemdRun(args []string) (TransientUnit, error) {
+func ParseSystemdRun(args []string) (TransientUnit, error) {
 	u := TransientUnit{Properties: map[string][]string{}}
+	env, expand := map[string]string{}, true
 	i := 0
 	for ; i < len(args); i++ {
 		a := args[i]
@@ -132,7 +135,8 @@ func parseSystemdRun(args []string) (TransientUnit, error) {
 		name, value, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
 		// Options that take a value accept it as the next argument too.
 		takesValue := slices.Contains([]string{"unit", "u", "description", "slice", "uid", "gid", "property", "p", "service-type",
-			"on-active", "on-boot", "on-startup", "on-unit-active", "on-unit-inactive", "on-calendar", "timer-property", "setenv", "E"}, name)
+			"on-active", "on-boot", "on-startup", "on-unit-active", "on-unit-inactive", "on-calendar", "timer-property", "setenv", "E",
+			"expand-environment"}, name)
 		if takesValue && !hasValue {
 			if i+1 >= len(args) {
 				return u, fmt.Errorf("option --%s needs a value", name)
@@ -161,11 +165,19 @@ func parseSystemdRun(args []string) (TransientUnit, error) {
 				return u, fmt.Errorf("property %q has no value", value)
 			}
 			u.Properties[k] = append(u.Properties[k], v)
+		case "setenv", "E":
+			k, v, _ := strings.Cut(value, "=")
+			env[k] = v
+		case "expand-environment":
+			expand = value != "no"
 		case "on-active", "on-boot", "on-startup", "on-unit-active", "on-unit-inactive", "on-calendar":
 			u.Timer = append(u.Timer, "--"+name+"="+value)
 		}
 	}
 	u.Command = args[i:]
+	if expand {
+		u.Command = expandCommand(u.Command, env)
+	}
 	if len(u.Command) == 0 {
 		return u, errors.New("no command given")
 	}
@@ -181,8 +193,47 @@ func parseSystemdRun(args []string) (TransientUnit, error) {
 	return u, nil
 }
 
+// expandCommand does to a command what systemd does before it runs one: an
+// argument that starts with $ is taken for the name of a variable and
+// replaced by the words of its value, ${NAME} is replaced by the value
+// wherever it is, and $$ becomes $. A variable that isn't set, or a name no
+// variable can have, leaves nothing. So code in an argument, such as that of
+// php -r, doesn't reach its program in one piece unless systemd is told to
+// leave the command alone.
+func expandCommand(argv []string, env map[string]string) []string {
+	var out []string
+	for _, a := range argv {
+		if name, ok := strings.CutPrefix(a, "$"); ok && !strings.HasPrefix(name, "{") && !strings.HasPrefix(name, "$") {
+			out = append(out, strings.Fields(env[name])...)
+			continue
+		}
+		var b strings.Builder
+		for a != "" {
+			before, after, found := strings.Cut(a, "$")
+			b.WriteString(before)
+			if !found {
+				break
+			}
+			a = after
+			name, rest, closed := strings.Cut(a, "}")
+			switch {
+			case strings.HasPrefix(a, "$"):
+				b.WriteByte('$')
+				a = a[1:]
+			case strings.HasPrefix(a, "{") && closed:
+				b.WriteString(env[name[1:]])
+				a = rest
+			default:
+				b.WriteByte('$')
+			}
+		}
+		out = append(out, b.String())
+	}
+	return out
+}
+
 func systemdRun(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
-	u, err := parseSystemdRun(cmd.Args)
+	u, err := ParseSystemdRun(cmd.Args)
 	if err != nil {
 		return exitWith(1, "Failed to parse arguments: %v", err)
 	}

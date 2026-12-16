@@ -305,7 +305,8 @@ type unitRun struct {
 // output it passes back, sandboxed to write only what the run needs.
 func (u unitRun) Command() system.Command {
 	args := []string{
-		"--wait", "--pipe", "--collect", "--quiet", "--service-type=exec",
+		// Paths and patterns such as $RECYCLE.BIN reach restic as they are.
+		"--wait", "--pipe", "--collect", "--quiet", "--expand-environment=no", "--service-type=exec",
 		"--unit=" + u.Unit, "--description=" + u.Description, "--slice=" + backupSlice,
 		"--property=EnvironmentFile=" + u.EnvFile,
 	}

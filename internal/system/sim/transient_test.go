@@ -3,6 +3,7 @@ package sim
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,6 +90,27 @@ func TestTransientUnits(t *testing.T) {
 	}
 	if _, err := run("--wait"); !errors.As(err, &exit) {
 		t.Errorf("no command: %v", err)
+	}
+}
+
+// systemd puts variables into a command before it runs it, which takes code
+// with a $ of its own apart, unless it is told to leave the command alone.
+func TestSystemdRunExpandsTheCommand(t *testing.T) {
+	code := `$total = 3; echo "$total of ${MAX}, $$5";`
+	for _, tc := range []struct{ args, want []string }{
+		{[]string{"php", "-r", code}, []string{"php", "-r"}},
+		{[]string{"--expand-environment=no", "--setenv=MAX=9", "php", "-r", code}, []string{"php", "-r", code}},
+		{[]string{"--expand-environment", "no", "php", "-r", code}, []string{"php", "-r", code}},
+		{[]string{"--expand-environment=yes", "--setenv=MAX=9", "echo", "of ${MAX}, $$5 $total ${NONE}."}, []string{"echo", "of 9, $5 $total ."}},
+		{[]string{"--setenv=FLAGS=-a -b", "--setenv", "DIR=/srv", "ls", "$FLAGS", "${FLAGS}", "${DIR}/a", "$NONE", "end$"}, []string{"ls", "-a", "-b", "-a -b", "/srv/a", "end$"}},
+	} {
+		u, err := ParseSystemdRun(tc.args)
+		if err != nil || !slices.Equal(u.Command, tc.want) {
+			t.Errorf("systemd-run %q runs %q, %v; want %q", tc.args, u.Command, err, tc.want)
+		}
+	}
+	if u, err := ParseSystemdRun([]string{"$NONE"}); err == nil {
+		t.Errorf("a command with nothing left of it: %+v", u)
 	}
 }
 

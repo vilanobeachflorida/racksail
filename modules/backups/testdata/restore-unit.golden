@@ -3,6 +3,7 @@
   --pipe
   --collect
   --quiet
+  --expand-environment=no
   --service-type=exec
   --unit=racksail-backup-restore-usb-0a1b2c3d
   --description=Restore from usb

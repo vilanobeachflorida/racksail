@@ -324,7 +324,7 @@ func loadUnitArgs(in LoadTestInput, unit string, concurrency int) ([]string, err
 		return nil, err
 	}
 	args := []string{
-		"--wait", "--pipe", "--collect", "--quiet", "--service-type=exec", "--unit=" + unit,
+		"--wait", "--pipe", "--collect", "--quiet", "--expand-environment=no", "--service-type=exec", "--unit=" + unit,
 		"--uid=" + loadUser, "--slice=" + system.AccountSlice(in.Account),
 	}
 	for _, e := range entries {

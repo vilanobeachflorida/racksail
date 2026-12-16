@@ -183,7 +183,9 @@ func (r SandboxRun) systemdRun(unit string) ([]string, error) {
 	if timeout == 0 {
 		timeout = 20 * time.Minute
 	}
-	args := []string{"--wait", "--pipe", "--collect", "--quiet", "--service-type=exec", "--unit=" + unit,
+	// A $ in a command is the program's, such as a variable of the code
+	// php -r runs, which systemd would otherwise take for one of its own.
+	args := []string{"--wait", "--pipe", "--collect", "--quiet", "--expand-environment=no", "--service-type=exec", "--unit=" + unit,
 		"--uid=" + r.Site.Account, "--gid=" + r.Site.Account, "--working-directory=" + path.Join(r.Site.Path(), r.Dir),
 		"--slice=" + system.AccountSlice(r.Site.Account), "--nice=10"}
 	for _, e := range entries {

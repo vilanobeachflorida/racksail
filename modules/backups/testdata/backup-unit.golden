@@ -3,6 +3,7 @@
   --pipe
   --collect
   --quiet
+  --expand-environment=no
   --service-type=exec
   --unit=racksail-backup-backup-offsite-0a1b2c3d
   --description=Back up to offsite

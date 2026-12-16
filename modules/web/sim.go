@@ -169,36 +169,25 @@ const simCloneFile = "racksail-sim.json"
 // simSystemdRun runs a command the way systemd-run runs it in a transient
 // unit: git as the simulated git, anything else successfully.
 func simSystemdRun(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	opts := map[string]string{}
-	var argv []string
-	for i, a := range cmd.Args {
-		if a == "--" {
-			argv = cmd.Args[i+1:]
-			break
-		}
-		k, v, _ := strings.Cut(strings.TrimPrefix(a, "--"), "=")
-		if k != "property" && k != "setenv" {
-			opts[k] = v
-		}
+	u, err := sim.ParseSystemdRun(cmd.Args)
+	if err != nil {
+		return simExit(1, "systemd-run: %v", err)
 	}
-	if len(argv) == 0 {
-		return simExit(1, "systemd-run: no command given")
-	}
-	user := opts["uid"]
-	if user != "" {
-		if _, err := m.Backend().Users.LookupUser(ctx, user); err != nil {
+	if u.UID != "" {
+		if _, err := m.Backend().Users.LookupUser(ctx, u.UID); err != nil {
 			return simExit(217, "Failed to determine user credentials: No such process")
 		}
 	}
-	switch path.Base(argv[0]) {
+	command := strings.Join(u.Command, " ")
+	switch path.Base(u.Command[0]) {
 	case "git":
-		return simGit(ctx, m, system.Owner{User: user, Group: user}, argv[1:])
+		return simGit(ctx, m, system.Owner{User: u.UID, Group: u.UID}, u.Command[1:])
 	case "false":
 		return simExit(1, "")
 	case "true":
 		return system.Output{}, nil
 	}
-	return system.Output{Stdout: []byte("ran " + strings.Join(argv, " ") + " in the simulator\n")}, nil
+	return system.Output{Stdout: []byte("ran " + command + " in the simulator\n")}, nil
 }
 
 // simGit does what git does for a deploy: clone, fetch, rev-parse, log and

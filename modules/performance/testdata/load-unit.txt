@@ -3,6 +3,7 @@
   --pipe
   --collect
   --quiet
+  --expand-environment=no
   --service-type=exec
   --unit=racksail-perf-load-acme-0a1b2c3d.service
   --uid=nobody

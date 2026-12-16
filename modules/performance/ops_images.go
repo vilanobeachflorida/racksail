@@ -114,7 +114,7 @@ func imageUnitArgs(account, siteDir, unit string, argv []string) ([]string, erro
 		return nil, err
 	}
 	args := []string{
-		"--wait", "--pipe", "--collect", "--quiet", "--service-type=exec", "--unit=" + unit,
+		"--wait", "--pipe", "--collect", "--quiet", "--expand-environment=no", "--service-type=exec", "--unit=" + unit,
 		"--uid=" + account, "--gid=" + account, "--working-directory=" + siteDir,
 		"--slice=" + system.AccountSlice(account), "--nice=19",
 	}
