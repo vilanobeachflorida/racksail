@@ -307,10 +307,54 @@ func adoptedName(req capabilities.AdoptRequest) string {
 // a data disk Unraid formats with ZFS is a ZFS pool of its own.
 var parityFileSystems = []string{"xfs", "btrfs", "ext4", "zfs"}
 
+// poolOfDisks is the server's own pool of the same disks, with what they
+// held, if someone took them in before: a server that runs from a USB stick
+// may keep its own data on the old server's cache pool, and needs that
+// first.
+func poolOfDisks(pools []*store.Object[PoolSpec, PoolStatus], src capabilities.PoolItem) *store.Object[PoolSpec, PoolStatus] {
+	kind := TypeParity
+	switch src.Type {
+	case "btrfs":
+		kind = TypeBtrfs
+	case "zfs":
+		kind = TypeZFS
+	}
+	i := slices.IndexFunc(pools, func(p *store.Object[PoolSpec, PoolStatus]) bool {
+		if p.Labels[capabilities.OwnerLabel] != "" || p.Spec.Import == nil || p.Spec.Type != kind || len(p.Spec.Disks) != len(src.Disks) {
+			return false
+		}
+		return !slices.ContainsFunc(src.Disks, func(d capabilities.PoolDisk) bool {
+			return !slices.ContainsFunc(p.Spec.Disks, func(have PoolDisk) bool { return have.Serial == d.Serial && have.Role == d.Role })
+		})
+	})
+	if i < 0 {
+		return nil
+	}
+	return pools[i]
+}
+
+// adoptMounts are where the data of another server's pool is mounted once
+// it is a pool here, by the names it had: the pool's, and those of a parity
+// pool's data disks.
+func adoptMounts(p PoolSpec, src capabilities.PoolItem) map[string]string {
+	out := map[string]string{src.Name: poolMount(p.Name)}
+	if p.Type != TypeParity {
+		return out
+	}
+	for _, d := range src.Disks {
+		i := slices.IndexFunc(p.Disks, func(have PoolDisk) bool { return have.Serial == d.Serial })
+		if d.Role == RoleData && i >= 0 {
+			out[d.Slot] = poolMount(memberMountName(p.Name, p.Disks[i].Slot))
+		}
+	}
+	return out
+}
+
 // Adopt implements capabilities.StorageAllocation: the disks become a pool,
 // read-only, mounted where the data is found by the names it had. The
 // containers of encrypted disks open read-only with the key the request
-// carries, which the pool keeps as its secret.
+// carries, which the pool keeps as its secret. Disks that are a pool here
+// already stay as they are.
 func (a *allocation) Adopt(ctx context.Context, rd store.Reader, req capabilities.AdoptRequest) (capabilities.AdoptPlan, error) {
 	if err := req.Validate(); err != nil {
 		return capabilities.AdoptPlan{}, err
@@ -325,6 +369,13 @@ func (a *allocation) Adopt(ctx context.Context, rd store.Reader, req capabilitie
 	all, err := listAll(ctx, rd, Pool, store.Query{})
 	if err != nil {
 		return capabilities.AdoptPlan{}, err
+	}
+	if p := poolOfDisks(all, src); p != nil {
+		plan := capabilities.AdoptPlan{Mounts: adoptMounts(p.Spec, src)}
+		if req.Keep {
+			plan.Pool = storagePool(p)
+		}
+		return plan, nil
 	}
 	if slices.ContainsFunc(all, func(p *store.Object[PoolSpec, PoolStatus]) bool { return p.Spec.Name == name }) {
 		return capabilities.AdoptPlan{}, i18n.Invalid(i18n.Field("name", i18n.ErrBadValue, "reason", "there is a pool called "+name+" already"))
@@ -411,17 +462,7 @@ func (a *allocation) Adopt(ctx context.Context, rd store.Reader, req capabilitie
 	if encrypted {
 		create.Secrets = map[string]string{"encryptionKey": base64.StdEncoding.EncodeToString(req.Key)}
 	}
-	plan := capabilities.AdoptPlan{
-		Changes: []changeset.Change{create},
-		Mounts:  map[string]string{src.Name: poolMount(name)},
-	}
-	if spec.Type == TypeParity {
-		for _, d := range obj.Spec.Disks {
-			if d.Role == RoleData {
-				plan.Mounts[d.Slot] = poolMount(memberMountName(name, d.Slot))
-			}
-		}
-	}
+	plan := capabilities.AdoptPlan{Changes: []changeset.Change{create}, Mounts: adoptMounts(obj.Spec, src)}
 	// The disks are watched from now on, as the server's own are.
 	disks, err := listAll(ctx, rd, Disk, store.Query{})
 	if err != nil {

@@ -29,6 +29,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
@@ -443,7 +444,8 @@ func (r mountedFiles) read(ctx context.Context) (Files, error) {
 // nothing at its top where no filesystem is mounted, as where its disk
 // didn't mount, says nothing of the shares: it is left out, as if it
 // weren't mounted, with why. A filesystem mounted there that is empty, as
-// a data disk newly added is, has no share.
+// a data disk newly added is, has no share. The folder this server keeps its
+// own data in, perhaps on the old cache pool, is no share of Unraid's.
 func listPlaces(ctx context.Context, open func(context.Context) (map[string]*remote.Mounted, map[string]error)) (folders, loose map[string][]string, unlisted map[string]string) {
 	places, failed := open(ctx)
 	if len(places) == 0 && len(failed) == 0 {
@@ -465,9 +467,11 @@ func listPlaces(ctx context.Context, open func(context.Context) (map[string]*rem
 		}
 		var dirs, other []string
 		for _, e := range entries {
-			if e.Type == remote.EntryDir {
+			switch {
+			case e.Name == usb.DataFolder:
+			case e.Type == remote.EntryDir:
 				dirs = append(dirs, e.Name)
-			} else {
+			default:
 				other = append(other, e.Name)
 			}
 		}

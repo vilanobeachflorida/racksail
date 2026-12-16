@@ -46,7 +46,8 @@ type StorageAllocation interface {
 	// transfers. With Keep the disks become a pool of this server's, which
 	// stays read-only until a person makes it writable with a typed
 	// confirmation, when its parity is rebuilt; without it they are the
-	// owner's to copy from until Release.
+	// owner's to copy from until Release. Disks someone took in before are
+	// used as the pool they are, which stays after Release.
 	Adopt(ctx context.Context, rd store.Reader, req AdoptRequest) (AdoptPlan, error)
 }
 

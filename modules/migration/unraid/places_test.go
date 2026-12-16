@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 )
 
@@ -22,13 +23,14 @@ import (
 // it is left out with why, rather than failing the scan or having every
 // share on it come over without its files, and the others are listed as
 // they are. A filesystem mounted there that is empty, as a data disk newly
-// added is, is listed with no share.
+// added is, is listed with no share, and the folder with this server's own
+// data isn't listed at all.
 func TestListPlacesLeavesOutWhatSaysNothing(t *testing.T) {
 	ctx := context.Background()
 	m := sim.New(sim.Options{})
 	files := m.Backend().Files
 	client := agent.NewLocal(m.Backend(), slog.New(slog.DiscardHandler))
-	for _, d := range []string{"/mnt/racksail/array", "/mnt/racksail/array/media", "/mnt/racksail/array/isos",
+	for _, d := range []string{"/mnt/racksail/array", "/mnt/racksail/array/media", "/mnt/racksail/array/isos", "/mnt/racksail/array/" + usb.DataFolder,
 		"/mnt/racksail/cache", "/mnt/racksail/disk1", "/mnt/racksail/disk3", "/mnt/racksail/disk3/backups", "/mnt/racksail/disk4"} {
 		if err := files.Mkdir(ctx, d, 0o755, system.Owner{}); err != nil {
 			t.Fatal(err)

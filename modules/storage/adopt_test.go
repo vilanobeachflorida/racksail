@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -328,6 +329,86 @@ func TestAdoptEncryptedUnraidPool(t *testing.T) {
 	resync(t, e, pool)
 	if _, ok := mounted(t, e.Machine, "/mnt/racksail/cache"); !ok {
 		t.Fatal("the pool isn't mounted after the restart")
+	}
+}
+
+// A server that runs from a USB stick keeps its own data on a pool from the
+// start, perhaps on the old server's cache pool. A migration then uses that
+// pool as it is, whatever it was called here, and leaves it behind.
+func TestAdoptPoolTakenInBefore(t *testing.T) {
+	for name, tt := range map[string]struct {
+		fs   string
+		made PoolSpec
+		want map[string]string
+	}{
+		"btrfs": {
+			fs:   "btrfs",
+			made: PoolSpec{Name: "main", Type: TypeBtrfs, Layout: "raid1", ReadOnly: true, Import: &PoolImport{Source: "btrfs"}, Disks: []PoolDisk{{Serial: "C0002", Partition: 1}, {Serial: "C0001", Partition: 1}}},
+			want: map[string]string{"cache": "/mnt/racksail/main"},
+		},
+		"xfs": {
+			fs:   "xfs",
+			made: PoolSpec{Name: "main", Type: TypeParity, ReadOnly: true, Import: &PoolImport{Source: "disks"}, Disks: []PoolDisk{{Serial: "C0001", Partition: 1, FileSystem: "xfs"}}},
+			want: map[string]string{"nvme": "/mnt/racksail/main", "cache": "/mnt/racksail/main.disk1"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, modulestest.Options{Machine: fastMachine()})
+			ctx := context.Background()
+			item := capabilities.PoolItem{Name: "cache", Type: tt.fs}
+			if tt.fs == "xfs" {
+				item.Name = "nvme"
+			}
+			for i, d := range tt.made.Disks {
+				disk := system.Disk{Name: "sd" + string(rune('d'+i)), Model: "SIM SSD", Serial: d.Serial, SizeBytes: 1e12, Transport: "sata",
+					Partitions: []system.Partition{{Number: 1, SizeBytes: 1e12 - 32768, FSType: tt.fs, UUID: "uuid-" + d.Serial}}}
+				addDisks(t, e.Machine, disk)
+				slot := "cache"
+				if i > 0 {
+					slot += "2"
+				}
+				item.Disks = append(item.Disks, capabilities.PoolDisk{Slot: slot, Role: "data", Serial: d.Serial, SizeBytes: 1e12})
+			}
+			if tt.fs == "btrfs" {
+				if err := e.Machine.Backend().Disks.Format(ctx, system.FormatSpec{Type: "btrfs", Devices: []string{"/dev/sdd1", "/dev/sde1"}, Label: "cache", Profiles: system.BtrfsProfiles{Data: "raid1", Metadata: "raid1"}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			create := createPool(t, tt.made)
+			e.MustApply(t, changeset.Request{Title: "Take the cache in", Changes: []changeset.Change{create}})
+
+			plan, err := adopt(t, e, item, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(plan.Changes) != 0 || plan.Pool.ID != create.ID || plan.Pool.Name != "main" || !plan.Pool.ReadOnly || !maps.Equal(plan.Mounts, tt.want) {
+				t.Errorf("the pool that is here already came back as %+v", plan)
+			}
+
+			// To copy from it, it stays the server's too.
+			alloc, err := capabilities.Storage.Get(e.Capabilities)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := capabilities.Owner{ID: store.NewID("mig"), Kind: "migration.migration", Scope: store.ServerScope()}
+			plan, err = alloc.Adopt(ctx, e.Store, capabilities.AdoptRequest{Owner: owner, Pool: item})
+			if err != nil || len(plan.Changes) != 0 || plan.Pool.ID != "" || !maps.Equal(plan.Mounts, tt.want) {
+				t.Errorf("copying from it would take %+v: %v", plan, err)
+			}
+			if changes, err := alloc.Release(ctx, e.Store, owner.ID, false); err != nil || len(changes) != 0 {
+				t.Errorf("the migration lets go of %+v: %v", changes, err)
+			}
+		})
+	}
+}
+
+// Disks that hold something else by now aren't the old server's pool.
+func TestAdoptRefusesDisksOfANewPool(t *testing.T) {
+	e := newEnv(t, modulestest.Options{})
+	e.MustApply(t, changeset.Request{Title: "Pool", Changes: []changeset.Change{createPool(t, PoolSpec{Name: "cache", Type: TypeBtrfs, Disks: []PoolDisk{{Serial: "H0001"}}})}})
+	item := capabilities.PoolItem{Name: "cache", Type: "btrfs", Disks: []capabilities.PoolDisk{{Slot: "cache", Role: "data", Serial: "H0001", SizeBytes: 1e12}}}
+	if plan, err := adopt(t, e, item, nil); err == nil {
+		t.Errorf("a pool made anew was taken for the old server's: %+v", plan)
 	}
 }
 
