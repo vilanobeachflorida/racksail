@@ -17,7 +17,7 @@ import (
 // directory they run from.
 func TestRunSuitesWritesIntoTheLogs(t *testing.T) {
 	record := `#!/bin/sh
-printf '%s\n%s\n%s\n' "$(pwd)" "$RACKSAIL_E2E_REPORT" "$RACKSAIL_E2E_RESULTS" >"$RECORD/$(basename "$0")"
+printf '%s\n%s\n%s\n%s\n' "$(pwd)" "$RACKSAIL_E2E_REPORT" "$RACKSAIL_E2E_RESULTS" "$RACKSAIL_E2E_PATIENCE" >"$RECORD/$(basename "$0")"
 `
 	installStubs(t, map[string]string{"go": record, "npx": record})
 	recorded := t.TempDir()
@@ -31,7 +31,7 @@ printf '%s\n%s\n%s\n' "$(pwd)" "$RACKSAIL_E2E_REPORT" "$RACKSAIL_E2E_RESULTS" >"
 	if err := os.MkdirAll(filepath.Join("build", "e2e", "logs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := RunSuites(context.Background(), repo, "https://127.0.0.1:18443", "1.2.3", filepath.Join("build", "e2e", "logs"), []string{"api", "ui"}); err != nil {
+	if err := RunSuites(context.Background(), repo, "https://127.0.0.1:18443", "1.2.3", filepath.Join("build", "e2e", "logs"), []string{"api", "ui"}, 4); err != nil {
 		t.Fatal(err)
 	}
 	logs := filepath.Join(work, "build", "e2e", "logs")
@@ -44,11 +44,14 @@ printf '%s\n%s\n%s\n' "$(pwd)" "$RACKSAIL_E2E_REPORT" "$RACKSAIL_E2E_RESULTS" >"
 		p, _ = filepath.EvalSymlinks(p)
 		return p
 	}
-	if len(lines) != 3 || resolve(lines[0]) != resolve(filepath.Join(repo, "test", "e2e")) {
+	if len(lines) != 4 || resolve(lines[0]) != resolve(filepath.Join(repo, "test", "e2e")) {
 		t.Fatalf("Playwright ran with %q", lines)
 	}
 	if lines[1] != filepath.Join(logs, "playwright-report") || lines[2] != filepath.Join(logs, "playwright-results") {
 		t.Errorf("Playwright writes its report to %s and its results to %s, outside %s", lines[1], lines[2], logs)
+	}
+	if lines[3] != "4" {
+		t.Errorf("Playwright waits %s times as long, want 4", lines[3])
 	}
 	for _, suite := range []string{"api", "ui"} {
 		if _, err := os.Stat(filepath.Join(logs, suite+".txt")); err != nil {

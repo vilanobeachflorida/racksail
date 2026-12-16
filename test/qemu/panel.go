@@ -211,8 +211,9 @@ func (s SSH) CollectLogs(ctx context.Context, dir string) error {
 }
 
 // RunSuites runs the API and browser suites against the panel, writing
-// their output into the logs directory.
-func RunSuites(ctx context.Context, repo, panel, version, logs string, suites []string) error {
+// their output into the logs directory. They wait for the panel patience
+// times as long as usual.
+func RunSuites(ctx context.Context, repo, panel, version, logs string, suites []string, patience int) error {
 	// Playwright reads relative paths from its configuration's directory,
 	// which would put its report outside the logs.
 	logs, err := filepath.Abs(logs)
@@ -223,6 +224,7 @@ func RunSuites(ctx context.Context, repo, panel, version, logs string, suites []
 		"RACKSAIL_E2E_URL="+panel,
 		"RACKSAIL_E2E_INSECURE=1",
 		"RACKSAIL_E2E_VERSION="+version,
+		"RACKSAIL_E2E_PATIENCE="+strconv.Itoa(patience),
 		"RACKSAIL_E2E_REPORT="+filepath.Join(logs, "playwright-report"),
 		"RACKSAIL_E2E_RESULTS="+filepath.Join(logs, "playwright-results"),
 		"CI=1",

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { violationsInEachMode } from "../axe";
+import { patience } from "../patience";
 import { waitForQuota } from "../quota";
 import { screens } from "../screens";
 
@@ -11,7 +12,7 @@ import { screens } from "../screens";
 test("every screen meets WCAG 2.2 AA", async ({ page }) => {
   const all = await screens(page);
   // Each screen loads and is analyzed in turn, in both modes.
-  test.setTimeout(30_000 + all.length * 15_000);
+  test.setTimeout((30_000 + all.length * 15_000) * patience);
   for (const screen of all) {
     await test.step(screen.name, async () => {
       await waitForQuota(page.request);

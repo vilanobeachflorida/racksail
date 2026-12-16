@@ -496,7 +496,12 @@ func run(ctx context.Context, c Config) error {
 	}
 	if len(c.Suites) > 0 {
 		log.Printf("running the %s suites", strings.Join(c.Suites, " and "))
-		if err := RunSuites(ctx, c.Repo, panel, c.Version, logs, c.Suites); err != nil {
+		patience := 1
+		if c.Accel == "tcg" {
+			// An emulated machine takes many times as long over everything.
+			patience = 4
+		}
+		if err := RunSuites(ctx, c.Repo, panel, c.Version, logs, c.Suites, patience); err != nil {
 			errs = append(errs, err)
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,10 @@ func panel(t *testing.T) (string, *http.Client) {
 		t.Skip("RACKSAIL_E2E_URL isn't set; make e2e-local runs these tests against racksail dev")
 	}
 	client := &http.Client{Timeout: 30 * time.Second}
+	// An emulated machine takes many times as long over everything.
+	if patience, err := strconv.Atoi(os.Getenv("RACKSAIL_E2E_PATIENCE")); err == nil {
+		client.Timeout *= time.Duration(patience)
+	}
 	if os.Getenv("RACKSAIL_E2E_INSECURE") != "" {
 		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 	}

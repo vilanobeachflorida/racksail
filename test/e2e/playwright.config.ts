@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { hiddenBelow } from "./hidden";
+import { patience } from "./patience";
 
 // The panel under test: RACKSAIL_E2E_URL for a running server, such as one
 // the QEMU harness installed, or otherwise a racksail dev that Playwright
@@ -37,7 +38,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  timeout: 30_000,
+  timeout: 30_000 * patience,
+  expect: { timeout: 5_000 * patience },
   reporter: [["list"], ["html", { open: "never", outputFolder: process.env.RACKSAIL_E2E_REPORT ?? "playwright-report" }]],
   outputDir: process.env.RACKSAIL_E2E_RESULTS ?? "test-results",
   // The visual baselines, one directory per project, which the Screenshots
