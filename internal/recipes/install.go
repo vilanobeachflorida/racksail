@@ -109,9 +109,9 @@ type CheckInput struct {
 // Validate implements the check every action input gets.
 func (CheckInput) Validate() error { return nil }
 
-// confirm is the last change of an install or an upgrade: the
-// installation's health checks, waited for, so the change set fails when
-// what it installed doesn't work.
+// confirm is the last change of an install or an upgrade, after what hooks
+// add to it too: the installation's health checks, waited for, so the
+// change set fails when what it installed doesn't work.
 func confirm(kind store.Kind, id store.ID) changeset.Change {
 	input, _ := json.Marshal(CheckInput{Wait: true})
 	return changeset.Change{Op: changeset.OpAction, Kind: kind.Info().Name, ID: id, Action: "check", Input: input}
@@ -126,7 +126,7 @@ func installationInfo(name, prefix, plural string, scope store.ScopeLevel, title
 			Name: "check", Title: "Check health", ChangeTitle: "Check the health of what a recipe installed", Summary: "Run the recipe's health checks now",
 			Description: "Runs the health checks the recipe declares, as the panel does every few minutes, and records how they went. " +
 				"Installs and upgrades end with it, waiting for the checks to pass, so a change set that applies is one that works.",
-			Risk: store.RiskRead, Input: CheckInput{}, Output: InstallationHealth{},
+			Risk: store.RiskRead, Input: CheckInput{}, Output: InstallationHealth{}, Confirms: true,
 		}},
 		Indexes: []store.Index{{Name: "item", Path: "item"}, {Name: "catalog", Path: "catalog"}},
 		Risks:   store.Risks{Create: store.RiskMedium, Update: store.RiskMedium, Delete: store.RiskLow},

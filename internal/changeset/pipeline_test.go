@@ -40,7 +40,10 @@ type commentOutput struct {
 var ticketKind = store.Define[ticketSpec, pageStatus](store.KindInfo{
 	Name: "test.ticket", Prefix: "ticket", Scope: store.ScopeAccount, Title: "Ticket", Plural: "tickets",
 	Description: "A support ticket, for actions that run in the panel.",
-	Actions:     []store.Action{{Name: "comment", Title: "Comment", Summary: "Add a comment.", Risk: store.RiskLow, Input: commentInput{}, Output: commentOutput{}}},
+	Actions: []store.Action{
+		{Name: "comment", Title: "Comment", Summary: "Add a comment.", Risk: store.RiskLow, Input: commentInput{}, Output: commentOutput{}},
+		{Name: "review", Title: "Review", Summary: "Look whether the ticket is complete.", Risk: store.RiskRead, Confirms: true},
+	},
 })
 
 type ticketReconciler struct{}
@@ -64,6 +67,9 @@ func (ticketReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequ
 }
 
 func (ticketReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	if req.Action == "review" {
+		return nil, nil
+	}
 	var in commentInput
 	if err := json.Unmarshal(req.Input, &in); err != nil {
 		return nil, err
@@ -568,6 +574,67 @@ func TestActionsThatRunInThePanel(t *testing.T) {
 	job, _ := e.jobs.Get(ctx, cs.Job)
 	if !strings.Contains(string(job.Result), "outputs") {
 		t.Errorf("the job's result has the output too: %s", job.Result)
+	}
+}
+
+// An action that ends a request to confirm what it did runs after what
+// hooks add to the request, as an install's health checks do, and the
+// contributions go on naming what the hooks added and rewrote.
+func TestConfirmingActionsRunAfterWhatHooksAdd(t *testing.T) {
+	e := newEnv(t, Retention{}, nil)
+	labeler := Source{Type: "addon", Name: "labeler", Hook: "test.ticket.create.plan"}
+	e.hooks.rewrite = func(cs *ChangeSet, changes []int) {
+		if len(cs.Contributions) > 0 {
+			return
+		}
+		con := Contribution{Source: labeler, Summary: "Label new tickets", Changes: []int{0}}
+		for _, name := range []string{"new", "unread"} {
+			con.Changes = append(con.Changes, len(cs.Changes))
+			cs.Changes = append(cs.Changes, ResourceChange{
+				Op: OpCreate, Kind: "test.label", Scope: store.AccountScope(e.acct), After: json.RawMessage(`{"name":"` + name + `"}`), Source: labeler,
+			})
+		}
+		cs.Contributions = append(cs.Contributions, con)
+	}
+	ticket := func() Change {
+		c := e.create("test.ticket", ticketSpec{Subject: "Printer on fire"})
+		c.ID = store.NewID("ticket")
+		return c
+	}
+	review := func(c Change) Change {
+		return Change{Op: OpAction, Kind: "test.ticket", ID: c.ID, Action: "review"}
+	}
+	first, second := ticket(), ticket()
+	for _, c := range []struct {
+		name    string
+		changes []Change
+		want    []string
+		// added are the changes the hook rewrote or added.
+		added []int
+	}{
+		{"one that ends the request", []Change{first, review(first)}, []string{"create test.ticket", "create test.label", "create test.label", "review"}, []int{0, 1, 2}},
+		{"one in the middle", []Change{second, review(second), ticket()}, []string{"create test.ticket", "review", "create test.ticket", "create test.label", "create test.label"}, []int{0, 3, 4}},
+		{"a request without one", []Change{ticket()}, []string{"create test.ticket", "create test.label", "create test.label"}, []int{0, 1, 2}},
+		{"one on its own", []Change{review(first)}, []string{"create test.label", "create test.label", "review"}, []int{2, 0, 1}},
+	} {
+		cs := e.submit(t, false, c.changes...)
+		if cs.State != StateApplied {
+			t.Errorf("%s: %s %s", c.name, cs.State, cs.Error)
+		}
+		var got []string
+		for _, ch := range cs.Changes {
+			if ch.Op == OpAction {
+				got = append(got, ch.Action)
+			} else {
+				got = append(got, string(ch.Op)+" "+ch.Kind)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s runs %q, want %q", c.name, got, c.want)
+		}
+		if len(cs.Contributions) != 1 || !slices.Equal(cs.Contributions[0].Changes, c.added) {
+			t.Errorf("%s: what the hook did is at %+v, want %v", c.name, cs.Contributions, c.added)
+		}
 	}
 }
 

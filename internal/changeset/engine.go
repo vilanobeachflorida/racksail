@@ -278,6 +278,7 @@ func (e *Engine) plan(ctx context.Context, req Request, id, undoOf store.ID) (*d
 			e.failed(ctx, p, requested, err)
 			return nil, err
 		}
+		e.confirmLast(cs, len(requested))
 	}
 	// Only what a filesystem holds can be kept by a snapshot: a disk that is
 	// formatted or wiped whole can't, so a change that destroys nothing else

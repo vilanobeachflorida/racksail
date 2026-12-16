@@ -192,6 +192,42 @@ func (e *Engine) replan(ctx context.Context, p *draft, first, base int) error {
 	return nil
 }
 
+// confirmLast puts the actions that end a request to confirm what it did
+// (store.Action.Confirms) behind the changes hooks added to it, which come
+// after the requested ones otherwise.
+func (e *Engine) confirmLast(cs *ChangeSet, requested int) {
+	first := requested
+	for first > 0 && e.confirms(cs.Changes[first-1]) {
+		first--
+	}
+	confirming, added := requested-first, len(cs.Changes)-requested
+	if confirming == 0 || added == 0 {
+		return
+	}
+	cs.Changes = slices.Concat(cs.Changes[:first], cs.Changes[requested:], cs.Changes[first:requested])
+	for _, con := range cs.Contributions {
+		for i, k := range con.Changes {
+			switch {
+			case k >= requested:
+				con.Changes[i] = k - confirming
+			case k >= first:
+				con.Changes[i] = k + added
+			}
+		}
+	}
+}
+
+// confirms reports whether a change runs an action that confirms what its
+// change set did.
+func (e *Engine) confirms(c ResourceChange) bool {
+	k, ok := e.opts.Kinds.Get(c.Kind)
+	if !ok || c.Op != OpAction {
+		return false
+	}
+	a, ok := k.Info().Action(c.Action)
+	return ok && a.Confirms
+}
+
 // recheckChange checks a requested change whose spec a modify hook rewrote.
 // latest says whether it is the last change of its resource, whose state the
 // rest of the plan sees.

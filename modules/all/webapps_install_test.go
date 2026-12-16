@@ -37,6 +37,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
@@ -175,7 +176,6 @@ type webInternet struct {
 	mu        sync.Mutex
 	env       *modulestest.Env
 	table     *edge.Table
-	published *capabilitiestest.Edge
 	downloads map[string][]byte
 	// answered counts the requests each host answered with 200.
 	answered map[string]int
@@ -209,55 +209,46 @@ func webRespond(req *http.Request, status int, body []byte) *http.Response {
 	}
 }
 
-// answer is what a visitor of host gets at p: the edge's routes first, as
-// sites have them, then what container apps publish.
+// answer is what a visitor of host gets at p, by the edge's routes: a
+// site's own, and the ones of what container apps and stacks publish.
 func (s *webInternet) answer(ctx context.Context, host, p string) (int, []byte, error) {
-	if route, ok := s.table.Match(host, p); ok {
+	route, ok := s.table.Match(host, p)
+	if !ok {
+		return 0, nil, fmt.Errorf("dial tcp: lookup %s: no such host", host)
+	}
+	pub, err := publishing.PublicationKind.Get(ctx, s.env.Store, route.Owner)
+	if err != nil {
 		return s.site(ctx, route, p)
 	}
-	apps, _, err := containers.AppKind.List(ctx, s.env.Store, store.Query{Kind: containers.AppKind.Name()})
-	if err != nil {
-		return 0, nil, err
-	}
-	for _, app := range apps {
-		pubs, err := s.published.Publications(ctx, s.env.Store, app.ID)
+	switch pub.Spec.Owner.Prefix() {
+	case containers.AppKind.Info().Prefix:
+		app, err := containers.AppKind.Get(ctx, s.env.Store, pub.Spec.Owner)
 		if err != nil {
 			return 0, nil, err
 		}
-		for _, pub := range pubs {
-			if pub.Host == host && app.Status.Container != nil {
-				return s.container(system.EngineRef{Runtime: app.Status.Engine}, app.Status.Container.Name, pub)
-			}
+		if app.Status.Container != nil {
+			return s.container(system.EngineRef{Runtime: app.Status.Engine}, app.Status.Container.Name, pub.Spec.Upstream)
 		}
-	}
-	stacks, _, err := containers.StackKind.List(ctx, s.env.Store, store.Query{Kind: containers.StackKind.Name()})
-	if err != nil {
-		return 0, nil, err
-	}
-	for _, st := range stacks {
-		pubs, err := s.published.Publications(ctx, s.env.Store, st.ID)
+	case containers.StackKind.Info().Prefix:
+		st, err := containers.StackKind.Get(ctx, s.env.Store, pub.Spec.Owner)
 		if err != nil {
 			return 0, nil, err
 		}
-		for _, pub := range pubs {
-			if pub.Host == host {
-				return s.stack(st, host, pub)
-			}
-		}
+		return s.stack(st, host, pub.Spec.Upstream)
 	}
-	return 0, nil, fmt.Errorf("dial tcp: lookup %s: no such host", host)
+	return http.StatusBadGateway, nil, nil
 }
 
 // stack answers from a stack's publication through the container of the
 // service whose web interface the host is.
-func (s *webInternet) stack(st *store.Object[containers.StackSpec, containers.StackStatus], host string, pub capabilities.EdgePublication) (int, []byte, error) {
+func (s *webInternet) stack(st *store.Object[containers.StackSpec, containers.StackStatus], host string, upstream capabilities.EdgeUpstream) (int, []byte, error) {
 	for _, w := range st.Spec.Web {
 		if w.Host != host {
 			continue
 		}
 		for _, svc := range st.Status.Services {
 			if svc.Name == w.Service && svc.Container != nil {
-				return s.container(system.EngineRef{Runtime: st.Status.Engine}, svc.Container.Name, pub)
+				return s.container(system.EngineRef{Runtime: st.Status.Engine}, svc.Container.Name, upstream)
 			}
 		}
 	}
@@ -333,12 +324,12 @@ func webResolveLinks(ctx context.Context, files system.Files, name string) strin
 
 // container answers from a publication when the container behind it runs
 // and publishes the port the edge sends requests to.
-func (s *webInternet) container(ref system.EngineRef, name string, pub capabilities.EdgePublication) (int, []byte, error) {
+func (s *webInternet) container(ref system.EngineRef, name string, upstream capabilities.EdgeUpstream) (int, []byte, error) {
 	c, ok := s.env.Machine.ContainerState(ref, name)
 	if !ok || c.State != "running" {
 		return http.StatusBadGateway, nil, nil
 	}
-	_, port, err := webAddrPort(pub.Upstream.Address)
+	_, port, err := webAddrPort(upstream.Address)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -384,14 +375,14 @@ type webAppsEnv struct {
 func newWebAppsEnv(t *testing.T, downloads map[string][]byte, rewrite func(p string, data []byte) []byte) *webAppsEnv {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
-	net := &webInternet{table: edge.NewTable(), published: capabilitiestest.NewEdge(), downloads: downloads, answered: map[string]int{}}
+	net := &webInternet{table: edge.NewTable(), downloads: downloads, answered: map[string]int{}}
 	client := &http.Client{Transport: net, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	dns := capabilitiestest.NewDNS()
 	addrs := capabilitiestest.NewAddresses(capabilities.NetworkAddress{
 		ID: store.NewID("addr"), IP: netip.MustParseAddr("203.0.113.10"), Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared,
 	})
 	e := modulestest.New(t, modulestest.Options{
-		Kinds: []store.Kind{recipes.CatalogKind, recipes.InstallationKind, recipes.ServerInstallationKind},
+		Kinds: []store.Kind{recipes.CatalogKind, recipes.InstallationKind, recipes.ServerInstallationKind, publishing.PublicationKind, publishing.CertificateKind},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
 			svc.Catalogs = recipes.NewCatalogs(recipes.CatalogOptions{Store: svc.Store, Cache: t.TempDir(), Logger: log, Active: func() bool { return true }})
 			// What holds data, and where, comes from the kinds' backups,
@@ -430,12 +421,14 @@ func newWebAppsEnv(t *testing.T, downloads map[string][]byte, rewrite func(p str
 				},
 				Logger: log,
 			})
-			return append(svc.Recipes.Reconcilers(), svc.Catalogs.Reconciler())
+			// What apps publish goes through the panel's own publishing to
+			// the edge's routes, so an app answers once its publication is
+			// carried out and not before.
+			published := publishing.New(publishing.Options{Store: svc.Store, Capabilities: svc.Capabilities, Router: net.table, Hostname: "server.example.com"})
+			svc.Publishing = published
+			return slices.Concat(svc.Recipes.Reconcilers(), published.Reconcilers(), []reconcile.Reconciler{svc.Catalogs.Reconciler()})
 		},
-		Capabilities: map[string][]capabilities.Provision{
-			"dns":             {capabilities.DNS.Provide(dns)},
-			capabilities.Core: {capabilities.Edge.Provide(net.published)},
-		},
+		Capabilities: map[string][]capabilities.Provision{"dns": {capabilities.DNS.Provide(dns)}},
 	},
 		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall()),
 			capabilities.Bridges.Provide(capabilitiestest.NewBridges()), capabilities.Addresses.Provide(addrs)),

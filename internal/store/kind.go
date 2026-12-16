@@ -89,6 +89,12 @@ type Action struct {
 	// Reversible actions can be undone with a new change set, which lets the
 	// assistant apply them when auto-approve is on.
 	Reversible bool
+	// Confirms says that the action checks whether what its change set did
+	// works, as an installation's health checks do. One that ends a request
+	// runs after what hooks add to the request too, since what it checks
+	// may need that: an app that is checked at its own address needs the
+	// publication its module's hook adds.
+	Confirms bool
 }
 
 // EventName returns the event emitted after the action succeeds on kind.

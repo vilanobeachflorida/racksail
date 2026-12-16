@@ -110,7 +110,7 @@ New versions of what official recipes install are tried on a virtual server and 
 
 ## Health checks
 
-`health` says how the panel tells that what it installed works. Official recipes have at least one check.
+`health` says how the panel tells that what it installed works. Official recipes have at least one check. An install or an upgrade ends with them, once the apps are published at their addresses.
 
 | `type` | `target` | `expect` |
 |---|---|---|
