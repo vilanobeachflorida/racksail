@@ -3,7 +3,7 @@ kind: app
 id: wordpress-site
 name: WordPress
 # renovate: datasource=github-tags depName=WordPress/WordPress
-version: "7.1.4"
+version: "7.2"
 summary: The blogging platform and content management system, installed with its database and an admin account.
 description: >-
   Installs WordPress from wordpress.org as a PHP site with its own MariaDB or MySQL database and user, and creates
@@ -60,7 +60,7 @@ inputs:
     options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}]
 downloads:
   # renovate: datasource=github-tags depName=WordPress/WordPress
-  - url: https://wordpress.org/wordpress-7.1.4.tar.gz
+  - url: https://wordpress.org/wordpress-7.2.tar.gz
     sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
     size: 35378819
 resources:
@@ -94,7 +94,7 @@ resources:
         type: archive
         archive:
           # renovate: datasource=github-tags depName=WordPress/WordPress
-          url: https://wordpress.org/wordpress-7.1.4.tar.gz
+          url: https://wordpress.org/wordpress-7.2.tar.gz
           sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
           size: 35378819
           strip: 1
