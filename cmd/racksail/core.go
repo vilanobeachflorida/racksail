@@ -324,6 +324,10 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	// a module that fails to start is no reason to roll Racksail back.
 	var coreHealth []api.HealthCheck
 	healthy := func(ctx context.Context) error {
+		// Every plan starts from what the agent says of the machine.
+		if _, err := facts(ctx); err != nil {
+			return fmt.Errorf("facts: %w", err)
+		}
 		for _, hc := range coreHealth {
 			if err := hc.Check(ctx); err != nil {
 				return fmt.Errorf("%s: %w", hc.Name, err)
@@ -455,10 +459,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	// These are what a new release must have working to confirm itself.
 	coreHealth = []api.HealthCheck{
-		{Name: "agent", Check: func(ctx context.Context) error {
-			_, err := facts(ctx)
-			return err
-		}},
+		{Name: "agent", Check: func(ctx context.Context) error { return checkAgent(ctx, agentClient) }},
 		{Name: "database", Check: func(ctx context.Context) error {
 			return db.Reader().PingContext(ctx)
 		}},
@@ -823,6 +824,22 @@ const consoleStateTimeout = 2 * time.Second
 // up.
 func (c *core) consoleState(ctx context.Context) (system.UnitState, error) {
 	return agent.UnitStatus.Call(ctx, c.agent, agent.UnitStatusInput{Name: motd.ConsoleUnit}, agent.CallOptions{})
+}
+
+// checkAgent fails while the agent doesn't answer. It only asks whether the
+// agent runs: describing the machine starts programs, which can take a busy
+// or a slow server longer than a health check may, and the report then said
+// the agent was gone. A client that can't ask that, as development's, has
+// the agent describe the machine.
+func checkAgent(ctx context.Context, client agent.Client) error {
+	if c, ok := client.(interface {
+		Health(ctx context.Context) (agent.Health, error)
+	}); ok {
+		_, err := c.Health(ctx)
+		return err
+	}
+	_, err := agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
+	return err
 }
 
 // checkConsole fails while the server's first console has failed, as when

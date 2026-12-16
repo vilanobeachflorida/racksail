@@ -9,16 +9,20 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // knot stands in for a module that runs a service and checks on it.
@@ -69,6 +73,28 @@ upstream: []
 	mod.down = true
 	if err := checks[0].Check(ctx); err == nil {
 		t.Error("a failing service fails the check")
+	}
+}
+
+// The health report only asks the agent whether it runs. Having it describe
+// the machine took an emulated server longer than a check may take.
+func TestCheckAgent(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		io.WriteString(w, `{"status":"ok"}`)
+	}))
+	defer srv.Close()
+	client := agent.NewHTTPClient(srv.URL, srv.Client())
+	if err := checkAgent(t.Context(), client); err != nil || !slices.Equal(asked, []string{"/v1/health"}) {
+		t.Errorf("asked the agent for %q: %v", asked, err)
+	}
+	srv.Close()
+	if err := checkAgent(t.Context(), client); !agent.ErrUnreachable.Is(err) {
+		t.Errorf("with the agent gone: %v", err)
+	}
+	if err := checkAgent(t.Context(), agent.NewLocal(sim.New(sim.Options{}).Backend(), nil)); err != nil {
+		t.Errorf("development's agent: %v", err)
 	}
 }
 
