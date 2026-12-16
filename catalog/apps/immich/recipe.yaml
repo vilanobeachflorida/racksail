@@ -3,7 +3,7 @@ kind: app
 id: immich
 name: Immich
 # renovate: datasource=docker depName=ghcr.io/immich-app/immich-server extractVersion=^v(?<version>.+)$
-version: "3.4.1"
+version: "3.4.3"
 summary: Backs up the photos and videos from your phones and lets you browse, search and share them.
 description: >-
   Immich backs up the photos and videos from its phone apps as they are taken, and offers a timeline, albums,
@@ -127,8 +127,8 @@ resources:
       name: immich-machine-learning
       description: Immich's machine learning, for faces, search and duplicates
       # renovate: datasource=docker depName=ghcr.io/immich-app/immich-machine-learning
-      image: ghcr.io/immich-app/immich-machine-learning:v3.4.1
-      digest: sha256:8adebf414256f6e4f837bfbb66fa94f14f4da7260e3a1d65cbba49e4e35d8764
+      image: ghcr.io/immich-app/immich-machine-learning:v3.4.3
+      digest: sha256:a8a8c972335745250e80b45d4bbaa5f011c3d66f17729f4ecb0ce9147d07525d
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
@@ -147,8 +147,8 @@ resources:
       name: immich-server
       description: Immich server
       # renovate: datasource=docker depName=ghcr.io/immich-app/immich-server
-      image: ghcr.io/immich-app/immich-server:v3.4.1
-      digest: sha256:7c489add298fc2f92cda4c777de6462aa206877e04087b815f62c7664af0b53b
+      image: ghcr.io/immich-app/immich-server:v3.4.3
+      digest: sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       gpu: "${inputs.gpu}"
