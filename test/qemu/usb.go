@@ -159,9 +159,8 @@ func runUSB(ctx context.Context, c Config, m Machine, key, pub string) error {
 			step{"it goes back to its first image", u.goBack})
 	}
 	steps = append(steps, step{"it starts from a spare stick", u.spareStick})
-	if c.USBPool != "zfs" {
-		// A new stick has no ZFS yet, which a server this small can't
-		// compile in its memory.
+	if c.USBPool != "zfs" || c.compilesInMemory() {
+		// A new stick has no ZFS yet.
 		steps = append(steps, step{"it comes back on a new stick", u.newStick})
 	}
 	steps = append(steps,
@@ -419,17 +418,27 @@ func (u *USBRun) moveData(ctx context.Context) error {
 		disks = append(disks, map[string]string{"serial": DiskSerial(i)})
 	}
 	if u.c.USBPool == "zfs" {
-		// A server this small has no memory to compile ZFS in, so its data
-		// goes to another pool before ZFS gets one.
+		// The data goes to a pool of one disk first, and from there to a
+		// mirror. A server with too little memory to compile ZFS in needs
+		// that pool to be of another kind.
 		last := len(disks) - 1
-		if err := u.makePool(ctx, "first", map[string]any{"type": "btrfs", "layout": "single", "disks": disks[last:]}); err != nil {
+		first := map[string]any{"type": "btrfs", "layout": "single", "disks": disks[last:]}
+		if u.c.compilesInMemory() {
+			first["type"] = "zfs"
+			if err := u.admin.allowZFS(ctx); err != nil {
+				return err
+			}
+		}
+		if err := u.makePool(ctx, "first", first); err != nil {
 			return err
 		}
 		if err := u.usePool(ctx, "first"); err != nil {
 			return err
 		}
-		if err := u.allowZFS(ctx); err != nil {
-			return err
+		if !u.c.compilesInMemory() {
+			if err := u.admin.allowZFS(ctx); err != nil {
+				return err
+			}
 		}
 		disks = disks[:last]
 	}
@@ -497,15 +506,19 @@ func (u *USBRun) usePool(ctx context.Context, name string) error {
 	return u.withData(ctx, false)
 }
 
+// compilesInMemory reports whether a new server has the memory to compile
+// ZFS in: 1.7 GB have to be free beside what it takes itself.
+func (c Config) compilesInMemory() bool { return c.MemoryMB >= 3400 }
+
 // allowZFS lets the panel install ZFS once a pool needs it.
-func (u *USBRun) allowZFS(ctx context.Context) error {
+func (p *session) allowZFS(ctx context.Context) error {
 	var modules struct {
 		Items []struct {
 			ID   string
 			Spec map[string]any
 		}
 	}
-	if err := u.admin.call(ctx, http.MethodGet, "/core/modules?module=storage", nil, &modules); err != nil {
+	if err := p.call(ctx, http.MethodGet, "/core/modules?module=storage", nil, &modules); err != nil {
 		return err
 	}
 	if len(modules.Items) != 1 {
@@ -513,7 +526,7 @@ func (u *USBRun) allowZFS(ctx context.Context) error {
 	}
 	mod := modules.Items[0]
 	mod.Spec["optIn"] = []string{"zfs"}
-	return u.admin.apply(ctx, http.MethodPut, "/core/modules/"+mod.ID, map[string]any{"spec": mod.Spec}, time.Second)
+	return p.apply(ctx, http.MethodPut, "/core/modules/"+mod.ID, map[string]any{"spec": mod.Spec}, time.Second)
 }
 
 // withData checks a server that started with its data.

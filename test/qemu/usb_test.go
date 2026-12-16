@@ -109,8 +109,11 @@ func TestUSBFlags(t *testing.T) {
 	if err != nil || c.Arch != "amd64" || c.Disks != 2 || c.USBPool != "btrfs" {
 		t.Errorf("%+v (%v)", c, err)
 	}
-	// The server compiles ZFS on one disk, for a mirror of two others.
-	if c, err := parseFlags([]string{"-usb-image", "a.img.xz", "-usb-pool", "zfs"}); err != nil || c.Disks != 3 {
+	// The server's data goes on one disk, and then on a mirror of two others.
+	if c, err := parseFlags([]string{"-usb-image", "a.img.xz", "-usb-pool", "zfs"}); err != nil || c.Disks != 3 || !c.compilesInMemory() {
+		t.Errorf("%+v (%v)", c, err)
+	}
+	if c, err := parseFlags([]string{"-usb-image", "a.img.xz", "-usb-pool", "zfs", "-memory", "2048"}); err != nil || c.compilesInMemory() {
 		t.Errorf("%+v (%v)", c, err)
 	}
 	for _, args := range [][]string{

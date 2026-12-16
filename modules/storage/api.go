@@ -81,7 +81,7 @@ type ImportCandidate struct {
 	UUID    string         `json:"uuid,omitempty" doc:"An array's or filesystem's UUID"`
 	Level   string         `json:"level,omitempty" doc:"An array's RAID level, or a ZFS pool's layout when all its groups of devices share one"`
 	FSType  string         `json:"fsType,omitempty" doc:"The filesystem on it"`
-	State   string         `json:"state,omitempty" doc:"Whether all of it is here: complete or degraded"`
+	State   string         `json:"state,omitempty" doc:"Whether all of it is here: complete or degraded; missing for a ZFS pool on a server that has no ZFS yet, which can't tell"`
 	Members []ImportMember `json:"members" doc:"Its disks"`
 	// Encrypted says a disk keeps its filesystem in a LUKS container,
 	// which shows only once the disk's key opens it.
@@ -251,6 +251,9 @@ func (m *Module) inventory(ctx context.Context) (Inventory, error) {
 	inv := buildInventory(list.Disks, watched, pools)
 	if svc.Stick.OnStick() {
 		leaveSticks(inv.Disks)
+		if !zfs.Loaded {
+			zfs.Importable = unseenZPools(list.Disks)
+		}
 	}
 	inv.Candidates = importCandidates(list.Disks, arrays.Foreign, zfs.Importable, pools)
 	inv.SecureBoot = zfs.SecureBoot
@@ -349,7 +352,11 @@ func importCandidates(disks []system.Disk, foreign []system.MDArray, zpools []sy
 	}
 	for _, z := range zpools {
 		c := ImportCandidate{Source: "zfs", Name: z.Name, UUID: z.GUID, Level: zpoolLayout(z), State: "complete"}
-		if z.State != "ONLINE" {
+		switch z.State {
+		case "ONLINE":
+		case "":
+			c.State = ""
+		default:
 			c.State = "degraded"
 		}
 		for _, v := range z.Vdevs {
@@ -361,6 +368,10 @@ func importCandidates(disks []system.Disk, foreign []system.MDArray, zpools []sy
 					}
 				}
 			}
+		}
+		if z.State == "" && len(c.Members) == 0 {
+			// Its disks are in a pool already, which waits for ZFS.
+			continue
 		}
 		out = append(out, c)
 	}

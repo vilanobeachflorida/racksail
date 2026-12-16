@@ -90,7 +90,7 @@ Make the spare again after Racksail was updated, and after the server's data mov
 The server goes on running, and the panel says that the stick is away. Without a spare, write a new stick and start from it. In the wizard's **Data** step:
 
 1. Choose **One whose stick broke**.
-2. Turn on Storage, and take in the pool that has the server's data. Its disks keep what they hold.
+2. Turn on Storage, and take in the pool that has the server's data. Its disks keep what they hold. If it's a ZFS pool, allow [ZFS](#zfs) first.
 3. Choose the pool and bring the server back. It restarts with its name, address, users, shares and apps.
 
 The new stick needs the server's version of Racksail or a newer one.
@@ -115,7 +115,7 @@ To have a stick start as a new server, start from it without the pool and choose
 
 Debian has ZFS only as source code, so each server compiles it. Allow ZFS in the [Storage](../../modules/storage/) module, and the first ZFS pool starts that, which takes four to seven minutes on two processors. What it makes stays on the stick. An image with newer Debian packages gets its own before the server offers to restart into it, and Racksail's own updates keep the one they have.
 
-With Secure Boot on, the machine also has to accept the key the server signs it with. The panel shows how: you confirm the key once, at the server's screen, when it restarts. After that the pool is made by itself. If the server has no pool for its data yet, that restart clears its settings, and it comes back as a new server. ZFS and the key are on the stick by then: sign in with the new setup code, allow ZFS and make the pool again.
+With Secure Boot on, the machine also has to accept the key the server signs it with. The panel shows how: you confirm the key once, at the server's screen, when it restarts. After that the pool is made by itself. If the server has no pool for its data yet, that restart clears its settings, and it comes back as a new server. ZFS and the key are on the stick by then: sign in with the new setup code, allow ZFS, and make the pool again or take it in.
 
 Without a pool for the server's data, ZFS is compiled in memory, which takes a server with 4 GB. One with less needs a pool of another kind first.
 

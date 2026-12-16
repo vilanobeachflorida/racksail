@@ -134,7 +134,7 @@ With `-usb-image` the harness writes the image to a USB stick, gives the stick a
 3. its stick is pulled out while it runs, a setting changes, and the stick gets it once it's back,
 4. with `-usb-update DIR`, the files of another image, it updates to that, refuses to stay with one that doesn't work, and goes back to the first,
 5. it makes a spare stick and starts from that alone,
-6. it comes back on a new stick from its pool, except with ZFS, which a server this small can't compile in its memory,
+6. it comes back on a new stick from its pool, with ZFS only when `-memory` is 3400 or more, which it takes to compile it there,
 7. it starts without its pool, waits, and goes on once the pool's disks are back, and starts with a pool that lacks one disk,
 8. the panel's settings come back from a copy onto a new stick and a new disk.
 

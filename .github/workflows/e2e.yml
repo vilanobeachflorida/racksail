@@ -170,7 +170,8 @@ jobs:
           - name: BIOS and data on XFS over mdadm
             flags: -firmware bios -usb-pool mdadm
             update: true
-          # The server compiles ZFS for its own image and for the new one.
+          # The server compiles ZFS three times: in its memory while it is
+          # new, on its pool for the new image, and on a new stick.
           - name: UEFI and data on ZFS
             flags: -firmware uefi -usb-pool zfs -boot-timeout 30m
             update: true

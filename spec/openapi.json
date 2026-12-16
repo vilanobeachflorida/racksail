@@ -65779,7 +65779,7 @@
             "type": "string"
           },
           "state": {
-            "description": "Whether all of it is here: complete or degraded",
+            "description": "Whether all of it is here: complete or degraded; missing for a ZFS pool on a server that has no ZFS yet, which can't tell",
             "type": "string"
           },
           "uuid": {

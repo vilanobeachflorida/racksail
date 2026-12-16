@@ -126,9 +126,9 @@ Every server finds updates in GitHub's list of the newest hundred releases, whic
 
 ## ZFS
 
-Its license keeps the compiled module from being shipped with Linux, so each server compiles its own, once per Debian system, in a folder on the data pool that is deleted afterwards. With no pool yet, it's built in memory, which needs 1.5 GB free: a server with 2 GB can't, one with 4 GB can. Debian's servers soon have only the headers of newer kernels, so every image brings its kernel's along, on the stick and not in memory.
+Its license keeps the compiled module from being shipped with Linux, so each server compiles its own, once per Debian system, in a folder on the data pool that is deleted afterwards. With no pool yet, it's built in memory, which needs 1.7 GB free: a server with 2 GB can't, one with 4 GB can. Debian's servers soon have only the headers of newer kernels, so every image brings its kernel's along, on the stick and not in memory.
 
-The module and ZFS's tools become a layer on the stick, so the data pool can be ZFS as well. A new image gets its own before the restart is offered. If it doesn't compile, the update waits and the panel says why. An image that only has a newer Racksail uses the layer there is.
+The module and ZFS's tools become a layer on the stick, so the data pool can be ZFS as well. A new image gets its own before the restart is offered. If it doesn't compile, the update waits and the panel says why. An image that only has a newer Racksail uses the layer there is. On a new stick, which has none, the panel finds ZFS pools by what their disks say of themselves, so that a server can take in the one its data is on.
 
 Secure Boot needs the step installed servers have: enroll the server's key once, at the screen. The key is on the data pool. Only a server that compiled ZFS before it had one has it on the stick as well, in the layer.
 

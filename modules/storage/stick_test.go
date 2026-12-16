@@ -2,6 +2,8 @@ package storage
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -182,5 +185,74 @@ func TestSticksAreNoDisksForPools(t *testing.T) {
 		if d.Serial == "U0001" && d.Available {
 			t.Error("the server offers the stick it runs from")
 		}
+	}
+}
+
+// A server on a new stick gets ZFS with the first pool that needs it. When
+// that is the pool its data is on, it has to be found without ZFS.
+func TestTakeInAPoolBeforeZFSIsThere(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: sim.New(sim.Options{Stick: true})})
+	ctx := t.Context()
+	b := e.Machine.Backend()
+	zfs := []system.PackageRequest{{Name: system.ZFSModulePackage}, {Name: "zfsutils-linux"}}
+	// Secure Boot trusts the key from the next start on, which brings the
+	// image back as it was, without ZFS.
+	if err := errors.Join(b.Packages.Install(ctx, zfs...), b.ZFS.EnrollKey(ctx, "one-time password")); err != nil {
+		t.Fatal(err)
+	}
+	e.Machine.Reboot()
+	if err := b.Packages.Install(ctx, zfs...); err != nil {
+		t.Fatal(err)
+	}
+	disks, err := b.Disks.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := func(serial string) string {
+		return disks[slices.IndexFunc(disks, func(d system.Disk) bool { return d.Serial == serial })].ByID
+	}
+	mirror := []system.ZVdevSpec{{Type: "mirror", Devices: []string{byID("H0001"), byID("H0002")}}}
+	if err := b.ZFS.Create(ctx, system.ZPoolCreate{Name: "tank", Mountpoint: "/mnt/racksail/tank", Vdevs: mirror}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ZFS.Export(ctx, "tank"); err != nil {
+		t.Fatal(err)
+	}
+	found := func() []ImportCandidate {
+		t.Helper()
+		mod, _ := e.Registry.Get("storage")
+		inv, err := mod.(*Module).inventory(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.DeleteFunc(inv.Candidates, func(c ImportCandidate) bool { return c.Source != "zfs" })
+	}
+	if with := found(); len(with) != 1 || with[0].Level != "mirror" || with[0].State != "complete" {
+		t.Fatalf("with ZFS the panel finds %+v", with)
+	}
+	if err := b.Packages.Remove(ctx, false, system.ZFSModulePackage, "zfsutils-linux"); err != nil {
+		t.Fatal(err)
+	}
+	without := found()
+	if len(without) != 1 || without[0].Name != "tank" || without[0].UUID == "" || without[0].Level != "" || without[0].State != "" || len(without[0].Members) != 2 {
+		t.Fatalf("without ZFS the panel finds %+v", without)
+	}
+
+	id, _ := e.Manager.Resource("storage")
+	mod, err := modules.Kind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod.Spec.OptIn = append(mod.Spec.OptIn, "zfs")
+	e.MustApply(t, changeset.Request{Title: "Allow ZFS", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: id, Spec: jsonOf(t, mod.Spec)}}})
+	tank := createPool(t, PoolSpec{Name: "tank", Type: TypeZFS, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}, Import: &PoolImport{Source: "zfs", ZPool: "tank"}, ReadOnly: true})
+	tank.Confirm = "tank"
+	e.MustApply(t, changeset.Request{Title: "Take tank in", Changes: []changeset.Change{tank}})
+	resync(t, e, tank.ID)
+	if p := getPool(t, e, tank.ID); !p.Status.Mounted || p.Status.Health != HealthHealthy || p.Status.Redundancy != 1 {
+		t.Errorf("the pool taken in is %+v", p.Status)
+	}
+	if left := found(); len(left) != 0 {
+		t.Errorf("a pool that is taken in is still offered: %+v", left)
 	}
 }

@@ -130,16 +130,23 @@ func (u *USBRun) confirmed(ctx context.Context) (*session, error) {
 // own broke, and brings the server back from its pool.
 func (u *USBRun) newStick(ctx context.Context) error {
 	name := u.hostname
-	admin, err := u.startNew(ctx, "stick-2.img", u.allDisks()...)
+	admin, err := u.startNew(ctx, "stick-2.img", u.allDisks()[:u.dataDisks()]...)
 	if err != nil {
 		return err
 	}
 	if err := admin.change(ctx, "/modules/storage/actions/turn_on", struct{}{}, time.Second); err != nil {
 		return err
 	}
+	if u.c.USBPool == "zfs" {
+		if err := admin.allowZFS(ctx); err != nil {
+			return err
+		}
+	}
+	started := time.Now()
 	if err := admin.takeIn(ctx, u.pool); err != nil {
 		return err
 	}
+	log.Printf("  taking in the pool %s took %s", u.pool, time.Since(started).Round(time.Second))
 	var pools struct {
 		Pools []struct {
 			ID     string
@@ -182,8 +189,8 @@ func (u *USBRun) newStick(ctx context.Context) error {
 func (p *session) takeIn(ctx context.Context, name string) error {
 	var inventory struct {
 		Candidates []struct {
-			Source, UUID, Level, FSType string
-			Members                     []struct {
+			Source, Name, UUID, Level, FSType string
+			Members                           []struct {
 				Serial    string
 				Partition int
 			}
@@ -206,8 +213,11 @@ func (p *session) takeIn(ctx context.Context, name string) error {
 	}
 	from := map[string]any{"source": c.Source}
 	spec := map[string]any{"name": name, "type": c.Source, "disks": disks, "import": from, "readOnly": true}
-	if c.Source == "mdadm" {
+	switch c.Source {
+	case "mdadm":
 		spec["layout"], spec["fileSystem"], from["arrayUuid"] = c.Level, c.FSType, c.UUID
+	case "zfs":
+		from["zpool"] = c.Name
 	}
 	return p.change(ctx, "/storage/pools", map[string]any{"confirm": name, "spec": spec}, time.Second)
 }

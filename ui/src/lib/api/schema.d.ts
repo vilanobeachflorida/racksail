@@ -50287,7 +50287,7 @@ export interface components {
              * @enum {string}
              */
             source: "mdadm" | "zfs" | "btrfs" | "disk";
-            /** @description Whether all of it is here: complete or degraded */
+            /** @description Whether all of it is here: complete or degraded; missing for a ZFS pool on a server that has no ZFS yet, which can't tell */
             state?: string;
             /** @description An array's or filesystem's UUID */
             uuid?: string;
