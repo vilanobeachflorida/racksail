@@ -911,12 +911,16 @@ func TestSetUpInTurns(t *testing.T) {
 	published := bus.Subscribe(events.Filter{Types: []string{"test.note.*"}}, 20)
 	defer published.Close()
 	rebuilt := make(chan struct{})
-	r = &Runner{Store: s, Agent: agent.NewLocal(m.Backend(), nil), Registry: recs, Events: bus, Rebuilt: func() {
+	note := func(what string) {
 		mu.Lock()
 		defer mu.Unlock()
-		order = append(order, "all")
-		close(rebuilt)
-	}}
+		order = append(order, what)
+	}
+	r = &Runner{
+		Store: s, Agent: agent.NewLocal(m.Backend(), nil), Registry: recs, Events: bus,
+		Rebuilding: func(context.Context) { note("lists") },
+		Rebuilt:    func() { note("all"); close(rebuilt) },
+	}
 	r.SetUp(ctx, TurnPools)
 	r.SetUp(ctx, TurnUnions)
 	mu.Lock()
@@ -932,7 +936,7 @@ func TestSetUpInTurns(t *testing.T) {
 	}
 	waitFor(t, "the first resync", func() bool { return r.Stats().Resyncs == 1 && r.Stats().Queued+r.Stats().Running == 0 })
 	mu.Lock()
-	if got := strings.Join(order[:8], " "); got != "pool pool union module module site site all" {
+	if got := strings.Join(order[:9], " "); got != "pool pool union lists module module site site all" {
 		t.Errorf("the server was set up in the order %s", got)
 	}
 	mu.Unlock()
@@ -963,7 +967,15 @@ func TestOnlyPools(t *testing.T) {
 	}
 	r.SetUp(ctx, TurnPools)
 	r.SetUp(ctx, TurnUnions)
+	// One that takes long isn't done twice at once.
+	pools := make(chan struct{})
+	r.Rebuilding = func(context.Context) { <-pools }
 	run(t, r, time.Hour)
+	time.Sleep(50 * time.Millisecond)
+	if n := r.Stats().Resyncs; n != 0 {
+		t.Errorf("%d resyncs before the pools were ready", n)
+	}
+	close(pools)
 	waitFor(t, "the first resync", func() bool { return r.Stats().Resyncs == 1 && r.Stats().Queued+r.Stats().Running == 0 })
 	done := func(want ...string) {
 		t.Helper()

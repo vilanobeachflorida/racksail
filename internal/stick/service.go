@@ -299,11 +299,13 @@ func (s *Service) Pools(ctx context.Context) ([]PoolChoice, error) {
 		refused := p.Refused
 		if c.Usable && !c.Current {
 			found, err := s.serverOn(ctx, p)
-			if err != nil {
+			switch {
+			case ErrNotThere.Is(err):
+				c.Usable, refused = false, err
+			case err != nil:
 				return nil, err
-			}
-			if c.Server = found; found != nil {
-				c.Usable, refused = false, ErrOther.New("pool", p.Name)
+			case found != nil:
+				c.Server, c.Usable, refused = found, false, ErrOther.New("pool", p.Name)
 			}
 		}
 		if refused != nil {
@@ -318,6 +320,11 @@ func (s *Service) Pools(ctx context.Context) ([]PoolChoice, error) {
 // one's, or nil.
 func (s *Service) serverOn(ctx context.Context, p capabilities.ServerDataPool) (*usb.FoundServer, error) {
 	out, err := agent.FindServer.Call(ctx, s.opts.Agent, agent.ServerDataInput{Pool: p.Name, Mount: p.Place}, agent.CallOptions{})
+	if agent.ErrConflict.Is(err) {
+		// What the panel knows of the pool is from before the server
+		// started, as in settings that came back without it.
+		return nil, ErrNotThere.New("pool", p.Name)
+	}
 	return out.Server, err
 }
 

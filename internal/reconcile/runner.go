@@ -68,10 +68,11 @@ type Runner struct {
 	// carries every resource out once, the modules first, before it looks
 	// for drift for the first time, and calls Rebuilt when it is through.
 	// The pools' turns are the caller's, with SetUp, before it starts
-	// anything that may use them.
+	// anything that may use them, unless they take too long.
 	Rebuilt func()
-	// Rebuilding, when it is set too, comes before the modules' turn: it
-	// gets ready what their packages need.
+	// Rebuilding, when it is set, comes before all of that, and before the
+	// first resync: it waits for the pools' turns where they aren't over,
+	// and gets ready what the modules' packages need.
 	Rebuilding func(ctx context.Context)
 	// OnlyPools keeps the queue from carrying out anything but pools; what
 	// someone changes is still carried out. It is set on a server whose

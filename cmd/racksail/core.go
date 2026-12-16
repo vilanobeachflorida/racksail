@@ -482,7 +482,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}...)
 	c.health = append(c.health, moduleHealthChecks(reg, manager, svc)...)
 	if onStick {
-		if err := setUpAgain(ctx, agentClient, facts, manager, runner, cfg.Paths.State, log); err != nil {
+		if err := setUpAgain(ctx, agentClient, facts, manager, runner, cfg.Paths.State, c.work.Go, log); err != nil {
 			log.Warn("setting the server up again after it started", "error", err)
 		}
 	}

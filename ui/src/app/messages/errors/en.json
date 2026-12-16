@@ -233,6 +233,7 @@
   "error.stick.none": "This server runs from a disk, not from a USB stick.",
   "error.stick.not_picked": "The stick starts the image {image} from now on already.",
   "error.stick.other_server": "The pool {pool} has the data of another server that ran from a USB stick. Bring that server back, or have its data set aside.",
+  "error.stick.pool_not_mounted": "The pool {pool} isn't mounted now.",
   "error.stick.same_pool": "The server keeps its own data on the pool {pool} already.",
   "error.stick.server_damaged": "The settings of the server whose data is on the pool {pool} are missing or damaged, so it can't be brought back.",
   "error.stick.server_newer": "The server {server} used Racksail {version} last, which is newer than the one on this stick. Write a stick with that version or a newer one.",

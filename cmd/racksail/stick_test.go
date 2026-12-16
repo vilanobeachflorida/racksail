@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -454,6 +455,15 @@ func TestRestoredSettingsWaitForAPool(t *testing.T) {
 	if state := s.core.manager.State("shares"); state != modules.StateOn {
 		t.Errorf("the shares module is %s", state)
 	}
+	// What the settings say of the lost pool is how it was.
+	choices, err := s.core.services.Stick.Pools(ctx)
+	if err != nil || len(choices) != 1 || choices[0].Name != "lost" || choices[0].Usable || choices[0].Problem == nil || choices[0].Problem.Code != stick.ErrNotThere.Code {
+		t.Fatalf("the data could go to %+v (%v)", choices, err)
+	}
+	lost, _ := json.Marshal(stick.UsePoolInput{Pool: choices[0].ID})
+	if err := s.submit(changeset.Change{Op: changeset.OpAction, Kind: stick.Kind.Name(), ID: s.stick().ID, Action: "use_pool", Input: lost}); !stick.ErrNotThere.Is(err) {
+		t.Errorf("moving the data to a pool that isn't there: %v", err)
+	}
 	fresh := s.makePoolOf(storage.PoolSpec{Name: "fresh", Type: storage.TypeBtrfs, Layout: "single"}, disks[1])
 	s.wait("the panel to say where its settings are from", func() bool { return s.stick().Status.Restored })
 	if st := s.stick().Status; st.Data != stick.DataMemory {
@@ -469,6 +479,29 @@ func TestRestoredSettingsWaitForAPool(t *testing.T) {
 		t.Errorf("the server set up %v", installed())
 	}
 	s.wait("the panel to notice", func() bool { st := s.stick().Status; return st.Pool == "fresh" && !st.Restored })
+}
+
+// The panel waits for its pools, but not for ever.
+func TestHeadStart(t *testing.T) {
+	var work sync.WaitGroup
+	if done, inTime := headStart(work.Go, time.Minute, func() {}); !inTime {
+		t.Error("what is done at once takes a minute")
+	} else {
+		<-done
+	}
+	release := make(chan struct{})
+	done, inTime := headStart(work.Go, 10*time.Millisecond, func() { <-release })
+	select {
+	case <-done:
+		t.Error("it is done before it is")
+	default:
+	}
+	if inTime {
+		t.Error("what takes long is in time")
+	}
+	close(release)
+	<-done
+	work.Wait()
 }
 
 // A new image isn't one that works while a part of the panel doesn't, or

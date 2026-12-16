@@ -131,7 +131,7 @@ func startedFromStick(f system.MachineFacts, stateDir string) bool {
 // its configuration. The pools come first, here, since the modules about to
 // start may need them; the runner does the rest once it runs. A server with
 // a system disk still has everything, and never gets here.
-func setUpAgain(ctx context.Context, client agent.Client, facts func(context.Context) (system.MachineFacts, error), manager *modules.Manager, runner *reconcile.Runner, stateDir string, log *slog.Logger) error {
+func setUpAgain(ctx context.Context, client agent.Client, facts func(context.Context) (system.MachineFacts, error), manager *modules.Manager, runner *reconcile.Runner, stateDir string, background func(func()), log *slog.Logger) error {
 	f, err := facts(ctx)
 	if err != nil {
 		return err
@@ -151,8 +151,14 @@ func setUpAgain(ctx context.Context, client agent.Client, facts func(context.Con
 	} else {
 		log.Info("the server started from its USB stick, so everything is set up again", "image", f.Stick.Image)
 	}
-	runner.SetUp(ctx, reconcile.TurnPools)
-	runner.SetUp(ctx, reconcile.TurnUnions)
+	pools, inTime := headStart(background, poolsTime, func() {
+		runner.SetUp(ctx, reconcile.TurnPools)
+		runner.SetUp(ctx, reconcile.TurnUnions)
+	})
+	if !inTime {
+		log.Warn("the panel opens while some of the server's pools aren't back yet")
+	}
+	runner.Rebuilding = func(context.Context) { <-pools }
 	if restored {
 		return nil
 	}
@@ -161,6 +167,7 @@ func setUpAgain(ctx context.Context, client agent.Client, facts func(context.Con
 		// before. What this one has may be newer than anything they know,
 		// and then nothing that needs it can be installed.
 		runner.Rebuilding = func(ctx context.Context) {
+			<-pools
 			ctx, cancel := context.WithTimeout(ctx, listsTime)
 			defer cancel()
 			if _, err := agent.UpdatePackageIndex.Call(ctx, client, agent.Empty{}, agent.CallOptions{}); err != nil {
@@ -177,7 +184,27 @@ func setUpAgain(ctx context.Context, client agent.Client, facts func(context.Con
 	return nil
 }
 
+// headStart runs do in the background and waits until it is done, but no
+// longer than limit. The channel it returns is closed once do is done.
+func headStart(background func(func()), limit time.Duration, do func()) (done <-chan struct{}, inTime bool) {
+	ended := make(chan struct{})
+	background(func() {
+		defer close(ended)
+		do()
+	})
+	select {
+	case <-ended:
+		return ended, true
+	case <-time.After(limit):
+		return ended, false
+	}
+}
+
 const (
+	// poolsTime is how long the panel waits for the pools before it opens.
+	// One can take minutes: without ZFS on the stick, ZFS is compiled for
+	// it first.
+	poolsTime = time.Minute
 	// listsTime is how long downloading the package lists may keep the
 	// modules waiting.
 	listsTime = 3 * time.Minute

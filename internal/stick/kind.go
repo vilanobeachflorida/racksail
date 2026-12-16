@@ -123,6 +123,7 @@ var (
 	ErrNoStick   = i18n.Define("stick.none", http.StatusConflict, "This server runs from a disk, not from a USB stick.")
 	ErrNoPool    = i18n.Define("stick.no_pool", http.StatusNotFound, "There is no such pool on this server.")
 	ErrNoStorage = i18n.Define("stick.no_storage", http.StatusConflict, "Turn the storage module on first. It makes the pool the server keeps its own data on.")
+	ErrNotThere  = i18n.Define("stick.pool_not_mounted", http.StatusConflict, "The pool {pool} isn't mounted now.")
 	ErrSamePool  = i18n.Define("stick.same_pool", http.StatusConflict, "The server keeps its own data on the pool {pool} already.")
 	ErrLogin     = i18n.Define("stick.login", http.StatusUnprocessableEntity, "The login needs a password or an SSH key to sign in with.")
 	ErrAway      = i18n.Define("stick.away", http.StatusConflict, "The USB stick isn't plugged in. Plug it in first.")
