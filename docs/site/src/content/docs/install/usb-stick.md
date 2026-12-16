@@ -35,7 +35,7 @@ xz --decompress --stdout racksail-1.2.3-amd64-usb.img.xz | sudo dd of=/dev/sdX b
 
 Everything on the stick is erased.
 
-If the server then doesn't find a network card or a disk, write `racksail-<version>-amd64-usb-firmware.img.xz` instead. It adds Debian's non-free firmware for processors, network cards, storage controllers and graphics. Firmware for Wi-Fi isn't in it, since Racksail connects servers by cable.
+If the server then doesn't find a network card or a disk, write `racksail-<version>-amd64-usb-firmware.img.xz` instead. It adds Debian's non-free firmware for processors, network cards, storage controllers and graphics, and takes about 0.15 GB more memory. Firmware for Wi-Fi isn't in it, since Racksail connects servers by cable.
 
 ## The first start
 

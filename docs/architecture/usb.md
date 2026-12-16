@@ -13,7 +13,7 @@ In virtual machines with two processors and 2 GB of memory. What says "prototype
 | | Measured |
 |---|---|
 | Image | 523 MB to download. On the stick it takes 531: Debian with the NAS software 422, Racksail 42, the kernel and its start files 50, the kernel's headers 17. It builds in about 8 minutes |
-| Image with non-free firmware | 665 MB to download: one more layer of 110 MB, and start files that are 20 MB larger |
+| Image with non-free firmware | 665 MB to download: one more layer of 110 MB, and start files that are 20 MB larger. It takes 0.15 GB more memory |
 | Stick | About 1.1 GB with the current image and the one before it |
 | Start | 11 to 15 seconds from the kernel's start until every service runs. With the prototype, 20 seconds from a stick that reads 30 MB a second, about what USB 2 allows |
 | Memory in use, nothing turned on | 0.85 GB, of which the image takes 0.45. It leaves 1.1 of 2 GB |
@@ -120,7 +120,7 @@ If it doesn't, the server restarts into the image before, with the panel's datab
 
 ### Where images come from
 
-Each release has both images to download, and their files by checksum, which servers update from. Nightly builds have them as well. Once a day the workflow compares the Debian source packages the newest stable and beta images were made from with Debian's security updates. When one of them has a newer version there, it makes the images again with the same Racksail, updates a test server from the last one to the new one, and publishes a release of its own, tagged such as `v1.2.3+20261222`. Installed servers pass those over.
+Each release has both images to download, and their files by checksum, which servers update from. Nightly builds have them as well, unless they fail to build, which doesn't hold up a nightly build for installed servers. Once a day the workflow compares the Debian source packages the newest stable and beta images were made from with Debian's security updates. When one of them has a newer version there, it makes the images again with the same Racksail, updates a test server from the last one to the new one, and publishes a release of its own, tagged such as `v1.2.3+20261222`. Installed servers pass those over.
 
 ## ZFS
 
