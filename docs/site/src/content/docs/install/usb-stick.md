@@ -93,7 +93,7 @@ The server goes on running, and the panel says that the stick is away. Without a
 2. Turn on Storage, and take in the pool that has the server's data. Its disks keep what they hold. If it's a ZFS pool, allow [ZFS](#zfs) first.
 3. Choose the pool and bring the server back. It restarts with its name, address, users, shares and apps.
 
-The new stick needs the server's version of Racksail or a newer one.
+The new stick needs the server's version of Racksail or a newer one. If the server has other pools on ZFS, it compiles that again, so the shares and apps come back a few minutes after the panel does.
 
 ### The pool with the data isn't there
 
