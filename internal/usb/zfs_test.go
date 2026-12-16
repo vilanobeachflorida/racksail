@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -294,6 +295,41 @@ func TestAddZFSWithoutAPool(t *testing.T) {
 		return strings.Contains(line, "size=1536m,mode=0700 -- racksail-zfs /run/racksail-usb/zfs")
 	}) {
 		t.Errorf("it didn't build in memory:\n%s", strings.Join(m.ran, "\n"))
+	}
+}
+
+// Two pools that need ZFS at the same time have it compiled once.
+func TestAddZFSOnce(t *testing.T) {
+	m := updated(t)
+	m.compiles()
+	first, going := true, make(chan struct{})
+	say := func(string) {
+		if first {
+			first = false
+			close(going)
+		}
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if err := AddZFS(t.Context(), m.sys, say); err != nil {
+			t.Errorf("the first: %v", err)
+		}
+	})
+	wg.Go(func() {
+		<-going
+		if err := AddZFS(t.Context(), m.sys, func(string) {}); err != nil {
+			t.Errorf("the second: %v", err)
+		}
+	})
+	wg.Wait()
+	compiled := 0
+	for _, line := range m.ran {
+		if strings.Contains(line, progDkms+" autoinstall") {
+			compiled++
+		}
+	}
+	if compiled != 1 || !m.state().Has(LayerZFS) {
+		t.Errorf("it compiled %d times, and the server is %+v", compiled, m.state())
 	}
 }
 

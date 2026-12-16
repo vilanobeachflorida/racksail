@@ -94,16 +94,23 @@ func AddZFS(ctx context.Context, sys *system.Backend, log func(string)) error {
 	if err != nil {
 		return err
 	}
-	on, err := stick.Read(ctx)
-	if err != nil {
-		return err
-	}
-	image, ok := on.Image(st.Image)
-	if !ok {
-		return fmt.Errorf("image %s on the stick: %w", st.Image, system.ErrNotFound)
-	}
-	b := newZFSBuild(sys, stick, st, image, "", log)
+	b := newZFSBuild(sys, stick, st, Image{}, "", log)
 	return b.within(ctx, func() error {
+		// Several pools may ask at once, and then the stick has it once
+		// their turn comes.
+		st, _, err := ReadState(ctx, sys.Files)
+		if err != nil {
+			return err
+		}
+		on, err := stick.Read(ctx)
+		if err != nil {
+			return err
+		}
+		image, ok := on.Image(st.Image)
+		if !ok {
+			return fmt.Errorf("image %s on the stick: %w", st.Image, system.ErrNotFound)
+		}
+		b.st, b.image = st, image
 		// The stick may have it already, when the rest failed the last time.
 		l, ok := image.Layer(LayerZFS)
 		if ok {
