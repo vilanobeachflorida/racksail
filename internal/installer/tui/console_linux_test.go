@@ -16,6 +16,15 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
+// aConsole is a terminal whose descriptor reads the same once it's closed:
+// the screen asks for the terminal's size on a goroutine nothing waits for.
+type aConsole struct {
+	*os.File
+	fd uintptr
+}
+
+func (c aConsole) Fd() uintptr { return c.fd }
+
 // What the kernel prints on the first console goes over the status screen,
 // so all of it is written again with each update, also when nothing in it
 // changed.
@@ -39,11 +48,12 @@ func TestTheStatusScreenComesBackAfterKernelMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	console, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|unix.O_NOCTTY, 0)
+	terminal, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|unix.O_NOCTTY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer console.Close()
+	defer terminal.Close()
+	console := aConsole{terminal, terminal.Fd()}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
