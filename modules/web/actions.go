@@ -644,7 +644,8 @@ func (r *siteReconciler) runTool(ctx context.Context, obj *store.Object[SiteSpec
 	case "console":
 		argv = append(slices.Clone(programs["php"]), path.Join(c.Live, "bin", "console"))
 	case "drush":
-		argv = append(slices.Clone(programs["php"]), path.Join(c.Live, "vendor", "bin", "drush"))
+		// A shell script since 13.3, which PHP would print instead of running.
+		argv = []string{path.Join(c.Live, "vendor", "bin", "drush")}
 	case "rails":
 		argv = []string{path.Join(c.Live, "bin", "rails")}
 	case "artisan":

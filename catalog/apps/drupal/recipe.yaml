@@ -102,9 +102,10 @@ resources:
           strip: 1
       php: {extensions: [apcu]}
       # The preset's hourly cron, run by the site's own PHP rather than the
-      # one Drush's first line would find.
+      # one Drush's first line would find. It is drush.php that PHP runs:
+      # drush is a shell script, which PHP would only print.
       schedules:
-        - {name: cron, when: "@hourly", command: php vendor/bin/drush cron}
+        - {name: cron, when: "@hourly", command: php vendor/bin/drush.php cron}
       env:
         DRUPAL_DOMAIN: "${inputs.domain}"
         DRUPAL_SITE_NAME: "${inputs.title}"
@@ -144,27 +145,32 @@ resources:
           # goes on a command line, which the server's other accounts can
           # read while it runs: Drush installs with a random one, and the
           # admin's own is set from the environment inside Drush's process.
-          # PostgreSQL is reached on the loopback address, as Laravel and
-          # Doctrine reach it.
+          # A site without Drupal's tables never goes live, since whoever
+          # opened it first could install it as their own. PostgreSQL is
+          # reached on the loopback address, as Laravel and Doctrine reach it.
           - >-
             php -r '$pgsql = getenv("DB_CONNECTION") === "pgsql";
             $dsn = ($pgsql ? "pgsql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")
             : (getenv("DB_SOCKET") ? "mysql:unix_socket=" . getenv("DB_SOCKET") : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")))
             . ";dbname=" . getenv("DB_DATABASE");
-            $db = new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD"), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-            $count = function (string $sql, array $args = []) use ($db) { $q = $db->prepare($sql); $q->execute($args); return (int) $q->fetchColumn(); };
+            $count = function (string $sql, array $args = []) use ($dsn) {
+            $q = (new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD"), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]))->prepare($sql);
+            $q->execute($args); return (int) $q->fetchColumn(); };
             $tables = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . ($pgsql ? "current_schema()" : "DATABASE()");
+            $installed = function () use ($count, $tables) {
+            return $count("$tables AND table_name = ?", ["config"]) > 0 && $count("SELECT COUNT(*) FROM config WHERE name = ?", ["system.site"]) > 0; };
             if ($count($tables) > 0) {
-            if ($count("$tables AND table_name = ?", ["config"]) > 0 && $count("SELECT COUNT(*) FROM config WHERE name = ?", ["system.site"]) > 0) exit(0);
+            if ($installed()) exit(0);
             fwrite(STDERR, "The database already holds tables, but no Drupal site to use them with.\n"); exit(1); }
             $run = function (array $cmd) { $p = proc_open($cmd, [STDIN, STDOUT, STDERR], $pipes); if ($p === false || proc_close($p) !== 0) exit(1); };
-            $run([PHP_BINARY, "vendor/bin/drush", "site:install", "standard", "--yes", "--site-name=" . getenv("DRUPAL_SITE_NAME"),
+            $run([PHP_BINARY, "vendor/bin/drush.php", "site:install", "standard", "--yes", "--site-name=" . getenv("DRUPAL_SITE_NAME"),
             "--site-mail=" . getenv("DRUPAL_ADMIN_EMAIL"), "--account-name=" . getenv("DRUPAL_ADMIN_USER"), "--account-mail=" . getenv("DRUPAL_ADMIN_EMAIL")]);
-            $run([PHP_BINARY, "vendor/bin/drush", "php:eval", "\$admin = Drupal::entityTypeManager()->getStorage(\"user\")->load(1);"
-            . " \$admin->setPassword(getenv(\"DRUPAL_ADMIN_PASSWORD\")); \$admin->save();"]);'
-          - php vendor/bin/drush updatedb --yes
+            $run([PHP_BINARY, "vendor/bin/drush.php", "php:eval", "\$admin = Drupal::entityTypeManager()->getStorage(\"user\")->load(1);"
+            . " \$admin->setPassword(getenv(\"DRUPAL_ADMIN_PASSWORD\")); \$admin->save();"]);
+            if (!$installed()) { fwrite(STDERR, "Drush finished without installing Drupal.\n"); exit(1); }'
+          - php vendor/bin/drush.php updatedb --yes
         after:
-          - php vendor/bin/drush cache:rebuild
+          - php vendor/bin/drush.php cache:rebuild
     dependsOn: [database, databaseUser]
 health:
   - {type: resource, target: site, timeoutSeconds: 600}

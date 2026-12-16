@@ -135,7 +135,7 @@ var apps = []app{
 		routes: map[string]int{"/user/login": 200},
 		keep:   "web/sites/default/files/styles/photo.jpg",
 		log: []string{
-			"$ composer require drush/drush", "$ php -r", "$ php -r", "$ php vendor/bin/drush updatedb --yes", "$ php vendor/bin/drush cache:rebuild",
+			"$ composer require drush/drush", "$ php -r", "$ php -r", "$ php vendor/bin/drush.php updatedb --yes", "$ php vendor/bin/drush.php cache:rebuild",
 		},
 		jobs:     map[string]job{"cron": {hourly, "3600s"}},
 		postgres: true,
@@ -181,6 +181,32 @@ var apps = []app{
 		// may take a day, as a reindex can.
 		jobs: map[string]job{"cron": {everyMinute, "86400s"}, "cron-consumers": {everyMinute, "86400s"}, "cron-index": {everyMinute, "86400s"}},
 	},
+}
+
+// vendorProgram is a program of a Composer package that PHP is asked to run,
+// by a command of a recipe or by the code of one.
+var vendorProgram = regexp.MustCompile(`(?:\bphp |PHP_BINARY, ")(vendor/bin/[\w.-]+)`)
+
+// TestPHPIsGivenPHP looks through the recipes for programs of Composer
+// packages that PHP is asked to run. One without PHP in its name may be a
+// shell script, as Drush's drush is, which PHP only prints, and it counts
+// that as a success.
+func TestPHPIsGivenPHP(t *testing.T) {
+	files, err := filepath.Glob("../../../catalog/*/*/recipe.yaml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("found %d recipes: %v", len(files), err)
+	}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range vendorProgram.FindAllStringSubmatch(string(raw), -1) {
+			if !strings.HasSuffix(m[1], ".php") {
+				t.Errorf("%s has PHP run %s, which needn't be written in PHP", filepath.Base(filepath.Dir(f)), m[1])
+			}
+		}
+	}
 }
 
 // TestApps installs each PHP app of the official catalog with its install

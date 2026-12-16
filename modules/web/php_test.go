@@ -11,6 +11,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -134,6 +135,26 @@ func TestPHPRunsWithoutTheMemoryItsSandboxRefuses(t *testing.T) {
 		if run := sandboxRun(c, SiteSpec{}); run.JIT != tc.allows {
 			t.Errorf("%+v: builds may have the memory: %v", tc, run.JIT)
 		}
+	}
+}
+
+// Drush is a shell script, which finds the site's PHP in its path and which
+// PHP would print instead of running.
+func TestDrushRunsAsItComes(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	s := e.create(t, SiteSpec{Name: "docs", Stack: StackPHP, Framework: "drupal", Runtime: RuntimeRef{Version: "8.3"}}, nil)
+	res, err := e.Store.Get(ctx, s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &siteReconciler{m: e.mod}
+	out, err := r.runTool(ctx, s, reconcile.Request{Resource: res, Read: e.Store}, RunInput{Tool: "drush", Args: []string{"status"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "ran " + path.Join(siteDirOf(e.slug, "docs"), "files/vendor/bin/drush") + " status in the simulator"; !strings.Contains(out.Output, want) {
+		t.Errorf("Drush ran as %q, want %q", out.Output, want)
 	}
 }
 
