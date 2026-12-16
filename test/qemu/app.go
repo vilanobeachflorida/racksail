@@ -98,10 +98,12 @@ func (it *item) asks() map[string][]string {
 	return out
 }
 
-// forAccount reports whether the item goes into a hosting account, as
-// anything with a website does, rather than onto the server.
+// forAccount reports whether the item goes into a hosting account, as a
+// website and what tunes one do, rather than onto the server.
 func (it *item) forAccount() bool {
-	return slices.ContainsFunc(it.recipe.Resources, func(r recipes.Resource) bool { return strings.HasPrefix(r.Kind, "web.") })
+	return slices.ContainsFunc(it.recipe.Resources, func(r recipes.Resource) bool {
+		return r.Kind == "web.site" || r.Kind == "performance.preset"
+	})
 }
 
 // The least a machine has beyond what an item needs, for Racksail and Debian.
@@ -227,9 +229,10 @@ type appServer struct {
 	*session
 	ssh     SSH
 	catalog *trialCatalog
-	// id is the catalog's, in the panel, and scope where items go.
-	id    string
-	scope map[string]string
+	// id is the catalog's, in the panel, scope where the item goes, and
+	// account the hosting account, when the trial needs one.
+	id             string
+	scope, account map[string]string
 	trialTimes
 }
 
@@ -244,16 +247,13 @@ type trialTimes struct {
 }
 
 // prepareApp gets the server ready for an item: the modules it needs on, the
-// harness's catalog added, with the item in it, and the account, the shares
-// and the database server its install test names made, the shares on a pool on
-// the disk serial.
+// harness's catalog added, with the item in it, and the account and the
+// resources its install test names made, shares on a pool on the disk serial.
 func prepareApp(ctx context.Context, p *session, s SSH, catalog *trialCatalog, it *item, serial string, times trialTimes) (*appServer, error) {
 	a := &appServer{session: p, ssh: s, catalog: catalog, scope: map[string]string{"level": "server"}, trialTimes: times}
 	every := times.every
-	for _, m := range append([]string{"marketplace"}, it.recipe.Requires.Modules...) {
-		if err := p.turnOn(ctx, m, every); err != nil {
-			return nil, err
-		}
+	if err := p.turnOnAll(ctx, append([]string{"marketplace"}, it.recipe.Requires.Modules...), every); err != nil {
+		return nil, err
 	}
 	if err := catalog.publish(ctx, it); err != nil {
 		return nil, fmt.Errorf("publishing %s: %w", it, err)
@@ -269,7 +269,7 @@ func prepareApp(ctx context.Context, p *session, s SSH, catalog *trialCatalog, i
 	if err := p.applied(ctx, set, every); err != nil {
 		return nil, fmt.Errorf("adding the catalog: %w", err)
 	}
-	if it.forAccount() {
+	if it.forAccount() || len(it.asks()["web.site"]) > 0 {
 		// The install tests name databases after this account, as names on a
 		// shared database server start with their account's.
 		var opened struct{ ChangeSet changeSet }
@@ -279,31 +279,68 @@ func prepareApp(ctx context.Context, p *session, s SSH, catalog *trialCatalog, i
 		if err := p.applied(ctx, opened.ChangeSet, every); err != nil {
 			return nil, fmt.Errorf("opening an account: %w", err)
 		}
-		a.scope = map[string]string{"level": "account", "id": opened.ChangeSet.made("core.account")}
+		a.account = map[string]string{"level": "account", "id": opened.ChangeSet.made("core.account")}
+	}
+	if it.forAccount() {
+		a.scope = a.account
 	}
 	for kind, ids := range it.asks() {
 		for i, id := range ids {
-			var path string
-			var spec map[string]any
-			switch kind {
-			case "shares.share":
-				if i == 0 {
-					if err := p.makePool(ctx, serial, every); err != nil {
-						return nil, err
-					}
-				}
-				path, spec = "/shares/shares", map[string]any{"name": fmt.Sprintf("trial%d", i+1), "protocols": map[string]bool{"smb": true}}
-			case "databases.server":
-				path, spec = "/databases/servers", map[string]any{"name": fmt.Sprintf("trial%d", i+1), "engine": "mariadb"}
-			default:
-				return nil, fmt.Errorf("the install test of %s names a %s, which the harness can't make", it, kind)
-			}
-			if err := p.change(ctx, path, map[string]any{"id": id, "spec": spec}, every); err != nil {
-				return nil, fmt.Errorf("making the %s the install test names: %w", kind, err)
+			if err := a.provide(ctx, kind, id, i, serial); err != nil {
+				return nil, fmt.Errorf("making the %s the install test of %s names: %w", kind, it, err)
 			}
 		}
 	}
 	return a, nil
+}
+
+// provide makes the resource of a kind that an item's install test names by
+// its ID, the i-th of that kind. A share needs a pool first, on the disk
+// serial, and a database a server.
+func (a *appServer) provide(ctx context.Context, kind, id string, i int, serial string) error {
+	name := fmt.Sprintf("trial%d", i+1)
+	server := map[string]any{"name": name, "engine": "mariadb"}
+	in := map[string]any{"id": id}
+	var path string
+	switch kind {
+	case "shares.share":
+		if i == 0 {
+			if err := a.makePool(ctx, serial, a.every); err != nil {
+				return err
+			}
+		}
+		path, in["spec"] = "/shares/shares", map[string]any{"name": name, "protocols": map[string]bool{"smb": true}}
+	case "databases.server":
+		path, in["spec"] = "/databases/servers", server
+	case "databases.database":
+		if err := a.change(ctx, "/databases/servers", map[string]any{"spec": server}, a.every); err != nil {
+			return err
+		}
+		path, in["scope"], in["spec"] = "/databases/databases", a.scope, map[string]any{"name": name}
+	case "dns.zone":
+		// The templates' tests name their domain, too.
+		path, in["scope"], in["spec"] = "/dns/zones", a.scope, map[string]any{"name": "example.com"}
+	case "web.site":
+		path, in["scope"], in["spec"] = "/web/sites", a.account, map[string]any{"name": name, "stack": "php"}
+	case "backups.destination":
+		if err := a.makeBackupKey(ctx); err != nil {
+			return err
+		}
+		path, in["spec"] = "/backups/destinations", map[string]any{"name": name, "type": "local"}
+	default:
+		return errors.New("the harness can't make one")
+	}
+	return a.change(ctx, path, in, a.every)
+}
+
+// makeBackupKey makes the key backups are encrypted with. The panel shows it
+// once, and keeps it when it is typed back.
+func (a *appServer) makeBackupKey(ctx context.Context) error {
+	var shown struct{ Ceremony, Key string }
+	if err := a.call(ctx, http.MethodPost, "/backups/key/ceremony", nil, &shown); err != nil {
+		return err
+	}
+	return a.change(ctx, "/backups/key/ceremony/"+shown.Ceremony+"/confirm", map[string]string{"key": shown.Key}, a.every)
 }
 
 // offer publishes an item and has the panel fetch the catalog again.

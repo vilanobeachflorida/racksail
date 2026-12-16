@@ -17,8 +17,8 @@ name: Catalog updates
 # version. A new major version waits until someone ticks it on Renovate's
 # dependency dashboard. Whatever is ticked there goes without the five days.
 #
-# Started by hand, this can take one item alone, and go without the wait, as
-# for a security fix. It can also try what the catalog has now, to see
+# Started by hand, this can take some items alone, and go without the wait,
+# as for a security fix. It can also try what the catalog has now, to see
 # whether all of it still installs; that updates nothing.
 on:
   schedule:
@@ -26,20 +26,22 @@ on:
   workflow_dispatch:
     inputs:
       item:
-        description: The only item to take, such as apps/plex
+        description: The only items to take, such as apps/plex, with spaces between them
         type: string
       now:
         description: Take updates that still wait or failed too often, too
         type: boolean
       current:
-        description: Try the apps as the catalog has them now, and update nothing
+        description: Try what the catalog has now, as it is, and update nothing
         type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: updates
+  # Trying the catalog as it is takes hours and changes nothing, so the
+  # updates don't wait for it.
+  group: updates${{ inputs.current && '-current' || '' }}
   cancel-in-progress: false
 
 jobs:

@@ -189,6 +189,26 @@ func (p *session) turnOn(ctx context.Context, module string, every time.Duration
 	return nil
 }
 
+// turnOnAll turns modules on, those that need another of them after it.
+func (p *session) turnOnAll(ctx context.Context, modules []string, every time.Duration) error {
+	for len(modules) > 0 {
+		var later []string
+		var why error
+		for _, m := range modules {
+			if err := p.turnOn(ctx, m, every); refused(err, http.StatusConflict) {
+				later, why = append(later, m), err
+			} else if err != nil {
+				return err
+			}
+		}
+		if len(later) == len(modules) {
+			return why
+		}
+		modules = later
+	}
+	return nil
+}
+
 // checkPool makes a pool on a disk the install left empty, the way a person
 // does: as the panel's first admin, with the storage module turned on, on a
 // disk picked from those the panel lists. Then it checks on the server that

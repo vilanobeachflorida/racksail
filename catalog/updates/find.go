@@ -115,10 +115,11 @@ type finder struct {
 	// tool is the catalog's own command, and out where the updates go: the
 	// items as main has them in old, and as they become in new.
 	tool, out string
-	// item is the only item to take, by its folder or its ID, when it isn't
-	// empty. With now, updates neither wait nor stop after too many tries.
-	// With current, it takes the items as main has them, not their updates.
-	item         string
+	// only are the items to take, by their folders or their IDs, or none for
+	// all of them. With now, updates neither wait nor stop after too many
+	// tries. With current, it takes the items as main has them, not their
+	// updates.
+	only         []string
 	now, current bool
 	clock        time.Time
 	log          io.Writer
@@ -126,7 +127,14 @@ type finder struct {
 
 // takes reports whether the run is about an item.
 func (f *finder) takes(item string) bool {
-	return f.item == "" || f.item == item || f.item == path.Base(item)
+	return len(f.only) == 0 || slices.Contains(f.only, item) || slices.Contains(f.only, path.Base(item))
+}
+
+// absent returns the items the run is for that aren't among those found.
+func (f *finder) absent(found []*update) []string {
+	return slices.DeleteFunc(slices.Clone(f.only), func(item string) bool {
+		return slices.ContainsFunc(found, func(u *update) bool { return item == u.Item || item == path.Base(u.Item) })
+	})
 }
 
 // find returns all updates there are, those whose turn has come written out
@@ -145,7 +153,7 @@ func (f *finder) find(ctx context.Context) ([]*update, error) {
 		case u.State != "":
 			continue
 		case !f.takes(u.Item):
-			u.wait("this run is for %s alone", f.item)
+			u.wait("this run is for %s alone", strings.Join(f.only, ", "))
 			continue
 		case taken[u.Item]:
 			u.wait("comes after the item's other update")
@@ -169,17 +177,24 @@ func (f *finder) find(ctx context.Context) ([]*update, error) {
 			u.fail("making its recipe: %v", err)
 		}
 	}
-	if f.item != "" && !slices.ContainsFunc(updates, func(u *update) bool { return f.takes(u.Item) }) {
-		return nil, fmt.Errorf("no branch of Renovate's updates %s", f.item)
+	if absent := f.absent(updates); len(absent) > 0 {
+		return nil, fmt.Errorf("no branch of Renovate's updates %s", strings.Join(absent, ", "))
 	}
 	return updates, nil
 }
 
-// items lists the apps and stacks main has, each written out as it is for
-// its trial. What else the catalog has installs nothing that moves on
-// without Racksail.
+// folders are the catalog's, of the items a trial can install. Add-ons are
+// built when the catalog is published, and themes change nothing on a
+// server.
+var folders = []string{"apps", "automations", "dns-templates", "models", "runtimes", "services", "stacks", "tuning-presets"}
+
+// items lists the items main has, each written out as it is for its trial.
 func (f *finder) items(ctx context.Context) ([]*update, error) {
-	files, err := f.repo.lines(ctx, "ls-tree", "-r", "--name-only", "origin/main", "--", "catalog/apps/", "catalog/stacks/")
+	list := []string{"ls-tree", "-r", "--name-only", "origin/main", "--"}
+	for _, folder := range folders {
+		list = append(list, "catalog/"+folder+"/")
+	}
+	files, err := f.repo.lines(ctx, list...)
 	if err != nil {
 		return nil, err
 	}
@@ -205,8 +220,8 @@ func (f *finder) items(ctx context.Context) ([]*update, error) {
 		}
 		out = append(out, u)
 	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("main has no app or stack %s", f.item)
+	if absent := f.absent(out); len(absent) > 0 {
+		return nil, fmt.Errorf("main has nothing to try called %s", strings.Join(absent, ", "))
 	}
 	return out, nil
 }

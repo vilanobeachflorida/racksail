@@ -187,7 +187,7 @@ go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 -
   -app build/update/apps/jellyfin -app-from catalog/apps/jellyfin
 ```
 
-It gives the machine 2 GB of memory and 16 GB of disk beyond what the recipe requires, signs in to the panel as the first admin, and gets the server ready: it turns on the modules the recipe requires, adds a catalog with the item, which it signs with a key of its own and serves itself, and makes what the install test names, such as a share on a pool or a MariaDB server. An item with a website goes into an account, any other onto the server. Then, with the values of the install test, it
+It gives the machine 2 GB of memory and 16 GB of disk beyond what the recipe requires, signs in to the panel as the first admin, and gets the server ready: it turns on the modules the recipe requires, adds a catalog with the item, which it signs with a key of its own and serves itself, and makes what the install test names: a share on a pool, a database or the MariaDB server for one, a DNS zone, a website or a place for backups. A website, and what tunes one, goes into an account, any other item onto the server. Then, with the values of the install test, it
 
 1. installs the item as `-app-from` has it, upgrades it to the new one and uninstalls it with its data. An item whose recipe leaves upgrades to people skips this, and so does one whose earlier version doesn't install any more, which the logs say,
 2. installs the new one afresh, as the next person gets it, and uninstalls it.

@@ -386,15 +386,19 @@ func TestFindingUpdates(t *testing.T) {
 
 	// Asked for by hand, one is taken alone, waiting or not.
 	for _, name := range []string{"kettle", "apps/kettle"} {
-		updates, _, err = h.find(func(f *finder) { f.item, f.now = name, true })
+		updates, _, err = h.find(func(f *finder) { f.only, f.now = []string{name}, true })
 		if err != nil || len(updates) != 10 || updates[4].State != ready || updates[7].State != waits || updates[7].Note != "this run is for "+name+" alone" {
 			t.Errorf("updates = %q, %v", lines(updates), err)
 		}
 	}
-	if updates, _, err = h.find(func(f *finder) { f.item = "lamp" }); err != nil || updates[5].Note != "waits until 24 March, 12:00 UTC" {
+	updates, _, err = h.find(func(f *finder) { f.only, f.now = []string{"lamp", "apps/kettle"}, true })
+	if err != nil || updates[4].State != ready || updates[5].State != ready || updates[7].Note != "this run is for lamp, apps/kettle alone" {
 		t.Errorf("updates = %q, %v", lines(updates), err)
 	}
-	if _, _, err = h.find(func(f *finder) { f.item = "apps/none" }); err == nil || err.Error() != "no branch of Renovate's updates apps/none" {
+	if updates, _, err = h.find(func(f *finder) { f.only = []string{"lamp"} }); err != nil || updates[5].Note != "waits until 24 March, 12:00 UTC" {
+		t.Errorf("updates = %q, %v", lines(updates), err)
+	}
+	if _, _, err = h.find(func(f *finder) { f.only = []string{"lamp", "apps/none"} }); err == nil || err.Error() != "no branch of Renovate's updates apps/none" {
 		t.Errorf("an item without an update: %v", err)
 	}
 	updates, _, err = h.find(func(f *finder) { f.now = true })
@@ -622,7 +626,11 @@ func TestMergingInTrouble(t *testing.T) {
 // changes nothing, whatever updates and issues there are.
 func TestTryingTheCatalogAsItIs(t *testing.T) {
 	h := newHub(t)
-	h.commit("main", 12, map[string]string{"catalog/runtimes/php/recipe.yaml": "kind: runtime\n"})
+	h.commit("main", 12, map[string]string{
+		"catalog/README.md":                "Words.\n",
+		"catalog/themes/dusk/recipe.yaml":  "kind: theme\n",
+		"catalog/services/ice/recipe.yaml": recipe("ice", "8.1.0", "a"),
+	})
 	for _, id := range []string{"clock", "cloudflared", "lamp", "shelf"} {
 		h.commit("main", 10, app(id, "1.3.0", "a"))
 	}
@@ -640,8 +648,9 @@ func TestTryingTheCatalogAsItIs(t *testing.T) {
 		"apps/cloudflared 1.3.0 to 1.3.0 waits: can't be tried: its tunnel needs the token of a real one",
 		"apps/lamp 1.3.0 to 1.3.0 ready",
 		"apps/shelf 1.3.0 to 1.3.0 ready",
+		"services/ice 8.1.0 to 8.1.0 ready",
 	})
-	if got, _ := os.ReadFile(output); string(got) != `trials=[{"item":"apps/clock","name":"clock"},{"item":"apps/lamp","name":"lamp"},{"item":"apps/shelf","name":"shelf"}]`+"\n" {
+	if got, _ := os.ReadFile(output); string(got) != `trials=[{"item":"apps/clock","name":"clock"},{"item":"apps/lamp","name":"lamp"},{"item":"apps/shelf","name":"shelf"},{"item":"services/ice","name":"ice"}]`+"\n" {
 		t.Errorf("the workflow tries %s", got)
 	}
 	if got, err := os.ReadFile(filepath.Join(f.out, "new", "apps", "lamp", "recipe.yaml")); err != nil || string(got) != recipe("lamp", "1.3.0", "a") {
@@ -667,16 +676,18 @@ func TestTryingTheCatalogAsItIs(t *testing.T) {
 		"| Cloudflared | 1.3.0 | can't be tried: its tunnel needs the token of a real one |",
 		"| Lamp | 1.3.0 | Failed: installing Lamp 1.3.0: the container lamp is exited |",
 		"| Shelf | 1.3.0 | its trial ended before it got to the app, which says nothing about it |",
+		"| Ice | 8.1.0 | its trial ended before it got to the app, which says nothing about it |",
 		"",
 	})
 	if n := h.checked(); n != 0 || len(h.said) > 0 || h.run(h.origin, "rev-parse", "main") != main {
 		t.Errorf("the checks ran %d times, GitHub heard %q, and main is at %s, not %s", n, h.said, h.run(h.origin, "rev-parse", "main"), main)
 	}
 
-	if updates, _, err = h.find(func(f *finder) { f.item, f.current = "lamp", true }); err != nil || len(updates) != 1 || updates[0].Item != "apps/lamp" {
-		t.Errorf("the lamp alone: %q, %v", lines(updates), err)
+	updates, _, err = h.find(func(f *finder) { f.only, f.current = []string{"services/ice", "lamp"}, true })
+	if err != nil || len(updates) != 2 || updates[0].Item != "apps/lamp" || updates[1].Item != "services/ice" {
+		t.Errorf("two of them alone: %q, %v", lines(updates), err)
 	}
-	if _, _, err = h.find(func(f *finder) { f.item, f.current = "runtimes/php", true }); err == nil || err.Error() != "main has no app or stack runtimes/php" {
+	if _, _, err = h.find(func(f *finder) { f.only, f.current = []string{"lamp", "themes/dusk"}, true }); err == nil || err.Error() != "main has nothing to try called themes/dusk" {
 		t.Errorf("an item that isn't tried: %v", err)
 	}
 }

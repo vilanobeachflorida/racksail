@@ -87,6 +87,34 @@ tests:
   timeoutSeconds: 300
 `
 
+// neededRecipe is an item that is nothing without a resource it is given:
+// the modules it requires, that resource's kind, the kind it installs, and
+// the ID its install test names.
+const neededRecipe = `format: 1
+kind: app
+id: needs
+name: Needs
+version: "1.0.0"
+summary: Something for what is there.
+license: MIT
+licenseClass: open-source
+icon: icon.svg
+categories: [examples]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [%s]}
+inputs:
+  - {name: it, type: resource, kind: %s, label: It, required: true}
+resources:
+  - name: made
+    kind: %s
+    spec: {for: "${inputs.it}"}
+health:
+  - {type: resource, target: made}
+tests:
+  inputs: {it: %s}
+  timeoutSeconds: 60
+`
+
 // itemDir writes an item's folder, in a catalog of its own.
 func itemDir(t *testing.T, id, recipe string) string {
 	t.Helper()
@@ -178,6 +206,10 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if id, ok := strings.CutPrefix(what, "POST /modules/"); ok {
 		id = strings.TrimSuffix(id, "/actions/turn_on")
+		if id == "performance" && !p.on["web"] {
+			p.problem(w, http.StatusConflict, "Performance needs Web hosting to be on first.")
+			return
+		}
 		p.on[id] = true
 		p.did = append(p.did, "turn on "+id)
 		done(`"changes":[]`)
@@ -190,7 +222,10 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"signedIn":true}`)
 	case "GET /storage/inventory":
 		fmt.Fprint(w, `{"disks":[{"serial":"racksail0"},{"serial":"racksail1","available":true}]}`)
-	case "POST /storage/pools", "POST /shares/shares", "POST /databases/servers":
+	case "POST /backups/key/ceremony":
+		fmt.Fprint(w, `{"ceremony":"cer_1","key":"7G2K-QW9D"}`)
+	case "POST /storage/pools", "POST /shares/shares", "POST /databases/servers", "POST /databases/databases", "POST /dns/zones", "POST /web/sites",
+		"POST /backups/destinations", "POST /backups/key/ceremony/cer_1/confirm":
 		p.did = append(p.did, strings.TrimPrefix(what, "POST ")+" "+text(body))
 		done(`"changes":[]`)
 	case "POST /core/accounts/open":
@@ -469,11 +504,59 @@ func TestAnEarlierVersionThatDoesNotInstall(t *testing.T) {
 	}
 }
 
+// What an install test names is there before its item is installed, where it
+// belongs: a site in an account, whose workflow may be the server's.
+func TestWhatInstallTestsName(t *testing.T) {
+	tail := []string{"check installations", `uninstall {"keepData":false}`}
+	for _, tc := range []struct {
+		name, kind, id string
+		// modules are the ones the item requires, and makes what it
+		// installs.
+		modules, makes string
+		did            []string
+	}{
+		{"a DNS template", "dns.zone", "zone_01h455vb4pex5vsknk084sn02q", "dns", "dns.record", []string{
+			"turn on dns", `/dns/zones {"id":"zone_01h455vb4pex5vsknk084sn02q","scope":{"level":"server"},"spec":{"name":"example.com"}}`,
+			`install 1.0.0 {"level":"server"} {"it":"zone_01h455vb4pex5vsknk084sn02q"}`, "check server-installations",
+		}},
+		{"what tunes a site", "web.site", "site_01h455vb4pex5vsknk084sn02q", "performance, web", "performance.preset", []string{
+			"turn on web", "turn on performance", `open an account {"name":"Acme","slug":"acme"}`,
+			`/web/sites {"id":"site_01h455vb4pex5vsknk084sn02q","scope":{"id":"acct_acme","level":"account"},"spec":{"name":"trial1","stack":"php"}}`,
+			`install 1.0.0 {"id":"acct_acme","level":"account"} {"it":"site_01h455vb4pex5vsknk084sn02q"}`, "check installations",
+		}},
+		{"a site's workflow", "web.site", "site_01h455vb4pex5vsknk084sn02q", "automations, web", "automations.workflow", []string{
+			"turn on automations", "turn on web", `open an account {"name":"Acme","slug":"acme"}`,
+			`/web/sites {"id":"site_01h455vb4pex5vsknk084sn02q","scope":{"id":"acct_acme","level":"account"},"spec":{"name":"trial1","stack":"php"}}`,
+			`install 1.0.0 {"level":"server"} {"it":"site_01h455vb4pex5vsknk084sn02q"}`, "check server-installations",
+		}},
+		{"a database's workflow", "databases.database", "db_01h455vb4pex5vsknk084sn02q", "automations, databases", "automations.workflow", []string{
+			"turn on automations", "turn on databases", `/databases/servers {"spec":{"engine":"mariadb","name":"trial1"}}`,
+			`/databases/databases {"id":"db_01h455vb4pex5vsknk084sn02q","scope":{"level":"server"},"spec":{"name":"trial1"}}`,
+			`install 1.0.0 {"level":"server"} {"it":"db_01h455vb4pex5vsknk084sn02q"}`, "check server-installations",
+		}},
+		{"a backup's workflow", "backups.destination", "bkdest_01h455vb4pex5vsknk084sn02q", "automations, backups", "automations.workflow", []string{
+			"turn on automations", "turn on backups", `/backups/key/ceremony/cer_1/confirm {"key":"7G2K-QW9D"}`,
+			`/backups/destinations {"id":"bkdest_01h455vb4pex5vsknk084sn02q","spec":{"name":"trial1","type":"local"}}`,
+			`install 1.0.0 {"level":"server"} {"it":"bkdest_01h455vb4pex5vsknk084sn02q"}`, "check server-installations",
+		}},
+	} {
+		recipe := fmt.Sprintf(neededRecipe, tc.modules, tc.kind, tc.makes, tc.id)
+		p := &appPanel{containers: []string{}}
+		v, err := tryOn(t, p, itemDir(t, "needs", recipe), "")
+		if err != nil || v == nil || !v.Passed {
+			t.Errorf("%s: %+v, %v", tc.name, v, err)
+		}
+		if want := append(tc.did, tail[1:]...); !slices.Equal(p.did, want) {
+			t.Errorf("%s: the panel did\n%s\nwant\n%s", tc.name, strings.Join(p.did, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
 // What goes wrong before the item is tried is no verdict on it.
 func TestATrialThatNeverStarts(t *testing.T) {
 	recipe := strings.Replace(strings.Replace(shelfRecipe, "kind: shares.share", "kind: mail.domain", 1), "share_05krv70k0247r5v06tyfm4p3qh", "mdom_05krv70k0247r5v06tyfm4p3qh", 1)
 	v, err := tryOn(t, &appPanel{}, itemDir(t, "shelf", recipe), "")
-	if v != nil || err == nil || !strings.Contains(err.Error(), "names a mail.domain, which the harness can't make") {
+	if v != nil || err == nil || !strings.HasSuffix(err.Error(), "making the mail.domain the install test of Shelf 1.4.0 names: the harness can't make one") {
 		t.Errorf("verdict = %+v, %v", v, err)
 	}
 }

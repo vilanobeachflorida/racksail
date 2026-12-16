@@ -6,15 +6,15 @@
 // published. This command does its parts before and after the trials, which
 // are test/qemu's:
 //
-//	go run ./catalog/updates find [-out build/updates] [-item apps/plex] [-now | -current]
+//	go run ./catalog/updates find [-out build/updates] [-item "apps/plex apps/ghost"] [-now | -current]
 //	go run ./catalog/updates merge [-updates build/updates] [-trials build/trials]
 //
 // find writes the updates to try into a directory, and what there is to
 // know of all the others. It changes nothing else, so anyone can run it in
 // a clone that has Renovate's branches, to see what waits and why. merge
 // takes that directory and the trials' logs, and changes the repository.
-// With -current, find writes the apps and stacks as main has them instead,
-// to see whether they still install, and merge only says which do.
+// With -current, find writes what the catalog has on main instead, to see
+// whether it still installs, and merge only says what does.
 //
 // They read GitHub's API with the token in GH_TOKEN, which merge needs, and
 // take the repository and the run from what GitHub Actions sets.
@@ -34,6 +34,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/updates"
@@ -67,13 +68,13 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	switch cmd {
 	case "find":
 		out := flags.String("out", "build/updates", "the directory for the updates to try")
-		item := flags.String("item", "", "take the update of this item alone, such as apps/plex")
+		item := flags.String("item", "", "take only these items, such as apps/plex, with spaces between them")
 		now := flags.Bool("now", false, "take updates that still wait, too, and those that failed too often")
-		current := flags.Bool("current", false, "take the apps and stacks as main has them, not their updates")
+		current := flags.Bool("current", false, "take the catalog as main has it, not its updates")
 		if err := flags.Parse(args); err != nil {
 			return err
 		}
-		return findTo(ctx, &finder{repo: repo{dir: "."}, hub: hub, out: *out, item: *item, now: *now, current: *current, clock: time.Now(), log: stdout}, stdout)
+		return findTo(ctx, &finder{repo: repo{dir: "."}, hub: hub, out: *out, only: strings.Fields(*item), now: *now, current: *current, clock: time.Now(), log: stdout}, stdout)
 
 	case "merge":
 		dir := flags.String("updates", "build/updates", "the directory find wrote")
