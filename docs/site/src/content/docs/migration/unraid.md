@@ -94,7 +94,7 @@ Racksail can [run from a USB stick](../../install/usb-stick/) as Unraid does, so
 
 1. On Unraid, run the commands from [Read the server](#read-the-server) that copy what the migration needs onto its flash drive, [run the mover](#before-you-move-the-disks), stop the array and shut the server down.
 2. [Write a stick](../../install/usb-stick/#write-the-stick) with Racksail, take Unraid's out, and start the server from Racksail's. It touches none of the disks until you choose one.
-3. In the setup wizard's **Data** step, choose where the server keeps its own data: a pool on an empty disk, or the old cache pool. Take that in with **Take in a pool**. It stays read-only and gets one folder more, `.racksail`, for the server's data. A cache pool with ZFS needs ZFS allowed first, and about 4 GB of memory to compile it.
+3. In the setup wizard's **Data** step, choose where the server keeps its own data: a pool on an empty disk, or the old cache pool. Take that in with **Take in a pool**. It stays read-only and gets one folder more, `.racksail`, for the server's data. A cache pool with ZFS needs [ZFS](../../install/usb-stick/#zfs) allowed first, and a server with 4 GB of memory to compile it.
 4. Give the server a login in the same step, since the next one needs SSH.
 5. Plug Unraid's stick into another port, sign in over SSH with that login and mount the stick read-only:
 

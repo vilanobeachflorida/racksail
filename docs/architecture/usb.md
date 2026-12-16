@@ -126,7 +126,7 @@ Every server finds updates in GitHub's list of the newest hundred releases, whic
 
 ## ZFS
 
-Its license keeps the compiled module from being shipped with Linux, so each server compiles its own, once per Debian system, in a folder on the data pool that is deleted afterwards. With no pool yet, it's built in memory, which should take a server with about 4 GB. Debian's servers soon have only the headers of newer kernels, so every image brings its kernel's along, on the stick and not in memory.
+Its license keeps the compiled module from being shipped with Linux, so each server compiles its own, once per Debian system, in a folder on the data pool that is deleted afterwards. With no pool yet, it's built in memory, which needs 1.5 GB free: a server with 2 GB can't, one with 4 GB can. Debian's servers soon have only the headers of newer kernels, so every image brings its kernel's along, on the stick and not in memory.
 
 The module and ZFS's tools become a layer on the stick, so the data pool can be ZFS as well. A new image gets its own before the restart is offered. If it doesn't compile, the update waits and the panel says why. An image that only has a newer Racksail uses the layer there is.
 
