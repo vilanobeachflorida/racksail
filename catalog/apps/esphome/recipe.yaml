@@ -3,7 +3,7 @@ kind: app
 id: esphome
 name: ESPHome
 # renovate: datasource=docker depName=ghcr.io/esphome/esphome
-version: "2026.11.3"
+version: "2026.12.1"
 summary: Turns small ESP32 and ESP8266 boards into sensors and switches from a few lines of settings.
 description: >-
   ESPHome builds the program for small Wi-Fi boards such as the ESP32 from a short file that says what is
@@ -56,8 +56,8 @@ resources:
       name: esphome
       description: ESPHome dashboard
       # renovate: datasource=docker depName=ghcr.io/esphome/esphome
-      image: ghcr.io/esphome/esphome:2026.11.3
-      digest: sha256:8a5dce607bbb74329710d272a093a77f4259cd5c57a072e59241f1239454f58f
+      image: ghcr.io/esphome/esphome:2026.12.1
+      digest: sha256:9eaa10a0d3995ed5b2d5e019118e2ad6628d3c4e433c827092a3133ccfc8c2ea
       updates: {policy: manual}
       env:
         ESPHOME_USERNAME: "${inputs.adminUser}"
