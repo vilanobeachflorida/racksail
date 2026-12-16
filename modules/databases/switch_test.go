@@ -123,7 +123,8 @@ func TestDedicatedServer(t *testing.T) {
 			t.Errorf("the unit lacks %s:\n%s", want, unit)
 		}
 	}
-	if !te.exists("/opt/racksail/runtimes/mysql/8.4.6") {
+	release := releaseOf(engineMySQL, "8.4").Version
+	if !te.exists("/opt/racksail/runtimes/mysql/" + release) {
 		t.Error("MySQL 8.4's release isn't installed")
 	}
 	// Its port keeps to the accounts' range, away from Racksail's own.
@@ -139,7 +140,7 @@ func TestDedicatedServer(t *testing.T) {
 	}}); !refusedAt(err, "spec.port") {
 		t.Errorf("a server on the hub's port: %v", err)
 	}
-	if info, err := te.Machine.Backend().Files.Stat(context.Background(), "/opt/racksail/runtimes/mysql/8.4"); err != nil || info.Target != "8.4.6" {
+	if info, err := te.Machine.Backend().Files.Stat(context.Background(), "/opt/racksail/runtimes/mysql/8.4"); err != nil || info.Target != release {
 		t.Errorf("the version's link: %+v %v", info, err)
 	}
 	// On its own server, a database needs no prefix, and another account's

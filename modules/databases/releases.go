@@ -2,6 +2,7 @@ package databases
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -34,6 +35,11 @@ type vendorKey struct {
 	URL string
 	// Fingerprint is the primary key's, in hex without spaces.
 	Fingerprint string
+	// Until is a day the copy of the key at URL is still valid on, for a
+	// key its vendor lets expire: before it does, the vendor publishes a
+	// copy that is valid for longer, and signs releases that only verify
+	// with that one.
+	Until time.Time
 }
 
 // vendorKeys are the keys Racksail checks vendors' software with, by name.
@@ -45,8 +51,9 @@ var vendorKeys = map[string]vendorKey{
 	},
 	"mysql": {
 		Name: "mysql", Title: "MySQL Release Engineering",
-		URL:         "https://repo.mysql.com/RPM-GPG-KEY-mysql-2023",
+		URL:         "https://repo.mysql.com/RPM-GPG-KEY-mysql-2025",
 		Fingerprint: "BCA43417C3B485DD128EC6D4B7B3B788A8D3785C",
+		Until:       time.Date(2027, time.October, 23, 0, 0, 0, 0, time.UTC),
 	},
 }
 
@@ -67,7 +74,7 @@ type release struct {
 	// directory its releases are unpacked under.
 	Upstream string
 	// Series is the version servers name, such as 8.4, and Version the
-	// release unpacked for it, such as 8.4.6.
+	// release unpacked for it, such as 8.4.13.
 	Series  string
 	Version string
 	// Verify says how the archive is checked; Key names the vendor key of
@@ -77,8 +84,6 @@ type release struct {
 	Format string
 	// Strip is how many leading directories of the archive's paths go.
 	Strip int
-	// MaxBytes bounds the download.
-	MaxBytes int64
 	// Files are the archive for each architecture.
 	Files map[string]releaseFile
 }
@@ -86,6 +91,8 @@ type release struct {
 // releaseFile is an archive for one architecture.
 type releaseFile struct {
 	URL string
+	// Size is the archive's, in bytes: the vendor serves no more than that.
+	Size int64
 	// Signature is the detached signature's URL, and SHA256 the archive's
 	// checksum, in hex.
 	Signature string
@@ -96,48 +103,56 @@ type releaseFile struct {
 // MariaDB's other versions run from. A new release replaces the entry of
 // its series.
 var releases = []release{
-	mysqlRelease("8.4", "8.4.6"),
-	mysqlRelease("8.0", "8.0.43"),
-	perconaRelease("8.4", "8.4.5-5", "f1942d5c050147a14a603844d502166b6056084547b1687e5a5f70b709e098b9"),
-	perconaRelease("8.0", "8.0.42-33", "ac66c58ee31d0117a4ba98565e005e095155ad1a543b4191c2f4542a45380963"),
-	mariadbRelease("11.4", "11.4.8", "c29f9b8e935a30375df3ac61da1b71638633d3a408237cbb956df2430789d47a"),
-	mariadbRelease("10.11", "10.11.14", "f8710a80f71aae6c95d452468ae7ec9764ce06346fd76a9d0f0e5df6a385febf"),
+	mysqlRelease("8.4", "8.4.13", "archives/mysql-8.4", mysqlBuild{"x86_64-minimal", 79753532}, mysqlBuild{"aarch64", 823781920}),
+	// The last release of 8.0, which Oracle keeps with the current ones.
+	mysqlRelease("8.0", "8.0.46", "Downloads/MySQL-8.0", mysqlBuild{"x86_64", 892567132}, mysqlBuild{"aarch64", 880055484}),
+	perconaRelease("8.4", "8.4.13-13", 168294873, "ba74c5c49c7775484ed513ba64968c058176557d1ba78424f7e92df08eefc63d"),
+	perconaRelease("8.0", "8.0.46-37", 152334402, "9a76c3e9c71e3eb354bc066289086bd347cf24a3ac7c4fc2bc74788ec3ce0fa6"),
+	mariadbRelease("11.4", "11.4.14", 359741460, "6fa13ea11d07a53ae4795c8c3736dc5aa99c2ef22ece754cff07363dc1faba0d"),
+	mariadbRelease("10.11", "10.11.20", 358432482, "3e28539f79de3ca9df72f4a4b93f9092eb4f05a9648391ddf37c44fb4ed84727"),
 }
 
-func mysqlRelease(series, version string) release {
-	file := func(arch string) releaseFile {
-		url := "https://cdn.mysql.com/archives/mysql-" + series + "/mysql-" + version + "-linux-glibc2.28-" + arch + ".tar.xz"
-		return releaseFile{URL: url, Signature: url + ".asc"}
+// mysqlBuild is one of Oracle's builds of a MySQL release: how the name of
+// its archive ends, and the archive's size. The minimal ones, which Oracle
+// doesn't make for every architecture and release, leave out the debugging
+// symbols and the tests, and are a tenth of the size.
+type mysqlBuild struct {
+	name string
+	size int64
+}
+
+// mysqlRelease is a version of MySQL from dir on Oracle's download site.
+func mysqlRelease(series, version, dir string, amd64, arm64 mysqlBuild) release {
+	file := func(b mysqlBuild) releaseFile {
+		url := "https://cdn.mysql.com/" + dir + "/mysql-" + version + "-linux-glibc2.28-" + b.name + ".tar.xz"
+		return releaseFile{URL: url, Size: b.size, Signature: url + ".asc"}
 	}
 	return release{
 		Engine: engineMySQL, Upstream: "mysql", Series: series, Version: version, Verify: verifySignature, Key: "mysql",
-		Format: "tar.xz", Strip: 1, MaxBytes: 1 << 30,
-		Files: map[string]releaseFile{"amd64": file("x86_64"), "arm64": file("aarch64")},
+		Format: "tar.xz", Strip: 1, Files: map[string]releaseFile{"amd64": file(amd64), "arm64": file(arm64)},
 	}
 }
 
-// perconaRelease is a version of Percona Server from Percona's archives.
-// Percona builds its binary archives for amd64 alone, so Percona Server
-// runs on amd64 machines.
-func perconaRelease(series, version, sha256 string) release {
+// perconaRelease is a version of Percona Server from Percona's archives,
+// the minimal ones without debugging symbols and tests. Percona builds its
+// binary archives for amd64 alone, so Percona Server runs on amd64 machines.
+func perconaRelease(series, version string, size int64, sha256 string) release {
 	url := "https://downloads.percona.com/downloads/Percona-Server-" + series + "/Percona-Server-" + version +
-		"/binary/tarball/Percona-Server-" + version + "-Linux.x86_64.glibc2.35.tar.gz"
+		"/binary/tarball/Percona-Server-" + version + "-Linux.x86_64.glibc2.35-minimal.tar.gz"
 	return release{
 		Engine: enginePercona, Upstream: "percona-server", Series: series, Version: version, Verify: verifyChecksum,
-		Format: "tar.gz", Strip: 1, MaxBytes: 1 << 30,
-		Files: map[string]releaseFile{"amd64": {URL: url, SHA256: sha256}},
+		Format: "tar.gz", Strip: 1, Files: map[string]releaseFile{"amd64": {URL: url, Size: size, SHA256: sha256}},
 	}
 }
 
 // mariadbRelease is a version of MariaDB from MariaDB's own archives, for
 // versions Debian doesn't ship. MariaDB builds its systemd-aware archives
 // for amd64 alone; servers of these versions run on amd64 machines.
-func mariadbRelease(series, version, sha256 string) release {
-	dir := "https://archive.mariadb.org/mariadb-" + version + "/bintar-linux-systemd-x86_64/"
+func mariadbRelease(series, version string, size int64, sha256 string) release {
+	url := "https://archive.mariadb.org/mariadb-" + version + "/bintar-linux-systemd-x86_64/mariadb-" + version + "-linux-systemd-x86_64.tar.gz"
 	return release{
 		Engine: engineMariaDB, Upstream: "mariadb-archive", Series: series, Version: version, Verify: verifyChecksum,
-		Format: "tar.gz", Strip: 1, MaxBytes: 1 << 30,
-		Files: map[string]releaseFile{"amd64": {URL: dir + "mariadb-" + version + "-linux-systemd-x86_64.tar.gz", SHA256: sha256}},
+		Format: "tar.gz", Strip: 1, Files: map[string]releaseFile{"amd64": {URL: url, Size: size, SHA256: sha256}},
 	}
 }
 
@@ -189,10 +204,11 @@ func (r release) check() error {
 		return fmt.Errorf("release %s of %s names the key %q, which isn't pinned", r.Version, r.Engine, r.Key)
 	case r.Verify != verifySignature && r.Verify != verifyChecksum:
 		return fmt.Errorf("release %s of %s is checked by %q", r.Version, r.Engine, r.Verify)
-	case r.MaxBytes <= 0:
-		return fmt.Errorf("release %s of %s has no size limit", r.Version, r.Engine)
 	}
 	for arch, f := range r.Files {
+		if f.Size <= 0 {
+			return fmt.Errorf("release %s of %s for %s doesn't say how large it is", r.Version, r.Engine, arch)
+		}
 		if f.URL == "" || (r.Verify == verifySignature) != (f.Signature != "") || (r.Verify == verifyChecksum) != sha256Pattern.MatchString(f.SHA256) {
 			return fmt.Errorf("release %s of %s for %s doesn't say where it and what checks it are", r.Version, r.Engine, arch)
 		}

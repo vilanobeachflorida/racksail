@@ -5,14 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http/httptest"
 	"path"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -68,6 +71,9 @@ func TestVendorLibraries(t *testing.T) {
 				if e.Action == "link" && strings.HasSuffix(e.Target, "/libaio.so.1") {
 					links++
 				}
+				if size := releaseOf(enginePercona, "8.4").Files["amd64"].Size; e.Action == "download" && e.DownloadBytes != size {
+					t.Errorf("the preview says the archive is %d bytes, not %d", e.DownloadBytes, size)
+				}
 			}
 			if (links == 1) != c.link {
 				t.Errorf("the preview's effects: %+v", preview.Effects)
@@ -83,7 +89,7 @@ func TestVendorLibraries(t *testing.T) {
 			case !c.link && err == nil:
 				t.Errorf("a link was made though Debian has the library: %+v", info)
 			}
-			if info, err := files.Stat(ctx, "/opt/racksail/runtimes/percona-server/8.4"); err != nil || info.Target != "8.4.5-5" {
+			if info, err := files.Stat(ctx, "/opt/racksail/runtimes/percona-server/8.4"); err != nil || info.Target != releaseOf(enginePercona, "8.4").Version {
 				t.Errorf("the version's link: %+v %v", info, err)
 			}
 			again, err := InstallRelease.Call(ctx, te.Agent, in, agent.CallOptions{})
@@ -153,7 +159,7 @@ func TestMariaDBFromItsArchives(t *testing.T) {
 			sources = append(sources, e.Source)
 		}
 	}
-	if !slices.ContainsFunc(sources, func(s string) bool { return strings.HasPrefix(s, "https://archive.mariadb.org/mariadb-10.11.14/") }) {
+	if !slices.ContainsFunc(sources, func(s string) bool { return strings.HasPrefix(s, "https://archive.mariadb.org/mariadb-10.11.") }) {
 		t.Errorf("the preview doesn't download MariaDB 10.11 from MariaDB's archive: %v", sources)
 	}
 	legacy := te.server(t, "legacy", engineMariaDB, "10.11")
@@ -320,8 +326,8 @@ func TestReleasesCheckTheVendorKeyAsTheyUseIt(t *testing.T) {
 	if _, err := InstallRelease.Call(ctx, te.Agent, ReleaseInput{Engine: engineMySQL, Version: "8.4"}, agent.CallOptions{}); err == nil || !strings.Contains(err.Error(), "isn't the") {
 		t.Fatalf("installing with someone else's key: %v", err)
 	}
-	if _, err := files.Stat(ctx, modules.RuntimeDir("mysql", "8.4.6")); !errors.Is(err, system.ErrNotFound) {
-		t.Errorf("the release was unpacked: %v", err)
+	if dir, _ := releaseDirs(*releaseOf(engineMySQL, "8.4")); te.exists(dir) {
+		t.Error("the release was unpacked")
 	}
 }
 
@@ -388,6 +394,74 @@ func TestKeptVendorKeysAreCheckedAgain(t *testing.T) {
 	keep("mysql")
 	if _, err := InstallRelease.Call(ctx, te.Agent, in, agent.CallOptions{}); err != nil {
 		t.Errorf("the archive with the vendor's key: %v", err)
+	}
+}
+
+// TestARenewedVendorKeyIsFetchedAgain has a server that kept a vendor's key
+// before the vendor renewed it: what the vendor signs after the old copy's
+// end verifies with the new one alone, so InstallVendorKey fetches that,
+// once. The key is the same one all along, so its fingerprint is, too.
+func TestARenewedVendorKeyIsFetchedAgain(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	const year = 365 * 24 * time.Hour
+	made := time.Now().Add(-2 * year)
+	e, err := openpgp.NewEntity("Vendor", "", "release@vendor.example", &packet.Config{
+		Algorithm: packet.PubKeyAlgoEdDSA, Time: func() time.Time { return made }, KeyLifetimeSecs: uint32(year.Seconds()),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	published := func() []byte {
+		t.Helper()
+		var b bytes.Buffer
+		w, err := armor.Encode(&b, openpgp.PublicKeyType, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Serialize(w); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	old := published()
+	life := uint32((4 * year).Seconds())
+	e.PrimaryIdentity().SelfSignature.KeyLifetimeSecs = &life
+	// Writing the private key signs the new end.
+	if err := e.SerializePrivate(io.Discard, nil); err != nil {
+		t.Fatal(err)
+	}
+	renewed := published()
+
+	pinned := vendorKeys["mysql"]
+	t.Cleanup(func() { vendorKeys["mysql"] = pinned })
+	fp, err := fingerprintOf(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vendor := vendorKey{Name: "mysql", Title: pinned.Title, URL: pinned.URL, Fingerprint: fp, Until: made.Add(year - time.Hour)}
+	install := func(step string, want bool) {
+		t.Helper()
+		vendorKeys["mysql"] = vendor
+		for _, check := range []bool{true, false} {
+			res, err := InstallVendorKey.Call(ctx, te.Agent, VendorKeyInput{Key: "mysql"}, agent.CallOptions{Check: check})
+			if err != nil || res.Changed != want {
+				t.Errorf("%s, check=%v: %+v, %v", step, check, res, err)
+			}
+		}
+	}
+	te.Machine.SetDownload(vendor.URL, old)
+	install("the first time", true)
+	install("with the key kept", false)
+	vendor.Until = made.Add(4*year - time.Hour)
+	te.Machine.SetDownload(vendor.URL, renewed)
+	install("with the key renewed since", true)
+	install("with the renewed key kept", false)
+	if key := te.readFile(t, keyPath("mysql")); key != string(renewed) {
+		t.Errorf("the kept key isn't the renewed one:\n%s", key)
 	}
 }
 

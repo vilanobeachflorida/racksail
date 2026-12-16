@@ -59,15 +59,15 @@ upstream:
     homepage: https://dev.mysql.com/
     source:
       type: vendor-archive
-      url: https://cdn.mysql.com/archives/
+      url: https://cdn.mysql.com/
       verification: >-
         Oracle's detached signature of each archive, checked with the MySQL release key, whose
         fingerprint is pinned in the binary and which is fetched from repo.mysql.com.
     install: >-
       When the first MySQL server of a version is created, into a directory of its release under
       /opt/racksail/runtimes; versions run side by side.
-    downloadMB: 500
-    diskMB: 2000
+    downloadMB: 860
+    diskMB: 1700
   - id: percona-server
     name: Percona Server for MySQL
     license: GPL-2.0-only
@@ -80,8 +80,8 @@ upstream:
       When the first Percona Server of a version is created on an amd64 server, into a directory of its
       release under /opt/racksail/runtimes; versions run side by side. Percona builds its archives for
       amd64 alone.
-    downloadMB: 500
-    diskMB: 2000
+    downloadMB: 165
+    diskMB: 550
   - id: engine-libraries
     name: Libraries for vendors' database builds
     license: LGPL-2.1-or-later AND MIT

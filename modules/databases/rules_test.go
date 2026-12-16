@@ -281,6 +281,7 @@ func TestManifestNamesTheSoftware(t *testing.T) {
 		return nil
 	}
 	want := map[string]string{sourceDebian: "debian", sourcePGDG: "apt-repository", sourceArchive: "vendor-archive"}
+	largest := map[string]int64{}
 	for _, e := range engines {
 		for _, v := range e.Versions {
 			id := e.Upstream
@@ -295,6 +296,20 @@ func TestManifestNamesTheSoftware(t *testing.T) {
 			if u.Source.Type != want[e.sourceOf(v)] {
 				t.Errorf("%s %s comes from %s, but the manifest says %s", e.ID, v.Version, e.sourceOf(v), u.Source.Type)
 			}
+			if v.Release == nil {
+				continue
+			}
+			for arch, f := range v.Release.Files {
+				largest[id] = max(largest[id], f.Size)
+				if !strings.HasPrefix(f.URL, u.Source.URL) {
+					t.Errorf("%s %s for %s comes from %s, but the manifest says %s", e.ID, v.Version, arch, f.URL, u.Source.URL)
+				}
+			}
+		}
+	}
+	for id, size := range largest {
+		if said := int64(upstream(id).DownloadMB) << 20; said < size || said > size+size/10 {
+			t.Errorf("the manifest says %s is a download of %d MB, and its largest archive has %d bytes", id, said>>20, size)
 		}
 	}
 	libs := upstream("engine-libraries")

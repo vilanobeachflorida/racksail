@@ -25,20 +25,44 @@ const maxKeyBytes = 64 << 10
 // keyPath is where a vendor key is kept once it was checked.
 func keyPath(name string) string { return keyDir + "/" + name + ".asc" }
 
+// keyOf reads the one public key an armored key ring holds.
+func keyOf(armored []byte) (*openpgp.Entity, error) {
+	ring, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(armored))
+	if err != nil {
+		return nil, fmt.Errorf("reading the key: %w", err)
+	}
+	if len(ring) != 1 || ring[0].PrimaryKey == nil {
+		return nil, fmt.Errorf("the file holds %d keys, not one", len(ring))
+	}
+	if ring[0].PrivateKey != nil {
+		return nil, errors.New("the file holds a private key")
+	}
+	return ring[0], nil
+}
+
 // fingerprintOf returns the fingerprint of the one public key an armored
 // key ring holds.
 func fingerprintOf(armored []byte) (string, error) {
-	ring, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(armored))
+	key, err := keyOf(armored)
 	if err != nil {
-		return "", fmt.Errorf("reading the key: %w", err)
+		return "", err
 	}
-	if len(ring) != 1 || ring[0].PrimaryKey == nil {
-		return "", fmt.Errorf("the file holds %d keys, not one", len(ring))
+	return strings.ToUpper(hex.EncodeToString(key.PrimaryKey.Fingerprint)), nil
+}
+
+// outdated reports whether a kept copy of a vendor's key expires before the
+// copy the vendor publishes now.
+func (k vendorKey) outdated(kept []byte) bool {
+	if k.Until.IsZero() {
+		return false
 	}
-	if ring[0].PrivateKey != nil {
-		return "", errors.New("the file holds a private key")
+	key, err := keyOf(kept)
+	if err != nil {
+		return true
 	}
-	return strings.ToUpper(hex.EncodeToString(ring[0].PrimaryKey.Fingerprint)), nil
+	self, _ := key.PrimarySelfSignature()
+	expires := self != nil && self.KeyLifetimeSecs != nil && *self.KeyLifetimeSecs != 0
+	return expires && key.PrimaryKey.KeyExpired(self, k.Until)
 }
 
 // trusted reports whether a key is the vendor's pinned one. A simulated
@@ -88,7 +112,8 @@ func (in VendorKeyInput) Validate() error {
 }
 
 // InstallVendorKey fetches a vendor's key from where the vendor publishes
-// it and keeps it once its fingerprint is the one pinned in the binary.
+// it and keeps it once its fingerprint is the one pinned in the binary. A
+// key the vendor has renewed since it was kept is fetched again.
 var InstallVendorKey = agent.Register(agent.Def[VendorKeyInput, agent.Result]{
 	Name:    "databases.InstallVendorKey",
 	Summary: "Fetch a database vendor's signing key",
@@ -100,7 +125,7 @@ var InstallVendorKey = agent.Register(agent.Def[VendorKeyInput, agent.Result]{
 	},
 	Run: func(ctx context.Context, env *agent.Env, in VendorKeyInput) (agent.Result, error) {
 		k := vendorKeys[in.Key]
-		if _, err := pinnedKey(ctx, env, in.Key); err == nil {
+		if kept, err := pinnedKey(ctx, env, in.Key); err == nil && !k.outdated(kept) {
 			return agent.Unchanged(), nil
 		}
 		effect := system.Effect{Type: system.EffectDownload, Action: "download", Target: k.Title + " key", Source: k.URL}
@@ -131,8 +156,9 @@ var InstallVendorKey = agent.Register(agent.Def[VendorKeyInput, agent.Result]{
 		}
 		// The key is checked, so it goes in as a guarded file: root's
 		// alone, through no link, and remembered for drift.
-		if _, err := agent.WriteGuarded(ctx, env, agent.WriteFileInput{Path: keyPath(in.Key), Content: data, Mode: 0o644}); err != nil {
-			return agent.Result{}, err
+		res, err := agent.WriteGuarded(ctx, env, agent.WriteFileInput{Path: keyPath(in.Key), Content: data, Mode: 0o644})
+		if err != nil || !res.Changed {
+			return res, err
 		}
 		return agent.Changed(effect), nil
 	},
@@ -263,7 +289,7 @@ func releaseDirs(r release) (dir, link string) {
 func releaseEffects(r release, f releaseFile) []system.Effect {
 	dir, link := releaseDirs(r)
 	return []system.Effect{
-		{Type: system.EffectDownload, Action: "download", Target: engineTitle(r.Engine, r.Version), Source: f.URL, DownloadBytes: r.MaxBytes / 2},
+		{Type: system.EffectDownload, Action: "download", Target: engineTitle(r.Engine, r.Version), Source: f.URL, DownloadBytes: f.Size},
 		{Type: system.EffectFile, Action: "unpack", Target: dir},
 		{Type: system.EffectFile, Action: "link", Target: link, Detail: path.Base(dir)},
 	}
@@ -378,7 +404,7 @@ var InstallRelease = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 			return agent.Changed(effects...), nil
 		}
 		if !installed {
-			a := system.Archive{URL: f.URL, Size: r.MaxBytes, Format: r.Format, Dest: dir, StripComponents: r.Strip}
+			a := system.Archive{URL: f.URL, Size: f.Size, Format: r.Format, Dest: dir, StripComponents: r.Strip}
 			switch r.Verify {
 			case verifySignature:
 				// Checked again as it is used: only the vendor's key may

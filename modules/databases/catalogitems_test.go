@@ -255,10 +255,15 @@ func renderServiceItem(t *testing.T, e engine, v engineVersion) string {
 	switch {
 	case !e.sql():
 		memory, disk = 128, 50
-	case v.Release != nil && e.ID == engineMariaDB:
-		disk = 1200
 	case v.Release != nil:
-		disk = 2000
+		// While an archive is unpacked, it and its files are both on the
+		// disk the databases need room on, too.
+		for _, u := range New().Manifest().Upstream {
+			if u.ID == v.Release.Upstream {
+				disk += u.DownloadMB + u.DiskMB
+			}
+		}
+		disk = (disk + 99) / 100 * 100
 	}
 	fmt.Fprintf(&b, "requires:\n  modules: [databases]\n  memoryMB: %d\n  diskMB: %d\n", memory, disk)
 	if len(archs) < len(machineArchitectures) {

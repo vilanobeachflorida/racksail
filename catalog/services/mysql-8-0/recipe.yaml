@@ -4,9 +4,10 @@ kind: service
 id: mysql-8-0
 name: MySQL 8.0
 version: "8.0"
+revision: 1
 summary: MySQL 8.0, at its end of life, as a database server for the databases that still need it.
 description: >-
-  MySQL 8.0, Oracle's MySQL Community Server. Racksail installs MySQL 8.0.43 from the vendor's archives the
+  MySQL 8.0, Oracle's MySQL Community Server. Racksail installs MySQL 8.0.46 from the vendor's archives the
   first time a server of the version is made, after checking the archive's signature with the vendor's release
   key, whose fingerprint it pins. The item makes a server of it that every account on this server can keep
   databases on, as a sandboxed systemd unit listening on the next free port from 3306; databases, users and
@@ -25,7 +26,7 @@ maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
 requires:
   modules: [databases]
   memoryMB: 512
-  diskMB: 2000
+  diskMB: 2900
 inputs:
   - name: name
     type: string
