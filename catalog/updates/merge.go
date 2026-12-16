@@ -97,6 +97,10 @@ func (m *merger) finish(ctx context.Context, found map[string]verdict) error {
 				continue
 			}
 			u.Note = strings.Join(v.Notes, "; ")
+			if u.asIs() {
+				u.State = fine
+				continue
+			}
 			works = append(works, u)
 		}
 	}
@@ -105,6 +109,10 @@ func (m *merger) finish(ctx context.Context, found map[string]verdict) error {
 	var errs []error
 	if tried > 0 && heard == 0 {
 		errs = append(errs, fmt.Errorf("none of the %d trials got as far as its app, so something is wrong with the trials; their logs say what", tried))
+	}
+	if slices.ContainsFunc(m.updates, (*update).asIs) {
+		// There was no update to try, and so nothing to merge or to tell of.
+		return errors.Join(errs...)
 	}
 	if err := m.merge(ctx, works); err != nil {
 		errs = append(errs, err)
@@ -394,17 +402,21 @@ A version after this one is tried by itself, and this issue closes once one work
 `, issueMark, u.Item, u.Name, u.From, what, u.Failed, fence, shorten(u.Note, 2000), fence, m.run, path.Base(u.Item), u.Branch, m.page, u.Branch, m.page, u.Item)
 }
 
-// summary is what became of each update, as a table in Markdown.
+// summary is what became of each update, or of each item that was tried as
+// it is, as a table in Markdown.
 func summary(updates []*update) string {
 	var b strings.Builder
-	b.WriteString("| Item | Update | |\n|---|---|---|\n")
+	b.WriteString("| Item | Version | |\n|---|---|---|\n")
 	cell := func(s string) string { return strings.ReplaceAll(shorten(s, 400), "|", `\|`) }
 	for _, u := range updates {
 		what := u.From + " → " + u.To
-		if u.From == u.To {
+		switch {
+		case u.asIs():
+			what = u.To
+		case u.From == u.To:
 			what = u.To + ", newer images"
 		}
-		became := map[state]string{merged: "In the catalog", failed: "Failed", ready: "To be tried", untriable: "To be merged"}[u.State]
+		became := map[state]string{merged: "In the catalog", failed: "Failed", ready: "To be tried", untriable: "To be merged", fine: "Works"}[u.State]
 		if u.Note != "" {
 			became = strings.TrimPrefix(became+": "+u.Note, ": ")
 		}

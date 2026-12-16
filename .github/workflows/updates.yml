@@ -18,17 +18,21 @@ name: Catalog updates
 # dependency dashboard. Whatever is ticked there goes without the five days.
 #
 # Started by hand, this can take one item alone, and go without the wait, as
-# for a security fix.
+# for a security fix. It can also try what the catalog has now, to see
+# whether all of it still installs; that updates nothing.
 on:
   schedule:
     - cron: "40 5,13,21 * * *"
   workflow_dispatch:
     inputs:
       item:
-        description: The only item to update, such as apps/plex
+        description: The only item to take, such as apps/plex
         type: string
       now:
         description: Take updates that still wait or failed too often, too
+        type: boolean
+      current:
+        description: Try the apps as the catalog has them now, and update nothing
         type: boolean
 
 permissions:
@@ -62,7 +66,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ITEM: ${{ inputs.item }}
           NOW: ${{ inputs.now }}
-        run: go run ./catalog/updates find -out build/updates -item "$ITEM" -now="${NOW:-false}"
+          CURRENT: ${{ inputs.current }}
+        run: go run ./catalog/updates find -out build/updates -item "$ITEM" -now="${NOW:-false}" -current="${CURRENT:-false}"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: updates
@@ -140,9 +145,13 @@ jobs:
           ITEM: ${{ matrix.item }}
         run: |
           chmod +x bin/racksail-linux-amd64
+          from=()
+          if [ -e "build/updates/old/$ITEM" ]; then
+            from=(-app-from "build/updates/old/$ITEM")
+          fi
           go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 \
             -binary bin/racksail-linux-amd64 -version 0.0.0-dev -work build/e2e -cpus 4 \
-            -app "build/updates/new/$ITEM" -app-from "build/updates/old/$ITEM"
+            -app "build/updates/new/$ITEM" "${from[@]}"
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

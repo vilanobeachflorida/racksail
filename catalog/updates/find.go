@@ -52,10 +52,13 @@ const (
 	// failed is one that doesn't work, and merged one that is on main.
 	failed state = "failed"
 	merged state = "merged"
+	// fine is no update: an item that works as main has it.
+	fine state = "fine"
 )
 
 // update is a newer version of what an item installs: a branch of
-// Renovate's that changes the item's recipe.
+// Renovate's that changes the item's recipe. One without a branch is the
+// item as main has it, in a run that tries those.
 type update struct {
 	// Item is the item's folder in the catalog, such as apps/plex.
 	Item string `json:"item"`
@@ -94,6 +97,9 @@ func (u *update) fail(format string, args ...any) {
 	u.State, u.Note = failed, fmt.Sprintf(format, args...)
 }
 
+// asIs reports whether it's an item as main has it, and no update.
+func (u *update) asIs() bool { return u.Branch == "" }
+
 // String says what the update does, as its commit's subject does.
 func (u *update) String() string {
 	if u.From == u.To {
@@ -111,15 +117,24 @@ type finder struct {
 	tool, out string
 	// item is the only item to take, by its folder or its ID, when it isn't
 	// empty. With now, updates neither wait nor stop after too many tries.
-	item  string
-	now   bool
-	clock time.Time
-	log   io.Writer
+	// With current, it takes the items as main has them, not their updates.
+	item         string
+	now, current bool
+	clock        time.Time
+	log          io.Writer
+}
+
+// takes reports whether the run is about an item.
+func (f *finder) takes(item string) bool {
+	return f.item == "" || f.item == item || f.item == path.Base(item)
 }
 
 // find returns all updates there are, those whose turn has come written out
 // for their trials.
 func (f *finder) find(ctx context.Context) ([]*update, error) {
+	if f.current {
+		return f.items(ctx)
+	}
 	updates, err := f.scan(ctx)
 	if err != nil {
 		return nil, err
@@ -129,7 +144,7 @@ func (f *finder) find(ctx context.Context) ([]*update, error) {
 		switch {
 		case u.State != "":
 			continue
-		case f.item != "" && f.item != u.Item && f.item != path.Base(u.Item):
+		case !f.takes(u.Item):
 			u.wait("this run is for %s alone", f.item)
 			continue
 		case taken[u.Item]:
@@ -154,10 +169,46 @@ func (f *finder) find(ctx context.Context) ([]*update, error) {
 			u.fail("making its recipe: %v", err)
 		}
 	}
-	if f.item != "" && !slices.ContainsFunc(updates, func(u *update) bool { return f.item == u.Item || f.item == path.Base(u.Item) }) {
+	if f.item != "" && !slices.ContainsFunc(updates, func(u *update) bool { return f.takes(u.Item) }) {
 		return nil, fmt.Errorf("no branch of Renovate's updates %s", f.item)
 	}
 	return updates, nil
+}
+
+// items lists the apps and stacks main has, each written out as it is for
+// its trial. What else the catalog has installs nothing that moves on
+// without Racksail.
+func (f *finder) items(ctx context.Context) ([]*update, error) {
+	files, err := f.repo.lines(ctx, "ls-tree", "-r", "--name-only", "origin/main", "--", "catalog/apps/", "catalog/stacks/")
+	if err != nil {
+		return nil, err
+	}
+	var out []*update
+	for _, file := range files {
+		item, ok := strings.CutSuffix(strings.TrimPrefix(file, "catalog/"), "/"+recipeFile)
+		if !ok || !f.takes(item) {
+			continue
+		}
+		data, err := f.repo.git(ctx, "show", "origin/main:"+file)
+		if err != nil {
+			return nil, err
+		}
+		r, err := recipes.Parse([]byte(data))
+		if err != nil {
+			return nil, fmt.Errorf("%s on main: %w", file, err)
+		}
+		u := &update{Item: item, Name: r.Name, From: r.Version, To: r.Version, State: ready}
+		if why := untried[item]; why != "" {
+			u.wait("can't be tried: %s", why)
+		} else if err := f.repo.export(ctx, "origin/main", "catalog/"+item, filepath.Join(f.out, "new", filepath.FromSlash(item))); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("main has no app or stack %s", f.item)
+	}
+	return out, nil
 }
 
 // scan lists Renovate's branches that change an item and aren't on main

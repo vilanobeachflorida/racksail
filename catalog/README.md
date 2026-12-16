@@ -65,6 +65,8 @@ Images built again at the same version, and the newest commits of starter projec
 
 In a clone with Renovate's branches, `go run ./catalog/updates find` shows what waits and why.
 
+To see whether what the catalog has now still installs, run the workflow by hand with **current**, for one item or for all apps and stacks. It tries each as it is and updates nothing, and the table on the run's page says which work.
+
 ## Maintenance flags
 
 [maintenance.yaml](maintenance.yaml) lists ids under `featured`, and items under `broken` and `unmaintained` with a reason and the day it started:

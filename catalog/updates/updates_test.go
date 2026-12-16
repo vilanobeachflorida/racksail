@@ -618,6 +618,69 @@ func TestMergingInTrouble(t *testing.T) {
 	}
 }
 
+// A run can try what the catalog has now instead. It says what works, and
+// changes nothing, whatever updates and issues there are.
+func TestTryingTheCatalogAsItIs(t *testing.T) {
+	h := newHub(t)
+	h.commit("main", 12, map[string]string{"catalog/runtimes/php/recipe.yaml": "kind: runtime\n"})
+	for _, id := range []string{"clock", "cloudflared", "lamp", "shelf"} {
+		h.commit("main", 10, app(id, "1.3.0", "a"))
+	}
+	h.branch("renovate/lamp-in-the-catalog", 20, map[string]string{"catalog/apps/lamp/recipe.yaml": recipe("lamp", "1.4.0", "b")})
+	h.issues = []map[string]any{{"number": 1, "title": "About the clock", "body": issueMark + "apps/clock -->\nWords.", "user": map[string]string{"type": "Bot"}}}
+
+	output := filepath.Join(t.TempDir(), "output")
+	t.Setenv("GITHUB_OUTPUT", output)
+	updates, f, err := h.find(func(f *finder) { f.current = true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "items", lines(updates), []string{
+		"apps/clock 1.3.0 to 1.3.0 ready",
+		"apps/cloudflared 1.3.0 to 1.3.0 waits: can't be tried: its tunnel needs the token of a real one",
+		"apps/lamp 1.3.0 to 1.3.0 ready",
+		"apps/shelf 1.3.0 to 1.3.0 ready",
+	})
+	if got, _ := os.ReadFile(output); string(got) != `trials=[{"item":"apps/clock","name":"clock"},{"item":"apps/lamp","name":"lamp"},{"item":"apps/shelf","name":"shelf"}]`+"\n" {
+		t.Errorf("the workflow tries %s", got)
+	}
+	if got, err := os.ReadFile(filepath.Join(f.out, "new", "apps", "lamp", "recipe.yaml")); err != nil || string(got) != recipe("lamp", "1.3.0", "a") {
+		t.Errorf("the lamp to try: %v\n%s", err, got)
+	}
+	// Without an earlier version, its trial upgrades nothing.
+	if _, err := os.Stat(filepath.Join(f.out, "old")); !os.IsNotExist(err) {
+		t.Errorf("there is an earlier version: %v", err)
+	}
+
+	main := h.run(h.origin, "rev-parse", "main")
+	m := h.merger(f, updates)
+	if err := m.finish(t.Context(), map[string]verdict{
+		"apps/clock": {Version: "1.3.0", Passed: true},
+		"apps/lamp":  {Version: "1.3.0", Step: "installing Lamp 1.3.0", Reason: "the container lamp is exited"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "the table", strings.Split(summary(updates), "\n"), []string{
+		"| Item | Version | |",
+		"|---|---|---|",
+		"| Clock | 1.3.0 | Works |",
+		"| Cloudflared | 1.3.0 | can't be tried: its tunnel needs the token of a real one |",
+		"| Lamp | 1.3.0 | Failed: installing Lamp 1.3.0: the container lamp is exited |",
+		"| Shelf | 1.3.0 | its trial ended before it got to the app, which says nothing about it |",
+		"",
+	})
+	if n := h.checked(); n != 0 || len(h.said) > 0 || h.run(h.origin, "rev-parse", "main") != main {
+		t.Errorf("the checks ran %d times, GitHub heard %q, and main is at %s, not %s", n, h.said, h.run(h.origin, "rev-parse", "main"), main)
+	}
+
+	if updates, _, err = h.find(func(f *finder) { f.item, f.current = "lamp", true }); err != nil || len(updates) != 1 || updates[0].Item != "apps/lamp" {
+		t.Errorf("the lamp alone: %q, %v", lines(updates), err)
+	}
+	if _, _, err = h.find(func(f *finder) { f.item, f.current = "runtimes/php", true }); err == nil || err.Error() != "main has no app or stack runtimes/php" {
+		t.Errorf("an item that isn't tried: %v", err)
+	}
+}
+
 // The updates that a failure names are the first to look at.
 func TestLookingForWhatBreaksTheChecks(t *testing.T) {
 	h := newHub(t)
