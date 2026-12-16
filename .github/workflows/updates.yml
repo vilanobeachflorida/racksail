@@ -4,18 +4,19 @@ name: Catalog updates
 # pushes a branch for each item whose recipe names something newer, such as
 # renovate/plex-in-the-catalog (.github/renovate.json). A few times a day
 # this takes those whose turn has come: versions that have been out for five
-# days, and the newest one of an item that hasn't changed for two weeks,
-# since some have another every few days. It writes the checksums Renovate
-# can't compute, and tries each update on a virtual server of its own, where
-# the app is installed as people have it, upgraded and removed, and then
-# installed afresh (test/README.md). What works goes on main, each update as
-# a commit of its own, if the tests that read the catalog pass with it, and
-# the catalog is published.
+# days, or whatever is newest after two weeks, since some items have another
+# every few days. A new major version waits two weeks, and four at the
+# latest. It writes the checksums Renovate can't compute, and tries each
+# update on a virtual server of its own, where the app is installed as
+# people have it, upgraded and removed, and then installed afresh
+# (test/README.md). What works goes on main, each update as a commit of its
+# own, if the tests that read the catalog pass with it, and the catalog is
+# published.
 #
 # An update that fails is tried again by the next runs. After the third time
 # an issue says what went wrong, and it waits for a person or for the next
-# version. A new major version waits until someone ticks it on Renovate's
-# dependency dashboard. Whatever is ticked there goes without the five days.
+# version. Nothing has to be ticked on Renovate's dependency dashboard, and
+# what is ticked there goes without the wait.
 #
 # Started by hand, this can take some items alone, and go without the wait,
 # as for a security fix. It can also try what the catalog has now, to see

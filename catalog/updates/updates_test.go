@@ -63,9 +63,11 @@ type hub struct {
 	*github
 
 	mu sync.Mutex
-	// pulls, failures and issues are what the API tells of: pull requests
-	// by branch, failed tries by commit, and open issues.
+	// pulls, appeared, failures and issues are what the API tells of: pull
+	// requests by branch, how many days ago a branch did, failed tries by
+	// commit, and open issues.
 	pulls    map[string]int
+	appeared map[string]int
 	failures map[string]int
 	issues   []map[string]any
 	// said is what the command told the API, in order.
@@ -90,7 +92,7 @@ func newHub(t *testing.T) *hub {
 	dir := t.TempDir()
 	h := &hub{
 		t: t, origin: filepath.Join(dir, "origin.git"), work: filepath.Join(dir, "work"), checkout: filepath.Join(dir, "checkout"),
-		pulls: map[string]int{}, failures: map[string]int{},
+		pulls: map[string]int{}, appeared: map[string]int{}, failures: map[string]int{},
 	}
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
@@ -210,6 +212,13 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out = append(out, map[string]any{"number": n, "head": map[string]any{"ref": branch, "repo": map[string]any{"full_name": h.repo}}})
 		}
 		answer(out)
+	case at == "/activity" && r.URL.Query().Get("activity_type") == "branch_creation":
+		out := []map[string]any{}
+		branch := strings.TrimPrefix(r.URL.Query().Get("ref"), "refs/heads/")
+		if ago, ok := h.appeared[branch]; ok {
+			out = append(out, map[string]any{"ref": "refs/heads/" + branch, "timestamp": clock.AddDate(0, 0, -ago)})
+		}
+		answer(out)
 	case at == "/issues":
 		answer(h.issues)
 	case strings.HasPrefix(at, "/commits/") && path.Base(at) == "statuses":
@@ -294,7 +303,8 @@ func TestFindingUpdates(t *testing.T) {
 		id  string
 		ago int
 	}{
-		{"clock", 20}, {"lamp", 10}, {"shelf", 10}, {"door", 10}, {"desk", 10}, {"radio", 10}, {"kettle", 10}, {"gone", 10}, {"stove", 10}, {"fan", 10}, {"cloudflared", 10},
+		{"clock", 10}, {"lamp", 20}, {"shelf", 10}, {"door", 10}, {"desk", 10}, {"radio", 10}, {"kettle", 10}, {"gone", 10}, {"stove", 10}, {"fan", 10}, {"cloudflared", 10},
+		{"table", 30}, {"vase", 30},
 	} {
 		files := app(a.id, "1.3.0", "a")
 		if a.id == "door" {
@@ -308,10 +318,19 @@ func TestFindingUpdates(t *testing.T) {
 	h.branch("renovate/go-modules", 6, map[string]string{"go.mod": "module example\n\ngo 1.26\n"})
 	// Its version is out for days.
 	h.branch("renovate/shelf-in-the-catalog", 6, with("shelf", "1.4.0", "b"))
-	// This one isn't, and the pull request of that name is someone else's.
+	// This one isn't, however long the lamp went without one, and the pull
+	// request of that name is someone else's.
 	h.branch("renovate/lamp-in-the-catalog", 1, with("lamp", "1.4.0", "b"))
-	// Nor is this, but the clock had no update for long.
+	h.appeared["renovate/lamp-in-the-catalog"] = 3
+	// Nor is this, but the clock has waited for one long enough, as there
+	// is a newer one every few days.
 	h.branch("renovate/clock-in-the-catalog", 1, with("clock", "1.4.0", "b"))
+	h.appeared["renovate/clock-in-the-catalog"] = 14
+	// New major versions wait longer, but not forever either.
+	h.branch("renovate/major-table-in-the-catalog", 6, with("table", "2.0.0", "b"))
+	h.appeared["renovate/major-table-in-the-catalog"] = 20
+	h.branch("renovate/major-vase-in-the-catalog", 1, with("vase", "2.0.0", "b"))
+	h.appeared["renovate/major-vase-in-the-catalog"] = 28
 	// Two for one item: the one someone asked for is first.
 	h.branch("renovate/stove-in-the-catalog", 8, with("stove", "1.4.0", "b"))
 	h.branch("renovate/major-stove-in-the-catalog", 0, with("stove", "2.0.0", "b"))
@@ -353,8 +372,10 @@ func TestFindingUpdates(t *testing.T) {
 		"apps/shelf 1.3.0 to 1.4.0 ready",
 		"apps/stove 1.3.0 to 2.0.0 ready",
 		"apps/stove 1.3.0 to 1.4.0 waits: comes after the item's other update",
+		"apps/table 1.3.0 to 2.0.0 waits: waits until 28 March, 12:00 UTC",
+		"apps/vase 1.3.0 to 2.0.0 ready",
 	})
-	if got, _ := os.ReadFile(output); string(got) != `trials=[{"item":"apps/clock","name":"clock"},{"item":"apps/door","name":"door"},{"item":"apps/shelf","name":"shelf"},{"item":"apps/stove","name":"stove"}]`+"\n" {
+	if got, _ := os.ReadFile(output); string(got) != `trials=[{"item":"apps/clock","name":"clock"},{"item":"apps/door","name":"door"},{"item":"apps/shelf","name":"shelf"},{"item":"apps/stove","name":"stove"},{"item":"apps/vase","name":"vase"}]`+"\n" {
 		t.Errorf("the workflow tries %s", got)
 	}
 	read := func(name string) string {
@@ -387,7 +408,7 @@ func TestFindingUpdates(t *testing.T) {
 	// Asked for by hand, one is taken alone, waiting or not.
 	for _, name := range []string{"kettle", "apps/kettle"} {
 		updates, _, err = h.find(func(f *finder) { f.only, f.now = []string{name}, true })
-		if err != nil || len(updates) != 10 || updates[4].State != ready || updates[7].State != waits || updates[7].Note != "this run is for "+name+" alone" {
+		if err != nil || len(updates) != 12 || updates[4].State != ready || updates[7].State != waits || updates[7].Note != "this run is for "+name+" alone" {
 			t.Errorf("updates = %q, %v", lines(updates), err)
 		}
 	}

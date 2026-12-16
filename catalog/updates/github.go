@@ -107,6 +107,21 @@ func (g *github) pulls(ctx context.Context) (map[string]int, error) {
 	}
 }
 
+// appeared tells since when a branch is there, or the zero time when GitHub
+// doesn't know. Pushes to it later change nothing about that.
+func (g *github) appeared(ctx context.Context, branch string) (time.Time, error) {
+	var created []struct {
+		Timestamp time.Time `json:"timestamp"`
+	}
+	// The newest comes first, and a branch that was removed and came back
+	// has another one.
+	query := url.Values{"ref": {"refs/heads/" + branch}, "activity_type": {"branch_creation"}, "per_page": {"1"}}
+	if err := g.do(ctx, http.MethodGet, "/activity?"+query.Encode(), nil, &created); err != nil || len(created) == 0 {
+		return time.Time{}, err
+	}
+	return created[0].Timestamp, nil
+}
+
 // failures counts how often an update failed, which a status on its commit
 // says each time.
 func (g *github) failures(ctx context.Context, commit string) (int, error) {

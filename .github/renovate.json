@@ -8,7 +8,8 @@
   "commitMessageAction": "Update",
   "labels": ["dependencies"],
   "minimumReleaseAge": "3 days",
-  "prConcurrentLimit": 10,
+  "rebaseWhen": "conflicted",
+  "prConcurrentLimit": 0,
   "branchConcurrentLimit": 0,
   "prHourlyLimit": 4,
   "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
@@ -56,16 +57,15 @@
       "groupName": "build tools"
     },
     {
-      "description": "What the catalog installs on servers. All that's new for an item comes on one branch, whenever it's out and however many others there are, and without a pull request: the updates workflow tries it on a server some days later, puts it on main and publishes it. Ticking it on the dependency dashboard opens its pull request, and it goes without the wait.",
+      "description": "What the catalog installs on servers. All that's new for an item comes on one branch, whenever it's out and however many others there are, and without a pull request: the updates workflow tries it on a server some days later, puts it on main and publishes it. Ticking it on the dependency dashboard opens its pull request, and it goes without the wait. Renovate merges none of these itself, as a pull request's checks don't install the app.",
       "matchFileNames": ["catalog/**"],
       "groupName": "{{parentDir}} in the catalog",
       "commitMessageTopic": "{{depName}} in the catalog",
       "labels": ["dependencies", "catalog"],
       "schedule": ["at any time"],
       "minimumReleaseAge": null,
+      "automerge": false,
       "prCreation": "approval",
-      "rebaseWhen": "conflicted",
-      "prConcurrentLimit": 0,
       "prHourlyLimit": 0
     },
     {
@@ -74,39 +74,6 @@
       "matchUpdateTypes": ["digest"],
       "groupName": "{{parentDir}} rebuilt in the catalog",
       "schedule": ["* * 1 * *"]
-    },
-    {
-      "description": "A new major version may ask something of the people who run it, so it waits for a tick on the dependency dashboard. From then on it's like any other update.",
-      "matchFileNames": ["catalog/**"],
-      "matchUpdateTypes": ["major"],
-      "dependencyDashboardApproval": true,
-      "prCreation": "immediate"
-    },
-    {
-      "description": "A version that starts with the year has a new first number each January, which says nothing about what changed.",
-      "matchFileNames": ["catalog/**"],
-      "matchUpdateTypes": ["major"],
-      "matchCurrentVersion": "/^20\\d\\d[.-]/",
-      "dependencyDashboardApproval": false,
-      "prCreation": "approval"
-    },
-    {
-      "description": "These write the year with two digits, except Karakeep's Chrome, whose first number goes up every month, as Chrome's does.",
-      "matchFileNames": ["catalog/**"],
-      "matchPackageNames": [
-        "b4bz/homer",
-        "collabora/code",
-        "dbeaver/cloudbeaver",
-        "ghcr.io/actualbudget/actual",
-        "ghcr.io/karakeep-app/karakeep-chrome",
-        "ghcr.io/linuxserver/bookstack",
-        "ghcr.io/nzbgetcom/nzbget",
-        "jlesage/handbrake",
-        "photoprism/photoprism"
-      ],
-      "matchUpdateTypes": ["major"],
-      "dependencyDashboardApproval": false,
-      "prCreation": "approval"
     },
     {
       "description": "Emby's images of x.y.0 are betas of its next version.",

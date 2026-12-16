@@ -53,15 +53,17 @@ go run ./catalog/tool pin -write catalog/apps/wordpress-site   # refresh checksu
 New versions of what the recipes install reach people without anyone seeing to it:
 
 1. Each recipe marks the versions and images it names with a `# renovate:` comment. Renovate looks for newer ones every few hours, by the rules in [.github/renovate.json](../.github/renovate.json), and pushes a branch for each item that has any, such as `renovate/plex-in-the-catalog`.
-2. Five days later the [updates workflow](../.github/workflows/updates.yml) takes the branch up, as a version that is withdrawn or fixed in a hurry mostly is within days. An item that hasn't changed for two weeks doesn't wait for that, since some have a new version every few days. The workflow writes the checksums of what the recipe downloads, and raises its `revision` when the version stays the same, as when only an image was built again.
+2. Once the version has been out for five days, the [updates workflow](../.github/workflows/updates.yml) takes the branch up, as one that is withdrawn or fixed in a hurry mostly is by then. Some items have another every few days, which starts the wait again, so theirs ends after two weeks at the latest. The workflow writes the checksums of what the recipe downloads, and raises its `revision` when the version stays the same, as when only an image was built again.
 3. It tries the update on a virtual server of its own. It installs the version people have, upgrades it and removes it, then installs the new version afresh, and checks each time that the containers keep running and the health checks pass ([Trying an app](../test/README.md#trying-an-app)).
 4. What works goes on `main`, a commit for each item, if the tests that read the catalog pass with it, and the catalog is published.
 
 An update that fails is tried again by the next runs, and after the third time an issue says what went wrong. The next version is tried by itself. A change the recipe needs for the new version goes on the update's branch, or on `main`; then run the workflow by hand with the item and **now**, which tries it again.
 
-A new major version waits until someone ticks it on Renovate's dependency dashboard, as it may ask something of the people who run it. Whatever is ticked there is taken up by the next run, without the five days. For a security fix, run the workflow by hand with the item and **now**.
+A new major version waits two weeks instead, and four at the latest, as more goes wrong with those and they may ask something of the people who run the app. The first version of a year counts as one for an app whose version starts with it. Like every upgrade, it's installed on a server only when someone there asks for it.
 
-Images built again at the same version, and the newest commits of starter projects, come once a month. What no trial can install, such as cloudflared, which needs the token of a real tunnel, waits two weeks and goes without one.
+Nothing has to be ticked on Renovate's dependency dashboard. Whatever is ticked there is taken up by the next run, without the wait. For a security fix, run the workflow by hand with the item and **now**.
+
+Images built again at the same version, and the newest commits of starter projects, come once a month. What no trial can install, such as cloudflared, which needs the token of a real tunnel, waits as long as a major version does and goes without one.
 
 In a clone with Renovate's branches, `go run ./catalog/updates find` shows what waits and why.
 

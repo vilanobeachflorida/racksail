@@ -55,40 +55,55 @@ func TestChecksRunEveryTestThatReadsTheCatalog(t *testing.T) {
 	}
 }
 
-// rule is one of Renovate's package rules, as far as the workflow counts on
-// them.
-type rule struct {
+// settings are Renovate's, as far as the workflow counts on them: those for
+// everything, or one of the package rules.
+type settings struct {
 	Files     []string `json:"matchFileNames"`
 	Packages  []string `json:"matchPackageNames"`
 	Types     []string `json:"matchUpdateTypes"`
 	Group     string   `json:"groupName"`
 	Schedule  []string `json:"schedule"`
+	Automerge *bool    `json:"automerge"`
 	Creation  string   `json:"prCreation"`
 	Rebase    string   `json:"rebaseWhen"`
 	Approval  *bool    `json:"dependencyDashboardApproval"`
+	Branches  *int     `json:"branchConcurrentLimit"`
 	PRs       *int     `json:"prConcurrentLimit"`
 	PRsHourly *int     `json:"prHourlyLimit"`
+	// Age is null when nothing waits, and missing when the one for
+	// everything goes.
+	Age json.RawMessage `json:"minimumReleaseAge"`
 }
 
 // Renovate pushes a branch for each item of the catalog and opens no pull
 // request until someone asks for one, so nobody hears of an update that
-// works. Its limits count all branches, so those waiting for their trials
-// mustn't keep it from updating Racksail's own dependencies.
+// works. Nothing waits for a person, and Renovate doesn't merge one that
+// wasn't tried. Its limits count all branches, so those waiting for their
+// trials mustn't keep it from updating Racksail's own dependencies.
 func TestRenovateLeavesTheCatalogToTheWorkflow(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "renovate.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var cfg struct {
-		Branches *int   `json:"branchConcurrentLimit"`
-		Rules    []rule `json:"packageRules"`
+		settings
+		Rules  []settings `json:"packageRules"`
+		Alerts settings   `json:"vulnerabilityAlerts"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
 	}
 	none := func(n *int) bool { return n != nil && *n == 0 }
-	if !none(cfg.Branches) {
+	if !none(cfg.Branches) || !none(cfg.PRs) {
 		t.Error("Renovate stops at a number of branches, which the catalog's reach")
+	}
+	// A branch made again starts its wait again.
+	if cfg.Rebase != "conflicted" {
+		t.Errorf("Renovate makes branches again when %s", cfg.Rebase)
+	}
+	// What these say goes over the rules.
+	if cfg.Alerts.Automerge != nil {
+		t.Error("Renovate merges security fixes of the catalog without a trial")
 	}
 	recipes, err := filepath.Glob(filepath.Join("..", "*", "*", recipeFile))
 	if err != nil {
@@ -102,8 +117,11 @@ func TestRenovateLeavesTheCatalogToTheWorkflow(t *testing.T) {
 		}
 		marks.Write(data)
 	}
-	all, majors := 0, 0
+	all := 0
 	for _, r := range cfg.Rules {
+		if r.Approval != nil {
+			t.Errorf("a rule for what waits for a tick: %+v", r)
+		}
 		if !slices.ContainsFunc(r.Files, func(f string) bool { return strings.HasPrefix(f, "catalog/") }) {
 			continue
 		}
@@ -115,24 +133,21 @@ func TestRenovateLeavesTheCatalogToTheWorkflow(t *testing.T) {
 		switch {
 		case len(r.Types) == 0 && slices.Equal(r.Files, []string{"catalog/**"}) && r.Creation != "":
 			all++
-			// The branch is named after the item, whose ID no other has.
+			// The branch is named after the item, whose ID no other has. The
+			// workflow does the waiting, as Renovate doesn't know when an
+			// image came out.
 			if r.Creation != "approval" || !strings.Contains(r.Group, "{{parentDir}}") || !slices.Equal(r.Schedule, []string{"at any time"}) ||
-				r.Rebase != "conflicted" || !none(r.PRs) || !none(r.PRsHourly) {
+				string(r.Age) != "null" || r.Automerge == nil || *r.Automerge || r.Rebase != "" || !none(r.PRsHourly) {
 				t.Errorf("the rule for all of the catalog: %+v", r)
-			}
-		case r.Approval != nil && *r.Approval:
-			majors++
-			// Renovate can't hold back both the branch and its pull request:
-			// the second tick would never come.
-			if r.Creation != "immediate" || !slices.Equal(r.Types, []string{"major"}) {
-				t.Errorf("the rule for updates that wait for a tick: %+v", r)
 			}
 		case r.Creation != "" && r.Creation != "approval":
 			t.Errorf("a rule that opens pull requests by itself: %+v", r)
+		case r.Automerge != nil:
+			t.Errorf("a rule that merges without a trial: %+v", r)
 		}
 	}
-	if all != 1 || majors != 1 {
-		t.Errorf("found %d rules for all of the catalog and %d for its major versions", all, majors)
+	if all != 1 {
+		t.Errorf("found %d rules for all of the catalog", all)
 	}
 }
 

@@ -21,17 +21,33 @@ import (
 
 const recipeFile = "recipe.yaml"
 
-const (
-	// settled is how long a new version is out before its turn comes. One
-	// that is withdrawn, or fixed in a hurry, mostly is within days.
-	settled = 5 * 24 * time.Hour
-	// overdue is how long an item stays as it is at most. One with a new
-	// version every other day would otherwise never get any of them, as
-	// each starts the wait again.
-	overdue = 14 * 24 * time.Hour
-	// tries is how often an update is tried before it's left to a person.
-	tries = 3
+// tries is how often an update is tried before it's left to a person.
+const tries = 3
+
+// patience is how long an update waits for its turn.
+type patience struct {
+	// settled is how long its newest version has to be out, since one that
+	// is withdrawn, or fixed in a hurry, mostly is within days.
+	settled time.Duration
+	// overdue is how long it waits at most since there is an update at all.
+	// An item with a new version every other day would otherwise never get
+	// any of them, as each starts the wait again.
+	overdue time.Duration
+}
+
+const day = 24 * time.Hour
+
+var (
+	usual = patience{settled: 5 * day, overdue: 14 * day}
+	// careful is for what a trial shows less of: a new major version, which
+	// may ask something of the people who run the app, and an item that no
+	// trial can install.
+	careful = patience{settled: 14 * day, overdue: 28 * day}
 )
+
+// majors is how Renovate starts the names of the branches that bring a new
+// major version. An item's other updates come on another branch.
+const majors = "renovate/major-"
 
 // untried are the items no trial can install, and why. Their updates wait
 // longer, and go as long as the repository's tests pass with them.
@@ -83,9 +99,9 @@ type update struct {
 
 	// recipe is what main's recipe becomes with the update.
 	recipe string
-	// made is when the branch's commit was, and changed when main's recipe
-	// last did.
-	made, changed time.Time
+	// made is when the branch's commit was, which Renovate makes again for
+	// every newer version.
+	made time.Time
 	// commit is the one on main.
 	commit string
 }
@@ -303,11 +319,6 @@ func (f *finder) read(ctx context.Context, u *update) (bool, error) {
 		return false, fmt.Errorf("%s on main: %w", file, err)
 	}
 	u.Name, u.From, u.To = prev.Name, prev.Version, prev.Version
-	changed, err := f.repo.git(ctx, "log", "-1", "--format=%ct", "origin/main", "--", file)
-	if err != nil {
-		return false, err
-	}
-	u.changed = unix(strings.TrimSpace(changed))
 	tree, err := f.repo.git(ctx, "merge-tree", "--write-tree", "--no-messages", "origin/main", u.Commit)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
@@ -340,10 +351,19 @@ func (f *finder) turn(ctx context.Context, u *update) error {
 	case u.Pull != 0:
 		// Someone asked for it on the dashboard.
 	default:
-		due := u.made.Add(settled)
-		if untried[u.Item] != "" {
-			due = u.made.Add(overdue)
-		} else if at := u.changed.Add(overdue); at.Before(due) {
+		wait := usual
+		if strings.HasPrefix(u.Branch, majors) || untried[u.Item] != "" {
+			wait = careful
+		}
+		due := u.made.Add(wait.settled)
+		if !f.clock.Before(due) {
+			return nil
+		}
+		since, err := f.hub.appeared(ctx, u.Branch)
+		if err != nil {
+			return err
+		}
+		if at := since.Add(wait.overdue); !since.IsZero() && at.Before(due) {
 			due = at
 		}
 		if f.clock.Before(due) {
