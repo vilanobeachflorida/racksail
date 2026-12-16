@@ -11,6 +11,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -51,12 +52,7 @@ func Open(sys *system.Backend, uuid string) (*Stick, error) {
 	if !system.ValidStickUUID(uuid) {
 		return nil, fmt.Errorf("the stick %q: %w", uuid, system.ErrInvalid)
 	}
-	s := &Stick{sys: sys, device: path.Join(system.DiskByUUIDDir, uuid), dir: StickDir, lock: lockAt}
-	if sys.Name == "sim" {
-		// Nothing but this process uses a simulated one.
-		s.lock = ""
-	}
-	return s, nil
+	return &Stick{sys: sys, device: path.Join(system.DiskByUUIDDir, uuid), dir: StickDir, lock: lockAt}, nil
 }
 
 // Present reports whether the stick is plugged in.
@@ -117,16 +113,31 @@ func (s *Stick) with(ctx context.Context, option string, do func() error) error 
 
 // locked runs do while no other program uses the stick.
 func (s *Stick) locked(ctx context.Context, do func() error) error {
-	return locked(ctx, s.sys.Files, s.lock, "the USB stick", do)
+	return locked(ctx, s.sys, s.lock, "the USB stick", do)
 }
+
+// simulated has a channel with room for one for each lock file that a
+// simulated machine would have, since nothing but this process uses those.
+var simulated sync.Map
 
 // locked runs do while no other program has the lock file, which stands for
 // what it names. An empty one is for nothing anyone else could use.
-func locked(ctx context.Context, files system.Files, lock, what string, do func() error) error {
+func locked(ctx context.Context, sys *system.Backend, lock, what string, do func() error) error {
 	if lock == "" {
 		return do()
 	}
-	if err := mkdirAll(ctx, files, path.Dir(lock)); err != nil {
+	if sys.Name == "sim" {
+		turn, _ := simulated.LoadOrStore(lock, make(chan struct{}, 1))
+		turns := turn.(chan struct{})
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for %s: %w", what, ctx.Err())
+		case turns <- struct{}{}:
+		}
+		defer func() { <-turns }()
+		return do()
+	}
+	if err := mkdirAll(ctx, sys.Files, path.Dir(lock)); err != nil {
 		return err
 	}
 	fd, err := syscall.Open(lock, syscall.O_CREAT|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)

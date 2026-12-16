@@ -192,7 +192,7 @@ func (b *zfsBuild) within(ctx context.Context, do func() error) error {
 	if b.stick.lock != "" {
 		lock = path.Join(path.Dir(b.stick.lock), "zfs.lock")
 	}
-	return locked(ctx, b.sys.Files, lock, "another build of ZFS", func() error {
+	return locked(ctx, b.sys, lock, "another build of ZFS", func() error {
 		if err := b.clear(ctx); err != nil {
 			return fmt.Errorf("clearing what an earlier build of ZFS left: %w", err)
 		}
