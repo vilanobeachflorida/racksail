@@ -1,0 +1,16 @@
+# What the image with non-free firmware has beside the other one, for
+# network cards, disk controllers and screens, with the updates of the
+# processors. It stays in the server's memory, so it leaves out what racksail
+# install would put on a disk for Wi-Fi, which Racksail doesn't set up, and
+# for Netronome's network cards, which are rare and take 147 MB.
+firmware-amd-graphics
+firmware-bnx2
+firmware-bnx2x
+firmware-intel-graphics
+firmware-intel-misc
+firmware-misc-nonfree
+firmware-nvidia-graphics
+firmware-qlogic
+firmware-realtek
+amd64-microcode
+intel-microcode

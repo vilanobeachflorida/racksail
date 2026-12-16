@@ -84,6 +84,7 @@ help:
 	@echo "make notices     write the third-party license notices the Debian packages carry into build/"
 	@echo "make sbom        write the software bills of materials of the UI and the Linux binaries into $(DIST)/; run make cross first"
 	@echo "make iso         build the installer ISO in a Debian container; ISO_ARCH, ISO_VARIANT"
+	@echo "make usb         build the image that runs a server from a USB stick, in a Debian container; USB_FLAGS"
 	@echo "make e2e         install the ISO on a QEMU machine and run the end-to-end suites; ISO, E2E_FLAGS"
 	@echo "make e2e-local   run the end-to-end suites against racksail dev on $(E2E_ADDR)"
 	@echo "make e2e-journeys  run the journeys, each against a racksail dev of its own from port $(E2E_JOURNEY_PORT) up"
@@ -241,6 +242,8 @@ DEB_MAINTAINER  ?= Racksail maintainers <vilanobeachflorida@users.noreply.github
 ISO_ARCH    ?= amd64
 ISO_VARIANT ?= standard
 ISO_BUILDER ?= iso/in-container.sh
+USB_BUILDER ?= iso/in-container.sh --usb
+USB_FLAGS   ?=
 ISO         ?= $(DIST)/racksail-$(RELEASE_VERSION)-$(ISO_ARCH)$(if $(filter firmware,$(ISO_VARIANT)),-firmware).iso
 
 # Where make e2e-local runs racksail dev, apart from make dev's instance.
@@ -278,7 +281,7 @@ CATALOG_PUBLIC ?= catalog/keys/official.pub
 
 FUZZ_TIME ?= 1m
 
-.PHONY: release deb sbom notices iso e2e e2e-local e2e-journeys e2e-pseudo e2e-screenshots e2e-check cloud-image catalog \
+.PHONY: release deb sbom notices iso usb e2e e2e-local e2e-journeys e2e-pseudo e2e-screenshots e2e-check cloud-image catalog \
 	catalog-check catalog-publish licenses vulncheck debcheck fuzz fuzz-list gen-check sdk-check ci-lint
 
 check: sdk-check e2e-check
@@ -349,6 +352,14 @@ iso:
 	@test -f $(BIN)/racksail-linux-$(ISO_ARCH) || { echo "run make cross first"; exit 1; }
 	$(ISO_BUILDER) --arch $(ISO_ARCH) --variant $(ISO_VARIANT) --binary $(BIN)/racksail-linux-$(ISO_ARCH) \
 		--version $(RELEASE_VERSION) --out $(DIST)
+
+# The image that runs a server from a USB stick, for amd64, built the same
+# way; on Debian 13 itself, USB_BUILDER="sudo iso/usb/build.sh" builds
+# without a container. USB_FLAGS=--firmware makes the one with non-free
+# firmware too.
+usb:
+	@test -f $(BIN)/racksail-linux-amd64 || { echo "run make cross first"; exit 1; }
+	$(USB_BUILDER) --binary $(BIN)/racksail-linux-amd64 --version $(RELEASE_VERSION) --out $(DIST) $(USB_FLAGS)
 
 # Installs the ISO on a QEMU machine and runs the suites against it; see
 # test/README.md for E2E_FLAGS, such as -firmware secureboot or -disks 2.

@@ -13,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/debian"
 	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
@@ -114,6 +115,37 @@ func TestPackageLists(t *testing.T) {
 	// it, so it is installed when someone turns them on.
 	if _, ok := seen["podman"]; ok {
 		t.Error("podman isn't in the image")
+	}
+}
+
+// The image with non-free firmware has what racksail install puts on a
+// server for its network cards, disk controllers and screens.
+func TestFirmware(t *testing.T) {
+	var list []string
+	for line := range strings.Lines(read(t, "firmware.list")) {
+		if line = strings.TrimSpace(line); !strings.HasPrefix(line, "#") {
+			list = append(list, line)
+		}
+	}
+	// The image stays in memory, so it leaves out what hardly any server
+	// that runs from a stick can use.
+	large := []string{"firmware-atheros", "firmware-brcm80211", "firmware-iwlwifi", "firmware-mediatek", "firmware-netronome"}
+	want := installer.DebianPackages("amd64")[debian.Firmware]
+	for _, name := range large {
+		if !slices.Contains(want, name) {
+			t.Errorf("the installer doesn't know %s", name)
+		}
+	}
+	want = slices.DeleteFunc(want, func(name string) bool { return slices.Contains(large, name) })
+	slices.Sort(list)
+	slices.Sort(want)
+	if !slices.Equal(list, want) {
+		t.Errorf("the firmware image has %v, and the installer installs %v", list, want)
+	}
+	for name := range packages(t) {
+		if slices.Contains(list, name) {
+			t.Errorf("%s isn't free, and the image without such firmware has it", name)
+		}
 	}
 }
 
@@ -268,7 +300,7 @@ func TestBuildChecksWhatItIsGiven(t *testing.T) {
 		"version without a value": {[]string{"--binary", amd64, "--version"}, "--version needs a value"},
 		"no binary":               {[]string{"--version", "1.2.3"}, "--binary must name the racksail binary for amd64"},
 		"another arch's binary":   {[]string{"--binary", arm64, "--version", "1.2.3"}, arm64 + " isn't the racksail binary for amd64"},
-		"all there":               {[]string{"--binary", amd64, "--version", "1.2.3-rc.1"}, "live-build needs root"},
+		"all there":               {[]string{"--binary", amd64, "--version", "1.2.3-rc.1", "--firmware"}, "live-build needs root"},
 	} {
 		cmd := exec.Command("bash", append([]string{"build.sh"}, c.args...)...)
 		cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}

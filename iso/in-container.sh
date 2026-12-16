@@ -3,9 +3,11 @@
 # machine with Docker or Podman. It takes build.sh's options. The container
 # is privileged because live-build mounts file systems and changes root into
 # the system it builds; it runs for the image's architecture, emulated when
-# that isn't the machine's own.
+# that isn't the machine's own. With --usb in front it runs
+# iso/usb/build.sh, with that one's options.
 #
 #   iso/in-container.sh --arch amd64 --binary bin/racksail-linux-amd64 --version 1.2.3
+#   iso/in-container.sh --usb --binary bin/racksail-linux-amd64 --version 1.2.3
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,6 +27,12 @@ fi
 }
 
 arch=
+script=iso/build.sh
+if [ "${1:-}" = --usb ]; then
+	script=iso/usb/build.sh
+	arch=amd64
+	shift
+fi
 args=("$@")
 while [ $# -gt 0 ]; do
 	if [ "$1" = --arch ] && [ $# -gt 1 ]; then
@@ -49,6 +57,6 @@ exec "$engine" run --rm --privileged --platform "linux/$arch" \
 		export DEBIAN_FRONTEND=noninteractive
 		apt-get update -qq
 		apt-get install -qq -y --no-install-recommends \
-			live-build librsvg2-bin grub-common fonts-inter wget ca-certificates git xz-utils >/dev/null
-		exec iso/build.sh "$@"
-	' bash "${args[@]}"
+			live-build librsvg2-bin grub-common fonts-inter wget ca-certificates git xz-utils squashfs-tools >/dev/null
+		exec "$@"
+	' bash "$script" "${args[@]}"
