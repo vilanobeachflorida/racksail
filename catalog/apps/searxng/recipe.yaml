@@ -3,7 +3,7 @@ kind: app
 id: searxng
 name: SearXNG
 # renovate: datasource=docker depName=ghcr.io/searxng/searxng versioning=regex:^(?<major>\d{4})\.(?<minor>\d+)\.(?<patch>\d+)-[0-9a-f]+$
-version: "2026.12.6-760026281"
+version: "2026.12.16-8394d4f5b"
 summary: A search page that asks many search engines at once, and tells none of them who you are.
 description: >-
   SearXNG sends what you search for to dozens of search engines and shows their results together, without
@@ -42,8 +42,8 @@ resources:
       name: searxng
       description: SearXNG metasearch engine
       # renovate: datasource=docker depName=ghcr.io/searxng/searxng versioning=regex:^(?<major>\d{4})\.(?<minor>\d+)\.(?<patch>\d+)-[0-9a-f]+$
-      image: ghcr.io/searxng/searxng:2026.12.6-760026281
-      digest: sha256:834fdc3d76da13e1a8e37a76209d327051d0a222ceed5a96d5e55de25fd173fa
+      image: ghcr.io/searxng/searxng:2026.12.16-8394d4f5b
+      digest: sha256:dd79ab04f65f3a68b5fcf5530b6fb51958b2e1e965c9e771318571e600fcd5f2
       updates: {policy: manual}
       env:
         SEARXNG_BASE_URL: "https://${inputs.domain}/"
