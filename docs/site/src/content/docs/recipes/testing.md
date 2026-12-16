@@ -67,7 +67,7 @@ The simulated server installs packages, writes files and starts services the way
 
 Install Racksail on a test server or a virtual machine, such as one from the [cloud images](../../install/cloud-images/), add your catalog the same way, with an `https` URL, and install the item with the values of its install test. The install's health checks run as part of applying it, so a change set that applies is an install that works; the installation's status then shows them again every five minutes.
 
-On Linux with KVM, the repository's QEMU harness does all of this on a virtual machine: it sets up a server, installs the item with the values of its install test, checks that its containers keep running and uninstalls it. With `-app-from`, the folder of the version people have, it also upgrades that one:
+On Linux with KVM, the repository's QEMU harness does all of this on a virtual machine: it sets up a server, installs the item with the values of its install test, checks that its containers keep running, keeps a database on it for a while when it is a database server, and uninstalls it. With `-app-from`, the folder of the version people have, it also upgrades that one:
 
 ```sh
 make cross cloud-image

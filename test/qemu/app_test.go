@@ -115,10 +115,67 @@ tests:
   timeoutSeconds: 60
 `
 
+// modelRecipe is a model, which the local model service answers with once it
+// is installed.
+const modelRecipe = `format: 1
+kind: model
+id: tiny
+name: Tiny
+version: "1"
+summary: A model too small to say much.
+license: MIT
+licenseClass: open-source
+icon: icon.svg
+categories: [ai]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [ai], memoryMB: 512}
+downloads:
+  - {url: https://models.example.com/tiny.gguf, sha256: 6d778d41daae68f89115aa87a44ae14a96b23e71a2093da173b5a9aac4091336, size: 1024}
+model: {family: tiny, parameters: 1M, quantization: Q4_0, format: gguf, contextLength: 2048, size: small, capabilities: [chat]}
+resources:
+  - name: model
+    kind: ai.model
+    spec: {name: tiny}
+health:
+  - {type: resource, target: model}
+tests:
+  timeoutSeconds: 60
+`
+
+// serverRecipe is a database server for the server's accounts.
+const serverRecipe = `format: 1
+kind: service
+id: rows
+name: Rows 8.0
+version: "8.0"
+summary: A server that keeps rows.
+license: MIT
+licenseClass: open-source
+icon: icon.svg
+categories: [databases]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [databases]}
+resources:
+  - name: server
+    kind: databases.server
+    spec: {name: rows, engine: %s, version: "8.0"}
+health:
+  - {type: resource, target: server}
+tests:
+  timeoutSeconds: 60
+`
+
 // itemDir writes an item's folder, in a catalog of its own.
 func itemDir(t *testing.T, id, recipe string) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "apps", id)
+	kind := "apps"
+	switch {
+	case strings.Contains(recipe, "\nkind: model\n"):
+		kind = "models"
+	case strings.Contains(recipe, "\nkind: service\n"):
+		kind = "services"
+	}
+	dir := filepath.Join(t.TempDir(), kind, id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -155,6 +212,35 @@ type appPanel struct {
 	// limit is how long installing or upgrading an item may take, a minute
 	// when it isn't set.
 	limit time.Duration
+	// password is the admin's, and confirmed is set once they gave it
+	// again, until it lets one change through.
+	password  any
+	confirmed bool
+	// answers is set while the local model service answers with the model
+	// that is installed.
+	answers bool
+	// database is the folder the stand-in of a database's client keeps what
+	// it is asked in, and what the database answers. becomes is what that
+	// turns into with what is done to the database, by its name, and lets is
+	// set when the server lets anyone in as its administrator.
+	database string
+	becomes  map[string]string
+	lets     bool
+	// version is what the database server runs, the recipe's at first.
+	version string
+	output  string
+}
+
+// confirm reports whether the admin confirmed that it's them, and asks them
+// to when they didn't.
+func (p *appPanel) confirm(w http.ResponseWriter) bool {
+	if !p.confirmed {
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, `{"code":"auth.step_up_required","detail":"Confirm it's you to continue."}`)
+		return false
+	}
+	p.confirmed = false
+	return true
 }
 
 func (p *appPanel) problem(w http.ResponseWriter, status int, detail string) {
@@ -200,6 +286,9 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"id":"chg_1","state":"applied",`+format+`}`, args...)
 	}
 	what := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/v1")
+	if p.useDatabase(w, what, body) {
+		return
+	}
 	if id, ok := strings.CutPrefix(what, "GET /modules/"); ok {
 		fmt.Fprintf(w, `{"id":%q,"state":%q}`, id, map[bool]string{true: "on", false: "off"}[p.on[id]])
 		return
@@ -219,11 +308,23 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /auth/setup":
 		fmt.Fprint(w, `{"required":true}`)
 	case "POST /auth/setup":
+		p.password = body["password"]
 		fmt.Fprint(w, `{"signedIn":true}`)
+	case "POST /session/step-up":
+		if p.confirmed = body["password"] == p.password; !p.confirmed {
+			p.problem(w, http.StatusForbidden, "that isn't the password")
+		}
 	case "GET /storage/inventory":
 		fmt.Fprint(w, `{"disks":[{"serial":"racksail0"},{"serial":"racksail1","available":true}]}`)
 	case "POST /backups/key/ceremony":
-		fmt.Fprint(w, `{"ceremony":"cer_1","key":"7G2K-QW9D"}`)
+		if p.confirm(w) {
+			fmt.Fprint(w, `{"ceremony":"cer_1","key":"7G2K-QW9D"}`)
+		}
+	case "GET /ai/local-services":
+		fmt.Fprint(w, map[bool]string{true: `{"items":[{"id":"ailocal_1"}]}`, false: `{"items":[]}`}[p.answers])
+	case "DELETE /ai/local-services/ailocal_1":
+		p.did, p.answers = append(p.did, "turn the local model service off"), false
+		done(`"changes":[]`)
 	case "POST /storage/pools", "POST /shares/shares", "POST /databases/servers", "POST /databases/databases", "POST /dns/zones", "POST /web/sites",
 		"POST /backups/destinations", "POST /backups/key/ceremony/cer_1/confirm":
 		p.did = append(p.did, strings.TrimPrefix(what, "POST ")+" "+text(body))
@@ -251,12 +352,20 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /catalog/install":
 		p.did = append(p.did, fmt.Sprintf("install %s %s %s", p.offered.Version, text(body["scope"]), text(body["inputs"])))
 		p.installed, p.sum = p.offered, p.offeredSum
+		p.answers = p.offered.Kind == "model"
 		p.settle(w, "install "+p.offered.Version, `"changes":[{"op":"create","kind":"containers.app","id":"app_1"},{"op":"create","kind":"core.server_installation","id":"sinst_1"}]`)
 	case "POST /catalog/installations/sinst_1/upgrade":
 		p.did = append(p.did, fmt.Sprintf("upgrade to %s %s", p.offered.Version, text(body["inputs"])))
 		p.installed, p.sum = p.offered, p.offeredSum
 		p.settle(w, "upgrade "+p.offered.Version, `"changes":[]`)
 	case "POST /catalog/installations/sinst_1/uninstall":
+		if p.answers {
+			p.problem(w, http.StatusForbidden, "the local model service answers with it")
+			return
+		}
+		if !p.confirm(w) {
+			return
+		}
 		p.did = append(p.did, "uninstall "+text(body))
 		p.settle(w, "uninstall "+p.installed.Version, `"changes":[]`)
 		p.installed = nil
@@ -274,6 +383,61 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		p.problem(w, http.StatusNotFound, what)
 	}
+}
+
+// useDatabase answers what is asked of the databases module once a server is
+// installed, and reports whether that was it.
+func (p *appPanel) useDatabase(w http.ResponseWriter, what string, body map[string]any) bool {
+	if p.installed == nil || !slices.ContainsFunc(p.installed.Resources, func(r recipes.Resource) bool { return r.Kind == "databases.server" }) {
+		return false
+	}
+	spec := p.installed.Resources[0].Spec
+	server := fmt.Sprintf(`{"id":"dbserver_1","spec":{"name":"rows","engine":%q,"version":%q},"status":{"version":%[2]q,"port":3307}}`, spec["engine"], cmp.Or(p.version, "8.0"))
+	made := func(kind, id string) {
+		delete(body, "secrets")
+		said, _ := json.Marshal(body)
+		p.did = append(p.did, strings.TrimPrefix(what, "POST ")+" "+string(said))
+		p.settle(w, "make "+kind, fmt.Sprintf(`"changes":[{"op":"create","kind":%q,"id":%q}]`, kind, id))
+	}
+	name, acts := strings.CutPrefix(what, "POST /databases/databases/db_1/actions/")
+	if !acts {
+		name, acts = strings.CutPrefix(what, "POST /databases/servers/dbserver_1/actions/")
+	}
+	switch {
+	case what == "GET /databases/engines":
+		fmt.Fprint(w, `{"engines":[{"id":"mysql","family":"mysql","versions":[{"version":"8.4"},{"version":"8.0"}]},{"id":"cache","family":"keyvalue"}]}`)
+	case what == "GET /databases/servers":
+		fmt.Fprintf(w, `{"items":[%s]}`, server)
+	case what == "GET /databases/servers/dbserver_1":
+		fmt.Fprint(w, server)
+	case what == "POST /databases/databases":
+		made("databases.database", "db_1")
+	case what == "POST /databases/users":
+		made("databases.user", "dbuser_1")
+	case what == "GET /changesets/chg_1":
+		fmt.Fprintf(w, `{"id":"chg_1","state":"applied","changes":[{"op":"action","kind":"databases.database","id":"db_1","output":%s}]}`, p.output)
+	case acts:
+		said, _ := json.Marshal(body)
+		p.did = append(p.did, name+" "+string(said))
+		p.output = cmp.Or(map[string]string{"dump": `{"name":"acme_trial-1.sql.zst"}`, "measure": `{"sizeBytes":16384}`}[name], "null")
+		if name == "switch_engine" {
+			p.version = body["version"].(string)
+		}
+		if answer := p.becomes[name]; answer != "" {
+			if err := os.WriteFile(filepath.Join(p.database, "answer"), []byte(answer), 0o644); err != nil {
+				p.t.Error(err)
+			}
+		}
+		p.settle(w, name, `"changes":[]`)
+	case what == "DELETE /databases/users/dbuser_1", what == "DELETE /databases/databases/db_1":
+		if p.confirm(w) {
+			p.did = append(p.did, "delete "+filepath.Base(what))
+			p.settle(w, what, `"changes":[]`)
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 // settle answers a change that is applied, or fails as broken says.
@@ -323,11 +487,21 @@ func (p *appPanel) engine() string {
 }
 
 // trySudo stands in for the server's sudo: it runs what it is given, but has
-// the setup code itself.
+// the setup code itself, and is a database's client. That keeps what it is
+// asked in $DATABASE, where what the database answers is, and lets nobody in
+// as the administrator unless there is a file called open.
 const trySudo = `#!/bin/sh
 [ "$1" != -n ] || shift
 case "$*" in
 "cat /var/lib/racksail/setup-code") echo abcd-efgh ;;
+"sh -s -- "*" acme_trial "*)
+	asked=$(cat | sed -n "/END/,\$p")
+	echo "$4 $5 $6 $7 $8: $asked" >>"$DATABASE/asked"
+	case "$4 $asked" in
+	*concat_ws*) cat "$DATABASE/answer" ;;
+	stranger*) [ -e "$DATABASE/open" ] || { echo "ERROR 1045 (28000): Access denied for user 'root'@'localhost' (using password: YES)" && exit 1; } ;;
+	esac
+	;;
 *) exec "$@" ;;
 esac
 `
@@ -342,6 +516,16 @@ func tryOn(t *testing.T, p *appPanel, next, from string) (*verdict, error) {
 		t.Skip("curl isn't installed")
 	}
 	installStubs(t, map[string]string{"ssh": sshStub, "sudo": trySudo})
+	p.database = t.TempDir()
+	t.Setenv("DATABASE", p.database)
+	if err := os.WriteFile(filepath.Join(p.database, "answer"), []byte(cmp.Or(p.becomes[""], trialAnswer)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if p.lets {
+		if err := os.WriteFile(filepath.Join(p.database, "open"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	p.t, p.on = t, map[string]bool{"marketplace": true}
 	if p.phase == "" {
 		p.phase = "ready"
@@ -425,6 +609,103 @@ func TestTryingAnItemWithAWebsite(t *testing.T) {
 	}
 	if !slices.Equal(p.did, want) {
 		t.Errorf("the panel did\n%s\nwant\n%s", strings.Join(p.did, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// The panel keeps a model the local model service answers with, so the trial
+// turns that off before it removes one.
+func TestTryingAModel(t *testing.T) {
+	older := strings.Replace(modelRecipe, `version: "1"`, `version: "0.9"`, 1)
+	p := &appPanel{containers: []string{}}
+	v, err := tryOn(t, p, itemDir(t, "tiny", modelRecipe), itemDir(t, "tiny", older))
+	if err != nil || v == nil || !v.Passed {
+		t.Errorf("verdict = %+v, %v", v, err)
+	}
+	want := []string{
+		"turn on ai", `install 0.9 {"level":"server"} null`, "check server-installations", "upgrade to 1 {}", "check server-installations",
+		"turn the local model service off", `uninstall {"keepData":false}`,
+		`install 1 {"level":"server"} null`, "check server-installations",
+		"turn the local model service off", `uninstall {"keepData":false}`,
+	}
+	if !slices.Equal(p.did, want) {
+		t.Errorf("the panel did\n%s\nwant\n%s", strings.Join(p.did, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A database server is used each time it is there: after an upgrade and once
+// it is installed afresh.
+func TestTryingADatabaseServer(t *testing.T) {
+	recipe := fmt.Sprintf(serverRecipe, "mysql")
+	p := &appPanel{containers: []string{}}
+	v, err := tryOn(t, p, itemDir(t, "rows", recipe), itemDir(t, "rows", strings.Replace(recipe, "that keeps", "with", 1)))
+	if err != nil || v == nil || !v.Passed || v.Item != "services/rows" {
+		t.Errorf("verdict = %+v, %v", v, err)
+	}
+	using := []string{
+		`/databases/databases {"scope":{"id":"acct_acme","level":"account"},"spec":{"name":"acme_trial","server":"dbserver_1"}}`,
+		`/databases/users {"scope":{"id":"acct_acme","level":"account"},"spec":{"grants":[{"access":"all","database":"db_1"}],"server":"dbserver_1","username":"acme_trial"}}`,
+		`import {"path":"acme_trial.sql"}`, `dump {"label":"trial"}`, `restore {"dump":"acme_trial-1.sql.zst"}`,
+		`export {"path":"acme_trial.sql.gz"}`, `import {"path":"acme_trial.sql.gz","replace":true}`, "optimize {}", "measure {}",
+		"restart {}", `switch_engine {"acceptWarnings":true,"engine":"mysql","version":"8.4"}`, "delete dbuser_1", "delete db_1",
+	}
+	want := []string{"turn on databases", `open an account {"name":"Acme","slug":"acme"}`, `install 8.0 {"level":"server"} null`, "check server-installations",
+		"upgrade to 8.0 {}", "check server-installations"}
+	want = append(append(want, using...), `uninstall {"keepData":false}`, `install 8.0 {"level":"server"} null`, "check server-installations")
+	// The server runs the newer version from the first time on.
+	want = append(append(want, slices.DeleteFunc(slices.Clone(using), func(did string) bool { return strings.HasPrefix(did, "switch_engine") })...), `uninstall {"keepData":false}`)
+	if !slices.Equal(p.did, want) {
+		t.Errorf("the panel did\n%s\nwant\n%s", strings.Join(p.did, "\n"), strings.Join(want, "\n"))
+	}
+	asked, err := os.ReadFile(filepath.Join(p.database, "asked"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var how []string
+	for line := range strings.Lines(string(asked)) {
+		if before, _, ok := strings.Cut(line, ": exec "); ok {
+			how = append(how, before)
+		}
+	}
+	first := []string{"file mysql 8.0 rows 3307", "socket mysql 8.0 rows 3307", "port mysql 8.0 rows 3307", "stranger mysql 8.0 rows 3307"}
+	if len(how) < 20 || !slices.Equal(how[:4], first) || !slices.Contains(how, "port mysql 8.4 rows 3307") {
+		t.Errorf("the clients were asked %q", how)
+	}
+	if !strings.Contains(string(asked), trialSQL["mysql"]) || !strings.Contains(string(asked), trialQuestion) {
+		t.Errorf("the clients were asked\n%s", asked)
+	}
+}
+
+// A cache keeps no databases, so there is nothing to make on it.
+func TestTryingACache(t *testing.T) {
+	p := &appPanel{containers: []string{}}
+	v, err := tryOn(t, p, itemDir(t, "rows", fmt.Sprintf(serverRecipe, "cache")), "")
+	if err != nil || v == nil || !v.Passed {
+		t.Errorf("verdict = %+v, %v", v, err)
+	}
+	want := []string{"turn on databases", `open an account {"name":"Acme","slug":"acme"}`, `install 8.0 {"level":"server"} null`, "check server-installations", `uninstall {"keepData":false}`}
+	if !slices.Equal(p.did, want) {
+		t.Errorf("the panel did %q", p.did)
+	}
+}
+
+func TestWhatADatabaseServerFailsAt(t *testing.T) {
+	next := itemDir(t, "rows", fmt.Sprintf(serverRecipe, "mysql"))
+	for _, tc := range []struct {
+		name, reason string
+		panel        *appPanel
+	}{
+		{"a database that can't be made", "making a database: the change is failed: no room", &appPanel{broken: map[string]string{"make databases.database": "no room"}}},
+		{"an import that fails", "importing a file: the change is failed: ERROR 1419", &appPanel{broken: map[string]string{"import": "ERROR 1419"}}},
+		{"data that didn't arrive", `after importing a file: the database answers "1 x 42 2" over the server's socket, not "2 🚀 42 2"`, &appPanel{becomes: map[string]string{"import": "1 x 42 2"}}},
+		{"a dump that isn't put back", `after restoring the dump: the database answers "0" over the server's socket, not "2 🚀 42 2"`, &appPanel{becomes: map[string]string{"restore": "0"}}},
+		{"a move that fails", "moving the server to version 8.4: the change is failed: out of disk", &appPanel{broken: map[string]string{"switch_engine": "out of disk"}}},
+		{"a server anyone administers", "after importing a file: any user of the system can sign in as the server's administrator", &appPanel{lets: true}},
+	} {
+		tc.panel.containers = []string{}
+		v, err := tryOn(t, tc.panel, next, "")
+		if err == nil || v == nil || v.Passed || v.Step != "using Rows 8.0 8.0" || v.Reason != tc.reason {
+			t.Errorf("%s: %+v, %v", tc.name, v, err)
+		}
 	}
 }
 

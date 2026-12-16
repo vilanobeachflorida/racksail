@@ -30,6 +30,9 @@ const (
 type session struct {
 	panel  string
 	client *http.Client
+	// password is the admin's, with which the session confirms it's them
+	// when the panel asks.
+	password string
 }
 
 // signIn signs in to the panel as its first admin, the way the person who set
@@ -42,7 +45,7 @@ func signIn(ctx context.Context, s SSH, panel, password string) (*session, error
 	if err != nil {
 		return nil, err
 	}
-	p := &session{panel: panel, client: &http.Client{Transport: panelClient.Transport, Jar: jar, Timeout: 2 * time.Minute}}
+	p := &session{panel: panel, client: &http.Client{Transport: panelClient.Transport, Jar: jar, Timeout: 2 * time.Minute}, password: password}
 	var setup struct{ Required bool }
 	if err := p.call(ctx, http.MethodGet, "/auth/setup", nil, &setup); err != nil {
 		return nil, fmt.Errorf("asking whether the panel has an admin: %w", err)
@@ -89,8 +92,28 @@ func (p *session) call(ctx context.Context, method, path string, in, out any) er
 	return json.Unmarshal(data, out)
 }
 
-// send sends a request with a body of any type, and returns the answer.
+// send sends a request with a body of any type, and returns the answer. Some
+// the panel takes only from someone who confirmed a moment ago that it's them,
+// such as one that deletes data: then the session does that, and sends the
+// request again.
 func (p *session) send(ctx context.Context, method, path, contentType string, body []byte) ([]byte, error) {
+	data, err := p.request(ctx, method, path, contentType, body)
+	var r *refusal
+	if !errors.As(err, &r) || r.code != "auth.step_up_required" {
+		return data, err
+	}
+	password, err := json.Marshal(map[string]string{"password": p.password})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.request(ctx, http.MethodPost, "/session/step-up", "application/json", password); err != nil {
+		return nil, fmt.Errorf("confirming it's the admin: %w", err)
+	}
+	return p.request(ctx, method, path, contentType, body)
+}
+
+// request sends a request as it is, and returns the answer.
+func (p *session) request(ctx context.Context, method, path, contentType string, body []byte) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, p.panel+"/api/v1"+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -106,15 +129,19 @@ func (p *session) send(ctx context.Context, method, path, contentType string, bo
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, &refusal{status: resp.StatusCode, text: fmt.Sprintf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(data))}
+		var problem struct{ Code string }
+		// What isn't from the panel's API has no code.
+		_ = json.Unmarshal(data, &problem)
+		return nil, &refusal{status: resp.StatusCode, code: problem.Code, text: fmt.Sprintf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(data))}
 	}
 	return data, nil
 }
 
-// refusal is an answer of the panel's that isn't a success.
+// refusal is an answer of the panel's that isn't a success, with the code its
+// error has.
 type refusal struct {
-	status int
-	text   string
+	status     int
+	code, text string
 }
 
 func (r *refusal) Error() string { return r.text }
@@ -128,7 +155,11 @@ func refused(err error, status int) bool {
 // changeSet is a change as the panel answers it.
 type changeSet struct {
 	ID, State, Error string
-	Changes          []struct{ Op, Kind, ID string }
+	Changes          []struct {
+		Op, Kind, ID string
+		// Output is what an action returned.
+		Output json.RawMessage
+	}
 }
 
 // made is the ID of the resource of one of the kinds that a change makes,

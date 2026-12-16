@@ -100,10 +100,15 @@ func (it *item) asks() map[string][]string {
 
 // forAccount reports whether the item goes into a hosting account, as a
 // website and what tunes one do, rather than onto the server.
-func (it *item) forAccount() bool {
-	return slices.ContainsFunc(it.recipe.Resources, func(r recipes.Resource) bool {
-		return r.Kind == "web.site" || r.Kind == "performance.preset"
-	})
+func (it *item) forAccount() bool { return it.brings("web.site", "performance.preset") }
+
+// databaseServer reports whether the item is a database server for the
+// server's accounts, rather than one that comes with a website.
+func (it *item) databaseServer() bool { return it.brings("databases.server") && !it.forAccount() }
+
+// brings reports whether the item installs a resource of one of the kinds.
+func (it *item) brings(kinds ...string) bool {
+	return slices.ContainsFunc(it.recipe.Resources, func(r recipes.Resource) bool { return slices.Contains(kinds, r.Kind) })
 }
 
 // The least a machine has beyond what an item needs, for Racksail and Debian.
@@ -269,7 +274,7 @@ func prepareApp(ctx context.Context, p *session, s SSH, catalog *trialCatalog, i
 	if err := p.applied(ctx, set, every); err != nil {
 		return nil, fmt.Errorf("adding the catalog: %w", err)
 	}
-	if it.forAccount() || len(it.asks()["web.site"]) > 0 {
+	if it.forAccount() || it.databaseServer() || len(it.asks()["web.site"]) > 0 {
 		// The install tests name databases after this account, as names on a
 		// shared database server start with their account's.
 		var opened struct{ ChangeSet changeSet }
@@ -556,10 +561,15 @@ func (a *appServer) lastLines(ctx context.Context, c container) string {
 	return ": " + strings.Join(lines, " / ")
 }
 
-// uninstall removes an installation with its data.
-func (a *appServer) uninstall(ctx context.Context, id string) error {
+// uninstall removes an installation of an item with its data.
+func (a *appServer) uninstall(ctx context.Context, id string, it *item) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
+	if it.brings("ai.model") {
+		if err := a.turnModelOff(ctx); err != nil {
+			return err
+		}
+	}
 	if err := a.change(ctx, "/catalog/installations/"+id+"/uninstall", map[string]bool{"keepData": false}, a.every); err != nil {
 		return err
 	}
@@ -572,10 +582,27 @@ func (a *appServer) uninstall(ctx context.Context, id string) error {
 	return nil
 }
 
+// turnModelOff turns the local model service off. It answers with the first
+// model that is installed, and the panel doesn't delete the one it answers
+// with.
+func (a *appServer) turnModelOff(ctx context.Context) error {
+	var services struct{ Items []struct{ ID string } }
+	if err := a.call(ctx, http.MethodGet, "/ai/local-services", nil, &services); err != nil {
+		return fmt.Errorf("asking for the local model service: %w", err)
+	}
+	for _, s := range services.Items {
+		if err := a.apply(ctx, http.MethodDelete, "/ai/local-services/"+s.ID, nil, a.every); err != nil {
+			return fmt.Errorf("turning the local model service off: %w", err)
+		}
+	}
+	return nil
+}
+
 // try tries an item: upgraded from the one before it, when there is one and
 // its recipe doesn't leave upgrades to people, and then removed and installed
-// anew, as the next person to install it gets it. The error is the server's
-// or the run's own; what the item fails at is in the verdict.
+// anew, as the next person to install it gets it. A database server is used
+// each time it is there. The error is the server's or the run's own; what the
+// item fails at is in the verdict.
 func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) {
 	v := verdict{Item: next.path(), Version: next.recipe.Version}
 	var step string
@@ -590,6 +617,17 @@ func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) 
 		}
 		v.Step, v.Reason = step, err.Error()
 		return v, nil
+	}
+	// Only a database server is used: any other item shows that it works by
+	// its health checks, but nothing keeps a database on that one yet.
+	use := func() error {
+		if !next.databaseServer() {
+			return nil
+		}
+		doing("using %s", next)
+		ctx, cancel := context.WithTimeout(ctx, next.limit)
+		defer cancel()
+		return a.useDatabases(ctx)
 	}
 	if from != nil && next.recipe.Upgrade.Strategy != "manual" {
 		if err := a.offer(ctx, from); err != nil {
@@ -614,10 +652,13 @@ func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) 
 			if err := a.upgrade(ctx, id, from, next); err != nil {
 				return failed(err)
 			}
+			if err := use(); err != nil {
+				return failed(err)
+			}
 		}
 		if id != "" {
 			doing("uninstalling %s", from.recipe.Name)
-			if err := a.uninstall(ctx, id); err != nil {
+			if err := a.uninstall(ctx, id, from); err != nil {
 				return failed(err)
 			}
 		}
@@ -630,8 +671,11 @@ func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) 
 	if err != nil {
 		return failed(err)
 	}
+	if err := use(); err != nil {
+		return failed(err)
+	}
 	doing("uninstalling %s", next)
-	if err := a.uninstall(ctx, id); err != nil {
+	if err := a.uninstall(ctx, id, next); err != nil {
 		return failed(err)
 	}
 	v.Passed = true

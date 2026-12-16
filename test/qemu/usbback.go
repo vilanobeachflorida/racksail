@@ -112,18 +112,7 @@ func (u *USBRun) startNew(ctx context.Context, stick string, disks ...int) (*ses
 	if err := u.answers(ctx); err != nil {
 		return nil, err
 	}
-	return u.confirmed(ctx)
-}
-
-// confirmed signs in, and confirms it's the person with their password, as
-// the panel asks before it makes a backup key or takes settings back.
-func (u *USBRun) confirmed(ctx context.Context) (*session, error) {
-	password := rand.Text()
-	admin, err := signIn(ctx, u.ssh, u.panel, password)
-	if err != nil {
-		return nil, err
-	}
-	return admin, admin.call(ctx, http.MethodPost, "/session/step-up", map[string]string{"password": password}, nil)
+	return signIn(ctx, u.ssh, u.panel, rand.Text())
 }
 
 // newStick starts with the image on another stick, as after the server's
@@ -274,7 +263,7 @@ func (u *USBRun) fromCopy(ctx context.Context) error {
 // panel's settings and downloads one, as someone does who keeps it
 // somewhere else.
 func (u *USBRun) takeCopy(ctx context.Context) (key string, settings []byte, err error) {
-	if u.admin, err = u.confirmed(ctx); err != nil {
+	if u.admin, err = signIn(ctx, u.ssh, u.panel, rand.Text()); err != nil {
 		return "", nil, err
 	}
 	if err := u.admin.change(ctx, "/modules/backups/actions/turn_on", struct{}{}, time.Second); err != nil {
