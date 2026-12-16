@@ -6,7 +6,7 @@ name: LiteLLM
 # its own, so LiteLLM and its database stay on the network they all
 # share.
 # renovate: datasource=docker depName=ghcr.io/berriai/litellm extractVersion=^v(?<version>.+)$
-version: "1.113.2"
+version: "1.114.0"
 summary: One address and one kind of key for AI models of many makers, with budgets and a record of use.
 description: >-
   LiteLLM stands between your programs and AI models: they all ask it in one way, and it passes the question
@@ -103,8 +103,8 @@ resources:
       name: litellm
       description: LiteLLM gateway
       # renovate: datasource=docker depName=ghcr.io/berriai/litellm versioning=regex:^v(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$
-      image: ghcr.io/berriai/litellm:v1.113.2
-      digest: sha256:c4f105ce8091b5db83d35af2a6774002e446ee72b5969761be475cb9f096993a
+      image: ghcr.io/berriai/litellm:v1.114.0
+      digest: sha256:083269b7619034e75be8fbbd04aa05abadcdd509cc48b786338bd81bf5754ab4
       updates: {policy: manual}
       env:
         PROXY_BASE_URL: "https://${inputs.domain}"
