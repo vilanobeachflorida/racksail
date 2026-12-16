@@ -3,7 +3,7 @@ kind: app
 id: nextcloud
 name: Nextcloud
 # renovate: datasource=github-releases depName=nextcloud/server
-version: "35.0.2"
+version: "35.0.4"
 summary: Files, calendars and contacts on your own server, installed with its database and an admin account.
 description: >-
   Installs Nextcloud server from download.nextcloud.com, checked against Nextcloud's signature, as a PHP site with
@@ -58,14 +58,14 @@ inputs:
     options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}]
 downloads:
   # renovate: datasource=github-releases depName=nextcloud/server
-  - url: https://download.nextcloud.com/server/releases/nextcloud-35.0.2.zip
+  - url: https://download.nextcloud.com/server/releases/nextcloud-35.0.4.zip
     sha256: 2f1dcec6a7cdab70346e80a823ccaaa2001a6085013d9f2ae0a2606fa38c2835
     size: 295932821
     # Signed with Nextcloud Security's release key, which the panel carries.
     signature:
       type: gpg
       # renovate: datasource=github-releases depName=nextcloud/server
-      url: https://download.nextcloud.com/server/releases/nextcloud-35.0.2.zip.asc
+      url: https://download.nextcloud.com/server/releases/nextcloud-35.0.4.zip.asc
       key: nextcloud
 resources:
   - name: database
@@ -97,7 +97,7 @@ resources:
         type: archive
         archive:
           # renovate: datasource=github-releases depName=nextcloud/server
-          url: https://download.nextcloud.com/server/releases/nextcloud-35.0.2.zip
+          url: https://download.nextcloud.com/server/releases/nextcloud-35.0.4.zip
           sha256: 2f1dcec6a7cdab70346e80a823ccaaa2001a6085013d9f2ae0a2606fa38c2835
           size: 295932821
           strip: 1
