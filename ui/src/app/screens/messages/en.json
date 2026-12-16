@@ -964,6 +964,7 @@
   "core.kinds.usb_stick.description": "The USB stick the server runs from instead of a system disk: which pool keeps the server's own data, who administers the server, which system image it starts, and whether the stick has everything it should.",
   "core.kinds.usb_stick.actions.use_pool.description": "Moves everything the server has to remember to a pool: Racksail's settings and users, its logs, and what its services and apps keep outside their own volumes. The pool's other files stay as they are. The server restarts for it, which takes a few minutes, or longer when there is much to move. If it doesn't work, the data stays where it was.",
   "core.kinds.usb_stick.actions.bring_back.description": "For a new stick that takes the place of one that broke or was written anew: writes the settings of the server whose data is on a pool to the stick, and restarts as that server, with its name, network, users, shares and apps. What was set up on the new stick until then is gone.",
+  "core.kinds.usb_stick.actions.make_spare.description": "Erases another USB stick and makes one of it that starts this server too, with the image the server's own stick starts, its settings and the newest encrypted copy of the panel's. The server goes on with its own stick. Make the spare one again after Racksail was updated, since an older Racksail can't read what a newer one has written. It takes a few minutes, and the stick can be pulled out afterwards.",
   "core.kinds.usb_stick.actions.check_image.description": "Looks for a system image with newer updates from Debian, or with a newer Racksail, than the one the server runs, and checks its signature.",
   "core.kinds.usb_stick.actions.install_image.description": "Downloads what the stick lacks of the image, checks it, and writes it to the stick beside the one the server runs. Nothing changes until the server restarts: it tries the new image then, and goes back to the one before by itself if it doesn't work.",
   "core.kinds.usb_stick.actions.restart.description": "Restarts the server, which takes a minute or two. Everything it serves stops until then. With a new image on the stick it tries that one, and goes back to the one before by itself if it doesn't work.",
@@ -1460,6 +1461,7 @@
   "core.kinds.usb_stick.actions.use_pool.fields.pool": "Pool",
   "core.kinds.usb_stick.actions.use_pool.fields.instead": "Set another server's data aside",
   "core.kinds.usb_stick.actions.bring_back.fields.pool": "Pool",
+  "core.kinds.usb_stick.actions.make_spare.fields.stick": "USB stick",
   "core.kinds.usb_stick.actions.check_image.output.available": "Image available",
   "core.kinds.usb_stick.actions.check_image.output.available.built": "Debian from",
   "core.kinds.usb_stick.actions.check_image.output.available.channel": "Channel",
@@ -1718,6 +1720,7 @@
   "core.kinds.usb_stick.actions.use_pool.help.pool": "The pool to keep the server's own data on",
   "core.kinds.usb_stick.actions.use_pool.help.instead": "When the pool has the data of another server that ran from a USB stick, give that another name and go on as this server; such a pool is refused otherwise",
   "core.kinds.usb_stick.actions.bring_back.help.pool": "The pool with the server's data",
+  "core.kinds.usb_stick.actions.make_spare.help.stick": "Its name under /dev/disk/by-id, as the list of USB sticks has it",
   "core.kinds.usb_stick.actions.install_image.help.keepRacksail": "Take only the image's Debian system",
   "core.kinds.usb_stick.actions.install_image.help.version": "The image the last check found; empty takes it",
   "core.kinds.user.actions.update_profile.help.email": "Where notifications go",
@@ -1746,6 +1749,7 @@
   "core.kinds.notification_channel.placeholders.quietHours.start": "22:00",
   "core.kinds.notification_channel.placeholders.type": "ntfy",
   "core.kinds.smtp_relay.actions.test.placeholders.to": "you@example.com",
+  "core.kinds.usb_stick.actions.make_spare.placeholders.stick": "usb-SanDisk_Ultra_4C530001-0:0",
   "core.kinds.usb_stick.actions.install_image.placeholders.version": "1.2.3+20261222",
   "core.kinds.webhook.placeholders.url": "https://hooks.example.com/racksail"
 }

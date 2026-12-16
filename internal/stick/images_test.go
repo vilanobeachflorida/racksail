@@ -207,6 +207,9 @@ func TestAnImageProvesItself(t *testing.T) {
 	if _, err := p.act("install_image", stick.UseImageInput{}); !stick.ErrTrial.Is(err) {
 		t.Errorf("installing another during the trial: %v", err)
 	}
+	if _, err := p.act("make_spare", stick.MakeSpareInput{Stick: "usb-other"}); !stick.ErrTrial.Is(err) {
+		t.Errorf("making a spare stick during the trial: %v", err)
+	}
 	p.broken = nil
 	p.turn(time.Minute)
 	if st := p.status(); st.Trial || st.Previous != "1.0.0+20261215" {

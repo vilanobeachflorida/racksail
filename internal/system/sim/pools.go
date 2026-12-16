@@ -1958,6 +1958,7 @@ func (m *Machine) RemoveDisk(name string) error {
 	paths := []string{d.Path}
 	for _, p := range d.Partitions {
 		paths = append(paths, p.Path)
+		m.forgetSpare(p.Path)
 	}
 	// An encrypted volume on the disk goes with it.
 	for cname, v := range m.crypts {

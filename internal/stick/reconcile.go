@@ -53,6 +53,8 @@ func (r reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest)
 		return r.planUsePool(ctx, req)
 	case "bring_back":
 		return r.planBringBack(ctx, req)
+	case "make_spare":
+		return r.planMakeSpare(ctx, req)
 	case "check_image":
 		return reconcile.ActionPlan{}, nil
 	case "install_image":

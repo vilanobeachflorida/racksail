@@ -195,6 +195,8 @@ POST /v1/ops/LookupPublicAddress in ?Racksail-Owner ?check family!
 POST /v1/ops/LookupPublicAddress out address carrierNat error source
 POST /v1/ops/LookupUser in ?Racksail-Owner ?check name!
 POST /v1/ops/LookupUser out exists! user user.comment user.gid! user.groups user.home! user.locked user.name! user.shell! user.subIds user.subIds.count! user.subIds.start! user.system user.uid!
+POST /v1/ops/MakeSpareStick in ?Racksail-Owner ?check disk!
+POST /v1/ops/MakeSpareStick out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/MountInstalledSystem in ?Racksail-Owner ?check devices! esp subvolumes! subvolumes[].data subvolumes[].mount! subvolumes[].name! subvolumes[].noCow
 POST /v1/ops/MountInstalledSystem out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/MoveServerData in ?Racksail-Owner ?check instead mount pool!

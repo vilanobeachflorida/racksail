@@ -187,6 +187,7 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 
 		// What a server that runs from a USB stick asks for.
 		"listUSBStickPools":  {},
+		"listUSBStickSpares": {},
 		"setUSBStickLogin":   {body: map[string]any{"username": "anna", "password": "correct horse battery"}},
 		"listUSBStickCopies": {}, "downloadUSBStickCopy": {},
 		"uploadUSBStickCopy":  {body: "a copy"},

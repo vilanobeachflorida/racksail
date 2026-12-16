@@ -32,6 +32,7 @@ import { FirstData, MoveData } from "./data";
 import { LoginForm } from "./login";
 import { m } from "./messages";
 import { TurnOnButton } from "./pools";
+import { SpareStick } from "./spare";
 import { type Restart, Waiting } from "./waiting";
 
 const here = "/settings/usb-stick";
@@ -249,6 +250,14 @@ function StickSettings() {
               >
                 <Copies stick={stick.data} canChange={canChange} />
               </Section>
+              {canChange ? (
+                <Section
+                  title={intl.formatMessage(m("stick.spareTitle"))}
+                  description={intl.formatMessage(m("stick.spareHelp"))}
+                >
+                  <SpareStick stick={stick.data} />
+                </Section>
+              ) : null}
             </>
           ) : null}
         </>
@@ -273,7 +282,7 @@ function StickSettings() {
 /**
  * What a server that runs from a USB stick has besides every other: where
  * its own data is, how its stick is doing, the login of whoever administers
- * it, and the copy of the panel's settings on the stick.
+ * it, the copy of the panel's settings on the stick, and a spare stick.
  */
 export default function StickSettingsScreen() {
   return (

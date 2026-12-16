@@ -42306,6 +42306,22 @@
         ],
         "type": "object"
       },
+      "MakeSpareInput": {
+        "additionalProperties": false,
+        "properties": {
+          "stick": {
+            "description": "The stick's name under /dev/disk/by-id, as the list of sticks has it",
+            "examples": [
+              "usb-SanDisk_Ultra_4C530001-0:0"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "stick"
+        ],
+        "type": "object"
+      },
       "Manifest": {
         "additionalProperties": false,
         "properties": {
@@ -64844,6 +64860,77 @@
         },
         "required": [
           "sources"
+        ],
+        "type": "object"
+      },
+      "SpareChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "What the make_spare action calls the stick",
+            "examples": [
+              "usb-SanDisk_Ultra_4C530001-0:0"
+            ],
+            "type": "string"
+          },
+          "labels": {
+            "description": "The names of the file systems on it, which are erased",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "model": {
+            "description": "The stick's model",
+            "examples": [
+              "SanDisk Ultra"
+            ],
+            "type": "string"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/StickProblem",
+            "description": "Why it can't"
+          },
+          "serial": {
+            "description": "The stick's serial number",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "The stick's size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "usable": {
+            "description": "Whether it can become a spare stick",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "sizeBytes",
+          "usable"
+        ],
+        "type": "object"
+      },
+      "SparesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "sticks": {
+            "description": "The USB sticks that are plugged in, without the one the server runs from",
+            "items": {
+              "$ref": "#/components/schemas/SpareChoice"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "sticks"
         ],
         "type": "object"
       },
@@ -110364,6 +110451,50 @@
         "x-racksail-step-up": true
       }
     },
+    "/api/v1/core/usb-stick/spares": {
+      "get": {
+        "description": "On a server that runs from a USB stick, lists the others that are plugged in: whether each can become a spare stick for this server, why not, and what is on it, which goes. The make_spare action makes one.",
+        "operationId": "listUSBStickSpares",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SparesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the USB sticks that could become a spare one",
+        "tags": [
+          "USB stick"
+        ],
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "spares",
+        "x-racksail-permission": "core.usb_stick.read",
+        "x-racksail-risk": "read"
+      }
+    },
     "/api/v1/core/usb-stick/{id}": {
       "delete": {
         "description": "Deletes the USB stick and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
@@ -111051,6 +111182,101 @@
         "x-racksail-operation": "keep_image",
         "x-racksail-permission": "core.usb_stick.keep_image",
         "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/core/usb-stick/{id}/actions/make_spare": {
+      "post": {
+        "description": "Erases another USB stick and makes one of it that starts this server too, with the image the server's own stick starts, its settings and the newest encrypted copy of the panel's. The server goes on with its own stick. Make the spare one again after Racksail was updated, since an older Racksail can't read what a newer one has written. It takes a few minutes, and the stick can be pulled out afterwards. It runs as a job: the answer is 202 with the change set, whose job reports progress.",
+        "operationId": "makeSpareCoreUsbStick",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeSpareInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Make a second stick that starts this server",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-long": true,
+        "x-racksail-operation": "make_spare",
+        "x-racksail-permission": "core.usb_stick.make_spare",
+        "x-racksail-risk": "high"
       }
     },
     "/api/v1/core/usb-stick/{id}/actions/restart": {

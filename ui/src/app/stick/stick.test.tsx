@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stepIds } from "@/app/onboarding/api";
@@ -6,10 +6,10 @@ import type { PanelSession } from "@/lib/api/session";
 import type { Job } from "@/lib/changes";
 import { shellMessages } from "@/lib/i18n";
 import { axeTimeout, axeViolations } from "@/test/axe";
-import { fakeApi, json, renderShell } from "@/test/render";
+import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { page } from "../identity/page";
-import type { PoolChoice, Stick, StickStatus } from "./api";
+import type { PoolChoice, SpareChoice, Stick, StickStatus } from "./api";
 
 const id = "usbstick_01jq0000000000000000000001";
 
@@ -83,10 +83,12 @@ function open(
     now = stick(),
     states = { storage: "on", backups: "on" },
     can,
+    live,
   }: {
     now?: Stick;
     states?: Parameters<typeof renderShell>[0]["states"];
     can?: (permission: string) => boolean;
+    live?: Parameters<typeof renderShell>[0]["live"];
   } = {},
 ) {
   return renderShell({
@@ -100,6 +102,7 @@ function open(
       "GET /api/v1/core/usb-stick": () => json({ items: [now] }),
       "GET /api/v1/core/usb-stick/pools": () => json({ pools: [tank, old] }),
       "GET /api/v1/core/usb-stick/copies": () => json({ copies: [] }),
+      "GET /api/v1/core/usb-stick/spares": () => json({ sticks: [] }),
       [`POST /api/v1/changesets/${changeSet().id}/apply`]: () => {
         applied++;
         return json({ ...changeSet(), state: "applying", dryRun: false, job: "job_01" });
@@ -109,6 +112,7 @@ function open(
     path,
     states,
     ...(can ? { can } : {}),
+    ...(live ? { live } : {}),
     session: session(now.status?.data === "pool" ? "pool" : "memory"),
   });
 }
@@ -121,6 +125,17 @@ function action(sent: unknown[], title: string) {
     sent.push(text === "" ? undefined : JSON.parse(text));
     return json(changeSet({ title, changes: [] }));
   };
+}
+
+/** Applies the change that is previewed, which asks for the name of what it erases. */
+async function agree(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+  const sure = await screen.findByRole("alertdialog");
+  const yes = within(sure).getByRole("button", { name: "Make a spare" });
+  expect(yes).toBeDisabled();
+  await user.type(within(sure).getByRole("textbox"), name);
+  await user.click(yes);
 }
 
 let loaded: string[] = [];
@@ -486,6 +501,95 @@ describe("the USB stick's page", () => {
     await user.click(within(data).getByRole("button", { name: "Move the data to fast" }));
     await screen.findByRole("dialog");
     expect(sent).toEqual([{ pool: "pool_05" }]);
+  });
+
+  it("makes a spare stick of another one, and says when it can be pulled out", {
+    timeout: axeTimeout(1),
+  }, async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    let job: Partial<Job> = { id: "job_01", state: "running" };
+    const sticks: SpareChoice[] = [
+      {
+        id: "usb-SanDisk_Ultra_01-0:0",
+        model: "SanDisk Ultra",
+        sizeBytes: 32e9,
+        labels: ["PHOTOS"],
+        usable: true,
+      },
+      {
+        id: "usb-Generic_Flash_02-0:0",
+        sizeBytes: 1e9,
+        usable: false,
+        problem: { code: "stick.spare_small", message: "The stick Flash is too small." },
+      },
+    ];
+    const { live, sources } = fakeLive();
+    const { container } = open(
+      "/settings/usb-stick",
+      {
+        "GET /api/v1/core/usb-stick/spares": () => json({ sticks }),
+        [`POST /api/v1/core/usb-stick/${id}/actions/make_spare`]: action(sent, "Make a spare"),
+        "GET /api/v1/jobs/job_01": () => json(job),
+        "GET /api/v1/jobs/job_01/logs": () => json({ lines: [] }),
+      },
+      { now: kept(), live },
+    );
+    const card = await screen.findByRole("region", { name: "Spare stick" });
+    const make = await within(card).findByRole("button", { name: "Make a spare stick" });
+    expect(make).toBeDisabled();
+    expect(within(card).getByRole("radio", { name: /^usb-Generic_Flash/ })).toBeDisabled();
+    expect(within(card).getByText(/The stick Flash is too small/)).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+    await user.click(within(card).getByRole("radio", { name: /^SanDisk Ultra.*PHOTOS/ }));
+    await user.click(make);
+    await agree(user, "SanDisk Ultra");
+    expect(sent).toEqual([{ stick: "usb-SanDisk_Ultra_01-0:0" }]);
+
+    expect(
+      await within(card).findByRole("progressbar", { name: "The server writes the spare stick" }),
+    ).toBeInTheDocument();
+    expect(within(card).queryByRole("radio")).toBeNull();
+    job = { ...job, state: "succeeded" };
+    const stream = () => sources.find((s) => s.url.includes("job_01") && !s.closed);
+    await waitFor(() => expect(stream()).toBeDefined());
+    act(() => stream()?.emit("job", job));
+    expect(await within(card).findByText("The spare stick is ready")).toBeInTheDocument();
+    // Another one can be made right away.
+    expect(await within(card).findAllByRole("radio")).toHaveLength(2);
+  });
+
+  it("says what a spare stick needs, and why one isn't ready", async () => {
+    const user = userEvent.setup();
+    const none = open("/settings/usb-stick", {}, { now: kept() });
+    expect(await screen.findByText("No other USB stick is plugged in")).toBeInTheDocument();
+    none.unmount();
+    const away = open("/settings/usb-stick", {}, { now: kept({ present: false }) });
+    expect(
+      await screen.findByText("The server's own stick has to be plugged in to make a spare one."),
+    ).toBeInTheDocument();
+    away.unmount();
+    open(
+      "/settings/usb-stick",
+      {
+        "GET /api/v1/core/usb-stick/spares": () =>
+          json({ sticks: [{ id: "usb-Ultra_01-0:0", sizeBytes: 32e9, usable: true }] }),
+        [`POST /api/v1/core/usb-stick/${id}/actions/make_spare`]: action([], "Make a spare"),
+        "GET /api/v1/jobs/job_01": () =>
+          json({
+            id: "job_01",
+            state: "failed",
+            error: { code: "agent.conflict", message: "A USB stick was pulled out." },
+          }),
+        "GET /api/v1/jobs/job_01/logs": () => json({ lines: [] }),
+      },
+      { now: kept() },
+    );
+    await user.click(await screen.findByRole("radio", { name: /^usb-Ultra_01/ }));
+    await user.click(screen.getByRole("button", { name: "Make a spare stick" }));
+    await agree(user, "usb-Ultra_01-0:0");
+    expect(await screen.findByText("The spare stick isn't ready")).toBeInTheDocument();
+    expect(screen.getByText(/A USB stick was pulled out/)).toBeInTheDocument();
   });
 
   it("says when the stick is away, and when changes wait for it", async () => {

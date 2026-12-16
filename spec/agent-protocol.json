@@ -21176,6 +21176,19 @@
         ],
         "type": "object"
       },
+      "SpareStickInput": {
+        "additionalProperties": false,
+        "properties": {
+          "disk": {
+            "description": "The stick's path under /dev/disk/by-id, which stays the same when others are plugged in",
+            "type": "string"
+          }
+        },
+        "required": [
+          "disk"
+        ],
+        "type": "object"
+      },
       "SpinDownDisk": {
         "additionalProperties": false,
         "properties": {
@@ -35350,6 +35363,119 @@
           }
         },
         "summary": "Describe a user",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/MakeSpareStick": {
+      "post": {
+        "description": "On a server that runs from a USB stick and keeps its own data on a pool, erases another USB stick and makes one of it that starts this server too: with the image its own stick starts, the server's settings and the newest encrypted copy of the panel's. Everything is read back before it counts. It refuses disks that aren't plugged in by USB, sticks that are in use or belong to a pool, and Unraid's. The server's own stick must be plugged in.",
+        "operationId": "MakeSpareStick",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpareStickInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Make a spare stick for the server",
         "tags": [
           "core"
         ]

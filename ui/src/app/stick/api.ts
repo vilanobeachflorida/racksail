@@ -10,6 +10,7 @@ export type Stick = Schemas["CoreUsbStick"];
 export type StickStatus = Schemas["USBStickStatus"];
 export type PoolChoice = Schemas["PoolChoice"];
 export type PanelCopy = Schemas["PanelCopy"];
+export type SpareChoice = Schemas["SpareChoice"];
 
 export const stickKey = ["usb-stick"] as const;
 
@@ -36,6 +37,21 @@ export function useStickPools(enabled: boolean) {
     queryFn: async (): Promise<PoolChoice[]> =>
       (await unwrap(api.GET("/api/v1/core/usb-stick/pools"))).pools ?? [],
     enabled,
+  });
+}
+
+// How often the page looks for sticks that were plugged in or pulled out.
+const lookEvery = 5000;
+
+/** The USB sticks beside the one the server runs from. */
+export function useSpares(enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...stickKey, "spares"],
+    queryFn: async (): Promise<SpareChoice[]> =>
+      (await unwrap(api.GET("/api/v1/core/usb-stick/spares"))).sticks ?? [],
+    enabled,
+    refetchInterval: lookEvery,
   });
 }
 

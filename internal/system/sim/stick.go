@@ -396,7 +396,7 @@ func (m *Machine) forgetMemory() error {
 		admin, placed = cfg.Admin, cfg.Pool != nil
 	}
 	for p := range m.files {
-		if isUnder(p, usb.StickDir) || isUnder(p, system.DataDisksDir) || placed && (usb.OnPool(p) || isUnder(p, usb.DataDir)) || usb.Kept(p, admin) {
+		if isUnder(p, usb.StickDir) || isUnder(p, spareFiles) || isUnder(p, system.DataDisksDir) || placed && (usb.OnPool(p) || isUnder(p, usb.DataDir)) || usb.Kept(p, admin) {
 			continue
 		}
 		delete(m.files, p)

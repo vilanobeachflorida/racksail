@@ -6000,6 +6000,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/core/usb-stick/spares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the USB sticks that could become a spare one
+         * @description On a server that runs from a USB stick, lists the others that are plugged in: whether each can become a spare stick for this server, why not, and what is on it, which goes. The make_spare action makes one.
+         */
+        get: operations["listUSBStickSpares"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/core/usb-stick/{id}": {
         parameters: {
             query?: never;
@@ -6122,6 +6142,26 @@ export interface paths {
          * @description An image that someone picks in the menu the stick starts with runs once, and the next start uses the other one again. This has the stick start the picked image from now on, and the panel goes on with the settings it has now. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
          */
         post: operations["keepImageCoreUsbStick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/{id}/actions/make_spare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a second stick that starts this server
+         * @description Erases another USB stick and makes one of it that starts this server too, with the image the server's own stick starts, its settings and the newest encrypted copy of the panel's. The server goes on with its own stick. Make the spare one again after Racksail was updated, since an older Racksail can't read what a newer one has written. It takes a few minutes, and the stick can be pulled out afterwards. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["makeSpareCoreUsbStick"];
         delete?: never;
         options?: never;
         head?: never;
@@ -39259,6 +39299,13 @@ export interface components {
             /** @description The maintainer's name */
             name: string;
         };
+        MakeSpareInput: {
+            /**
+             * @description The stick's name under /dev/disk/by-id, as the list of sticks has it
+             * @example usb-SanDisk_Ultra_4C530001-0:0
+             */
+            stick: string;
+        };
         Manifest: {
             /** @description What it offers to other modules and needs from them */
             capabilities?: components["schemas"]["Capabilities"];
@@ -49815,6 +49862,35 @@ export interface components {
         SourcesOutputBody: {
             /** @description The kinds of servers migrations import from */
             sources: components["schemas"]["MigrationSourceInfo"][] | null;
+        };
+        SpareChoice: {
+            /**
+             * @description What the make_spare action calls the stick
+             * @example usb-SanDisk_Ultra_4C530001-0:0
+             */
+            id: string;
+            /** @description The names of the file systems on it, which are erased */
+            labels?: string[] | null;
+            /**
+             * @description The stick's model
+             * @example SanDisk Ultra
+             */
+            model?: string;
+            /** @description Why it can't */
+            problem?: components["schemas"]["StickProblem"];
+            /** @description The stick's serial number */
+            serial?: string;
+            /**
+             * Format: int64
+             * @description The stick's size, in bytes
+             */
+            sizeBytes: number;
+            /** @description Whether it can become a spare stick */
+            usable: boolean;
+        };
+        SparesOutputBody: {
+            /** @description The USB sticks that are plugged in, without the one the server runs from */
+            sticks: components["schemas"]["SpareChoice"][] | null;
         };
         SshKeysOutputBody: {
             /** @description The SSH public keys */
@@ -72590,6 +72666,35 @@ export interface operations {
             };
         };
     };
+    listUSBStickSpares: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SparesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getCoreUsbStick: {
         parameters: {
             query?: {
@@ -72940,6 +73045,57 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    makeSpareCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The USB stick's ID, which starts with usb_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakeSpareInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;

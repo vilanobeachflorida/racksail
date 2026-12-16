@@ -131,7 +131,7 @@ func TestMake(t *testing.T) {
 		return "", nil
 	}
 	settings := testSettings(t, "nas")
-	s, err := Make(t.Context(), m.sys, NewStick{Disk: "/dev/sdb", Image: i, From: "/srv/image", Settings: settings})
+	s, err := Make(t.Context(), m.sys, NewStick{Disk: "/dev/sdb", Image: i, From: []string{"/srv/image"}, Settings: settings})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestMake(t *testing.T) {
 		t.Errorf("ran\n%s\nnot\n%s", strings.Join(steps, "\n"), strings.Join(want, "\n"))
 	}
 	for _, disk := range []string{"sdb", "/dev/../sdb", "/dev/sdb2x", "/dev/disk/by-id/usb"} {
-		if _, err := Make(t.Context(), m.sys, NewStick{Disk: disk, Image: i, From: "/srv/image"}); !errors.Is(err, system.ErrInvalid) {
+		if _, err := Make(t.Context(), m.sys, NewStick{Disk: disk, Image: i, From: []string{"/srv/image"}}); !errors.Is(err, system.ErrInvalid) {
 			t.Errorf("a stick was made of %q: %v", disk, err)
 		}
 	}

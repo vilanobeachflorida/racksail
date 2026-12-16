@@ -280,7 +280,7 @@ func newUSBStickCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			stick := usb.NewStick{Disk: args[0], Image: image, From: dir, SizeBytes: size << 20}
+			stick := usb.NewStick{Disk: args[0], Image: image, From: []string{dir}, SizeBytes: size << 20}
 			if strings.HasPrefix(args[0], "/dev/") {
 				_, err = usb.Make(cmd.Context(), sys, stick)
 				return err

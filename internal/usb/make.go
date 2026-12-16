@@ -117,9 +117,9 @@ type NewStick struct {
 	// Disk is the stick as a whole, such as /dev/sdb. Everything on it is
 	// lost.
 	Disk string
-	// Image is the image it starts, whose files are in the folder From.
+	// Image is the image it starts, whose files are in the folders From.
 	Image Image
-	From  string
+	From  []string
 	// Settings are the server's, packed. A stick without any starts as a
 	// new server.
 	Settings []byte
@@ -153,7 +153,7 @@ func Make(ctx context.Context, sys *system.Backend, n NewStick) (*Stick, error) 
 	if err := s.PutStart(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.PutImage(ctx, n.Image, n.From); err != nil {
+	if err := s.PutImage(ctx, n.Image, n.From...); err != nil {
 		return nil, err
 	}
 	if len(n.Settings) > 0 {

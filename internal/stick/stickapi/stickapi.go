@@ -46,6 +46,12 @@ type poolsOutput struct {
 	}
 }
 
+type sparesOutput struct {
+	Body struct {
+		Sticks []stick.SpareChoice `json:"sticks" doc:"The USB sticks that are plugged in, without the one the server runs from"`
+	}
+}
+
 type loginInput struct {
 	api.KeyedParams
 	Body stick.ServerLogin
@@ -66,6 +72,23 @@ func register(a huma.API, svc *modules.Services) {
 		}
 		out := &poolsOutput{}
 		out.Body.Pools, err = s.Pools(ctx)
+		return out, err
+	})
+
+	op = huma.Operation{
+		OperationID: "listUSBStickSpares", Method: http.MethodGet, Path: base + "/spares", Tags: tags, Security: api.Protected,
+		Summary: "List the USB sticks that could become a spare one",
+		Description: "On a server that runs from a USB stick, lists the others that are plugged in: whether each can become a spare stick for this server, why not, and " +
+			"what is on it, which goes. The make_spare action makes one.",
+	}
+	api.Describe(&op, api.Info{Kind: stick.Kind.Name(), Operation: "spares", Permission: string(PermRead), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, _ *struct{}) (*sparesOutput, error) {
+		s, err := service(ctx, svc, PermRead)
+		if err != nil {
+			return nil, err
+		}
+		out := &sparesOutput{}
+		out.Body.Sticks, err = s.Spares(ctx)
 		return out, err
 	})
 

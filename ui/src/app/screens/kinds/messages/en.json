@@ -99,6 +99,7 @@
   "core.kinds.usb_stick.nouns": "USB sticks",
   "core.kinds.usb_stick.actions.use_pool.title": "Keep the server's data on a pool",
   "core.kinds.usb_stick.actions.bring_back.title": "Bring a server back",
+  "core.kinds.usb_stick.actions.make_spare.title": "Make a spare stick",
   "core.kinds.usb_stick.actions.check_image.title": "Look for a new image",
   "core.kinds.usb_stick.actions.install_image.title": "Put a new image on the stick",
   "core.kinds.usb_stick.actions.restart.title": "Restart the server",

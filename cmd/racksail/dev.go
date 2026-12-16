@@ -140,6 +140,13 @@ type devMachine struct {
 	stick bool
 }
 
+// devSpareStick is plugged in beside the stick a simulated server runs from.
+var devSpareStick = system.Disk{
+	Name: "sdd", Model: "SIM USB 32GB", Serial: "U0002", SizeBytes: 32e9, Transport: "usb", Removable: true,
+	ByID:       system.DiskByIDDir + "/usb-SIM_USB_32GB_U0002-0:0",
+	Partitions: []system.Partition{{Number: 1, SizeBytes: 32e9 - 1<<20, FSType: "exfat", Label: "PHOTOS", UUID: "5E6F-7081"}},
+}
+
 // newDevServer starts the simulated server, the agent and edge sockets and
 // the edge, and builds the panel's core around them. The caller serves the
 // panel's API and closes the server.
@@ -185,8 +192,9 @@ func newDevServerOn(ctx context.Context, cfg config.Config, dataDir string, on d
 			return nil, fmt.Errorf("applying the installer's defaults to the simulated server: %w", err)
 		}
 		if on.stick {
-			// The image on a stick has them already.
-			if err := machine.KeepImage(); err != nil {
+			// The image on a stick has them already. Another stick is there
+			// to make a spare one of.
+			if err := errors.Join(machine.KeepImage(), machine.AddDisk(devSpareStick)); err != nil {
 				machine.Close()
 				return nil, err
 			}

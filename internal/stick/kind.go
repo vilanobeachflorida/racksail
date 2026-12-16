@@ -156,6 +156,12 @@ var Kind = store.Define[USBStickSpec, USBStickStatus](store.KindInfo{
 			"restarts as that server, with its name, network, users, shares and apps. What was set up on the new stick until then is gone.",
 		Risk: store.RiskHigh, Input: BringBackInput{}, Past: "brought_back",
 	}, {
+		Name: "make_spare", Title: "Make a spare stick", ChangeTitle: "Make a spare USB stick", Summary: "Make a second stick that starts this server",
+		Description: "Erases another USB stick and makes one of it that starts this server too, with the image the server's own stick starts, its settings and the newest " +
+			"encrypted copy of the panel's. The server goes on with its own stick. Make the spare one again after Racksail was updated, since an older Racksail " +
+			"can't read what a newer one has written. It takes a few minutes, and the stick can be pulled out afterwards.",
+		Risk: store.RiskHigh, Input: MakeSpareInput{}, Destructive: true, Long: true, Past: "spare_made",
+	}, {
 		Name: "check_image", Title: "Look for a new image", ChangeTitle: "Look for a new system image", Summary: "Look for a newer system image on the server's channel",
 		Description: "Looks through the releases on the channel of the update settings for a system image with newer updates from Debian, or with a newer Racksail, " +
 			"than the one the server runs, and checks its signature.",

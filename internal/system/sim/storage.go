@@ -954,8 +954,11 @@ func (s simMounts) Mount(ctx context.Context, mt system.Mount) error {
 		// the link it was reached through.
 		mt.Source = kernelPath
 	}
-	if mt.FSType == "squashfs" {
+	switch mt.FSType {
+	case "squashfs":
 		m.unpack(mt.Source, target)
+	case "vfat":
+		m.showSpare(mt.Source, target)
 	}
 	mt.Options = slices.Clone(mt.Options)
 	m.mounts = append(m.mounts, mt)
@@ -991,6 +994,9 @@ func (s simMounts) Unmount(ctx context.Context, target string) error {
 				if upper, ok := strings.CutPrefix(o, "upperdir="); ok {
 					m.moveBelow(target, upper)
 				}
+			}
+			if mt.FSType == "vfat" {
+				m.hideSpare(mt.Source, target)
 			}
 			return nil
 		}
@@ -1418,6 +1424,13 @@ func (s simDisks) Format(ctx context.Context, spec system.FormatSpec) error {
 	}
 	// Every device of a multi-device Btrfs filesystem carries its UUID.
 	uuid := m.fsUUID(spec.Devices[0], spec.Type, spec.Label)
+	if spec.Type == "vfat" && spec.Label == system.StickLabel {
+		_, p := m.findDevice(spec.Devices[0])
+		if p == nil {
+			return invalid("%s isn't a partition", spec.Devices[0])
+		}
+		m.clearSpare(p.Path)
+	}
 	for _, dev := range spec.Devices {
 		m.setDeviceFS(dev, spec.Type, spec.Label, uuid)
 		if a := m.arrayOfDevice(dev); a != nil {

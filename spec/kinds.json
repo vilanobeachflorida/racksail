@@ -17612,6 +17612,17 @@
           "hasInput": true
         },
         {
+          "name": "make_spare",
+          "title": "Make a spare stick",
+          "summary": "Make a second stick that starts this server",
+          "description": "Erases another USB stick and makes one of it that starts this server too, with the image the server's own stick starts, its settings and the newest encrypted copy of the panel's. The server goes on with its own stick. Make the spare one again after Racksail was updated, since an older Racksail can't read what a newer one has written. It takes a few minutes, and the stick can be pulled out afterwards.",
+          "risk": "high",
+          "event": "core.usb_stick.spare_made",
+          "long": true,
+          "destructive": true,
+          "hasInput": true
+        },
+        {
           "name": "check_image",
           "title": "Look for a new image",
           "summary": "Look for a newer system image on the server's channel",
@@ -17664,6 +17675,7 @@
         "core.usb_stick.drifted",
         "core.usb_stick.moved",
         "core.usb_stick.brought_back",
+        "core.usb_stick.spare_made",
         "core.usb_stick.checked",
         "core.usb_stick.image_installed",
         "core.usb_stick.restarting",
@@ -18024,6 +18036,23 @@
               "type": "string"
             }
           },
+          "type": "object"
+        },
+        "make_spare": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "stick": {
+              "description": "The stick's name under /dev/disk/by-id, as the list of sticks has it",
+              "examples": [
+                "usb-SanDisk_Ultra_4C530001-0:0"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "stick"
+          ],
           "type": "object"
         },
         "use_pool": {
