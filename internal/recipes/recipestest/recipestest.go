@@ -24,7 +24,7 @@ import (
 // with the day their tests run, and make check never fails on its own.
 // Wording for a version whose end comes later names the day, which stays
 // true past it. The catalog workflow's daily end-of-life job moves it to
-// the day it runs and writes the items again, and proposes the change when
+// the day it runs, writes the items again, and puts the change on main when
 // a version's end came since, so the items then say so.
 const ItemsAsOf = "2026-11-23"
 
