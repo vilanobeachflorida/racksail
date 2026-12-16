@@ -12,6 +12,7 @@ import (
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 )
 
 // vendorKey is a signing key made for one test, with its armored public
@@ -27,6 +28,12 @@ func newVendorKey(t *testing.T, name string) vendorKey {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return vendorKey{entity: e, public: publish(t, e)}
+}
+
+// publish is a key's public half as its vendor publishes it, armored.
+func publish(t *testing.T, e *openpgp.Entity) []byte {
+	t.Helper()
 	var b bytes.Buffer
 	w, err := armor.Encode(&b, openpgp.PublicKeyType, nil)
 	if err != nil {
@@ -36,17 +43,22 @@ func newVendorKey(t *testing.T, name string) vendorKey {
 		t.Fatal(err)
 	}
 	w.Close()
-	return vendorKey{entity: e, public: b.Bytes()}
+	return b.Bytes()
 }
 
 func (k vendorKey) sign(t *testing.T, data []byte, armored bool) []byte {
 	t.Helper()
+	return k.signWith(t, data, armored, nil)
+}
+
+func (k vendorKey) signWith(t *testing.T, data []byte, armored bool, config *packet.Config) []byte {
+	t.Helper()
 	var b bytes.Buffer
 	var err error
 	if armored {
-		err = openpgp.ArmoredDetachSign(&b, k.entity, bytes.NewReader(data), nil)
+		err = openpgp.ArmoredDetachSign(&b, k.entity, bytes.NewReader(data), config)
 	} else {
-		err = openpgp.DetachSign(&b, k.entity, bytes.NewReader(data), nil)
+		err = openpgp.DetachSign(&b, k.entity, bytes.NewReader(data), config)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +89,73 @@ func TestVerifySignature(t *testing.T) {
 	}
 	if err := VerifySignature([]byte("not a key"), bytes.NewReader(data), vendor.sign(t, data, true)); !errors.Is(err, ErrInvalid) {
 		t.Errorf("garbage key: %v", err)
+	}
+}
+
+// TestSignaturesOutliveTheirKeys signs releases with a key that has expired
+// since, as vendors let theirs: one it signed while it was valid still
+// verifies, and one it signed later doesn't, nor one that was changed, whose
+// signature expired too, or whose key was revoked.
+func TestSignaturesOutliveTheirKeys(t *testing.T) {
+	const day = 24 * time.Hour
+	made := time.Now().Add(-1000 * day)
+	on := func(days int, valid uint32) *packet.Config {
+		return &packet.Config{
+			Time:      func() time.Time { return made.Add(time.Duration(days) * day) },
+			Algorithm: packet.PubKeyAlgoEdDSA, KeyLifetimeSecs: valid * 86400,
+		}
+	}
+	for _, c := range []struct {
+		name            string
+		primary, subkey uint32
+	}{
+		{"the key itself", 400, 0},
+		{"a subkey for signing", 0, 400},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, err := openpgp.NewEntity("vendor", "", "vendor@vendor.test", on(0, c.primary))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.subkey > 0 {
+				if err := e.AddSigningSubkey(on(1, c.subkey)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			vendor := vendorKey{entity: e, public: publish(t, e)}
+			// Only what was published says when the key expires, so it can
+			// sign after that too.
+			e.PrimaryIdentity().SelfSignature.KeyLifetimeSecs = nil
+			for i := range e.Subkeys {
+				e.Subkeys[i].Sig.KeyLifetimeSecs = nil
+			}
+			data := []byte("mysql-8.4.6-linux.tar.xz contents")
+			for _, armored := range []bool{true, false} {
+				sig := vendor.signWith(t, data, armored, on(100, 0))
+				if err := VerifySignature(vendor.public, bytes.NewReader(data), sig); err != nil {
+					t.Errorf("armored=%v: signed before the key expired: %v", armored, err)
+				}
+				if err := VerifySignature(vendor.public, strings.NewReader("tampered"), sig); !errors.Is(err, ErrInvalid) {
+					t.Errorf("armored=%v: tampered data: %v", armored, err)
+				}
+				late := vendor.signWith(t, data, armored, on(500, 0))
+				if err := VerifySignature(vendor.public, bytes.NewReader(data), late); !errors.Is(err, ErrInvalid) {
+					t.Errorf("armored=%v: signed after the key expired: %v", armored, err)
+				}
+			}
+			short := on(100, 0)
+			short.SigLifetimeSecs = 200 * 86400
+			if err := VerifySignature(vendor.public, bytes.NewReader(data), vendor.signWith(t, data, true, short)); !errors.Is(err, ErrInvalid) {
+				t.Errorf("a signature that expired itself: %v", err)
+			}
+			sig := vendor.signWith(t, data, true, on(100, 0))
+			if err := e.RevokeKey(packet.KeySuperseded, "", on(450, 0)); err != nil {
+				t.Fatal(err)
+			}
+			if err := VerifySignature(publish(t, e), bytes.NewReader(data), sig); !errors.Is(err, ErrInvalid) {
+				t.Errorf("a revoked key: %v", err)
+			}
+		})
 	}
 }
 

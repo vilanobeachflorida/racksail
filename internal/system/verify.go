@@ -3,11 +3,16 @@ package system
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	pgperrors "github.com/ProtonMail/go-crypto/openpgp/errors"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
@@ -41,19 +46,57 @@ const (
 // VerifySignature checks a detached OpenPGP signature, armored or binary,
 // of signed against an armored public key ring.
 func VerifySignature(publicKey []byte, signed io.Reader, signature []byte) error {
-	keyring, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(publicKey))
+	keys, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(publicKey))
 	if err != nil {
 		return fmt.Errorf("reading the signing key: %v: %w", err, ErrInvalid)
 	}
-	if bytes.Contains(signature, []byte("-----BEGIN PGP SIGNATURE-----")) {
-		_, err = openpgp.CheckArmoredDetachedSignature(keyring, signed, bytes.NewReader(signature), nil)
-	} else {
-		_, err = openpgp.CheckDetachedSignature(keyring, signed, bytes.NewReader(signature), nil)
-	}
-	if err != nil {
+	if err := CheckSignature(keys, signed, signature); err != nil {
 		return fmt.Errorf("the signature doesn't verify: %v: %w", err, ErrInvalid)
 	}
 	return nil
+}
+
+// CheckSignature checks a detached OpenPGP signature, armored or binary, of
+// signed against a key ring. A key that expired still vouches for what it
+// signed before that: vendors let their keys expire, or renew them in a new
+// copy, and go on publishing the releases they signed with them.
+func CheckSignature(keys openpgp.EntityList, signed io.Reader, signature []byte) error {
+	var body io.Reader = bytes.NewReader(signature)
+	if bytes.Contains(signature, []byte("-----BEGIN PGP SIGNATURE-----")) {
+		block, err := armor.Decode(body)
+		if err != nil {
+			return err
+		}
+		if block.Type != openpgp.SignatureType {
+			return errors.New("it doesn't start with a signature")
+		}
+		body = block.Body
+	}
+	sig, signer, err := openpgp.VerifyDetachedSignature(keys, signed, body, nil)
+	if errors.Is(err, pgperrors.ErrKeyExpired) && signedInTime(keys, signer, sig) {
+		return nil
+	}
+	return err
+}
+
+// signedInTime reports whether the keys behind a signature that matches were
+// valid when it was made, and it and the signatures that bind the keys
+// still are. A revoked key never gets here: that is checked before its age.
+func signedInTime(keys openpgp.EntityList, signer *openpgp.Entity, sig *packet.Signature) bool {
+	now := time.Now()
+	valid := func(key *packet.PublicKey, self *packet.Signature) bool {
+		return self != nil && !self.SigExpired(now) && !key.KeyExpired(self, sig.CreationTime)
+	}
+	self, _ := signer.PrimarySelfSignature()
+	if sig.SigExpired(now) || !valid(signer.PrimaryKey, self) {
+		return false
+	}
+	for _, key := range keys.KeysById(*sig.IssuerKeyId) {
+		if key.Entity == signer && !valid(key.PublicKey, key.SelfSignature) {
+			return false
+		}
+	}
+	return true
 }
 
 var (

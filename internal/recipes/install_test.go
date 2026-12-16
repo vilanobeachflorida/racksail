@@ -17,9 +17,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 	"golang.org/x/crypto/blake2b"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -487,6 +489,28 @@ func TestVerifyDownloads(t *testing.T) {
 	gpg.Signature.Key = "unknown.example"
 	if _, err := v.Verify(ctx, gpg); err == nil {
 		t.Error("a key the panel doesn't know is refused")
+	}
+	// A key that has expired since it signed the file still vouches for it.
+	then := &packet.Config{Time: func() time.Time { return time.Now().AddDate(-2, 0, 0) }, KeyLifetimeSecs: 86400}
+	old, err := openpgp.NewEntity("Old vendor", "", "release@old-vendor.example", then)
+	if err != nil {
+		t.Fatal(err)
+	}
+	armored.Reset()
+	w, _ = armor.Encode(&armored, openpgp.PublicKeyType, nil)
+	old.Serialize(w)
+	w.Close()
+	if err := RegisterSigningKey("old-vendor.example", armored.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	sigBuf.Reset()
+	if err := openpgp.ArmoredDetachSign(&sigBuf, old, bytes.NewReader(payload), then); err != nil {
+		t.Fatal(err)
+	}
+	files["/app.tar.gz.asc"] = sigBuf.Bytes()
+	gpg.Signature.Key = "old-vendor.example"
+	if got, err := v.Verify(ctx, gpg); err != nil || got.Signature != SignatureGPG {
+		t.Errorf("gpg by a key that expired since: %+v, %v", got, err)
 	}
 
 	// Sigstore, by an identity.

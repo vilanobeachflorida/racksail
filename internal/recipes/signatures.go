@@ -21,6 +21,7 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"golang.org/x/crypto/blake2b"
 
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore"
 )
@@ -151,7 +152,7 @@ func (v *Verifier) Verify(ctx context.Context, d Download) (VerifiedDownload, er
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return out, err
 		}
-		err = verifyGPG(keys, f, sig)
+		err = system.CheckSignature(keys, f, sig)
 	case SignatureSigstore:
 		err = v.verifySigstore(ctx, d.Signature.Key, sig, sum.Sum(nil))
 	default:
@@ -239,16 +240,6 @@ func verifyMinisign(keyText string, sigFile []byte, content io.Reader, size int6
 func lastLine(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
 	return lines[len(lines)-1]
-}
-
-func verifyGPG(keys openpgp.EntityList, content io.Reader, sig []byte) error {
-	var err error
-	if bytes.Contains(sig, []byte("-----BEGIN PGP SIGNATURE-----")) {
-		_, err = openpgp.CheckArmoredDetachedSignature(keys, content, bytes.NewReader(sig), nil)
-	} else {
-		_, err = openpgp.CheckDetachedSignature(keys, content, bytes.NewReader(sig), nil)
-	}
-	return err
 }
 
 // verifySigstore checks a Sigstore bundle against the trusted root Racksail
