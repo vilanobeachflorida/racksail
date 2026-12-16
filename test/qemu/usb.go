@@ -25,6 +25,8 @@ type USBRun struct {
 	c     Config
 	m     Machine
 	stick string
+	// pub is the SSH key the harness signs in with.
+	pub string
 	// control is where QEMU takes commands, in a folder of its own since
 	// the paths of sockets have to be short.
 	control string
@@ -112,7 +114,7 @@ func (u *USBRun) pullOut(ctx context.Context, id string) error {
 
 // runUSB starts a server from the image for USB sticks and takes it through
 // what happens to one: its data moves to a pool, it restarts, its stick is
-// pulled out, and its pool is missing.
+// pulled out or breaks, and its pool is missing or lost.
 func runUSB(ctx context.Context, c Config, m Machine, key, pub string) error {
 	control, err := os.MkdirTemp("", "racksail-e2e-")
 	if err != nil {
@@ -120,7 +122,7 @@ func runUSB(ctx context.Context, c Config, m Machine, key, pub string) error {
 	}
 	defer os.RemoveAll(control)
 	u := &USBRun{
-		c: c, m: m, stick: filepath.Join(c.Work, "stick.img"), control: filepath.Join(control, "qmp"), logs: filepath.Join(c.Work, "logs"),
+		c: c, m: m, stick: filepath.Join(c.Work, "stick.img"), pub: pub, control: filepath.Join(control, "qmp"), logs: filepath.Join(c.Work, "logs"),
 		ssh: SSH{Key: key, Port: m.SSHPort, User: stickUser}, panel: fmt.Sprintf("https://127.0.0.1:%d", m.PanelPort), hostname: "racksail-usb",
 	}
 	log.Printf("writing %s to a stick of %d GB", filepath.Base(c.USBImage), c.StickSizeGB)
@@ -156,9 +158,16 @@ func runUSB(ctx context.Context, c Config, m Machine, key, pub string) error {
 			step{"it gets an image that doesn't work", u.brokenUpdate},
 			step{"it goes back to its first image", u.goBack})
 	}
+	steps = append(steps, step{"it starts from a spare stick", u.spareStick})
+	if c.USBPool != "zfs" {
+		// A new stick has no ZFS yet, which a server this small can't
+		// compile in its memory.
+		steps = append(steps, step{"it comes back on a new stick", u.newStick})
+	}
 	steps = append(steps,
 		step{"its pool is missing and comes back", u.missingPool},
-		step{"its pool lacks a disk", u.missingDisk})
+		step{"its pool lacks a disk", u.missingDisk},
+		step{"its settings come back from a copy, onto new disks", u.fromCopy})
 	for _, step := range steps {
 		started := time.Now()
 		log.Print(step.what)
@@ -346,12 +355,17 @@ func (u *USBRun) answers(ctx context.Context) error {
 	return WaitForSetUp(ctx, u.panel, 2*time.Second)
 }
 
-func (u *USBRun) newServer(ctx context.Context) error {
+// allDisks are the numbers of the machine's disks.
+func (u *USBRun) allDisks() []int {
 	var all []int
 	for i := range u.m.Disks {
 		all = append(all, i)
 	}
-	if err := u.on(ctx, all...); err != nil {
+	return all
+}
+
+func (u *USBRun) newServer(ctx context.Context) error {
+	if err := u.on(ctx, u.allDisks()...); err != nil {
 		return err
 	}
 	if _, err := u.ready(ctx, usb.PhaseNew); err != nil {
@@ -375,14 +389,17 @@ type panelStick struct {
 	ID     string
 	Status struct {
 		Image, Pool, Next, Previous string
-		Present, Trial              bool
+		Present, Trial, Restored    bool
 		WentBack                    *usb.WentBack
+		CopiedAt                    *time.Time
 	}
 }
 
-func (u *USBRun) panelStick(ctx context.Context) (panelStick, error) {
+func (u *USBRun) panelStick(ctx context.Context) (panelStick, error) { return u.admin.stick(ctx) }
+
+func (p *session) stick(ctx context.Context) (panelStick, error) {
 	var sticks struct{ Items []panelStick }
-	if err := u.admin.call(ctx, http.MethodGet, "/core/usb-stick", nil, &sticks); err != nil {
+	if err := p.call(ctx, http.MethodGet, "/core/usb-stick", nil, &sticks); err != nil {
 		return panelStick{}, err
 	}
 	if len(sticks.Items) != 1 {

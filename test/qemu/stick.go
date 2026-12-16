@@ -46,10 +46,23 @@ func WriteStick(ctx context.Context, image, stick string, sizeGB int, sshKey str
 	if err != nil {
 		return err
 	}
-	return PutOnStick(ctx, stick, map[string][]byte{
-		"boot/grub/local.cfg":                []byte("set extra=\"console=tty0 console=ttyS0,115200n8\"\nserial --unit=0 --speed=115200\nterminal_output console serial\nset timeout=1\n"),
-		"settings/" + usb.Named(1, settings): settings,
-	})
+	return PutOnStick(ctx, stick, map[string][]byte{grubLocal: []byte(serialMenu), "settings/" + usb.Named(1, settings): settings})
+}
+
+// serialMenu has GRUB and Linux use the serial console, which the harness
+// reads, as anyone can change a stick's menu with the file grubLocal.
+const (
+	grubLocal  = "boot/grub/local.cfg"
+	serialMenu = "set extra=\"console=tty0 console=ttyS0,115200n8\"\nserial --unit=0 --speed=115200\nterminal_output console serial\nset timeout=1\n"
+)
+
+// emptyStick makes a stick with nothing on it.
+func emptyStick(stick string, sizeGB int) error {
+	f, err := os.Create(stick)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Truncate(int64(sizeGB)<<30), f.Close())
 }
 
 // stickSettings are the settings of a server that has nothing but an

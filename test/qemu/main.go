@@ -20,9 +20,11 @@
 //
 // With -usb-image it writes that image to a USB stick, starts the server
 // from it, and takes it through what happens to such a server: its data
-// moves to a pool, it restarts, its stick is pulled out, and its pool is
-// missing or lacks a disk. With -usb-update it is also updated to another
-// image, gets one that doesn't work, and goes back to the first.
+// moves to a pool, it restarts, its stick is pulled out, it starts from a
+// spare stick and comes back on a new one, its pool is missing or lacks a
+// disk, and its settings come back from a copy once the pool is lost. With
+// -usb-update it is also updated to another image, gets one that doesn't
+// work, and goes back to the first.
 //
 //	go run ./test/qemu -iso dist/racksail-1.2.3-amd64.iso -firmware secureboot
 //	go run ./test/qemu -iso dist/racksail-1.2.3-amd64.iso -disks 2 -answers test/fixtures/answers/install-mirror.yaml
