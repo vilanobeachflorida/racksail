@@ -171,6 +171,7 @@ var unfilled = map[string]string{
 	"core.signin_provider":      "only add-ons provide sign-in providers",
 	"core.installation":         "apps install from a catalog's releases, which racksail dev can't download",
 	"core.server_installation":  "apps install from a catalog's releases, which racksail dev can't download",
+	"core.usb_stick":            "only a server that runs from a USB stick has one, and racksail dev is started without --usb",
 	"web.preview":               "a preview deploys a branch of a site's Git repository, which racksail dev can't fetch",
 	"cluster.move":              "it moves an account to another server, and racksail dev is the only one",
 	"cluster.panel_standby":     "it needs a second server, and racksail dev is the only one",
