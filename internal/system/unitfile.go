@@ -127,7 +127,7 @@ type Sandbox struct {
 	// for this: callers deny that address.
 	IPAddressDeny []string
 	// AllowWriteExecute turns off MemoryDenyWriteExecute for runtimes with a
-	// JIT compiler. It has no effect with Legacy.
+	// JIT compiler, which can't run without the memory it denies.
 	AllowWriteExecute bool
 	// Legacy applies the strictest profile, for end-of-life runtimes.
 	Legacy bool
@@ -180,14 +180,20 @@ func (s Sandbox) Entries() ([]UnitEntry, error) {
 		// sockets live here.
 		UnitEntry{"InaccessiblePaths", "-" + RunDir},
 	)
-	if !s.AllowWriteExecute || s.Legacy {
+	families := "AF_UNIX AF_INET AF_INET6"
+	if !s.AllowWriteExecute {
 		e = append(e, UnitEntry{"MemoryDenyWriteExecute", "yes"})
+	} else {
+		// These are the JavaScript runtimes above all, whose programs often
+		// look up the server's addresses as they start, and end when they
+		// can't.
+		families += " AF_NETLINK"
 	}
 	if s.Legacy {
 		e = append(e,
 			UnitEntry{"ProtectProc", "invisible"},
 			UnitEntry{"ProcSubset", "pid"},
-			UnitEntry{"RestrictAddressFamilies", "AF_UNIX AF_INET AF_INET6"},
+			UnitEntry{"RestrictAddressFamilies", families},
 			UnitEntry{"RemoveIPC", "yes"},
 			UnitEntry{"UMask", "0027"},
 		)

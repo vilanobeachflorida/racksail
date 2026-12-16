@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -53,7 +54,9 @@ func phpOf(s PHPSettings, preset *Preset, rt *resolvedRuntime) *phpConfig {
 		OPcacheMB:     pick(s.OPcache.MemoryMB, 0, 128),
 		CheckFiles:    s.OPcache.CheckFiles,
 		MaxFiles:      pick(s.OPcache.MaxFiles, 0, 20000),
-		JIT:           s.OPcache.JIT,
+		// PHP runs without its JIT compiler too, so a version past its end
+		// of life doesn't get the memory that needs.
+		JIT:           s.OPcache.JIT && (rt == nil || !rt.Legacy),
 		Timezone:      s.Timezone,
 		DisplayErrors: s.DisplayErrors,
 		INI:           s.INI,
@@ -75,6 +78,36 @@ func phpOf(s PHPSettings, preset *Preset, rt *resolvedRuntime) *phpConfig {
 // site's.
 func (p *phpConfig) before(line string) bool {
 	return p.Version != "" && newerVersion(line, p.Version)
+}
+
+// phpScanVar names the directories PHP reads ini files from after its
+// php.ini.
+const phpScanVar = "PHP_INI_SCAN_DIR"
+
+// phpIniDir is where a site keeps the settings its sandbox asks of every
+// PHP process it runs, not of PHP-FPM alone, which is all php.ini reaches:
+// its workers and jobs, its builds, and the PHP that any of them starts, as
+// Composer does for a package's scripts.
+func (c *siteConfig) phpIniDir() string { return path.Join(c.ConfigDir, "php.d") }
+
+// phpScanDirs is PHP_INI_SCAN_DIR for a site: the directory its PHP has
+// built in, which the empty name before the colon stands for, then the
+// site's.
+func (c *siteConfig) phpScanDirs() string { return ":" + c.phpIniDir() }
+
+// noRegexCompiler turns off the compiler PHP has for regular expressions,
+// from 7.0. It needs memory that is both writable and executable, which a
+// site's sandbox refuses; PHP would say so in a warning, at the first
+// regular expression of every process, and Composer and many frameworks
+// take any warning for a failure.
+const noRegexCompiler = "pcre.jit = 0\n"
+
+// sandboxINI is the file in phpIniDir with what renderSandboxINI renders.
+const sandboxINI = "sandbox.ini"
+
+// renderSandboxINI renders the settings a site's sandbox asks of PHP.
+func renderSandboxINI() []byte {
+	return []byte("; " + system.GeneratedHeader + "\n; What the site's sandbox doesn't allow.\n[PHP]\n" + noRegexCompiler)
 }
 
 // forceStderrSince is the first PHP whose PHP-FPM logs to its error output
@@ -155,6 +188,11 @@ func renderPHP(c *siteConfig) (fpm, ini []byte) {
 	line("allow_url_include", "Off")
 	line("default_socket_timeout", "60")
 	line("cgi.fix_pathinfo", "0")
+	if !c.allowsWriteExecute() {
+		// PHP-FPM reads this again as it reloads, unlike its environment,
+		// which names the directory of the site's other PHP settings.
+		b.WriteString(noRegexCompiler)
+	}
 	b.WriteString("\n[Date]\n")
 	line("date.timezone", iniValue(p.Timezone))
 	b.WriteString("\n[Session]\n")

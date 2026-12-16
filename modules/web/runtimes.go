@@ -122,6 +122,15 @@ var Runtimes = []RuntimeInfo{
 	{Name: RuntimePodman, Title: "Podman", Lines: debianLines, Source: "apt", Tool: true},
 }
 
+// compiles reports whether the runtime, as it comes or as a build of the
+// builder's, compiles code as it runs and so needs memory that is both
+// writable and executable. Builds of Ruby may have YJIT, which Rails turns on
+// where it finds it and which ends Ruby when it is refused that memory;
+// Debian's Ruby comes without it.
+func (r RuntimeInfo) compiles(build bool) bool {
+	return r.JIT || build && r.Name == RuntimeRuby
+}
+
 // runtimeInfo returns a runtime's description.
 func runtimeInfo(name string) (RuntimeInfo, bool) {
 	i := slices.IndexFunc(Runtimes, func(r RuntimeInfo) bool { return r.Name == name })

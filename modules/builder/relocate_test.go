@@ -100,6 +100,58 @@ func TestPHPBundlesRunFromAnyDirectory(t *testing.T) {
 	}
 }
 
+// What runs a PHP build may name more directories of ini files after an empty
+// one, which stands for the bundle's: they are read after it, also by the PHP
+// that one starts. Anything else the variable holds names another PHP's
+// files, and PHP before 7.0 gets the bundle's alone.
+func TestPHPBundlesReadMoreIniFiles(t *testing.T) {
+	if _, err := exec.LookPath("readlink"); err != nil {
+		t.Skip("no readlink")
+	}
+	for _, version := range []string{"8.4", "7.0", "5.6", "5.4"} {
+		p, err := planBuild(content(RecipeSpec{Runtime: PHP, Version: version}), AMD64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		built, work, bin := filepath.Join(dir, "built"), filepath.Join(dir, "work"), filepath.Join(dir, "bin")
+		// PHP runs itself once more when it is asked to, as Composer does.
+		writeExecutable(t, filepath.Join(built, "bin", "php"), "#!/bin/sh\necho \"$PHP_INI_SCAN_DIR\"\n[ $# = 0 ] || \"$1\"\n")
+		writeExecutable(t, filepath.Join(bin, "file"), "#!/bin/sh\necho 'ELF 64-bit LSB pie executable'\n")
+		if err := os.MkdirAll(work, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runStep(t, stepOf(t, RenderScript(p), "Making PHP run from wherever the bundle is"), built, work, bin)
+		own := filepath.Join(built, "etc", "conf.d")
+		more := compareVersions(version, "7.0") >= 0
+		for set, want := range map[string]string{
+			"-":         own,
+			"":          own,
+			":/x":       own + ":/x",
+			":/x:/y":    own + ":/x:/y",
+			"/etc/php":  own,
+			"/etc/p:/x": own,
+		} {
+			if !more {
+				want = own
+			}
+			php := filepath.Join(built, "bin", "php")
+			cmd := exec.Command(php, php)
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+			if set != "-" {
+				cmd.Env = append(cmd.Env, "PHP_INI_SCAN_DIR="+set)
+			}
+			out, err := cmd.CombinedOutput()
+			if err != nil || string(out) != want+"\n"+want+"\n" {
+				t.Errorf("PHP %s with PHP_INI_SCAN_DIR=%s reads %q, %v, not %q twice", version, set, out, err, want)
+			}
+		}
+	}
+}
+
 // A PHP build's ini files name its extensions through the variable its
 // commands set to the bundle's directory, written as it is for PHP to
 // expand, and load the Zend ones by their full path through it.

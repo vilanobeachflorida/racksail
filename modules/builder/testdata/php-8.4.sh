@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 8.4.26 for linux/amd64; recipe 4e898649bbc6d7400a71b0034cd0819d80fb698cd873ffa16b765439d83052e4.
+# Builds PHP 8.4.26 for linux/amd64; recipe aa59d5b9c9d46ca10704980fc01421cce35d39f43a8a74b968926c05391715bc.
 # Written by Racksail's builder; it runs in a Debian bookworm build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/4e898649bbc6d7400a71b0034cd0819d80fb698cd873ffa16b765439d83052e4
+PREFIX=/opt/racksail/runtimes/builds/aa59d5b9c9d46ca10704980fc01421cce35d39f43a8a74b968926c05391715bc
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -88,7 +88,9 @@ for f in "$PREFIX"/bin/* "$PREFIX"/sbin/*; do
 #!/bin/sh
 # Runs $name from this bundle, wherever it is.
 root="\$(readlink -f -- "\$0")" && root="\${root%/*/*}"
-PHPRC="\$root/etc" PHP_INI_SCAN_DIR="\$root/etc/conf.d" RACKSAIL_PHP_ROOT="\$root"
+scan="\$root/etc/conf.d"
+case "\${PHP_INI_SCAN_DIR-}" in :* | "\$scan":*) scan="\$scan:\${PHP_INI_SCAN_DIR#*:}" ;; esac
+PHPRC="\$root/etc" PHP_INI_SCAN_DIR="\$scan" RACKSAIL_PHP_ROOT="\$root"
 export PHPRC PHP_INI_SCAN_DIR RACKSAIL_PHP_ROOT
 exec "\$root/libexec/$name" "\$@"
 EOF

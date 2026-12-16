@@ -467,7 +467,7 @@ EXTDIR="\${` + phpRootVar + `}/${EXTDIR#"$PREFIX"/}"
 		}
 		w("EOF")
 	}
-	renderPHPCommands(b)
+	renderPHPCommands(b, versionLine(c.Version))
 }
 
 // phpRootVar is set by the bundle's commands to the bundle's directory,
@@ -478,8 +478,19 @@ const phpRootVar = "RACKSAIL_PHP_ROOT"
 // script in each one's place that finds the bundle from its own path and
 // tells PHP where the bundle's php.ini, conf.d and extensions are, so the
 // bundle runs from any directory it is unpacked or mounted at. A php.ini
-// given with -c, as sites' own, still takes the place of the bundle's.
-func renderPHPCommands(b *strings.Builder) {
+// given with -c, as sites' own, still takes the place of the bundle's, and
+// directories PHP_INI_SCAN_DIR names after an empty one, which stands for
+// the one built in, are read after the bundle's. PHP before 5.6 reads one
+// directory only, and sites have nothing to say to PHP before 7.0 there.
+func renderPHPCommands(b *strings.Builder, line string) {
+	scan := `PHP_INI_SCAN_DIR="\$root/etc/conf.d"`
+	extra := ""
+	if compareVersions(line, "7.0") >= 0 {
+		scan = `PHP_INI_SCAN_DIR="\$scan"`
+		extra = `scan="\$root/etc/conf.d"
+case "\${PHP_INI_SCAN_DIR-}" in :* | "\$scan":*) scan="\$scan:\${PHP_INI_SCAN_DIR#*:}" ;; esac
+`
+	}
 	b.WriteString(`step 'Making PHP run from wherever the bundle is'
 mkdir -p "$PREFIX/libexec"
 for f in "$PREFIX"/bin/* "$PREFIX"/sbin/*; do
@@ -491,7 +502,7 @@ for f in "$PREFIX"/bin/* "$PREFIX"/sbin/*; do
 #!/bin/sh
 # Runs $name from this bundle, wherever it is.
 root="\$(readlink -f -- "\$0")" && root="\${root%/*/*}"
-PHPRC="\$root/etc" PHP_INI_SCAN_DIR="\$root/etc/conf.d" ` + phpRootVar + `="\$root"
+` + extra + `PHPRC="\$root/etc" ` + scan + ` ` + phpRootVar + `="\$root"
 export PHPRC PHP_INI_SCAN_DIR ` + phpRootVar + `
 exec "\$root/libexec/$name" "\$@"
 EOF

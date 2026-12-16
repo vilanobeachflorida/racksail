@@ -217,6 +217,9 @@ func resolveSite(id store.ID, spec SiteSpec, st SiteStatus, in siteInputs) (*sit
 	}
 	root, _ = cleanRelative(root)
 	c.Root = path.Join(c.Live, root)
+	if spec.Stack == StackPHP || spec.Stack == StackApache {
+		c.PHP = phpOf(spec.PHP, c.Preset, c.Runtime)
+	}
 	c.Env = siteEnv(c, spec, in)
 	c.Processes = siteProcesses(c, spec)
 	jobs, err := siteJobs(spec, c.Preset)
@@ -224,9 +227,6 @@ func resolveSite(id store.ID, spec SiteSpec, st SiteStatus, in siteInputs) (*sit
 		return nil, err
 	}
 	c.Jobs = jobs
-	if spec.Stack == StackPHP || spec.Stack == StackApache {
-		c.PHP = phpOf(spec.PHP, c.Preset, c.Runtime)
-	}
 	label := spec.Name + "-" + in.Account
 	if spec.Staging != nil {
 		label = spec.Name + "-staging-" + in.Account
@@ -285,7 +285,7 @@ func siteTitle(spec SiteSpec) string {
 func stockRuntime(name, version, build string, now time.Time) *resolvedRuntime {
 	info, _ := runtimeInfo(name)
 	line, _ := info.line(version)
-	rt := &resolvedRuntime{Name: name, Version: version, Patch: line.Patch, JIT: info.JIT, EOL: line.EOL, Legacy: line.Legacy(now), Build: build}
+	rt := &resolvedRuntime{Name: name, Version: version, Patch: line.Patch, JIT: info.compiles(build != ""), EOL: line.EOL, Legacy: line.Legacy(now), Build: build}
 	switch {
 	case build != "":
 		rt.Dir = path.Join(buildsDir, build)
@@ -438,6 +438,9 @@ func siteEnv(c *siteConfig, spec SiteSpec, in siteInputs) map[string]string {
 	env := map[string]string{
 		"PATH": pathEnv(c), "HOME": path.Join(c.Dir, ".home"), "TMPDIR": path.Join(c.Dir, "tmp"),
 		"RACKSAIL_SITE": spec.Name, "RACKSAIL_ACCOUNT": in.Account,
+	}
+	if c.PHP != nil && !c.allowsWriteExecute() {
+		env[phpScanVar] = c.phpScanDirs()
 	}
 	if c.Preset != nil {
 		for k, v := range c.Preset.Env {

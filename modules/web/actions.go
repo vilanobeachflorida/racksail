@@ -81,13 +81,10 @@ func sandboxRun(c *siteConfig, spec SiteSpec) SandboxRun {
 		Site: c.siteDir(), EnvFile: c.envFilePath(),
 		Env:      map[string]string{"PATH": c.Env["PATH"], "HOME": c.Env["HOME"], "TMPDIR": c.Env["TMPDIR"], "CI": "1"},
 		MemoryMB: spec.Build.MemoryMB, CPUPercent: spec.Build.CPUPercent, Timeout: time.Duration(spec.Build.TimeoutMinutes) * time.Minute,
-		Legacy: c.Legacy,
+		Legacy: c.Legacy, JIT: c.allowsWriteExecute(),
 	}
-	if c.Runtime != nil {
-		run.JIT = c.Runtime.JIT
-		if strings.HasPrefix(c.Runtime.Dir, system.RuntimesDir+"/") {
-			run.ReadOnly = append(run.ReadOnly, c.Runtime.Dir)
-		}
+	if c.Runtime != nil && strings.HasPrefix(c.Runtime.Dir, system.RuntimesDir+"/") {
+		run.ReadOnly = append(run.ReadOnly, c.Runtime.Dir)
 	}
 	for _, t := range slices.Sorted(mapsKeys(c.Tools)) {
 		if dir := c.Tools[t].Dir; strings.HasPrefix(dir, system.RuntimesDir+"/") {

@@ -58,31 +58,44 @@ func TestSiteUnitGolden(t *testing.T) {
 }
 
 func TestLegacySandbox(t *testing.T) {
-	entries, err := Sandbox{User: "old", AllowWriteExecute: true, Legacy: true}.Entries()
-	if err != nil {
-		t.Fatal(err)
+	entries := func(s Sandbox) map[string]string {
+		t.Helper()
+		list, err := s.Entries()
+		if err != nil {
+			t.Fatal(err)
+		}
+		have := map[string]string{}
+		for _, e := range list {
+			have[e.Key] = e.Value
+		}
+		return have
 	}
-	have := map[string]string{}
-	for _, e := range entries {
-		have[e.Key] = e.Value
-	}
-	for key, want := range map[string]string{
-		"MemoryDenyWriteExecute": "yes",
-		"ProtectProc":            "invisible",
-		"ProtectSystem":          "strict",
-		"NoNewPrivileges":        "yes",
-		"SocketBindDeny":         "any",
-		"InaccessiblePaths":      "-/run/racksail",
+	// Runtimes with a JIT compiler can't run without memory that is both
+	// writable and executable, past their end of life as before it.
+	for _, tc := range []struct {
+		jit              bool
+		denied, families string
+	}{
+		{false, "yes", "AF_UNIX AF_INET AF_INET6"},
+		{true, "", "AF_UNIX AF_INET AF_INET6 AF_NETLINK"},
 	} {
-		if have[key] != want {
-			t.Errorf("%s = %q, want %q", key, have[key], want)
+		have := entries(Sandbox{User: "old", AllowWriteExecute: tc.jit, Legacy: true})
+		for key, want := range map[string]string{
+			"MemoryDenyWriteExecute":  tc.denied,
+			"RestrictAddressFamilies": tc.families,
+			"ProtectProc":             "invisible",
+			"ProtectSystem":           "strict",
+			"NoNewPrivileges":         "yes",
+			"SocketBindDeny":          "any",
+			"InaccessiblePaths":       "-/run/racksail",
+		} {
+			if have[key] != want {
+				t.Errorf("with a JIT compiler %v: %s = %q, want %q", tc.jit, key, have[key], want)
+			}
 		}
 	}
-	jit, _ := Sandbox{User: "node", AllowWriteExecute: true}.Entries()
-	for _, e := range jit {
-		if e.Key == "MemoryDenyWriteExecute" {
-			t.Error("runtimes with a JIT need write-execute memory")
-		}
+	if have := entries(Sandbox{User: "node", AllowWriteExecute: true}); have["MemoryDenyWriteExecute"] != "" {
+		t.Error("runtimes with a JIT need write-execute memory")
 	}
 }
 

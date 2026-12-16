@@ -53752,7 +53752,7 @@ export interface components {
             checkFiles?: boolean;
             /** @description Turn the OPcache off */
             disabled?: boolean;
-            /** @description Turn on PHP's JIT compiler, which needs memory that is both writable and executable */
+            /** @description Turn on PHP's JIT compiler, which needs memory that is both writable and executable; versions past their end of life run without it */
             jit?: boolean;
             /**
              * Format: int64

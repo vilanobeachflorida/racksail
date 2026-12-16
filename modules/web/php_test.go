@@ -2,11 +2,17 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // started starts one of a site's units, as its first visitor does, and fails
@@ -83,8 +89,117 @@ func TestRenderPHPOfEveryAge(t *testing.T) {
 	}
 }
 
+// The compiler PHP has for regular expressions needs memory a site's sandbox
+// refuses, so it's off in every PHP the site runs: PHP-FPM, which keeps its
+// environment when it reloads, by its php.ini, and the rest by a directory
+// their environment names, beside the one their PHP has built in. With PHP's
+// own JIT compiler on, the sandbox allows that memory. A version past its end
+// of life doesn't get it, and runs without either compiler.
+func TestPHPRunsWithoutTheMemoryItsSandboxRefuses(t *testing.T) {
+	for _, tc := range []struct {
+		version     string
+		jit, allows bool
+	}{{"8.4", false, false}, {"8.4", true, true}, {"7.4", false, false}, {"8.1", true, false}} {
+		c := configFor(t, testID(51), SiteSpec{Name: "shop", Stack: StackPHP, Runtime: RuntimeRef{Version: tc.version},
+			PHP: PHPSettings{OPcache: OPcacheSettings{JIT: tc.jit}}, Processes: []Process{{Name: "queue", Command: "php worker.php"}}}, SiteStatus{})
+		out, err := renderSite(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]string{}
+		for _, f := range out.Files {
+			files[strings.TrimPrefix(f.Path, c.ConfigDir+"/")] = string(f.Content)
+		}
+		const off = "\npcre.jit = 0\n"
+		if got := strings.Contains(files["php.ini"], off); got == tc.allows {
+			t.Errorf("%+v: php.ini turns the regular expressions' compiler off: %v", tc, got)
+		}
+		if got := strings.Contains(files["php.d/sandbox.ini"], off); got == tc.allows {
+			t.Errorf("%+v: php.d turns it off: %v", tc, got)
+		}
+		if got := strings.Contains(files["php.ini"], "opcache.jit_buffer_size = 64M"); got != tc.allows {
+			t.Errorf("%+v: PHP's JIT compiler is on: %v", tc, got)
+		}
+		if got := strings.Contains(files["env"], `PHP_INI_SCAN_DIR=":`+c.ConfigDir+`/php.d"`) || strings.Contains(files["env"], "PHP_INI_SCAN_DIR=:"+c.ConfigDir+"/php.d\n"); got == tc.allows {
+			t.Errorf("%+v: the environment names php.d: %v\n%s", tc, got, files["env"])
+		}
+		for name, unit := range out.Units {
+			if strings.HasSuffix(name, "-proxy.service") || !strings.HasSuffix(name, ".service") {
+				continue
+			}
+			if got := strings.Contains(string(unit), "MemoryDenyWriteExecute=yes"); got == tc.allows {
+				t.Errorf("%+v: %s denies the memory: %v", tc, name, got)
+			}
+		}
+		if run := sandboxRun(c, SiteSpec{}); run.JIT != tc.allows {
+			t.Errorf("%+v: builds may have the memory: %v", tc, run.JIT)
+		}
+	}
+}
+
+// Node.js can't run without the memory it compiles programs into, however
+// old it is, nor can Ruby's builds, whose compiler Rails turns on where it
+// finds it. Debian's Ruby comes without one.
+func TestCompilingRuntimesGetTheMemoryTheyNeed(t *testing.T) {
+	for _, tc := range []struct {
+		stack   Stack
+		runtime RuntimeRef
+		allows  bool
+	}{
+		{StackNode, RuntimeRef{Version: "18"}, true},
+		{StackNode, RuntimeRef{Version: "24"}, true},
+		{StackBun, RuntimeRef{Version: "1"}, true},
+		{StackDeno, RuntimeRef{Version: "2"}, true},
+		{StackRuby, RuntimeRef{Version: "3.3"}, false},
+		{StackRuby, RuntimeRef{Build: "0123456789abcdef"}, true},
+		{StackPython, RuntimeRef{Version: "3.9"}, false},
+	} {
+		command := map[Stack]string{StackNode: "node server.js", StackBun: "bun server.js", StackDeno: "deno run server.js", StackRuby: "bundle exec puma", StackPython: "python app.py"}[tc.stack]
+		c := configFor(t, testID(52), SiteSpec{Name: "app", Stack: tc.stack, Runtime: tc.runtime, Processes: []Process{{Name: "web", Command: command}}}, SiteStatus{})
+		out, err := renderSite(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unit := string(out.Units[c.Base+".service"])
+		if got := !strings.Contains(unit, "MemoryDenyWriteExecute=yes"); unit == "" || got != tc.allows {
+			t.Errorf("%s %+v may have the memory: %v\n%s", tc.stack, tc.runtime, got, unit)
+		}
+		if run := sandboxRun(c, SiteSpec{}); run.JIT != tc.allows {
+			t.Errorf("%s %+v: its builds may have the memory: %v", tc.stack, tc.runtime, run.JIT)
+		}
+	}
+
+	e := newTestEnv(t)
+	e.create(t, SiteSpec{Name: "old", Stack: StackNode, Runtime: RuntimeRef{Version: "20"}, AlwaysOn: true, Processes: []Process{{Name: "web", Command: "node server.js"}}}, nil)
+	e.started(t, unitBase(e.slug, "old")+".service")
+}
+
+// A preview has settings of its own for PHP, and its environment names them.
+func TestPreviewsHaveTheirOwnPHPSettings(t *testing.T) {
+	e := newTestEnv(t)
+	url := "https://git.example.com/acme/blog.git"
+	files := map[string]string{"index.php": "<?php echo 'hello';"}
+	SimulateRepository(url, map[string]SimCommit{"main": {Author: "Ann", Message: "Launch", Files: files}, "feature/x": {Author: "Ann", Message: "Try", Files: files}})
+	s := e.create(t, SiteSpec{Name: "blog", Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"}, Source: SiteSource{Type: SourceGit, Git: GitSource{URL: url}},
+		Previews: PreviewSettings{Enabled: true}}, nil)
+	cs := e.MustApply(t, changeset.Request{Title: "Preview feature/x", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Preview.Name(), Scope: e.scope, Spec: modulestest.JSON(t, PreviewSpec{Site: s.ID, Branch: "feature/x"}),
+	}}})
+	for _, id := range []store.ID{s.ID, cs.Changes[0].ID} {
+		dir := path.Join(configDirOf(id), "php.d")
+		if env := e.file(t, path.Join(configDirOf(id), "env")); strings.Count(env, "php.d") != 1 || !strings.Contains(env, ":"+dir) {
+			t.Errorf("the environment of %s doesn't name %s:\n%s", id, dir, env)
+		}
+		if ini := e.file(t, path.Join(dir, sandboxINI)); !strings.Contains(ini, "pcre.jit = 0") {
+			t.Errorf("%s: %s", dir, ini)
+		}
+	}
+}
+
 // A site's commands reach their programs as they were given: systemd, which
-// runs them, would put variables of its own in for every $ in them.
+// runs them, would put variables of its own in for every $ in them. And PHP
+// runs in the site's sandbox without a warning, which Composer would take
+// for a failure.
 func TestCommandsReachTheirProgramsWhole(t *testing.T) {
 	e := newTestEnv(t)
 	url := "https://git.example.com/acme/shop.git"
@@ -92,11 +207,37 @@ func TestCommandsReachTheirProgramsWhole(t *testing.T) {
 	code := `$total = 3; echo "$total of ${MAX}, $$5";`
 	s := e.create(t, SiteSpec{Name: "shop", Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"}, Source: SiteSource{Type: SourceGit, Git: GitSource{URL: url}},
 		Build: BuildSettings{Commands: []string{"composer install --no-dev", "php -r '" + code + "'"}}}, nil)
-	e.act(t, Site.Name(), s.ID, actionDeploy, DeployInput{})
+	cs := e.act(t, Site.Name(), s.ID, actionDeploy, DeployInput{})
 	if s = e.site(t, s.ID); s.Status.Release != "r1" {
 		t.Fatalf("the site is %s on %q: %s", s.Status.Phase, s.Status.Release, s.Status.Message)
 	}
 	if log := e.file(t, path.Join(siteDirOf(e.slug, "shop"), "logs", "deploy-r1.log")); !strings.Contains(log, " -r "+code+" in the simulator") {
 		t.Errorf("the code didn't reach PHP whole:\n%s", log)
+	}
+
+	// Without the site's settings for PHP, the sandbox would have PHP warn.
+	i := slices.IndexFunc(cs.Changes[0].Steps, func(s agent.Step) bool { return s.Op == Build.Name() })
+	if i < 0 {
+		t.Fatalf("nothing is built: %+v", cs.Changes[0].Steps)
+	}
+	var in BuildInput
+	if err := json.Unmarshal(modulestest.JSON(t, cs.Changes[0].Steps[i].Input), &in); err != nil {
+		t.Fatal(err)
+	}
+	in.Run.Argv = []string{"/usr/bin/php8.4", "-v"}
+	args, err := in.Run.systemdRun("racksail-run-x.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := system.Command{Path: "/usr/bin/systemd-run", Args: args}
+	ctx := context.Background()
+	if _, err := e.Machine.Backend().Exec.Run(ctx, run); err != nil {
+		t.Errorf("PHP in the site's sandbox: %v", err)
+	}
+	if err := e.Machine.Backend().Files.Remove(ctx, path.Join(configDirOf(s.ID), "php.d", sandboxINI)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Machine.Backend().Exec.Run(ctx, run); err == nil || !strings.Contains(err.Error(), "JIT") {
+		t.Errorf("PHP in the sandbox without the site's settings: %v", err)
 	}
 }

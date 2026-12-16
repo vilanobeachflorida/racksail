@@ -229,6 +229,8 @@ session.cookie_httponly = 1
 session.cookie_secure = 1
 opcache.enable = 1
 opcache.validate_timestamps = 1
+; Its sandbox refuses the memory this compiler needs.
+pcre.jit = 0
 `, upload, upload+5, strings.Join(paths, ":")))
 }
 

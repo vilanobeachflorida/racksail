@@ -59,7 +59,7 @@ Each item says when its line's end of life is, or that it came, and that past it
 
 ### Versions past their end of life
 
-Sites can keep running on versions that no longer get security fixes, so moving them can be planned. Such a site is marked in the list, the attention inbox says so, and it runs in the strictest sandbox, with the firewall blocking attacks whatever its own setting.
+Sites can keep running on versions that no longer get security fixes, so moving them can be planned. Such a site is marked in the list, the attention inbox says so, and it runs in the strictest sandbox, with the firewall blocking attacks whatever its own setting. Node.js and others that compile code as they run keep the one permission they can't run without, and PHP does without its JIT compiler.
 
 ## Frameworks
 

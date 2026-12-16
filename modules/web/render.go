@@ -44,18 +44,19 @@ type renderedFile struct {
 	Group   string
 }
 
+// allowsWriteExecute reports whether a site's sandbox allows memory that is
+// both writable and executable, which what compiles code as it runs needs: its
+// runtime, or PHP with its JIT compiler on.
+func (c *siteConfig) allowsWriteExecute() bool {
+	return c.Runtime != nil && c.Runtime.JIT || c.PHP != nil && c.PHP.JIT
+}
+
 // sandboxFor is the confinement of a site's processes: its account's user,
 // its own directory and its runtime's.
 func sandboxFor(c *siteConfig, port int) *system.Sandbox {
-	s := &system.Sandbox{User: c.Account, Group: c.Account, BindPaths: []string{c.Dir}, Legacy: c.Legacy}
-	if c.Runtime != nil {
-		s.AllowWriteExecute = c.Runtime.JIT
-		if c.Runtime.Dir != "/usr" {
-			s.BindReadOnlyPaths = append(s.BindReadOnlyPaths, c.Runtime.Dir)
-		}
-	}
-	if c.PHP != nil && c.PHP.JIT {
-		s.AllowWriteExecute = true
+	s := &system.Sandbox{User: c.Account, Group: c.Account, BindPaths: []string{c.Dir}, Legacy: c.Legacy, AllowWriteExecute: c.allowsWriteExecute()}
+	if c.Runtime != nil && c.Runtime.Dir != "/usr" {
+		s.BindReadOnlyPaths = append(s.BindReadOnlyPaths, c.Runtime.Dir)
 	}
 	if port > 0 {
 		s.SocketBindAllow = []string{"tcp:" + strconv.Itoa(port)}
@@ -188,6 +189,9 @@ func renderSite(c *siteConfig) (*rendered, error) {
 			renderedFile{Path: path.Join(c.ConfigDir, "php-fpm.conf"), Content: fpm, Mode: 0o640, Group: c.Account},
 			renderedFile{Path: path.Join(c.ConfigDir, "php.ini"), Content: ini, Mode: 0o640, Group: c.Account},
 		)
+		if !c.allowsWriteExecute() {
+			r.Files = append(r.Files, renderedFile{Path: path.Join(c.phpIniDir(), sandboxINI), Content: renderSandboxINI(), Mode: 0o640, Group: c.Account})
+		}
 	}
 	if !c.Suspended {
 		if err := renderProcesses(c, r); err != nil {

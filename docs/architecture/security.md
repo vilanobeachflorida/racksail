@@ -38,7 +38,7 @@ Site and worker services run with at least:
 
 The agent's socket, the edge's admin socket and the panel's two sockets, the edge's and the add-ons', are Unix sockets under `/run/racksail`, which `InaccessiblePaths=-/run/racksail` hides from the sandbox, so reaching them doesn't depend on an address rule. The sandbox denies no addresses by default, because denying the server's own addresses would cut a site off from its database on the same server, which systemd can't tell apart by port. That works only because none of those privileged channels is reached by address: the panel's own port (8443) authenticates every request and, crucially, trusts a forwarded client address only on the `/run/racksail` socket the edge proxies through, never from a loopback peer, so a site reaching the port over loopback can't forge the address the allowlist, the rate limiter and the lockouts key on. A module that keeps the panel on a management address of its own denies that address with `IPAddressDeny=`. The rendered profile is `system.Sandbox` in `internal/system`, and the system layer page in the documentation site explains the reasoning.
 
-End-of-life runtimes (for example PHP 5.x and 7.x) always get the strictest profile, the web application firewall in blocking mode, and a permanent warning badge.
+End-of-life runtimes (for example PHP 5.x and 7.x) always get the strictest profile, the web application firewall in blocking mode, and a permanent warning badge. The strictest profile still lets a runtime that compiles code as it runs, such as Node.js, write memory it then executes, since it can't start otherwise; PHP gets no JIT compiler there instead.
 
 ## The assistant
 

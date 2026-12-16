@@ -415,14 +415,7 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	if c.Source == SourceDirect {
 		steps = append(steps, agent.EnsureDir.Titled("Make the site's files' directory", agent.EnsureDirInput{Path: c.Live, Mode: 0o750, Owner: owner}))
 	}
-	steps = append(steps, agent.EnsureDir.Step(agent.EnsureDirInput{Path: c.ConfigDir, Mode: 0o750, Owner: system.Owner{Group: c.Account}, Parents: true}))
-	for _, f := range out.Files {
-		if f.Path == c.envFilePath() {
-			steps = append(steps, WriteSecretFile.Titled("Write the site's environment", SecretFileInput{Path: f.Path, Content: f.Content}))
-			continue
-		}
-		steps = append(steps, agent.WriteFile.Step(agent.WriteFileInput{Path: f.Path, Content: f.Content, Mode: agent.Mode(f.Mode), Owner: system.Owner{Group: f.Group}}))
-	}
+	steps = append(steps, settingsSteps(c, out.Files, "Write the site's environment")...)
 	if key := obj.Spec.Source.Git.DeployKey; key != "" && req.Secrets != nil {
 		data, err := req.Secrets.Get(ctx, secrets.Ref(key))
 		if err != nil {
@@ -526,6 +519,27 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	steps = append(steps, r.observeSteps(obj, c, site)...)
 	effects := append(append(routeEffects(out.Routes), hookEffects...), waitEffects...)
 	return reconcile.Plan{Steps: steps, Effects: effects}, nil
+}
+
+// settingsSteps write what is rendered for a site or a preview to its
+// settings directory, which its account may read. env titles the step that
+// writes the environment.
+func settingsSteps(c *siteConfig, files []renderedFile, env string) []agent.Step {
+	ensure := func(dir string) agent.Step {
+		return agent.EnsureDir.Step(agent.EnsureDirInput{Path: dir, Mode: 0o750, Owner: system.Owner{Group: c.Account}, Parents: true})
+	}
+	steps := []agent.Step{ensure(c.ConfigDir)}
+	for _, f := range files {
+		if f.Path == c.envFilePath() {
+			steps = append(steps, WriteSecretFile.Titled(env, SecretFileInput{Path: f.Path, Content: f.Content}))
+			continue
+		}
+		if dir := path.Dir(f.Path); dir != c.ConfigDir {
+			steps = append(steps, ensure(dir))
+		}
+		steps = append(steps, agent.WriteFile.Step(agent.WriteFileInput{Path: f.Path, Content: f.Content, Mode: agent.Mode(f.Mode), Owner: system.Owner{Group: f.Group}}))
+	}
+	return steps
 }
 
 // missingOn lists the runtimes and tools a site on another server of the

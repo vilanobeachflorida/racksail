@@ -339,7 +339,7 @@ func (m *Module) builtRuntime(ctx context.Context, rd store.Reader, obj *store.O
 			info, _ := runtimeInfo(st.Name)
 			return &resolvedRuntime{
 				Name: st.Name, Version: obj.Spec.Runtime.Version, Patch: st.Patch, Dir: st.Path,
-				Bin: []string{path.Join(st.Path, "bin"), path.Join(st.Path, "sbin")}, JIT: info.JIT, Legacy: obj.Status.Legacy,
+				Bin: []string{path.Join(st.Path, "bin"), path.Join(st.Path, "sbin")}, JIT: info.compiles(true), Legacy: obj.Status.Legacy,
 				Build: st.Build, Recipe: st.Recipe, Active: st.Active,
 			}, nil
 		}
@@ -360,7 +360,7 @@ func (m *Module) builtRuntime(ctx context.Context, rd store.Reader, obj *store.O
 	info, _ := runtimeInfo(name)
 	rt := &resolvedRuntime{
 		Name: name, Version: obj.Spec.Runtime.Version, Dir: plan.Path, Bin: []string{path.Join(plan.Path, "bin"), path.Join(plan.Path, "sbin")},
-		JIT: info.JIT, Build: plan.Hash, Recipe: plan.Recipe, Active: plan.Active,
+		JIT: info.compiles(true), Build: plan.Hash, Recipe: plan.Recipe, Active: plan.Active,
 	}
 	if offers, err := builds.Offers(ctx); err == nil {
 		if v, ok := offeredVersion(offers, name, req.Recipe.Version); ok {

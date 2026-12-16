@@ -53,6 +53,7 @@ func init() {
 	SimulateRepository(DemoRepository, demoBranches())
 	sim.RegisterProgram("/usr/bin/systemd-run", simSystemdRun)
 	sim.RegisterServiceCheck(simPHPStarts)
+	sim.RegisterServiceCheck(simCompilerStarts)
 	sim.RegisterProgram("/usr/bin/setfacl", func(context.Context, *sim.Machine, system.Command) (system.Output, error) {
 		return system.Output{}, nil
 	})
@@ -168,7 +169,8 @@ type simClone struct {
 const simCloneFile = "racksail-sim.json"
 
 // simSystemdRun runs a command the way systemd-run runs it in a transient
-// unit: git as the simulated git, anything else successfully.
+// unit: git as the simulated git, and anything else successfully, except PHP
+// where the unit doesn't let it run.
 func simSystemdRun(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	u, err := sim.ParseSystemdRun(cmd.Args)
 	if err != nil {
@@ -188,7 +190,45 @@ func simSystemdRun(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 	case "true":
 		return system.Output{}, nil
 	}
+	if (strings.Contains(command, "php") || strings.Contains(command, "composer")) &&
+		u.Property("MemoryDenyWriteExecute") == "yes" && simRegexCompiler(ctx, m, u) {
+		return simExit(255, "PHP Warning:  preg_match(): Allocation of JIT memory failed, PCRE JIT will be disabled. This is likely caused by security restrictions.")
+	}
 	return system.Output{Stdout: []byte("ran " + command + " in the simulator\n")}, nil
+}
+
+// simRegexCompiler reports whether PHP compiles regular expressions to
+// machine code in a transient unit: it does unless the unit's environment
+// names a directory whose settings turn that off.
+func simRegexCompiler(ctx context.Context, m *sim.Machine, u sim.TransientUnit) bool {
+	files := m.Backend().Files
+	env, err := files.ReadFile(ctx, strings.TrimPrefix(u.Property("EnvironmentFile"), "-"), 0)
+	if err != nil {
+		return true
+	}
+	for line := range strings.Lines(string(env)) {
+		dirs, ok := strings.CutPrefix(strings.TrimSpace(line), phpScanVar+"=")
+		if !ok {
+			continue
+		}
+		for _, dir := range strings.Split(strings.Trim(dirs, `"`), ":") {
+			if ini, err := files.ReadFile(ctx, path.Join(dir, sandboxINI), 0); err == nil && strings.Contains(string(ini), noRegexCompiler) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// simCompilerStarts is what ends Node.js, Bun and Deno as they start: a unit
+// that denies them the memory they compile programs into.
+func simCompilerStarts(s sim.ServiceStart) error {
+	if args := s.Args(); len(args) > 0 && s.Directive("MemoryDenyWriteExecute") == "yes" {
+		if name := path.Base(args[0]); name == RuntimeNode || name == RuntimeBun || name == RuntimeDeno {
+			return fmt.Errorf("%s: making memory executable: Permission denied", name)
+		}
+	}
+	return nil
 }
 
 // simPHPSettings are the settings of PHP-FPM's that Racksail writes and not

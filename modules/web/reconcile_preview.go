@@ -51,6 +51,9 @@ func previewConfig(parent *siteConfig, p *store.Object[PreviewSpec, PreviewStatu
 		delete(c.Env, k)
 	}
 	c.Env["HOME"], c.Env["TMPDIR"] = path.Join(c.Dir, ".home"), path.Join(c.Dir, "tmp")
+	if c.Env[phpScanVar] == parent.phpScanDirs() {
+		c.Env[phpScanVar] = c.phpScanDirs()
+	}
 	c.Processes = nil
 	for _, proc := range parent.Processes {
 		if proc.Type == ProcessWeb {
@@ -133,14 +136,7 @@ func (r *previewReconciler) planRun(ctx context.Context, rd store.Reader, c *sit
 	for _, d := range []string{"releases", "shared", "logs", "tmp", ".home"} {
 		steps = append(steps, agent.EnsureDir.Step(agent.EnsureDirInput{Path: path.Join(c.Dir, d), Mode: 0o750, Owner: owner}))
 	}
-	steps = append(steps, agent.EnsureDir.Step(agent.EnsureDirInput{Path: c.ConfigDir, Mode: 0o750, Owner: system.Owner{Group: c.Account}, Parents: true}))
-	for _, f := range out.Files {
-		if f.Path == c.envFilePath() {
-			steps = append(steps, WriteSecretFile.Titled("Write the preview's environment", SecretFileInput{Path: f.Path, Content: f.Content}))
-			continue
-		}
-		steps = append(steps, agent.WriteFile.Step(agent.WriteFileInput{Path: f.Path, Content: f.Content, Mode: agent.Mode(f.Mode), Owner: system.Owner{Group: f.Group}}))
-	}
+	steps = append(steps, settingsSteps(c, out.Files, "Write the preview's environment")...)
 	if readsFiles(c) {
 		access, err := r.site.m.edgeAccess(ctx, rd, c.siteDir())
 		if err != nil {

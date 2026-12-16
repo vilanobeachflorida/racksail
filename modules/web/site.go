@@ -243,7 +243,7 @@ type OPcacheSettings struct {
 	CheckFiles        bool `json:"checkFiles,omitempty" doc:"Check scripts for changes as requests arrive, for sites edited in place; deploys clear the cache either way"`
 	RevalidateSeconds int  `json:"revalidateSeconds,omitempty" minimum:"0" maximum:"86400" doc:"How often changed scripts are noticed when checking files, in seconds; 2 when left out"`
 	MaxFiles          int  `json:"maxFiles,omitempty" minimum:"0" maximum:"1000000" doc:"How many scripts the OPcache holds; 20000 when left out"`
-	JIT               bool `json:"jit,omitempty" doc:"Turn on PHP's JIT compiler, which needs memory that is both writable and executable"`
+	JIT               bool `json:"jit,omitempty" doc:"Turn on PHP's JIT compiler, which needs memory that is both writable and executable; versions past their end of life run without it"`
 }
 
 // Schedule is a command run on a schedule.

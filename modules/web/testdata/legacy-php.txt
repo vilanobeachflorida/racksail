@@ -2,6 +2,7 @@
 # Managed by Racksail. Changes made here are overwritten.
 HOME="/srv/racksail/accounts/acme/sites/old/.home"
 PATH="/opt/racksail/runtimes/composer/2:/usr/local/bin:/usr/bin:/bin"
+PHP_INI_SCAN_DIR=":/etc/racksail/generated/web/site_01k70000000000000000000004/php.d"
 RACKSAIL_ACCOUNT="acme"
 RACKSAIL_SITE="old"
 STRIPE_KEY="sk_test_123"
@@ -69,6 +70,7 @@ allow_url_fopen = On
 allow_url_include = Off
 default_socket_timeout = 60
 cgi.fix_pathinfo = 0
+pcre.jit = 0
 
 [Date]
 date.timezone = UTC
@@ -93,6 +95,12 @@ opcache.interned_strings_buffer = 16
 opcache.max_accelerated_files = 20000
 opcache.validate_timestamps = 0
 opcache.jit = disable
+
+=== file /etc/racksail/generated/web/site_01k70000000000000000000004/php.d/sandbox.ini (640, group "acme")
+; # Managed by Racksail. Changes made here are overwritten.
+; What the site's sandbox doesn't allow.
+[PHP]
+pcre.jit = 0
 
 === unit racksail-site-acme-old-proxy.service
 # Managed by Racksail. Changes made here are overwritten.
