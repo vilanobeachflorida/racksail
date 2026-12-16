@@ -956,7 +956,7 @@ func TestDroppedUploadsAreCaughtUp(t *testing.T) {
 	m := New()
 	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
 	e.TurnOn(t, "security")
-	feed := m.followFiles(ctx)
+	feed := followFiles(ctx, m.services())
 	if feed == nil || feed.log == nil {
 		t.Fatal("the uploads aren't followed from the timeline")
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -67,17 +68,20 @@ type fileFeed struct {
 	dropped int64
 }
 
-func (m *Module) followFiles(ctx context.Context) *fileFeed {
-	svc := m.services()
+func followFiles(ctx context.Context, svc *modules.Services) *fileFeed {
 	if svc == nil || svc.Events == nil {
 		return nil
 	}
-	f := &fileFeed{sub: svc.Events.Subscribe(events.Filter{Types: slices.Sorted(maps.Keys(newFileEvents))}, 256)}
+	f := &fileFeed{}
+	// The end of the timeline is read before subscribing. Read after it, it
+	// could be past an event the subscription was just given, which would
+	// then pass for handled.
 	if log, ok := svc.Events.(timeline); ok {
 		if last, err := log.LastSeq(ctx); err == nil {
 			f.log, f.last = log, last
 		}
 	}
+	f.sub = svc.Events.Subscribe(events.Filter{Types: slices.Sorted(maps.Keys(newFileEvents))}, 256)
 	return f
 }
 
@@ -149,9 +153,8 @@ var failedEvents = []string{"*.*.failed"}
 // quarantined files and stops an idle scanner, and in between it scans
 // files as they are uploaded, notes the releases sites make live and takes
 // what a release check refused once its plan fails.
-func (m *Module) schedule(ctx context.Context) {
+func (m *Module) schedule(ctx context.Context, feed *fileFeed) {
 	var placed <-chan events.Event
-	feed := m.followFiles(ctx)
 	if feed != nil {
 		defer feed.sub.Close()
 		placed = feed.sub.C

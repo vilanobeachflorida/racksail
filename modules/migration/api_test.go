@@ -144,7 +144,9 @@ func TestAPI(t *testing.T) {
 	if _, err := f.Queue.Wait(ctx, applied.Job); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, f, id, func(st MigrationStatus) bool { return len(st.Imports) == 1 })
+	// The import is recorded before the job that puts its data in place is
+	// queued, so it is the data's arrival that is waited for.
+	waitFor(t, f, id, func(st MigrationStatus) bool { return len(st.Imports) == 1 && st.Imports[0].State != "loading" })
 	f.Settle(t)
 	mig := f.get(t, id)
 	if rec := mig.Status.Imports[0]; rec.ChangeSet != preview.ID || rec.State != "loaded" || rec.Accounts["bluebird"] == "" || len(mig.Status.Pending) != 0 {
