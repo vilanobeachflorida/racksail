@@ -40,7 +40,9 @@ inputs:
   - name: adminEmail
     type: email
     label: Email address
-    description: The address you sign in to Directus with.
+    description: >-
+      The address you sign in to Directus with. Directus takes only addresses that end like ones on the
+      internet, so one such as me@home.lan doesn't work.
     required: true
   - name: adminPassword
     type: password
@@ -119,7 +121,7 @@ uninstall:
 tests:
   inputs:
     domain: cms.example.test
-    adminEmail: owner@example.test
+    adminEmail: owner@example.com
     adminPassword: Lanterns7Harbour
     secretKey: a1d7c4e92f5b4863be07d9163fa2c85e
   timeoutSeconds: 600
