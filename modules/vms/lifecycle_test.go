@@ -41,7 +41,7 @@ func TestLifecycle(t *testing.T) {
 			}
 		},
 		Check:    running,
-		Packages: []string{"incus", "qemu-system-x86", "qemu-utils", "ovmf"},
+		Packages: []string{"incus", "qemu-system-x86", "qemu-system-modules-spice", "qemu-utils", "ovmf"},
 	}, standIns(bridges, firewall, storage)...)
 }
 
@@ -65,7 +65,7 @@ func TestTurnOnPreviewIsTheServersArchitecture(t *testing.T) {
 			packages[e.Target] = true
 		}
 	}
-	for _, want := range []string{"incus", "qemu-system-x86", "qemu-utils", "ovmf"} {
+	for _, want := range []string{"incus", "qemu-system-x86", "qemu-system-modules-spice", "qemu-utils", "ovmf"} {
 		if !packages[want] {
 			t.Errorf("the preview doesn't list %s: %v", want, packages)
 		}

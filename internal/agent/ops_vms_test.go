@@ -24,7 +24,7 @@ func withIncus(t *testing.T) (*sim.Machine, *Local) {
 	t.Helper()
 	ctx := context.Background()
 	m, c := newLocal(t)
-	if _, err := InstallPackages.Call(ctx, c, InstallPackagesInput{Packages: []system.PackageRequest{{Name: "incus"}, {Name: "qemu-system-x86"}, {Name: "qemu-utils"}, {Name: "ovmf"}}}, CallOptions{}); err != nil {
+	if _, err := InstallPackages.Call(ctx, c, InstallPackagesInput{Packages: []system.PackageRequest{{Name: "incus"}, {Name: "qemu-system-x86"}, {Name: "qemu-system-modules-spice"}, {Name: "qemu-utils"}, {Name: "ovmf"}}}, CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	steps := []Step{
@@ -681,7 +681,7 @@ func TestSetInstanceStateAfterRestart(t *testing.T) {
 	now := time.Date(2026, 10, 20, 8, 0, 0, 0, time.UTC)
 	m := sim.New(sim.Options{Hostname: "agent-test", Clock: func() time.Time { return now }})
 	c := NewLocal(m.Backend(), nil)
-	if _, err := InstallPackages.Call(ctx, c, InstallPackagesInput{Packages: []system.PackageRequest{{Name: "incus"}, {Name: "qemu-system-x86"}, {Name: "qemu-utils"}, {Name: "ovmf"}}}, CallOptions{}); err != nil {
+	if _, err := InstallPackages.Call(ctx, c, InstallPackagesInput{Packages: []system.PackageRequest{{Name: "incus"}, {Name: "qemu-system-x86"}, {Name: "qemu-system-modules-spice"}, {Name: "qemu-utils"}, {Name: "ovmf"}}}, CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	steps := []Step{

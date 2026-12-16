@@ -115,7 +115,7 @@ func TestLifecycle(t *testing.T) {
 				t.Errorf("the server doesn't ask the local resolver:\n%s", rc)
 			}
 		},
-		Packages: []string{"knot", "unbound"},
+		Packages: []string{"knot", "unbound", "dns-root-data"},
 	}, network())
 }
 

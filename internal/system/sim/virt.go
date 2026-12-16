@@ -461,9 +461,9 @@ func (m *Machine) sizeDisks(in *simInstance) {
 }
 
 // checkInstanceHost refuses what a real server would: virtual machines
-// without KVM or QEMU, a TPM without swtpm, a pool that isn't there, media
-// that isn't there and devices the server doesn't have. The caller holds
-// m.mu.
+// without KVM, QEMU or its SPICE module, a TPM without swtpm, a pool or
+// media that isn't there and devices the server doesn't have. The caller
+// holds m.mu.
 func (m *Machine) checkInstanceHost(st *virtState, spec system.InstanceSpec) error {
 	if _, ok := st.Pools[spec.Pool]; !ok {
 		return notFound("storage pool " + spec.Pool)
@@ -476,8 +476,12 @@ func (m *Machine) checkInstanceHost(st *virtState, spec system.InstanceSpec) err
 		if m.facts.Arch == "arm64" {
 			qemu = "qemu-system-arm"
 		}
-		if _, ok := m.packages[qemu]; !ok {
-			return fmt.Errorf("%s isn't installed: %w", qemu, system.ErrNotFound)
+		// Incus gives every virtual machine a SPICE screen, whatever it
+		// is asked for.
+		for _, pkg := range []string{qemu, "qemu-system-modules-spice"} {
+			if _, ok := m.packages[pkg]; !ok {
+				return fmt.Errorf("%s isn't installed: %w", pkg, system.ErrNotFound)
+			}
 		}
 	}
 	for name, d := range spec.Devices {

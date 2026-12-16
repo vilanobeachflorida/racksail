@@ -39,8 +39,8 @@ func TestVirtualMachine(t *testing.T) {
 	if obj.Status.Phase != store.PhaseReady || obj.Status.State != "running" {
 		t.Fatalf("status = %+v", obj.Status)
 	}
-	installed, _ := te.Machine.Backend().Packages.Installed(ctx, "incus", "qemu-system-x86", "qemu-utils", "ovmf")
-	if len(installed) != 4 {
+	installed, _ := te.Machine.Backend().Packages.Installed(ctx, "incus", "qemu-system-x86", "qemu-system-modules-spice", "qemu-utils", "ovmf")
+	if len(installed) != 5 {
 		t.Errorf("installed = %v", installed)
 	}
 	in := instance(t, te.Machine, "web1")

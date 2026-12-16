@@ -48,7 +48,9 @@ upstream:
     homepage: https://www.qemu.org/
     source:
       type: debian
-      packages: [qemu-system-x86, qemu-utils]
+      # Incus starts every virtual machine with a SPICE screen, whose module
+      # Debian only recommends with QEMU.
+      packages: [qemu-system-x86, qemu-system-modules-spice, qemu-utils]
     install: "When the first virtual machine is made, with qemu-img for imported disks."
     arch: [amd64]
   - id: qemu-arm
@@ -57,7 +59,7 @@ upstream:
     homepage: https://www.qemu.org/
     source:
       type: debian
-      packages: [qemu-system-arm, qemu-utils]
+      packages: [qemu-system-arm, qemu-system-modules-spice, qemu-utils]
     install: "When the first virtual machine is made, with qemu-img for imported disks."
     arch: [arm64]
   - id: ovmf

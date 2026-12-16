@@ -21,6 +21,7 @@ curl
 cyrus-imapd
 dbus-user-session
 distrobuilder
+dns-root-data
 docker.io
 dosfstools
 efibootmgr
@@ -78,6 +79,7 @@ postfix
 python3
 qemu-efi-aarch64
 qemu-system-arm
+qemu-system-modules-spice
 qemu-system-x86
 qemu-utils
 restic

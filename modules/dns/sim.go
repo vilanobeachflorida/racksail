@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -26,7 +27,9 @@ import (
 // The simulated server knows Knot DNS and Unbound: their packages make
 // their users and directories, and knotc, keymgr, kzonecheck and
 // unbound-checkconf behave as the real ones do for what Racksail asks of
-// them, so every DNS flow runs in development and in tests.
+// them, so every DNS flow runs in development and in tests. Unbound needs
+// the root zone's key, as the real one does, which comes in a package of its
+// own.
 func init() {
 	sim.RegisterPackage("knot", sim.PackageInfo{
 		Version: "3.4.7-1", DownloadBytes: 1 << 20, InstalledBytes: 4 << 20, Units: []string{knotUnit},
@@ -36,9 +39,15 @@ func init() {
 	})
 	sim.RegisterPackage("unbound", sim.PackageInfo{
 		Version: "1.22.0-2", DownloadBytes: 1 << 20, InstalledBytes: 3 << 20, Units: []string{unboundUnit},
-		Users: []sim.PackageUser{{Name: "unbound", Home: "/var/lib/unbound"}},
+		Users: []sim.PackageUser{{Name: unboundUser, Home: path.Dir(unboundKey)}},
 		Dirs:  []string{unboundDir, path.Dir(UnboundConfigFile)},
+		State: []string{path.Dir(unboundKey)},
 	})
+	sim.RegisterPackage("dns-root-data", sim.PackageInfo{
+		Version: "2024071801", DownloadBytes: 5 << 10, InstalledBytes: 40 << 10,
+		Files: map[string]string{rootKey: ". IN DNSKEY 257 3 8 c2ltdWxhdGVk\n"},
+	})
+	sim.RegisterServiceCheck(simUnboundStarts)
 	sim.RegisterProgram(knotcPath, simKnotc)
 	sim.RegisterProgram(keymgrPath, simKeymgr)
 	sim.RegisterProgram(kzonecheckPath, simKzonecheck)
@@ -598,7 +607,28 @@ func simKzonecheck(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 	return simOut("")
 }
 
+// simUnboundStarts is what happens when Debian's unbound.service starts: it
+// copies the root zone's key to where Unbound keeps it, and Unbound stops
+// when it has none.
+func simUnboundStarts(s sim.ServiceStart) error {
+	if s.Unit != unboundUnit {
+		return nil
+	}
+	if _, err := s.ReadFile(unboundKey); err == nil {
+		return nil
+	}
+	key, err := s.ReadFile(rootKey)
+	if err != nil {
+		return errors.New("error reading auto-trust-anchor-file: " + unboundKey)
+	}
+	s.WriteFile(unboundKey, key, 0o644)
+	return nil
+}
+
 func simUnboundCheck(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	if _, err := m.Backend().Files.Stat(ctx, unboundKey); err != nil {
+		return system.Output{ExitCode: 1, Stderr: []byte("unbound-checkconf: fatal error: auto-trust-anchor-file: \"" + unboundKey + "\" does not exist.\n")}, nil
+	}
 	data, err := m.Backend().Files.ReadFile(ctx, UnboundConfigFile, 0)
 	if err == nil && !strings.Contains(string(data), "server:") {
 		return system.Output{ExitCode: 1, Stderr: []byte(UnboundConfigFile + ":1: error: syntax error\n")}, nil

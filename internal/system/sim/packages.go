@@ -384,16 +384,18 @@ func (p simPackages) Install(ctx context.Context, pkgs ...system.PackageRequest)
 			m.addPackageDirs([]string{path.Dir(name)})
 			m.files[name] = &node{mode: 0o644, modTime: m.now(), data: []byte(content)}
 		}
-		// Debian starts and enables the services a package ships.
+	}
+	// Debian starts and enables the services a package ships once all the
+	// packages are unpacked. One that doesn't start doesn't keep its package
+	// from being installed.
+	for _, pkg := range add {
 		for _, u := range catalogEntry(pkg.Name).units {
 			if strings.Contains(u, "@.") {
 				continue
 			}
 			m.enabled[u] = true
 			if path.Ext(u) == ".service" || path.Ext(u) == ".socket" {
-				if err := m.startUnit(u); err != nil {
-					return err
-				}
+				_ = m.startUnit(u)
 			}
 		}
 	}

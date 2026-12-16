@@ -137,3 +137,50 @@ func TestApacheRefusesWhatItCantRunWith(t *testing.T) {
 		}
 	}
 }
+
+// Packages installed together are all there before the first of their
+// services starts, and one whose service doesn't start is installed all the
+// same, as on a real server.
+func TestPackagesServicesStartOnceAllAreUnpacked(t *testing.T) {
+	ctx := context.Background()
+	serviceChecksMu.RLock()
+	before := serviceChecks
+	serviceChecksMu.RUnlock()
+	RegisterServiceCheck(func(s ServiceStart) error {
+		if s.Unit != "needy.service" {
+			return nil
+		}
+		_, err := s.ReadFile("/usr/share/needed")
+		return err
+	})
+	RegisterPackage("needy", PackageInfo{Version: "1", Units: []string{"needy.service"}})
+	RegisterPackage("zz-needed", PackageInfo{Version: "1", Files: map[string]string{"/usr/share/needed": "data"}})
+	defer func() {
+		serviceChecksMu.Lock()
+		serviceChecks = before
+		serviceChecksMu.Unlock()
+		catalogMu.Lock()
+		delete(catalog, "needy")
+		delete(catalog, "zz-needed")
+		catalogMu.Unlock()
+	}()
+	for _, tc := range []struct {
+		install []string
+		state   string
+	}{{[]string{"needy", "zz-needed"}, "active"}, {[]string{"needy"}, "failed"}} {
+		_, b := newMachine(t)
+		var req []system.PackageRequest
+		for _, p := range tc.install {
+			req = append(req, system.PackageRequest{Name: p})
+		}
+		if err := b.Packages.Install(ctx, req...); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := b.Packages.Installed(ctx, tc.install...); err != nil || len(got) != len(tc.install) {
+			t.Errorf("%v: installed %v, %v", tc.install, got, err)
+		}
+		if st, _ := b.Units.Status(ctx, "needy.service"); st.ActiveState != tc.state {
+			t.Errorf("%v: the service is %s, want %s", tc.install, st.ActiveState, tc.state)
+		}
+	}
+}

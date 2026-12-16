@@ -20,7 +20,7 @@ import (
 // running, and an agent to call.
 func installed(t *testing.T) (*sim.Machine, *agent.Local) {
 	t.Helper()
-	m := sim.New(sim.Options{Packages: []string{"knot", "knot-dnssecutils", "unbound"}})
+	m := sim.New(sim.Options{Packages: []string{"knot", "knot-dnssecutils", "unbound", "dns-root-data"}})
 	return m, agent.NewLocal(m.Backend(), slog.New(slog.DiscardHandler))
 }
 
@@ -191,6 +191,46 @@ func TestTheServersResolverIsPutBack(t *testing.T) {
 	}
 	if res, err := UseLocalResolver.Call(ctx, a, LocalResolverInput{Enable: true}, agent.CallOptions{}); err != nil || res.Changed {
 		t.Errorf("pointing the server at a stopped resolver: %+v %v", res, err)
+	}
+}
+
+// Unbound's check refuses every configuration while the root zone's key
+// isn't where Unbound keeps it, so a server that had Unbound before it had
+// the key gets it with the next configuration.
+func TestTheResolverGetsTheRootZonesKey(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{Packages: []string{"unbound"}})
+	a, b := agent.NewLocal(m.Backend(), slog.New(slog.DiscardHandler)), m.Backend()
+	_, err := ApplyResolverConfig.Call(ctx, a, ResolverConfigInput{}, agent.CallOptions{})
+	if !ErrConfigRefused.Is(err) || !strings.Contains(err.Error(), unboundKey) {
+		t.Fatalf("a configuration without the key: %v", err)
+	}
+	if _, err := b.Files.Stat(ctx, UnboundConfigFile); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the refused configuration stays: %v", err)
+	}
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "dns-root-data"}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := ApplyResolverConfig.Call(ctx, a, ResolverConfigInput{}, agent.CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("once the package with the key is there: %+v %v", res, err)
+	}
+	want, _ := b.Files.ReadFile(ctx, rootKey, 0)
+	got, err := b.Files.ReadFile(ctx, unboundKey, 0)
+	if err != nil || len(got) == 0 || string(got) != string(want) {
+		t.Errorf("Unbound's key is %q, not %q: %v", got, want, err)
+	}
+	// Unbound writes the keys that follow it there itself.
+	if info, err := b.Files.Stat(ctx, unboundKey); err != nil || info.Owner != unboundUser || info.Group != unboundUser {
+		t.Errorf("the key is %+v, %v", info, err)
+	}
+	if err := b.Files.WriteFile(ctx, unboundKey, []byte("the next key\n"), 0o644, system.Owner{User: unboundUser, Group: unboundUser}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyResolverConfig.Call(ctx, a, ResolverConfigInput{Config: ResolverConfig{Forwarders: []string{"203.0.113.53"}}}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := b.Files.ReadFile(ctx, unboundKey, 0); string(got) != "the next key\n" {
+		t.Errorf("another configuration put the old key back: %q", got)
 	}
 }
 

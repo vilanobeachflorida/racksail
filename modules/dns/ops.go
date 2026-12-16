@@ -36,8 +36,13 @@ const (
 	unboundUnit      = "unbound.service"
 	knotDir          = "/etc/knot"
 	unboundDir       = "/etc/unbound"
-	maxZoneContent   = 32 << 20
-	maxConfig        = 16 << 20
+	unboundUser      = "unbound"
+	// unboundKey is the root zone's key as Unbound keeps it up to date, and
+	// rootKey the one the package dns-root-data has.
+	unboundKey     = "/var/lib/unbound/root.key"
+	rootKey        = "/usr/share/dns/root.key"
+	maxZoneContent = 32 << 20
+	maxConfig      = 16 << 20
 )
 
 // Errors of the agent's DNS operations.
@@ -911,6 +916,26 @@ func restoreAllChallenges(ctx context.Context, env *agent.Env) {
 	}
 }
 
+// giveRootKey puts the root zone's key where Unbound reads it, unless one is
+// there. Debian's unit does that when Unbound starts, but Unbound's check
+// refuses every configuration without the key, so a server that had Unbound
+// before it had the key would never get a resolver.
+func giveRootKey(ctx context.Context, env *agent.Env) error {
+	files := env.System.Files
+	if _, err := files.Stat(ctx, unboundKey); !errors.Is(err, system.ErrNotFound) {
+		return err
+	}
+	key, err := files.ReadFile(ctx, rootKey, maxConfig)
+	if errors.Is(err, system.ErrNotFound) {
+		// The check says what is missing.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return files.Beneath(path.Dir(unboundKey)).WriteFile(ctx, unboundKey, key, 0o644, system.Owner{User: unboundUser, Group: unboundUser})
+}
+
 // ResolverConfigInput is the local resolver's configuration.
 type ResolverConfigInput struct {
 	Config ResolverConfig `json:"config" doc:"The configuration to write"`
@@ -961,6 +986,9 @@ var ApplyResolverConfig = agent.Register(agent.Def[ResolverConfigInput, agent.Re
 			if err := f.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
 				return agent.Result{}, err
 			}
+		}
+		if err := giveRootKey(ctx, env); err != nil {
+			return agent.Result{}, err
 		}
 		if err := f.WriteFile(ctx, UnboundConfigFile, content, 0o644, system.Owner{}); err != nil {
 			return agent.Result{}, err

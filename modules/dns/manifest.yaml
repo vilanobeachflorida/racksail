@@ -44,7 +44,9 @@ upstream:
     homepage: https://nlnetlabs.nl/projects/unbound/
     source:
       type: debian
-      packages: [unbound]
+      # Unbound doesn't start without the root zone's key, which Debian only
+      # recommends with it.
+      packages: [unbound, dns-root-data]
       verification: Debian's signed archive.
     install: "When the first zone is created, as the server's local resolver, unless the DNS settings turn the resolver off."
 capabilities:
