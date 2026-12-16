@@ -85,13 +85,9 @@ type core struct {
 	work   sync.WaitGroup
 }
 
-// newCore wires the panel's services around an agent client and an edge
-// router. Resources, change sets, jobs, the timeline, the audit log and
-// webhook deliveries are kept in the panel database. sockets are the ones
-// systemd passed in: whether the edge has one says where it reaches the
-// panel, and the add-ons' one is where they call it.
-// outside is how the panel reaches beyond the server for what catalogs'
-// recipes install: the zero value is the network, as on a server.
+// outside is how the panel reaches what catalogs' recipes name, their
+// downloads and the sites they set up: over the network where a client is
+// nil.
 type outside struct {
 	// downloads checks what recipes download.
 	downloads *http.Client
@@ -99,6 +95,11 @@ type outside struct {
 	visits *http.Client
 }
 
+// newCore wires the panel's services around an agent client and an edge
+// router. Resources, change sets, jobs, the timeline, the audit log and
+// webhook deliveries are kept in the panel database. sockets are the ones
+// systemd passed in: whether the edge has one says where it reaches the
+// panel, and the add-ons' one is where they call it.
 // onStick says that the server runs from a USB stick rather than from a
 // system disk. It stays so for as long as the panel runs, so nothing asks
 // the agent for it.

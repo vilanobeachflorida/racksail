@@ -86,6 +86,9 @@ func TestLinkReachesTheEdgeOnlyWhenItIsNeeded(t *testing.T) {
 	if err := link.RenewCertificate(ctx, "site.test"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("renewing on a stopped edge = %v", err)
 	}
+	if _, err := link.Visit(ctx, "p.test"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("visiting a name at a stopped edge = %v", err)
+	}
 	if err := link.SetRoutes(ctx, site, []Route{{ID: "bad", Hosts: []string{"bad host"}}}); err == nil {
 		t.Error("a bad route is refused before it waits")
 	}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -837,6 +838,14 @@ func (t *Table) MatchHost(host string) (Route, bool) {
 		}
 	}
 	return Route{}, false
+}
+
+// names reports whether a route is for host, by name or by a wildcard,
+// rather than only answering for it as for any name no other route has.
+func (t *Table) names(host string) bool {
+	host = NormalizeHost(host)
+	r, ok := t.MatchHost(host)
+	return ok && slices.ContainsFunc(r.Hosts, func(h string) bool { return h == host || wildcardMatches(h, host) })
 }
 
 // wildcardMatches reports whether a pattern such as *.example.com covers

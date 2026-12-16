@@ -38,7 +38,7 @@ Undoing an upgrade or an uninstall puts back what the installation was before, w
 
 ## Health checks
 
-A recipe's health checks confirm that what it installed works: an `http` check of the app's address, a `unit` check of its service, or a `resource` check that waits for what the recipe created to be ready. An install or an upgrade ends with them, as the installation's **Check health** action, which gives each check its whole timeout to pass; a check that doesn't pass fails the change set, so it can be undone. After that they run every five minutes, and the installation's status says how each went.
+A recipe's health checks confirm that what it installed works: an `http` check of the app's address, a `unit` check of its service, or a `resource` check that waits for what the recipe created to be ready. An `http` check visits a name this server serves at its own edge, whatever DNS says of the name, and takes the certificate of a private name from the edge's local CA; anything else it visits where it is. An install or an upgrade ends with them, as the installation's **Check health** action, which gives each check its whole timeout to pass; a check that doesn't pass fails the change set, so it can be undone. After that they run every five minutes, and the installation's status says how each went.
 
 ## Downloads
 

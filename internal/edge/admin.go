@@ -30,6 +30,7 @@ import (
 //	GET    /certificates                   certificates and their expiry
 //	GET    /certificates/{subject}/export  an issued certificate and key
 //	POST   /certificates/{subject}/renew   renew a certificate now
+//	GET    /visits/{host}                  how to visit a served name from the server
 //	GET    /activity                       requests per route
 //	POST   /cache/{owner}/purge            drop an owner's cached answers
 //	POST   /access/{owner}                 entries of an owner's access log
@@ -144,6 +145,14 @@ func (e *Edge) adminMux() *http.ServeMux {
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
+	})
+	mux.HandleFunc("GET /visits/{host}", func(w http.ResponseWriter, r *http.Request) {
+		v, err := e.Visit(r.Context(), r.PathValue("host"))
+		if err != nil {
+			writeError(w, statusFor(err), err)
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
 	})
 	mux.HandleFunc("GET /activity", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, e.Activity())

@@ -150,10 +150,11 @@ func (e *Edge) issuers(s Settings, httpPort, httpsPort int) ([]obj, error) {
 		local["kind"] = issueAny
 		return []obj{local}, nil
 	}
-	ca := s.CA
-	if ca == "" {
+	ca, own := s.CA, s.CA != ""
+	if !own {
 		ca = LetsEncrypt
 	}
+	local["own_ca"] = own
 	var roots []string
 	if s.CARoots != "" {
 		p := filepath.Join(e.opts.StateDir, "ca-roots.pem")
@@ -163,7 +164,7 @@ func (e *Edge) issuers(s Settings, httpPort, httpsPort int) ([]obj, error) {
 		roots = []string{p}
 	}
 	acme := func(kind, ca, profile string, challenges obj) obj {
-		o := obj{"module": "racksail_acme", "instance": e.id, "kind": kind, "ca": ca, "challenges": challenges}
+		o := obj{"module": "racksail_acme", "instance": e.id, "kind": kind, "own_ca": own, "ca": ca, "challenges": challenges}
 		if s.Email != "" {
 			o["email"] = s.Email
 		}

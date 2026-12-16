@@ -19,6 +19,7 @@ import (
 	"github.com/caddyserver/caddy/v2/modules/caddytls"
 	"github.com/caddyserver/certmagic"
 	"github.com/libdns/libdns"
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -237,7 +238,10 @@ type caddyACMEIssuer struct {
 	*caddytls.ACMEIssuer
 	Instance string `json:"instance"`
 	Kind     string `json:"kind"`
-	edge     *Edge
+	// OwnCA says the settings name the CA, which may then be a private
+	// one that certifies names no public CA does.
+	OwnCA bool `json:"own_ca,omitempty"`
+	edge  *Edge
 }
 
 // CaddyModule implements caddy.Module.
@@ -269,9 +273,25 @@ func (iss *caddyACMEIssuer) SetConfig(cfg *certmagic.Config) {
 	iss.edge.setTLS(nil, cfg)
 }
 
+// certifiable reports whether the CA certificates come from over ACME
+// certifies a subject. A public CA only does for names that end in a domain
+// somebody registers names under, so not for made-up ones such as nas.lan
+// or a bare nas, which a CA of the server's own choosing may know.
+func certifiable(subject string, ownCA bool) bool {
+	if !certmagic.SubjectQualifiesForPublicCert(subject) {
+		return false
+	}
+	if ownCA || certmagic.SubjectIsIP(subject) {
+		return true
+	}
+	suffix, registry := publicsuffix.PublicSuffix(strings.ToLower(subject))
+	// The list answers with a name's last label when it doesn't know it.
+	return registry || strings.Contains(suffix, ".")
+}
+
 // takes reports whether a subject is one this issuer's kind takes.
-func (e *Edge) takes(kind, name string) bool {
-	public := certmagic.SubjectQualifiesForPublicCert(name)
+func (e *Edge) takes(kind, name string, ownCA bool) bool {
+	public := certifiable(name, ownCA)
 	if e.public != nil {
 		public = e.public(name)
 	}
@@ -293,7 +313,7 @@ func (e *Edge) takes(kind, name string) bool {
 // PreCheck implements certmagic.PreChecker.
 func (iss *caddyACMEIssuer) PreCheck(ctx context.Context, names []string, interactive bool) error {
 	for _, n := range names {
-		if !iss.edge.takes(iss.Kind, n) {
+		if !iss.edge.takes(iss.Kind, n, iss.OwnCA) {
 			return fmt.Errorf("the %s issuer doesn't take %s", iss.Kind, n)
 		}
 	}
@@ -318,7 +338,9 @@ type caddyLocalIssuer struct {
 	*caddytls.InternalIssuer
 	Instance string `json:"instance"`
 	Kind     string `json:"kind"`
-	edge     *Edge
+	// OwnCA is the ACME issuers', whose names this one leaves to them.
+	OwnCA bool `json:"own_ca,omitempty"`
+	edge  *Edge
 }
 
 // CaddyModule implements caddy.Module.
@@ -348,7 +370,7 @@ func (iss *caddyLocalIssuer) SetConfig(cfg *certmagic.Config) { iss.edge.setTLS(
 // PreCheck implements certmagic.PreChecker.
 func (iss *caddyLocalIssuer) PreCheck(ctx context.Context, names []string, interactive bool) error {
 	for _, n := range names {
-		if !iss.edge.takes(iss.Kind, n) {
+		if !iss.edge.takes(iss.Kind, n, iss.OwnCA) {
 			return fmt.Errorf("the local CA doesn't certify the public name %s", n)
 		}
 	}
@@ -799,9 +821,9 @@ func (e *Edge) Certificates(ctx context.Context) []Certificate {
 func issuerSource(iss certmagic.Issuer) (source string, takes func(name string) bool) {
 	switch iss := iss.(type) {
 	case *caddyACMEIssuer:
-		return "acme", func(name string) bool { return iss.edge.takes(iss.Kind, name) }
+		return "acme", func(name string) bool { return iss.edge.takes(iss.Kind, name, iss.OwnCA) }
 	case *caddyLocalIssuer:
-		return "local", func(name string) bool { return iss.edge.takes(iss.Kind, name) }
+		return "local", func(name string) bool { return iss.edge.takes(iss.Kind, name, iss.OwnCA) }
 	}
 	return "", nil
 }

@@ -2,14 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -314,54 +313,12 @@ func simulatedUpstream(backend *system.Backend) *http.Client {
 }
 
 // edgeVisitor is what health checks visit sites with in racksail dev:
-// whatever name a check visits, it reaches the edge in this process, as the
-// name's DNS would send a visitor to the server, trusting the local CA the
-// edge's certificates come from. The scheme picks the edge's listener, on
-// whatever port the check names, so https always meets TLS. Like the
-// checks' own client, it doesn't follow redirects, so a check can expect
-// one.
+// whatever name and port a check visits, it reaches the edge in this
+// process, as the name's DNS would send a visitor to the server, so nothing
+// goes out to the developer's own network. The scheme picks the edge's
+// listener, so https always meets TLS.
 func edgeVisitor(e *edge.Edge) *http.Client {
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	edgeConn := func(ctx context.Context, network string, https bool) (net.Conn, error) {
-		target, httpsAddr := e.Addrs()
-		if https {
-			target = httpsAddr
-		}
-		if target == "" {
-			return nil, errors.New("the edge doesn't serve yet")
-		}
-		return dialer.DialContext(ctx, network, target)
-	}
-	dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return edgeConn(ctx, network, false)
-	}
-	dialTLS := func(ctx context.Context, network, addr string) (net.Conn, error) {
-		host, _, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, err
-		}
-		// The edge makes its CA when it first starts, after the panel.
-		root, err := e.LocalRoot()
-		if err != nil {
-			return nil, fmt.Errorf("the edge's local CA: %w", err)
-		}
-		roots := x509.NewCertPool()
-		roots.AppendCertsFromPEM(root)
-		conn, err := edgeConn(ctx, network, true)
-		if err != nil {
-			return nil, err
-		}
-		tc := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: roots, MinVersion: tls.VersionTLS12})
-		if err := tc.HandshakeContext(ctx); err != nil {
-			conn.Close()
-			return nil, err
-		}
-		return tc, nil
-	}
-	return &http.Client{
-		Transport:     &http.Transport{DialContext: dial, DialTLSContext: dialTLS},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	return visitClient(func(context.Context, *url.URL) (edge.Visit, error) { return e.VisitAny() })
 }
 
 // requesterTransport sends an HTTP client's requests through a Requester.

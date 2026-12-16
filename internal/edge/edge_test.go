@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math/big"
 	"net"
@@ -1148,6 +1149,8 @@ func TestCertificatesComeFromTheIssuerThatTakesTheirNames(t *testing.T) {
 	for names, want := range map[string]string{
 		"localhost": "local", "10.0.0.5": "local", "printer.home.arpa": "local",
 		"shop.example.com": "acme", "*.example.com": "acme",
+		// The settings name a CA, which may be one that knows these.
+		"nas.lan": "acme", "nas": "acme",
 		"shop.example.com localhost": "", "mail.example.com imap.example.com": "acme",
 	} {
 		if got := sourceOf(magic, strings.Fields(names)...); got != want {
@@ -1167,5 +1170,89 @@ func TestCertificatesComeFromTheIssuerThatTakesTheirNames(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("localhost never got its certificate: %+v", certs)
 		}
+	}
+}
+
+// Public CAs certify nothing under a domain nobody registers names in, such
+// as the .lan of many home routers, and refuse to be asked again for a while
+// after too many tries. The local CA certifies those names, unless the
+// settings name a CA, which may be a private one that does.
+func TestNamesUnderMadeUpDomainsGetLocalCertificates(t *testing.T) {
+	for name, public := range map[string]bool{
+		"shop.example.com": true, "example.com": true, "SHOP.Example.COM": true, "*.example.com": true, "shop.example.co.uk": true,
+		"home.duckdns.org": true, "jo.github.io": true, "xn--bcher-kva.example.de": true, "203.0.113.9": true, "2001:4860::8888": true,
+		"nas.lan": false, "NAS.LAN": false, "*.nas.lan": false, "nas": false, "cloud.example.test": false, "wiki.corp": false, "tv.home": false,
+		"localhost": false, "printer.home.arpa": false, "10.0.0.5": false, "fd00::5": false,
+	} {
+		if got := certifiable(name, false); got != public {
+			t.Errorf("a public CA certifies %s: %v, want %v", name, got, public)
+		}
+	}
+	for name, own := range map[string]bool{"nas.lan": true, "nas": true, "shop.example.com": true, "localhost": false, "10.0.0.5": false} {
+		if got := certifiable(name, true); got != own {
+			t.Errorf("a CA of the server's own choosing is asked for %s: %v, want %v", name, got, own)
+		}
+	}
+
+	// With settings that name no CA, as servers start with, such a name's
+	// certificate is there at once, and nobody outside is asked for it.
+	ctx := context.Background()
+	te := startEdge(t, Options{})
+	if err := te.admin.SetRoutes(ctx, store.NewID("site"), []Route{{ID: "nas", Hosts: []string{"nas.lan"}, Handler: Handler{Type: HandleRespond, Body: "hello"}}}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		certs := te.Certificates(ctx)
+		if len(certs) == 1 && certs[0].Status == CertValid && certs[0].Source == "local" && IssuedByLocalCA(certs[0].Issuer) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("nas.lan never got a local certificate: %+v", certs)
+		}
+	}
+	if _, body := get(t, te.client(t), "https://nas.lan/"); body != "hello" {
+		t.Errorf("nas.lan answered %q", body)
+	}
+}
+
+// The panel asks how to visit a name on the server itself: the edge says
+// where it listens and which root its local certificates lead to, for the
+// names its routes are for. A route that answers for any name says nothing
+// about whose a name is.
+func TestVisitSaysHowToReachAServedName(t *testing.T) {
+	ctx := context.Background()
+	te := startEdge(t, Options{Dev: true})
+	if _, err := te.Visit(ctx, "nas.lan"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("visiting a name nothing serves: %v", err)
+	}
+	if _, err := te.VisitAny(); err == nil || errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("visiting an edge that serves nothing yet: %v", err)
+	}
+	if err := te.admin.SetRoutes(ctx, store.NewID("site"), []Route{
+		{ID: "nas", Hosts: []string{"nas.lan", "192.168.1.10"}, Handler: Handler{Type: HandleRespond}},
+		{ID: "wild", Hosts: []string{"*.apps.lan"}, Path: "/docs", Handler: Handler{Type: HandleRespond}},
+		{ID: "rest", Hosts: []string{CatchAll}, TLS: TLS{Mode: TLSOff}, Handler: Handler{Type: HandleRespond}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	httpAddr, httpsAddr := te.Addrs()
+	for _, host := range []string{"nas.lan", "NAS.lan.", "192.168.1.10", "wiki.apps.lan"} {
+		v, err := te.admin.Visit(ctx, host)
+		if err != nil || v.HTTP != httpAddr || v.HTTPS != httpsAddr {
+			t.Errorf("visiting %s = %+v, %v; want the edge at %s and %s", host, v, err, httpAddr, httpsAddr)
+		}
+		if block, _ := pem.Decode([]byte(v.LocalRoot)); block == nil || block.Type != "CERTIFICATE" {
+			t.Errorf("visiting %s names the root %q", host, v.LocalRoot)
+		}
+	}
+	for _, host := range []string{"elsewhere.example.com", "apps.lan", "a.b.apps.lan", "192.168.1.11"} {
+		if v, err := te.admin.Visit(ctx, host); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("visiting %s, which only the catch-all route answers for, = %+v, %v", host, v, err)
+		}
+	}
+	if v, err := te.VisitAny(); err != nil || v.HTTPS != httpsAddr {
+		t.Errorf("visiting the edge for any name = %+v, %v", v, err)
 	}
 }

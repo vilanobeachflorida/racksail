@@ -75,7 +75,8 @@ func runPanel(ctx context.Context, cfg config.Config, errOut io.Writer, log *slo
 	}
 	link := edgeLink(ctx, cfg, agentClient, sockets.edge != nil, log)
 	defer link.Close()
-	c, err := newCore(ctx, cfg, log, agentClient, link, sockets, outside{}, stick != nil)
+	reach := outside{visits: visitClient(servedHere(link))}
+	c, err := newCore(ctx, cfg, log, agentClient, link, sockets, reach, stick != nil)
 	if err != nil {
 		return err
 	}
