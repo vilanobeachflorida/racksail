@@ -49,6 +49,10 @@ done
 	exit 1
 }
 
+# The scripts work below build/ and give back only what they make there. A
+# container that made build/ itself would leave it root's.
+mkdir -p "$repo/build"
+
 # The quoted script runs inside the container, with the options as its
 # arguments.
 # shellcheck disable=SC2016
