@@ -179,14 +179,14 @@ const signingKeyNode = "nodejs"
 
 // surySource is the PHP repository of Ondřej Surý, limited to PHP's own
 // packages and the libraries they need from it: libpcre3 for PHP before 7.3
-// and libc-client2007e for the IMAP extension, which Debian has no longer,
-// and newer ones than Debian's. One that isn't let in here makes every
-// package that needs it impossible to install.
+// and libc-client2007e, with its mlock, for the IMAP extension, which Debian
+// has no longer, and newer ones than Debian's. One that isn't let in here
+// makes every package that needs it impossible to install.
 func surySource() system.AptSource {
 	return system.AptSource{
 		Name: "sury-php", URIs: []string{"https://packages.sury.org/php/"}, Suites: []string{"trixie"}, Components: []string{"main"},
 		Key:      suryKey,
-		Packages: []string{"php*", "libapache2-mod-php*", "libpcre2-*", "libpcre3", "libc-client2007e", "libzip*", "libgd*", "libsodium*", "libargon2*", "libicu*"},
+		Packages: []string{"php*", "libapache2-mod-php*", "libpcre2-*", "libpcre3", "libc-client2007e", "mlock", "libzip*", "libgd*", "libsodium*", "libargon2*", "libicu*"},
 	}
 }
 
