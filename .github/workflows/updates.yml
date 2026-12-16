@@ -95,7 +95,7 @@ jobs:
           path: |
             bin/racksail-linux-amd64
             build/cloud/debian-13-genericcloud-amd64.qcow2
-          retention-days: 3
+          retention-days: 1
 
   try:
     name: Try ${{ matrix.name }}
