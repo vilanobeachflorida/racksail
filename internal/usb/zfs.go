@@ -250,11 +250,11 @@ func (b *zfsBuild) room(ctx context.Context) error {
 			return err
 		}
 		if u.FreeBytes < zfsSpace {
-			return fmt.Errorf("ZFS is compiled on the pool %s, which takes %d MB, and it has %d MB free: %w", b.st.Pool.Name, zfsSpace>>20, u.FreeBytes>>20, system.ErrTooLarge)
+			return fmt.Errorf("ZFS is compiled on the pool %s, which takes %d MB, and it has %d MB free", b.st.Pool.Name, zfsSpace>>20, u.FreeBytes>>20)
 		}
 	} else if free -= zfsMemory; free < 2*zfsJob {
-		return fmt.Errorf("without a pool for the server's data, ZFS is compiled in memory, which takes %d MB of it, and %d MB are free; give the server's data a pool of another kind first: %w",
-			(zfsMemory+2*zfsJob)>>20, (free+zfsMemory)>>20, system.ErrTooLarge)
+		return fmt.Errorf("without a pool for the server's data, ZFS is compiled in memory, which takes %d MB of it, and %d MB are free; give the server's data a pool of another kind first",
+			(zfsMemory+2*zfsJob)>>20, (free+zfsMemory)>>20)
 	}
 	b.jobs = max(min(int(free/zfsJob), now.CPUs), 1)
 	return nil

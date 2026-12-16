@@ -104,7 +104,7 @@ func (s *Stick) PutCopy(ctx context.Context, files system.Files, file string, ma
 	p.sha256, p.size = hex.EncodeToString(h.Sum(nil)), int64(len(head))+rest
 	return s.change(ctx, func(OnStick) ([]put, []string, error) {
 		if u, err := s.sys.Mounts.Usage(ctx, s.dir); err == nil && u.FreeBytes < p.size+imageRoom {
-			return nil, nil, fmt.Errorf("the stick has %d MB free, and beside the copy the next system image needs %d: %w", u.FreeBytes>>20, int64(imageRoom)>>20, system.ErrTooLarge)
+			return nil, nil, fmt.Errorf("the stick has %d MB free, and beside the copy the next system image needs %d MB", u.FreeBytes>>20, int64(imageRoom)>>20)
 		}
 		have, err := s.copies(ctx)
 		if err != nil {

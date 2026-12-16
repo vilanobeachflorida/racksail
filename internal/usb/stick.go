@@ -348,7 +348,7 @@ func (s *Stick) write(ctx context.Context, puts []put) error {
 	}
 	// What the file system needs for itself is a small part of a file.
 	if u, err := s.sys.Mounts.Usage(ctx, s.dir); err == nil && u.FreeBytes < need+need/64+1<<20 {
-		return fmt.Errorf("the stick has %d MB free and %d are needed: %w", u.FreeBytes>>20, need>>20, system.ErrTooLarge)
+		return fmt.Errorf("the stick has %d MB free, and %d MB are needed", u.FreeBytes>>20, need>>20)
 	}
 	for _, p := range puts {
 		if err := mkdirAll(ctx, s.sys.Files, path.Dir(s.path(p.name))); err != nil {

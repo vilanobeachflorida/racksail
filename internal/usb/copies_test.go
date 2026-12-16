@@ -58,7 +58,7 @@ func TestCopies(t *testing.T) {
 
 	// The system's next image has to fit beside them.
 	m.room(imageRoom)
-	if err := put(ageHeader+"too much", day.AddDate(0, 0, 3)); !errors.Is(err, system.ErrTooLarge) {
+	if err := put(ageHeader+"too much", day.AddDate(0, 0, 3)); err == nil || !strings.Contains(err.Error(), "the next system image needs") {
 		t.Errorf("filled the stick up: %v", err)
 	}
 }
