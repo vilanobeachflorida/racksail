@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency updates for Racksail. New releases wait a few days before they are proposed, longer for what the catalog installs on servers; security fixes don't wait.",
+  "description": "Dependency updates for Racksail. New releases wait a few days before they are proposed; security fixes don't wait. What the catalog installs on servers comes as branches, which the updates workflow tries, merges and publishes by itself.",
   "extends": ["config:recommended", ":dependencyDashboard", "helpers:pinGitHubActionDigests"],
   "timezone": "UTC",
   "schedule": ["* 0-6 * * 1"],
@@ -9,6 +9,7 @@
   "labels": ["dependencies"],
   "minimumReleaseAge": "3 days",
   "prConcurrentLimit": 10,
+  "branchConcurrentLimit": 0,
   "prHourlyLimit": 4,
   "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
   "ignorePaths": ["**/node_modules/**", "**/testdata/**"],
@@ -54,23 +55,57 @@
       "groupName": "build tools"
     },
     {
-      "description": "Upstream releases the catalog installs on servers wait longer, and each is its own pull request; the pins workflow fills in the new checksums.",
+      "description": "What the catalog installs on servers. All that's new for an item comes on one branch, whenever it's out and however many others there are, and without a pull request: the updates workflow tries it on a server some days later, puts it on main and publishes it. Ticking it on the dependency dashboard opens its pull request, and it goes without the wait.",
       "matchFileNames": ["catalog/**"],
-      "minimumReleaseAge": "5 days",
+      "groupName": "{{parentDir}} in the catalog",
+      "commitMessageTopic": "{{depName}} in the catalog",
       "labels": ["dependencies", "catalog"],
-      "commitMessageTopic": "{{depName}} in the catalog"
+      "schedule": ["at any time"],
+      "minimumReleaseAge": null,
+      "prCreation": "approval",
+      "rebaseWhen": "conflicted",
+      "prConcurrentLimit": 0,
+      "prHourlyLimit": 0
     },
     {
-      "description": "Immich's server and machine learning images move together, as its releases do.",
-      "matchFileNames": ["catalog/apps/immich/recipe.yaml"],
-      "matchPackageNames": ["ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/immich-machine-learning"],
-      "groupName": "Immich in the catalog"
+      "description": "Images built again at the version they had, mostly for fixes to the system in them, and the newest commits of starter projects come once a month.",
+      "matchFileNames": ["catalog/**"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "{{parentDir}} rebuilt in the catalog",
+      "schedule": ["* * 1 * *"]
     },
     {
-      "description": "TeslaMate and its dashboards move together, as its releases do.",
-      "matchFileNames": ["catalog/apps/teslamate/recipe.yaml"],
-      "matchPackageNames": ["teslamate/teslamate", "teslamate/grafana"],
-      "groupName": "TeslaMate in the catalog"
+      "description": "A new major version may ask something of the people who run it, so it waits for a tick on the dependency dashboard. From then on it's like any other update.",
+      "matchFileNames": ["catalog/**"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true,
+      "prCreation": "immediate"
+    },
+    {
+      "description": "A version that starts with the year has a new first number each January, which says nothing about what changed.",
+      "matchFileNames": ["catalog/**"],
+      "matchUpdateTypes": ["major"],
+      "matchCurrentVersion": "/^20\\d\\d[.-]/",
+      "dependencyDashboardApproval": false,
+      "prCreation": "approval"
+    },
+    {
+      "description": "These write the year with two digits, except Karakeep's Chrome, whose first number goes up every month, as Chrome's does.",
+      "matchFileNames": ["catalog/**"],
+      "matchPackageNames": [
+        "b4bz/homer",
+        "collabora/code",
+        "dbeaver/cloudbeaver",
+        "ghcr.io/actualbudget/actual",
+        "ghcr.io/karakeep-app/karakeep-chrome",
+        "ghcr.io/linuxserver/bookstack",
+        "ghcr.io/nzbgetcom/nzbget",
+        "jlesage/handbrake",
+        "photoprism/photoprism"
+      ],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": false,
+      "prCreation": "approval"
     },
     {
       "description": "Emby's images of x.y.0 are betas of its next version.",
@@ -83,12 +118,6 @@
       "matchFileNames": ["catalog/apps/n8n/recipe.yaml", "catalog/apps/mattermost/recipe.yaml"],
       "matchPackageNames": ["n8nio/n8n", "mattermost/mattermost-team-edition"],
       "minimumReleaseAge": "10 days"
-    },
-    {
-      "description": "A starter project's commits carry no release time to wait from, so a catalog recipe moves to the newest commit of the branch it follows on the next run.",
-      "matchFileNames": ["catalog/**"],
-      "matchDatasources": ["git-refs"],
-      "minimumReleaseAge": null
     },
     {
       "description": "Calibre-Web's image has tags from before it was numbered as the app is, such as 5.30.0 and 2021.12.16.",
@@ -142,7 +171,7 @@
     },
     {
       "customType": "regex",
-      "description": "Catalog recipes that start from a commit of a starter project pin the commit's archive from codeload.github.com, marked with a renovate comment on the line before that names the repository and the branch it follows. Each update moves the archive to the branch's newest commit; the pins workflow writes its checksum and size, and the day of the commit as the version.",
+      "description": "Catalog recipes that start from a commit of a starter project pin the commit's archive from codeload.github.com, marked with a renovate comment on the line before that names the repository and the branch it follows. Each update moves the archive to the branch's newest commit; the updates workflow writes its checksum and size, and the day of the commit as the version.",
       "managerFilePatterns": ["/^catalog/.+/recipe\\.yaml$/"],
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>git-refs)\\s+depName=(?<depName>[^\\s/]+/[^\\s/]+)\\s+branch=(?<currentValue>\\S+)\\s*\\n\\s*-?\\s*url:\\s*\"?https://codeload\\.github\\.com/[^\\s/]+/[^\\s/]+/tar\\.gz/(?<currentDigest>[0-9a-f]{40})\"?"

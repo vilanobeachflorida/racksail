@@ -1,22 +1,21 @@
 name: Pins
 
 # install.sh trusts one cosign release and one Sigstore trusted root by their
-# checksums, and catalog recipes pin their downloads the same way.
+# checksums.
 #
-# Dependency updates change versions but can't compute checksums. On the
-# update pull requests that bump a catalog download or the cosign release
-# install.sh trusts, this fetches the new files' checksums from upstream,
+# Renovate proposes new cosign releases but can't compute checksums, so on
+# its pull requests this fetches the new files' checksums from upstream,
 # writes them in and pushes the result to the pull request. Other pull
 # requests that change install.sh are checked against what cosign and
 # Sigstore publish. Every day it also checks that install.sh pins Sigstore's
 # current trusted root, which nothing versions, proposes the new one when
 # Sigstore publishes it, and closes the proposal once main pins it; only
 # these jobs follow Sigstore's schedule, so a new trusted root never fails
-# unrelated pull requests.
+# unrelated pull requests. Recipes pin what they download the same way, and
+# updates.yml writes theirs.
 on:
   pull_request:
     paths:
-      - catalog/**
       - packaging/install.sh
   schedule:
     - cron: "20 4 * * *"
@@ -36,18 +35,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if git diff --quiet "$BASE"...HEAD -- packaging/install.sh; then
-            echo "The pull request doesn't change install.sh."
-            exit 0
-          fi
-          go run ./packaging/release check-pins
+      - run: go run ./packaging/release check-pins
 
   pin:
     name: Pin checksums
@@ -59,31 +50,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.ref }}
-          fetch-depth: 0
           # A token of the project's bot makes the push run CI again; the
           # workflow's own token pushes too, but doesn't.
           token: ${{ secrets.RACKSAIL_BOT_TOKEN || github.token }}
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - name: Pin catalog downloads
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          # Recipes the pull request removes have nothing left to pin.
-          mapfile -t recipes < <(git diff --name-only --diff-filter=d "$BASE"...HEAD -- 'catalog/**/recipe.yaml')
-          if [ ${#recipes[@]} -gt 0 ]; then
-            go run ./catalog/tool pin -write "${recipes[@]}"
-            go run ./catalog/tool validate -dir catalog
-          fi
       - name: Pin the install script's cosign
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if ! git diff --quiet "$BASE"...HEAD -- packaging/install.sh; then
-            go run ./packaging/release check-pins -write
-            go run ./packaging/release check-pins
-          fi
+          go run ./packaging/release check-pins -write
+          go run ./packaging/release check-pins
       - name: Push
         run: |
           if git diff --quiet; then
@@ -92,7 +68,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit --all --message "Pin the checksums of updated downloads"
+          git commit --all --message "Pin the checksums of the new cosign"
           git push
 
   sigstore-root:

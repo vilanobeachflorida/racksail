@@ -1,0 +1,187 @@
+name: Catalog updates
+
+# Brings new versions of the catalog's apps to people by itself. Renovate
+# pushes a branch for each item whose recipe names something newer, such as
+# renovate/plex-in-the-catalog (.github/renovate.json). A few times a day
+# this takes those whose turn has come: versions that have been out for five
+# days, and the newest one of an item that hasn't changed for two weeks,
+# since some have another every few days. It writes the checksums Renovate
+# can't compute, and tries each update on a virtual server of its own, where
+# the app is installed as people have it, upgraded and removed, and then
+# installed afresh (test/README.md). What works goes on main, each update as
+# a commit of its own, if the tests that read the catalog pass with it, and
+# the catalog is published.
+#
+# An update that fails is tried again by the next runs. After the third time
+# an issue says what went wrong, and it waits for a person or for the next
+# version. A new major version waits until someone ticks it on Renovate's
+# dependency dashboard. Whatever is ticked there goes without the five days.
+#
+# Started by hand, this can take one item alone, and go without the wait, as
+# for a security fix.
+on:
+  schedule:
+    - cron: "40 5,13,21 * * *"
+  workflow_dispatch:
+    inputs:
+      item:
+        description: The only item to update, such as apps/plex
+        type: string
+      now:
+        description: Take updates that still wait or failed too often, too
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updates
+  cancel-in-progress: false
+
+jobs:
+  find:
+    name: Find the updates
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: read
+    outputs:
+      trials: ${{ steps.find.outputs.trials }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Renovate's branches too, and when things changed.
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ITEM: ${{ inputs.item }}
+          NOW: ${{ inputs.now }}
+        run: go run ./catalog/updates find -out build/updates -item "$ITEM" -now="${NOW:-false}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: updates
+          path: build/updates
+          retention-days: 30
+
+  server:
+    name: Build the server
+    needs: find
+    if: needs.find.outputs.trials != '[]'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: make cross PLATFORMS=linux/amd64
+      - name: Download Debian's cloud image
+        run: make cloud-image
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: server
+          path: |
+            bin/racksail-linux-amd64
+            build/cloud/debian-13-genericcloud-amd64.qcow2
+          retention-days: 3
+
+  try:
+    name: Try ${{ matrix.name }}
+    needs: [find, server]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    # What becomes of an app that fails is the next job's business. The run
+    # itself only fails when something is wrong with the trials.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      # Other workflows need runners, too.
+      max-parallel: 8
+      matrix:
+        include: ${{ fromJSON(needs.find.outputs.trials) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Install QEMU
+        run: |
+          # Nothing here needs the runner's packages.microsoft.com source,
+          # which has answered 403 and failed the update.
+          grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-utils qemu-system-x86 ovmf dosfstools mtools
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: updates
+          path: build/updates
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: server
+      - name: Install it, upgrade it and remove it
+        env:
+          ITEM: ${{ matrix.item }}
+        run: |
+          chmod +x bin/racksail-linux-amd64
+          go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 \
+            -binary bin/racksail-linux-amd64 -version 0.0.0-dev -work build/e2e -cpus 4 \
+            -app "build/updates/new/$ITEM" -app-from "build/updates/old/$ITEM"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-${{ matrix.name }}
+          path: build/e2e/logs
+          retention-days: 30
+
+  merge:
+    name: Merge what works
+    needs: [find, server, try]
+    # Even without an update to try, as an issue may have nothing left to
+    # say.
+    if: ${{ !cancelled() && needs.find.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      # It starts the catalog's workflow, pushes to main, removes the
+      # branches that are on it, and says what became of each update.
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: updates
+          path: build/updates
+      - if: needs.find.outputs.trials != '[]'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: trial-*
+          path: build/trials
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: go run ./catalog/updates merge -updates build/updates -trials build/trials

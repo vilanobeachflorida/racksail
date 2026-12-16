@@ -827,7 +827,7 @@ func webBoilerplate(t *testing.T) []byte {
 }
 
 // webRepin points a recipe's pins of a download at other bytes, keeping its
-// address, as the pins workflow does when upstream changes a file.
+// address, as catalog/tool pin does when upstream changes a file.
 func webRepin(r *recipes.Recipe, data []byte) func(p string, file []byte) []byte {
 	return func(p string, file []byte) []byte {
 		if path.Base(p) != "recipe.yaml" {

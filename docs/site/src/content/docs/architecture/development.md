@@ -117,7 +117,7 @@ go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 \
   -deb dist/racksail_0.0.0-dev_amd64.deb -version 0.0.0-dev
 ```
 
-CI runs every installation every night, and no release is published until servers on the previous release of its channel, and on the newest stable release, upgrade to it in this test.
+CI runs every installation every night, and no release is published until servers on the previous release of its channel, and on the newest stable release, upgrade to it in this test. With `-app` the harness tries an item of the catalog on the server it sets up, as a workflow does with [every new version](../../recipes/testing/#new-versions) before the catalog offers it.
 
 ## The ISO and packages
 

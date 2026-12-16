@@ -67,6 +67,14 @@ The simulated server installs packages, writes files and starts services the way
 
 Install Racksail on a test server or a virtual machine, such as one from the [cloud images](../../install/cloud-images/), add your catalog the same way, with an `https` URL, and install the item with the values of its install test. The install's health checks run as part of applying it, so a change set that applies is an install that works; the installation's status then shows them again every five minutes.
 
+On Linux with KVM, the repository's QEMU harness does all of this on a virtual machine: it sets up a server, installs the item with the values of its install test, checks that its containers keep running and uninstalls it. With `-app-from`, the folder of the version people have, it also upgrades that one:
+
+```sh
+make cross cloud-image
+go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64 \
+  -app my-catalog/apps/notes
+```
+
 ## The install test
 
 `tests` in the recipe is its install test:
@@ -80,3 +88,7 @@ tests:
 The catalog tool checks that every input the recipe requires has a value there that the recipe accepts, and that `timeoutSeconds` is set. To run the test yourself, install the item with those inputs on a fresh server, as in [Try it on a real server](#try-it-on-a-real-server): it passes when the change set applies, since the install ends with its health checks and gives each of them its whole timeout to pass.
 
 Every official recipe has an install test, and `make check` runs those of the apps, stacks, runtimes, services and themes on a simulated server. Each PHP app is published in a signed test catalog, installed into an account with its test's inputs, checked, upgraded to a newer release and uninstalled, in `test/catalog/phpapps`; tests that run the marketplace module with the web, databases and containers modules do the same for the other web apps, the starters and the stacks, in `modules/all`, and the catalog tool's own tests for the apps for home servers. Their downloads are stand-ins the tests build, served at the recipes' own addresses, so nothing goes over the network. Every runtime, service and theme is installed on a simulated server by the tests of the module that installs it: web hosting and the builder, databases, and the marketplace. When an item's install doesn't work, its maintainers list it under `broken` in the catalog's `maintenance.yaml`, with why and since when; panels show it as broken and don't install it until it's fixed.
+
+## New versions
+
+The official catalog keeps itself up to date. Renovate looks for new versions of what its recipes install, and a workflow takes up each one after five days: it installs the version people have on a virtual server, upgrades it to the new one, then installs the new one afresh. What works is published, and panels offer it as an upgrade. What fails three times gets an issue that says why. New major versions wait until a maintainer lets them through, since they may ask something of the people who run them. The [catalog's README](https://github.com/vilanobeachflorida/racksail/blob/main/catalog/README.md#updates) has the details.

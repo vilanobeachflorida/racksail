@@ -43,7 +43,7 @@ var webTracked = map[string]string{
 // They start from a commit of a starter project, pinned as GitHub's archive
 // of it, and carry the day of the commit as their version, which nothing
 // publishes: Renovate moves the archive to the branch's newest commit, and
-// the pins workflow writes its checksum, its size and the day.
+// the updates workflow writes its checksum, its size and the day.
 var webCommits = map[string]struct{ repo, branch string }{
 	"apps/nuxt-starter":           {"nuxt/starter", "v4"},
 	"apps/astro-starter":          {"withastro/blog-tutorial-demo", "complete"},
@@ -196,7 +196,7 @@ func TestWebRecipesMarkWhatUpdatesChange(t *testing.T) {
 				t.Errorf("the version %s should be marked once as %s's: %+v", r.Version, dep, versions)
 			}
 			// Each download that carries the version moves with it, and
-			// the pins workflow writes its new checksum.
+			// the updates workflow writes its new checksum.
 			for _, d := range r.Downloads {
 				if !strings.Contains(d.URL, r.Version) {
 					continue

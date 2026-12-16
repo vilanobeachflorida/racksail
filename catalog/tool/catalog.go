@@ -46,8 +46,8 @@ var kinds = map[string]recipes.ItemKind{
 
 // topLevel is what may sit at the top of a catalog besides the kind
 // directories: its documentation, license, maintenance flags, the keys that
-// sign its index and this tool.
-var topLevel = map[string]bool{"README.md": true, "LICENSE": true, "maintenance.yaml": true, "keys": true, "tool": true}
+// sign its index, this tool and the command that keeps it up to date.
+var topLevel = map[string]bool{"README.md": true, "LICENSE": true, "maintenance.yaml": true, "keys": true, "tool": true, "updates": true}
 
 // Files with fixed names in an item's directory.
 const (

@@ -1,0 +1,181 @@
+// Command updates brings new versions of what the catalog installs to
+// people, without anyone seeing to it. Renovate pushes a branch for each
+// item whose recipe names something newer. A few times a day the updates
+// workflow takes those whose turn has come, tries each on a server of its
+// own, and puts the ones that work on main, from where the catalog is
+// published. This command does its parts before and after the trials, which
+// are test/qemu's:
+//
+//	go run ./catalog/updates find [-out build/updates] [-item apps/plex] [-now]
+//	go run ./catalog/updates merge [-updates build/updates] [-trials build/trials]
+//
+// find writes the updates to try into a directory, and what there is to
+// know of all the others. It changes nothing else, so anyone can run it in
+// a clone that has Renovate's branches, to see what waits and why. merge
+// takes that directory and the trials' logs, and changes the repository.
+//
+// They read GitHub's API with the token in GH_TOKEN, which merge needs, and
+// take the repository and the run from what GitHub Actions sets.
+package main
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path"
+	"path/filepath"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/updates"
+)
+
+// updatesFile is where, in the finder's directory, it lists the updates.
+const updatesFile = "updates.json"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "updates:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, stdout io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("usage: updates find | merge")
+	}
+	hub := &github{
+		client: &http.Client{Timeout: time.Minute},
+		api:    cmp.Or(os.Getenv("GITHUB_API_URL"), "https://api.github.com"),
+		repo:   cmp.Or(os.Getenv("GITHUB_REPOSITORY"), updates.Repository),
+		token:  os.Getenv("GH_TOKEN"),
+		pause:  5 * time.Second,
+	}
+	cmd, args := args[0], args[1:]
+	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	switch cmd {
+	case "find":
+		out := flags.String("out", "build/updates", "the directory for the updates to try")
+		item := flags.String("item", "", "take the update of this item alone, such as apps/plex")
+		now := flags.Bool("now", false, "take updates that still wait, too, and those that failed too often")
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		return findTo(ctx, &finder{repo: repo{dir: "."}, hub: hub, out: *out, item: *item, now: *now, clock: time.Now(), log: stdout}, stdout)
+
+	case "merge":
+		dir := flags.String("updates", "build/updates", "the directory find wrote")
+		logs := flags.String("trials", "build/trials", "the directory with the trials' logs")
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		if hub.token == "" {
+			return errors.New("merge needs a token for GitHub in GH_TOKEN")
+		}
+		page := cmp.Or(os.Getenv("GITHUB_SERVER_URL"), "https://github.com") + "/" + hub.repo
+		m := &merger{
+			repo: repo{dir: "."}, hub: hub, dir: *dir, checks: checks,
+			page: page, run: page + "/actions/runs/" + os.Getenv("GITHUB_RUN_ID"), log: stdout,
+		}
+		return mergeFrom(ctx, m, *logs, stdout)
+	}
+	return fmt.Errorf("unknown command %q", cmd)
+}
+
+// trial is what the workflow needs to know of an update to try: the item,
+// and a name for its logs.
+type trial struct {
+	Item string `json:"item"`
+	Name string `json:"name"`
+}
+
+// findTo writes what the finder finds into its directory, and the trials it
+// asks for to the workflow.
+func findTo(ctx context.Context, f *finder, stdout io.Writer) error {
+	if left, err := os.ReadDir(f.out); err == nil && len(left) > 0 {
+		return fmt.Errorf("%s holds the updates of an earlier run; remove it first", f.out)
+	}
+	if err := os.MkdirAll(f.out, 0o755); err != nil {
+		return err
+	}
+	if f.tool == "" {
+		dir, err := os.MkdirTemp("", "racksail-updates-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		f.tool = filepath.Join(dir, "tool")
+		if out, err := exec.CommandContext(ctx, "go", "build", "-o", f.tool, "github.com/vilanobeachflorida/racksail/catalog/tool").CombinedOutput(); err != nil {
+			return fmt.Errorf("building catalog/tool: %w: %s", err, out)
+		}
+	}
+	found, err := f.find(ctx)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(found, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(f.out, updatesFile), append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	try := []trial{}
+	for _, u := range found {
+		if u.State == ready {
+			try = append(try, trial{Item: u.Item, Name: path.Base(u.Item)})
+		}
+	}
+	list, err := json.Marshal(try)
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(stdout, summary(found))
+	return appendTo(os.Getenv("GITHUB_OUTPUT"), "trials="+string(list)+"\n")
+}
+
+// mergeFrom has the merger finish what the finder found and the trials
+// tried, and leaves a table of it on the run's page.
+func mergeFrom(ctx context.Context, m *merger, logs string, stdout io.Writer) error {
+	data, err := os.ReadFile(filepath.Join(m.dir, updatesFile))
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, &m.updates); err != nil {
+		return fmt.Errorf("%s: %w", updatesFile, err)
+	}
+	found, err := trials(logs)
+	if err != nil {
+		return err
+	}
+	err = m.finish(ctx, found)
+	table := summary(m.updates)
+	fmt.Fprint(stdout, table)
+	return errors.Join(err, appendTo(os.Getenv("GITHUB_STEP_SUMMARY"), table))
+}
+
+// appendTo appends text to one of the files GitHub Actions reads, if there
+// is one.
+func appendTo(file, text string) error {
+	if file == "" {
+		return nil
+	}
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(text); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}

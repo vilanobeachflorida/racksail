@@ -1,6 +1,6 @@
 # Official catalog
 
-This directory is for what the marketplace module offers: apps, runtimes, services, stacks, DNS templates, automations, tuning presets, assistant models, themes and add-ons. Unlike the rest of the repository, the items in it are licensed under the [MIT license](LICENSE). The tool in [tool/](tool/) is part of Racksail's code and licensed under AGPL-3.0-or-later like the rest of it.
+This directory is for what the marketplace module offers: apps, runtimes, services, stacks, DNS templates, automations, tuning presets, assistant models, themes and add-ons. Unlike the rest of the repository, the items in it are licensed under the [MIT license](LICENSE). The commands in [tool/](tool/) and [updates/](updates/) are part of Racksail's code and licensed under AGPL-3.0-or-later like the rest of it.
 
 Panels never read this directory directly. CI builds an index of it, signs the index and publishes it. A panel with the marketplace module on fetches the index daily, checks the signature and offers what it lists; with the module off, it never fetches anything.
 
@@ -32,7 +32,7 @@ Next to the kind directories are [maintenance.yaml](maintenance.yaml), which mar
 - Every item names its maintainers, at least one of them with a GitHub account, the license of the software it installs and its license class: open source, free to use or proprietary. An item labelled open source only installs software under licenses the Open Source Initiative approved. Nothing that isn't open source is ever installed by default.
 - Every item has an icon, an SVG or PNG file in its directory. Icons can't contain scripts, event handlers, HTML elements or references to anything outside the file, in their style included: `url()` only to their own elements, and no `@import`, `image-set()` or other function that loads images. Style is checked as browsers read it, with comments gone and escapes decoded.
 - Every item has at least one health check and an install test, as [extensibility.md](../docs/architecture/extensibility.md#catalogs) asks of every official recipe. Health checks probe what an item runs: `http`, `tcp`, `dns` and `tls` checks an address, `unit` a systemd unit. Items that run nothing of their own, such as DNS templates, automations, tuning presets, models and themes, use `resource` checks, which wait for a resource the recipe creates, named by its name, or for the installed item itself, named by the recipe's id, to be ready. The install test is `tests.timeoutSeconds`, and in `tests.inputs` a value for every input the recipe requires: it installs the item with those inputs on a fresh server and runs its health checks. Recipes whose tests keep failing are marked broken, and unmaintained ones are eventually hidden.
-- Downloads are pinned and verified against checksums or signatures. New upstream releases wait a few days before recipes offer them, except security fixes. A starter project's commits have no release time to wait from, so a recipe that starts from one moves to the newest commit of the branch it follows on the next run.
+- Downloads are pinned and verified against checksums or signatures. New versions wait a few days and are tried on a server before the catalog offers them, as [Updates](#updates) says.
 - Secrets a recipe asks for, such as an admin password, are inputs of type `password` or `secret`. They can only go into the secret fields of the resources the recipe creates, never into a plain field.
 - An item has at most 64 files of at most 2 MiB each and 8 MiB in all. Symbolic links aren't allowed.
 
@@ -47,6 +47,23 @@ go run ./catalog/tool pin -write catalog/apps/wordpress-site   # refresh checksu
 ```
 
 `make check` checks the catalog too, as part of the Go tests. The tool reports every problem it finds at once, with the file it's in. For the install test, it checks that `tests.inputs` gives every input the recipe requires a value the recipe accepts. Running the test itself, installing the item and checking its health, is the marketplace module's job, and `make check` does it on a simulated server for every app, stack, runtime, service and theme, as [Testing recipes](https://vilanobeachflorida.github.io/racksail/recipes/testing/#the-install-test) says.
+
+## Updates
+
+New versions of what the recipes install reach people without anyone seeing to it:
+
+1. Each recipe marks the versions and images it names with a `# renovate:` comment. Renovate looks for newer ones every few hours, by the rules in [.github/renovate.json](../.github/renovate.json), and pushes a branch for each item that has any, such as `renovate/plex-in-the-catalog`.
+2. Five days later the [updates workflow](../.github/workflows/updates.yml) takes the branch up, as a version that is withdrawn or fixed in a hurry mostly is within days. An item that hasn't changed for two weeks doesn't wait for that, since some have a new version every few days. The workflow writes the checksums of what the recipe downloads, and raises its `revision` when the version stays the same, as when only an image was built again.
+3. It tries the update on a virtual server of its own. It installs the version people have, upgrades it and removes it, then installs the new version afresh, and checks each time that the containers keep running and the health checks pass ([Trying an app](../test/README.md#trying-an-app)).
+4. What works goes on `main`, a commit for each item, if the tests that read the catalog pass with it, and the catalog is published.
+
+An update that fails is tried again by the next runs, and after the third time an issue says what went wrong. The next version is tried by itself. A change the recipe needs for the new version goes on the update's branch, or on `main`; then run the workflow by hand with the item and **now**, which tries it again.
+
+A new major version waits until someone ticks it on Renovate's dependency dashboard, as it may ask something of the people who run it. Whatever is ticked there is taken up by the next run, without the five days. For a security fix, run the workflow by hand with the item and **now**.
+
+Images built again at the same version, and the newest commits of starter projects, come once a month. What no trial can install, such as cloudflared, which needs the token of a real tunnel, waits two weeks and goes without one.
+
+In a clone with Renovate's branches, `go run ./catalog/updates find` shows what waits and why.
 
 ## Maintenance flags
 

@@ -2045,10 +2045,10 @@ func homeBump(t *testing.T, root, id, from, to string) {
 
 // Each image the catalog's container apps run is pinned to a digest, which
 // Renovate's manager for the catalog finds with the image's tag, as it
-// finds the version an app is marked with, so a new release comes as a
-// pull request that moves them together. Immich's PostgreSQL and Valkey
-// are the ones the compose file of an Immich release pins, and are brought
-// in by hand from it when a release needs newer ones.
+// finds the version an app is marked with, so a new release moves them
+// together. Immich's PostgreSQL and Valkey are the ones the compose file of
+// an Immich release pins, and are brought in by hand from it when a release
+// needs newer ones.
 func TestContainerAppImagesArePinned(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "renovate.json"))
 	if err != nil {

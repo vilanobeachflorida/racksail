@@ -117,4 +117,4 @@ A built-in theme editor shows a live preview on real screens with a contrast che
 - **Licensing:** catalogs, including ours, may offer software that isn't open source. Every item shows its license class (open source, free to use, or proprietary). Nothing that isn't open source is ever installed by default, and installing it shows a clear notice first. AI models only need to be free to download and use.
 - **Trust:** official items are reviewed and tested on every release. Third-party items are labelled as such.
 - **Quality:** every official recipe has named maintainers, an install test in CI and a health check. Recipes whose tests keep failing are marked broken; unmaintained recipes are eventually hidden.
-- New upstream releases wait a few days before catalog recipes offer them, except security fixes.
+- **Updates:** new versions of what official recipes install reach panels by themselves. They wait five days, except security fixes, are then installed, and upgraded to, on a virtual server, and are published if that works. New major versions wait for a person.
