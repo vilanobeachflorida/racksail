@@ -204,6 +204,68 @@ func TestUpgradeKeepsPasswordsWithAPattern(t *testing.T) {
 	}
 }
 
+// A new version may take away a choice, as one that doesn't run on PHP 8.3
+// any more does. Its default goes for whoever had chosen that, and what it
+// still offers stays chosen.
+func TestUpgradeReplacesAChoiceThatIsGone(t *testing.T) {
+	ctx := context.Background()
+	recipe := wordpress + "health:\n  - {type: resource, target: site}\n"
+	newer := strings.Replace(recipe, `version: "6.8.3"`, `version: "7.0.0"`, 1)
+	newer = strings.Replace(newer, `default: "8.4", options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}]`,
+		`default: "8.5", options: [{value: "8.4", label: PHP 8.4}, {value: "8.5", label: PHP 8.5}]`, 1)
+	for chosen, want := range map[string]string{"8.3": "8.5", "8.4": "8.4"} {
+		c := newCatalogServer(t)
+		c.add(recipe, nil)
+		p := newPanel(t, nil)
+		cat := p.addCatalog(t, c, c.srv.URL)
+		if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+			t.Fatal(err)
+		}
+		req, err := p.recipes.InstallRequest(ctx, InstallInput{
+			Source: Source{Catalog: cat, Item: "wordpress"}, Scope: p.newAccount(t),
+			Inputs: map[string]any{"domain": "blog.example.com", "dbPassword": "correct horse", "php": chosen},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cs := p.submit(t, req); cs.State != changeset.StateApplied {
+			t.Fatalf("install: %s %s", cs.State, cs.Error)
+		}
+		id := req.Changes[0].ID
+		c.add(newer, nil)
+		if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+			t.Fatal(err)
+		}
+		// One given with the upgrade has to be there.
+		if _, err := p.recipes.UpgradeRequest(ctx, id, UpgradeInput{Inputs: map[string]any{"php": "8.3"}}); !ErrBadInput.Is(err) {
+			t.Errorf("a choice that is gone, given again: %v", err)
+		}
+		up, err := p.recipes.UpgradeRequest(ctx, id, UpgradeInput{})
+		if err != nil {
+			t.Fatalf("upgrading from PHP %s: %v", chosen, err)
+		}
+		if cs := p.submit(t, up); cs.State != changeset.StateApplied {
+			t.Fatalf("upgrade: %s %s", cs.State, cs.Error)
+		}
+		inst, err := InstallationKind.Get(ctx, p.store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := inst.Spec.Inputs["php"]; got != want {
+			t.Errorf("chosen PHP %s becomes %v, want %s", chosen, got, want)
+		}
+		for _, res := range inst.Spec.Resources {
+			if res.Name != "site" {
+				continue
+			}
+			site, err := p.store.Get(ctx, res.ID)
+			if err != nil || !strings.Contains(string(site.Spec), `"php":"`+want+`"`) {
+				t.Errorf("the site's spec after the upgrade from PHP %s: %s, %v", chosen, site.Spec, err)
+			}
+		}
+	}
+}
+
 // Uninstalling with the data keeps what holds data worth keeping, and
 // what that refers to or its entry in the recipe depends on, and removes
 // the rest, such as a resource of a kind that holds data that holds none

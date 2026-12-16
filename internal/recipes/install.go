@@ -554,9 +554,12 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 		return changeset.Request{}, err
 	}
 	given := map[string]any{}
-	for k, v := range inst.Spec.Inputs {
-		if slices.ContainsFunc(r.Inputs, func(i Input) bool { return i.Name == k }) {
-			given[k] = v
+	for _, input := range r.Inputs {
+		v, ok := inst.Spec.Inputs[input.Name]
+		// The new version may no longer offer what was chosen at install,
+		// such as a PHP version it doesn't run on. Its default goes then.
+		if ok && (input.Type != "select" || checkValue(input, v) == nil) {
+			given[input.Name] = v
 		}
 	}
 	for k, v := range in.Inputs {
