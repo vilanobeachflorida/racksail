@@ -3,7 +3,7 @@ kind: app
 id: tvheadend
 name: Tvheadend
 # renovate: datasource=docker depName=ghcr.io/linuxserver/tvheadend versioning=regex:^[0-9a-f]{8}-ls(?<patch>\d+)$
-version: "a87be591-ls287"
+version: "8837853a-ls288"
 summary: Live TV and recordings from an aerial, satellite, cable or network tuner, on your own screens.
 description: >-
   Tvheadend takes television from a tuner, or from IPTV and SAT>IP and HDHomeRun devices on your network,
@@ -61,8 +61,8 @@ resources:
       name: tvheadend
       description: Tvheadend TV server
       # renovate: datasource=docker depName=ghcr.io/linuxserver/tvheadend versioning=regex:^[0-9a-f]{8}-ls(?<patch>\d+)$
-      image: ghcr.io/linuxserver/tvheadend:a87be591-ls287
-      digest: sha256:fcc4b2091c573bd0b5ec04cf09db9acf0907e23d3bca9b53b0a0111bc8ae1fc3
+      image: ghcr.io/linuxserver/tvheadend:8837853a-ls288
+      digest: sha256:989fd717b2b143b8861ab60c31053c1d3542368532af1d429e996fa61e4fc04b
       updates: {policy: manual}
       # The share's files belong to the shares' group, whose number is the
       # server's own, so it is read from the share and given to the image's
