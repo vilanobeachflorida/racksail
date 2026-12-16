@@ -1,6 +1,7 @@
 package updates
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -114,10 +115,19 @@ func Identity(tag string) (sigstore.Identity, error) {
 }
 
 // Limits on what is downloaded: manifests, bundles and the trusted root are
-// small; a binary is tens of megabytes.
+// small; a binary is tens of megabytes. The list of releases has more than
+// a kilobyte about each file of each of them.
 const (
 	maxSmall  = 4 << 20
+	maxList   = 64 << 20
 	maxBinary = 512 << 20
+)
+
+// GitHub is asked for the newest releases a page at a time, since a list of
+// all of them takes it longer the more files they have.
+const (
+	releasesListed  = 100
+	releasesPerPage = 25
 )
 
 // Client is how updates are fetched: from mirrors first, in the order
@@ -156,38 +166,60 @@ func (c *Client) root() string {
 // agent downloads from.
 func CheckURL(raw string) error { return system.CheckFetchURL(raw) }
 
-// get fetches one URL, refusing anything larger than max.
-func (c *Client) get(ctx context.Context, target string, max int64, w io.Writer) error {
+// open asks for one URL. Reading more than max of its answer fails.
+func (c *Client) open(ctx context.Context, target string, max int64) (*http.Response, error) {
 	if err := CheckURL(target); err != nil {
-		return err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("User-Agent", "Racksail/"+Build().Version)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("%s answered %s: %w", target, resp.Status, errNotThere)
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		err = fmt.Errorf("%s answered %s: %w", target, resp.Status, errNotThere)
+	case resp.StatusCode != http.StatusOK:
+		err = fmt.Errorf("%s answered %s", target, resp.Status)
+	case resp.ContentLength > max:
+		err = fmt.Errorf("%s is larger than %d bytes", target, max)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered %s", target, resp.Status)
+	if err != nil {
+		resp.Body.Close()
+		return nil, err
 	}
-	if resp.ContentLength > max {
-		return fmt.Errorf("%s is larger than %d bytes", target, max)
+	resp.Body = &atMost{ReadCloser: resp.Body, left: max, err: fmt.Errorf("%s is larger than %d bytes", target, max)}
+	return resp, nil
+}
+
+// atMost is a body that gives err once more than left was read of it.
+type atMost struct {
+	io.ReadCloser
+	left int64
+	err  error
+}
+
+func (a *atMost) Read(p []byte) (int, error) {
+	n, err := a.ReadCloser.Read(p)
+	if a.left -= int64(n); a.left < 0 {
+		return 0, a.err
 	}
-	n, err := io.Copy(w, io.LimitReader(resp.Body, max+1))
+	return n, err
+}
+
+// get fetches one URL, refusing anything larger than max.
+func (c *Client) get(ctx context.Context, target string, max int64, w io.Writer) error {
+	resp, err := c.open(ctx, target, max)
 	if err != nil {
 		return err
 	}
-	if n > max {
-		return fmt.Errorf("%s is larger than %d bytes", target, max)
-	}
-	return nil
+	defer resp.Body.Close()
+	_, err = io.Copy(w, resp.Body)
+	return err
 }
 
 // errNotThere says that none of the places a file may be at has it. An
@@ -195,23 +227,35 @@ func (c *Client) get(ctx context.Context, target string, max int64, w io.Writer)
 // where nobody answered.
 var errNotThere = errors.New("there is no such file")
 
-// fetch returns the first answer of the URLs that works.
-func (c *Client) fetch(ctx context.Context, urls []string, max int64) ([]byte, error) {
+// first tries the URLs in turn until one works.
+func first(urls []string, try func(target string) error) error {
 	var errs, others []error
 	for _, u := range urls {
-		var buf strings.Builder
-		if err := c.get(ctx, u, max, &buf); err != nil {
-			if errs = append(errs, err); !errors.Is(err, errNotThere) {
-				others = append(others, err)
-			}
-			continue
+		err := try(u)
+		if err == nil {
+			return nil
 		}
-		return []byte(buf.String()), nil
+		if errs = append(errs, err); !errors.Is(err, errNotThere) {
+			others = append(others, err)
+		}
 	}
 	if len(others) > 0 {
 		errs = others
 	}
-	return nil, errors.Join(errs...)
+	return errors.Join(errs...)
+}
+
+// fetch returns the first answer of the URLs that works.
+func (c *Client) fetch(ctx context.Context, urls []string, max int64) ([]byte, error) {
+	var buf bytes.Buffer
+	err := first(urls, func(target string) error {
+		buf.Reset()
+		return c.get(ctx, target, max, &buf)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // releaseFolders are where a release's files can be fetched from.
@@ -313,22 +357,56 @@ func (c *Client) Releases(ctx context.Context) ([]Release, error) {
 	return out, nil
 }
 
-// list fetches the list of releases as GitHub's API serves it.
+// list fetches the list of the newest releases as GitHub's API serves it,
+// in one piece from a mirror and in pages from GitHub.
 func (c *Client) list(ctx context.Context) ([]githubRelease, error) {
 	var urls []string
 	for _, m := range c.Mirrors {
 		urls = append(urls, strings.TrimSuffix(m, "/")+"/"+ReleasesFile)
 	}
-	urls = append(urls, strings.TrimSuffix(c.API, "/")+"/repos/"+Repository+"/releases?per_page=100")
-	data, err := c.fetch(ctx, urls, maxSmall)
+	github := fmt.Sprintf("%s/repos/%s/releases?per_page=%d", strings.TrimSuffix(c.API, "/"), Repository, releasesPerPage)
+	var list []githubRelease
+	err := first(append(urls, github), func(target string) error {
+		page, more, err := c.listAt(ctx, target)
+		list = page
+		for n := 2; err == nil && more && target == github && len(list) < releasesListed; n++ {
+			page, more, err = c.listAt(ctx, fmt.Sprintf("%s&page=%d", github, n))
+			list = append(list, page...)
+		}
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("listing releases: %w", err)
 	}
-	var list []githubRelease
-	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, fmt.Errorf("reading the list of releases: %w", err)
-	}
 	return list, nil
+}
+
+// listAt reads one list of releases, and whether GitHub has more of them on
+// another page. Little of a list is kept, so it is read release by release.
+func (c *Client) listAt(ctx context.Context, target string) (list []githubRelease, more bool, err error) {
+	resp, err := c.open(ctx, target, maxList)
+	if err != nil {
+		return nil, false, err
+	}
+	defer resp.Body.Close()
+	dec := json.NewDecoder(resp.Body)
+	start, err := dec.Token()
+	if err == nil && start != json.Delim('[') {
+		err = errors.New("it isn't a list")
+	}
+	for err == nil && dec.More() {
+		var r githubRelease
+		if err = dec.Decode(&r); err == nil {
+			list = append(list, r)
+		}
+	}
+	if err == nil {
+		_, err = dec.Token()
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("reading the list of releases at %s: %w", target, err)
+	}
+	return list, strings.Contains(resp.Header.Get("Link"), `rel="next"`), nil
 }
 
 // Manifest fetches a release's manifest and checks it was signed by the

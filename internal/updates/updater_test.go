@@ -1,11 +1,14 @@
 package updates
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -781,6 +785,118 @@ func TestMirrorsComeFirst(t *testing.T) {
 	defer g.mu.Unlock()
 	if !slices.Contains(g.fetched, "/api/repos/"+Repository+"/releases") {
 		t.Errorf("GitHub lists the releases when the mirror doesn't: %v", g.fetched)
+	}
+}
+
+// GitHub describes every file of each release, so a list of many releases
+// is large. Neither that nor its pages keep a newer release from a server.
+func TestManyReleases(t *testing.T) {
+	ctx := t.Context()
+	files := make([]map[string]any, 120)
+	for i := range files {
+		files[i] = map[string]any{"name": fmt.Sprintf("file-%d", i), "uploader": strings.Repeat("x", 1600)}
+	}
+	var all []map[string]any
+	for i := range 130 {
+		tag := fmt.Sprintf("v1.4.0-alpha.nightly.20261215.%d", 1000-i)
+		if i == 80 {
+			tag = "v1.3.0"
+		}
+		all = append(all, map[string]any{"tag_name": tag, "draft": false, "assets": files})
+	}
+	var asked []string
+	answer := func(w http.ResponseWriter, list []map[string]any) {
+		data, err := json.Marshal(list)
+		if err != nil {
+			t.Error(err)
+		}
+		if len(list) == releasesPerPage && len(data) < maxSmall {
+			t.Errorf("a page is %d bytes, which proves nothing", len(data))
+		}
+		w.Write(data)
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.RequestURI())
+		if r.URL.Path == "/m/"+ReleasesFile {
+			answer(w, all[:100])
+			return
+		}
+		q := r.URL.Query()
+		per, _ := strconv.Atoi(q.Get("per_page"))
+		page, _ := strconv.Atoi(cmp.Or(q.Get("page"), "1"))
+		from, to := min((page-1)*per, len(all)), min(page*per, len(all))
+		if to < len(all) {
+			w.Header().Set("Link", fmt.Sprintf(`<https://api.github.com/repositories/1/releases?per_page=%d&page=%d>; rel="next"`, per, page+1))
+		}
+		answer(w, all[from:to])
+	}))
+	defer api.Close()
+
+	running, err := ParseVersion("1.2.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/repos/" + Repository + "/releases?per_page=25"
+	for _, tt := range []struct {
+		name    string
+		mirrors []string
+		all     []map[string]any
+		asked   []string
+	}{
+		{"from GitHub", nil, all, []string{path, path + "&page=2", path + "&page=3", path + "&page=4"}},
+		{"from a mirror", []string{api.URL + "/m"}, all, []string{"/m/" + ReleasesFile}},
+		{"a few from GitHub", nil, all[60:90], []string{path, path + "&page=2"}},
+	} {
+		was := all
+		all, asked = tt.all, nil
+		c := &Client{HTTP: api.Client(), API: api.URL, Mirrors: tt.mirrors}
+		releases, err := c.Releases(ctx)
+		if err != nil || len(releases) != min(len(all), 100) {
+			t.Fatalf("%s: %d releases, %v", tt.name, len(releases), err)
+		}
+		if latest, ok := Latest(releases, Stable, running); !ok || latest.Tag != "v1.3.0" {
+			t.Errorf("%s: the newest is %+v", tt.name, latest)
+		}
+		if !slices.Equal(asked, tt.asked) {
+			t.Errorf("%s: asked for %q", tt.name, asked)
+		}
+		all = was
+	}
+}
+
+// What isn't a list, or is cut off, isn't taken for a server without newer
+// releases.
+func TestBrokenListOfReleases(t *testing.T) {
+	var body string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) }))
+	defer api.Close()
+	c := &Client{HTTP: api.Client(), API: api.URL}
+	for _, body = range []string{"", "<html>", `{"message": "API rate limit exceeded"}`, `[{"tag_name": "v1.3.0"}`, `[{"tag_name": 1}]`} {
+		if releases, err := c.Releases(t.Context()); err == nil {
+			t.Errorf("%q is a list of %d releases", body, len(releases))
+		}
+	}
+	body = " [ ] "
+	if releases, err := c.Releases(t.Context()); err != nil || len(releases) != 0 {
+		t.Errorf("an empty list is %+v, %v", releases, err)
+	}
+	// A mirror's broken list is passed over for GitHub's.
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `[{"tag_name": "v1.4.0"}, {"tag`) }))
+	defer mirror.Close()
+	body = `[{"tag_name": "v1.3.0"}]`
+	c.Mirrors = []string{mirror.URL}
+	if releases, err := c.Releases(t.Context()); err != nil || len(releases) != 1 || releases[0].Tag != "v1.3.0" {
+		t.Errorf("beside a mirror with half a list there are %+v, %v", releases, err)
+	}
+
+	// A server that never stops sending is cut off.
+	resp, err := c.open(t.Context(), api.URL, 3)
+	if err == nil {
+		_, err = io.ReadAll(resp.Body)
+		resp.Body.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "larger than 3 bytes") {
+		t.Errorf("five bytes where three are the most: %v", err)
 	}
 }
 
