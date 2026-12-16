@@ -27,12 +27,12 @@ import (
 // left; tests replace it.
 var stickRunDir = usb.RunDir
 
-// waitsForData reads what that start found, and returns it when the pool
-// with the server's data isn't there. The panel must not open its database
-// then: it would make an empty one, and with it a new server. It reads the
-// file itself rather than asking the agent, so that an agent that doesn't
-// answer can't lead there either.
-func waitsForData() (*usb.State, error) {
+// stickStart reads what that start found, and returns nil on a server with a
+// system disk. Without its data a stick server's panel must not open its
+// database: it would make an empty one, and with it a new server. So the
+// file is read here rather than by the agent, since one that doesn't answer
+// can't lead there either.
+func stickStart() (*usb.State, error) {
 	data, err := os.ReadFile(filepath.Join(stickRunDir, filepath.Base(system.StickStateFile)))
 	if errors.Is(err, fs.ErrNotExist) {
 		// A server with a system disk doesn't have the file, nor the image
@@ -46,7 +46,7 @@ func waitsForData() (*usb.State, error) {
 		return nil, err
 	}
 	st, err := usb.ParseState(data)
-	if err != nil || st.Phase != usb.PhaseWaiting {
+	if err != nil {
 		return nil, err
 	}
 	return &st, nil
@@ -130,7 +130,7 @@ func startedFromStick(f system.MachineFacts, stateDir string) bool {
 // in its place, no package a module installed is there and no service has
 // its configuration. The pools come first, here, since the modules about to
 // start may need them; the runner does the rest once it runs. A server with
-// a system disk still has everything, and nothing happens there.
+// a system disk still has everything, and never gets here.
 func setUpAgain(ctx context.Context, client agent.Client, facts func(context.Context) (system.MachineFacts, error), manager *modules.Manager, runner *reconcile.Runner, stateDir string, log *slog.Logger) error {
 	f, err := facts(ctx)
 	if err != nil {

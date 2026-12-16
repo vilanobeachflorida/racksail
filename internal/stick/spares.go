@@ -62,7 +62,7 @@ func (in MakeSpareInput) disk() string { return system.DiskByIDDir + "/" + in.St
 // Spares lists the USB sticks that are plugged in beside the one the server
 // runs from.
 func (s *Service) Spares(ctx context.Context) ([]SpareChoice, error) {
-	facts, err := s.onStick(ctx)
+	facts, err := s.facts(ctx)
 	if err != nil {
 		return nil, err
 	}

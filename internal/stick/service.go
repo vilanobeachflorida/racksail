@@ -22,6 +22,9 @@ import (
 
 // Options configure a Service.
 type Options struct {
+	// OnStick says that the server runs from a stick. On any other the
+	// service does nothing by itself.
+	OnStick      bool
 	Store        store.Store
 	Agent        agent.Client
 	Facts        func(ctx context.Context) (system.MachineFacts, error)
@@ -73,6 +76,22 @@ func New(opts Options) *Service {
 
 var systemActor = auth.System("usb-stick")
 
+// OnStick reports whether the server runs from a stick. A panel without the
+// service, as in tests, is on one that doesn't.
+func (s *Service) OnStick() bool { return s != nil && s.opts.OnStick }
+
+// facts returns what the server is, when it runs from a stick.
+func (s *Service) facts(ctx context.Context) (system.MachineFacts, error) {
+	if !s.opts.OnStick {
+		return system.MachineFacts{}, ErrNoStick.New()
+	}
+	facts, err := s.opts.Facts(ctx)
+	if err == nil && facts.Stick == nil {
+		err = ErrNoStick.New()
+	}
+	return facts, err
+}
+
 // get returns the kind's one resource, or nil on a server without a stick.
 func (s *Service) get(ctx context.Context) (*store.Object[USBStickSpec, USBStickStatus], error) {
 	page, _, err := Kind.List(ctx, s.opts.Store, store.Query{Limit: 1})
@@ -86,12 +105,8 @@ func (s *Service) get(ctx context.Context) (*store.Object[USBStickSpec, USBStick
 // time the panel starts there. Settings that came from such a server to one
 // with a system disk lose it.
 func (s *Service) Boot(ctx context.Context) error {
-	facts, err := s.opts.Facts(ctx)
-	if err != nil {
-		return err
-	}
 	obj, err := s.get(ctx)
-	if err != nil || (obj != nil) == (facts.Stick != nil) {
+	if err != nil || (obj != nil) == s.opts.OnStick {
 		return err
 	}
 	change, title := changeset.Change{Op: changeset.OpCreate, Kind: Kind.Name(), Scope: store.ServerScope(), Spec: json.RawMessage("{}")}, "Look after the USB stick"
@@ -104,7 +119,7 @@ func (s *Service) Boot(ctx context.Context) error {
 
 // Run follows the stick until ctx ends, on a server that runs from one.
 func (s *Service) Run(ctx context.Context) {
-	if facts, err := s.opts.Facts(ctx); err == nil && facts.Stick == nil {
+	if !s.opts.OnStick {
 		return
 	}
 	tick := time.NewTicker(s.opts.Every)
@@ -267,7 +282,7 @@ type PoolChoice struct {
 
 // Pools lists the server's pools as places for its own data.
 func (s *Service) Pools(ctx context.Context) ([]PoolChoice, error) {
-	facts, err := s.opts.Facts(ctx)
+	facts, err := s.facts(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -334,12 +349,9 @@ type ServerLogin struct {
 // goes past the change pipeline, whose previews and history would show the
 // password's hash. With dryRun it only checks.
 func (s *Service) SetLogin(ctx context.Context, actor *auth.Actor, in ServerLogin, dryRun bool) error {
-	facts, err := s.opts.Facts(ctx)
+	_, err := s.facts(ctx)
 	if err != nil {
 		return err
-	}
-	if facts.Stick == nil {
-		return ErrNoStick.New()
 	}
 	if in.Password == "" && len(in.SSHKeys) == 0 {
 		return ErrLogin.New()
@@ -385,6 +397,9 @@ func (s *Service) audit(ctx context.Context, actor *auth.Actor, action string, o
 // Items implements inbox.Source: what someone has to do for a server that
 // runs from a stick.
 func (s *Service) Items(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
+	if !s.opts.OnStick {
+		return nil, nil
+	}
 	obj, err := s.get(ctx)
 	if err != nil || obj == nil {
 		return nil, err

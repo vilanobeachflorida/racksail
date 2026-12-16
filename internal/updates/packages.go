@@ -168,7 +168,7 @@ func (u *Updater) scheduled(ctx context.Context) {
 	if err != nil || s == nil || u.opts.Submit == nil {
 		return
 	}
-	if p := s.Spec.packages(); !p.Scheduled && !(p.Security && u.onStick(ctx)) {
+	if p := s.Spec.packages(); !p.Scheduled && !(p.Security && u.opts.OnStick) {
 		return
 	}
 	now := u.opts.Now()
@@ -190,12 +190,4 @@ func (u *Updater) scheduled(ctx context.Context) {
 	if err != nil {
 		u.opts.Logger.Warn("upgrading packages on schedule", "error", err)
 	}
-}
-
-// onStick reports whether the server runs from a USB stick. Its image has
-// Debian's updates, and unattended-upgrades is off, so the daily upgrade
-// brings those of everything that came on top of the image.
-func (u *Updater) onStick(ctx context.Context) bool {
-	facts, err := agent.GetFacts.Call(ctx, u.opts.Agent, agent.Empty{}, agent.CallOptions{})
-	return err == nil && facts.Stick != nil
 }

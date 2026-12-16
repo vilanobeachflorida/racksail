@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import type { PanelSession } from "@/lib/api/session";
 import type { TimelineEvent } from "@/lib/events";
 import { shellMessages } from "@/lib/i18n";
 import { axeTimeout, axeViolations } from "@/test/axe";
@@ -108,6 +109,44 @@ describe("the events screen", () => {
         ["core.webhook.updated", "A webhook changed"],
       ]),
     );
+  });
+
+  it.each([
+    ["a disk", undefined],
+    ["a USB stick", "pool"],
+  ] as const)("knows USB sticks only on a server that runs from one: %s", async (_, usbStick) => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      "GET /api/v1/kinds": () =>
+        json({
+          kinds: [
+            webhookKind,
+            { ...webhookKind, name: "core.usb_stick", title: "USB stick", plural: "usb-stick" },
+          ],
+        }),
+      "GET /api/v1/jobs": () => json({ jobs: [] }),
+      "GET /api/v1/events/types": () =>
+        json({ types: [{ name: "core.usb_stick.image_failed", description: "An image failed" }] }),
+      "GET /api/v1/events": () => json({ events: [updated] }),
+    });
+    const session = { user: { id: "usr_01", name: "Ada" }, permissions: ["*"], usbStick };
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      path: "/events",
+      api,
+      session: session as unknown as PanelSession,
+    });
+    await screen.findByText("Update webhook");
+    const here = usbStick ? 1 : 0;
+    await waitFor(() =>
+      expect(document.querySelectorAll('option[value="core.usb_stick.image_failed"]')).toHaveLength(
+        here,
+      ),
+    );
+    await user.click(screen.getByRole("combobox", { name: "About" }));
+    expect(await screen.findByRole("option", { name: "Webhooks" })).toBeInTheDocument();
+    expect(screen.queryAllByRole("option", { name: "USB sticks" })).toHaveLength(here);
   });
 
   it("shows only what's about one resource when the address names it", async () => {

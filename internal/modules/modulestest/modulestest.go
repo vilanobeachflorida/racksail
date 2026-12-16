@@ -39,6 +39,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/stick"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -144,6 +145,12 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 	}
 	facts := func(ctx context.Context) (system.MachineFacts, error) {
 		return agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
+	}
+	// A panel on a server that runs from a USB stick knows that it does.
+	if f, err := facts(ctx); err != nil {
+		t.Fatal(err)
+	} else if f.Stick != nil {
+		svc.Stick = stick.New(stick.Options{OnStick: true, Store: st, Agent: client, Facts: facts, Events: bus, Audit: bus, Logger: log})
 	}
 	runner := &reconcile.Runner{
 		Store: st, Agent: client, Registry: reconcile.NewRegistry(), Secrets: vault, Events: bus, Log: log,

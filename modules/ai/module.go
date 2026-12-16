@@ -81,6 +81,12 @@ func (m *Module) services() *modules.Services {
 	return m.svc
 }
 
+// onStick reports whether the server runs from a USB stick.
+func (m *Module) onStick() bool {
+	svc := m.services()
+	return svc != nil && svc.Stick.OnStick()
+}
+
 // logger is the panel's log, or one that drops what it's given before the
 // module has the panel's services.
 func (m *Module) logger() *slog.Logger {

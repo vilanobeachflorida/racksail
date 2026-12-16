@@ -16,8 +16,11 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/help"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
+	"github.com/vilanobeachflorida/racksail/internal/stick"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // Conversations, their messages and usage are kept in the panel's
@@ -434,6 +437,26 @@ func TestStatusDiagnosesAndDocs(t *testing.T) {
 	}
 	if err := json.Unmarshal(body, &tools); c != http.StatusOK || err != nil || len(tools.Items) == 0 || tools.Items[0].Group != "core" {
 		t.Errorf("tools = %d %d", c, len(tools.Items))
+	}
+}
+
+// What looks after the USB stick a server runs from is a tool on such a
+// server only.
+func TestStickTools(t *testing.T) {
+	for _, onStick := range []bool{false, true} {
+		te := newTestEnvWith(t, modulestest.Options{Machine: sim.New(sim.Options{Stick: onStick}), Kinds: []store.Kind{stick.Kind}})
+		about := 0
+		for _, tool := range te.m.chat.tools() {
+			if tool.Kind == stick.Kind.Name() {
+				about++
+			}
+		}
+		if (about > 0) != onStick {
+			t.Errorf("runs from a stick: %t, and %d tools are about it", onStick, about)
+		}
+		if _, ok := te.m.chat.tool("getCoreUsbStick"); ok != onStick {
+			t.Errorf("runs from a stick: %t, and a tool reads it: %t", onStick, ok)
+		}
 	}
 }
 

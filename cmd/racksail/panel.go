@@ -21,6 +21,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 func newPanelCommand() *cobra.Command {
@@ -63,18 +64,18 @@ func runPanel(ctx context.Context, cfg config.Config, errOut io.Writer, log *slo
 	// Without its data a server that runs from a USB stick has no
 	// panel, only a page that says what is missing. The sockets lead
 	// to neither.
-	waits, err := waitsForData()
+	stick, err := stickStart()
 	if err != nil {
 		return err
 	}
-	if waits != nil {
+	if stick != nil && stick.Phase == usb.PhaseWaiting {
 		sockets.close()
 		started(ctx)
-		return serveWaiting(ctx, cfg, *waits, agentClient, log)
+		return serveWaiting(ctx, cfg, *stick, agentClient, log)
 	}
 	link := edgeLink(ctx, cfg, agentClient, sockets.edge != nil, log)
 	defer link.Close()
-	c, err := newCore(ctx, cfg, log, agentClient, link, sockets, outside{})
+	c, err := newCore(ctx, cfg, log, agentClient, link, sockets, outside{}, stick != nil)
 	if err != nil {
 		return err
 	}

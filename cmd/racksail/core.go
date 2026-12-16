@@ -99,7 +99,10 @@ type outside struct {
 	visits *http.Client
 }
 
-func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClient agent.Client, router edge.Router, sockets passedSockets, reach outside) (c *core, err error) {
+// onStick says that the server runs from a USB stick rather than from a
+// system disk. It stays so for as long as the panel runs, so nothing asks
+// the agent for it.
+func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClient agent.Client, router edge.Router, sockets passedSockets, reach outside, onStick bool) (c *core, err error) {
 	if err := checkRegistries(); err != nil {
 		return nil, err
 	}
@@ -329,7 +332,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	updater := updates.NewUpdater(updates.Options{
 		Store: st, Agent: agentClient, Events: timeline, Hooks: hookRunner, Channel: updates.Channel(cfg.Updates.Channel),
-		StateDir: cfg.Paths.State, Logger: log,
+		StateDir: cfg.Paths.State, OnStick: onStick, Logger: log,
 		Submit: func(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error) {
 			return pipeline.Submit(ctx, req)
 		},
@@ -344,7 +347,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	// A server that runs from a USB stick has that to look after, too.
 	sticks := stick.New(stick.Options{
-		Store: st, Agent: agentClient, Facts: facts, Capabilities: svc.Capabilities, Events: timeline, Audit: timeline, StateDir: cfg.Paths.State,
+		OnStick: onStick, Store: st, Agent: agentClient, Facts: facts, Capabilities: svc.Capabilities, Events: timeline, Audit: timeline, StateDir: cfg.Paths.State,
 		Submit: pipeline.Submit, HashPassword: installer.HashPassword, Logger: log,
 		Images: updater, Healthy: imageWorks(healthy, facts, cfg.Paths.State),
 	})
@@ -478,8 +481,10 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		{Name: "console", Check: c.checkConsole},
 	}...)
 	c.health = append(c.health, moduleHealthChecks(reg, manager, svc)...)
-	if err := setUpAgain(ctx, agentClient, facts, manager, runner, cfg.Paths.State, log); err != nil {
-		log.Warn("setting the server up again after it started", "error", err)
+	if onStick {
+		if err := setUpAgain(ctx, agentClient, facts, manager, runner, cfg.Paths.State, log); err != nil {
+			log.Warn("setting the server up again after it started", "error", err)
+		}
 	}
 	// A module that doesn't start is reported by the health check rather
 	// than keeping the panel down, so it can still be turned off.

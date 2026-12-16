@@ -140,7 +140,7 @@ func (m *Module) schedule(ctx context.Context) {
 // nothing to back up, and no place for what a backup would bring back. It
 // restarts when it gets one.
 func waitsForPool(ctx context.Context, svc *modules.Services) bool {
-	if svc.Agent == nil {
+	if svc.Agent == nil || !svc.Stick.OnStick() {
 		return false
 	}
 	facts, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})

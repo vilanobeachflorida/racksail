@@ -12,6 +12,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/stick"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -123,23 +124,30 @@ var deniedActions = map[string]bool{"notify": true, "send": true, "send_test": t
 type catalog struct {
 	mu    sync.Mutex
 	api   huma.API
+	stick bool
 	tools []Tool
 	index map[string]int
 }
 
 // Tools returns the tools of an API: every operation people may use that
-// the assistant may call, grouped by module.
-func (c *catalog) Tools(a huma.API) []Tool {
+// the assistant may call, grouped by module. On a server that doesn't run
+// from a USB stick, which onStick says, those about its stick are left out:
+// they could only answer that there is none, in the place of tools that are
+// of use.
+func (c *catalog) Tools(a huma.API, onStick bool) []Tool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if a == nil {
 		return nil
 	}
-	if c.api == a && c.tools != nil {
+	if c.api == a && c.stick == onStick && c.tools != nil {
 		return c.tools
 	}
-	c.api = a
+	c.api, c.stick = a, onStick
 	c.tools = buildTools(api.Document(a))
+	if !onStick {
+		c.tools = slices.DeleteFunc(c.tools, func(t Tool) bool { return t.Kind == stick.Kind.Name() })
+	}
 	c.index = make(map[string]int, len(c.tools))
 	for i, t := range c.tools {
 		c.index[t.Name] = i
@@ -148,8 +156,8 @@ func (c *catalog) Tools(a huma.API) []Tool {
 }
 
 // Tool returns one tool by name.
-func (c *catalog) Tool(a huma.API, name string) (Tool, bool) {
-	tools := c.Tools(a)
+func (c *catalog) Tool(a huma.API, onStick bool, name string) (Tool, bool) {
+	tools := c.Tools(a, onStick)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	i, ok := c.index[name]

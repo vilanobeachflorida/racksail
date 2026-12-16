@@ -570,10 +570,12 @@ func streamError(err error) *StreamError {
 }
 
 // tools are the tools of the panel's API.
-func (e *engine) tools() []Tool { return e.cat.Tools(e.m.humaAPI()) }
+func (e *engine) tools() []Tool { return e.cat.Tools(e.m.humaAPI(), e.m.onStick()) }
 
 // tool is one of the tools of the panel's API, by name.
-func (e *engine) tool(name string) (Tool, bool) { return e.cat.Tool(e.m.humaAPI(), name) }
+func (e *engine) tool(name string) (Tool, bool) {
+	return e.cat.Tool(e.m.humaAPI(), e.m.onStick(), name)
+}
 
 // pageGroups are the tool groups of what the person looks at: the module
 // of the kind on screen, or of the panel's address.

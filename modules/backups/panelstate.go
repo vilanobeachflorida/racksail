@@ -116,7 +116,7 @@ func (m *Module) stater(svc *modules.Services) panelStater {
 	if !ok {
 		return nil
 	}
-	return livePanel{db: sq.DB(), state: svc.Config.Paths.State, agent: svc.Agent}
+	return livePanel{db: sq.DB(), state: svc.Config.Paths.State, agent: svc.Agent, onStick: svc.Stick.OnStick()}
 }
 
 func (m *Module) hasPanelState(svc *modules.Services) bool { return m.stater(svc) != nil }
@@ -126,6 +126,8 @@ type livePanel struct {
 	db    *store.DB
 	state string
 	agent agent.Client
+	// onStick says that the server runs from a USB stick.
+	onStick bool
 }
 
 // Save implements panelStater: the database is copied as it is at one
@@ -198,8 +200,7 @@ func (p livePanel) Save(ctx context.Context, w io.Writer) error {
 				return err
 			}
 		}
-		facts, err := agent.GetFacts.Call(ctx, p.agent, agent.Empty{}, agent.CallOptions{})
-		if err == nil && facts.Stick != nil {
+		if p.onStick {
 			kept, err := agent.ReadStickSettings.Call(ctx, p.agent, agent.Empty{}, agent.CallOptions{})
 			if err != nil {
 				return fmt.Errorf("reading what the USB stick keeps: %w", err)

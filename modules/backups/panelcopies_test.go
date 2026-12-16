@@ -11,6 +11,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/stick"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -25,7 +26,7 @@ type copyPanel struct {
 	dir     string
 }
 
-func newCopyPanel(t *testing.T, stick bool) *copyPanel {
+func newCopyPanel(t *testing.T, onStick bool) *copyPanel {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.OpenDB(ctx, filepath.Join(dir, stateDatabase))
@@ -45,8 +46,8 @@ func newCopyPanel(t *testing.T, stick bool) *copyPanel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &copyPanel{dir: dir, machine: sim.New(sim.Options{Stick: stick})}
-	p.svc = &modules.Services{Store: sq, Agent: agent.NewLocal(p.machine.Backend(), quiet), Secrets: secrets.NewMemory(box)}
+	p := &copyPanel{dir: dir, machine: sim.New(sim.Options{Stick: onStick})}
+	p.svc = &modules.Services{Store: sq, Agent: agent.NewLocal(p.machine.Backend(), quiet), Secrets: secrets.NewMemory(box), Stick: stick.New(stick.Options{OnStick: onStick})}
 	p.svc.Config.Paths.State = dir
 	p.m = New()
 	p.m.use(p.svc)

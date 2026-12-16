@@ -155,20 +155,11 @@ func (s *Service) putCopy(ctx context.Context, copier capabilities.PanelCopier, 
 // Copies lists the copies of a panel's settings on the stick, the newest
 // first.
 func (s *Service) Copies(ctx context.Context) ([]usb.PanelCopy, error) {
-	if _, err := s.onStick(ctx); err != nil {
+	if _, err := s.facts(ctx); err != nil {
 		return nil, err
 	}
 	list, err := agent.ListPanelCopies.Call(ctx, s.opts.Agent, agent.Empty{}, agent.CallOptions{})
 	return list.Copies, err
-}
-
-// onStick returns the server's facts when it runs from a stick.
-func (s *Service) onStick(ctx context.Context) (system.MachineFacts, error) {
-	facts, err := s.opts.Facts(ctx)
-	if err == nil && facts.Stick == nil {
-		err = ErrNoStick.New()
-	}
-	return facts, err
 }
 
 // CopyFile is a copy of the panel's settings to download.
@@ -180,7 +171,7 @@ type CopyFile struct {
 
 // MakeCopy makes a copy of the panel's settings as they are now.
 func (s *Service) MakeCopy(ctx context.Context, actor *auth.Actor) (*CopyFile, error) {
-	facts, err := s.onStick(ctx)
+	facts, err := s.facts(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +220,7 @@ func (s *Service) TakeCopy(ctx context.Context, data []byte) error {
 // canRestore refuses to replace the settings of a server that keeps its
 // own: what they set up would be left without an owner.
 func (s *Service) canRestore(ctx context.Context) error {
-	facts, err := s.onStick(ctx)
+	facts, err := s.facts(ctx)
 	if err == nil && facts.Stick.Phase != system.StickNew {
 		err = ErrHasData.New()
 	}

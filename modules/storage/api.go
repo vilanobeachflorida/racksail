@@ -248,12 +248,8 @@ func (m *Module) inventory(ctx context.Context) (Inventory, error) {
 	if err != nil {
 		return Inventory{}, err
 	}
-	facts, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
-	if err != nil {
-		return Inventory{}, err
-	}
 	inv := buildInventory(list.Disks, watched, pools)
-	if facts.Stick != nil {
+	if svc.Stick.OnStick() {
 		leaveSticks(inv.Disks)
 	}
 	inv.Candidates = importCandidates(list.Disks, arrays.Foreign, zfs.Importable, pools)

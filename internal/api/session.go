@@ -351,7 +351,7 @@ func (s *Server) session(ctx context.Context, actor *auth.Actor) (Session, error
 	if actor.Type == auth.ActorToken {
 		doc.Token = &SessionToken{ID: actor.ID, Name: actor.Name}
 	}
-	if st := s.opts.Services.Stick; st != nil && allowed(ctx, s.authorizer(), ReadPermission(stick.Kind.Name()), auth.Target{Scope: store.ServerScope()}) == nil {
+	if st := s.opts.Services.Stick; st.OnStick() && allowed(ctx, s.authorizer(), ReadPermission(stick.Kind.Name()), auth.Target{Scope: store.ServerScope()}) == nil {
 		data, err := st.Data(ctx)
 		if err != nil {
 			return doc, err

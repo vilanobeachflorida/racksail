@@ -176,7 +176,12 @@ func newDevServerOn(ctx context.Context, cfg config.Config, dataDir string, on d
 	}
 	d := &devServer{log: log, machine: machine, upstreams: newDevUpstreams(machine, log), done: make(chan struct{})}
 	backend := machine.Backend()
-	if f, err := backend.Facts.Facts(ctx); err == nil && machine.Loaded() && startedFromStick(f, cfg.Paths.State) {
+	facts, err := backend.Facts.Facts(ctx)
+	if err != nil {
+		machine.Close()
+		return nil, err
+	}
+	if machine.Loaded() && startedFromStick(facts, cfg.Paths.State) {
 		// racksail usb start does so on a server, before the agent runs.
 		if err := agent.ForgetGone(ctx, backend.Files, system.AgentStateDir); err != nil {
 			log.Warn("clearing the agent's list of what it wrote before", "error", err)
@@ -236,7 +241,7 @@ func newDevServerOn(ctx context.Context, cfg config.Config, dataDir string, on d
 			checks.UseNetwork(d.network)
 		}
 	}
-	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, passedSockets{}, reach); err != nil {
+	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, passedSockets{}, reach, facts.Stick != nil); err != nil {
 		d.upstreams.Close()
 		machine.Close()
 		return nil, err

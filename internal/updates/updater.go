@@ -41,6 +41,10 @@ type Options struct {
 	// StateDir is the panel's state, where the trusted root is cached and
 	// the database is backed up before an update.
 	StateDir string
+	// OnStick says that the server runs from a USB stick. Its image has
+	// Debian's updates, and unattended-upgrades is off, so the daily upgrade
+	// brings those of everything that came on top of the image.
+	OnStick bool
 	// Backup writes a consistent copy of the panel's database to a file.
 	Backup func(ctx context.Context, dest string) error
 	// Health reports whether the panel works, which a new release must

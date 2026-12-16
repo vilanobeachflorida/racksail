@@ -16,6 +16,7 @@ import {
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { type Severity, severities } from "@/lib/events";
+import { useSession } from "../../identity/session";
 import { eventMessages as m } from "../messages";
 import { kindPlural, useKinds } from "../resources/kinds";
 import { ResourceLink } from "../resources/values";
@@ -62,6 +63,10 @@ export default function EventsScreen() {
   const search = useSearch({ strict: false }) as EventSearch;
   const kinds = useKinds().data ?? [];
   const types = useEventTypes();
+  const { session } = useSession();
+  // Only a server that runs from a USB stick has events about one.
+  const happens = (name: string) =>
+    session?.usbStick !== undefined || !`${name}.`.startsWith("core.usb_stick.");
   const typesId = useId();
   const [typing, setTyping] = useState(search.type ?? "");
   const range: Range = ranges.includes(search.range as Range) ? (search.range as Range) : "all";
@@ -143,11 +148,13 @@ export default function EventsScreen() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={any}>{intl.formatMessage(m.anyKind)}</SelectItem>
-                {kinds.map((k) => (
-                  <SelectItem key={k.name} value={k.name}>
-                    {kindPlural(intl, k)}
-                  </SelectItem>
-                ))}
+                {kinds
+                  .filter((k) => happens(k.name))
+                  .map((k) => (
+                    <SelectItem key={k.name} value={k.name}>
+                      {kindPlural(intl, k)}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
           )}
@@ -170,11 +177,13 @@ export default function EventsScreen() {
           />
         </Field>
         <datalist id={typesId}>
-          {(types.data ?? []).map((t) => (
-            <option key={t.name} value={t.name}>
-              {t.description}
-            </option>
-          ))}
+          {(types.data ?? [])
+            .filter((t) => happens(t.name))
+            .map((t) => (
+              <option key={t.name} value={t.name}>
+                {t.description}
+              </option>
+            ))}
         </datalist>
         <Field label={intl.formatMessage(m.rangeFilter)}>
           {(control) => (

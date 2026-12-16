@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,6 +41,8 @@ type panel struct {
 	// broken is what is wrong with the panel itself.
 	broken error
 	now    time.Time
+	// asked counts how often the service asked what the server is.
+	asked atomic.Int32
 }
 
 func newPanel(t *testing.T, server sim.Options) *panel {
@@ -50,8 +53,9 @@ func newPanel(t *testing.T, server sim.Options) *panel {
 		Capabilities: map[string][]capabilities.Provision{"backups": {capabilities.PanelCopies.Provide(p.copier)}},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
 			p.service = stick.New(stick.Options{
-				Store: svc.Store, Agent: svc.Agent, Capabilities: svc.Capabilities, Events: svc.Events, Audit: svc.Audit,
+				OnStick: server.Stick, Store: svc.Store, Agent: svc.Agent, Capabilities: svc.Capabilities, Events: svc.Events, Audit: svc.Audit,
 				Facts: func(ctx context.Context) (system.MachineFacts, error) {
+					p.asked.Add(1)
 					return agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
 				},
 				Submit: func(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error) {
@@ -394,8 +398,8 @@ func TestSetLogin(t *testing.T) {
 	}
 }
 
-// A server with a system disk has no stick to look after, and settings that
-// came from one that has lose it.
+// A server with a system disk has no stick to look after, which takes it no
+// questions to the agent, and settings that came from one that has lose it.
 func TestAnInstalledServer(t *testing.T) {
 	p := newPanel(t, sim.Options{})
 	if list := p.sticks(); len(list) != 0 {
@@ -422,5 +426,14 @@ func TestAnInstalledServer(t *testing.T) {
 	p.Settle(t)
 	if list := p.sticks(); len(list) != 0 {
 		t.Errorf("it still looks after another server's stick: %+v", list[0])
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if p.service.Run(ctx); ctx.Err() != nil {
+		t.Error("it follows a stick it doesn't have")
+	}
+	if n := p.asked.Load(); n != 0 {
+		t.Errorf("it asked the agent %d times what the server is", n)
 	}
 }
