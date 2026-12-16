@@ -125,8 +125,9 @@ func TestEveryRepositoryIsRead(t *testing.T) {
 }
 
 // archive serves package lists, as Debian's archive does below dists, by
-// release, component and architecture.
-type archive map[string]map[string]bool
+// release, component and architecture. Each package is there with what its
+// entry says besides its name and version.
+type archive map[string]map[string]string
 
 func (a archive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	have, ok := a[strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/dists/"), "/Packages.gz")]
@@ -137,7 +138,7 @@ func (a archive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	gz := gzip.NewWriter(w)
 	defer gz.Close()
 	for _, name := range slices.Sorted(maps.Keys(have)) {
-		_, _ = io.WriteString(gz, "Package: "+name+"\nVersion: 1.0-1\n\n")
+		_, _ = io.WriteString(gz, "Package: "+name+"\nVersion: 1.0-1\n"+have[name]+"\n")
 	}
 }
 
@@ -147,14 +148,18 @@ func newArchive() archive {
 	a := archive{}
 	for arch, lists := range recorded() {
 		for component, have := range lists {
-			have["something-else"] = true
-			a[debian.Release+"/"+component+"/binary-"+arch] = have
+			entries := map[string]string{"something-else": ""}
+			for name := range have {
+				entries[name] = ""
+			}
+			a[debian.Release+"/"+component+"/binary-"+arch] = entries
 		}
-		php := map[string]bool{}
+		php := map[string]string{}
 		for _, w := range vendored("packages.sury.org") {
-			php[w.Name] = !slices.Contains(vendorsLack["packages.sury.org"], w.Name)
+			if !slices.Contains(vendorsLack["packages.sury.org"], w.Name) {
+				php[w.Name] = ""
+			}
 		}
-		maps.DeleteFunc(php, func(_ string, there bool) bool { return !there })
 		a["php/binary-"+arch] = php
 	}
 	return a
@@ -206,7 +211,7 @@ func TestCheck(t *testing.T) {
 		},
 		"a manifest's pattern": {
 			change: func(a archive) {
-				maps.DeleteFunc(a["trixie/main/binary-amd64"], func(name string, _ bool) bool { return strings.HasPrefix(name, "libnuma1") })
+				maps.DeleteFunc(a["trixie/main/binary-amd64"], func(name, _ string) bool { return strings.HasPrefix(name, "libnuma1") })
 			},
 			want: []string{"has no package libnuma1* for amd64, which is installed by the databases module"},
 		},
@@ -218,7 +223,7 @@ func TestCheck(t *testing.T) {
 			want: []string{"the simulated server has cron from Debian, and Debian trixie has no such package"},
 		},
 		"one that was missing": {
-			change: func(a archive) { a["trixie/main/binary-amd64"]["zfs-dkms"] = true },
+			change: func(a archive) { a["trixie/main/binary-amd64"]["zfs-dkms"] = "" },
 			want:   []string{"Debian trixie has zfs-dkms for amd64: take it out of KnownMissing"},
 		},
 		"a vendor's": {
@@ -230,8 +235,15 @@ func TestCheck(t *testing.T) {
 			want:   []string{"packages.sury.org has no package php8.1-swoole for amd64, which is installed by the web module, for its runtimes"},
 		},
 		"one a vendor was missing": {
-			change: func(a archive) { a["php/binary-amd64"]["php8.0-swoole"] = true },
+			change: func(a archive) { a["php/binary-amd64"]["php8.0-swoole"] = "" },
 			want:   []string{"packages.sury.org has php8.0-swoole for amd64: take it out of vendorsLack"},
+		},
+		"what a vendor's needs": {
+			change: func(a archive) {
+				a["php/binary-arm64"]["php5.6-imap"] = "Depends: php-common:any (>= 2:69~), libold1 (>= 8) | libold0\n"
+				a["php/binary-arm64"]["libold1"] = ""
+			},
+			want: []string{"php5.6-imap from packages.sury.org can't be installed for arm64: php5.6-imap needs libold1 or libold0, which Debian trixie doesn't have"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -247,6 +259,54 @@ func TestCheck(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// What a vendor's package needs is looked for where apt looks on a server.
+func TestLacks(t *testing.T) {
+	read := func(list string) index {
+		t.Helper()
+		x, err := readIndex([]byte(list))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	main := read("Package: libc6\nVersion: 2.41-12\n\nPackage: exim4\nVersion: 4.98\nProvides: mail-transport-agent\n\n" +
+		"Package: postfix\nVersion: 3.10\nProvides: mail-transport-agent\n\nPackage: libgd3\nVersion: 2.3.3\n\n")
+	vendor := read("Package: php9-cli\nVersion: 9.0.1\nPre-Depends: php-common\nDepends: libc6 (>= 2.38), libgd3 (>= 2.1.0~alpha~) | libgd2, mail-transport-agent, phpapi-1\n\n" +
+		"Package: php-common\nVersion: 2:99\nDepends: php9-cli\n\n" +
+		"Package: php9-common\nVersion: 9.0.1\nProvides: phpapi-1, php9-json (= 9.0.1)\n\n" +
+		"Package: libgd3\nVersion: 2.3.4\nDepends: libavif99\n\nPackage: libavif99\nVersion: 1.0\n\n")
+	for name, tc := range map[string]struct {
+		filter, want []string
+	}{
+		// Debian's libgd3 will do when the vendor's isn't let in.
+		"by its name alone":        {filter: []string{"php*"}},
+		"the vendor's own library": {filter: []string{"php*", "libgd*"}, want: []string{"libgd3 needs libavif99"}},
+		"all of it":                {filter: []string{"php*", "libgd*", "libavif*"}},
+		"not what provides a name": {filter: []string{"php9-cli", "php-common"}, want: []string{"php9-cli needs phpapi-1"}},
+		"not what comes first":     {filter: []string{"php9-*"}, want: []string{"php9-cli needs php-common"}},
+	} {
+		if got := vendor.lacks("php9-cli", main, tc.filter, map[string]bool{}); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// What servers take from each repository is what its module's source says,
+// and lets in all that is installed from there.
+func TestFilters(t *testing.T) {
+	for host := range vendors {
+		filter := filterOf(host)
+		if len(filter) == 0 {
+			t.Errorf("nothing says what servers take from %s", host)
+		}
+		for _, w := range vendored(host) {
+			if !letsIn(filter, w.Name) {
+				t.Errorf("%s is installed from %s, and %q doesn't let it in", w.Name, host, filter)
+			}
+		}
 	}
 }
 

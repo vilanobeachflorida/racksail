@@ -174,6 +174,11 @@ func pgdgSource(key []byte) system.AptSource {
 	}
 }
 
+// AptSources are the repositories beside Debian's that engines come from,
+// without their keys. packaging/debcheck checks that what servers take from
+// them can be installed.
+func AptSources() []system.AptSource { return []system.AptSource{pgdgSource(nil)} }
+
 // RepositoryInput takes nothing.
 type RepositoryInput struct{}
 

@@ -7,7 +7,8 @@
 // check reads the package lists of Debian's archive, and of the
 // repositories beside it that modules install from, and fails when one
 // lacks a package that a module's manifest, the installer, Racksail's Debian
-// package or the code installs from there. It also fails when
+// package or the code installs from there, or when one from a repository
+// beside Debian's needs another that a server can't get. It also fails when
 // internal/system/debian no longer records what Debian's lists say, which
 // is what the tests and the simulated server go by without the network.
 // update writes that record from the lists, then checks the same.
@@ -68,7 +69,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 }
 
 func (c checker) run(ctx context.Context, update bool) error {
-	lists, err := c.debianLists(ctx)
+	lists, mains, err := c.debianLists(ctx)
 	if err != nil {
 		return err
 	}
@@ -95,7 +96,7 @@ func (c checker) run(ctx context.Context, update bool) error {
 	}
 	problems = append(problems, checkSimulated(lists)...)
 	problems = append(problems, checkKnownMissing(lists)...)
-	found, err := c.checkVendors(ctx)
+	found, err := c.checkVendors(ctx, mains)
 	if err != nil {
 		return err
 	}
@@ -110,51 +111,57 @@ func (c checker) run(ctx context.Context, update bool) error {
 }
 
 // debianLists reads the names in Debian's package lists, by architecture
-// and component.
-func (c checker) debianLists(ctx context.Context) (map[string]map[string]map[string]bool, error) {
-	lists := map[string]map[string]map[string]bool{}
+// and component, and all that the main component's says, by architecture.
+func (c checker) debianLists(ctx context.Context) (map[string]map[string]map[string]bool, map[string]index, error) {
+	lists, mains := map[string]map[string]map[string]bool{}, map[string]index{}
 	for _, arch := range debian.Arches {
 		lists[arch] = map[string]map[string]bool{}
 		for _, component := range []string{debian.Main, debian.Firmware} {
-			have, err := c.list(ctx, c.mirror+"/dists/"+debian.Release+"/"+component, arch)
+			x, err := c.list(ctx, c.mirror+"/dists/"+debian.Release+"/"+component, arch)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			lists[arch][component] = have
+			lists[arch][component] = x.have
+			if component == debian.Main {
+				mains[arch] = x
+			}
 		}
 	}
-	return lists, nil
+	return lists, mains, nil
 }
 
-// list reads the names in the package list of one component of a
-// repository.
-func (c checker) list(ctx context.Context, component, arch string) (map[string]bool, error) {
+// list reads the package list of one component of a repository.
+func (c checker) list(ctx context.Context, component, arch string) (index, error) {
 	url := component + "/binary-" + arch + "/Packages.gz"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return index{}, err
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, err
+		return index{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s answered %s", url, resp.Status)
+		return index{}, fmt.Errorf("%s answered %s", url, resp.Status)
 	}
 	gz, err := gzip.NewReader(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", url, err)
+		return index{}, fmt.Errorf("%s: %w", url, err)
 	}
-	have, err := debian.ReadIndex(gz)
+	data, err := io.ReadAll(gz)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", url, err)
+		return index{}, fmt.Errorf("%s: %w", url, err)
 	}
-	if len(have) == 0 {
-		return nil, fmt.Errorf("%s lists no packages", url)
+	x, err := readIndex(data)
+	if err != nil {
+		return index{}, fmt.Errorf("%s: %w", url, err)
 	}
-	fmt.Fprintf(c.stdout, "read %s: %d names\n", url, len(have))
-	return have, nil
+	if len(x.have) == 0 {
+		return index{}, fmt.Errorf("%s lists no packages", url)
+	}
+	fmt.Fprintf(c.stdout, "read %s: %d names\n", url, len(x.have))
+	return x, nil
 }
 
 // render writes the record of a component for an architecture: the
@@ -251,19 +258,23 @@ func checkKnownMissing(lists map[string]map[string]map[string]bool) []string {
 }
 
 // checkVendors lists the packages modules install from the repositories
-// beside Debian's that those don't have, and the ones known to be missing
-// that they have after all.
-func (c checker) checkVendors(ctx context.Context) ([]string, error) {
+// beside Debian's that those don't have, the ones known to be missing that
+// they have after all, and what the others need that a server can't get, by
+// what Debian's main component says for each architecture.
+func (c checker) checkVendors(ctx context.Context, mains map[string]index) ([]string, error) {
 	var problems []string
 	for _, host := range slices.Sorted(maps.Keys(c.vendors)) {
+		filter := filterOf(host)
 		for _, arch := range debian.Arches {
-			have, err := c.list(ctx, c.vendors[host], arch)
+			x, err := c.list(ctx, c.vendors[host], arch)
 			if err != nil {
 				return nil, err
 			}
 			var known []string
+			seen := map[string]bool{}
 			for _, w := range vendored(host) {
-				there := len(w.matches(have)) > 0
+				names := w.matches(x.have)
+				there := len(names) > 0
 				switch lacked := slices.Contains(vendorsLack[host], w.Name); {
 				case lacked && there:
 					problems = append(problems, fmt.Sprintf("%s has %s for %s: take it out of vendorsLack in packaging/debcheck", host, w.Name, arch))
@@ -271,6 +282,15 @@ func (c checker) checkVendors(ctx context.Context) ([]string, error) {
 					known = append(known, w.Name)
 				case !there:
 					problems = append(problems, missing(host, arch, w))
+				}
+				for _, name := range names {
+					if !letsIn(filter, name) {
+						problems = append(problems, fmt.Sprintf("%s is installed from %s for %s, and the filter servers have for it doesn't let it in", name, host, arch))
+					}
+					for _, lack := range x.lacks(name, mains[arch], filter, seen) {
+						problems = append(problems, fmt.Sprintf("%s from %s can't be installed for %s: %s, which Debian %s doesn't have and the filter servers have for %s doesn't let in",
+							name, host, arch, lack, debian.Release, host))
+					}
 				}
 			}
 			if len(known) > 0 {

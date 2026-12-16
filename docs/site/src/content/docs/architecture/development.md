@@ -44,7 +44,7 @@ It runs gofmt, go vet and staticcheck for macOS and Linux, builds for darwin, li
 | `make gen-check` | That the generated files match what `make gen` writes |
 | `make licenses` | That every Go module and npm package is under a license approved by the Open Source Initiative and compatible with AGPL-3.0-or-later |
 | `make vulncheck` | Known vulnerabilities, with govulncheck for the Go code and osv-scanner for every lockfile; advisories that don't affect Racksail are listed with their reasons in `packaging/osv-scanner.toml` |
-| `make debcheck` | That Debian 13 has every package the modules, the installer and the code install, on amd64 and arm64, read from Debian's package lists and those of PostgreSQL's and PHP's repositories. The tests go by a record of the lists, which `go run ./packaging/debcheck update` writes; run it after naming a new package |
+| `make debcheck` | That Debian 13 has every package the modules, the installer and the code install, on amd64 and arm64, read from Debian's package lists and those of PostgreSQL's and PHP's repositories, and that a server can get whatever the packages from those two need. The tests go by a record of the lists, which `go run ./packaging/debcheck update` writes; run it after naming a new package |
 | `make docs` | That this site builds |
 | `make catalog-check` | Every item of the official catalog |
 | `make e2e-local` | The end-to-end suites against `racksail dev`; CI also compares every screen with its visual baseline |

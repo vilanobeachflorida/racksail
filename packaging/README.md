@@ -85,7 +85,7 @@ Release binaries come from `make cross` with `VERSION` and `CHANNEL` set. `make 
 
 ## Packages from Debian
 
-Racksail installs most software from Debian 13 when something first needs it, and a package Debian doesn't have fails there and then, on someone's server. `make debcheck` reads Debian's package lists for amd64 and arm64, and those of PostgreSQL's and PHP's repositories, and fails when one lacks a package that a module's manifest, the installer, the Debian package or the code installs from there. CI runs it on every change and once a day, since Debian can drop a package in a point release.
+Racksail installs most software from Debian 13 when something first needs it, and a package Debian doesn't have fails there and then, on someone's server. `make debcheck` reads Debian's package lists for amd64 and arm64, and those of PostgreSQL's and PHP's repositories, and fails when one lacks a package that a module's manifest, the installer, the Debian package or the code installs from there. It fails too when a package from PostgreSQL's or PHP's repository needs another that Debian doesn't have and that servers don't take from there. CI runs it on every change and once a day, since Debian can drop a package in a point release.
 
 The tests run without the network, so they go by [`internal/system/debian`](../internal/system/debian/), which records the packages Debian has out of the ones Racksail installs. A test fails when a manifest names one that isn't recorded, and the simulated server refuses to install it. After naming a new package, write the record again and commit it:
 

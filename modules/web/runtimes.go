@@ -181,7 +181,8 @@ const signingKeyNode = "nodejs"
 // packages and the libraries they need from it: libpcre3 for PHP before 7.3
 // and libc-client2007e, with its mlock, for the IMAP extension, which Debian
 // has no longer, and newer ones than Debian's. One that isn't let in here
-// makes every package that needs it impossible to install.
+// makes every package that needs it impossible to install, which
+// packaging/debcheck looks for.
 func surySource() system.AptSource {
 	return system.AptSource{
 		Name: "sury-php", URIs: []string{"https://packages.sury.org/php/"}, Suites: []string{"trixie"}, Components: []string{"main"},
@@ -330,6 +331,15 @@ var debianPackages = map[string][]string{
 	RuntimeGit:    {"git"},
 	RuntimeHugo:   {"hugo"},
 	RuntimePodman: {"podman", "uidmap", "passt", "catatonit"},
+}
+
+// AptSources are the repositories beside Debian's that runtimes come from,
+// without their keys. packaging/debcheck checks that what servers take from
+// them can be installed.
+func AptSources() []system.AptSource {
+	s := surySource()
+	s.Key = nil
+	return []system.AptSource{s}
 }
 
 // AptPackages are the packages of the runtimes and tools apt installs, those
