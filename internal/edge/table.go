@@ -272,6 +272,25 @@ func cleanURLPath(p string) bool {
 	return strings.HasPrefix(p, "/") && path.Clean(p) == p && !strings.ContainsAny(p, "\x00\r\n{}")
 }
 
+// ValidPath reports whether a web interface can be served under p: a clean
+// path and nothing else, so no query, no spaces and no braces.
+func ValidPath(p string) bool {
+	return cleanURLPath(p) && !strings.ContainsFunc(p, func(r rune) bool {
+		return r <= ' ' || r == 0x7f || r == '?' || r == '#' || r == '\\'
+	})
+}
+
+// ValidHealthPath reports whether the edge can check an upstream on p: a
+// valid path, or one with a slash after it, since some applications answer
+// only there.
+func ValidHealthPath(p string) bool {
+	if p == "/" {
+		return true
+	}
+	p = strings.TrimSuffix(p, "/")
+	return p != "/" && ValidPath(p)
+}
+
 // scriptName reports whether s is a file name FastCGI can be given as a
 // script in a route's root.
 func scriptName(s string) bool {
@@ -417,8 +436,8 @@ func (r Route) Validate() error {
 			return fmt.Errorf("route %s: the root %s must be inside %q", r.ID, h.Root, h.Within)
 		}
 	}
-	if h.HealthPath != "" && !cleanURLPath(h.HealthPath) {
-		return fmt.Errorf("route %s: health path %q must start with /", r.ID, h.HealthPath)
+	if h.HealthPath != "" && !ValidHealthPath(h.HealthPath) {
+		return fmt.Errorf("route %s: health path %q isn't a clean path", r.ID, h.HealthPath)
 	}
 	if err := r.Rules.Validate(); err != nil {
 		return fmt.Errorf("route %s: %w", r.ID, err)

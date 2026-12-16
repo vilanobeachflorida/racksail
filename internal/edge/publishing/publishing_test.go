@@ -511,6 +511,9 @@ func TestPublishRefuses(t *testing.T) {
 		"an unknown access":   func(p *capabilities.EdgePublication) { p.Access = "friends" },
 		"a bad permission":    func(p *capabilities.EdgePublication) { p.Permission = "everything" },
 		"a bad health path":   func(p *capabilities.EdgePublication) { p.HealthPath = "health" },
+		"a health query":      func(p *capabilities.EdgePublication) { p.HealthPath = "/health?deep=1" },
+		"two slashes at last": func(p *capabilities.EdgePublication) { p.HealthPath = "/health//" },
+		"a long health path":  func(p *capabilities.EdgePublication) { p.HealthPath = "/" + strings.Repeat("h", maxPathLen) },
 		"no host or hostname": func(p *capabilities.EdgePublication) { p.Host = "" },
 		"unknown sign-ins":    func(p *capabilities.EdgePublication) { p.SignIns = "ldap" },
 	}
@@ -535,11 +538,14 @@ func TestPublishRefuses(t *testing.T) {
 	if err := te.refused(appIn(scope), appSpec{Publications: []capabilities.EdgePublication{web("web", capabilities.EdgePublic)}}); !ErrNoHostname.Is(err) {
 		t.Errorf("a temporary name without a hostname = %v", err)
 	}
-	// What passes Publish passes the kind's own checks too.
-	good := web("web", capabilities.EdgePanel)
-	good.Host = "app.example.org"
-	if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: appKind.Name(), Scope: scope, Spec: modulestest.JSON(t, appSpec{Publications: []capabilities.EdgePublication{good}})}}}); err != nil {
-		t.Errorf("a good publication = %v", err)
+	// What passes Publish passes the kind's own checks too. Some
+	// applications only answer their health check with a slash at the end.
+	for _, health := range []string{"", "/", "/health", "/accounts/login/"} {
+		good := web("web", capabilities.EdgePanel)
+		good.Host, good.HealthPath = "app.example.org", health
+		if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: appKind.Name(), Scope: scope, Spec: modulestest.JSON(t, appSpec{Publications: []capabilities.EdgePublication{good}})}}}); err != nil {
+			t.Errorf("a good publication checked on %q = %v", health, err)
+		}
 	}
 	for name, spec := range map[string]appCertificate{
 		"no hosts":       {Name: "mail"},

@@ -10,6 +10,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -46,11 +47,11 @@ func (e *Edge) hostname() string {
 
 // Publish implements capabilities.EdgePublishing. Publications without a
 // host, or with the temporary one they were given, get
-// <name>-<owner's ID ending>.<hostname>. Like the panel, it refuses a host
-// another scope publishes, or that another owner publishes at the same
-// path, with capabilities.ErrHostTaken, and with
-// capabilities.ErrHostReserved the hostname itself, and names under it
-// unless the owner is the server's.
+// <name>-<owner's ID ending>.<hostname>. Like the panel, it refuses paths
+// the edge can't serve or check. It also refuses a host another scope
+// publishes, or that another owner publishes at the same path, with
+// capabilities.ErrHostTaken, and with capabilities.ErrHostReserved the
+// hostname itself, and names under it unless the owner is the server's.
 func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.PublishRequest) (capabilities.PublishPlan, error) {
 	if e.Err != nil {
 		return capabilities.PublishPlan{}, e.Err
@@ -69,6 +70,10 @@ func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.Pu
 			return capabilities.PublishPlan{}, fmt.Errorf("publication %s needs an upstream", p.Name)
 		case p.Access != capabilities.EdgePublic && p.Access != capabilities.EdgePanel:
 			return capabilities.PublishPlan{}, fmt.Errorf("publication %s: access %q", p.Name, p.Access)
+		case p.Path != "" && (p.Path == "/" || !edge.ValidPath(p.Path)):
+			return capabilities.PublishPlan{}, fmt.Errorf("publication %s: path %q", p.Name, p.Path)
+		case p.HealthPath != "" && !edge.ValidHealthPath(p.HealthPath):
+			return capabilities.PublishPlan{}, fmt.Errorf("publication %s: health path %q", p.Name, p.HealthPath)
 		}
 		id := string(req.Owner.ID)
 		temporary := fmt.Sprintf("%s-%s.%s", p.Name, strings.ToLower(id[len(id)-8:]), e.hostname())

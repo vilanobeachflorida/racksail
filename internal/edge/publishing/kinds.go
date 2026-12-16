@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
@@ -120,18 +120,9 @@ var (
 )
 
 // cleanPath reports whether p is a clean absolute path the edge takes as a
-// route's path or health path: no braces, which Caddy reads as
-// placeholders, and nothing that isn't printable.
+// route's path or a socket's.
 func cleanPath(p string) bool {
-	if len(p) > maxPathLen || !strings.HasPrefix(p, "/") || path.Clean(p) != p {
-		return false
-	}
-	for _, r := range p {
-		if r <= ' ' || r == 0x7f || r == '{' || r == '}' || r == '?' || r == '#' || r == '\\' {
-			return false
-		}
-	}
-	return true
+	return len(p) <= maxPathLen && edge.ValidPath(p)
 }
 
 // validHost reports whether h is a host name a publication or certificate
@@ -202,7 +193,7 @@ func checkPublication(prefix string, s PublicationSpec, runDir string) []i18n.Fi
 	if s.Permission != "" && (!permissionName.MatchString(s.Permission) || len(s.Permission) > 200) {
 		bad("permission", "name a permission such as containers.app.read")
 	}
-	if s.HealthPath != "" && !cleanPath(s.HealthPath) {
+	if s.HealthPath != "" && (len(s.HealthPath) > maxPathLen || !edge.ValidHealthPath(s.HealthPath)) {
 		bad("healthPath", "use a clean path such as /health")
 	}
 	if s.SignIns != "" && s.SignIns != capabilities.EdgeWebDAVSignIns {

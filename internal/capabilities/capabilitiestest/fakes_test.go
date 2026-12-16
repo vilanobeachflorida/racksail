@@ -433,11 +433,20 @@ func TestEdgeAndCertificates(t *testing.T) {
 	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: []capabilities.EdgePublication{{Name: "web", Access: capabilities.EdgePublic}}}); err == nil {
 		t.Error("a publication without an upstream was taken")
 	}
+	for path, good := range map[string]bool{"/health": true, "/health/": true, "health": false, "/health//": false, "/health?deep": false} {
+		_, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: []capabilities.EdgePublication{{
+			Name: "web", Host: "media.example.com", Path: "/api", HealthPath: path, Access: capabilities.EdgePublic,
+			Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:8096"},
+		}}})
+		if (err == nil) != good {
+			t.Errorf("a health path of %s = %v", path, err)
+		}
+	}
 	// Another account can't have a host this one publishes, nor anyone
 	// the server's own names.
 	other := owner("containers.app")
 	other.Scope = store.AccountScope(store.NewID("acct"))
-	taken := capabilities.EdgePublication{Name: "web", Host: "media.example.com", Path: "/", Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:9000"}, Access: capabilities.EdgePublic}
+	taken := capabilities.EdgePublication{Name: "web", Host: "media.example.com", Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:9000"}, Access: capabilities.EdgePublic}
 	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: other, Publications: []capabilities.EdgePublication{taken}}); !capabilities.ErrHostTaken.Is(err) {
 		t.Errorf("another account's host = %v", err)
 	}
