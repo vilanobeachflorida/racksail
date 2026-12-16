@@ -33,7 +33,7 @@ const routes = Object.keys(createAppRouter(modules, testQueryClient()).routesByP
 // whichever screen comes first: every module's rest and home cards, and
 // every catalog. The home screen, which waits for the rest of each module
 // with a card, would otherwise pay for all of it alone.
-const catalogs: ScreenCatalog[] = ["screens", "inbox", "kinds", "onboarding", "wizard"];
+const catalogs: ScreenCatalog[] = ["screens", "inbox", "kinds", "onboarding", "wizard", "stick"];
 const ids = modules.map((module) => module.id);
 await Promise.all([
   import("@/lib/pseudo"),

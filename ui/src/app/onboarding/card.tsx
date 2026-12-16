@@ -13,7 +13,7 @@ import { Progress } from "@/design/components/ui/display";
 import { useApi } from "@/lib/api/context";
 import { messageIds } from "@/lib/messages";
 import { ScreenMessages } from "../screens/catalog";
-import { getWizard, stateOf, stepIds, wizardKey } from "./api";
+import { getWizard, stateOf, stepsOf, wizardKey } from "./api";
 import type catalog from "./messages/en.json";
 
 // The card's own catalog holds only its words; the wizard's load with it.
@@ -33,18 +33,19 @@ function SetupCardBody() {
   if (!wizard.data || wizard.data.finished) {
     return null;
   }
-  const done = stepIds.filter((id) => stateOf(wizard.data, id) !== "todo").length;
+  const steps = stepsOf(wizard.data);
+  const done = steps.filter((id) => stateOf(wizard.data, id) !== "todo").length;
   return (
     <Card aria-labelledby="setup-card-title">
       <CardHeader>
         <CardTitle id="setup-card-title">{intl.formatMessage(m.cardTitle)}</CardTitle>
         <CardDescription>
-          {intl.formatMessage(m.cardDescription, { done, total: stepIds.length })}
+          {intl.formatMessage(m.cardDescription, { done, total: steps.length })}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <Progress
-          value={(done / stepIds.length) * 100}
+          value={(done / steps.length) * 100}
           aria-label={intl.formatMessage(m.cardProgress)}
         />
         <div>

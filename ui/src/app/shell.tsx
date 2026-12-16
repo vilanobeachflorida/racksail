@@ -45,6 +45,8 @@ const Jobs = lazy(() => import("./jobs-panel"));
 const ShortcutsHelp = lazy(() => import("./shortcuts-help"));
 const DocsSearch = lazy(() => import("./docs-search"));
 const MobileNav = lazy(() => import("./nav-sheet"));
+// Only a server that runs from a USB stick and keeps nothing yet shows it.
+const MemoryBanner = lazy(() => import("./stick/banner"));
 
 /** Whether something has been open, so it stays mounted to close smoothly. */
 function useOpenedOnce(open: boolean): boolean {
@@ -165,6 +167,7 @@ function Frame() {
   const modules = useActiveModules();
   const allowed = usePermission();
   const jobs = useJobs();
+  const { session } = useSession();
   const announcement = useRouteFocus();
   const content = useRef<HTMLElement>(null);
   const scrollsByFocus = useNeedsFocusToScroll(content);
@@ -208,6 +211,11 @@ function Frame() {
     <div className="flex h-dvh flex-col bg-background text-foreground">
       <SkipLinks />
       <ImpersonationBanner />
+      {session?.usbStick === "memory" ? (
+        <Suspense fallback={null}>
+          <MemoryBanner />
+        </Suspense>
+      ) : null}
       <TopBar runningJobs={running} />
       <div className="flex min-h-0 flex-1">
         <Rail />

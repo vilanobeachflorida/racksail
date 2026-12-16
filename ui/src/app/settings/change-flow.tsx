@@ -79,8 +79,15 @@ export type PreviewOutcome = "shown" | "unchanged" | "failed";
  */
 export function useChangeFlow({
   onApplied,
+  restarts = false,
 }: {
   onApplied?: (applied: ChangeSet | undefined) => void;
+  /**
+   * Whether the server or its panel restarts for the change. The page then
+   * doesn't read its data again, which may not be answered any more, before
+   * it calls onApplied.
+   */
+  restarts?: boolean;
 } = {}) {
   const api = useApi();
   const intl = useIntl();
@@ -136,7 +143,9 @@ export function useChangeFlow({
       }
       toast.success(intl.formatMessage(m.changeApplied, { title: pending.preview.title }));
       setPending(null);
-      await queryClient.invalidateQueries();
+      if (!restarts) {
+        await queryClient.invalidateQueries();
+      }
       onApplied?.(applied);
     } catch (error) {
       setFailure({ error, applying: true });

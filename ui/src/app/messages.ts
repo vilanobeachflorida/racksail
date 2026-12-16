@@ -129,6 +129,7 @@ export const messages = {
   notifyTitle: m("app.notifications.title"),
   updatesTitle: m("app.updates.title"),
   certificatesTitle: m("app.certificates.title"),
+  usbStickTitle: m("app.usbStick.title"),
   addonsFrom: m("app.addons.from"),
   addonsPage: m("app.addons.page"),
 };

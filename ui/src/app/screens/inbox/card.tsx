@@ -166,7 +166,12 @@ function useItemActions() {
       case "open_resource": {
         // A resource's screen is found by its kind, which loads when someone
         // goes there rather than with the home screen. A kind without
-        // screens leads to the resource's events instead.
+        // screens leads to the resource's events instead, but for the USB
+        // stick the server runs from, which has its page in the settings.
+        if (item.kind === "core.usb_stick") {
+          void navigate({ to: "/settings/usb-stick" });
+          return;
+        }
         const { kindOfId, kindsKey, listKinds, resourcePath } = await import("../resources/kinds");
         const kinds = await queryClient.fetchQuery({
           queryKey: kindsKey,

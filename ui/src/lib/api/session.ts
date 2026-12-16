@@ -70,6 +70,11 @@ export interface PanelSession {
   accounts?: { id: string; name: string; slug: string }[];
   /** Whether this is racksail dev, which signs everyone in as its developer. */
   dev?: boolean;
+  /**
+   * On a server that runs from a USB stick, where its own data is: on a
+   * pool, or in memory until one is chosen, which a restart clears.
+   */
+  usbStick?: "memory" | "pool";
 }
 
 /** An admin or reseller viewing the panel as someone, to help them. */

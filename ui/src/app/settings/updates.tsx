@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, lazy, Suspense, useEffect, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import {
@@ -30,10 +30,14 @@ import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
 import { SettingsSections } from "../contributions";
+import { useSession } from "../identity/session";
 import { messages } from "../messages";
 import { updateSettingsMessages as m } from "../screens/messages";
 import { ChangeDialog, useChangeFlow } from "./change-flow";
 import { useResourceUpdates } from "./live";
+
+// Only a server that runs from a USB stick has system images.
+const StickImages = lazy(() => import("../stick/images"));
 
 type Settings = Schemas["CoreUpdateSettings"];
 type Spec = Schemas["SettingsSpec"];
@@ -461,6 +465,7 @@ function Debian({ settings }: { settings: Settings }) {
 export default function UpdateSettings() {
   const intl = useIntl();
   const api = useApi();
+  const { session } = useSession();
   const settings = useQuery({
     queryKey: ["updates"],
     queryFn: () => unwrap(api.GET("/api/v1/core/update-settings")),
@@ -491,6 +496,11 @@ export default function UpdateSettings() {
       ) : (
         <>
           <Releases settings={current} />
+          {session?.usbStick ? (
+            <Suspense fallback={<Skeleton className="h-40" />}>
+              <StickImages />
+            </Suspense>
+          ) : null}
           <SettingsForm settings={current} />
           <Debian settings={current} />
         </>

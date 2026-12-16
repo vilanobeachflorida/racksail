@@ -226,6 +226,12 @@ export function createAppRouter(
       component: screen(() => import("./settings/certificates")),
       staticData: { title: messages.certificatesTitle },
     }),
+    createRoute({
+      getParentRoute: () => settings,
+      path: "usb-stick",
+      component: screen(() => import("./stick/settings")),
+      staticData: { title: messages.usbStickTitle },
+    }),
     // Modules' settings pages, which their rests declare.
     createRoute({
       getParentRoute: () => settings,

@@ -19,7 +19,7 @@ import { useSession } from "../identity/session";
 import { messages } from "../messages";
 import { useActiveModules, usePermission } from "../modules";
 import { panelMessages, peopleMessages as pm } from "../screens/messages";
-import { type OwnSettingsPage, ownSettingsPages } from "./own-pages";
+import { type OwnSettingsPage, ownPagesFor } from "./own-pages";
 
 function Entry({
   to,
@@ -88,8 +88,8 @@ export default function SettingsIndex() {
     },
   ].filter((e) => allowed(e.permission));
   const own = (group: OwnSettingsPage["group"]) =>
-    ownSettingsPages
-      .filter((p) => p.group === group && allowed(p.permission))
+    ownPagesFor(session, allowed)
+      .filter((p) => p.group === group)
       .map((p) => (
         <Entry
           key={p.to}

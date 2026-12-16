@@ -8,7 +8,7 @@ export type CheckInput = Schemas["SetupCheckInput"];
 export type NameCheck = Schemas["SetupNameCheck"];
 export type Port = Schemas["SetupPort"];
 
-/** The wizard's steps in the order it shows them, as the panel keeps them. */
+/** The steps of every server's wizard in the order it shows them, as the panel keeps them. */
 export const stepIds: readonly StepId[] = [
   "profile",
   "name",
@@ -41,6 +41,14 @@ export function runChecks(api: ApiClient, input: CheckInput): Promise<Checks> {
   return unwrap(api.POST("/api/v1/setup/checks", { body: input }));
 }
 
+/**
+ * The steps of this server's wizard: one that runs from a USB stick starts
+ * with a place for its own data, which the panel lists only there.
+ */
+export function stepsOf(wizard: Wizard | undefined): readonly StepId[] {
+  return wizard?.steps?.some((s) => s.id === "data") ? ["data", ...stepIds] : stepIds;
+}
+
 /** The state of a step, todo when the panel doesn't list it. */
 export function stateOf(wizard: Wizard | undefined, id: StepId): StepState {
   return wizard?.steps?.find((s) => s.id === id)?.state ?? "todo";
@@ -48,7 +56,7 @@ export function stateOf(wizard: Wizard | undefined, id: StepId): StepState {
 
 /** The first step still to do, or the last one when every step is done or skipped. */
 export function nextStep(wizard: Wizard | undefined): StepId {
-  return stepIds.find((id) => stateOf(wizard, id) === "todo") ?? "start";
+  return stepsOf(wizard).find((id) => stateOf(wizard, id) === "todo") ?? "start";
 }
 
 /** Splits a fully qualified name into the host name and its domain. */

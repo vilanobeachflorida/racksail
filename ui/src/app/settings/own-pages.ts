@@ -8,8 +8,10 @@ import {
   RefreshCw,
   ScrollText,
   SlidersHorizontal,
+  Usb,
 } from "lucide-react";
 import type { MessageDescriptor } from "react-intl";
+import type { PanelSession } from "@/lib/api/session";
 import { messages } from "../messages";
 import { generalMessages, panelMessages } from "../screens/messages";
 
@@ -24,6 +26,8 @@ export interface OwnSettingsPage {
   group: "panel" | "server";
   /** What the person needs to see it; nothing for what everyone has. */
   permission?: string;
+  /** Whether only a server that runs from a USB stick has it. */
+  onStick?: boolean;
   /** Words people may type for it in the command bar besides its title. */
   keywords: readonly string[];
 }
@@ -102,4 +106,24 @@ export const ownSettingsPages: readonly OwnSettingsPage[] = [
     permission: "core.certificate.read",
     keywords: ["tls", "ssl", "https", "acme", "renew"],
   },
+  {
+    to: "/settings/usb-stick",
+    title: messages.usbStickTitle,
+    teaser: panelMessages.usbStickTeaser,
+    icon: Usb,
+    group: "server",
+    permission: "core.usb_stick.read",
+    onStick: true,
+    keywords: ["flash drive", "boot", "data pool", "login"],
+  },
 ];
+
+/** The pages of the server the person is signed in to, which they may see. */
+export function ownPagesFor(
+  session: PanelSession | null,
+  allowed: (permission: string | undefined) => boolean,
+): OwnSettingsPage[] {
+  return ownSettingsPages.filter(
+    (p) => allowed(p.permission) && (!p.onStick || session?.usbStick !== undefined),
+  );
+}

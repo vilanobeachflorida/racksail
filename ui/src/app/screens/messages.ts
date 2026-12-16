@@ -877,6 +877,7 @@ export const panelMessages = {
   notifyTeaser: m("app.notifications.teaser"),
   updatesTeaser: m("app.updates.teaser"),
   certificatesTeaser: m("app.certificates.teaser"),
+  usbStickTeaser: m("app.usbStick.teaser"),
   settingsServer: m("app.settings.server"),
   shortcutsDescription: m("app.shortcuts.description"),
   shortcutCommandBar: m("app.shortcuts.commandBar"),

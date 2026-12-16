@@ -49,6 +49,7 @@ import {
 import { useOnScreen } from "./contributions";
 import { useGeneralPreferences } from "./general";
 import { peopleKinds, useIdentityCommands } from "./identity/commands";
+import { useSession } from "./identity/session";
 import { messages } from "./messages";
 import {
   moduleCommands,
@@ -76,7 +77,7 @@ import {
 import { useKindsFor } from "./screens/resources/operations";
 import { useResource } from "./screens/resources/queries";
 import { minSearch, useResourceSearch, useSettledText } from "./screens/search/api";
-import { ownSettingsPages } from "./settings/own-pages";
+import { ownPagesFor } from "./settings/own-pages";
 import { useShell } from "./shell-state";
 import { ariaKeyShortcuts, ShortcutKeys } from "./shortcuts";
 
@@ -151,6 +152,7 @@ export default function CommandBar() {
   const modules = useActiveModules();
   const allModules = useModules();
   const allowed = usePermission();
+  const { session } = useSession();
   const tracker = useChangeTracker();
   const { preferences, setPreferences } = useTheme();
   const { preferences: general } = useGeneralPreferences();
@@ -438,16 +440,14 @@ export default function CommandBar() {
           icon: <Settings aria-hidden="true" />,
           onSelect: () => go("/settings"),
         },
-        ...ownSettingsPages
-          .filter((p) => allowed(p.permission))
-          .map((p) => ({
-            key: `settings.${p.to}`,
-            label: intl.formatMessage(p.title),
-            detail: intl.formatMessage(messages.navSettings),
-            keywords: p.keywords,
-            icon: <p.icon aria-hidden="true" />,
-            onSelect: () => go(p.to),
-          })),
+        ...ownPagesFor(session, allowed).map((p) => ({
+          key: `settings.${p.to}`,
+          label: intl.formatMessage(p.title),
+          detail: intl.formatMessage(messages.navSettings),
+          keywords: p.keywords,
+          icon: <p.icon aria-hidden="true" />,
+          onSelect: () => go(p.to),
+        })),
         ...settingsPages.map((p) => ({
           key: `settings.${p.key}`,
           label: intl.formatMessage(p.title),

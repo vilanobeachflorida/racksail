@@ -36,7 +36,7 @@ import {
   saveWizard,
   setupManagePermission,
   stateOf,
-  stepIds,
+  stepsOf,
   type Wizard,
   wizardKey,
 } from "./api";
@@ -45,6 +45,7 @@ import type { StepProps } from "./step";
 
 // Each step's code loads when it is shown.
 const steps: Record<StepId, LazyExoticComponent<ComponentType<StepProps>>> = {
+  data: lazy(() => import("./data")),
   profile: lazy(() => import("./profile")),
   name: lazy(() => import("./name")),
   network: lazy(() => import("./network")),
@@ -82,7 +83,7 @@ function Steps({
   return (
     <nav aria-label={intl.formatMessage(m.stepsLabel)}>
       <ol className="flex flex-col gap-1">
-        {stepIds.map((id) => {
+        {stepsOf(wizard).map((id) => {
           const state = stateOf(wizard, id);
           return (
             <li key={id}>
@@ -157,8 +158,9 @@ function WizardScreen() {
   const data = wizard.data;
   const current = opened ?? nextStep(data);
   const canSave = allowed(setupManagePermission);
-  const index = stepIds.indexOf(current);
-  const following = stepIds[index + 1];
+  const order = stepsOf(data);
+  const index = order.indexOf(current);
+  const following = order[index + 1];
   const mark = async (state: StepState) => {
     await save.mutateAsync({ steps: [{ id: current, state }] });
     setOpened(following ?? current);
@@ -211,7 +213,7 @@ function WizardScreen() {
               <Button
                 variant="outline"
                 disabled={index === 0}
-                onClick={() => setOpened(stepIds[index - 1] ?? current)}
+                onClick={() => setOpened(order[index - 1] ?? current)}
               >
                 {intl.formatMessage(m.back)}
               </Button>
@@ -237,7 +239,8 @@ function WizardScreen() {
  * home screen offers until it's finished: a profile of modules, the
  * server's names with live checks, its addresses, mail and reverse DNS,
  * the assistant, backups with their key, a notification channel, then a
- * first thing to set up for each module that is on.
+ * first thing to set up for each module that is on. On a server that runs
+ * from a USB stick a place for its own data comes first.
  */
 export default function SetupWizard() {
   return (
