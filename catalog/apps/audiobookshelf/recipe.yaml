@@ -3,7 +3,7 @@ kind: app
 id: audiobookshelf
 name: Audiobookshelf
 # renovate: datasource=docker depName=ghcr.io/advplyr/audiobookshelf
-version: "2.37.2"
+version: "2.39.0"
 summary: Your own audiobook and podcast server, with progress synced across its apps.
 description: >-
   Audiobookshelf streams the audiobooks and ebooks on one of your file shares, and the podcasts it downloads,
@@ -57,8 +57,8 @@ resources:
       name: audiobookshelf
       description: Audiobookshelf
       # renovate: datasource=docker depName=ghcr.io/advplyr/audiobookshelf
-      image: ghcr.io/advplyr/audiobookshelf:2.37.2
-      digest: sha256:b897c33f05972fb1bf484f7487bc878fa91ec8691335c1db6e2929c3a7658efa
+      image: ghcr.io/advplyr/audiobookshelf:2.39.0
+      digest: sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed
       updates: {policy: manual}
       env:
         TZ: "${inputs.timezone}"
