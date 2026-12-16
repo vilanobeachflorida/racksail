@@ -3,7 +3,7 @@ kind: app
 id: shlink
 name: Shlink
 # renovate: datasource=docker depName=shlinkio/shlink
-version: "5.1.9"
+version: "5.2.0"
 summary: Makes short links on your own domain and counts who follows them.
 description: >-
   Shlink turns long addresses into short ones on a domain of yours and records the visits, by browser,
@@ -81,8 +81,8 @@ resources:
       name: shlink
       description: Shlink short links
       # renovate: datasource=docker depName=shlinkio/shlink
-      image: shlinkio/shlink:5.1.9
-      digest: sha256:248d38c8d7fdba90d9e0c3c7ea9e73ef73ec9f54f7f46faf8f369153cc889aab
+      image: shlinkio/shlink:5.2.0
+      digest: sha256:1e5a53b911e94bb2d9d54e0646b49ef2b26ed32d6a720aabf1fbd710f299d584
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
