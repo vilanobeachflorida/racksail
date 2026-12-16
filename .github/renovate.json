@@ -13,6 +13,7 @@
   "prHourlyLimit": 4,
   "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
   "ignorePaths": ["**/node_modules/**", "**/testdata/**"],
+  "ignoreDeps": ["github.com/go-jose/go-jose/v3"],
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "enabled": true,

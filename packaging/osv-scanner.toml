@@ -49,7 +49,8 @@ hands the site selectors from outside."""
 # own code doesn't import go-jose v3. v3 won't get fixes. go.step.sm/crypto
 # 0.92 moves to v4, but smallstep's certificates 0.30.2, the latest, doesn't
 # build with it yet. go-jose v4, which Racksail uses itself, has the fixes
-# from 4.1.6.
+# from 4.1.6. It's a module of its own that can't take v3's place, so
+# Renovate is told to leave v3 alone (ignoreDeps in .github/renovate.json).
 
 [[IgnoredVulns]]
 id = "GHSA-4w3g-jfj2-cw2q"
