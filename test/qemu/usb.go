@@ -298,6 +298,23 @@ func (u *USBRun) startsAgain(ctx context.Context, before string) error {
 	})
 }
 
+// restarts has the panel do something with its stick that restarts the
+// server, and waits until that has started anew.
+func (u *USBRun) restarts(ctx context.Context, action string, input any) error {
+	stick, err := u.panelStick(ctx)
+	if err != nil {
+		return err
+	}
+	before, err := u.bootID(ctx)
+	if err != nil {
+		return err
+	}
+	if err := u.admin.change(ctx, "/core/usb-stick/"+stick.ID+"/actions/"+action, input, time.Second); err != nil {
+		return err
+	}
+	return u.startsAgain(ctx, before)
+}
+
 // ready waits until the server has started, and checks what every start
 // must leave.
 func (u *USBRun) ready(ctx context.Context, phase string) (usb.State, error) {
@@ -488,18 +505,7 @@ func (u *USBRun) usePool(ctx context.Context, name string) error {
 	if id == "" {
 		return fmt.Errorf("the panel has no pool %s: %+v", name, pools.Items)
 	}
-	stick, err := u.panelStick(ctx)
-	if err != nil {
-		return err
-	}
-	before, err := u.bootID(ctx)
-	if err != nil {
-		return err
-	}
-	if err := u.admin.change(ctx, "/core/usb-stick/"+stick.ID+"/actions/use_pool", map[string]string{"pool": id}, time.Second); err != nil {
-		return err
-	}
-	if err := u.startsAgain(ctx, before); err != nil {
+	if err := u.restarts(ctx, "use_pool", map[string]string{"pool": id}); err != nil {
 		return err
 	}
 	u.pool = name
@@ -703,7 +709,11 @@ func (u *USBRun) update(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	if err := u.reboot(ctx); err != nil {
+	// The panel offers the restart that this needs.
+	if err := u.restarts(ctx, "restart", nil); err != nil {
+		return err
+	}
+	if err := u.withData(ctx, false); err != nil {
 		return err
 	}
 	tried := time.Now()
@@ -776,18 +786,7 @@ func (u *USBRun) brokenUpdate(ctx context.Context) error {
 // goBack has the panel start the image before. When that one has an older
 // Racksail, the panel has its settings from before the update.
 func (u *USBRun) goBack(ctx context.Context) error {
-	stick, err := u.panelStick(ctx)
-	if err != nil {
-		return err
-	}
-	before, err := u.bootID(ctx)
-	if err != nil {
-		return err
-	}
-	if err := u.admin.change(ctx, "/core/usb-stick/"+stick.ID+"/actions/go_back", nil, time.Second); err != nil {
-		return err
-	}
-	if err := u.startsAgain(ctx, before); err != nil {
+	if err := u.restarts(ctx, "go_back", nil); err != nil {
 		return err
 	}
 	u.hostname = ""
