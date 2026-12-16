@@ -180,71 +180,81 @@ var EnsureDir = Register(Def[EnsureDirInput, Result]{
 		return []system.Effect{{Type: system.EffectFile, Action: "mkdir", Target: in.Path}}
 	},
 	Run: func(ctx context.Context, env *Env, in EnsureDirInput) (Result, error) {
-		f, err := beneathRoot(env.System.Files, in.Path, false)
-		if err != nil {
-			return Result{}, err
+		res, err := ensureDir(ctx, env, in)
+		if errors.Is(err, system.ErrExists) {
+			// Another operation made it since ensureDir looked, for
+			// something that needs the same directory.
+			return ensureDir(ctx, env, in)
 		}
-		// The core's own roots are as the installer and the agent's unit
-		// made them; nobody outside the agent's process changes them.
-		platformRoot := slices.Contains(platformRoots, in.Path) && !env.InProcess
-		info, err := f.Stat(ctx, in.Path)
-		if err == nil {
-			if !info.IsDir() {
-				return Result{}, fmt.Errorf("%s exists and isn't a directory: %w", in.Path, system.ErrExists)
-			}
-			want := in.Mode.FileMode()
-			sameMode := info.Perm() == want.Perm() && info.Mode&fs.ModeSticky == want&fs.ModeSticky
-			if sameMode && ownedBy(info, in.Owner) {
-				return Unchanged(), nil
-			}
-			if platformRoot {
-				return Result{}, ErrNotAllowed.New("op", "EnsureDir", "target", in.Path)
-			}
-			effect := system.Effect{Type: system.EffectFile, Action: "chmod", Target: in.Path}
-			if env.Check {
-				return Changed(effect), nil
-			}
-			if err := f.Chown(ctx, in.Path, in.Owner); err != nil {
-				return Result{}, err
-			}
-			if err := f.Chmod(ctx, in.Path, in.Mode.FileMode()); err != nil {
-				return Result{}, err
-			}
-			return Changed(effect), nil
-		}
-		if !errors.Is(err, system.ErrNotFound) {
-			return Result{}, err
-		}
-		if platformRoot && !rootsOnly(in.Mode, in.Owner) {
-			return Result{}, ErrNotAllowed.New("op", "EnsureDir", "target", in.Path)
-		}
-		var missing []string
-		if in.Parents {
-			for dir := path.Dir(in.Path); checkManaged(dir) == nil; dir = path.Dir(dir) {
-				if _, err := f.Stat(ctx, dir); err == nil {
-					break
-				}
-				missing = append([]string{dir}, missing...)
-			}
-		}
-		var effects []system.Effect
-		for _, dir := range append(missing, in.Path) {
-			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "mkdir", Target: dir})
-		}
-		if env.Check {
-			return Changed(effects...), nil
-		}
-		for _, dir := range missing {
-			if err := f.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
-				return Result{}, err
-			}
-		}
-		if err := f.Mkdir(ctx, in.Path, in.Mode.FileMode(), in.Owner); err != nil {
-			return Result{}, err
-		}
-		return Changed(effects...), nil
+		return res, err
 	},
 })
+
+func ensureDir(ctx context.Context, env *Env, in EnsureDirInput) (Result, error) {
+	f, err := beneathRoot(env.System.Files, in.Path, false)
+	if err != nil {
+		return Result{}, err
+	}
+	// The core's own roots are as the installer and the agent's unit
+	// made them; nobody outside the agent's process changes them.
+	platformRoot := slices.Contains(platformRoots, in.Path) && !env.InProcess
+	info, err := f.Stat(ctx, in.Path)
+	if err == nil {
+		if !info.IsDir() {
+			return Result{}, fmt.Errorf("%s exists and isn't a directory: %w", in.Path, system.ErrExists)
+		}
+		want := in.Mode.FileMode()
+		sameMode := info.Perm() == want.Perm() && info.Mode&fs.ModeSticky == want&fs.ModeSticky
+		if sameMode && ownedBy(info, in.Owner) {
+			return Unchanged(), nil
+		}
+		if platformRoot {
+			return Result{}, ErrNotAllowed.New("op", "EnsureDir", "target", in.Path)
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "chmod", Target: in.Path}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		if err := f.Chown(ctx, in.Path, in.Owner); err != nil {
+			return Result{}, err
+		}
+		if err := f.Chmod(ctx, in.Path, in.Mode.FileMode()); err != nil {
+			return Result{}, err
+		}
+		return Changed(effect), nil
+	}
+	if !errors.Is(err, system.ErrNotFound) {
+		return Result{}, err
+	}
+	if platformRoot && !rootsOnly(in.Mode, in.Owner) {
+		return Result{}, ErrNotAllowed.New("op", "EnsureDir", "target", in.Path)
+	}
+	var missing []string
+	if in.Parents {
+		for dir := path.Dir(in.Path); checkManaged(dir) == nil; dir = path.Dir(dir) {
+			if _, err := f.Stat(ctx, dir); err == nil {
+				break
+			}
+			missing = append([]string{dir}, missing...)
+		}
+	}
+	var effects []system.Effect
+	for _, dir := range append(missing, in.Path) {
+		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "mkdir", Target: dir})
+	}
+	if env.Check {
+		return Changed(effects...), nil
+	}
+	for _, dir := range missing {
+		if err := f.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			return Result{}, err
+		}
+	}
+	if err := f.Mkdir(ctx, in.Path, in.Mode.FileMode(), in.Owner); err != nil {
+		return Result{}, err
+	}
+	return Changed(effects...), nil
+}
 
 // RemovePathInput removes a file or directory.
 type RemovePathInput struct {

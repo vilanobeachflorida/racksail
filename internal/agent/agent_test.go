@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -531,6 +532,36 @@ func TestPackagesAndSources(t *testing.T) {
 	archive.Archive.Dest = "/etc/racksail/evil"
 	if _, err := InstallArchive.Call(ctx, c, archive, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("archive outside the runtime directories: %v", err)
+	}
+}
+
+// madeMeanwhile has somebody else make each directory just before it is made.
+type madeMeanwhile struct {
+	system.Files
+}
+
+func (f madeMeanwhile) Beneath(root string) system.Files {
+	return madeMeanwhile{f.Files.Beneath(root)}
+}
+
+func (f madeMeanwhile) Mkdir(ctx context.Context, p string, perm fs.FileMode, owner system.Owner) error {
+	if err := f.Files.Mkdir(ctx, p, 0o700, system.Owner{}); err != nil {
+		return err
+	}
+	return f.Files.Mkdir(ctx, p, perm, owner)
+}
+
+// What a server sets up at once may need the same new directory.
+func TestEnsureDirThatAppears(t *testing.T) {
+	ctx := t.Context()
+	b := sim.New(sim.Options{}).Backend()
+	b.Files = madeMeanwhile{b.Files}
+	const dir = "/srv/racksail/notes"
+	if res, err := EnsureDir.Call(ctx, NewLocal(b, nil), EnsureDirInput{Path: dir, Mode: 0o755}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("making a directory that somebody else just made: %+v, %v", res, err)
+	}
+	if info, err := b.Files.Stat(ctx, dir); err != nil || info.Perm() != 0o755 {
+		t.Errorf("the directory is %+v (%v)", info, err)
 	}
 }
 
