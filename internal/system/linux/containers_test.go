@@ -181,6 +181,66 @@ func TestContainersPull(t *testing.T) {
 	}
 }
 
+// A registry that is too busy for a moment, as GitHub's says it is at
+// times, doesn't fail a pull. One that has no such image does at once, and
+// so does Docker Hub for a server that has pulled all it may.
+func TestPullsAreTriedAgain(t *testing.T) {
+	defer func(was []time.Duration) { pullWaits = was }(pullWaits)
+	pullWaits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
+	for _, tc := range []struct {
+		answers []string
+		tries   int
+		failure string
+	}{
+		{[]string{"", "toomanyrequests: retry-after: 1.207351ms, allowed: 44000/minute", "received unexpected HTTP status: 503 Service Unavailable", "net/http: TLS handshake timeout"}, 4, ""},
+		{[]string{"unexpected status from HEAD request to https://ghcr.io/v2/shop/app/manifests/1: 429 Too Many Requests"}, 4, "429 Too Many Requests"},
+		{[]string{"manifest unknown"}, 1, "manifest unknown"},
+		{[]string{"toomanyrequests: You have reached your unauthenticated pull rate limit."}, 1, "pull rate limit"},
+	} {
+		// The last of the answers comes first, as the body of the engine's own
+		// refusal, and the others part way through a pull.
+		left := tc.answers
+		b, f, _, _, _ := engineBackend(t, map[string]http.HandlerFunc{
+			"POST /images/create": func(w http.ResponseWriter, r *http.Request) {
+				say := left[len(left)-1]
+				switch {
+				case say == "":
+					_, _ = io.WriteString(w, `{"status":"Download complete"}`+"\n")
+				case len(left) == len(tc.answers):
+					w.WriteHeader(http.StatusInternalServerError)
+					_ = json.NewEncoder(w).Encode(map[string]string{"message": say})
+				default:
+					_ = json.NewEncoder(w).Encode(map[string]any{"error": say, "errorDetail": map[string]string{"message": say}})
+				}
+				left = left[:max(1, len(left)-1)]
+			},
+			"GET /images/docker.io/library/nginx:1.27/json": answer(map[string]any{"Id": "sha256:aaa"}),
+		})
+		img, err := b.Containers.PullImage(t.Context(), dockerRef, "nginx:1.27", nil)
+		tries := 0
+		for _, c := range f.calls {
+			if c == "POST /images/create" {
+				tries++
+			}
+		}
+		if tries != tc.tries || (err == nil) != (tc.failure == "") || err != nil && !strings.Contains(err.Error(), tc.failure) || err == nil && img.ID != "sha256:aaa" {
+			t.Errorf("%q: %d tries, %+v, %v", tc.answers, tries, img, err)
+		}
+	}
+	// Nobody waits for a change that was stopped.
+	pullWaits = []time.Duration{time.Hour}
+	ctx, cancel := context.WithCancel(t.Context())
+	b, _, _, _, _ := engineBackend(t, map[string]http.HandlerFunc{
+		"POST /images/create": func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, `{"error":"toomanyrequests: retry-after: 1s"}`+"\n")
+			time.AfterFunc(10*time.Millisecond, cancel)
+		},
+	})
+	if _, err := b.Containers.PullImage(ctx, dockerRef, "nginx:1.27", nil); err == nil {
+		t.Error("a pull that was stopped went through")
+	}
+}
+
 func TestContainersCreateRunAndRemove(t *testing.T) {
 	ctx := context.Background()
 	inspected := map[string]any{

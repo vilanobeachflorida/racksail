@@ -24,6 +24,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -477,7 +478,36 @@ func registryAuthHeader(auth *system.RegistryAuth) http.Header {
 	return http.Header{"X-Registry-Auth": {base64.URLEncoding.EncodeToString(raw)}}
 }
 
+// pullWaits are the pauses before a pull is tried again that failed for
+// something that passes.
+var pullWaits = []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second}
+
+// passingFailure matches what an engine says of a pull that a registry was
+// too busy for, or that the network broke off. Engines only try some of
+// these again by themselves.
+var passingFailure = lazyregexp.New(`(?i)toomanyrequests|too many requests|internal server error|bad gateway|service unavailable|time-?out|connection reset|unexpected EOF|temporary failure`)
+
+// hubLimit is in what Docker Hub says once a server has pulled all it may
+// for some hours.
+const hubLimit = "pull rate limit"
+
 func (c *containers) PullImage(ctx context.Context, e system.EngineRef, ref string, auth *system.RegistryAuth) (system.ContainerImage, error) {
+	for _, wait := range pullWaits {
+		img, err := c.pullOnce(ctx, e, ref, auth)
+		var failed *engineError
+		if !errors.As(err, &failed) || !passingFailure.MatchString(failed.Message) || strings.Contains(failed.Message, hubLimit) {
+			return img, err
+		}
+		select {
+		case <-ctx.Done():
+			return system.ContainerImage{}, err
+		case <-time.After(wait):
+		}
+	}
+	return c.pullOnce(ctx, e, ref, auth)
+}
+
+func (c *containers) pullOnce(ctx context.Context, e system.EngineRef, ref string, auth *system.RegistryAuth) (system.ContainerImage, error) {
 	r, err := system.ParseImageRef(ref)
 	if err != nil {
 		return system.ContainerImage{}, err
