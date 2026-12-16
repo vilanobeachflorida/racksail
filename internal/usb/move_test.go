@@ -64,7 +64,7 @@ func TestMoveNewServer(t *testing.T) {
 	m.plugEmpty(testPool)
 	m.write("/etc/hostname", "nas\n")
 	m.write("/var/lib/racksail/state.db", "the admin's account")
-	m.write("/etc/passwd", m.read("/etc/passwd")+"admin:x:1000:1000:Admin:/home/admin:/bin/bash\n")
+	m.write("/etc/passwd", m.read("/etc/passwd")+"admin:x:4000:4000:Admin:/home/admin:/bin/bash\n")
 	if err := SetAdmin(t.Context(), m.sys.Files, "admin"); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestMoveNewServer(t *testing.T) {
 	if got := m.read(data + "/var-lib-racksail/state.db"); got != "the admin's account" {
 		t.Errorf("the pool has the database %q", got)
 	}
-	if !strings.Contains(m.read(data+"/accounts/passwd"), "admin:x:1000:") {
+	if !strings.Contains(m.read(data+"/accounts/passwd"), "admin:x:4000:") {
 		t.Error("the pool lacks the administrator")
 	}
 	entries, cfg := m.onStick()

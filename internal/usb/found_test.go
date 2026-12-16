@@ -30,7 +30,7 @@ func oldPool(t *testing.T, m *machine, racksail string) {
 	for number, name := range map[int]string{11: "nas-of-before", 12: "nas"} {
 		packed, err := Pack([]Entry{
 			{Path: "/etc/hostname", Mode: 0o644, Data: []byte(name + "\n")},
-			{Path: accountsDir + "/passwd", Mode: 0o600, Data: []byte("anna:x:1000:1000::/home/anna:/bin/bash\n")},
+			{Path: accountsDir + "/passwd", Mode: 0o600, Data: []byte("anna:x:4000:4000::/home/anna:/bin/bash\n")},
 			{Path: ConfigFile, Mode: 0o644, Data: cfg},
 		})
 		if err != nil {

@@ -42,7 +42,8 @@ func newMachine(t *testing.T) *machine {
 	m.sys = linux.NewWith(linux.Options{Root: m.root, Runner: m})
 	m.write("/proc/self/mountinfo", "")
 	// The person running the tests takes root's place, so that files can be
-	// given to it.
+	// given to it. The people in the tests have numbers from 4000 on, since
+	// theirs is often 1000, the first one Debian gives out.
 	m.write("/etc/passwd", fmt.Sprintf("root:x:%d:%d:root:/root:/bin/bash\n", os.Getuid(), os.Getgid()))
 	m.write("/etc/group", fmt.Sprintf("root:x:%d:\n", os.Getgid()))
 	return m

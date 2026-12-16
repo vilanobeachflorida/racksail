@@ -84,7 +84,7 @@ func TestTakeSettings(t *testing.T) {
 	m.write(panelCert, "the new panel's\n")
 	given := owners{m.sys.Files, map[string]string{}}
 	m.sys.Files = given
-	login := "anna:x:1000:1000::/home/anna:/bin/bash\n"
+	login := "anna:x:4000:4000::/home/anna:/bin/bash\n"
 	cfg, err := Config{Admin: "anna", Pool: btrfsPool()}.Encode()
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestTakeSettings(t *testing.T) {
 	packed, err := Pack([]Entry{
 		{Path: accountsDir + "/passwd", Mode: 0o600, Data: []byte(login)},
 		{Path: accountsDir + "/shadow", Mode: 0o600, Data: []byte("anna:$y$secret:20000:0:99999:7:::\n")},
-		{Path: accountsDir + "/group", Mode: 0o600, Data: []byte("anna:x:1000:\nsudo:x:27:anna\n")},
+		{Path: accountsDir + "/group", Mode: 0o600, Data: []byte("anna:x:4000:\nsudo:x:27:anna\n")},
 		{Path: ConfigFile, Mode: 0o644, Data: cfg},
 		{Path: "/etc/hostname", Mode: 0o644, Data: []byte("nas\n")},
 		{Path: "/etc/machine-id", Mode: 0o444, Data: []byte("of the old server\n")},

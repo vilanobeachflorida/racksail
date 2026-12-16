@@ -45,9 +45,9 @@ func newServer(t *testing.T, cfg *Config) *machine {
 			t.Fatal(err)
 		}
 		m.write(ConfigFile, string(data))
-		m.write(accountsDir+"/passwd", "admin:x:1000:1000:Admin:/home/admin:/bin/bash\n")
+		m.write(accountsDir+"/passwd", "admin:x:4000:4000:Admin:/home/admin:/bin/bash\n")
 		m.write(accountsDir+"/shadow", "admin:$6$salt$hash:20000:0:99999:7:::\n")
-		m.write(accountsDir+"/group", "sudo:x:27:admin\nadmin:x:1000:\n")
+		m.write(accountsDir+"/group", "sudo:x:27:admin\nadmin:x:4000:\n")
 	}
 	return m
 }
@@ -155,7 +155,7 @@ func TestStartWithPool(t *testing.T) {
 	if got := m.read(data + "/var-lib-racksail/README"); got != "the image's" {
 		t.Errorf("Racksail's folder on the pool holds %q", got)
 	}
-	if !strings.Contains(m.read("/etc/passwd"), "\nadmin:x:1000:1000:") && !strings.HasPrefix(m.read("/etc/passwd"), "admin:x:1000:1000:") {
+	if !strings.Contains(m.read("/etc/passwd"), "\nadmin:x:4000:4000:") && !strings.HasPrefix(m.read("/etc/passwd"), "admin:x:4000:4000:") {
 		t.Errorf("the administrator can't sign in:\n%s", m.read("/etc/passwd"))
 	}
 	if !strings.Contains(m.read(data+"/accounts/shadow"), "admin:$6$salt$hash:") {
@@ -231,7 +231,7 @@ func TestStartWithoutPool(t *testing.T) {
 		t.Errorf("without its pool the server starts as %+v", st)
 	}
 	// The administrator signs in to see what is wrong.
-	if got := m.read("/etc/passwd"); !strings.Contains(got, "admin:x:1000:1000:") || !strings.Contains(got, "nut:x:107:") {
+	if got := m.read("/etc/passwd"); !strings.Contains(got, "admin:x:4000:4000:") || !strings.Contains(got, "nut:x:107:") {
 		t.Errorf("the users are:\n%s", got)
 	}
 	// Nothing it does now is worth keeping, and the stick stays as it is.
@@ -253,7 +253,7 @@ func TestStartWithEmptyPool(t *testing.T) {
 	if got := m.list(poolDevice); len(got) != 0 {
 		t.Errorf("the pool was left with %v", got)
 	}
-	if !strings.Contains(m.read("/etc/passwd"), "admin:x:1000:1000:") {
+	if !strings.Contains(m.read("/etc/passwd"), "admin:x:4000:4000:") {
 		t.Error("the administrator can't sign in")
 	}
 }

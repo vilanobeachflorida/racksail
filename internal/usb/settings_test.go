@@ -16,9 +16,9 @@ import (
 func TestCollect(t *testing.T) {
 	m := newMachine(t)
 	uid := m.read("/etc/passwd")
-	m.write("/etc/passwd", uid+"admin:x:1000:1000:Admin:/home/admin:/bin/bash\nanna:x:1001:1001::/home/anna:/bin/bash\n")
+	m.write("/etc/passwd", uid+"admin:x:4000:4000:Admin:/home/admin:/bin/bash\nanna:x:4001:4001::/home/anna:/bin/bash\n")
 	m.write("/etc/shadow", "root:*:20000:0:99999:7:::\nadmin:$6$salt$hash:20000:0:99999:7:::\nanna:$6$salt$other:20000:0:99999:7:::\n")
-	m.write("/etc/group", m.read("/etc/group")+"sudo:x:27:admin,anna\nadmin:x:1000:\n")
+	m.write("/etc/group", m.read("/etc/group")+"sudo:x:27:admin,anna\nadmin:x:4000:\n")
 	m.write("/etc/hostname", "nas\n")
 	m.write("/etc/machine-id", "0123456789abcdef0123456789abcdef\n")
 	m.write("/etc/ssh/ssh_host_ed25519_key", "a key")
