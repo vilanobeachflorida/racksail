@@ -410,7 +410,7 @@ func (a *appServer) works(ctx context.Context, id string, it *item) error {
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("it ran for less than %s: %w", a.settle, ctx.Err())
+			return fmt.Errorf("it ran for less than %s: %w", a.settle, context.Cause(ctx))
 		case <-time.After(a.settle):
 		}
 		after, err := a.running(ctx)
@@ -621,7 +621,7 @@ func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) 
 	failed := func(err error) (verdict, error) {
 		// A run that was stopped says nothing about the item.
 		if ctx.Err() != nil {
-			return v, ctx.Err()
+			return v, context.Cause(ctx)
 		}
 		v.Step, v.Reason = step, err.Error()
 		return v, nil
@@ -652,7 +652,7 @@ func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) 
 		id, err := a.install(ctx, from)
 		if err != nil {
 			if ctx.Err() != nil {
-				return v, ctx.Err()
+				return v, context.Cause(ctx)
 			}
 			// Nobody can install the earlier one any more, which the new one
 			// may be the remedy for.

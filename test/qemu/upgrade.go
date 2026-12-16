@@ -131,7 +131,7 @@ func WaitForVersion(ctx context.Context, url, version string, every time.Duratio
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("the panel didn't come back on %s (last answer: %s): %w", version, last, ctx.Err())
+			return fmt.Errorf("the panel didn't come back on %s (last answer: %s): %w", version, last, context.Cause(ctx))
 		case <-time.After(every):
 		}
 	}

@@ -39,7 +39,7 @@ func DialQMP(ctx context.Context, path string) (*QMP, error) {
 		}
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("QEMU has no control socket: %w", errors.Join(err, ctx.Err()))
+			return nil, fmt.Errorf("QEMU has no control socket: %w", errors.Join(err, context.Cause(ctx)))
 		case <-time.After(100 * time.Millisecond):
 		}
 	}

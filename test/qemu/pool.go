@@ -192,7 +192,7 @@ func (p *session) applied(ctx context.Context, set changeSet, every time.Duratio
 	for set.State == "planned" || set.State == "applying" {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("the change is still %s: %w", set.State, ctx.Err())
+			return fmt.Errorf("the change is still %s: %w", set.State, context.Cause(ctx))
 		case <-time.After(every):
 		}
 		if err := p.call(ctx, http.MethodGet, "/changesets/"+set.ID, nil, &set); err != nil {

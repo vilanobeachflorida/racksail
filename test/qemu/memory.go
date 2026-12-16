@@ -276,7 +276,7 @@ func WaitForQuiet(ctx context.Context, s SSH, cgroups string, every time.Duratio
 		out, err := s.Run(ctx, busyScript(cgroups))
 		if ctx.Err() != nil {
 			// A look the deadline cut short says less than the one before it.
-			return stopped(ctx.Err())
+			return stopped(context.Cause(ctx))
 		}
 		busy := strings.TrimSpace(string(out))
 		switch {
@@ -301,7 +301,7 @@ func WaitForQuiet(ctx context.Context, s SSH, cgroups string, every time.Duratio
 func sleep(ctx context.Context, d time.Duration) error {
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		return context.Cause(ctx)
 	case <-time.After(d):
 		return nil
 	}

@@ -116,6 +116,9 @@ func (u *USBRun) pullOut(ctx context.Context, id string) error {
 // what happens to one: its data moves to a pool, it restarts, its stick is
 // pulled out or breaks, and its pool is missing or lost.
 func runUSB(ctx context.Context, c Config, m Machine, key, pub string) error {
+	if err := m.findPorts(); err != nil {
+		return err
+	}
 	control, err := os.MkdirTemp("", "racksail-e2e-")
 	if err != nil {
 		return err
@@ -208,10 +211,10 @@ func (u *USBRun) on(ctx context.Context, disks ...int) error {
 		return err
 	}
 	u.vm = vm
-	if u.qmp, err = DialQMP(ctx, u.control); err != nil {
-		return fmt.Errorf("%w\n%s", err, tail(filepath.Join(u.logs, name+"-qemu.txt"), 10))
-	}
-	return nil
+	ctx, over := vm.while(ctx)
+	defer over()
+	u.qmp, err = DialQMP(ctx, u.control)
+	return err
 }
 
 func (u *USBRun) off() {

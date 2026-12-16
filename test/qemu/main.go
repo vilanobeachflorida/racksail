@@ -329,13 +329,6 @@ func run(ctx context.Context, c Config) error {
 	for i := range c.Disks {
 		m.Disks = append(m.Disks, filepath.Join(c.Work, fmt.Sprintf("disk%d.qcow2", i)))
 	}
-	var err error
-	if m.PanelPort, err = FreePort(); err != nil {
-		return err
-	}
-	if m.SSHPort, err = FreePort(); err != nil {
-		return err
-	}
 	if err := m.Check(); err != nil {
 		return err
 	}
@@ -378,11 +371,13 @@ func run(ctx context.Context, c Config) error {
 
 	m.SerialLog = filepath.Join(logs, "boot-serial.log")
 	log.Print("booting the server")
-	vm, err := start(ctx, m, media, filepath.Join(logs, "qemu-boot.txt"))
+	vm, err := start(ctx, &m, media, filepath.Join(logs, "qemu-boot.txt"))
 	if err != nil {
 		return err
 	}
 	defer vm.stop()
+	ctx, over := vm.while(ctx)
+	defer over()
 
 	panel := fmt.Sprintf("https://127.0.0.1:%d", m.PanelPort)
 	ssh := SSH{Key: key, Port: m.SSHPort, User: user}
@@ -588,7 +583,7 @@ func install(ctx context.Context, c Config, m Machine, sshKey string) (string, e
 	log.Printf("installing from %s", c.ISO)
 	installCtx, cancel := context.WithTimeout(ctx, c.InstallTimeout)
 	defer cancel()
-	vm, err := start(installCtx, m, Media{ISO: c.ISO, Answers: stick, NoReboot: true}, filepath.Join(logs, "qemu-install.txt"))
+	vm, err := start(installCtx, &m, Media{ISO: c.ISO, Answers: stick, NoReboot: true}, filepath.Join(logs, "qemu-install.txt"))
 	if err != nil {
 		return "", err
 	}
@@ -680,8 +675,29 @@ type vm struct {
 	err  error
 }
 
-func start(ctx context.Context, m Machine, media Media, output string) (*vm, error) {
+// start finds the machine's ports and starts it.
+func start(ctx context.Context, m *Machine, media Media, output string) (*vm, error) {
+	if err := m.findPorts(); err != nil {
+		return nil, err
+	}
 	return startArgs(ctx, m.Binary(), m.Args(media), output)
+}
+
+// findPorts finds two ports on 127.0.0.1 nothing listens on, for QEMU to
+// forward. They're free only until someone asks for a port, so this comes
+// right before the machine starts: found any earlier, one could go to the
+// harness's own file server.
+func (m *Machine) findPorts() error {
+	for _, port := range []*int{&m.PanelPort, &m.SSHPort} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return err
+		}
+		// Held until both are found, so they differ.
+		defer l.Close()
+		*port = l.Addr().(*net.TCPAddr).Port
+	}
+	return nil
 }
 
 func startArgs(ctx context.Context, binary string, args []string, output string) (*vm, error) {
@@ -707,6 +723,24 @@ func startArgs(ctx context.Context, binary string, args []string, output string)
 		close(v.done)
 	}()
 	return v, nil
+}
+
+// while returns a context that ends when QEMU does, with what QEMU said, so
+// that nothing waits for a server that is gone.
+func (v *vm) while(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	go func() {
+		select {
+		case <-v.done:
+			err := v.err
+			if err == nil {
+				err = errors.New("the server turned itself off")
+			}
+			cancel(fmt.Errorf("QEMU stopped: %w\n%s", err, tail(v.out.Name(), 10)))
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() { cancel(nil) }
 }
 
 func (v *vm) wait() error {

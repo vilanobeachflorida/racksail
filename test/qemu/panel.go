@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -17,17 +16,6 @@ import (
 	"strings"
 	"time"
 )
-
-// FreePort finds a port on 127.0.0.1 nothing listens on, for QEMU to
-// forward.
-func FreePort() (int, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port, nil
-}
 
 // WaitForPanel polls the panel's health endpoint until it answers 200 or the
 // context ends. The panel's certificate is its own, so it isn't verified.
@@ -79,7 +67,7 @@ func waitForHealth(ctx context.Context, url string, every time.Duration, failed 
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("%s (last answer: %s): %w", failed, last, ctx.Err())
+			return fmt.Errorf("%s (last answer: %s): %w", failed, last, context.Cause(ctx))
 		case <-time.After(every):
 		}
 	}
@@ -150,7 +138,7 @@ func (s SSH) Wait(ctx context.Context, every time.Duration) error {
 		last = out
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("SSH didn't accept the harness's key (%s): %w", strings.TrimSpace(string(last)), ctx.Err())
+			return fmt.Errorf("SSH didn't accept the harness's key (%s): %w", strings.TrimSpace(string(last)), context.Cause(ctx))
 		case <-time.After(every):
 		}
 	}
