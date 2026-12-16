@@ -177,6 +177,25 @@ go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 \
 
 The release workflow runs this before it publishes anything, from the newest earlier release on the new release's channel and from the newest stable release, each downloaded from GitHub Releases and checked against its signature and checksum first; `go run ./packaging/release previous` picks them.
 
+## Trying an app
+
+`-app` names the folder of a catalog item, and the harness tries that item on the server instead of running the suites. With `-app-from`, the folder of the same item as people have it now, it tries the update too.
+
+```sh
+make cross cloud-image
+go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64 \
+  -app build/update/apps/jellyfin -app-from catalog/apps/jellyfin
+```
+
+It gives the machine 2 GB of memory and 16 GB of disk beyond what the recipe requires, signs in to the panel as the first admin, and gets the server ready: it turns on the modules the recipe requires, adds a catalog with the item, which it signs with a key of its own and serves itself, and makes what the install test names, such as a share on a pool or a MariaDB server. An item with a website goes into an account, any other onto the server. Then, with the values of the install test, it
+
+1. installs the item as `-app-from` has it, upgrades it to the new one and uninstalls it with its data. An item whose recipe leaves upgrades to people skips this, and so does one whose earlier version doesn't install any more, which the logs say,
+2. installs the new one afresh, as the next person gets it, and uninstalls it.
+
+After each install and upgrade, which end with the recipe's health checks, it waits until every container runs and passes its own health check, and a minute later checks that none of them stopped and started again and that the recipe's health checks still pass. The real images run here, from their registries, which the simulated server can't do.
+
+How it went is in the logs as `app.json`: whether the item passed, and what it failed at and why, with the end of the container's output. A run that fails before the item is tried, as when the server doesn't boot, writes none, since that says nothing about the item. The containers and their output are in `containers.json` and `container-logs.txt`. The updates workflow tries every new version this way before the catalog offers it.
+
 ## Rules
 
 - Fixtures are synthetic. Nothing here comes from a real server, customer or mailbox.

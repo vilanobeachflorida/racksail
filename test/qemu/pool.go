@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -105,9 +106,40 @@ func (p *session) send(ctx context.Context, method, path, contentType string, bo
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(data))
+		return nil, &refusal{status: resp.StatusCode, text: fmt.Sprintf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(data))}
 	}
 	return data, nil
+}
+
+// refusal is an answer of the panel's that isn't a success.
+type refusal struct {
+	status int
+	text   string
+}
+
+func (r *refusal) Error() string { return r.text }
+
+// refused reports whether the panel answered with a status.
+func refused(err error, status int) bool {
+	var r *refusal
+	return errors.As(err, &r) && r.status == status
+}
+
+// changeSet is a change as the panel answers it.
+type changeSet struct {
+	ID, State, Error string
+	Changes          []struct{ Op, Kind, ID string }
+}
+
+// made is the ID of the resource of one of the kinds that a change makes,
+// empty when it makes none.
+func (c changeSet) made(kinds ...string) string {
+	for _, ch := range c.Changes {
+		if ch.Op == "create" && slices.Contains(kinds, ch.Kind) {
+			return ch.ID
+		}
+	}
+	return ""
 }
 
 // change sends a change to the panel and waits until it is applied.
@@ -117,10 +149,15 @@ func (p *session) change(ctx context.Context, path string, in any, every time.Du
 
 // apply does that with any method.
 func (p *session) apply(ctx context.Context, method, path string, in any, every time.Duration) error {
-	var set struct{ ID, State, Error string }
+	var set changeSet
 	if err := p.call(ctx, method, path, in, &set); err != nil {
 		return err
 	}
+	return p.applied(ctx, set, every)
+}
+
+// applied waits until a change the panel took is applied.
+func (p *session) applied(ctx context.Context, set changeSet, every time.Duration) error {
 	for set.State == "planned" || set.State == "applying" {
 		select {
 		case <-ctx.Done():
@@ -133,6 +170,21 @@ func (p *session) apply(ctx context.Context, method, path string, in any, every 
 	}
 	if set.State != "applied" {
 		return fmt.Errorf("the change is %s: %s", set.State, set.Error)
+	}
+	return nil
+}
+
+// turnOn turns a module on, with those it needs, unless it is on already.
+func (p *session) turnOn(ctx context.Context, module string, every time.Duration) error {
+	var m struct{ State string }
+	if err := p.call(ctx, http.MethodGet, "/modules/"+module, nil, &m); err != nil {
+		return fmt.Errorf("asking whether the %s module is on: %w", module, err)
+	}
+	if m.State == "on" || m.State == "active" {
+		return nil
+	}
+	if err := p.change(ctx, "/modules/"+module+"/actions/turn_on", struct{}{}, every); err != nil {
+		return fmt.Errorf("turning the %s module on: %w", module, err)
 	}
 	return nil
 }
@@ -155,8 +207,25 @@ func checkPool(ctx context.Context, s SSH, panel, serial, passwordFile string, t
 	if err != nil {
 		return err
 	}
-	if err := p.change(ctx, "/modules/storage/actions/turn_on", struct{}{}, every); err != nil {
-		return fmt.Errorf("turning the storage module on: %w", err)
+	if err := p.makePool(ctx, serial, every); err != nil {
+		return err
+	}
+	out, err := s.Run(ctx, poolScript)
+	if err != nil {
+		return fmt.Errorf("the pool isn't mounted: %w: %s", err, bytes.TrimSpace(out))
+	}
+	if got := strings.Join(strings.Fields(string(out)), " "); got != serial+" btrfs" {
+		return fmt.Errorf("the pool is mounted from %q, not from Btrfs on the disk %s", got, serial)
+	}
+	log.Printf("the pool is mounted from the disk %s", serial)
+	return nil
+}
+
+// makePool turns the storage module on and makes a pool on a disk picked
+// from those the panel lists.
+func (p *session) makePool(ctx context.Context, serial string, every time.Duration) error {
+	if err := p.turnOn(ctx, "storage", every); err != nil {
+		return err
 	}
 	type disk struct {
 		Serial    string
@@ -180,13 +249,5 @@ func checkPool(ctx context.Context, s SSH, panel, serial, passwordFile string, t
 	if err := p.change(ctx, "/storage/pools", pool, every); err != nil {
 		return fmt.Errorf("making a pool on the disk %s: %w", serial, err)
 	}
-	out, err := s.Run(ctx, poolScript)
-	if err != nil {
-		return fmt.Errorf("the pool isn't mounted: %w: %s", err, bytes.TrimSpace(out))
-	}
-	if got := strings.Join(strings.Fields(string(out)), " "); got != serial+" btrfs" {
-		return fmt.Errorf("the pool is mounted from %q, not from Btrfs on the disk %s", got, serial)
-	}
-	log.Printf("the pool is mounted from the disk %s", serial)
 	return nil
 }

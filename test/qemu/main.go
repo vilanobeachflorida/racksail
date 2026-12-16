@@ -26,12 +26,21 @@
 // -usb-update it is also updated to another image, gets one that doesn't
 // work, and goes back to the first.
 //
+// With -app it tries an item of the catalog instead of running the suites: it
+// adds a catalog that holds the item to the server's panel, makes what the
+// item's install test names, installs the item as -app-from has it, upgrades
+// it, uninstalls it, and installs and uninstalls it anew. What it installs
+// must pass its health checks and keep running. How it went is in the logs,
+// in app.json.
+//
 //	go run ./test/qemu -iso dist/racksail-1.2.3-amd64.iso -firmware secureboot
 //	go run ./test/qemu -iso dist/racksail-1.2.3-amd64.iso -disks 2 -answers test/fixtures/answers/install-mirror.yaml
 //	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64
 //	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -deb dist/racksail_1.3.0_amd64.deb \
 //		-upgrade-from racksail_1.2.4_amd64.deb -version 1.3.0
 //	go run ./test/qemu -usb-image dist/racksail-1.2.3-amd64-usb.img.xz -usb-update dist/racksail-1.3.0-amd64-usb
+//	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64 \
+//		-app build/update/apps/jellyfin -app-from catalog/apps/jellyfin
 //
 // It needs QEMU, qemu-img, the UEFI firmware (ovmf, qemu-efi-aarch64),
 // dosfstools, mtools and OpenSSH, and runs fastest on Linux with KVM.
@@ -89,6 +98,12 @@ type Config struct {
 	// Pool makes a pool through the panel on the machine's last disk, which
 	// the system must leave empty.
 	Pool bool
+
+	// App is the folder of a catalog item to try, and AppFrom that of the
+	// same item as people have it now, which is upgraded to it; next and
+	// from are the items in them.
+	App, AppFrom string
+	next, from   *item
 
 	// USBImage is the image for USB sticks the server runs from, on a stick
 	// of StickSizeGB, with its data on a pool of the type USBPool. USBUpdate
@@ -158,6 +173,8 @@ func parseFlags(args []string) (Config, error) {
 	flags.IntVar(&c.MemoryBudget, "memory-budget", 100, "MiB Racksail's services may hold once the server has settled, every module off; 0 skips the check")
 	flags.DurationVar(&c.Settle, "settle", time.Minute, "how long the server settles, once it has set itself up, before its idle memory is measured")
 	flags.BoolVar(&c.Pool, "pool", false, "after the suites, make a pool through the panel on the machine's last disk, which the system must leave empty")
+	flags.StringVar(&c.App, "app", "", "folder of a catalog item to try instead of running the suites, such as catalog/apps/jellyfin; the machine gets the memory and the disks it needs")
+	flags.StringVar(&c.AppFrom, "app-from", "", "folder of the same item as people have it now, to upgrade to -app")
 	flags.DurationVar(&c.InstallTimeout, "install-timeout", time.Hour, "how long the install may take")
 	flags.DurationVar(&c.BootTimeout, "boot-timeout", 20*time.Minute, "how long the installed system may take to serve the panel")
 	flags.BoolVar(&c.Keep, "keep", false, "keep the machine running after the suites, until interrupted")
@@ -165,8 +182,8 @@ func parseFlags(args []string) (Config, error) {
 		return c, err
 	}
 	switch {
-	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool):
-		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from and -pool")
+	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool || c.App != ""):
+		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from, -pool and -app")
 	case c.USBImage != "" && !slices.Contains([]string{"btrfs", "mdadm", "zfs"}, c.USBPool):
 		return c, fmt.Errorf("-usb-pool is btrfs, mdadm or zfs, not %q", c.USBPool)
 	case c.USBUpdate != "" && c.USBImage == "":
@@ -192,6 +209,24 @@ func parseFlags(args []string) (Config, error) {
 		return c, errors.New("-upgrade-from needs -version, the version -deb holds, which the panel must report after the upgrade")
 	case c.Pool && c.Disks < 2:
 		return c, errors.New("-pool needs a disk the system leaves empty; give the machine one more with -disks")
+	case c.AppFrom != "" && c.App == "":
+		return c, errors.New("-app-from needs -app, the item to upgrade to")
+	case c.App != "" && c.Pool:
+		return c, errors.New("-app makes the pool an item needs itself; it doesn't go with -pool")
+	}
+	if c.App != "" {
+		// A trial is all such a run does, unless it is asked for more.
+		set := map[string]bool{}
+		flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+		if !set["suites"] {
+			suites = "none"
+		}
+		if !set["memory-budget"] {
+			c.MemoryBudget = 0
+		}
+		if err := c.readApp(); err != nil {
+			return c, err
+		}
 	}
 	if c.Arch == "" {
 		c.Arch = ArchOf(filepath.Base(c.ISO + c.CloudImage + c.USBImage))
@@ -435,7 +470,7 @@ func run(ctx context.Context, c Config) error {
 	// The panel answers before a new server has set itself up, which an
 	// idle server and the suites need done.
 	setUp := true
-	if c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool {
+	if c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool || c.App != "" {
 		wait, cancel := context.WithTimeout(ctx, c.BootTimeout)
 		err := WaitForSetUp(wait, panel, 5*time.Second)
 		cancel()
@@ -471,9 +506,15 @@ func run(ctx context.Context, c Config) error {
 		if err := checkPool(ctx, ssh, panel, DiskSerial(len(m.Disks)-1), password, c.BootTimeout, 2*time.Second); err != nil {
 			errs = append(errs, err)
 		}
-		if c.Keep {
-			log.Printf("the panel's admin is %s, with the password in %s", user, password)
+	}
+	if c.App != "" && sshReady && setUp {
+		times := trialTimes{settle: time.Minute, every: 2 * time.Second, engine: "/run/docker.sock"}
+		if err := tryApp(ctx, c, ssh, panel, DiskSerial(len(m.Disks)-1), password, logs, times); err != nil {
+			errs = append(errs, err)
 		}
+	}
+	if c.Keep && exists(password) {
+		log.Printf("the panel's admin is %s, with the password in %s", user, password)
 	}
 	if c.Keep {
 		log.Printf("the machine keeps running: ssh -i %s -p %d %s@127.0.0.1, panel at %s; interrupt to stop it", key, m.SSHPort, user, panel)

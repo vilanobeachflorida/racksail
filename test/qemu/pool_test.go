@@ -65,6 +65,8 @@ func (p *poolPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch what {
+	case "GET /modules/storage":
+		fmt.Fprint(w, `{"id":"storage","state":"off"}`)
 	case "POST /modules/storage/actions/turn_on":
 		p.made = append(p.made, "storage")
 		w.WriteHeader(http.StatusAccepted)

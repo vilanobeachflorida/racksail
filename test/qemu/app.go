@@ -1,0 +1,646 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
+)
+
+// verdictFile is where, in the logs, a trial writes how it went. A run that
+// never got as far as trying the item writes none: the item isn't to blame.
+const verdictFile = "app.json"
+
+// verdict is how the trial of a catalog item went.
+type verdict struct {
+	// Item is the item's folder in the catalog, such as apps/jellyfin.
+	Item    string `json:"item"`
+	Version string `json:"version"`
+	Passed  bool   `json:"passed"`
+	// Step is what the trial was doing when it failed, and Reason why it
+	// failed.
+	Step   string `json:"step,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	// Notes are what a trial that went on did without.
+	Notes []string `json:"notes,omitempty"`
+}
+
+// item is a catalog item: its folder and the recipe in it.
+type item struct {
+	dir    string
+	recipe *recipes.Recipe
+	// sum is the recipe's SHA-256, which an installation records.
+	sum string
+	// limit is how long installing or upgrading the item may take: twice
+	// what its install test says, since the images come from a registry that
+	// may be slow, and ten minutes at least.
+	limit time.Duration
+}
+
+// readItem reads the item in a folder.
+func readItem(dir string) (*item, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "recipe.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	r, err := recipes.Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, "recipe.yaml"), err)
+	}
+	sum := sha256.Sum256(data)
+	limit := max(2*time.Duration(r.Tests.TimeoutSeconds)*time.Second, 10*time.Minute)
+	return &item{dir: dir, recipe: r, sum: hex.EncodeToString(sum[:]), limit: limit}, nil
+}
+
+// path is the item's folder in its catalog, such as apps/jellyfin.
+func (it *item) path() string {
+	return filepath.Base(filepath.Dir(it.dir)) + "/" + filepath.Base(it.dir)
+}
+
+// String names the item with its version, and its revision when it has one.
+func (it *item) String() string {
+	name := it.recipe.Name + " " + it.recipe.Version
+	if it.recipe.Revision > 0 {
+		name += fmt.Sprintf(" revision %d", it.recipe.Revision)
+	}
+	return name
+}
+
+// asks lists the kinds of the resources the item's install test names, each
+// with the IDs it names.
+func (it *item) asks() map[string][]string {
+	out := map[string][]string{}
+	for _, in := range it.recipe.Inputs {
+		if id, _ := it.recipe.Tests.Inputs[in.Name].(string); in.Type == "resource" && id != "" && !slices.Contains(out[in.Kind], id) {
+			out[in.Kind] = append(out[in.Kind], id)
+		}
+	}
+	return out
+}
+
+// forAccount reports whether the item goes into a hosting account, as
+// anything with a website does, rather than onto the server.
+func (it *item) forAccount() bool {
+	return slices.ContainsFunc(it.recipe.Resources, func(r recipes.Resource) bool { return strings.HasPrefix(r.Kind, "web.") })
+}
+
+// The least a machine has beyond what an item needs, for Racksail and Debian.
+const (
+	spareMemoryMB = 2048
+	spareDiskGB   = 16
+)
+
+// readApp reads the item a run tries and the one it upgrades from, and makes
+// the machine large enough for them.
+func (c *Config) readApp() error {
+	var err error
+	if c.next, err = readItem(c.App); err != nil {
+		return fmt.Errorf("-app: %w", err)
+	}
+	tried := []*item{c.next}
+	if c.AppFrom != "" {
+		if c.from, err = readItem(c.AppFrom); err != nil {
+			return fmt.Errorf("-app-from: %w", err)
+		}
+		if c.from.path() != c.next.path() {
+			return fmt.Errorf("-app-from holds %s, not %s", c.from.path(), c.next.path())
+		}
+		tried = append(tried, c.from)
+	}
+	for _, it := range tried {
+		c.MemoryMB = max(c.MemoryMB, it.recipe.Requires.MemoryMB+spareMemoryMB)
+		c.DiskSizeGB = max(c.DiskSizeGB, (it.recipe.Requires.DiskMB+1023)/1024+spareDiskGB)
+		// Shares are on a pool, which needs a disk of its own.
+		if len(it.asks()["shares.share"]) > 0 {
+			c.Disks = max(c.Disks, 2)
+		}
+	}
+	return nil
+}
+
+// trialCatalog is a catalog of one item, signed with a key made for the run,
+// which the harness serves to the server it tests.
+type trialCatalog struct {
+	repo, work string
+	key        string
+	// url is where the server finds it: QEMU's user network shows the
+	// host's loopback interface as 10.0.2.2.
+	url    string
+	served atomic.Pointer[http.Handler]
+	builds int
+	srv    *http.Server
+}
+
+// newTrialCatalog makes the catalog's key and starts serving it, empty until
+// something is published.
+func newTrialCatalog(ctx context.Context, repo, work string) (*trialCatalog, error) {
+	work, err := filepath.Abs(filepath.Join(work, "catalog"))
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		return nil, err
+	}
+	t := &trialCatalog{repo: repo, work: work}
+	if err := t.tool(ctx, "keygen", "-private", filepath.Join(work, "trial.key"), "-public", filepath.Join(work, "trial.pub")); err != nil {
+		return nil, err
+	}
+	public, err := os.ReadFile(filepath.Join(work, "trial.pub"))
+	if err != nil {
+		return nil, err
+	}
+	for line := range strings.Lines(string(public)) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			t.key = line
+			break
+		}
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	t.url = fmt.Sprintf("http://10.0.2.2:%d", l.Addr().(*net.TCPAddr).Port)
+	t.srv = &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h := t.served.Load(); h != nil {
+			(*h).ServeHTTP(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	})}
+	go t.srv.Serve(l)
+	return t, nil
+}
+
+// tool runs the repository's catalog tool.
+func (t *trialCatalog) tool(ctx context.Context, args ...string) error {
+	cmd := exec.CommandContext(ctx, "go", append([]string{"run", "./catalog/tool"}, args...)...)
+	cmd.Dir = t.repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("catalog/tool %s: %w: %s", args[0], err, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// publish builds the catalog again with an item in it, in place of the one it
+// had, and serves that from now on.
+func (t *trialCatalog) publish(ctx context.Context, it *item) error {
+	t.builds++
+	build := filepath.Join(t.work, fmt.Sprintf("build%d", t.builds))
+	source, out := filepath.Join(build, "source"), filepath.Join(build, "published")
+	if err := os.CopyFS(filepath.Join(source, filepath.FromSlash(it.path())), os.DirFS(it.dir)); err != nil {
+		return err
+	}
+	if err := t.tool(ctx, "index", "-dir", source, "-out", out, "-key", filepath.Join(t.work, "trial.key"), "-public", filepath.Join(t.work, "trial.pub"), "-name", "trial"); err != nil {
+		return err
+	}
+	files := http.FileServer(http.Dir(out))
+	t.served.Store(&files)
+	return nil
+}
+
+func (t *trialCatalog) stop() { t.srv.Close() }
+
+// appServer is the server under test once an item can be installed on it: its
+// panel, signed in to, with the harness's catalog added and whatever the
+// item's install test names.
+type appServer struct {
+	*session
+	ssh     SSH
+	catalog *trialCatalog
+	// id is the catalog's, in the panel, and scope where items go.
+	id    string
+	scope map[string]string
+	trialTimes
+}
+
+// trialTimes say how patient a trial is, and where the server's containers
+// are asked for.
+type trialTimes struct {
+	// settle is how long what was installed must keep running, and every how
+	// often the server is asked how something goes.
+	settle, every time.Duration
+	// engine is Docker Engine's socket on the server.
+	engine string
+}
+
+// prepareApp gets the server ready for an item: the modules it needs on, the
+// harness's catalog added, with the item in it, and the account, the shares
+// and the database server its install test names made, the shares on a pool on
+// the disk serial.
+func prepareApp(ctx context.Context, p *session, s SSH, catalog *trialCatalog, it *item, serial string, times trialTimes) (*appServer, error) {
+	a := &appServer{session: p, ssh: s, catalog: catalog, scope: map[string]string{"level": "server"}, trialTimes: times}
+	every := times.every
+	for _, m := range append([]string{"marketplace"}, it.recipe.Requires.Modules...) {
+		if err := p.turnOn(ctx, m, every); err != nil {
+			return nil, err
+		}
+	}
+	if err := catalog.publish(ctx, it); err != nil {
+		return nil, fmt.Errorf("publishing %s: %w", it, err)
+	}
+	var set changeSet
+	spec := map[string]any{"name": "trial", "title": "Trial", "url": catalog.url, "keys": []string{catalog.key}}
+	if err := p.call(ctx, http.MethodPost, "/core/catalogs", map[string]any{"spec": spec}, &set); err != nil {
+		return nil, fmt.Errorf("adding the catalog: %w", err)
+	}
+	if a.id = set.made("core.catalog"); a.id == "" {
+		return nil, fmt.Errorf("the panel didn't say which catalog it added: %+v", set)
+	}
+	if err := p.applied(ctx, set, every); err != nil {
+		return nil, fmt.Errorf("adding the catalog: %w", err)
+	}
+	if it.forAccount() {
+		var opened struct{ ChangeSet changeSet }
+		if err := p.call(ctx, http.MethodPost, "/core/accounts/open", map[string]string{"slug": "trial", "name": "Trial"}, &opened); err != nil {
+			return nil, fmt.Errorf("opening an account: %w", err)
+		}
+		if err := p.applied(ctx, opened.ChangeSet, every); err != nil {
+			return nil, fmt.Errorf("opening an account: %w", err)
+		}
+		a.scope = map[string]string{"level": "account", "id": opened.ChangeSet.made("core.account")}
+	}
+	for kind, ids := range it.asks() {
+		for i, id := range ids {
+			var path string
+			var spec map[string]any
+			switch kind {
+			case "shares.share":
+				if i == 0 {
+					if err := p.makePool(ctx, serial, every); err != nil {
+						return nil, err
+					}
+				}
+				path, spec = "/shares/shares", map[string]any{"name": fmt.Sprintf("trial%d", i+1), "protocols": map[string]bool{"smb": true}}
+			case "databases.server":
+				path, spec = "/databases/servers", map[string]any{"name": fmt.Sprintf("trial%d", i+1), "engine": "mariadb"}
+			default:
+				return nil, fmt.Errorf("the install test of %s names a %s, which the harness can't make", it, kind)
+			}
+			if err := p.change(ctx, path, map[string]any{"id": id, "spec": spec}, every); err != nil {
+				return nil, fmt.Errorf("making the %s the install test names: %w", kind, err)
+			}
+		}
+	}
+	return a, nil
+}
+
+// offer publishes an item and has the panel fetch the catalog again.
+func (a *appServer) offer(ctx context.Context, it *item) error {
+	if err := a.catalog.publish(ctx, it); err != nil {
+		return fmt.Errorf("publishing %s: %w", it, err)
+	}
+	if err := a.change(ctx, "/core/catalogs/"+a.id+"/actions/sync", struct{}{}, a.every); err != nil {
+		return fmt.Errorf("fetching the catalog with %s: %w", it, err)
+	}
+	return nil
+}
+
+// install installs an item with the values of its install test, and returns
+// the installation's ID, also when the install failed after making it.
+func (a *appServer) install(ctx context.Context, it *item) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, it.limit)
+	defer cancel()
+	var set changeSet
+	in := map[string]any{"catalog": a.id, "item": it.recipe.ID, "scope": a.scope, "inputs": it.recipe.Tests.Inputs, "acceptLicense": true}
+	if err := a.call(ctx, http.MethodPost, "/catalog/install", in, &set); err != nil {
+		return "", err
+	}
+	id := set.made("core.installation", "core.server_installation")
+	if err := a.applied(ctx, set, a.every); err != nil {
+		return id, err
+	}
+	return id, a.works(ctx, id, it)
+}
+
+// upgrade upgrades an installation to the item the catalog has now, with the
+// values its install test gives the inputs it adds.
+func (a *appServer) upgrade(ctx context.Context, id string, from, to *item) error {
+	ctx, cancel := context.WithTimeout(ctx, to.limit)
+	defer cancel()
+	inputs := map[string]any{}
+	for name, v := range to.recipe.Tests.Inputs {
+		if !slices.ContainsFunc(from.recipe.Inputs, func(in recipes.Input) bool { return in.Name == name }) {
+			inputs[name] = v
+		}
+	}
+	if err := a.change(ctx, "/catalog/installations/"+id+"/upgrade", map[string]any{"inputs": inputs, "acceptLicense": true}, a.every); err != nil {
+		return err
+	}
+	return a.works(ctx, id, to)
+}
+
+// works checks that an installation is of an item and stays well: its
+// containers run and pass their health checks, none of them stops while the
+// server settles, and its own health checks still pass after that. An
+// install already ended with those checks, but an app that keeps stopping
+// and starting passes them now and then. One that starts again once, as some
+// do when they have set themselves up, gets the time to settle again.
+func (a *appServer) works(ctx context.Context, id string, it *item) error {
+	for tries := 0; ; tries++ {
+		before, err := a.running(ctx)
+		if err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("it ran for less than %s: %w", a.settle, ctx.Err())
+		case <-time.After(a.settle):
+		}
+		after, err := a.running(ctx)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(after, func(c container) bool {
+			return slices.ContainsFunc(before, func(b container) bool { return b.Name == c.Name && b.State.StartedAt != c.State.StartedAt })
+		})
+		if i < 0 {
+			break
+		}
+		if tries > 0 {
+			return fmt.Errorf("the container %s keeps stopping and starting again%s", after[i].name(), a.lastLines(ctx, after[i]))
+		}
+	}
+	var inst struct {
+		Version, RecipeSHA256, Phase, Message string
+		Health                                []struct {
+			Type, Target, Message string
+			OK                    bool
+		}
+	}
+	kind := "installations"
+	if a.scope["level"] == "server" {
+		kind = "server-installations"
+	}
+	if err := a.change(ctx, "/core/"+kind+"/"+id+"/actions/check", struct{}{}, a.every); err != nil {
+		return fmt.Errorf("checking its health again: %w", err)
+	}
+	if err := a.call(ctx, http.MethodGet, "/marketplace/installations/"+id, nil, &inst); err != nil {
+		return err
+	}
+	if inst.Version != it.recipe.Version || inst.RecipeSHA256 != it.sum {
+		return fmt.Errorf("the panel has version %s with the recipe %.12s, not %s with %.12s", inst.Version, inst.RecipeSHA256, it.recipe.Version, it.sum)
+	}
+	for _, h := range inst.Health {
+		if !h.OK {
+			return fmt.Errorf("its health check of %s %s fails: %s", h.Type, h.Target, h.Message)
+		}
+	}
+	if inst.Phase != "ready" {
+		return fmt.Errorf("it is %s: %s", inst.Phase, inst.Message)
+	}
+	return nil
+}
+
+// container is a container as Docker Engine describes it.
+type container struct {
+	Name    string
+	LogPath string
+	State   struct {
+		Status    string
+		ExitCode  int
+		StartedAt string
+		Health    *struct{ Status string }
+	}
+}
+
+func (c container) name() string { return strings.TrimPrefix(c.Name, "/") }
+
+// trouble says what keeps a container from running as it should, and nothing
+// when it runs and passes its health check, if it has one. One that did its
+// work and stopped is fine too, as a job that prepares a stack's database is.
+func (c container) trouble() string {
+	switch st := c.State; {
+	case st.Status == "exited" && st.ExitCode == 0:
+		return ""
+	case st.Status != "running":
+		return fmt.Sprintf("the container %s is %s, with exit code %d", c.name(), st.Status, st.ExitCode)
+	case st.Health != nil && st.Health.Status != "healthy" && st.Health.Status != "none":
+		return fmt.Sprintf("the container %s runs, but its health check is %s", c.name(), st.Health.Status)
+	}
+	return ""
+}
+
+// containersScript prints the server's containers as Docker Engine describes
+// them, one a line; a server without the engine has none. It asks the
+// engine's socket, since the server has no docker command.
+const containersScript = `[ -S "$1" ] || exit 0
+ask() { curl --fail --silent --show-error --unix-socket "$socket" "http://localhost/$1"; }
+socket=$1
+list=$(ask 'containers/json?all=1') || exit 1
+for id in $(printf %s "$list" | grep -o '"Id":"[0-9a-f]*"' | cut -d '"' -f 4); do
+	# One that was removed since it was listed is gone.
+	if one=$(ask "containers/$id/json" 2>/dev/null); then printf '%s\n' "$one"; fi
+done
+`
+
+// running waits until all the server's containers run as they should, and
+// returns them. Once the time for it is up, it says what keeps one of them
+// from it.
+func (a *appServer) running(ctx context.Context) ([]container, error) {
+	var waiting *container
+	for {
+		all, err := a.containers(ctx)
+		switch {
+		case err != nil && (ctx.Err() == nil || waiting == nil):
+			return nil, err
+		case err == nil:
+			i := slices.IndexFunc(all, func(c container) bool { return c.trouble() != "" })
+			if i < 0 {
+				return all, nil
+			}
+			waiting = &all[i]
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errors.New(waiting.trouble() + a.lastLines(ctx, *waiting))
+		case <-time.After(a.every):
+		}
+	}
+}
+
+// containers lists the server's containers.
+func (a *appServer) containers(ctx context.Context) ([]container, error) {
+	out, err := a.ssh.Script(ctx, containersScript, a.engine)
+	if err != nil {
+		return nil, fmt.Errorf("listing the containers: %w: %s", err, bytes.TrimSpace(out))
+	}
+	var all []container
+	for line := range bytes.Lines(out) {
+		var c container
+		if err := json.Unmarshal(line, &c); err != nil {
+			return nil, fmt.Errorf("listing the containers: %w: %s", err, bytes.TrimSpace(line))
+		}
+		all = append(all, c)
+	}
+	return all, nil
+}
+
+// lastLines is the end of a container's output, for errors.
+func (a *appServer) lastLines(ctx context.Context, c container) string {
+	// The wait for the container may have used its time up.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	out, err := a.ssh.Run(ctx, "sudo -n tail -n 5 "+c.LogPath)
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	for line := range bytes.Lines(out) {
+		var said struct{ Log string }
+		if json.Unmarshal(line, &said) == nil && strings.TrimSpace(said.Log) != "" {
+			lines = append(lines, strings.TrimSpace(said.Log))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return ": " + strings.Join(lines, " / ")
+}
+
+// uninstall removes an installation with its data.
+func (a *appServer) uninstall(ctx context.Context, id string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	if err := a.change(ctx, "/catalog/installations/"+id+"/uninstall", map[string]bool{"keepData": false}, a.every); err != nil {
+		return err
+	}
+	switch err := a.call(ctx, http.MethodGet, "/marketplace/installations/"+id, nil, nil); {
+	case err == nil:
+		return errors.New("the panel still lists it")
+	case !refused(err, http.StatusNotFound):
+		return err
+	}
+	return nil
+}
+
+// try tries an item: upgraded from the one before it, when there is one and
+// its recipe doesn't leave upgrades to people, and then removed and installed
+// anew, as the next person to install it gets it. The error is the server's
+// or the run's own; what the item fails at is in the verdict.
+func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) {
+	v := verdict{Item: next.path(), Version: next.recipe.Version}
+	var step string
+	doing := func(format string, args ...any) {
+		step = fmt.Sprintf(format, args...)
+		log.Print(step)
+	}
+	failed := func(err error) (verdict, error) {
+		// A run that was stopped says nothing about the item.
+		if ctx.Err() != nil {
+			return v, ctx.Err()
+		}
+		v.Step, v.Reason = step, err.Error()
+		return v, nil
+	}
+	if from != nil && next.recipe.Upgrade.Strategy != "manual" {
+		if err := a.offer(ctx, from); err != nil {
+			return v, err
+		}
+		doing("installing %s", from)
+		id, err := a.install(ctx, from)
+		if err != nil {
+			if ctx.Err() != nil {
+				return v, ctx.Err()
+			}
+			// Nobody can install the earlier one any more, which the new one
+			// may be the remedy for.
+			note := fmt.Sprintf("%s doesn't install, so upgrading it wasn't tried: %v", from, err)
+			log.Print(note)
+			v.Notes = append(v.Notes, note)
+		} else {
+			doing("upgrading %s to %s", from, next)
+			if err := a.offer(ctx, next); err != nil {
+				return failed(err)
+			}
+			if err := a.upgrade(ctx, id, from, next); err != nil {
+				return failed(err)
+			}
+		}
+		if id != "" {
+			doing("uninstalling %s", from.recipe.Name)
+			if err := a.uninstall(ctx, id); err != nil {
+				return failed(err)
+			}
+		}
+	}
+	doing("installing %s", next)
+	if err := a.offer(ctx, next); err != nil {
+		return failed(err)
+	}
+	id, err := a.install(ctx, next)
+	if err != nil {
+		return failed(err)
+	}
+	doing("uninstalling %s", next)
+	if err := a.uninstall(ctx, id); err != nil {
+		return failed(err)
+	}
+	v.Passed = true
+	return v, nil
+}
+
+// tryApp tries the run's item on the server and writes how it went to the
+// logs. Getting the server ready for it must finish within the time the
+// server has to boot.
+func tryApp(ctx context.Context, c Config, s SSH, panel, serial, passwordFile, logs string, times trialTimes) error {
+	ready, cancel := context.WithTimeout(ctx, c.BootTimeout)
+	defer cancel()
+	log.Printf("getting the server ready for %s", c.next)
+	password := rand.Text()
+	if err := os.WriteFile(passwordFile, []byte(password+"\n"), 0o600); err != nil {
+		return err
+	}
+	p, err := signIn(ready, s, panel, password)
+	if err != nil {
+		return err
+	}
+	catalog, err := newTrialCatalog(ready, c.Repo, c.Work)
+	if err != nil {
+		return err
+	}
+	defer catalog.stop()
+	first := c.next
+	if c.from != nil {
+		first = c.from
+	}
+	a, err := prepareApp(ready, p, s, catalog, first, serial, times)
+	if err != nil {
+		return fmt.Errorf("getting the server ready for %s: %w", c.next, err)
+	}
+	v, err := a.try(ctx, c.from, c.next)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(logs, verdictFile), append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	if !v.Passed {
+		return fmt.Errorf("%s: %s", v.Step, v.Reason)
+	}
+	log.Printf("%s installs, upgrades and uninstalls as it should", c.next)
+	return nil
+}
