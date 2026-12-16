@@ -3,7 +3,7 @@ kind: app
 id: drupal
 name: Drupal
 # renovate: datasource=github-tags depName=drupal/recommended-project
-version: "11.4.12"
+version: "11.5.1"
 summary: The content management system, installed from Drupal's recommended project with its database and an admin account.
 description: >-
   Builds Drupal from its recommended project, with the exact dependencies its lock file pins and Drush, as a PHP
@@ -61,7 +61,7 @@ inputs:
     options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}, {value: "8.5", label: PHP 8.5}]
 downloads:
   # renovate: datasource=github-tags depName=drupal/recommended-project
-  - url: https://github.com/drupal/recommended-project/archive/refs/tags/11.4.12.tar.gz
+  - url: https://github.com/drupal/recommended-project/archive/refs/tags/11.5.1.tar.gz
     sha256: 0220858f39bada51a3a451b62acce1f0c0d88455dc9e217433e890922f139d56
     size: 27525
 resources:
@@ -96,7 +96,7 @@ resources:
         type: archive
         archive:
           # renovate: datasource=github-tags depName=drupal/recommended-project
-          url: https://github.com/drupal/recommended-project/archive/refs/tags/11.4.12.tar.gz
+          url: https://github.com/drupal/recommended-project/archive/refs/tags/11.5.1.tar.gz
           sha256: 0220858f39bada51a3a451b62acce1f0c0d88455dc9e217433e890922f139d56
           size: 27525
           strip: 1
