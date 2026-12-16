@@ -91,7 +91,7 @@ The data can be on any pool whose file system is whole by itself: Btrfs, ZFS, an
 1. GRUB starts the current image, or once a new one that hasn't been tried yet. For three seconds it shows a menu with the image before as well.
 2. The boot script waits for the stick, copies the image into memory, checks each layer against its checksum, applies the newest settings that are whole and lets go of the stick.
 3. Before any other service, `racksail usb start` brings the data pool up, a redundant one with a disk missing too, and its folders take their places. What a newer image brings along in `/var/lib` is added once. Then the accounts are put back.
-4. The panel starts and sets everything up again in turns: the other pools, what joins them, the packages of enabled modules that aren't in the image, from the cache on the pool, and then every service's configuration. After a start from the stick this counts as asked for, not as drift.
+4. The panel starts and sets everything up again in turns: the other pools, what joins them, the packages of enabled modules that aren't in the image, from the cache on the pool, and then every service's configuration. It opens once the pools are back, or after a minute without them. After a start from the stick all of this counts as asked for, not as drift.
 
 The first start of a new stick has no settings. It takes an address by DHCP and shows it on the screen with a one-time code, as the installer's browser mode does. The setup wizard gets one step more, **Data**: a new server's pool, on new disks or one that's already there; a server whose stick broke; or one whose data is lost, from a copy of the panel's settings. Until the data has a pool the server runs in memory alone, and the panel says on every screen that it keeps nothing.
 
@@ -128,7 +128,7 @@ Every server finds updates in GitHub's list of the newest hundred releases, whic
 
 Its license keeps the compiled module from being shipped with Linux, so each server compiles its own, once per Debian system, in a folder on the data pool that is deleted afterwards. With no pool yet, it's built in memory, which needs 1.7 GB free: a server with 2 GB can't, one with 4 GB can. Debian's servers soon have only the headers of newer kernels, so every image brings its kernel's along, on the stick and not in memory.
 
-The module and ZFS's tools become a layer on the stick, so the data pool can be ZFS as well. A new image gets its own before the restart is offered. If it doesn't compile, the update waits and the panel says why. An image that only has a newer Racksail uses the layer there is. On a new stick, which has none, the panel finds ZFS pools by what their disks say of themselves, so that a server can take in the one its data is on.
+The module and ZFS's tools become a layer on the stick, so the data pool can be ZFS as well. A new image gets its own before the restart is offered. If it doesn't compile, the update waits and the panel says why. An image that only has a newer Racksail uses the layer there is. On a new stick, which has none, the panel finds ZFS pools by what their disks say of themselves, so that a server can take in the one its data is on. For a pool with none of its disks there, nothing is compiled.
 
 Secure Boot needs the step installed servers have: enroll the server's key once, at the screen. The key is on the data pool. Only a server that compiled ZFS before it had one has it on the stick as well, in the layer.
 
