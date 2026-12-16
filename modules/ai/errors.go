@@ -37,7 +37,7 @@ var (
 	ErrProviderFailed     = i18n.Define("ai.provider_failed", http.StatusBadGateway, "{provider} answered with an error: {reason}")
 	ErrLocalUnavailable   = i18n.Define("ai.local_unavailable", http.StatusServiceUnavailable, "The local model service isn't set up, or didn't answer.")
 	ErrDiagnosisUnknown   = i18n.Define("ai.diagnosis_unknown", http.StatusUnprocessableEntity, "{check} isn't a diagnosis the assistant runs.")
-	ErrModelInUse         = i18n.Define("ai.model_in_use", http.StatusConflict, "{model} is the local model service's model. Switch to another one first.")
+	ErrModelInUse         = i18n.Define("ai.model_in_use", http.StatusConflict, "The local model service answers with {model}. Use another model, or turn the service off, to delete this one.")
 	ErrModelNotReady      = i18n.Define("ai.model_not_ready", http.StatusConflict, "{model} isn't downloaded and verified yet.")
 	ErrArchitecture       = i18n.Define("ai.architecture", http.StatusUnprocessableEntity, "llama.cpp publishes no build for {arch} servers.")
 	ErrContextShort       = i18n.Define("ai.context_short", http.StatusUnprocessableEntity, "A context of {tokens} tokens can't hold the assistant's instructions, its tools and a question. Keep at least 2048, or leave it empty.")

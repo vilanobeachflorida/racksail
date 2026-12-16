@@ -20,7 +20,7 @@
   "error.ai.local_unavailable": "The local model service isn't set up, or didn't answer.",
   "error.ai.mcp_request": "That isn't a JSON-RPC message the MCP server takes.",
   "error.ai.model_id": "{model} isn't a model name a provider gives, or it is listed twice.",
-  "error.ai.model_in_use": "{model} is the local model service's model. Switch to another one first.",
+  "error.ai.model_in_use": "The local model service answers with {model}. Use another model, or turn the service off, to delete this one.",
   "error.ai.model_not_ready": "{model} isn't downloaded and verified yet.",
   "error.ai.model_ref": "{model} isn't a model of a provider set up here, or the local model.",
   "error.ai.model_size": "Give the model file's size in bytes, which its download is checked against.",
