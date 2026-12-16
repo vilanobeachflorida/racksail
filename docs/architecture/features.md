@@ -403,6 +403,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - Errors explained with retry and log export to USB
 - Convert an existing Debian 13 install (same engine)
 - Cloud images from Debian's official images, with cloud-init
+- USB image that runs a server from memory without a system disk, for amd64: settings on the stick, data on a pool; spare sticks from the panel; a page that says which disks are missing
 - Hardware and VM test matrix in CI
 
 ## 33. First boot and console
@@ -418,6 +419,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - Upstream package updates: security updates automatic; major versions gated by tested manifests
 - Catalog index updates
 - Debian major upgrade orchestration (13 to 14) with snapshots
+- System images for servers that run from a USB stick, tried once and taken back by themselves when they don't work; made again within a day of Debian's security fixes
 - Mirror list support for releases and catalogs
 
 ## 35. Translations
