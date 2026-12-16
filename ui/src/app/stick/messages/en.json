@@ -96,7 +96,7 @@
   "stick.copyDownloadFailed": "The copy couldn't be downloaded",
 
   "stick.spareTitle": "Spare stick",
-  "stick.spareHelp": "Sticks wear out. A spare one starts this server with its settings when its own one breaks. Make it again after Racksail was updated.",
+  "stick.spareHelp": "Sticks wear out. A spare one starts this server with its settings when its own one breaks. Make it again after Racksail was updated, and after the server's data moved to another pool.",
   "stick.spareAway": "The server's own stick has to be plugged in to make a spare one.",
   "stick.spares": "USB stick to use",
   "stick.sparesHelp": "Everything on it is erased.",
