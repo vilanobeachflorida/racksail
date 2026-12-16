@@ -20,6 +20,7 @@ Racksail is a self-hosted server and hosting control panel for Debian 13. It run
 It's an open source alternative to hosting panels such as cPanel, Plesk, DirectAdmin, CentOS Web Panel (CWP), HestiaCP and Webmin, and to NAS and home server systems such as Unraid and TrueNAS. Migrations bring your sites, mail, apps and shares over from most of them. And it's free, all of it: no paid tiers, license keys, telemetry, ads or upgrade prompts.
 
 <p align="center">
+  <a href="https://racksail.com/"><strong>racksail.com</strong></a> ·
   <a href="https://vilanobeachflorida.github.io/racksail/install/download/"><strong>Download</strong></a> ·
   <a href="https://vilanobeachflorida.github.io/racksail/getting-started/try-without-a-server/"><strong>Try it without a server</strong></a> ·
   <a href="https://vilanobeachflorida.github.io/racksail/"><strong>Documentation</strong></a> ·
