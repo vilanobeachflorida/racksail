@@ -94,8 +94,10 @@ func TestRenderPHPOfEveryAge(t *testing.T) {
 // refuses, so it's off in every PHP the site runs: PHP-FPM, which keeps its
 // environment when it reloads, by its php.ini, and the rest by a directory
 // their environment names, beside the one their PHP has built in. With PHP's
-// own JIT compiler on, the sandbox allows that memory. A version past its end
-// of life doesn't get it, and runs without either compiler.
+// own JIT compiler on, the sandbox allows that memory, and PHP-FPM is told of
+// it once more, since the settings of Debian's package, which it reads after
+// php.ini, turn it off. Left off, it gets no memory at all. A version past
+// its end of life doesn't get it, and runs without either compiler.
 func TestPHPRunsWithoutTheMemoryItsSandboxRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		version     string
@@ -120,6 +122,12 @@ func TestPHPRunsWithoutTheMemoryItsSandboxRefuses(t *testing.T) {
 		}
 		if got := strings.Contains(files["php.ini"], "opcache.jit_buffer_size = 64M"); got != tc.allows {
 			t.Errorf("%+v: PHP's JIT compiler is on: %v", tc, got)
+		}
+		if got := strings.Contains(files["php.ini"], "opcache.jit = disable\nopcache.jit_buffer_size = 0\n"); got == tc.allows {
+			t.Errorf("%+v: PHP's JIT compiler gets no memory: %v", tc, got)
+		}
+		if got := strings.Contains(string(out.Units[c.Base+".service"]), " --define opcache.jit=tracing "); got != tc.allows {
+			t.Errorf("%+v: PHP-FPM turns its JIT compiler on: %v\n%s", tc, got, out.Units[c.Base+".service"])
 		}
 		if got := strings.Contains(files["env"], `PHP_INI_SCAN_DIR=":`+c.ConfigDir+`/php.d"`) || strings.Contains(files["env"], "PHP_INI_SCAN_DIR=:"+c.ConfigDir+"/php.d\n"); got == tc.allows {
 			t.Errorf("%+v: the environment names php.d: %v\n%s", tc, got, files["env"])

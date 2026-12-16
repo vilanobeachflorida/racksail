@@ -96,6 +96,7 @@ opcache.interned_strings_buffer = 16
 opcache.max_accelerated_files = 20000
 opcache.validate_timestamps = 0
 opcache.jit = disable
+opcache.jit_buffer_size = 0
 
 === file /etc/racksail/generated/web/site_01k70000000000000000000004/php.d/sandbox.ini (640, group "acme")
 ; # Managed by Racksail. Changes made here are overwritten.

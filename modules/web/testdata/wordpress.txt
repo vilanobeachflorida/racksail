@@ -98,6 +98,7 @@ opcache.interned_strings_buffer = 16
 opcache.max_accelerated_files = 20000
 opcache.validate_timestamps = 0
 opcache.jit = disable
+opcache.jit_buffer_size = 0
 
 ; The site's own settings.
 [PHP]

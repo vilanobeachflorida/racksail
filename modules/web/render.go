@@ -216,6 +216,11 @@ func phpService(c *siteConfig) system.ServiceSpec {
 	if !c.PHP.before(forceStderrSince) {
 		args = append(args, "--force-stderr")
 	}
+	if c.PHP.JIT {
+		// The settings in Debian's package of OPcache say off, and PHP reads
+		// them after the site's php.ini.
+		args = append(args, "--define", "opcache.jit="+jitMode)
+	}
 	return system.ServiceSpec{
 		Description: "PHP for site " + c.Name + " of " + c.Account,
 		Type:        "notify",

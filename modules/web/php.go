@@ -81,6 +81,9 @@ func (p *phpConfig) before(line string) bool {
 	return p.Version != "" && newerVersion(line, p.Version)
 }
 
+// jitMode is how PHP's JIT compiler works where a site turns it on.
+const jitMode = "tracing"
+
 // packagedPHP reports whether the site's PHP comes from packages, which
 // share the directories of the system's programs, rather than from a build,
 // which has its own.
@@ -257,10 +260,15 @@ func renderPHP(c *siteConfig) (fpm, ini []byte) {
 			line("opcache.validate_timestamps", "0")
 		}
 		if p.JIT {
-			line("opcache.jit", "tracing")
+			line("opcache.jit", jitMode)
 			line("opcache.jit_buffer_size", "64M")
 		} else {
+			// Debian's package of OPcache says off instead, after these. That
+			// lets a script turn the compiler on, so PHP sets its memory aside
+			// all the same, and complains in the site's log that the sandbox
+			// keeps it from being executable. Without any, it's off for good.
 			line("opcache.jit", "disable")
+			line("opcache.jit_buffer_size", "0")
 		}
 	} else {
 		line("opcache.enable", "0")
