@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lxc/incus/v6/shared/api"
+	"github.com/lxc/incus/v7/shared/api"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
