@@ -251,6 +251,11 @@ type trialTimes struct {
 	engine string
 }
 
+// trialAccount is the hosting account a trial opens when it needs one. The
+// install tests name databases after it, as names on a shared database server
+// start with their account's.
+const trialAccount = "acme"
+
 // prepareApp gets the server ready for an item: the modules it needs on, the
 // harness's catalog added, with the item in it, and the account and the
 // resources its install test names made, shares on a pool on the disk serial.
@@ -275,10 +280,8 @@ func prepareApp(ctx context.Context, p *session, s SSH, catalog *trialCatalog, i
 		return nil, fmt.Errorf("adding the catalog: %w", err)
 	}
 	if it.forAccount() || it.databaseServer() || len(it.asks()["web.site"]) > 0 {
-		// The install tests name databases after this account, as names on a
-		// shared database server start with their account's.
 		var opened struct{ ChangeSet changeSet }
-		if err := p.call(ctx, http.MethodPost, "/core/accounts/open", map[string]string{"slug": "acme", "name": "Acme"}, &opened); err != nil {
+		if err := p.call(ctx, http.MethodPost, "/core/accounts/open", map[string]string{"slug": trialAccount, "name": "Acme"}, &opened); err != nil {
 			return nil, fmt.Errorf("opening an account: %w", err)
 		}
 		if err := p.applied(ctx, opened.ChangeSet, every); err != nil {
@@ -555,6 +558,11 @@ func (a *appServer) lastLines(ctx context.Context, c container) string {
 			lines = append(lines, strings.TrimSpace(said.Log))
 		}
 	}
+	return quote(lines)
+}
+
+// quote is what a program said, to go after what went wrong with it.
+func quote(lines []string) string {
 	if len(lines) == 0 {
 		return ""
 	}
@@ -600,9 +608,9 @@ func (a *appServer) turnModelOff(ctx context.Context) error {
 
 // try tries an item: upgraded from the one before it, when there is one and
 // its recipe doesn't leave upgrades to people, and then removed and installed
-// anew, as the next person to install it gets it. A database server is used
-// each time it is there. The error is the server's or the run's own; what the
-// item fails at is in the verdict.
+// anew, as the next person to install it gets it. Each time it is there, a
+// database server is used, and a site's scheduled jobs are run. The error is
+// the server's or the run's own; what the item fails at is in the verdict.
 func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) {
 	v := verdict{Item: next.path(), Version: next.recipe.Version}
 	var step string
@@ -618,16 +626,23 @@ func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) 
 		v.Step, v.Reason = step, err.Error()
 		return v, nil
 	}
-	// Only a database server is used: any other item shows that it works by
-	// its health checks, but nothing keeps a database on that one yet.
+	// An item shows that it works by its health checks, but they don't say
+	// much about a server nothing keeps a database on yet, and nothing about
+	// what a site does while nobody looks.
 	use := func() error {
-		if !next.databaseServer() {
+		var what func(context.Context) error
+		switch {
+		case next.databaseServer():
+			what = a.useDatabases
+		case next.forAccount():
+			what = a.runJobs
+		default:
 			return nil
 		}
 		doing("using %s", next)
 		ctx, cancel := context.WithTimeout(ctx, next.limit)
 		defer cancel()
-		return a.useDatabases(ctx)
+		return what(ctx)
 	}
 	if from != nil && next.recipe.Upgrade.Strategy != "manual" {
 		if err := a.offer(ctx, from); err != nil {

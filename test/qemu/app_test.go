@@ -219,6 +219,8 @@ type appPanel struct {
 	// answers is set while the local model service answers with the model
 	// that is installed.
 	answers bool
+	// jobs are the scheduled jobs of the site that is installed.
+	jobs []string
 	// database is the folder the stand-in of a database's client keeps what
 	// it is asked in, and what the database answers. becomes is what that
 	// turns into with what is done to the database, by its name, and lets is
@@ -325,6 +327,16 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DELETE /ai/local-services/ailocal_1":
 		p.did, p.answers = append(p.did, "turn the local model service off"), false
 		done(`"changes":[]`)
+	case "GET /web/sites":
+		var units []string
+		for _, job := range p.jobs {
+			units = append(units, "racksail-site-acme-notes-job-"+job+".service", "racksail-site-acme-notes-job-"+job+".timer")
+		}
+		fmt.Fprintf(w, `{"items":[{"id":"site_0","spec":{"name":"empty"},"status":{}},{"id":"site_1","spec":{"name":"notes"},"status":{"units":%s}}]}`,
+			text(append(units, "racksail-site-acme-notes.service")))
+	case "POST /web/sites/site_1/actions/run_schedule":
+		p.did = append(p.did, "run the job "+text(body["name"]))
+		p.settle(w, fmt.Sprintf("job %s of %s", body["name"], p.installed.Version), `"changes":[]`)
 	case "POST /storage/pools", "POST /shares/shares", "POST /databases/servers", "POST /databases/databases", "POST /dns/zones", "POST /web/sites",
 		"POST /backups/destinations", "POST /backups/key/ceremony/cer_1/confirm":
 		p.did = append(p.did, strings.TrimPrefix(what, "POST ")+" "+text(body))
@@ -489,7 +501,8 @@ func (p *appPanel) engine() string {
 // trySudo stands in for the server's sudo: it runs what it is given, but has
 // the setup code itself, and is a database's client. That keeps what it is
 // asked in $DATABASE, where what the database answers is, and lets nobody in
-// as the administrator unless there is a file called open.
+// as the administrator unless there is a file called open. What a site's job
+// printed is in the account's own journal.
 const trySudo = `#!/bin/sh
 [ "$1" != -n ] || shift
 case "$*" in
@@ -502,6 +515,7 @@ case "$*" in
 	stranger*) [ -e "$DATABASE/open" ] || { echo "ERROR 1045 (28000): Access denied for user 'root'@'localhost' (using password: YES)" && exit 1; } ;;
 	esac
 	;;
+"journalctl --namespace=acme --unit=racksail-site-acme-notes-job-cron.service "*) printf 'Reading the notes\n\n  They are gone.\n' ;;
 *) exec "$@" ;;
 esac
 `
@@ -594,9 +608,9 @@ func TestTryingAnUpdate(t *testing.T) {
 }
 
 // An item with a website goes into an account, and one whose recipe leaves
-// upgrades to people is only installed.
+// upgrades to people is only installed. Its scheduled jobs are run once.
 func TestTryingAnItemWithAWebsite(t *testing.T) {
-	p := &appPanel{containers: []string{}}
+	p := &appPanel{containers: []string{}, jobs: []string{"cron", "old-notes"}}
 	v, err := tryOn(t, p, itemDir(t, "notes", siteRecipe), itemDir(t, "notes", strings.Replace(siteRecipe, "revision: 3\n", "", 1)))
 	if err != nil || v == nil || !v.Passed {
 		t.Errorf("verdict = %+v, %v", v, err)
@@ -605,6 +619,7 @@ func TestTryingAnItemWithAWebsite(t *testing.T) {
 		"turn on web", "turn on databases", `open an account {"name":"Acme","slug":"acme"}`,
 		`/databases/servers {"id":"dbserver_01kbg000000000000000000mdb","spec":{"engine":"mariadb","name":"trial1"}}`,
 		`install 2.0.0 {"id":"acct_acme","level":"account"} {"databaseServer":"dbserver_01kbg000000000000000000mdb","domain":"notes.example.test"}`, "check installations",
+		`run the job "cron"`, `run the job "old-notes"`,
 		`uninstall {"keepData":false}`,
 	}
 	if !slices.Equal(p.did, want) {
@@ -732,6 +747,17 @@ func TestWhatATrialFailsAt(t *testing.T) {
 		if err == nil || v == nil || v.Passed || v.Step != tc.step || v.Reason != tc.reason || err.Error() != tc.step+": "+tc.reason {
 			t.Errorf("%s: %+v, %v", tc.name, v, err)
 		}
+	}
+	// Nobody sees that a site's scheduled job fails, so the trial says what
+	// it printed.
+	newer := itemDir(t, "notes", strings.NewReplacer("2.0.0", "2.1.0", "strategy: manual", "strategy: snapshot-then-replace").Replace(siteRecipe))
+	p := &appPanel{containers: []string{}, jobs: []string{"cron"}, broken: map[string]string{"job cron of 2.1.0": "starting it: job failed"}}
+	v, err := tryOn(t, p, newer, itemDir(t, "notes", siteRecipe))
+	if want := "the scheduled job cron of the site notes fails: the change is failed: starting it: job failed: Reading the notes / They are gone."; err == nil || v == nil || v.Passed || v.Step != "using Notes 2.1.0 revision 3" || v.Reason != want {
+		t.Errorf("a scheduled job that fails: %+v, %v", v, err)
+	}
+	if last := p.did[len(p.did)-2:]; !strings.HasPrefix(last[0], "check ") || last[1] != `run the job "cron"` {
+		t.Errorf("the panel did %q", p.did)
 	}
 	// A new item has no earlier version, so its own install is what fails.
 	// The first two are waited for until their time is up.

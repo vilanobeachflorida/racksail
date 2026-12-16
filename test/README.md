@@ -196,7 +196,9 @@ After each install and upgrade, which end with the recipe's health checks, it wa
 
 A database server is used too, since being well says little about it: on the server it installed, the harness makes a database with its user for an account, imports a file with a table, a view, a function, a trigger and, for MySQL's family, an event, and reads and changes the data as that user, over the server's socket and its port. It restores a dump, imports an export, restarts the server and moves it to its engine's next version, when there is one, and looks at the data after each. Another user of the system must not get in as the server's administrator.
 
-How it went is in the logs as `app.json`: whether the item passed, and what it failed at and why, with the end of the container's output. A run that fails before the item is tried, as when the server doesn't boot, writes none, since that says nothing about the item. The containers and their output are in `containers.json` and `container-logs.txt`. The updates workflow tries every new version this way before the catalog offers it.
+A website's scheduled jobs, its framework's included, are run once each, as the panel's **Run now** does. Most run once an hour or less often, so the trial would be over before the first of them, and a site answers its visitors just as well while one fails.
+
+How it went is in the logs as `app.json`: whether the item passed, and what it failed at and why, with the end of what the container or the job printed. A run that fails before the item is tried, as when the server doesn't boot, writes none, since that says nothing about the item. The containers and their output are in `containers.json` and `container-logs.txt`. The updates workflow tries every new version this way before the catalog offers it.
 
 ## Rules
 
