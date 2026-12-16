@@ -138,6 +138,48 @@ func TestPHPRunsWithoutTheMemoryItsSandboxRefuses(t *testing.T) {
 	}
 }
 
+// A program with PHP in its first line, as most of those Composer puts in
+// vendor/bin have, runs with the php it finds in its path. That is the
+// site's own, not the system's, which is the newest version installed. A
+// build of PHP brings its own along.
+func TestProgramsFindTheSitesPHP(t *testing.T) {
+	for _, tc := range []struct {
+		stack   Stack
+		runtime RuntimeRef
+		php     string
+	}{
+		{StackPHP, RuntimeRef{Version: "8.2"}, "/usr/bin/php8.2"},
+		{StackApache, RuntimeRef{Version: "7.4"}, "/usr/bin/php7.4"},
+		{StackPHP, RuntimeRef{Build: "0123456789abcdef"}, ""},
+	} {
+		c := configFor(t, testID(54), SiteSpec{Name: "shop", Stack: tc.stack, Runtime: tc.runtime}, SiteStatus{})
+		out, err := renderSite(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir, _, _ := strings.Cut(c.Env["PATH"], ":")
+		if run := sandboxRun(c, SiteSpec{}); run.Env["PATH"] != c.Env["PATH"] {
+			t.Errorf("%+v: builds look for programs in %s, the site in %s", tc.runtime, run.Env["PATH"], c.Env["PATH"])
+		}
+		i := slices.IndexFunc(out.Files, func(f renderedFile) bool { return path.Base(f.Path) == "php" })
+		if tc.php == "" {
+			if dir != path.Join(c.Runtime.Dir, "bin") || i >= 0 {
+				t.Errorf("%+v: the path starts with %s, and the site has a php of its own: %v", tc.runtime, dir, i >= 0)
+			}
+			continue
+		}
+		if i < 0 {
+			t.Errorf("%+v: the site has no php of its own", tc.runtime)
+			continue
+		}
+		f := out.Files[i]
+		if path.Dir(f.Path) != dir || f.Mode != 0o750 || f.Group != c.Account || !strings.HasPrefix(string(f.Content), "#!/bin/sh\n") ||
+			!strings.HasSuffix(string(f.Content), "\nexec "+tc.php+" \"$@\"\n") {
+			t.Errorf("%+v: the path is %s, and %s (%o, %s) is\n%s", tc.runtime, c.Env["PATH"], f.Path, f.Mode, f.Group, f.Content)
+		}
+	}
+}
+
 // Drush is a shell script, which finds the site's PHP in its path and which
 // PHP would print instead of running.
 func TestDrushRunsAsItComes(t *testing.T) {
@@ -298,6 +340,13 @@ func TestPreviewsHaveTheirOwnPHPSettings(t *testing.T) {
 		}
 		if ini := e.file(t, path.Join(dir, sandboxINI)); !strings.Contains(ini, "pcre.jit = 0") {
 			t.Errorf("%s: %s", dir, ini)
+		}
+		bin := path.Join(configDirOf(id), "bin")
+		if env := e.file(t, path.Join(configDirOf(id), "env")); !strings.Contains(env, "PATH=\""+bin+":") && !strings.Contains(env, "PATH="+bin+":") {
+			t.Errorf("%s doesn't come first in the path of %s:\n%s", bin, id, env)
+		}
+		if php := e.file(t, path.Join(bin, "php")); !strings.Contains(php, "\nexec /usr/bin/php8.4 ") {
+			t.Errorf("%s/php: %s", bin, php)
 		}
 	}
 }

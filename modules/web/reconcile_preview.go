@@ -54,6 +54,9 @@ func previewConfig(parent *siteConfig, p *store.Object[PreviewSpec, PreviewStatu
 	if c.Env[phpScanVar] == parent.phpScanDirs() {
 		c.Env[phpScanVar] = c.phpScanDirs()
 	}
+	if c.Env["PATH"] == pathEnv(parent) {
+		c.Env["PATH"] = pathEnv(&c)
+	}
 	c.Processes = nil
 	for _, proc := range parent.Processes {
 		if proc.Type == ProcessWeb {

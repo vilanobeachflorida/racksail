@@ -87,13 +87,7 @@ func (c *siteConfig) resolveArgv(words []string) []string {
 		return nil
 	}
 	prog, rest := words[0], words[1:]
-	php := "/usr/bin/php"
-	if c.Runtime != nil && c.Runtime.Name == RuntimePHP {
-		php = "/usr/bin/php" + c.Runtime.Version
-		if c.Runtime.Build != "" {
-			php = path.Join(c.Runtime.Dir, "bin", "php")
-		}
-	}
+	php := c.phpProgram()
 	tool := func(name, file string) string {
 		if t := c.Tools[name]; t != nil {
 			return path.Join(t.Dir, file)
@@ -191,6 +185,9 @@ func renderSite(c *siteConfig) (*rendered, error) {
 		)
 		if !c.allowsWriteExecute() {
 			r.Files = append(r.Files, renderedFile{Path: path.Join(c.phpIniDir(), sandboxINI), Content: renderSandboxINI(), Mode: 0o640, Group: c.Account})
+		}
+		if c.packagedPHP() {
+			r.Files = append(r.Files, renderedFile{Path: path.Join(c.phpBinDir(), "php"), Content: renderPHPCommand(c), Mode: 0o750, Group: c.Account})
 		}
 	}
 	if !c.Suspended {

@@ -1,7 +1,7 @@
 === file /etc/racksail/generated/web/site_01k70000000000000000000004/env (600, group "")
 # Managed by Racksail. Changes made here are overwritten.
 HOME="/srv/racksail/accounts/acme/sites/old/.home"
-PATH="/opt/racksail/runtimes/composer/2:/usr/local/bin:/usr/bin:/bin"
+PATH="/etc/racksail/generated/web/site_01k70000000000000000000004/bin:/opt/racksail/runtimes/composer/2:/usr/local/bin:/usr/bin:/bin"
 PHP_INI_SCAN_DIR=":/etc/racksail/generated/web/site_01k70000000000000000000004/php.d"
 RACKSAIL_ACCOUNT="acme"
 RACKSAIL_SITE="old"
@@ -102,6 +102,11 @@ opcache.jit = disable
 ; What the site's sandbox doesn't allow.
 [PHP]
 pcre.jit = 0
+
+=== file /etc/racksail/generated/web/site_01k70000000000000000000004/bin/php (750, group "acme")
+#!/bin/sh
+# Managed by Racksail. Changes made here are overwritten.
+exec /usr/bin/php7.4 "$@"
 
 === unit racksail-site-acme-old-proxy.service
 # Managed by Racksail. Changes made here are overwritten.

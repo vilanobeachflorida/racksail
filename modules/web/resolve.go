@@ -424,6 +424,9 @@ func pathEnv(c *siteConfig) string {
 	if c.Runtime != nil {
 		dirs = append(dirs, c.Runtime.Bin...)
 	}
+	if c.packagedPHP() {
+		dirs = append(dirs, c.phpBinDir())
+	}
 	for _, name := range slices.Sorted(maps.Keys(c.Tools)) {
 		dirs = append(dirs, c.Tools[name].Bin...)
 	}

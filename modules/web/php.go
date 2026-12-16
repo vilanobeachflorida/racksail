@@ -81,6 +81,36 @@ func (p *phpConfig) before(line string) bool {
 	return p.Version != "" && newerVersion(line, p.Version)
 }
 
+// packagedPHP reports whether the site's PHP comes from packages, which
+// share the directories of the system's programs, rather than from a build,
+// which has its own.
+func (c *siteConfig) packagedPHP() bool {
+	return c.Runtime != nil && c.Runtime.Name == RuntimePHP && c.Runtime.Build == ""
+}
+
+// phpProgram is the PHP a site's commands run with: its own, or the
+// server's for a site of another kind.
+func (c *siteConfig) phpProgram() string {
+	switch {
+	case c.packagedPHP():
+		return "/usr/bin/php" + c.Runtime.Version
+	case c.Runtime != nil && c.Runtime.Name == RuntimePHP:
+		return path.Join(c.Runtime.Dir, "bin", "php")
+	}
+	return "/usr/bin/php"
+}
+
+// phpBinDir comes first in the path of a site whose PHP comes from
+// packages. The php in it is the site's: the system's is the newest version
+// installed, whichever the site uses, and it's what a program with PHP in
+// its first line runs with, such as those Composer puts in vendor/bin.
+func (c *siteConfig) phpBinDir() string { return path.Join(c.ConfigDir, "bin") }
+
+// renderPHPCommand renders the php in phpBinDir.
+func renderPHPCommand(c *siteConfig) []byte {
+	return []byte("#!/bin/sh\n" + system.GeneratedHeader + "\nexec " + c.phpProgram() + " \"$@\"\n")
+}
+
 // phpScanVar names the directories PHP reads ini files from after its
 // php.ini.
 const phpScanVar = "PHP_INI_SCAN_DIR"

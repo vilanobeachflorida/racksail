@@ -25,13 +25,7 @@ import (
 // the paths that depend on where they run.
 func programsOf(c *siteConfig) map[string][]string {
 	out := map[string][]string{}
-	php := "/usr/bin/php"
-	if c.Runtime != nil && c.Runtime.Name == RuntimePHP {
-		php = "/usr/bin/php" + c.Runtime.Version
-		if c.Runtime.Build != "" {
-			php = path.Join(c.Runtime.Dir, "bin", "php")
-		}
-	}
+	php := c.phpProgram()
 	tool := func(name, file string) string {
 		if t := c.Tools[name]; t != nil {
 			return path.Join(t.Dir, file)
