@@ -73,7 +73,7 @@ resources:
       env:
         MEILI_NO_ANALYTICS: "true"
         # A newer Meilisearch takes over the index of the one before.
-        MEILI_EXPERIMENTAL_DUMPLESS_UPGRADE: "true"
+        MEILI_UPGRADE_DB: "true"
       secretEnv: "MEILI_MASTER_KEY=${inputs.searchKey}"
       secretEnvNames: [MEILI_MASTER_KEY]
       volumes:
