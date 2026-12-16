@@ -602,7 +602,9 @@ describe("the marketplace's screens", () => {
     expect(await screen.findByText("This isn't an Ed25519 public key.")).toBeInTheDocument();
     await userEvent.clear(key);
     await userEvent.type(key, `# beta\n${officialKey}`);
-    expect(await screen.findAllByText((await fingerprint(officialKey)) ?? "-")).toHaveLength(2);
+    // The list shows the same fingerprint already, so one of them is no sign of the form's.
+    const shown = (await fingerprint(officialKey)) ?? "-";
+    await waitFor(() => expect(screen.getAllByText(shown)).toHaveLength(2));
     expect(screen.queryByText("This isn't an Ed25519 public key.")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     await waitFor(() =>
