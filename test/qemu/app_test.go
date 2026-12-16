@@ -194,8 +194,8 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.did = append(p.did, strings.TrimPrefix(what, "POST ")+" "+text(body))
 		done(`"changes":[]`)
 	case "POST /core/accounts/open":
-		p.did = append(p.did, "open an account")
-		fmt.Fprint(w, `{"changeSet":{"id":"chg_1","state":"applied","changes":[{"op":"create","kind":"core.account","id":"acct_trial"}]}}`)
+		p.did = append(p.did, "open an account "+text(body))
+		fmt.Fprint(w, `{"changeSet":{"id":"chg_1","state":"applied","changes":[{"op":"create","kind":"core.account","id":"acct_acme"}]}}`)
 	case "POST /core/catalogs":
 		spec := body["spec"].(map[string]any)
 		p.url = spec["url"].(string)
@@ -383,9 +383,9 @@ func TestTryingAnItemWithAWebsite(t *testing.T) {
 		t.Errorf("verdict = %+v, %v", v, err)
 	}
 	want := []string{
-		"turn on web", "turn on databases", "open an account",
+		"turn on web", "turn on databases", `open an account {"name":"Acme","slug":"acme"}`,
 		`/databases/servers {"id":"dbserver_01kbg000000000000000000mdb","spec":{"engine":"mariadb","name":"trial1"}}`,
-		`install 2.0.0 {"id":"acct_trial","level":"account"} {"databaseServer":"dbserver_01kbg000000000000000000mdb","domain":"notes.example.test"}`, "check installations",
+		`install 2.0.0 {"id":"acct_acme","level":"account"} {"databaseServer":"dbserver_01kbg000000000000000000mdb","domain":"notes.example.test"}`, "check installations",
 		`uninstall {"keepData":false}`,
 	}
 	if !slices.Equal(p.did, want) {

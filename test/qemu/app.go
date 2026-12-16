@@ -270,8 +270,10 @@ func prepareApp(ctx context.Context, p *session, s SSH, catalog *trialCatalog, i
 		return nil, fmt.Errorf("adding the catalog: %w", err)
 	}
 	if it.forAccount() {
+		// The install tests name databases after this account, as names on a
+		// shared database server start with their account's.
 		var opened struct{ ChangeSet changeSet }
-		if err := p.call(ctx, http.MethodPost, "/core/accounts/open", map[string]string{"slug": "trial", "name": "Trial"}, &opened); err != nil {
+		if err := p.call(ctx, http.MethodPost, "/core/accounts/open", map[string]string{"slug": "acme", "name": "Acme"}, &opened); err != nil {
 			return nil, fmt.Errorf("opening an account: %w", err)
 		}
 		if err := p.applied(ctx, opened.ChangeSet, every); err != nil {
