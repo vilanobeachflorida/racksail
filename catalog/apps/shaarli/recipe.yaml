@@ -73,8 +73,11 @@ resources:
       volumes:
         - {name: data, path: /var/www/shaarli/data}
         - {name: cache, path: /var/www/shaarli/cache, excludeFromBackups: true}
+      # Until it is set up, every page leads to its first one, which makes sure
+      # that the visitor brings back the cookie it gave and starts over if
+      # not. wget keeps no cookies, so the check brings one of its own.
       healthCheck:
-        shell: wget -q -O /dev/null http://127.0.0.1/open-search || exit 1
+        shell: "wget -q -O /dev/null --header 'Cookie: shaarli=healthcheck' http://127.0.0.1/open-search || exit 1"
         intervalSeconds: 30
         timeoutSeconds: 10
         retries: 5
