@@ -416,6 +416,19 @@ func (te *testEnv) destination(t *testing.T, name string) *store.Object[Destinat
 	return d
 }
 
+// idleQueue waits until the reconcile queue has nothing to do but what
+// waits for a later time, as a retry does. A destination that was just made
+// or moved to another key may be in it again, as the backup key's count of
+// its destinations asks for those it doesn't find on it yet, and that would
+// make a repository in the place of one a test takes away.
+func (te *testEnv) idleQueue(t *testing.T) {
+	t.Helper()
+	eventually(t, "the reconcile queue to have nothing to do", func() bool {
+		st := te.Runner.Stats()
+		return st.Resyncs > 0 && st.Queued == st.Waiting && st.Running == 0
+	})
+}
+
 // policy makes a policy.
 func (te *testEnv) policy(t *testing.T, spec PolicySpec) *store.Object[PolicySpec, PolicyStatus] {
 	t.Helper()

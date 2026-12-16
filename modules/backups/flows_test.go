@@ -257,6 +257,7 @@ func TestDestinationAwayThroughTwoKeyCeremonies(t *testing.T) {
 	// in its place.
 	files := te.Machine.Backend().Files
 	repo, away := localRepository("usb"), localRepository("usb")+"-unplugged"
+	te.idleQueue(t)
 	if err := files.Rename(ctx, repo, away); err != nil {
 		t.Fatal(err)
 	}
@@ -275,6 +276,7 @@ func TestDestinationAwayThroughTwoKeyCeremonies(t *testing.T) {
 	if err != nil || !st.Replacing || st.PendingKeys[usb.ID] != keyFingerprint(first) || len(st.PendingKeys) != 1 {
 		t.Fatalf("the key's state while usb is away = %+v, %v", st, err)
 	}
+	te.idleQueue(t)
 	if err := files.Remove(ctx, repo); err != nil {
 		t.Fatal(err)
 	}
