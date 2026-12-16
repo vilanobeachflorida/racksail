@@ -27,6 +27,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 func init() {
@@ -163,8 +164,9 @@ func register(a huma.API, svc *modules.Services) {
 			if err != nil {
 				return nil, err
 			}
-			e.record(ctx, in.Body, before, after)
-			return &wizardOutput{Body: e.describe(ctx, after)}, nil
+			w := e.describe(ctx, after)
+			e.record(ctx, in.Body, before, w.SetupProgress)
+			return &wizardOutput{Body: w}, nil
 		})
 	})
 
@@ -201,14 +203,17 @@ func fieldPath(base string, i int, field string) string {
 // describe adds what the server is to the progress.
 func (e *extension) describe(ctx context.Context, p SetupProgress) SetupWizard {
 	w := SetupWizard{SetupProgress: p}
+	var stick *system.StickFact
 	if e.svc.Agent != nil {
 		facts, err := agent.GetFacts.Call(ctx, e.svc.Agent, agent.Empty{}, agent.CallOptions{})
 		if err != nil {
 			w.Server.Error = err.Error()
 		} else {
+			stick = facts.Stick
 			w.Server = SetupServer{Hostname: facts.Hostname, FQDN: facts.FQDN, MemoryBytes: facts.MemoryBytes, Arch: facts.Arch, ModelSize: ModelSize(facts.UsableMemory())}
 		}
 	}
+	w.withData(stick)
 	if dir := e.svc.Config.Paths.State; dir != "" {
 		if _, err := os.Stat(filepath.Join(dir, installer.RestoreFile)); err == nil {
 			w.Restore = &SetupRestore{}

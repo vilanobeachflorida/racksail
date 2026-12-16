@@ -213,7 +213,7 @@ func TestRestorePanelState(t *testing.T) {
 	write(system.StateDir+"/"+stateSecrets+"/new/secret", "new")
 	write(system.StateDir+"/"+setupapi.ProgressFile, "the new panel's wizard")
 	archive := StagingDir + "/server-restore/state.tar.gz"
-	marker := ServerRestoreMarker{Snapshot: strings.Repeat("ab", 32), Location: "/mnt/racksail/backups", Time: time.Now().UTC().Truncate(time.Second),
+	marker := &ServerRestoreMarker{Snapshot: strings.Repeat("ab", 32), Location: "/mnt/racksail/backups", Time: time.Now().UTC().Truncate(time.Second),
 		Server: ServerData{Paths: []string{"/srv/racksail/shared"}}}
 
 	write(archive, string(stateArchive(t, map[string]string{stateDatabase: "db", "etc/passwd": "root"})))

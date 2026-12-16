@@ -37,6 +37,9 @@ type USBStickStatus struct {
 	// missing.
 	Data string `json:"data,omitempty" enum:"memory,pool" doc:"Where the server keeps its own data: on a pool, or in memory until one is chosen, which a restart clears"`
 	Pool string `json:"pool,omitempty" doc:"The name of the pool with the server's own data"`
+	// Restored says that the panel's settings came from a copy since the
+	// server started: it is another server again, which lacks its data.
+	Restored bool `json:"restored,omitempty" doc:"Whether a new server has the panel's settings of another one, brought back from a copy. Nothing but its pools is set up until its own data has one."`
 	// PoolID is the pool's resource, when the storage module has it.
 	PoolID   store.ID `json:"poolId,omitempty" doc:"The pool with the server's own data, when the storage module manages it"`
 	Degraded bool     `json:"degraded,omitempty" doc:"Whether that pool lacked a disk when the server started"`
@@ -55,6 +58,13 @@ type USBStickStatus struct {
 	Trial    bool          `json:"trial,omitempty" doc:"Whether the server tries its image for the first time. Unless it works, the server goes back to the one before within fifteen minutes."`
 	Chosen   bool          `json:"chosen,omitempty" doc:"Whether someone picked the image in the menu the stick starts with, so that the next start uses the other one again"`
 	WentBack *usb.WentBack `json:"wentBack,omitempty" doc:"The last image the server went back from"`
+	// CopiedAt is when the stick got its newest copy of the panel's
+	// settings, which the backup key with the fingerprint CopyKey opens.
+	CopiedAt *time.Time `json:"copiedAt,omitempty" doc:"When the stick last got an encrypted copy of the panel's settings, which it does at most once a day"`
+	CopyKey  string     `json:"copyKey,omitempty" doc:"The fingerprint of the backup key that opens that copy" example:"1a2b-3c4d"`
+	// CopyProblem says what keeps the stick from getting copies, such as
+	// that there is no backup key yet.
+	CopyProblem *StickProblem `json:"copyProblem,omitempty" doc:"Why the stick gets no new copies"`
 }
 
 // UseImageInput names the image to put on the stick.
@@ -121,6 +131,7 @@ var (
 	ErrDamaged   = i18n.Define("stick.server_damaged", http.StatusConflict, "The settings of the server whose data is on the pool {pool} are missing or damaged, so it can't be brought back.")
 	ErrOlder     = i18n.Define("stick.server_newer", http.StatusConflict, "The server {server} used Racksail {version} last, which is newer than the one on this stick. Write a stick with that version or a newer one.")
 	ErrHasData   = i18n.Define("stick.has_data", http.StatusConflict, "This server keeps its own data already. Only a new one can become the server it was before.")
+	ErrNoCopy    = i18n.Define("stick.no_copy", http.StatusConflict, "There is no copy of a panel's settings to bring back. Upload one first.")
 	ErrNotKept   = i18n.Define("stick.not_kept", http.StatusConflict, "Choose a pool for the server's own data first. Until then a restart forgets everything.")
 	ErrNoOther   = i18n.Define("stick.no_other_image", http.StatusConflict, "The stick has no other image to go back to.")
 	ErrNotPicked = i18n.Define("stick.not_picked", http.StatusConflict, "The stick starts the image {image} from now on already.")
@@ -154,6 +165,11 @@ var Kind = store.Define[USBStickSpec, USBStickStatus](store.KindInfo{
 		Description: "Downloads what the stick lacks of the image, checks it, and writes it to the stick beside the one the server runs. Nothing changes until the server " +
 			"restarts: it tries the new image then, and goes back to the one before by itself if it doesn't work.",
 		Risk: store.RiskMedium, Input: UseImageInput{}, Output: NextImage{}, Long: true, Past: "image_installed",
+	}, {
+		Name: "restart", Title: "Restart the server", ChangeTitle: "Restart the server", Summary: "Restart the server, into the new image if the stick has one",
+		Description: "Restarts the server, which takes a minute or two. Everything it serves stops until then. With a new image on the stick it tries that one, and goes back to " +
+			"the one before by itself if it doesn't work.",
+		Risk: store.RiskHigh, Past: "restarting",
 	}, {
 		Name: "go_back", Title: "Go back to the image before", ChangeTitle: "Go back to the system image before", Summary: "Restart the server into the other image on the stick",
 		Description: "Has the stick start the image before the one the server runs, and restarts the server into it. When that image has an earlier Racksail, the panel's own " +

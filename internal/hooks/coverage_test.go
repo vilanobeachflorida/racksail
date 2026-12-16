@@ -47,6 +47,8 @@ var outsidePipeline = map[string]string{
 	"keepVmsUpload":        "puts an upload for import together in its owner's imports directory; a machine is made from the file when its vms.machine resource is created, through the pipeline",
 	"openMailWebmail":      "signs the caller in to a mailbox's webmail with a token that expires; nothing Racksail manages changes, and the audit log records it",
 	"setUSBStickLogin":     "sets the login that administers a server running from a USB stick, with its password, a credential, as the installer does; the audit log records it",
+	"uploadUSBStickCopy":   "keeps an encrypted copy of a panel's settings until it is restored; nothing Racksail manages changes",
+	"restoreUSBStickCopy":  "puts another panel's whole state in the place of this one's, as restoring a server does, with the key that opens it, a credential; the panel restarts",
 	"enrollStorageZFSKey":  "asks the firmware to enroll the key ZFS's module is signed with, at the next start, with a one-time password, a credential; the audit log records it",
 	"renewEdgeCertificate": "has the edge renew a certificate it obtains and renews on its own anyway, ahead of its schedule; nothing Racksail manages changes, and the audit log records it",
 	"saveSetupWizard":      "marks the setup wizard's steps, which only say how far the wizard got; each step's settings go through the pipeline, and the audit log records each save",

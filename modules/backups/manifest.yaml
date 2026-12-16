@@ -48,7 +48,7 @@ upstream:
     downloadMB: 10
     diskMB: 28
 capabilities:
-  provides: [backups.snapshots, monitoring.targets]
+  provides: [backups.snapshots, backups.panel-copies, monitoring.targets]
   needs: [core.data]
 settings:
   type: object

@@ -287,9 +287,10 @@ func (f *facts) Facts(ctx context.Context) (system.MachineFacts, error) {
 				Mount string `json:"mount"`
 			} `json:"pool"`
 			Degraded bool `json:"degraded"`
+			Restored bool `json:"restored"`
 		}
 		if err := json.Unmarshal([]byte(f.read(system.StickStateFile)), &state); err == nil {
-			stick.Phase, stick.Pool, stick.Degraded = state.Phase, state.Pool.Name, state.Degraded
+			stick.Phase, stick.Pool, stick.Degraded, stick.Restored = state.Phase, state.Pool.Name, state.Degraded, state.Restored
 			stick.Place = cmp.Or(state.Pool.Mount, state.Pool.Name)
 		}
 		facts.Stick = &stick

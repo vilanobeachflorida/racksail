@@ -1,6 +1,7 @@
 // Package stickapi adds to the API what a server that runs from a USB stick
 // needs besides its kind's generated operations: the pools its own data
-// could go on, and the login of whoever administers it.
+// could go on, the login of whoever administers it, and the encrypted
+// copies of the panel's settings.
 package stickapi
 
 import (
@@ -19,6 +20,7 @@ import (
 
 func init() {
 	api.RegisterExtension(api.Extension{Name: "usb-stick", Operations: register})
+	api.RegisterExtension(api.Extension{Name: "usb-stick-copies", Operations: registerCopies})
 }
 
 const base = api.Prefix + "/core/usb-stick"

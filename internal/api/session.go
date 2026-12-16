@@ -14,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/stick"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -94,6 +95,8 @@ type Session struct {
 	// Accounts are the accounts the person's grants name, for switching
 	// between them.
 	Accounts []SessionAccount `json:"accounts" doc:"The accounts the person's grants name, for switching between them"`
+	// USBStick is empty on a server with a system disk.
+	USBStick string `json:"usbStick,omitempty" enum:"memory,pool" doc:"On a server that runs from a USB stick, where it keeps its own data: on a pool, or in memory until one is chosen, which a restart clears. Left out for people who can't see the stick."`
 	// Dev says the panel is racksail dev, which signs everyone in.
 	Dev bool `json:"dev,omitempty" doc:"Whether this is racksail dev, which signs everyone in as its developer"`
 	// Theme is how the panel looks for the person beyond Racksail's own
@@ -347,6 +350,13 @@ func (s *Server) session(ctx context.Context, actor *auth.Actor) (Session, error
 	}
 	if actor.Type == auth.ActorToken {
 		doc.Token = &SessionToken{ID: actor.ID, Name: actor.Name}
+	}
+	if st := s.opts.Services.Stick; st != nil && allowed(ctx, s.authorizer(), ReadPermission(stick.Kind.Name()), auth.Target{Scope: store.ServerScope()}) == nil {
+		data, err := st.Data(ctx)
+		if err != nil {
+			return doc, err
+		}
+		doc.USBStick = data
 	}
 	id := s.opts.Identity
 	if id == nil {

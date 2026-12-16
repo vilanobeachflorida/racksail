@@ -133,15 +133,29 @@ func startedFromStick(f system.MachineFacts, stateDir string) bool {
 // a system disk still has everything, and nothing happens there.
 func setUpAgain(ctx context.Context, client agent.Client, facts func(context.Context) (system.MachineFacts, error), manager *modules.Manager, runner *reconcile.Runner, stateDir string, log *slog.Logger) error {
 	f, err := facts(ctx)
-	if err != nil || !startedFromStick(f, stateDir) {
+	if err != nil {
 		return err
+	}
+	restored := f.Stick != nil && f.Stick.Restored
+	if !restored && !startedFromStick(f, stateDir) {
+		return nil
 	}
 	if err := manager.Load(ctx); err != nil {
 		return err
 	}
-	log.Info("the server started from its USB stick, so everything is set up again", "image", f.Stick.Image)
+	if restored {
+		// Apps and their data would fill the server's memory. Once its own
+		// data has a pool the server restarts, and sets everything up there.
+		log.Info("the settings of another server are back, and all but its pools waits until this one's own data has a pool")
+		runner.OnlyPools = true
+	} else {
+		log.Info("the server started from its USB stick, so everything is set up again", "image", f.Stick.Image)
+	}
 	runner.SetUp(ctx, reconcile.TurnPools)
 	runner.SetUp(ctx, reconcile.TurnUnions)
+	if restored {
+		return nil
+	}
 	if _, image := lastSetUp(stateDir); image != "" && image != f.Stick.Image {
 		// The package lists on the pool are from the time of the image
 		// before. What this one has may be newer than anything they know,

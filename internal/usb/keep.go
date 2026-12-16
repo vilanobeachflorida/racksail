@@ -182,14 +182,21 @@ func catchUp(ctx context.Context, sys *system.Backend, data string) error {
 		if e.Path == "/etc/machine-id" || strings.HasPrefix(e.Path, accountsDir) || OnPool(e.Path) {
 			continue
 		}
-		if err := apply(ctx, sys, e); err != nil {
-			return fmt.Errorf("putting %s back: %w", e.Path, err)
+		if err := putBack(ctx, sys, e); err != nil {
+			return err
 		}
-		if e.Path == "/etc/hostname" {
-			if _, err := run(ctx, sys, progHostname, "--file", e.Path); err != nil {
-				return err
-			}
-		}
+	}
+	return nil
+}
+
+// putBack applies one entry of the settings to a server that runs.
+func putBack(ctx context.Context, sys *system.Backend, e Entry) error {
+	if err := apply(ctx, sys, e); err != nil {
+		return fmt.Errorf("putting %s back: %w", e.Path, err)
+	}
+	if e.Path == "/etc/hostname" {
+		_, err := run(ctx, sys, progHostname, "--file", e.Path)
+		return err
 	}
 	return nil
 }

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // The wizard's steps, in the order it shows them.
@@ -22,7 +24,11 @@ const (
 	StepStart         = "start"
 )
 
-// StepIDs are the wizard's steps in order.
+// StepData comes before the others on a server that runs from a USB stick,
+// whose own data needs a place before anything else.
+const StepData = "data"
+
+// StepIDs are the wizard's steps in order, on every server.
 var StepIDs = []string{StepProfile, StepName, StepNetwork, StepAssistant, StepBackups, StepNotifications, StepStart}
 
 // SetupStep states.
@@ -46,7 +52,7 @@ type SetupProgress struct {
 
 // SetupStep is one of the wizard's steps.
 type SetupStep struct {
-	ID    string     `json:"id" enum:"profile,name,network,assistant,backups,notifications,start" doc:"The step: profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first thing to set up for each module that is on: a hosting plan, an account, a site, a mail domain, a DNS zone, a virtual machine, an app or a migration, which offers to turn migration on while it's off, or the modules when none of those is on)"`
+	ID    string     `json:"id" enum:"data,profile,name,network,assistant,backups,notifications,start" doc:"The step: data (which pool keeps the server's own data, or which server to bring back; only on a server that runs from a USB stick), profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first thing to set up for each module that is on: a hosting plan, an account, a site, a mail domain, a DNS zone, a virtual machine, an app or a migration, which offers to turn migration on while it's off, or the modules when none of those is on)"`
 	State string     `json:"state" enum:"todo,done,skipped" doc:"todo until someone does or skips it"`
 	At    *time.Time `json:"at,omitempty" doc:"When it was last done or skipped"`
 	By    string     `json:"by,omitempty" doc:"Who did or skipped it"`
@@ -54,13 +60,13 @@ type SetupStep struct {
 
 // SetupProgressChange marks steps and finishes the wizard, or offers it again.
 type SetupProgressChange struct {
-	Steps    []SetupStepChange `json:"steps,omitempty" maxItems:"7" doc:"Steps to mark"`
+	Steps    []SetupStepChange `json:"steps,omitempty" maxItems:"8" doc:"Steps to mark"`
 	Finished *bool             `json:"finished,omitempty" doc:"true finishes the wizard, so the panel stops offering it; false offers it again"`
 }
 
 // SetupStepChange marks one step.
 type SetupStepChange struct {
-	ID    string `json:"id" enum:"profile,name,network,assistant,backups,notifications,start" doc:"The step"`
+	ID    string `json:"id" enum:"data,profile,name,network,assistant,backups,notifications,start" doc:"The step"`
 	State string `json:"state" enum:"todo,done,skipped" doc:"What became of it"`
 }
 
@@ -90,8 +96,8 @@ func (k *keeper) load() (SetupProgress, error) {
 		}
 	}
 	out := saved
-	out.Steps = make([]SetupStep, 0, len(StepIDs))
-	for _, id := range StepIDs {
+	out.Steps = make([]SetupStep, 0, len(StepIDs)+1)
+	for _, id := range append([]string{StepData}, StepIDs...) {
 		step := SetupStep{ID: id, State: StateTodo}
 		if i := slices.IndexFunc(saved.Steps, func(s SetupStep) bool { return s.ID == id }); i >= 0 && validState(saved.Steps[i].State) {
 			step = saved.Steps[i]
@@ -173,4 +179,18 @@ func validState(s string) bool {
 	return s == StateTodo || s == StateDone || s == StateSkipped
 }
 
-func validStep(id string) bool { return slices.Contains(StepIDs, id) }
+func validStep(id string) bool { return id == StepData || slices.Contains(StepIDs, id) }
+
+// withData settles the step with the server's own data: a server with a
+// system disk has none, and it is done once the data is on a pool, whoever
+// put it there.
+func (p *SetupProgress) withData(stick *system.StickFact) {
+	i := slices.IndexFunc(p.Steps, func(s SetupStep) bool { return s.ID == StepData })
+	switch {
+	case i < 0:
+	case stick == nil:
+		p.Steps = slices.Delete(p.Steps, i, i+1)
+	case stick.Phase != system.StickNew && p.Steps[i].State != StateDone:
+		p.Steps[i] = SetupStep{ID: StepData, State: StateDone}
+	}
+}

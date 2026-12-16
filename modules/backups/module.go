@@ -139,11 +139,13 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 }
 
 // Capabilities implements modules.CapabilityProvider: snapshots taken on
-// request before something risky, and what monitoring watches of backups.
+// request before something risky, encrypted copies of the panel's settings,
+// and what monitoring watches of backups.
 func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	m.use(svc)
 	return []capabilities.Provision{
 		capabilities.Snapshots.Provide(&snapshotRequests{m: m}),
+		capabilities.PanelCopies.Provide(panelCopies{m: m}),
 		capabilities.Monitoring.Provide(&monitor{m: m}),
 	}
 }

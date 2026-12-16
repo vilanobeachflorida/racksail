@@ -17630,6 +17630,14 @@
           "hasInput": true
         },
         {
+          "name": "restart",
+          "title": "Restart the server",
+          "summary": "Restart the server, into the new image if the stick has one",
+          "description": "Restarts the server, which takes a minute or two. Everything it serves stops until then. With a new image on the stick it tries that one, and goes back to the one before by itself if it doesn't work.",
+          "risk": "high",
+          "event": "core.usb_stick.restarting"
+        },
+        {
           "name": "go_back",
           "title": "Go back to the image before",
           "summary": "Restart the server into the other image on the stick",
@@ -17658,6 +17666,7 @@
         "core.usb_stick.brought_back",
         "core.usb_stick.checked",
         "core.usb_stick.image_installed",
+        "core.usb_stick.restarting",
         "core.usb_stick.went_back",
         "core.usb_stick.image_kept"
       ],
@@ -17726,6 +17735,29 @@
               "type",
               "status",
               "lastTransitionTime"
+            ],
+            "type": "object"
+          },
+          "StickProblem": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "description": "The stable code of the problem, as an error's",
+                "type": "string"
+              },
+              "message": {
+                "description": "The problem, in English",
+                "type": "string"
+              },
+              "params": {
+                "additionalProperties": {},
+                "description": "What fills in the message in other languages",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
             ],
             "type": "object"
           },
@@ -17848,6 +17880,22 @@
               "null"
             ]
           },
+          "copiedAt": {
+            "description": "When the stick last got an encrypted copy of the panel's settings, which it does at most once a day",
+            "format": "date-time",
+            "type": "string"
+          },
+          "copyKey": {
+            "description": "The fingerprint of the backup key that opens that copy",
+            "examples": [
+              "1a2b-3c4d"
+            ],
+            "type": "string"
+          },
+          "copyProblem": {
+            "$ref": "#/$defs/StickProblem",
+            "description": "Why the stick gets no new copies"
+          },
           "data": {
             "description": "Where the server keeps its own data: on a pool, or in memory until one is chosen, which a restart clears",
             "enum": [
@@ -17926,6 +17974,10 @@
               "1.2.2+20261201"
             ],
             "type": "string"
+          },
+          "restored": {
+            "description": "Whether a new server has the panel's settings of another one, brought back from a copy. Nothing but its pools is set up until its own data has one.",
+            "type": "boolean"
           },
           "trial": {
             "description": "Whether the server tries its image for the first time. Unless it works, the server goes back to the one before within fifteen minutes.",

@@ -73,8 +73,12 @@ type Runner struct {
 	// Rebuilding, when it is set too, comes before the modules' turn: it
 	// gets ready what their packages need.
 	Rebuilding func(ctx context.Context)
-	Log        *slog.Logger
-	Now        func() time.Time
+	// OnlyPools keeps the queue from carrying out anything but pools; what
+	// someone changes is still carried out. It is set on a server whose
+	// settings are back while what they set up has no place to go yet.
+	OnlyPools bool
+	Log       *slog.Logger
+	Now       func() time.Time
 
 	locks  keyLocks
 	limits limits
@@ -233,6 +237,9 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 			return r.purge(ctx, res)
 		}
 		return fmt.Errorf("%s: %w", res.Kind, ErrNoReconciler)
+	}
+	if background && r.OnlyPools && turnOf(rec, res) > TurnUnions {
+		return nil
 	}
 	if wait := r.Registry.held(ctx, r.Store, res); wait != nil {
 		// A gate that couldn't tell, such as one that couldn't read what

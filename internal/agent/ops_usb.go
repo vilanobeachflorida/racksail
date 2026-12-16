@@ -646,6 +646,40 @@ var GoBackToImage = Register(Def[Empty, Result]{
 	},
 })
 
+// RestartServer restarts a server that runs from a stick, which is how it
+// takes a new image.
+var RestartServer = Register(Def[Empty, Result]{
+	Name:    "RestartServer",
+	Summary: "Restart a server that runs from a USB stick",
+	Description: "On a server that runs from a USB stick, restarts it a few seconds later. It tries the new image on the stick then, if there is one. " +
+		"The stick must be plugged in, since the server can't start without it.",
+	Effects: func(Empty) []system.Effect {
+		return []system.Effect{{Type: system.EffectService, Action: "reboot", Target: "machine"}}
+	},
+	Run: func(ctx context.Context, env *Env, _ Empty) (Result, error) {
+		refuse := func(reason string) (Result, error) {
+			return Result{}, ErrConflict.New("op", "RestartServer", "reason", reason)
+		}
+		st, ok, err := usb.ReadState(ctx, env.System.Files)
+		if err != nil {
+			return Result{}, err
+		}
+		if !ok {
+			return refuse("this server runs from a disk")
+		}
+		if stick, err := usb.Open(env.System, st.Stick); err != nil {
+			return Result{}, err
+		} else if !stick.Present(ctx) {
+			return refuse("the USB stick isn't plugged in")
+		}
+		effect := system.Effect{Type: system.EffectService, Action: "reboot", Target: "machine"}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), soon(ctx, env.System, "racksail-usb-restart", "reboot")
+	},
+})
+
 // StayOnImage has the stick start the image that someone picked in its
 // menu from now on.
 var StayOnImage = Register(Def[Empty, Result]{

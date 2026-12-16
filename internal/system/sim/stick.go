@@ -30,6 +30,7 @@ const (
 func init() {
 	RegisterProgram("/usr/bin/du", duProgram)
 	RegisterProgram("/usr/bin/systemctl", unitsProgram)
+	RegisterProgram("/usr/bin/hostname", hostnameProgram)
 	RegisterProgram("/usr/bin/mount", mountProgram)
 	RegisterProgram("/usr/bin/umount", mountProgram)
 	RegisterProgram("/usr/sbin/useradd", userProgram)
@@ -84,6 +85,24 @@ func unitsProgram(ctx context.Context, m *Machine, cmd system.Command) (system.O
 			m.stopUnit(name)
 		}
 	}
+	m.changed()
+	return system.Output{}, nil
+}
+
+// hostnameProgram gives a running server the name in a file.
+func hostnameProgram(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
+	if len(cmd.Args) != 2 || cmd.Args[0] != "--file" {
+		return exitWith(1, "hostname: the simulated machine doesn't know %s", strings.Join(cmd.Args, " "))
+	}
+	if err := m.lock(ctx); err != nil {
+		return system.Output{}, err
+	}
+	defer m.mu.Unlock()
+	n := m.files[cmd.Args[1]]
+	if n == nil {
+		return exitWith(1, "hostname: can't open %s", cmd.Args[1])
+	}
+	m.hostname = strings.TrimSpace(string(n.data))
 	m.changed()
 	return system.Output{}, nil
 }
@@ -330,7 +349,7 @@ func (m *Machine) becomeOther() error {
 	}
 	newest := ""
 	for p := range m.files {
-		if path.Dir(p) == usb.StickDir+"/settings" {
+		if path.Dir(p) == usb.StickDir+"/settings" && path.Ext(p) == ".tar" {
 			newest = max(newest, p)
 		}
 	}
@@ -576,7 +595,7 @@ func (m *Machine) stickFact() *system.StickFact {
 	if n, ok := m.files[system.StickStateFile]; ok {
 		var st usb.State
 		if json.Unmarshal(n.data, &st) == nil {
-			fact.Phase, fact.Degraded = st.Phase, st.Degraded
+			fact.Phase, fact.Degraded, fact.Restored = st.Phase, st.Degraded, st.Restored
 			if st.Pool != nil {
 				fact.Pool, fact.Place = st.Pool.Name, st.Pool.MountName()
 			}

@@ -226,7 +226,7 @@ func (m *Module) runServerRestore(ctx context.Context, job *jobs.Job, raw json.R
 	r.Log(slog.LevelWarn, "The panel restarts with the restored server's settings and people; sign in as one of them")
 	if _, err := RestorePanelState.Call(ctx, svc.Agent, PanelStateInput{
 		Archive: staging + panel,
-		Marker:  ServerRestoreMarker{Snapshot: b.Snapshot, Location: display(src.Destination), Time: b.Time, Started: m.clock(), Server: data},
+		Marker:  &ServerRestoreMarker{Snapshot: b.Snapshot, Location: display(src.Destination), Time: b.Time, Started: m.clock(), Server: data},
 	}, agent.CallOptions{}); err != nil {
 		return nil, err
 	}

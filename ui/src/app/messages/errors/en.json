@@ -223,6 +223,7 @@
   "error.stick.away": "The USB stick isn't plugged in. Plug it in first.",
   "error.stick.has_data": "This server keeps its own data already. Only a new one can become the server it was before.",
   "error.stick.login": "The login needs a password or an SSH key to sign in with.",
+  "error.stick.no_copy": "There is no copy of a panel's settings to bring back. Upload one first.",
   "error.stick.no_pool": "There is no such pool on this server.",
   "error.stick.no_server": "The pool {pool} has no data of a server that ran from a USB stick.",
   "error.stick.no_storage": "Turn the storage module on first. It makes the pool the server keeps its own data on.",

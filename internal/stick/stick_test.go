@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -32,6 +33,9 @@ type panel struct {
 	t       *testing.T
 	service *stick.Service
 	images  *releases
+	copier  *copier
+	// state is the panel's state directory.
+	state string
 	// broken is what is wrong with the panel itself.
 	broken error
 	now    time.Time
@@ -39,9 +43,10 @@ type panel struct {
 
 func newPanel(t *testing.T, server sim.Options) *panel {
 	t.Helper()
-	p := &panel{t: t, images: &releases{t: t}, now: time.Now()}
+	p := &panel{t: t, images: &releases{t: t}, copier: &copier{key: "1a2b-3c4d", settings: "of this server"}, state: t.TempDir(), now: time.Now()}
 	p.Env = modulestest.New(t, modulestest.Options{
 		Machine: sim.New(server), Kinds: []store.Kind{stick.Kind},
+		Capabilities: map[string][]capabilities.Provision{"backups": {capabilities.PanelCopies.Provide(p.copier)}},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
 			p.service = stick.New(stick.Options{
 				Store: svc.Store, Agent: svc.Agent, Capabilities: svc.Capabilities, Events: svc.Events, Audit: svc.Audit,
@@ -52,7 +57,7 @@ func newPanel(t *testing.T, server sim.Options) *panel {
 					return svc.Pipeline.Submit(ctx, req)
 				},
 				HashPassword: installer.HashPassword, Images: p.images, Healthy: func(context.Context) error { return p.broken },
-				Now: func() time.Time { return p.now },
+				StateDir: p.state, Now: func() time.Time { return p.now },
 			})
 			return []reconcile.Reconciler{p.service.Reconciler()}
 		},

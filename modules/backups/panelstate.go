@@ -21,6 +21,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // A backup of the server holds the panel's own state beside its data: a
@@ -86,6 +87,10 @@ const (
 	// is the setup API's ProgressFile, named here rather than imported so
 	// that linking backups doesn't add the wizard's operations to the API.
 	stateSetup = "setup.json"
+	// stateStick is what the USB stick of a server that runs from one keeps
+	// of it, its name, network, keys and login, so that another stick can
+	// make the same server. Only such servers have it.
+	stateStick = "stick.tar"
 )
 
 // panelStater writes a copy of the panel's state.
@@ -180,13 +185,29 @@ func (p livePanel) Save(ctx context.Context, w io.Writer) error {
 			}
 		}
 	}
+	addData := func(name string, data []byte) error {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(data)), ModTime: time.Now().UTC(), Format: tar.FormatPAX}); err != nil {
+			return err
+		}
+		_, err := tw.Write(data)
+		return err
+	}
 	if p.agent != nil {
 		if cred, err := agent.UnsealCredential.Call(ctx, p.agent, agent.CredentialInput{Name: secrets.CredentialName}, agent.CallOptions{}); err == nil && len(cred.Value) > 0 {
-			if err := tw.WriteHeader(&tar.Header{Name: stateCredential, Mode: 0o600, Size: int64(len(cred.Value)), ModTime: time.Now().UTC(), Format: tar.FormatPAX}); err != nil {
+			if err := addData(stateCredential, cred.Value); err != nil {
 				return err
 			}
-			if _, err := tw.Write(cred.Value); err != nil {
-				return err
+		}
+		facts, err := agent.GetFacts.Call(ctx, p.agent, agent.Empty{}, agent.CallOptions{})
+		if err == nil && facts.Stick != nil {
+			kept, err := agent.ReadStickSettings.Call(ctx, p.agent, agent.Empty{}, agent.CallOptions{})
+			if err != nil {
+				return fmt.Errorf("reading what the USB stick keeps: %w", err)
+			}
+			if len(kept.Packed) > 0 {
+				if err := addData(stateStick, kept.Packed); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -258,14 +279,18 @@ type PanelStateInput struct {
 	// Archive is the panel's state as a backup holds it, restored into the
 	// backups' staging.
 	Archive string `json:"archive" doc:"The panel's state as a backup of the server holds it, restored into the backups' staging"`
-	// Marker is what the restored panel finishes the restore with.
-	Marker ServerRestoreMarker `json:"marker" doc:"What the restored panel finishes the restore with"`
+	// Marker is what the restored panel finishes the restore with; there
+	// is none when the archive comes without a backup of any data.
+	Marker *ServerRestoreMarker `json:"marker,omitempty" doc:"What the restored panel finishes the restore with; left out when the panel's state is all there is to restore"`
 }
 
 // Validate implements agent.Input.
 func (in PanelStateInput) Validate() error {
 	if !strings.HasPrefix(in.Archive, StagingDir+"/") || path.Clean(in.Archive) != in.Archive || path.Base(in.Archive) != "state.tar.gz" {
 		return fmt.Errorf("the panel's state comes from a restore in %s", StagingDir)
+	}
+	if in.Marker == nil {
+		return nil
 	}
 	if !snapshotIDPattern.MatchString(in.Marker.Snapshot) || len(in.Marker.Location) > 1024 || !printable(in.Marker.Location) {
 		return fmt.Errorf("the restore's marker names no backup")
@@ -326,11 +351,18 @@ var RestorePanelState = agent.Register(agent.Def[PanelStateInput, agent.Result]{
 		if err := checkRestoredState(ctx, work); err != nil {
 			return agent.Result{}, err
 		}
-		marker, err := json.Marshal(in.Marker)
-		if err != nil {
-			return agent.Result{}, err
+		if in.Marker == nil {
+			err = work.Remove(ctx, markerFile)
+			if errors.Is(err, system.ErrNotFound) {
+				err = nil
+			}
+		} else {
+			var marker []byte
+			if marker, err = json.Marshal(in.Marker); err == nil {
+				err = work.WriteFile(ctx, markerFile, marker, 0o600, system.Owner{})
+			}
 		}
-		if err := work.WriteFile(ctx, markerFile, marker, 0o600, system.Owner{}); err != nil {
+		if err != nil {
 			return agent.Result{}, err
 		}
 		// The panel that asked is stopped by what follows, so the swap
@@ -362,7 +394,7 @@ func checkRestoredState(ctx context.Context, work system.Files) error {
 	}
 	for _, e := range entries {
 		switch name := path.Base(e.Path); {
-		case name == stateDatabase || name == stateKeyFile || name == stateCredential || name == stateSetup:
+		case name == stateDatabase || name == stateKeyFile || name == stateCredential || name == stateSetup || name == stateStick:
 			if !e.Mode.IsRegular() {
 				return ErrServerRestore.New("reason", name+" isn't a file")
 			}
@@ -488,5 +520,30 @@ func placePanelState(ctx context.Context, env *agent.Env) error {
 			return err
 		}
 	}
+	if err := placeStickSettings(ctx, env, restored); err != nil {
+		return err
+	}
 	return restored.RemoveAll(ctx, restoredState)
+}
+
+// placeStickSettings gives a new server that runs from a USB stick what the
+// stick of the restored one kept, if that ran from one too. No other server
+// takes it.
+func placeStickSettings(ctx context.Context, env *agent.Env, restored system.Files) error {
+	isNew, err := usb.NoteRestored(ctx, env.System.Files)
+	if err != nil || !isNew {
+		return err
+	}
+	packed, err := restored.ReadFile(ctx, restoredState+"/"+stateStick, 64<<20)
+	if errors.Is(err, system.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return usb.TakeSettings(ctx, env.System, packed, func(msg string) {
+		if env.Log != nil {
+			env.Log.Info(msg)
+		}
+	})
 }

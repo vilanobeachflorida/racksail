@@ -30,6 +30,8 @@ type Options struct {
 	Submit func(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error)
 	Events events.Bus
 	Audit  events.AuditLog
+	// StateDir is the panel's state directory.
+	StateDir string
 	// HashPassword makes of a password what a login's is kept as in
 	// /etc/shadow, as the installer does.
 	HashPassword func(password string) (string, error)
@@ -49,6 +51,10 @@ type Service struct {
 	// checked and queued are when Run last looked for an image and asked
 	// for one to be installed.
 	checked, queued time.Time
+	// listed says that Run has looked for copies of the panel's settings on
+	// the stick, and copied is when it last tried to put one there.
+	listed bool
+	copied time.Time
 }
 
 // New builds a Service.
@@ -113,12 +119,23 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
+// Data says where the server keeps its own data: DataMemory, DataPool, or
+// nothing on a server with a system disk.
+func (s *Service) Data(ctx context.Context) (string, error) {
+	obj, err := s.get(ctx)
+	if err != nil || obj == nil {
+		return "", err
+	}
+	return obj.Status.Data, nil
+}
+
 func (s *Service) turn(ctx context.Context) {
 	if err := s.Refresh(ctx); err != nil && ctx.Err() == nil {
 		s.opts.Logger.Warn("looking at the USB stick", "error", err)
 	}
 	s.prove(ctx)
 	s.follow(ctx)
+	s.keepCopy(ctx)
 }
 
 // Refresh looks at the stick now, and notes and announces what changed.
@@ -134,9 +151,11 @@ func (s *Service) Refresh(ctx context.Context) error {
 }
 
 // over takes over from the status before what a look at the stick doesn't
-// say: which image there is to install.
+// say: which image there is to install, and what it has of the panel's
+// settings.
 func (st USBStickStatus) over(was USBStickStatus) USBStickStatus {
 	st.Status, st.Available, st.CheckedAt, st.CheckError = was.Status, was.Available, was.CheckedAt, was.CheckError
+	st.CopiedAt, st.CopyKey, st.CopyProblem = was.CopiedAt, was.CopyKey, was.CopyProblem
 	// What is on the stick, or runs, needs no installing any more.
 	if a := st.Available; a != nil && (a.Version == st.Image || a.Version == st.Next) {
 		st.Available = nil
@@ -151,7 +170,7 @@ func (s *Service) look(ctx context.Context) (USBStickStatus, error) {
 		return USBStickStatus{}, err
 	}
 	out := USBStickStatus{
-		Image: st.Image, Data: dataOf(st.Phase), Degraded: st.Degraded, MoveProblem: st.MoveProblem,
+		Image: st.Image, Data: dataOf(st.Phase), Restored: st.Restored, Degraded: st.Degraded, MoveProblem: st.MoveProblem,
 		Admin: st.Admin, Present: st.Present, Pending: st.Pending,
 		Next: st.Next, Previous: st.Previous, Trial: st.Trial, Chosen: st.Chosen, WentBack: st.WentBack,
 	}
@@ -215,11 +234,16 @@ func (s *Service) announce(ctx context.Context, id store.ID, before, after USBSt
 	}
 }
 
-// PoolProblem says why something can't be done, as an error does.
-type PoolProblem struct {
+// StickProblem says why something can't be done, as an error does.
+type StickProblem struct {
 	Code    i18n.Code      `json:"code" doc:"The stable code of the problem, as an error's"`
 	Message string         `json:"message" doc:"The problem, in English"`
 	Params  map[string]any `json:"params,omitempty" doc:"What fills in the message in other languages"`
+}
+
+func problemOf(err error) *StickProblem {
+	e := i18n.From(err)
+	return &StickProblem{Code: e.Code, Message: e.Message, Params: e.Params}
 }
 
 // PoolChoice is a pool as a place for the server's own data.
@@ -232,7 +256,7 @@ type PoolChoice struct {
 	Current   bool     `json:"current,omitempty" doc:"Whether the server's own data is on it now"`
 	Usable    bool     `json:"usable" doc:"Whether the server can keep its own data on it"`
 	// Problem says why not.
-	Problem *PoolProblem `json:"problem,omitempty" doc:"Why the server can't keep its own data on it"`
+	Problem *StickProblem `json:"problem,omitempty" doc:"Why the server can't keep its own data on it"`
 	// Server is another one whose data is there.
 	Server *usb.FoundServer `json:"server,omitempty" doc:"The server that ran from a USB stick and has its data on the pool: one to bring back, or whose data is set aside first"`
 	// Rotational and ReadOnly are no reason against it, but worth knowing
@@ -268,8 +292,7 @@ func (s *Service) Pools(ctx context.Context) ([]PoolChoice, error) {
 			}
 		}
 		if refused != nil {
-			e := i18n.From(refused)
-			c.Problem = &PoolProblem{Code: e.Code, Message: e.Message, Params: e.Params}
+			c.Problem = problemOf(refused)
 		}
 		out = append(out, c)
 	}
@@ -338,14 +361,14 @@ func (s *Service) SetLogin(ctx context.Context, actor *auth.Actor, in ServerLogi
 	if err != nil {
 		outcome, reason = events.OutcomeFailed, i18n.From(err).Message
 	}
-	s.audit(ctx, actor, outcome, reason, "Set the login "+in.Username+" that administers the server")
+	s.audit(ctx, actor, "set_login", outcome, reason, "Set the login "+in.Username+" that administers the server")
 	if err != nil {
 		return err
 	}
 	return s.Refresh(ctx)
 }
 
-func (s *Service) audit(ctx context.Context, actor *auth.Actor, outcome events.Outcome, reason, summary string) {
+func (s *Service) audit(ctx context.Context, actor *auth.Actor, action string, outcome events.Outcome, reason, summary string) {
 	if s.opts.Audit == nil {
 		return
 	}
@@ -353,7 +376,7 @@ func (s *Service) audit(ctx context.Context, actor *auth.Actor, outcome events.O
 	if actor != nil {
 		a = *actor
 	}
-	rec := events.AuditRecord{Actor: a, Action: Kind.Name() + ".set_login", Kind: Kind.Name(), Scope: store.ServerScope(), Outcome: outcome, Reason: reason, Summary: summary}
+	rec := events.AuditRecord{Actor: a, Action: Kind.Name() + "." + action, Kind: Kind.Name(), Scope: store.ServerScope(), Outcome: outcome, Reason: reason, Summary: summary}
 	if err := s.opts.Audit.Record(ctx, rec); err != nil {
 		s.opts.Logger.Error("writing an audit record", "action", rec.Action, "error", err)
 	}
@@ -373,6 +396,7 @@ func (s *Service) Items(ctx context.Context, q inbox.Query) ([]inbox.Item, error
 			Time: q.Now, Subject: obj.ID, Kind: Kind.Name(), Scope: store.ServerScope(), Version: code + " " + st.Pool + " " + st.MoveProblem,
 			Access: inbox.Access{Permission: inbox.PermServerRead, Scope: store.ServerScope()},
 			Actions: []inbox.Action{
+				{Type: inbox.ActionOpenResource, Title: "Open the USB stick's settings", Target: string(obj.ID)},
 				{Type: inbox.ActionDocs, Title: "Running from a USB stick", Target: "install/usb-stick"},
 			},
 		}
@@ -384,6 +408,10 @@ func (s *Service) Items(ctx context.Context, q inbox.Query) ([]inbox.Item, error
 	}
 	if st.MoveProblem != "" {
 		out = append(out, item("move_failed", events.SeverityError, "The server's own data couldn't be moved", st.MoveProblem, map[string]string{"reason": st.MoveProblem}))
+	}
+	if p := st.CopyProblem; st.Data == DataPool && p != nil {
+		out = append(out, item("no_copy", events.SeverityInfo, "The USB stick gets no copy of the panel's settings",
+			"With one, they come back even if the pool with the server's data is lost. "+p.Message, map[string]string{"reason": p.Message}))
 	}
 	if st.Image != "" && !st.Present {
 		message := "The server goes on without it, and needs it to start again."

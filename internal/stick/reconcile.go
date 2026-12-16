@@ -57,6 +57,18 @@ func (r reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest)
 		return reconcile.ActionPlan{}, nil
 	case "install_image":
 		return r.planInstallImage(ctx, req)
+	case "restart":
+		st, err := statusOf(req)
+		switch {
+		case err != nil:
+			return reconcile.ActionPlan{}, err
+		case st.Data != DataPool:
+			return reconcile.ActionPlan{}, ErrNotKept.New()
+		case !st.Present:
+			return reconcile.ActionPlan{}, ErrAway.New()
+		}
+		step := agent.RestartServer.Titled("Restart the server", agent.Empty{})
+		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
 	case "go_back":
 		st, err := statusOf(req)
 		switch {

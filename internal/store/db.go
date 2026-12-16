@@ -334,6 +334,39 @@ func (db *DB) CopyTo(ctx context.Context, dest string) error {
 	return nil
 }
 
+// Reads reports whether the release that uses this database can use a copy
+// of another one too, in a file: it has run every migration that one has.
+func (db *DB) Reads(ctx context.Context, file string) (bool, error) {
+	if file == "" || !filepath.IsAbs(file) || strings.ContainsAny(file, "?#") {
+		return false, fmt.Errorf("store: the copy's path %q must be absolute and can't contain ? or #", file)
+	}
+	other, err := sql.Open("sqlite", "file:"+file+"?mode=ro&immutable=1")
+	if err != nil {
+		return false, err
+	}
+	defer other.Close()
+	rows, err := other.QueryContext(ctx, `SELECT owner, MAX(version) FROM schema_migrations GROUP BY owner`)
+	if err != nil {
+		return false, fmt.Errorf("store: reading the copy's migrations: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var owner string
+		var newest int
+		if err := rows.Scan(&owner, &newest); err != nil {
+			return false, err
+		}
+		applied, err := db.applied(ctx, owner)
+		if err != nil {
+			return false, err
+		}
+		if _, ok := applied[newest]; !ok {
+			return false, nil
+		}
+	}
+	return true, rows.Err()
+}
+
 // Close closes every connection.
 func (db *DB) Close() error {
 	return errors.Join(db.reader.Close(), db.writer.Close())

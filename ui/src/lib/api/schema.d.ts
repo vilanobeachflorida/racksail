@@ -5896,6 +5896,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/core/usb-stick/copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the copies of the panel's settings on the stick
+         * @description On a server that runs from a USB stick, reads off the stick which encrypted copies of the panel's settings it has. The stick gets one at most once a day, after something changed, once there is a backup key. The newest can bring everything the panel set up back when the pool with the server's data is lost.
+         */
+        get: operations["listUSBStickCopies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a copy of the panel's settings
+         * @description On a server that runs from a USB stick, makes a copy of the panel's settings as they are now and sends it as a file: its shares, users, apps and secrets, with the server's name, network and login. Only the server's backup key opens it. A new stick takes it and becomes the same server.
+         */
+        get: operations["downloadUSBStickCopy"];
+        /**
+         * Upload a copy of a panel's settings
+         * @description On a new server that runs from a USB stick, takes a copy of a panel's settings that was downloaded before, as it is, for restoreUSBStickCopy to open. The server forgets it once it was restored, and when it restarts.
+         */
+        put: operations["uploadUSBStickCopy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/core/usb-stick/login": {
         parameters: {
             query?: never;
@@ -5930,6 +5974,26 @@ export interface paths {
         get: operations["listUSBStickPools"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring a panel's settings back from a copy
+         * @description On a new server that runs from a USB stick, puts the settings of an encrypted copy in the place of this panel's: the newest copy on the stick, or the one uploaded last. The panel restarts with the shares, users, apps and sign-ins of the server the copy is from, and the server gets that one's name, network and login. Nothing but its pools is set up until its own data has a pool, which use_pool gives it. With dryRun=true it only checks that the key opens the copy.
+         */
+        post: operations["restoreUSBStickCopy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6058,6 +6122,26 @@ export interface paths {
          * @description An image that someone picks in the menu the stick starts with runs once, and the next start uses the other one again. This has the stick start the picked image from now on, and the panel goes on with the settings it has now. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
          */
         post: operations["keepImageCoreUsbStick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/usb-stick/{id}/actions/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the server, into the new image if the stick has one
+         * @description Restarts the server, which takes a minute or two. Everything it serves stops until then. With a new image on the stick it tries that one, and goes back to the one before by itself if it doesn't work. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["restartCoreUsbStick"];
         delete?: never;
         options?: never;
         head?: never;
@@ -26703,6 +26787,10 @@ export interface components {
             /** @description Your conversations, the latest first */
             items: components["schemas"]["AiConversation"][] | null;
         };
+        CopiesOutputBody: {
+            /** @description The copies on the stick, the newest first */
+            copies: components["schemas"]["PanelCopy"][] | null;
+        };
         /** @description Account: A customer or tenant: the sites, mail, databases and files that belong together, and the people who manage them. On the server an account is a Linux user with a home under /srv/racksail/accounts and a systemd slice, so the kernel enforces its limits and its services can't see other accounts. */
         CoreAccount: {
             /**
@@ -44552,6 +44640,20 @@ export interface components {
              */
             upgraded: number;
         };
+        PanelCopy: {
+            /** @description The copy's name on the stick */
+            name: string;
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            sizeBytes: number;
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            time: string;
+        };
         ParityReport: {
             /**
              * Format: int64
@@ -46361,7 +46463,7 @@ export interface components {
              */
             name: string;
             /** @description Why the server can't keep its own data on it */
-            problem?: components["schemas"]["PoolProblem"];
+            problem?: components["schemas"]["StickProblem"];
             /** @description Whether the pool is read-only for everything else, as one taken in from another server is at first; the server's own data gets one folder on it */
             readOnly?: boolean;
             /** @description Whether the pool has hard disks, which the server's own data keeps awake */
@@ -46425,16 +46527,6 @@ export interface components {
              * @enum {string}
              */
             type: "parity" | "btrfs" | "zfs" | "xfs";
-        };
-        PoolProblem: {
-            /** @description The stable code of the problem, as an error's */
-            code: string;
-            /** @description The problem, in English */
-            message: string;
-            /** @description What fills in the message in other languages */
-            params?: {
-                [key: string]: unknown;
-            };
         };
         PoolsOutputBody: {
             /** @description The server's pools, with what speaks against each */
@@ -47110,6 +47202,15 @@ export interface components {
              * @description The most memory, in MB
              */
             memoryMB?: number;
+        };
+        RestoreCopyInput: {
+            /**
+             * @description Where the copy is: the newest one on the USB stick, or the file uploaded last
+             * @enum {string}
+             */
+            from: "stick" | "upload";
+            /** @description The backup key of the server the copy is from, as it was saved. It isn't kept until the restored settings bring it back. */
+            key: string;
         };
         ResyncNotice: {
             /**
@@ -48403,6 +48504,11 @@ export interface components {
             theme?: components["schemas"]["SessionTheme"];
             /** @description The API token the request came with, when it did */
             token?: components["schemas"]["SessionToken"];
+            /**
+             * @description On a server that runs from a USB stick, where it keeps its own data: on a pool, or in memory until one is chosen, which a restart clears. Left out for people who can't see the stick.
+             * @enum {string}
+             */
+            usbStick?: "memory" | "pool";
             /** @description Who is signed in */
             user: components["schemas"]["SessionUser"];
         };
@@ -48727,10 +48833,10 @@ export interface components {
             /** @description Who did or skipped it */
             by?: string;
             /**
-             * @description The step: profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first thing to set up for each module that is on: a hosting plan, an account, a site, a mail domain, a DNS zone, a virtual machine, an app or a migration, which offers to turn migration on while it's off, or the modules when none of those is on)
+             * @description The step: data (which pool keeps the server's own data, or which server to bring back; only on a server that runs from a USB stick), profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first thing to set up for each module that is on: a hosting plan, an account, a site, a mail domain, a DNS zone, a virtual machine, an app or a migration, which offers to turn migration on while it's off, or the modules when none of those is on)
              * @enum {string}
              */
-            id: "profile" | "name" | "network" | "assistant" | "backups" | "notifications" | "start";
+            id: "data" | "profile" | "name" | "network" | "assistant" | "backups" | "notifications" | "start";
             /**
              * @description todo until someone does or skips it
              * @enum {string}
@@ -48742,7 +48848,7 @@ export interface components {
              * @description The step
              * @enum {string}
              */
-            id: "profile" | "name" | "network" | "assistant" | "backups" | "notifications" | "start";
+            id: "data" | "profile" | "name" | "network" | "assistant" | "backups" | "notifications" | "start";
             /**
              * @description What became of it
              * @enum {string}
@@ -49809,6 +49915,16 @@ export interface components {
              * @description Until when sensitive actions go ahead
              */
             steppedUpUntil: string;
+        };
+        StickProblem: {
+            /** @description The stable code of the problem, as an error's */
+            code: string;
+            /** @description The problem, in English */
+            message: string;
+            /** @description What fills in the message in other languages */
+            params?: {
+                [key: string]: unknown;
+            };
         };
         StoppedOutputBody: {
             /** @description Whether an answer was being written, and was stopped */
@@ -51331,6 +51447,18 @@ export interface components {
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
             conditions?: components["schemas"]["Condition"][] | null;
             /**
+             * Format: date-time
+             * @description When the stick last got an encrypted copy of the panel's settings, which it does at most once a day
+             */
+            copiedAt?: string;
+            /**
+             * @description The fingerprint of the backup key that opens that copy
+             * @example 1a2b-3c4d
+             */
+            copyKey?: string;
+            /** @description Why the stick gets no new copies */
+            copyProblem?: components["schemas"]["StickProblem"];
+            /**
              * @description Where the server keeps its own data: on a pool, or in memory until one is chosen, which a restart clears
              * @enum {string}
              */
@@ -51378,6 +51506,8 @@ export interface components {
              * @example 1.2.2+20261201
              */
             previous?: string;
+            /** @description Whether a new server has the panel's settings of another one, brought back from a copy. Nothing but its pools is set up until its own data has one. */
+            restored?: boolean;
             /** @description Whether the server tries its image for the first time. Unless it works, the server goes back to the one before within fifteen minutes. */
             trial?: boolean;
             /** @description The last image the server went back from */
@@ -72262,6 +72392,101 @@ export interface operations {
             };
         };
     };
+    listUSBStickCopies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopiesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    downloadUSBStickCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The copy, encrypted with age */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    uploadUSBStickCopy: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     setUSBStickLogin: {
         parameters: {
             query?: {
@@ -72316,6 +72541,43 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PoolsOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreUSBStickCopy: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreCopyInput"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -72660,6 +72922,53 @@ export interface operations {
         };
     };
     keepImageCoreUsbStick: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The USB stick's ID, which starts with usb_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restartCoreUsbStick: {
         parameters: {
             query?: {
                 /** @description Plan the change and return its change set without applying it */

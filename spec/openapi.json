@@ -16109,6 +16109,25 @@
         ],
         "type": "object"
       },
+      "CopiesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "copies": {
+            "description": "The copies on the stick, the newest first",
+            "items": {
+              "$ref": "#/components/schemas/PanelCopy"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "copies"
+        ],
+        "type": "object"
+      },
       "CoreAccount": {
         "additionalProperties": false,
         "description": "Account: A customer or tenant: the sites, mail, databases and files that belong together, and the people who manage them. On the server an account is a Linux user with a home under /srv/racksail/accounts and a systemd slice, so the kernel enforces its limits and its services can't see other accounts.",
@@ -53852,6 +53871,31 @@
         ],
         "type": "object"
       },
+      "PanelCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The copy's name on the stick",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "Its size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "time": {
+            "description": "When it was made",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "time",
+          "sizeBytes"
+        ],
+        "type": "object"
+      },
       "ParityReport": {
         "additionalProperties": false,
         "properties": {
@@ -57498,7 +57542,7 @@
             "type": "string"
           },
           "problem": {
-            "$ref": "#/components/schemas/PoolProblem",
+            "$ref": "#/components/schemas/StickProblem",
             "description": "Why the server can't keep its own data on it"
           },
           "readOnly": {
@@ -57634,29 +57678,6 @@
           "name",
           "type",
           "disks"
-        ],
-        "type": "object"
-      },
-      "PoolProblem": {
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "description": "The stable code of the problem, as an error's",
-            "type": "string"
-          },
-          "message": {
-            "description": "The problem, in English",
-            "type": "string"
-          },
-          "params": {
-            "additionalProperties": {},
-            "description": "What fills in the message in other languages",
-            "type": "object"
-          }
-        },
-        "required": [
-          "code",
-          "message"
         ],
         "type": "object"
       },
@@ -59179,6 +59200,30 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "RestoreCopyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "Where the copy is: the newest one on the USB stick, or the file uploaded last",
+            "enum": [
+              "stick",
+              "upload"
+            ],
+            "type": "string"
+          },
+          "key": {
+            "description": "The backup key of the server the copy is from, as it was saved. It isn't kept until the restored settings bring it back.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "key"
+        ],
         "type": "object"
       },
       "ResyncNotice": {
@@ -61948,6 +61993,14 @@
             "$ref": "#/components/schemas/SessionToken",
             "description": "The API token the request came with, when it did"
           },
+          "usbStick": {
+            "description": "On a server that runs from a USB stick, where it keeps its own data: on a pool, or in memory until one is chosen, which a restart clears. Left out for people who can't see the stick.",
+            "enum": [
+              "memory",
+              "pool"
+            ],
+            "type": "string"
+          },
           "user": {
             "$ref": "#/components/schemas/SessionUser",
             "description": "Who is signed in"
@@ -62598,7 +62651,7 @@
             "items": {
               "$ref": "#/components/schemas/SetupStepChange"
             },
-            "maxItems": 7,
+            "maxItems": 8,
             "type": [
               "array",
               "null"
@@ -62717,8 +62770,9 @@
             "type": "string"
           },
           "id": {
-            "description": "The step: profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first thing to set up for each module that is on: a hosting plan, an account, a site, a mail domain, a DNS zone, a virtual machine, an app or a migration, which offers to turn migration on while it's off, or the modules when none of those is on)",
+            "description": "The step: data (which pool keeps the server's own data, or which server to bring back; only on a server that runs from a USB stick), profile, name (host name and name servers), network (addresses, NAT, port 25 and reverse DNS), assistant, backups, notifications or start (a first thing to set up for each module that is on: a hosting plan, an account, a site, a mail domain, a DNS zone, a virtual machine, an app or a migration, which offers to turn migration on while it's off, or the modules when none of those is on)",
             "enum": [
+              "data",
               "profile",
               "name",
               "network",
@@ -62751,6 +62805,7 @@
           "id": {
             "description": "The step",
             "enum": [
+              "data",
               "profile",
               "name",
               "network",
@@ -65056,6 +65111,29 @@
         },
         "required": [
           "steppedUpUntil"
+        ],
+        "type": "object"
+      },
+      "StickProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The stable code of the problem, as an error's",
+            "type": "string"
+          },
+          "message": {
+            "description": "The problem, in English",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "What fills in the message in other languages",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "message"
         ],
         "type": "object"
       },
@@ -68382,6 +68460,22 @@
               "null"
             ]
           },
+          "copiedAt": {
+            "description": "When the stick last got an encrypted copy of the panel's settings, which it does at most once a day",
+            "format": "date-time",
+            "type": "string"
+          },
+          "copyKey": {
+            "description": "The fingerprint of the backup key that opens that copy",
+            "examples": [
+              "1a2b-3c4d"
+            ],
+            "type": "string"
+          },
+          "copyProblem": {
+            "$ref": "#/components/schemas/StickProblem",
+            "description": "Why the stick gets no new copies"
+          },
           "data": {
             "description": "Where the server keeps its own data: on a pool, or in memory until one is chosen, which a restart clears",
             "enum": [
@@ -68460,6 +68554,10 @@
               "1.2.2+20261201"
             ],
             "type": "string"
+          },
+          "restored": {
+            "description": "Whether a new server has the panel's settings of another one, brought back from a copy. Nothing but its pools is set up until its own data has one.",
+            "type": "boolean"
           },
           "trial": {
             "description": "Whether the server tries its image for the first time. Unless it works, the server goes back to the one before within fifteen minutes.",
@@ -109922,6 +110020,165 @@
         "x-racksail-risk": "low"
       }
     },
+    "/api/v1/core/usb-stick/copies": {
+      "get": {
+        "description": "On a server that runs from a USB stick, reads off the stick which encrypted copies of the panel's settings it has. The stick gets one at most once a day, after something changed, once there is a backup key. The newest can bring everything the panel set up back when the pool with the server's data is lost.",
+        "operationId": "listUSBStickCopies",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopiesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the copies of the panel's settings on the stick",
+        "tags": [
+          "USB stick"
+        ],
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "copies",
+        "x-racksail-permission": "core.usb_stick.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/core/usb-stick/copy": {
+      "get": {
+        "description": "On a server that runs from a USB stick, makes a copy of the panel's settings as they are now and sends it as a file: its shares, users, apps and secrets, with the server's name, network and login. Only the server's backup key opens it. A new stick takes it and becomes the same server.",
+        "operationId": "downloadUSBStickCopy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The copy, encrypted with age"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Download a copy of the panel's settings",
+        "tags": [
+          "USB stick"
+        ],
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "download_copy",
+        "x-racksail-permission": "core.usb_stick.update",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "On a new server that runs from a USB stick, takes a copy of a panel's settings that was downloaded before, as it is, for restoreUSBStickCopy to open. The server forgets it once it was restored, and when it restarts.",
+        "operationId": "uploadUSBStickCopy",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Upload a copy of a panel's settings",
+        "tags": [
+          "USB stick"
+        ],
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "upload_copy",
+        "x-racksail-permission": "core.usb_stick.update",
+        "x-racksail-risk": "low"
+      }
+    },
     "/api/v1/core/usb-stick/login": {
       "put": {
         "description": "On a server that runs from a USB stick, makes the login that administers it over SSH and at its screen, as the installer makes one on a server with a system disk, or gives that login another password and other SSH keys. The stick keeps it, so it works when the pool with the server's data is missing too. It isn't one of the panel's users.",
@@ -110034,6 +110291,77 @@
         "x-racksail-operation": "pools",
         "x-racksail-permission": "core.usb_stick.read",
         "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/core/usb-stick/restore": {
+      "post": {
+        "description": "On a new server that runs from a USB stick, puts the settings of an encrypted copy in the place of this panel's: the newest copy on the stick, or the one uploaded last. The panel restarts with the shares, users, apps and sign-ins of the server the copy is from, and the server gets that one's name, network and login. Nothing but its pools is set up until its own data has a pool, which use_pool gives it. With dryRun=true it only checks that the key opens the copy.",
+        "operationId": "restoreUSBStickCopy",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreCopyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Bring a panel's settings back from a copy",
+        "tags": [
+          "USB stick"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "restore_copy",
+        "x-racksail-permission": "core.usb_stick.update",
+        "x-racksail-risk": "critical",
+        "x-racksail-step-up": true
       }
     },
     "/api/v1/core/usb-stick/{id}": {
@@ -110723,6 +111051,89 @@
         "x-racksail-operation": "keep_image",
         "x-racksail-permission": "core.usb_stick.keep_image",
         "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/core/usb-stick/{id}/actions/restart": {
+      "post": {
+        "description": "Restarts the server, which takes a minute or two. Everything it serves stops until then. With a new image on the stick it tries that one, and goes back to the one before by itself if it doesn't work. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "restartCoreUsbStick",
+        "parameters": [
+          {
+            "description": "The USB stick's ID, which starts with usb_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Restart the server, into the new image if the stick has one",
+        "tags": [
+          "UsbStick"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.usb_stick",
+        "x-racksail-operation": "restart",
+        "x-racksail-permission": "core.usb_stick.restart",
+        "x-racksail-risk": "high"
       }
     },
     "/api/v1/core/usb-stick/{id}/actions/use_pool": {

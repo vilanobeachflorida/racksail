@@ -53,6 +53,9 @@ type State struct {
 	// MoveProblem says why the data didn't move to the pool that was chosen
 	// since the start. It stayed where it was.
 	MoveProblem string `json:"moveProblem,omitempty" doc:"Why the server's data didn't move to the pool chosen last; it stayed where it was"`
+	// Restored says that a new server got its panel's settings back, so
+	// they ask for more than it can set up in its memory.
+	Restored bool `json:"restored,omitempty" doc:"Whether the panel's settings on this new server are those of another one, brought back; nothing but its pools is set up until its data has a place"`
 }
 
 // stateFile has the State. Anyone on the server may read it, and the

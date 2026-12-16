@@ -344,7 +344,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	// A server that runs from a USB stick has that to look after, too.
 	sticks := stick.New(stick.Options{
-		Store: st, Agent: agentClient, Facts: facts, Capabilities: svc.Capabilities, Events: timeline, Audit: timeline,
+		Store: st, Agent: agentClient, Facts: facts, Capabilities: svc.Capabilities, Events: timeline, Audit: timeline, StateDir: cfg.Paths.State,
 		Submit: pipeline.Submit, HashPassword: installer.HashPassword, Logger: log,
 		Images: updater, Healthy: imageWorks(healthy, facts, cfg.Paths.State),
 	})

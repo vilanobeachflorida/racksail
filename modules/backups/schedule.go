@@ -5,6 +5,7 @@ import (
 	"hash/fnv"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -103,7 +104,8 @@ func monthlyDue(id string, last, created time.Time, s settings) time.Time {
 // schedule looks at what is due every minute until ctx ends.
 func (m *Module) schedule(ctx context.Context) {
 	svc := m.services()
-	if svc != nil {
+	waits := svc != nil && waitsForPool(ctx, svc)
+	if svc != nil && !waits {
 		m.finishServerRestore(ctx, svc)
 	}
 	timer := time.NewTimer(10 * time.Second)
@@ -117,17 +119,32 @@ func (m *Module) schedule(ctx context.Context) {
 		}
 		if svc := m.services(); svc != nil {
 			now := m.clock()
-			m.tick(ctx, svc, now)
+			if !waits {
+				m.tick(ctx, svc, now)
+			}
 			m.mu.Lock()
 			m.lastTick = time.Now()
 			m.mu.Unlock()
-			if now.Sub(daily) >= 24*time.Hour {
+			if !waits && now.Sub(daily) >= 24*time.Hour {
 				daily = now
 				m.daily(ctx, svc, now)
 			}
 		}
 		timer.Reset(tickEvery)
 	}
+}
+
+// waitsForPool reports whether this is a new server that runs from a USB
+// stick and has the settings of another one, restored. Until its own data
+// has a pool it has none of what those settings are about, so there is
+// nothing to back up, and no place for what a backup would bring back. It
+// restarts when it gets one.
+func waitsForPool(ctx context.Context, svc *modules.Services) bool {
+	if svc.Agent == nil {
+		return false
+	}
+	facts, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	return err == nil && facts.Stick != nil && facts.Stick.Restored
 }
 
 // tick starts whatever is due now: backups, snapshots, checks, prunes and

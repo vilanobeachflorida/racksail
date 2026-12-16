@@ -75,6 +75,9 @@ type StickFact struct {
 	Place string `json:"place,omitempty" doc:"The folder in /mnt/racksail of the pool's file system with the data: the pool's own, or that of one of its disks in a pool of separate disks" example:"tank"`
 	// Degraded says that pool runs without one of its disks.
 	Degraded bool `json:"degraded,omitempty" doc:"Whether the pool with the server's data runs without one of its disks"`
+	// Restored says that the panel has the settings of another server, which
+	// this one can't set up in its memory: only once its data has a place.
+	Restored bool `json:"restored,omitempty" doc:"Whether the panel of a new server has the settings of another one, brought back, which are set up once the server's data has a place"`
 }
 
 // DataPool is the name of the pool a server that runs from a USB stick

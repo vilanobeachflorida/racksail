@@ -1065,12 +1065,11 @@
           },
           "marker": {
             "$ref": "#/components/schemas/BackupsServerRestoreMarker",
-            "description": "What the restored panel finishes the restore with"
+            "description": "What the restored panel finishes the restore with; left out when the panel's state is all there is to restore"
           }
         },
         "required": [
-          "archive",
-          "marker"
+          "archive"
         ],
         "type": "object"
       },
@@ -16462,6 +16461,69 @@
         ],
         "type": "object"
       },
+      "PanelCopies": {
+        "additionalProperties": false,
+        "properties": {
+          "copies": {
+            "description": "The copies, the newest first",
+            "items": {
+              "$ref": "#/components/schemas/PanelCopy"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "copies"
+        ],
+        "type": "object"
+      },
+      "PanelCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The copy's name on the stick",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "Its size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "time": {
+            "description": "When it was made",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "time",
+          "sizeBytes"
+        ],
+        "type": "object"
+      },
+      "PanelCopyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "description": "The copy, a file that age encrypted; it is deleted once it is on the stick",
+            "type": "string"
+          },
+          "made": {
+            "description": "When it was made",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "made"
+        ],
+        "type": "object"
+      },
       "ParityInput": {
         "additionalProperties": false,
         "properties": {
@@ -21245,6 +21307,10 @@
             "description": "The pool with the server's data",
             "type": "string"
           },
+          "restored": {
+            "description": "Whether the panel of a new server has the settings of another one, brought back, which are set up once the server's data has a place",
+            "type": "boolean"
+          },
           "uuid": {
             "description": "The stick's file system, as /dev/disk/by-uuid names it",
             "examples": [
@@ -21257,6 +21323,17 @@
           "uuid",
           "image"
         ],
+        "type": "object"
+      },
+      "StickSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "packed": {
+            "contentEncoding": "base64",
+            "description": "The settings as a tar archive: the server's name, network, keys and login; none on a server with a system disk",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "StickState": {
@@ -21338,6 +21415,10 @@
           "problem": {
             "description": "Why the data pool can't be used, when its disks are there",
             "type": "string"
+          },
+          "restored": {
+            "description": "Whether the panel's settings on this new server are those of another one, brought back; nothing but its pools is set up until its data has a place",
+            "type": "boolean"
           },
           "stick": {
             "description": "The file system of the stick the server started from",
@@ -21584,6 +21665,19 @@
         "required": [
           "name",
           "mount"
+        ],
+        "type": "object"
+      },
+      "TakePanelCopyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "description": "The file to write it to",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
         ],
         "type": "object"
       },
@@ -34473,6 +34567,119 @@
         ]
       }
     },
+    "/v1/ops/ListPanelCopies": {
+      "post": {
+        "description": "On a server that runs from a USB stick, reads off the stick which copies of the panel's settings it has. They are encrypted with a server's backup key. The stick must be plugged in.",
+        "operationId": "ListPanelCopies",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelCopies"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List the copies of the panel's settings on the USB stick",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/ListSubvolumes": {
       "post": {
         "operationId": "ListSubvolumes",
@@ -36051,6 +36258,119 @@
         ]
       }
     },
+    "/v1/ops/PutPanelCopy": {
+      "post": {
+        "description": "On a server that runs from a USB stick, writes an encrypted copy of the panel's settings to the stick and reads it back, and keeps the copy before it. A file that isn't encrypted is refused, and so is one that leaves no room for the next system image.",
+        "operationId": "PutPanelCopy",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelCopyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put a copy of the panel's settings on the USB stick",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/QueryPackages": {
       "post": {
         "operationId": "QueryPackages",
@@ -36609,6 +36929,119 @@
           }
         },
         "summary": "Read a pool's state",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/ReadStickSettings": {
+      "post": {
+        "description": "On a server that runs from a USB stick, returns the settings the stick keeps: the server's name, network, time zone and keyboard, its SSH keys, and the login of whoever administers it. A backup of the panel takes them along. It returns nothing on a server with a system disk, or before there is anything to keep.",
+        "operationId": "ReadStickSettings",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StickSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Read what the USB stick keeps of the server",
         "tags": [
           "core"
         ]
@@ -38859,6 +39292,119 @@
           }
         },
         "summary": "Add or replace a disk of a Btrfs pool",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/RestartServer": {
+      "post": {
+        "description": "On a server that runs from a USB stick, restarts it a few seconds later. It tries the new image on the stick then, if there is one. The stick must be plugged in, since the server can't start without it.",
+        "operationId": "RestartServer",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Restart a server that runs from a USB stick",
         "tags": [
           "core"
         ]
@@ -42352,6 +42898,119 @@
           }
         },
         "summary": "Stop a unit",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/TakePanelCopy": {
+      "post": {
+        "description": "On a server that runs from a USB stick, writes the newest copy of the panel's settings the stick has to a file, as encrypted as it is there. The stick must be plugged in.",
+        "operationId": "TakePanelCopy",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakePanelCopyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Copy the panel's settings off the USB stick",
         "tags": [
           "core"
         ]

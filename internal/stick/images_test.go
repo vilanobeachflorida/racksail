@@ -73,17 +73,23 @@ func (r *releases) ImagePolicy(context.Context) (updates.ImagePolicy, error) { r
 func newKept(t *testing.T) *panel {
 	t.Helper()
 	p := newPanel(t, sim.Options{Stick: true})
+	p.keep()
+	return p
+}
+
+// keep puts the server's data on a pool.
+func (p *panel) keep() {
+	p.t.Helper()
 	p.images.server, p.images.policy.Running = p.Machine, "1.0.0"
-	p.TurnOn(t, "storage")
+	p.TurnOn(p.t, "storage")
 	tank := p.makePool(storage.PoolSpec{Name: "tank", Type: storage.TypeBtrfs, Layout: "raid1", Disks: []storage.PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
 	if _, err := p.usePool(tank); err != nil {
-		t.Fatal(err)
+		p.t.Fatal(err)
 	}
 	p.look()
 	if st := p.status(); st.Data != stick.DataPool || st.Image != "1.0.0+20261215" {
-		t.Fatalf("the server is %+v", st)
+		p.t.Fatalf("the server is %+v", st)
 	}
-	return p
 }
 
 func (p *panel) status() stick.USBStickStatus {
@@ -181,6 +187,16 @@ func TestAnImageProvesItself(t *testing.T) {
 	}
 	if cs, err := p.act("install_image", stick.UseImageInput{Version: "1.0.0+20261222"}); err != nil || cs.State != changeset.StateApplied {
 		t.Fatalf("installing the image: %+v, %v", cs, err)
+	}
+	p.Machine.PullStick(true)
+	p.turn(time.Minute)
+	if _, err := p.act("restart", struct{}{}); !stick.ErrAway.Is(err) {
+		t.Errorf("a server without its stick restarts: %v", err)
+	}
+	p.Machine.PullStick(false)
+	p.turn(time.Minute)
+	if cs, err := p.act("restart", struct{}{}); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("restarting: %+v, %v", cs, err)
 	}
 	p.Machine.Reboot()
 	p.broken = errors.New("database: it can't be opened")
@@ -294,6 +310,9 @@ func TestImagesNobodyCanHave(t *testing.T) {
 	p := newPanel(t, sim.Options{Stick: true})
 	if _, err := p.act("install_image", stick.UseImageInput{}); !stick.ErrNotKept.Is(err) {
 		t.Errorf("a server that keeps nothing: %v", err)
+	}
+	if _, err := p.act("restart", struct{}{}); !stick.ErrNotKept.Is(err) {
+		t.Errorf("a server without a pool restarts: %v", err)
 	}
 	if _, err := p.act("go_back", struct{}{}); !stick.ErrNotKept.Is(err) {
 		t.Errorf("a server that keeps nothing: %v", err)

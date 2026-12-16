@@ -859,8 +859,6 @@ func TestRunCarriesOutUnfinishedChangesFirst(t *testing.T) {
 	}
 }
 
-// A reconcile stopped part way, as when its job is canceled, says so in the
-// status rather than leaving the resource looking busy.
 // turnReconciler gives notes the turn their text names.
 type turnReconciler struct {
 	noteReconciler
@@ -945,6 +943,45 @@ func TestSetUpInTurns(t *testing.T) {
 	}
 }
 
+// A server whose settings are back while nothing has a place yet gets its
+// pools, and what someone changes by hand.
+func TestOnlyPools(t *testing.T) {
+	ctx := context.Background()
+	r, _, s := setup(t)
+	var mu sync.Mutex
+	var order []string
+	recs := NewRegistry()
+	if err := recs.Register(Typed(noteKind, turnReconciler{mu: &mu, order: &order})); err != nil {
+		t.Fatal(err)
+	}
+	r.Registry, r.OnlyPools = recs, true
+	var site store.ID
+	for _, text := range []string{"site 1", "module 1", "union 1", "pool 1"} {
+		if id := createNote(t, s, text); text == "site 1" {
+			site = id
+		}
+	}
+	r.SetUp(ctx, TurnPools)
+	r.SetUp(ctx, TurnUnions)
+	run(t, r, time.Hour)
+	waitFor(t, "the first resync", func() bool { return r.Stats().Resyncs == 1 && r.Stats().Queued+r.Stats().Running == 0 })
+	done := func(want ...string) {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if got := slices.Compact(slices.Sorted(slices.Values(order))); !slices.Equal(got, want) {
+			t.Errorf("carried out %v, not %v", got, want)
+		}
+	}
+	done("pool", "union")
+	if err := r.Reconcile(ctx, site, nil); err != nil {
+		t.Fatal(err)
+	}
+	done("pool", "site", "union")
+}
+
+// A reconcile stopped part way, as when its job is canceled, says so in the
+// status rather than leaving the resource looking busy.
 func TestStoppedReconcilesSaySo(t *testing.T) {
 	r, m, s := setup(t)
 	id := createNote(t, s, "slow")

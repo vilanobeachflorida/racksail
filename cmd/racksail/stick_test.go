@@ -21,6 +21,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/stick"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -398,6 +399,76 @@ func TestAStickServerOnZFS(t *testing.T) {
 	if drift, err := agent.CheckDrift.Call(ctx, s.core.agent, agent.Empty{}, agent.CallOptions{}); err != nil || len(drift.Drift) > 0 {
 		t.Errorf("what the server set up again counts as changed: %+v (%v)", drift.Drift, err)
 	}
+}
+
+// The settings of a server whose data is lost, brought back on a new one,
+// set nothing up but pools until that one's own data has a place: apps and
+// their data would fill its memory. After that everything is as it was.
+func TestRestoredSettingsWaitForAPool(t *testing.T) {
+	ctx := t.Context()
+	old := newStickServer(t)
+	disks := old.disks()
+	old.usePool(old.makePoolOf(storage.PoolSpec{Name: "lost", Type: storage.TypeBtrfs, Layout: "single"}, disks[0]), "lost")
+	shares, ok := old.core.services.Modules.Resource("shares")
+	if !ok {
+		t.Fatal("there is no shares module")
+	}
+	old.must(changeset.Change{Op: changeset.OpAction, Kind: modules.Kind.Name(), ID: shares, Action: "turn_on"})
+	name := agent.CredentialInput{Name: secrets.CredentialName}
+	key, err := agent.UnsealCredential.Call(ctx, old.core.agent, name, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.close(ctx)
+
+	// What a restore does: it notes where the settings are from, seals the
+	// old panel's key for this machine, and puts that panel's state in the
+	// place of the new one's.
+	s := newStickServer(t)
+	if isNew, err := usb.NoteRestored(ctx, s.machine.Backend().Files); err != nil || !isNew {
+		t.Fatalf("the server counts as new: %t (%v)", isNew, err)
+	}
+	if _, err := agent.RemoveCredential.Call(ctx, s.core.agent, name, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.SealCredential.Call(ctx, s.core.agent, agent.SealCredentialInput{Name: name.Name, Value: key.Value}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.close(ctx)
+	if err := os.RemoveAll(s.cfg.Paths.State); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(s.cfg.Paths.State, os.DirFS(old.cfg.Paths.State)); err != nil {
+		t.Fatal(err)
+	}
+	s.start()
+
+	installed := func() (names []string) {
+		for _, c := range s.machine.Calls() {
+			if c.Area == "packages" && c.Op == "install" {
+				names = append(names, c.Target)
+			}
+		}
+		return names
+	}
+	if state := s.core.manager.State("shares"); state != modules.StateOn {
+		t.Errorf("the shares module is %s", state)
+	}
+	fresh := s.makePoolOf(storage.PoolSpec{Name: "fresh", Type: storage.TypeBtrfs, Layout: "single"}, disks[1])
+	s.wait("the panel to say where its settings are from", func() bool { return s.stick().Status.Restored })
+	if st := s.stick().Status; st.Data != stick.DataMemory {
+		t.Errorf("the stick is %+v", st)
+	}
+	if s.setUp() || len(installed()) > 0 {
+		t.Errorf("the server set up %v before its data had a pool", installed())
+	}
+
+	s.usePool(fresh, "fresh")
+	s.wait("everything to be set up", s.setUp)
+	if !s.mounted("/mnt/racksail/fresh") || len(installed()) == 0 {
+		t.Errorf("the server set up %v", installed())
+	}
+	s.wait("the panel to notice", func() bool { st := s.stick().Status; return st.Pool == "fresh" && !st.Restored })
 }
 
 // A new image isn't one that works while a part of the panel doesn't, or

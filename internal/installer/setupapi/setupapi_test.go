@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
@@ -28,6 +29,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
@@ -50,7 +52,11 @@ type panel struct {
 
 func newPanel(t *testing.T, actor *auth.Actor) *panel {
 	t.Helper()
-	m := sim.New(sim.Options{Hostname: "web1"})
+	return panelOn(t, actor, sim.New(sim.Options{Hostname: "web1"}))
+}
+
+func panelOn(t *testing.T, actor *auth.Actor, m *sim.Machine) *panel {
+	t.Helper()
 	kinds := store.NewKindRegistry()
 	discard := slog.New(slog.DiscardHandler)
 	state := t.TempDir()
@@ -184,6 +190,39 @@ func TestTheWizardKeepsItsProgress(t *testing.T) {
 	p.do(t, http.MethodGet, "/api/v1/setup", nil, &w)
 	if w.Restore == nil || w.Restore.Error != "the destination holds no backup of a whole server" {
 		t.Errorf("failed restore = %+v", w.Restore)
+	}
+}
+
+// A server that runs from a USB stick needs a place for its own data before
+// anything else.
+func TestTheWizardStartsWithTheDataOnAStick(t *testing.T) {
+	p := panelOn(t, admin, sim.New(sim.Options{Hostname: "nas1", Stick: true}))
+	var w SetupWizard
+	if code := p.do(t, http.MethodGet, "/api/v1/setup", nil, &w); code != http.StatusOK {
+		t.Fatalf("get = %d", code)
+	}
+	if len(w.Steps) != len(StepIDs)+1 || w.Steps[0].ID != StepData || w.Steps[0].State != StateTodo || w.Steps[1].ID != StepProfile {
+		t.Errorf("a new wizard = %+v", w.Steps)
+	}
+	if code := p.do(t, http.MethodPut, "/api/v1/setup", SetupProgressChange{Steps: []SetupStepChange{{ID: StepData, State: StateSkipped}}}, &w); code != http.StatusOK || stateOf(w, StepData) != StateSkipped {
+		t.Fatalf("skipping = %d, %+v", code, w.Steps)
+	}
+
+	// Where the data is says more than what someone marked.
+	for _, tt := range []struct {
+		stick *system.StickFact
+		want  string
+	}{
+		{nil, ""},
+		{&system.StickFact{Phase: system.StickNew}, StateSkipped},
+		{&system.StickFact{Phase: system.StickReady}, StateDone},
+	} {
+		at := time.Now()
+		w := SetupWizard{SetupProgress: SetupProgress{Steps: []SetupStep{{ID: StepData, State: StateSkipped, At: &at, By: "ada"}, {ID: StepProfile, State: StateTodo}}}}
+		w.withData(tt.stick)
+		if got := stateOf(w, StepData); got != tt.want || stateOf(w, StepProfile) != StateTodo {
+			t.Errorf("with %+v the steps are %+v", tt.stick, w.Steps)
+		}
 	}
 }
 
