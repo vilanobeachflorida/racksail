@@ -57,6 +57,27 @@ func TestLoadCommandNeverRunsAsTheSuperuser(t *testing.T) {
 	}
 }
 
+// MariaDB's clients need a server with TLS unless told otherwise, which
+// those before version 11.4 aren't. The other engines' clients don't know
+// the option.
+func TestClientsTakeAServerAsItIs(t *testing.T) {
+	for _, e := range engines {
+		if !e.sql() {
+			continue
+		}
+		for _, v := range e.Versions {
+			s := ServerRef{Name: "main", Engine: e.ID, Version: v.Version}
+			load, client, dump := loadCommand(s, "acme_shop", "/staging/load.sql", "pw"), clientCommand(s, "acme_shop", nil), dumpCommand(s, "acme_shop", "/staging/x.sql")
+			maria := e.ID == engineMariaDB
+			for _, c := range []system.Command{load, client, dump} {
+				if slices.Contains(c.Args, "--skip-ssl") != maria {
+					t.Errorf("%s %s runs %s with %v", e.ID, v.Version, c.Path, c.Args)
+				}
+			}
+		}
+	}
+}
+
 func TestLoaderNames(t *testing.T) {
 	my := loaderName(ServerRef{Engine: engineMySQL}, "acme_a_rather_long_database_name_for_a_shop_xyz")
 	if len(my) > 32 || !strings.HasPrefix(my, "racksail_") || checkUserName(my) == nil {

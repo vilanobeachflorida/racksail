@@ -17,6 +17,7 @@ mysqlx = OFF
 pid_file = /run/racksail-db/legacy/mysqld.pid
 plugin_load_add = auth_socket.so
 port = 3307
+skip_log_bin = ON
 skip_name_resolve = ON
 slow_query_log = ON
 slow_query_log_file = /var/lib/racksail-db/legacy/log/slow.log

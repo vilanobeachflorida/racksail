@@ -10,6 +10,7 @@ import (
 	"math"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -328,6 +329,12 @@ func simMySQLAdmin(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 		return simNotRunning(path.Base(cmd.Path), socket)
 	}
 	conf := simIni(simFile(ctx, m, "/etc/racksail/databases/"+name+"/my.cnf"))
+	if cmd.Path == progMariaDBAdmin && path.Base(conf["basedir"]) == "10.11" && !slices.Contains(cmd.Args, "--skip-ssl") {
+		// MariaDB's client insists on TLS, and before version 11.4 its
+		// servers have no certificate they weren't given.
+		return system.Output{ExitCode: 1, Stderr: []byte("mariadb-admin: connect to server at 'localhost' failed\n" +
+			"error: 'TLS/SSL error: SSL is required, but the server does not support it'\n")}, nil
+	}
 	bufferMB := 128
 	if v, ok := parseMB(conf["innodb_buffer_pool_size"]); ok && v > 0 {
 		bufferMB = v

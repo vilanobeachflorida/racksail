@@ -24,6 +24,10 @@ func serverFiles(env *agent.Env) system.Files { return env.System.Files.Beneath(
 // the root that only root writes.
 func initializedFile(s ServerRef) string { return s.Root() + "/initialized" }
 
+// initializingFile says, while it is there, that a server's data directory
+// is being made, or was when that broke off.
+func initializingFile(s ServerRef) string { return s.Root() + "/initializing" }
+
 // initializedBy returns the engine and version that made a server's data.
 func initializedBy(ctx context.Context, env *agent.Env, s ServerRef) (string, error) {
 	data, err := serverFiles(env).ReadFile(ctx, initializedFile(s), 256)
@@ -61,6 +65,9 @@ var InitServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 			return agent.Result{}, err
 		}
 		if mark == engineMark(s) {
+			if err := removeInitializing(ctx, env, s); err != nil {
+				return agent.Result{}, err
+			}
 			return takeOver(ctx, env, s)
 		}
 		if mark != "" {
@@ -97,9 +104,24 @@ var InitServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 		if _, err := env.System.Exec.Run(ctx, cmd); err != nil {
 			return agent.Result{}, fmt.Errorf("initializing %s: %w", s.Name, err)
 		}
-		return agent.Changed(effect), markInitialized(ctx, env, s)
+		if err := markInitialized(ctx, env, s); err != nil {
+			return agent.Result{}, err
+		}
+		return agent.Changed(effect), removeInitializing(ctx, env, s)
 	},
 })
+
+// removeInitializing takes the mark of a data directory being made off a
+// server whose data is whole.
+func removeInitializing(ctx context.Context, env *agent.Env, s ServerRef) error {
+	if env.Check {
+		return nil
+	}
+	if err := serverFiles(env).Remove(ctx, initializingFile(s)); err != nil && !errors.Is(err, system.ErrNotFound) {
+		return err
+	}
+	return nil
+}
 
 // The initializers run as the user the server runs as, never as root. As
 // root, mariadb-install-db gives the data directory to the user it is told
@@ -124,14 +146,13 @@ func mariadbInit(s ServerRef) system.Command {
 	}}
 }
 
-// mysqlInit makes a MySQL or Percona Server data directory. The plugin
-// root signs in with is loaded as it initializes, for the statement that
-// switches root to it.
+// mysqlInit makes a MySQL or Percona Server data directory, and has root
+// sign in by who runs the client before any server runs on it.
 func mysqlInit(s ServerRef) system.Command {
 	bin := binariesOf(s.Engine, s.Version)
 	return system.Command{Path: bin.Init, User: s.OSUser(), Args: []string{
 		"--no-defaults", "--initialize-insecure", "--basedir=" + bin.Basedir, "--datadir=" + s.DataDir(),
-		"--plugin-load-add=auth_socket.so", "--init-file=" + s.initSQL(),
+		"--init-file=" + s.initSQL(),
 	}}
 }
 
@@ -162,8 +183,8 @@ func checkServerUser(ctx context.Context, env *agent.Env, s ServerRef) error {
 
 // prepareDataDir makes sure a server's data directory is a directory of
 // the user it runs as, below a root of root's, before its initializer runs
-// in it as that user. A link at the server's root or at the data directory
-// is refused, never followed.
+// in it as that user, and empties one whose making broke off. A link at the
+// server's root or at the data directory is refused, never followed.
 func prepareDataDir(ctx context.Context, env *agent.Env, s ServerRef) error {
 	if err := checkServerUser(ctx, env, s); err != nil {
 		return err
@@ -176,6 +197,9 @@ func prepareDataDir(ctx context.Context, env *agent.Env, s ServerRef) error {
 		if err := agent.CheckNoSymlinks(ctx, env, dir); err != nil {
 			return err
 		}
+	}
+	if err := startAfresh(ctx, files, s); err != nil {
+		return err
 	}
 	owner := system.Owner{User: s.OSUser(), Group: s.OSUser()}
 	info, err := files.Stat(ctx, s.DataDir())
@@ -198,9 +222,34 @@ func prepareDataDir(ctx context.Context, env *agent.Env, s ServerRef) error {
 	return nil
 }
 
+// startAfresh removes a data directory whose making broke off, as when the
+// machine stopped meanwhile: the initializers refuse a directory that isn't
+// empty, or take it for a whole one. Only a directory that was empty is
+// marked as being made, so no other is ever removed.
+func startAfresh(ctx context.Context, files system.Files, s ServerRef) error {
+	mark := initializingFile(s)
+	_, err := files.Stat(ctx, mark)
+	switch {
+	case err == nil:
+		if err := files.RemoveAll(ctx, s.DataDir()); err != nil && !errors.Is(err, system.ErrNotFound) {
+			return err
+		}
+		return nil
+	case !errors.Is(err, system.ErrNotFound):
+		return err
+	}
+	entries, err := files.ReadDir(ctx, s.DataDir())
+	if len(entries) > 0 || err != nil && !errors.Is(err, system.ErrNotFound) {
+		return err
+	}
+	return files.WriteFile(ctx, mark, nil, 0o600, system.Owner{})
+}
+
 // initStatements are what a MySQL or Percona Server initializer runs once
-// it has made the data directory.
-const initStatements = "ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket;\n"
+// it has made the data directory: root signs in with the plugin the server's
+// configuration loads. ALTER USER would ask for the plugin, and while the
+// directory is made none is loaded.
+const initStatements = "UPDATE mysql.user SET plugin = 'auth_socket', authentication_string = '' WHERE User = 'root' AND Host = 'localhost';\n"
 
 // initSQL is where a MySQL or Percona Server initializer reads
 // initStatements. The server reads the file as the user it runs as, so the
@@ -390,7 +439,7 @@ var PrepareServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 	Name:    "databases.PrepareServer",
 	Summary: "Wait for a database server and prepare it",
 	Description: "Waits until a server answers, then sets up what Racksail reads from it, such as PostgreSQL's statement statistics " +
-		"for slow queries.",
+		"for slow queries, and has a MySQL or Percona Server's administrator sign in only by being root on the machine.",
 	Effects: func(in ServerInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "prepare", Target: in.Server.Unit()}}
 	},
@@ -410,20 +459,29 @@ var PrepareServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 			}
 			return agent.Result{}, ErrNotRunning.New("server", s.Name)
 		}
-		if s.Engine != enginePostgreSQL {
+		var ask, prepared, prepare string
+		switch s.Engine {
+		case enginePostgreSQL:
+			ask, prepared = "SELECT count(*) FROM pg_extension WHERE extname = 'pg_stat_statements';\n", "1"
+			prepare = postgresScriptHeader + "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;\n"
+		case engineMySQL, enginePercona:
+			// Its initializer was told to, which is made sure of here.
+			ask, prepared = "SELECT plugin FROM mysql.user WHERE User = 'root' AND Host = 'localhost';\n", "auth_socket"
+			prepare = "ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket;\n"
+		default:
 			return agent.Unchanged(), nil
 		}
-		out, err := runSQL(ctx, env, s, "", "SELECT count(*) FROM pg_extension WHERE extname = 'pg_stat_statements';\n")
+		out, err := runSQL(ctx, env, s, "", ask)
 		if err != nil {
 			return agent.Result{}, err
 		}
-		if strings.TrimSpace(out) == "1" {
+		if strings.TrimSpace(out) == prepared {
 			return agent.Unchanged(), nil
 		}
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		_, err = runSQL(ctx, env, s, "", postgresScriptHeader+"CREATE EXTENSION IF NOT EXISTS pg_stat_statements;\n")
+		_, err = runSQL(ctx, env, s, "", prepare)
 		return agent.Changed(effect), err
 	},
 })
@@ -444,7 +502,12 @@ type Measurement struct {
 const mysqlMeasure = "SELECT 'db', s.SCHEMA_NAME, COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0), COUNT(t.TABLE_NAME) " +
 	"FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME " +
 	"WHERE s.SCHEMA_NAME NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys') GROUP BY s.SCHEMA_NAME;\n" +
-	"SELECT 'connections', VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'THREADS_CONNECTED';\n"
+	"SHOW GLOBAL STATUS LIKE 'Threads_connected';\n"
+
+// mysqlSizesNow has MySQL and Percona Server look at their tables, whose
+// sizes they otherwise answer as they were up to a day ago. MariaDB always
+// looks.
+const mysqlSizesNow = "SET SESSION information_schema_stats_expiry = 0;\n"
 
 const postgresMeasure = "SELECT 'db', d.datname, pg_database_size(d.datname), 0 FROM pg_database d " +
 	"WHERE NOT d.datistemplate AND d.datname <> 'postgres';\n" +
@@ -466,7 +529,7 @@ func parseMeasurement(out string) (Measurement, error) {
 				return m, fmt.Errorf("the server described a database as %q", line)
 			}
 			m.Databases = append(m.Databases, DatabaseSize{Name: f[1], SizeBytes: size, Tables: tables})
-		case f[0] == "connections" && len(f) == 2:
+		case (f[0] == "connections" || f[0] == "Threads_connected") && len(f) == 2:
 			n, err := strconv.Atoi(f[1])
 			if err != nil {
 				return m, fmt.Errorf("the server counted connections as %q", f[1])
@@ -489,8 +552,11 @@ var MeasureServer = agent.Register(agent.Def[ServerInput, Measurement]{
 			return Measurement{Databases: []DatabaseSize{}}, nil
 		}
 		query := mysqlMeasure
-		if s.Engine == enginePostgreSQL {
+		switch s.Engine {
+		case enginePostgreSQL:
 			query = postgresMeasure
+		case engineMySQL, enginePercona:
+			query = mysqlSizesNow + mysqlMeasure
 		}
 		out, err := runSQL(ctx, env, s, "", query)
 		if err != nil {

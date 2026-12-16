@@ -195,6 +195,11 @@ func refused(err error, def *i18n.Def) bool {
 	return false
 }
 
+// sqlRoutines are what a dump of a MySQL-family database with a trigger and
+// a function ends with.
+const sqlRoutines = "/*!50003 CREATE*/ /*!50017 DEFINER=`acme_shop`@`localhost`*/ /*!50003 TRIGGER `stamp` BEFORE INSERT ON `posts` FOR EACH ROW SET NEW.created = NOW() */;\n" +
+	"CREATE DEFINER=`acme_shop`@`localhost` FUNCTION `double`(n int) RETURNS int DETERMINISTIC RETURN n * 2;\n"
+
 // sqlFile is an SQL file with tables, as an app's installer leaves them.
 func sqlFile(tables map[string]int) string {
 	var b strings.Builder

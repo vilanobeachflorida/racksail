@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -134,6 +136,9 @@ type simDB struct {
 	Charset   string               `json:"charset"`
 	Collation string               `json:"collation"`
 	Tables    map[string]*simTable `json:"tables"`
+	// Told is the size MySQL and Percona Server answered last, which they
+	// answer again until they're told to look.
+	Told *int64 `json:"told,omitempty"`
 }
 
 type simTable struct {
@@ -311,34 +316,74 @@ func simMySQLInit(ctx context.Context, m *sim.Machine, cmd system.Command) (syst
 	if err := simWritableDir(ctx, m, user, dir); err != nil {
 		return fail(1, "[ERROR] Can't create/write to the data directory %s: %v", dir, err)
 	}
+	engineID, version := simEngineOf(cmd.Path)
+	if engineID == engineMariaDB {
+		// A directory with the user table is taken for a whole one.
+		if _, err := m.Backend().Files.Stat(ctx, dir+"/mysql/user.frm"); err == nil {
+			return system.Output{Stdout: []byte("mysql.user table already exists!\n")}, nil
+		}
+	} else if entries, err := m.Backend().Files.ReadDir(ctx, dir); err != nil {
+		return system.Output{}, err
+	} else if len(entries) > 0 {
+		return fail(1, "[ERROR] [MY-010457] [Server] --initialize specified but the data directory has files in it. Aborting.")
+	}
+	st := newState(engineID, version)
+	root := &simUser{}
+	st.Users["root@localhost"] = root
+	if engineID == engineMariaDB {
+		if option(cmd.Args, "auth-root-authentication-method") == "socket" {
+			root.Password = simBySocket
+		}
+		return system.Output{}, saveState(ctx, m, dir, st)
+	}
 	if init := option(cmd.Args, "init-file"); init != "" {
-		if err := simReadAs(ctx, m, user, init); err != nil {
+		script, err := simReadAs(ctx, m, user, init)
+		if err != nil {
 			return fail(1, "[ERROR] [MY-010455] [Server] Failed to open the bootstrap file %s", init)
 		}
+		for _, stmt := range statements(string(script)) {
+			if strings.HasPrefix(stmt, "ALTER USER") && strings.Contains(stmt, "IDENTIFIED WITH auth_socket") {
+				// mysqld loads no plugin while it initializes, whatever
+				// its options say.
+				return fail(1, "[ERROR] [MY-000061] [Server] 1524  Plugin 'auth_socket' is not loaded.")
+			}
+			if !simRootBySocket.MatchString(stmt) {
+				return fail(1, "[ERROR] [MY-000061] [Server] 1064  the simulated engine doesn't know %q", stmt)
+			}
+			root.Password = simBySocket
+		}
 	}
-	engineID, version := simEngineOf(cmd.Path)
-	st := newState(engineID, version)
-	st.Users["root@localhost"] = &simUser{Password: "socket"}
 	return system.Output{}, saveState(ctx, m, dir, st)
 }
 
+// simBySocket stands for the password of a user who signs in by who runs
+// the client.
+const simBySocket = "socket"
+
+// rootBySocket reports whether root signs in by who runs the client.
+func (st *simState) rootBySocket() bool {
+	root := st.Users["root@localhost"]
+	return root != nil && root.Password == simBySocket
+}
+
+// simRootBySocket is how the user table is told that root does.
+var simRootBySocket = lazyregexp.New(`^UPDATE mysql\.user SET plugin = 'auth_socket', authentication_string = '' WHERE User = 'root' AND Host = 'localhost'$`)
+
 // simReadAs reads a file as a user would, or as root when none is named.
-func simReadAs(ctx context.Context, m *sim.Machine, user, path string) error {
+func simReadAs(ctx context.Context, m *sim.Machine, user, path string) ([]byte, error) {
 	files := m.Backend().Files
 	if user == "" || user == "root" {
-		_, err := files.ReadFile(ctx, path, 0)
-		return err
+		return files.ReadFile(ctx, path, 0)
 	}
 	u, err := m.Backend().Users.LookupUser(ctx, user)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	view, err := system.ReadingAs(files.Beneath("/"), u.UID, u.GID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = view.ReadFile(ctx, path, 0)
-	return err
+	return view.ReadFile(ctx, path, 0)
 }
 
 // simWritableDir says why a user couldn't write in a directory, as a
@@ -369,6 +414,11 @@ func simInitdb(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 	}
 	if err := simWritableDir(ctx, m, cmd.User, dir); err != nil {
 		return fail(1, "initdb: error: could not access directory %q: %v", dir, err)
+	}
+	if entries, err := m.Backend().Files.ReadDir(ctx, dir); err != nil {
+		return system.Output{}, err
+	} else if len(entries) > 0 {
+		return fail(1, "initdb: error: directory %q exists but is not empty", dir)
 	}
 	_, version := simEngineOf(cmd.Path)
 	st := newState(enginePostgreSQL, version)
@@ -402,6 +452,10 @@ type simSession struct {
 	// columns and raw are how the MySQL client prints results: with the
 	// columns' names, and values as they are.
 	columns, raw bool
+	// looks is whether MySQL was told to look at its tables for their size.
+	looks bool
+	// conf is a MySQL-family server's my.cnf.
+	conf string
 	// before is what the server held as the session began.
 	before []byte
 }
@@ -496,12 +550,21 @@ func simMySQLClient(ctx context.Context, m *sim.Machine, cmd system.Command) (sy
 		return system.Output{}, err
 	}
 	defer lock.Unlock()
+	if s.refusesPlain(cmd.Args) {
+		return fail(1, simNoTLS)
+	}
 	s.columns, s.raw = !slices.Contains(cmd.Args, "--skip-column-names"), slices.Contains(cmd.Args, "--raw")
+	conf, err := m.Backend().Files.ReadFile(ctx, configRoot+"/"+path.Base(path.Dir(s.dir))+"/my.cnf", 0)
+	if err != nil && !errors.Is(err, system.ErrNotFound) {
+		return system.Output{}, err
+	}
+	s.conf = string(conf)
 	script := string(cmd.Stdin)
 	user := option(cmd.Args, "user")
 	if user == "root" {
-		// root signs in by who runs the client, as the socket tells.
-		if cmd.User != "" && cmd.User != "root" {
+		// root signs in by who runs the client, as the socket tells, unless
+		// nobody told the server to ask.
+		if cmd.User != "" && cmd.User != "root" && s.st.rootBySocket() {
 			return fail(1, "ERROR 1698 (28000): Access denied for user 'root'@'localhost'")
 		}
 	} else if u := s.st.Users[user+"@localhost"]; u == nil || u.Password != envOf(cmd, "MYSQL_PWD") {
@@ -526,6 +589,9 @@ func simMySQLClient(ctx context.Context, m *sim.Machine, cmd system.Command) (sy
 				func(p string) bool { return strings.HasPrefix(upper, p) }):
 				// A loader has privileges on its database alone.
 				return fail(1, "ERROR 1227 (42000): Access denied; you need (at least one of) the CREATE USER privilege(s) for this operation")
+			case user != "root" && simLogged.MatchString(upper) && s.logsWrites() && !strings.Contains(s.conf, "\nlog_bin_trust_function_creators = ON\n"):
+				return fail(1, "ERROR 1419 (HY000): You do not have the SUPER privilege and binary logging is enabled "+
+					"(you *might* want to use the less safe log_bin_trust_function_creators variable)")
 			}
 		}
 		if seq, content, ok := parseFullDump(script); ok {
@@ -556,6 +622,30 @@ func simMySQLClient(ctx context.Context, m *sim.Machine, cmd system.Command) (sy
 	return system.Output{Stdout: []byte(s.out.String())}, nil
 }
 
+// simLogged are the statements a server with a binary log takes from no one
+// but its superuser, unless told to.
+var simLogged = lazyregexp.New(`^(?:/\*!\d+ )?CREATE\b.*\b(?:TRIGGER|FUNCTION)\b`)
+
+// logsWrites reports whether a MySQL-family server keeps a binary log:
+// MariaDB does when told to, and the others unless told not to.
+func (s *simSession) logsWrites() bool {
+	if s.st.Engine == engineMariaDB {
+		return strings.Contains(s.conf, "\nlog_bin = ")
+	}
+	return !strings.Contains(s.conf, "\nskip_log_bin = ON\n")
+}
+
+// simNoTLS is what MariaDB's clients say of a server that offers no TLS,
+// which they insist on unless told otherwise.
+const simNoTLS = "ERROR 2026 (HY000): TLS/SSL error: SSL is required, but the server does not support it"
+
+// refusesPlain reports whether a client of the server's gives up because the
+// server offers no TLS: MariaDB's does, and servers before version 11.4
+// have no certificate they weren't given.
+func (s *simSession) refusesPlain(args []string) bool {
+	return s.st.Engine == engineMariaDB && s.st.Version == "10.11" && !slices.Contains(args, "--skip-ssl")
+}
+
 // mysqlColumns are mysql.db's privilege columns, in order.
 func mysqlColumnsOf(privs []string) []string {
 	out := make([]string, len(mysqlPrivileges))
@@ -574,6 +664,11 @@ func (s *simSession) mysql(stmt string) error {
 	}
 	st := s.st
 	switch {
+	case stmt == strings.TrimSuffix(mysqlSizesNow, ";\n"):
+		if st.Engine == engineMariaDB {
+			return errors.New("unknown system variable 'information_schema_stats_expiry'")
+		}
+		s.looks = true
 	case strings.HasPrefix(stmt, "SET "), stmt == "FLUSH PRIVILEGES", stmt == "FLUSH SLOW LOGS", strings.HasPrefix(stmt, "OPTIMIZE "):
 	case stmt == "SELECT 1":
 		s.row(1)
@@ -632,6 +727,17 @@ func (s *simSession) mysql(stmt string) error {
 				s.row(fields...)
 			}
 		}
+	case stmt == "SELECT plugin FROM mysql.user WHERE User = 'root' AND Host = 'localhost'":
+		if st.rootBySocket() {
+			s.row("auth_socket")
+		} else {
+			s.row("caching_sha2_password")
+		}
+	case stmt == "ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket":
+		if !strings.Contains(s.conf, "\nplugin_load_add = auth_socket.so\n") {
+			return errors.New("plugin 'auth_socket' is not loaded")
+		}
+		st.Users["root@localhost"] = &simUser{Password: simBySocket}
 	case strings.HasPrefix(stmt, "CREATE USER"), strings.HasPrefix(stmt, "ALTER USER"):
 		acct := reAccount.FindStringSubmatch(stmt)
 		key := unquote(acct[1]) + "@" + unquote(acct[2])
@@ -687,11 +793,18 @@ func (s *simSession) mysql(stmt string) error {
 		st.Grants[key][strings.ReplaceAll(m[2], `\_`, "_")] = strings.Split(m[1], ", ")
 	case strings.HasPrefix(stmt, "SELECT 'db', s.SCHEMA_NAME"):
 		for _, name := range sortedKeys(st.Databases) {
-			size, tables := st.Databases[name].size()
+			db := st.Databases[name]
+			size, tables := db.size()
+			if st.Engine != engineMariaDB {
+				if db.Told == nil || s.looks {
+					db.Told = &size
+				}
+				size = *db.Told
+			}
 			s.row("db", name, size, tables)
 		}
-	case strings.HasPrefix(stmt, "SELECT 'connections'"):
-		s.row("connections", len(st.Running)+1)
+	case stmt == "SHOW GLOBAL STATUS LIKE 'Threads_connected'":
+		s.row("Threads_connected", len(st.Running)+1)
 	case strings.HasPrefix(stmt, "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA"):
 		for _, name := range sortedKeys(st.Databases) {
 			s.row(name)
@@ -896,6 +1009,9 @@ func simMySQLDump(ctx context.Context, m *sim.Machine, cmd system.Command) (syst
 		return system.Output{}, err
 	}
 	defer lock.Unlock()
+	if s.refusesPlain(cmd.Args) {
+		return fail(2, simNoTLS)
+	}
 	name := cmd.Args[len(cmd.Args)-1]
 	if _, ok := s.st.Databases[name]; !ok {
 		return fail(2, "mysqldump: Got error: 1049: \"Unknown database '%s'\" when selecting the database", name)

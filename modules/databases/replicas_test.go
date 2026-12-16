@@ -221,6 +221,29 @@ func TestReplicaFollowsItsServer(t *testing.T) {
 	}
 }
 
+// A MariaDB server that keeps a replica has a binary log, with which only a
+// superuser may make triggers and functions unless it is told otherwise. A
+// database that has them still loads.
+func TestTriggersLoadOnAServerWithAReplica(t *testing.T) {
+	te, db1, _, reps := replicasOnDB1(t)
+	srv, db := store.NewID(Server.Info().Prefix), store.NewID(Database.Info().Prefix)
+	te.apply(t, "A shared server with a database",
+		create(t, Server.Name(), srv, store.ServerScope(), ServerSpec{Name: "shared", Engine: engineMariaDB, Port: 3306}, nil),
+		create(t, Database.Name(), db, store.ServerScope(), DatabaseSpec{Server: srv, Name: "reports"}, nil))
+	keepReplica(t, te, reps, db1, srv)
+	if cnf := te.readFile(t, "/etc/racksail/databases/shared/my.cnf"); !strings.Contains(cnf, "\nlog_bin = ") {
+		t.Fatalf("the server keeps no binary log for its replica:\n%s", cnf)
+	}
+	if err := ensureDirs(context.Background(), te.Machine.Backend().Files, "/srv", transferDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	te.writeFile(t, transferDir+"/reports.sql", sqlFile(map[string]int{"posts": 3})+sqlRoutines, system.Owner{})
+	te.apply(t, "Import", action(db, Database.Name(), "import", ImportInput{Path: "reports.sql"}))
+	if tables := te.state(t, "shared").Databases["reports"].Tables; tables["posts"] == nil {
+		t.Errorf("the import left %v", tables)
+	}
+}
+
 // Simulated networks are apart: two clusters at the same addresses, each
 // with a server at the same port that keeps a replica, seed and follow
 // their own servers alone.

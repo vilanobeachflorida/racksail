@@ -161,15 +161,17 @@ func databaseCommand(in DatabaseInput) system.Command {
 	timeout := 30 * time.Second
 	switch in.Engine {
 	case engineMariaDB, engineMySQL, enginePercona:
-		prog, env := progMariaDBAdmin, []string(nil)
+		args := []string{"--no-defaults", "--protocol=socket", "--socket=" + path.Join(in.runDir(), "mysqld.sock"), "--user=root"}
 		if up, ok := vendorUpstream[in.Engine]; ok {
-			prog = modules.RuntimeDir(up, in.Version) + "/bin/mysqladmin"
-			env = []string{"LD_LIBRARY_PATH=" + modules.RuntimeDir(up, "lib")}
+			return system.Command{
+				Path: modules.RuntimeDir(up, in.Version) + "/bin/mysqladmin", Args: append(args, "extended-status", "variables"),
+				Env: []string{"LD_LIBRARY_PATH=" + modules.RuntimeDir(up, "lib")}, Timeout: timeout,
+			}
 		}
-		return system.Command{Path: prog, Env: env, Timeout: timeout, Args: []string{
-			"--no-defaults", "--protocol=socket", "--socket=" + path.Join(in.runDir(), "mysqld.sock"), "--user=root",
-			"extended-status", "variables",
-		}}
+		// MariaDB's client insists on TLS, which a server has no
+		// certificate for before version 11.4, and which a socket has no
+		// use for.
+		return system.Command{Path: progMariaDBAdmin, Args: append(args, "--skip-ssl", "extended-status", "variables"), Timeout: timeout}
 	case enginePostgreSQL:
 		return system.Command{Path: progPsql, Timeout: timeout, Stdin: []byte(postgresStatistics), Args: []string{
 			"--no-psqlrc", "--no-align", "--tuples-only", "--quiet", "--field-separator=\t", "--set=ON_ERROR_STOP=1", "--no-password",

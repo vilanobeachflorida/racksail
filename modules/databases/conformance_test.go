@@ -234,7 +234,11 @@ var suites = []suite{
 		}
 	}},
 	{"dumps", sqlEngine, func(t *testing.T, f *fixture) {
-		f.writeFile(t, system.AccountDir(f.slug)+"/app.sql", sqlFile(map[string]int{"posts": 5}), system.Owner{User: f.slug, Group: f.slug})
+		sql := sqlFile(map[string]int{"posts": 5})
+		if mysqlLike(f.engine) {
+			sql += sqlRoutines
+		}
+		f.writeFile(t, system.AccountDir(f.slug)+"/app.sql", sql, system.Owner{User: f.slug, Group: f.slug})
 		f.apply(t, "Import", action(f.db, Database.Name(), "import", ImportInput{Path: "app.sql"}))
 		cs := f.apply(t, "Dump", action(f.db, Database.Name(), "dump", DumpInput{Label: "before the upgrade"}))
 		var out DumpOutput
@@ -261,6 +265,12 @@ var suites = []suite{
 		}
 		if got := f.access(t, f.userName(), f.dbName()); got != accessAll {
 			t.Errorf("after the restore the user has %s", got)
+		}
+		// What is added counts at once, though MySQL answers with sizes of a
+		// day ago unless it is told to look.
+		f.apply(t, "Add", action(f.db, Database.Name(), "import", ImportInput{Path: "other.sql"}))
+		if size, _ := f.state(t, f.name).Databases[f.dbName()].size(); mysqlLike(f.engine) && f.dbObj(t, f.db).Status.SizeBytes != size {
+			t.Errorf("the database is said to take %d bytes, not %d", f.dbObj(t, f.db).Status.SizeBytes, size)
 		}
 		f.apply(t, "Export", action(f.db, Database.Name(), "export", nil))
 		list, err := f.Machine.Backend().Files.ReadDir(f.ctx, system.AccountDir(f.slug)+"/databases")

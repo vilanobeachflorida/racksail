@@ -193,8 +193,7 @@ func loadCommand(s ServerRef, database, staged, password string) system.Command 
 	bin := binariesOf(s.Engine, s.Version)
 	name := loaderName(s, database)
 	if s.engine().mysqlFamily() {
-		args := []string{"--no-defaults", "--protocol=socket", "--socket=" + s.Socket(), "--user=" + name,
-			"--database=" + database, "--batch", "--binary-mode", "--default-character-set=utf8mb4", "--local-infile=0"}
+		args := append(scriptArgs(s, name), "--database="+database, "--binary-mode")
 		if s.Engine == engineMariaDB {
 			args = append(args, "--sandbox")
 		} else {

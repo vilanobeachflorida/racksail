@@ -381,12 +381,21 @@ func renderMyCnf(c ServerConfig) []byte {
 		// MySQL and Percona Server do with this plugin.
 		settings["plugin_load_add"] = "auth_socket.so"
 		settings["mysqlx"] = "OFF"
+		// They keep a binary log unless told not to, which nothing here
+		// reads: it would write every change twice, and refuse triggers
+		// and functions to everyone but root.
+		settings["skip_log_bin"] = "ON"
 		// Users brought from elsewhere may have only a native password
 		// hash, which 8.4 no longer takes unless asked; 8.0 always does.
 		// Users made here sign in with caching_sha2_password either way.
 		if majorMinor(s.Version) >= 8004 {
 			settings["mysql_native_password"] = "ON"
 		}
+	}
+	if s.Engine == enginePercona {
+		// Percona Server reports on itself to Percona unless told not to;
+		// loose has a build without that part take the setting too.
+		settings["loose_percona_telemetry_disable"] = "ON"
 	}
 	mysqlReplication(c, settings)
 	maps.Copy(settings, c.Settings)

@@ -49,6 +49,24 @@ const (
 	bulkTimeout = 6 * time.Hour
 )
 
+// socketArgs are how a MySQL-family client reaches a server, over its
+// socket, as one of its users. MariaDB's clients insist on TLS, which a
+// server has no certificate for before version 11.4, and which a socket has
+// no use for.
+func socketArgs(s ServerRef, user string) []string {
+	args := []string{"--no-defaults", "--protocol=socket", "--socket=" + s.Socket(), "--user=" + user}
+	if s.Engine == engineMariaDB {
+		args = append(args, "--skip-ssl")
+	}
+	return args
+}
+
+// scriptArgs are how a MySQL-family client runs a script on a server, never
+// sending a file of this machine's when the server asks for one.
+func scriptArgs(s ServerRef, user string) []string {
+	return append(socketArgs(s, user), "--batch", "--default-character-set=utf8mb4", "--local-infile=0")
+}
+
 // clientCommand is the command that runs SQL on a server as its
 // superuser, over its socket. Scripts come on standard input, never as
 // arguments, so passwords don't show in the process list. A dedicated
@@ -58,8 +76,7 @@ const (
 func clientCommand(s ServerRef, database string, stdin []byte) system.Command {
 	bin := binariesOf(s.Engine, s.Version)
 	if s.engine().mysqlFamily() {
-		args := []string{"--no-defaults", "--protocol=socket", "--socket=" + s.Socket(), "--user=root",
-			"--batch", "--raw", "--skip-column-names", "--default-character-set=utf8mb4", "--local-infile=0"}
+		args := append(scriptArgs(s, "root"), "--raw", "--skip-column-names")
 		if database != "" {
 			args = append(args, "--database="+database)
 		}

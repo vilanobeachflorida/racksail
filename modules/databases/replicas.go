@@ -156,6 +156,10 @@ func mysqlReplication(c ServerConfig, settings map[string]string) {
 	settings["relay_log"] = s.LogDir() + "/relay"
 	settings["binlog_format"] = "ROW"
 	settings["log_slave_updates"] = "ON"
+	// With a binary log, only a superuser may make triggers and functions
+	// unless this is on, since they could do something else on a replica.
+	// Here the log has the rows they changed, so none runs there again.
+	settings["log_bin_trust_function_creators"] = "ON"
 	// A replica that falls behind for less than a week catches up from
 	// the binary logs; one that falls further is seeded anew.
 	settings["binlog_expire_logs_seconds"] = "604800"

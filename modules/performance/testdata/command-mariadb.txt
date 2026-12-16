@@ -3,5 +3,6 @@
   --protocol=socket
   --socket=/run/racksail-db/main/mysqld.sock
   --user=root
+  --skip-ssl
   extended-status
   variables

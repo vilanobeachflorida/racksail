@@ -3,6 +3,7 @@ package databases
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -109,8 +110,8 @@ func TestInitializersReadNothingThePanelWrites(t *testing.T) {
 				if init != s.initSQL() || agent.CheckWrite(init) == nil {
 					t.Errorf("the statements the initializer runs are in %s, which the agent's file operations may write", init)
 				}
-				if !slices.Contains(cmd.Args, "--plugin-load-add=auth_socket.so") {
-					t.Errorf("the plugin root signs in with isn't loaded: %v", cmd.Args)
+				if st, err := loadState(ctx, m, s.DataDir()); err != nil || !st.rootBySocket() {
+					t.Errorf("root doesn't sign in by who runs the client: %v", err)
 				}
 				if _, err := m.Backend().Files.Stat(ctx, init); err == nil {
 					t.Errorf("%s was left behind", init)
@@ -156,6 +157,129 @@ func TestTheInitFileIsReadAsTheServersUser(t *testing.T) {
 	out, err := simMySQLInit(ctx, m, cmd)
 	if err != nil || out.ExitCode == 0 || !strings.Contains(string(out.Stderr), "bootstrap file") {
 		t.Errorf("initializing with statements only root reads = %d %s, %v", out.ExitCode, out.Stderr, err)
+	}
+}
+
+// An initializer that breaks off, as when the machine stops meanwhile,
+// leaves a data directory the next one refuses or takes for a whole one, so
+// that one starts from an empty directory. Files the panel didn't see being
+// made stay where they are, and so does the data of a server that is whole.
+func TestABrokenOffSetupIsDoneAgain(t *testing.T) {
+	ctx := context.Background()
+	for _, e := range engines {
+		if !e.sql() {
+			continue
+		}
+		for _, v := range e.Versions {
+			t.Run(e.ID+" "+v.Version, func(t *testing.T) {
+				s := ServerRef{Name: "db1", Engine: e.ID, Version: v.Version}
+				owner := system.Owner{User: s.OSUser(), Group: s.OSUser()}
+				setUp := func() (*sim.Machine, agent.Client) {
+					m := sim.New(sim.Options{})
+					client, call := agentOn(t, m)
+					call(agent.EnsureUser.Name(), agent.EnsureUserInput{Name: s.OSUser(), System: true, Home: "/nonexistent", Locked: true})
+					call(agent.EnsureDir.Name(), agent.EnsureDirInput{Path: s.Root(), Mode: 0o755, Parents: true})
+					call(agent.EnsureDir.Name(), agent.EnsureDirInput{Path: s.DataDir() + "/mysql", Mode: 0o700, Owner: owner, Parents: true})
+					return m, client
+				}
+				leave := func(m *sim.Machine) {
+					t.Helper()
+					if err := m.Backend().Files.Mkdir(ctx, s.DataDir()+"/mysql", 0o700, owner); err != nil && !errors.Is(err, system.ErrExists) {
+						t.Fatal(err)
+					}
+					if err := m.Backend().Files.WriteFile(ctx, s.DataDir()+"/mysql/user.frm", nil, 0o600, owner); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				m, client := setUp()
+				if err := m.Backend().Files.RemoveAll(ctx, s.DataDir()); err != nil {
+					t.Fatal(err)
+				}
+				real := simMySQLInit
+				if e.ID == enginePostgreSQL {
+					real = simInitdb
+				}
+				breaks := true
+				m.SetProgram(binariesOf(s.Engine, s.Version).Init, func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+					if breaks {
+						leave(m)
+						return system.Output{ExitCode: 1, Stderr: []byte("no space left on device\n")}, nil
+					}
+					return real(ctx, m, cmd)
+				})
+				if _, err := InitServer.Call(ctx, client, ServerInput{Server: s}, agent.CallOptions{}); err == nil {
+					t.Fatal("an initializer that failed set the server up")
+				}
+				breaks = false
+				if _, err := InitServer.Call(ctx, client, ServerInput{Server: s}, agent.CallOptions{}); err != nil {
+					t.Fatalf("initializing again: %v", err)
+				}
+				if _, err := loadState(ctx, m, s.DataDir()); err != nil {
+					t.Errorf("the server has no data: %v", err)
+				}
+				if _, err := m.Backend().Files.Stat(ctx, s.DataDir()+"/mysql/user.frm"); err == nil {
+					t.Error("what the first initializer left is still there")
+				}
+				if _, err := m.Backend().Files.Stat(ctx, initializingFile(s)); err == nil {
+					t.Error("a server that is set up is marked as being made")
+				}
+
+				// A mark that outlived the setup, as when the machine
+				// stopped right after it, doesn't cost the server its data.
+				if err := m.Backend().Files.WriteFile(ctx, initializingFile(s), nil, 0o600, system.Owner{}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := InitServer.Call(ctx, client, ServerInput{Server: s}, agent.CallOptions{}); err != nil {
+					t.Errorf("a server that is set up already: %v", err)
+				}
+				if _, err := loadState(ctx, m, s.DataDir()); err != nil {
+					t.Errorf("the server lost its data: %v", err)
+				}
+				if _, err := m.Backend().Files.Stat(ctx, initializingFile(s)); err == nil {
+					t.Error("the mark is still there")
+				}
+
+				m, client = setUp()
+				leave(m)
+				if _, err := InitServer.Call(ctx, client, ServerInput{Server: s}, agent.CallOptions{}); err == nil && e.ID != engineMariaDB {
+					t.Error("a server was set up over someone's files")
+				}
+				if _, err := m.Backend().Files.Stat(ctx, s.DataDir()+"/mysql/user.frm"); err != nil {
+					t.Errorf("files the panel didn't make went: %v", err)
+				}
+			})
+		}
+	}
+}
+
+// A MySQL or Percona Server whose initializer left root with a password,
+// or without one, has root sign in by who runs the client before anything
+// else uses it.
+func TestPrepareServerClosesRootsAccount(t *testing.T) {
+	for _, engineID := range []string{engineMySQL, enginePercona} {
+		t.Run(engineID, func(t *testing.T) {
+			f := newFixture(t, engineID, "8.4")
+			st := f.state(t, f.name)
+			st.Users["root@localhost"].Password = ""
+			if err := saveState(f.ctx, f.Machine, dataDirOf(f.name), st); err != nil {
+				t.Fatal(err)
+			}
+			_, ref, err := serverOf(f.ctx, f.Store, f.srv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := ServerInput{Server: ref}
+			if out, err := PrepareServer.Call(f.ctx, f.Agent, in, agent.CallOptions{}); err != nil || !out.Changed {
+				t.Errorf("preparing the server changed %+v, %v", out, err)
+			}
+			if !f.state(t, f.name).rootBySocket() {
+				t.Error("anyone on the server may still sign in as root")
+			}
+			if out, err := PrepareServer.Call(f.ctx, f.Agent, in, agent.CallOptions{}); err != nil || out.Changed {
+				t.Errorf("preparing it again changed %+v, %v", out, err)
+			}
+		})
 	}
 }
 

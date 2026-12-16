@@ -54691,7 +54691,7 @@
     },
     "/v1/ops/databases.PrepareServer": {
       "post": {
-        "description": "Waits until a server answers, then sets up what Racksail reads from it, such as PostgreSQL's statement statistics for slow queries.",
+        "description": "Waits until a server answers, then sets up what Racksail reads from it, such as PostgreSQL's statement statistics for slow queries, and has a MySQL or Percona Server's administrator sign in only by being root on the machine.",
         "operationId": "databases.PrepareServer",
         "parameters": [
           {

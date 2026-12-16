@@ -11,6 +11,7 @@ innodb_buffer_pool_size = 153M
 innodb_file_per_table = ON
 local_infile = OFF
 log_bin = /var/lib/racksail-db/main/log/binlog
+log_bin_trust_function_creators = ON
 log_error = /var/lib/racksail-db/main/log/error.log
 log_slave_updates = ON
 log_slow_admin_statements = OFF

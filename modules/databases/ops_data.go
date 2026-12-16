@@ -526,9 +526,8 @@ func stagingFile(s ServerRef, what string) string {
 func dumpCommand(s ServerRef, database, file string) system.Command {
 	bin := binariesOf(s.Engine, s.Version)
 	if s.engine().mysqlFamily() {
-		args := []string{"--no-defaults", "--protocol=socket", "--socket=" + s.Socket(), "--user=root",
-			"--single-transaction", "--quick", "--routines", "--triggers", "--events", "--hex-blob", "--no-tablespaces",
-			"--default-character-set=utf8mb4", "--result-file=" + file}
+		args := append(socketArgs(s, "root"), "--single-transaction", "--quick", "--routines", "--triggers", "--events", "--hex-blob",
+			"--no-tablespaces", "--default-character-set=utf8mb4", "--result-file="+file)
 		if s.Engine != engineMariaDB {
 			args = append(args, "--set-gtid-purged=OFF")
 		}
@@ -1039,6 +1038,9 @@ var InspectSchema = agent.Register(agent.Def[SchemaInput, Schema]{
 			query = "SELECT 'table', TABLE_NAME, COALESCE(TABLE_ROWS, 0) FROM information_schema.TABLES" + where + ";\n" +
 				"SELECT 'column', TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS" + where + " ORDER BY TABLE_NAME, ORDINAL_POSITION;\n" +
 				"SELECT 'index', TABLE_NAME, INDEX_NAME, COLUMN_NAME FROM information_schema.STATISTICS" + where + " ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX;\n"
+			if s.Engine != engineMariaDB {
+				query = mysqlSizesNow + query
+			}
 		} else {
 			db = in.Database
 			query = "SELECT 'table', c.relname, c.reltuples::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname IN (" + list + ");\n" +
