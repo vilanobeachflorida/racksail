@@ -1313,7 +1313,7 @@ func stopTimeout(s system.ContainerSpec) time.Duration {
 
 // waitFor reads a container once it started: when asked, it waits until
 // the container runs and isn't unhealthy, and fails with the end of its
-// output when it stops or turns unhealthy.
+// output when it stops or turns unhealthy, and what its health check said.
 func waitFor(ctx context.Context, c system.Containers, e system.EngineRef, name string, wait bool, seconds int) (system.ContainerInfo, error) {
 	deadline := time.Now().Add(time.Duration(seconds) * time.Second)
 	for {
@@ -1328,7 +1328,11 @@ func waitFor(ctx context.Context, c system.Containers, e system.EngineRef, name 
 		case info.State == "exited" || info.State == "dead":
 			return info, fmt.Errorf("the container %s stopped with exit code %d%s", name, info.ExitCode, lastLines(ctx, c, e, name))
 		case info.Health == "unhealthy":
-			return info, fmt.Errorf("the container %s runs but its health check fails%s", name, lastLines(ctx, c, e, name))
+			said := ""
+			if info.HealthOutput != "" {
+				said = " (" + strings.Join(strings.Fields(info.HealthOutput), " ") + ")"
+			}
+			return info, fmt.Errorf("the container %s runs but its health check fails%s%s", name, said, lastLines(ctx, c, e, name))
 		case info.State == "running" && info.Health != "starting":
 			return info, nil
 		case time.Now().After(deadline):

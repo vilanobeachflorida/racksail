@@ -188,7 +188,9 @@ func TestContainersCreateRunAndRemove(t *testing.T) {
 		"Config": map[string]any{"Image": "docker.io/jellyfin/jellyfin:10.10", "Labels": map[string]string{system.LabelOwner: "app_1"}},
 		"State": map[string]any{
 			"Status": "running", "StartedAt": "2026-10-19T10:00:00.5Z", "FinishedAt": "0001-01-01T00:00:00Z", "ExitCode": 0,
-			"Health": map[string]any{"Status": "healthy"},
+			"Health": map[string]any{"Status": "healthy", "Log": []map[string]any{
+				{"ExitCode": 7, "Output": "curl: (7) Failed to connect"}, {"ExitCode": 0, "Output": "fine"},
+			}},
 		},
 		"RestartCount": 2,
 		"NetworkSettings": map[string]any{
@@ -260,7 +262,7 @@ func TestContainersCreateRunAndRemove(t *testing.T) {
 		t.Fatalf("list = %+v", list)
 	}
 	c := list[0]
-	if c.Name != "jellyfin" || c.State != "running" || c.Health != "healthy" || c.RestartCount != 2 || c.StartedAt.IsZero() || !c.FinishedAt.IsZero() ||
+	if c.Name != "jellyfin" || c.State != "running" || c.Health != "healthy" || c.HealthOutput != "" || c.RestartCount != 2 || c.StartedAt.IsZero() || !c.FinishedAt.IsZero() ||
 		len(c.Ports) != 1 || c.Ports[0].HostPort != 20001 || c.Networks["racksail"].IPv4 != "172.30.0.5" {
 		t.Errorf("container = %+v", c)
 	}
@@ -450,6 +452,22 @@ func TestContainersInspectWhatTheyWereGiven(t *testing.T) {
 	}
 	if info, err := b.Containers.InspectContainer(ctx, dockerRef, "media"); err != nil || !slices.Equal(info.Devices, []string{"/dev/dri"}) || info.TakesServer() != "" {
 		t.Errorf("a GPU can't take the server over: %+v, %q (%v)", info, info.TakesServer(), err)
+	}
+}
+
+// An unhealthy container comes with what its check printed last.
+func TestContainersTellWhyACheckFails(t *testing.T) {
+	b, _, _, _, _ := engineBackend(t, map[string]http.HandlerFunc{
+		"GET /containers/browser/json": answer(map[string]any{
+			"Id": "c5", "Name": "/browser",
+			"State": map[string]any{"Status": "running", "Health": map[string]any{"Status": "unhealthy", "FailingStreak": 2, "Log": []map[string]any{
+				{"ExitCode": -1, "Output": "Health check exceeded timeout (10s)"}, {"ExitCode": 1, "Output": "/bin/sh: 1: curl: not found\n"},
+			}}},
+		}),
+	})
+	info, err := b.Containers.InspectContainer(context.Background(), dockerRef, "browser")
+	if err != nil || info.Health != "unhealthy" || info.HealthOutput != "/bin/sh: 1: curl: not found" {
+		t.Errorf("inspected %+v (%v)", info, err)
 	}
 }
 

@@ -756,7 +756,10 @@ type ContainerInfo struct {
 	State string `json:"state" enum:"created,running,paused,restarting,exited,removing,dead" doc:"What it is doing"`
 	// Health is starting, healthy or unhealthy for containers with a
 	// health check.
-	Health       string    `json:"health,omitempty" enum:"starting,healthy,unhealthy" doc:"What its health check found"`
+	Health string `json:"health,omitempty" enum:"starting,healthy,unhealthy" doc:"What its health check found"`
+	// HealthOutput says why the check fails better than the container's own
+	// output does, as when the check runs a program its image doesn't have.
+	HealthOutput string    `json:"healthOutput,omitempty" doc:"What its health check printed the last time it failed, while it fails"`
 	StartedAt    time.Time `json:"startedAt,omitzero" doc:"When it last started"`
 	FinishedAt   time.Time `json:"finishedAt,omitzero" doc:"When it last stopped"`
 	ExitCode     int       `json:"exitCode,omitempty" doc:"How its last run ended"`

@@ -6,7 +6,37 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
+
+// failing is an engine whose only container runs and fails its check.
+type failing struct {
+	system.Containers
+	said string
+}
+
+func (f failing) InspectContainer(context.Context, system.EngineRef, string) (system.ContainerInfo, error) {
+	return system.ContainerInfo{Name: "browser", State: "running", Health: "unhealthy", HealthOutput: f.said}, nil
+}
+
+func (f failing) Logs(context.Context, system.EngineRef, string, system.LogOptions) ([]system.LogLine, error) {
+	return []system.LogLine{{Text: "no bus"}, {Text: "listening"}}, nil
+}
+
+// An app that starts and fails its health check isn't installed, and the
+// error has what the check printed: a check that runs a program the image
+// doesn't have shows nowhere else.
+func TestAFailingHealthCheckSaysWhy(t *testing.T) {
+	for said, want := range map[string]string{
+		"/bin/sh: 1:\ncurl: not found": "the container browser runs but its health check fails (/bin/sh: 1: curl: not found): no bus / listening",
+		"":                             "the container browser runs but its health check fails: no bus / listening",
+	} {
+		_, err := waitFor(context.Background(), failing{said: said}, docker, "browser", true, 5)
+		if err == nil || err.Error() != want {
+			t.Errorf("a check that printed %q: %v, want %s", said, err, want)
+		}
+	}
+}
 
 // An app whose container fails its health check after it was applied is
 // degraded until the check passes again, so what reads its phase, as an

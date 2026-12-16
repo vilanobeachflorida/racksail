@@ -3581,6 +3581,10 @@
             ],
             "type": "string"
           },
+          "healthOutput": {
+            "description": "What its health check printed the last time it failed, while it fails",
+            "type": "string"
+          },
           "id": {
             "description": "The container's ID",
             "type": "string"

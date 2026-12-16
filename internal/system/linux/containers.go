@@ -844,6 +844,10 @@ type engineContainer struct {
 		ExitCode   int    `json:"ExitCode"`
 		Health     *struct {
 			Status string `json:"Status"`
+			Log    []struct {
+				ExitCode int    `json:"ExitCode"`
+				Output   string `json:"Output"`
+			} `json:"Log"`
 		} `json:"Health"`
 	} `json:"State"`
 	RestartCount int `json:"RestartCount"`
@@ -904,8 +908,12 @@ func (c engineContainer) info() system.ContainerInfo {
 	if out.Restart == "" {
 		out.Restart = "no"
 	}
-	if c.State.Health != nil {
-		out.Health = c.State.Health.Status
+	if h := c.State.Health; h != nil {
+		out.Health = h.Status
+		// The engine keeps the check's last few runs, the newest last.
+		if n := len(h.Log); n > 0 && h.Log[n-1].ExitCode != 0 {
+			out.HealthOutput = strings.TrimSpace(h.Log[n-1].Output)
+		}
 	}
 	for key, bindings := range c.NetworkSettings.Ports {
 		port, proto, _ := strings.Cut(key, "/")
