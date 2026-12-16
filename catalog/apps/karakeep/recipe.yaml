@@ -94,9 +94,17 @@ resources:
       digest: sha256:c3c6c4c0ec25cc0a843bbf3bc92f51f6c4ba0bbf2bbcbef97854fc83cf88196d
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
-      command: [--disable-gpu, --disable-dev-shm-usage, --hide-scrollbars, "--window-size=1440,900"]
+      command:
+        - --disable-gpu
+        - --disable-dev-shm-usage
+        - --hide-scrollbars
+        - --disable-blink-features=AutomationControlled
+        - --window-size=1440,900
       healthCheck:
-        shell: curl -fsS -o /dev/null http://127.0.0.1:9222/json/version || exit 1
+        # The image has neither curl nor wget, so Bash asks the browser.
+        shell: >-
+          bash -c 'exec 3<>/dev/tcp/127.0.0.1/9222; printf "GET /json/version HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n" >&3;
+          grep -q -m1 webSocketDebuggerUrl <&3' || exit 1
         intervalSeconds: 30
         timeoutSeconds: 10
         retries: 5
