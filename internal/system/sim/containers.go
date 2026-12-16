@@ -1071,6 +1071,35 @@ func (s simContainers) CreateContainer(ctx context.Context, e system.EngineRef, 
 	return c.ID, nil
 }
 
+// resolvedUnit answers the server's own programs on port 53 of two loopback
+// addresses, which keeps anything else from having it on every address.
+const resolvedUnit = "systemd-resolved.service"
+
+// resolverListens reports whether systemd-resolved has port 53: it runs, and
+// no drop-in it has read turns its listener off. The caller holds m.mu.
+func (m *Machine) resolverListens() bool {
+	if !m.unitState(resolvedUnit).Active() {
+		return false
+	}
+	for name, n := range m.files {
+		if path.Dir(name) == "/etc/systemd/resolved.conf.d" && bytes.Contains(n.data, []byte("\nDNSStubListener=no\n")) {
+			return m.units[resolvedUnit].since.Before(n.modTime)
+		}
+	}
+	return true
+}
+
+// portTaken finds what has a port a container publishes: the server's
+// resolver, or another running container. The caller holds m.mu.
+func (m *Machine) portTaken(eng *simEngine, c *simContainer) (string, bool) {
+	for _, p := range c.Spec.Ports {
+		if every := p.HostIP == "" || p.HostIP == "0.0.0.0"; p.HostPort == 53 && every && m.resolverListens() {
+			return fmt.Sprintf("53/%s (%s has it)", p.Protocol, resolvedUnit), true
+		}
+	}
+	return eng.portTaken(c)
+}
+
 // portTaken finds a running container that publishes a port another wants.
 // The caller holds m.mu.
 func (eng *simEngine) portTaken(c *simContainer) (string, bool) {
@@ -1135,7 +1164,7 @@ func (s simContainers) StartContainer(ctx context.Context, e system.EngineRef, n
 		case "paused":
 			return invalid("container %s is paused", name)
 		}
-		if p, taken := eng.portTaken(c); taken {
+		if p, taken := m.portTaken(eng, c); taken {
 			return fmt.Errorf("the port %s is already allocated: %w", p, system.ErrExists)
 		}
 		if other, shared := c.Spec.SharesNetworkOf(); shared {
@@ -1210,7 +1239,7 @@ func (s simContainers) RestartContainer(ctx context.Context, e system.EngineRef,
 		if c.State == "running" || c.State == "paused" {
 			c.write(m.now(), "stdout", "Received SIGTERM, shutting down")
 		}
-		if p, taken := eng.portTaken(c); taken {
+		if p, taken := m.portTaken(eng, c); taken {
 			c.State = "exited"
 			return fmt.Errorf("the port %s is already allocated: %w", p, system.ErrExists)
 		}

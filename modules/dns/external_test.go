@@ -546,3 +546,46 @@ func TestHealthFollowsWhatRuns(t *testing.T) {
 		t.Errorf("the check of a stopped Knot DNS: %v", err)
 	}
 }
+
+// systemd-resolved has port 53 on two loopback addresses, so Knot DNS could
+// not answer on every address beside it: it makes room while there are
+// zones and the server's addresses aren't known, and has the port back
+// after the last zone.
+func TestKnotGetsPort53(t *testing.T) {
+	const makesRoom = "/etc/systemd/resolved.conf.d/racksail-knot.conf"
+	for _, c := range []struct {
+		name      string
+		addresses capabilities.AddressAllocation
+		everyone  bool
+	}{
+		{"without known addresses", unknownAddresses{}, true},
+		{"on the server's own addresses", capabilitiestest.NewAddresses(), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := New()
+			e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("network",
+				capabilities.Addresses.Provide(c.addresses),
+				capabilities.Firewall.Provide(capabilitiestest.NewFirewall()),
+			), m)
+			e.TurnOn(t, "dns")
+			zc := zoneChange(t, e.Account(t), ZoneSpec{Name: "example.com"})
+			done := e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{zc}})
+			if conf := readFile(t, e, KnotConfigFile); strings.Contains(conf, "0.0.0.0@53") != c.everyone {
+				t.Fatalf("Knot DNS's configuration:\n%s", conf)
+			}
+			room := func() bool {
+				_, err := e.Machine.Backend().Files.ReadFile(context.Background(), makesRoom, 0)
+				return err == nil
+			}
+			if room() != c.everyone {
+				t.Errorf("systemd-resolved makes room for Knot DNS: %v, want %v", !c.everyone, c.everyone)
+			}
+			e.MustApply(t, changeset.Request{Title: "Delete example.com", Changes: []changeset.Change{{
+				Op: changeset.OpDelete, Kind: Zone.Name(), ID: done.Changes[0].ID,
+			}}})
+			if room() {
+				t.Error("systemd-resolved doesn't have the port back after the last zone")
+			}
+		})
+	}
+}

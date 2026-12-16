@@ -734,7 +734,7 @@ func (m *Machine) RestartAfterFailure(name string, times int) {
 }
 
 func (m *Machine) seedUnitsAndPackages(now time.Time) {
-	for _, name := range []string{"base-files", "systemd", "systemd-sysv", "systemd-timesyncd", "openssh-server", "openssh-client",
+	for _, name := range []string{"base-files", "systemd", "systemd-sysv", "systemd-resolved", "systemd-timesyncd", "openssh-server", "openssh-client",
 		"btrfs-progs", "ca-certificates", "sudo", "cron", kernelPackage[m.facts.Arch]} {
 		e := catalogEntry(name)
 		m.packages[name] = e.pkg(name, m.facts.Arch)
@@ -744,14 +744,14 @@ func (m *Machine) seedUnitsAndPackages(now time.Time) {
 	for _, name := range []string{
 		"racksail.slice", "racksail-accounts.slice", "racksail-panel.service", "racksail-panel.socket", "racksail-addons.socket",
 		"racksail-agent.service", "racksail-edge.service", "racksail-edge.socket", "systemd-networkd.service",
-		"systemd-journald.service", "systemd-timesyncd.service", "ssh.service", "cron.service", "multi-user.target",
+		"systemd-journald.service", resolvedUnit, "systemd-timesyncd.service", "ssh.service", "cron.service", "multi-user.target",
 	} {
 		m.builtin[name] = true
 	}
 	for _, name := range []string{
 		"racksail.slice", "racksail-accounts.slice", "racksail-panel.socket", "racksail-addons.socket", "racksail-panel.service",
 		"racksail-agent.service", "racksail-edge.socket", "systemd-networkd.service", "systemd-journald.service",
-		"systemd-timesyncd.service", "ssh.service", "cron.service",
+		resolvedUnit, "systemd-timesyncd.service", "ssh.service", "cron.service",
 	} {
 		if err := m.startUnit(name); err == nil && path.Ext(name) != ".slice" {
 			m.enabled[name] = true

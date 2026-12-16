@@ -495,6 +495,11 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 		if obj.Spec.DataDir != "" && removableDataDir(ctx, rd, obj.Scope, obj.ID, obj.Spec.DataDir) {
 			steps = append(steps, agent.RemovePath.Titled("Remove the data of "+obj.Spec.Name, agent.RemovePathInput{Path: obj.Spec.DataDir, Recursive: true}))
 		}
+		give, err := giveDNSPortBack(ctx, rd, obj.ID, obj.Status.Container)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		steps = append(steps, give...)
 		return reconcile.Plan{Steps: append(steps, teardownSteps(ctx, rd, obj.Scope, eng, obj.Spec.DataDir)...)}, nil
 	}
 	settings, err := engineSettings(ctx, rd)
@@ -559,10 +564,21 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 		return reconcile.Plan{}, err
 	}
 	pull := obj.Spec.Refresh != obj.Status.Image.Refresh
+	answersDNS := takesDNSPort(spec.Ports)
+	if answersDNS {
+		plan.Steps = append(plan.Steps, takeDNSPort(obj.Spec.Name))
+	}
 	plan.Steps = append(plan.Steps, EnsureContainer.Titled("Run "+obj.Spec.Name, EnsureContainerInput{
 		Engine: eng, Name: spec.Name, Spec: spec, Running: !obj.Spec.Stopped, Pull: pull,
 		Auth: auth, WaitSeconds: appWait(obj.Spec.HealthCheck),
 	}))
+	if !answersDNS {
+		give, err := giveDNSPortBack(ctx, rd, obj.ID, obj.Status.Container)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		plan.Steps = append(plan.Steps, give...)
+	}
 	// The image the app ran stays to roll back to; what nothing uses goes.
 	if moved(obj.Status.Image, obj.Spec.Image, obj.Spec.Digest, pull) {
 		prune, err := pruneAfter(ctx, rd, obj.Scope, eng, settings.Spec, []string{obj.Status.Image.Digest})
@@ -832,7 +848,7 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	}
 	p, perr := ParseCompose([]byte(obj.Spec.Compose), vars)
 	if obj.Deleted() {
-		return r.planDelete(ctx, obj, rd, ranIn(obj.Status.Engine, eng), p), nil
+		return r.planDelete(ctx, obj, rd, ranIn(obj.Status.Engine, eng), p)
 	}
 	if unset != "" {
 		return reconcile.Plan{}, ErrSecretUnset.New("name", unset)
@@ -945,6 +961,10 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
+	answersDNS := slices.ContainsFunc(containers, func(c system.ContainerSpec) bool { return takesDNSPort(c.Ports) })
+	if answersDNS {
+		plan.Steps = append(plan.Steps, takeDNSPort(obj.Spec.Name))
+	}
 	wanted := map[string]bool{}
 	for _, c := range containers {
 		if err := rootAllows(req.Facts, eng, c); err != nil {
@@ -965,6 +985,13 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 		if !wanted[name] {
 			plan.Steps = append(plan.Steps, RemoveContainer.Titled("Remove "+name, ContainerInput{Engine: eng, Name: name}))
 		}
+	}
+	if !answersDNS {
+		give, err := giveDNSPortBack(ctx, rd, obj.ID, serviceContainers(obj.Status.Services)...)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		plan.Steps = append(plan.Steps, give...)
 	}
 	for _, name := range obj.Status.Networks {
 		if !slices.ContainsFunc(nets, func(n system.ContainerNetworkSpec) bool { return n.Name == name }) {
@@ -1021,7 +1048,47 @@ func pruneAfter(ctx context.Context, rd store.Reader, scope store.Scope, eng sys
 	return []agent.Step{PruneImages.Titled("Remove the images nothing uses", PruneInput{Engine: eng, Keep: slices.Compact(keep)})}, nil
 }
 
-func (r *stackReconciler) planDelete(ctx context.Context, obj *store.Object[StackSpec, StackStatus], rd store.Reader, eng system.EngineRef, p *Project) reconcile.Plan {
+// dnsPort is where DNS servers answer.
+const dnsPort = 53
+
+// takesDNSPort reports whether a container answers on port 53 of every
+// address of the server, where systemd-resolved has it on two of them.
+func takesDNSPort(ports []system.PortBinding) bool {
+	return slices.ContainsFunc(ports, func(p system.PortBinding) bool { return p.HostPort == dnsPort && everyAddress(p.HostIP) })
+}
+
+// takeDNSPort is the step that lets an app or a stack have port 53.
+func takeDNSPort(name string) agent.Step {
+	return agent.TakeDNSPort.Titled("Let "+name+" answer on port 53", agent.DNSPortInput{For: agent.DNSPortContainers, Taken: true})
+}
+
+// giveDNSPortBack is the step that gives port 53 back to systemd-resolved
+// when the containers an app or a stack ran had it, and no other app or
+// stack answers there.
+func giveDNSPortBack(ctx context.Context, rd store.Reader, self store.ID, ran ...*ContainerState) ([]agent.Step, error) {
+	if !slices.ContainsFunc(ran, func(c *ContainerState) bool { return c != nil && takesDNSPort(c.Ports) }) {
+		return nil, nil
+	}
+	used, err := allUsedPorts(ctx, rd, self)
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(used, func(p usedPort) bool { return p.port == dnsPort && everyAddress(p.address) }) {
+		return nil, nil
+	}
+	return []agent.Step{agent.TakeDNSPort.Titled("Give port 53 back to the server's own resolver", agent.DNSPortInput{For: agent.DNSPortContainers})}, nil
+}
+
+// serviceContainers are the containers a stack's services ran in.
+func serviceContainers(services []ServiceState) []*ContainerState {
+	out := make([]*ContainerState, len(services))
+	for i, s := range services {
+		out[i] = s.Container
+	}
+	return out
+}
+
+func (r *stackReconciler) planDelete(ctx context.Context, obj *store.Object[StackSpec, StackStatus], rd store.Reader, eng system.EngineRef, p *Project) (reconcile.Plan, error) {
 	names := map[string]bool{}
 	for _, svc := range obj.Status.Services {
 		names[obj.Spec.Name+"-"+svc.Name] = true
@@ -1044,13 +1111,18 @@ func (r *stackReconciler) planDelete(ctx context.Context, obj *store.Object[Stac
 	for _, name := range sortedKeys(names) {
 		steps = append(steps, RemoveContainer.Titled("Remove "+name, ContainerInput{Engine: eng, Name: name}))
 	}
+	give, err := giveDNSPortBack(ctx, rd, obj.ID, serviceContainers(obj.Status.Services)...)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	steps = append(steps, give...)
 	for _, name := range sortedKeys(networks) {
 		steps = append(steps, RemoveNetwork.Titled("Remove the network "+name, RemoveNetworkInput{Engine: eng, Name: name, IfUnused: true}))
 	}
 	if obj.Spec.DataDir != "" && removableDataDir(ctx, rd, obj.Scope, obj.ID, obj.Spec.DataDir) {
 		steps = append(steps, agent.RemovePath.Titled("Remove the data of "+obj.Spec.Name, agent.RemovePathInput{Path: obj.Spec.DataDir, Recursive: true}))
 	}
-	return reconcile.Plan{Steps: append(steps, teardownSteps(ctx, rd, obj.Scope, eng, obj.Spec.DataDir)...)}
+	return reconcile.Plan{Steps: append(steps, teardownSteps(ctx, rd, obj.Scope, eng, obj.Spec.DataDir)...)}, nil
 }
 
 func (r *stackReconciler) Apply(ctx context.Context, obj *store.Object[StackSpec, StackStatus], plan reconcile.Plan, ex reconcile.Executor) (StackStatus, error) {

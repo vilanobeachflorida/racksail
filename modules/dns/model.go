@@ -740,7 +740,7 @@ func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Rea
 	}
 	listen := env.listenOn(server, secondaries)
 	if len(listen) == 0 {
-		c.Listen = []string{"0.0.0.0@53", "::@53"}
+		c.Listen = []string{everyIPv4, "::@53"}
 	} else {
 		for _, l := range listen {
 			c.Listen = append(c.Listen, withPort(l))

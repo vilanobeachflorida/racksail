@@ -22,6 +22,8 @@ const (
 	// KnotLocal is where Knot DNS answers the local resolver, apart from
 	// port 53, which the resolver takes on the loopback addresses.
 	KnotLocal = "127.0.0.1@5300"
+	// everyIPv4 is port 53 of every IPv4 address of the server.
+	everyIPv4 = "0.0.0.0@53"
 	// CatalogZone is the catalog zone cluster secondaries learn the
 	// zones from; .invalid keeps it from ever being a real name.
 	CatalogZone = "catalog.racksail.invalid"

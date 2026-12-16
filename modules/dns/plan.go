@@ -49,6 +49,9 @@ func (m *Module) serverPlan(ctx context.Context, req reconcile.Request, server s
 	if err := problems[req.Resource.ID]; err != nil && !req.Resource.Deleted() {
 		return reconcile.Plan{}, err
 	}
+	// systemd-resolved has port 53 on two of the server's addresses, so it
+	// makes room while Knot DNS answers on all of them.
+	giveBack := agent.TakeDNSPort.Titled("Give port 53 back to the server's own resolver", agent.DNSPortInput{For: agent.DNSPortKnot})
 	if len(cfg.Zones) == 0 {
 		steps := []agent.Step{ApplyServerConfig.Titled("Configure Knot DNS without the zone", ServerConfigInput{Config: cfg, Optional: true})}
 		steps = append(steps, remove...)
@@ -56,6 +59,7 @@ func (m *Module) serverPlan(ctx context.Context, req reconcile.Request, server s
 			UseLocalResolver.Titled("Put back the server's resolver settings", LocalResolverInput{Enable: false}),
 			RemoveResolverConfig.Step(agent.Empty{}),
 			StopServices.Titled("Stop Knot DNS and the local resolver", StopServicesInput{Units: []string{unboundUnit, knotUnit}}),
+			giveBack,
 		)
 		return reconcile.Plan{Steps: steps}, nil
 	}
@@ -65,12 +69,19 @@ func (m *Module) serverPlan(ctx context.Context, req reconcile.Request, server s
 		return reconcile.Plan{}, err
 	}
 	steps = append(steps, publish...)
+	everywhere := slices.Contains(cfg.Listen, everyIPv4)
+	if everywhere {
+		steps = append(steps, agent.TakeDNSPort.Titled("Let Knot DNS answer on port 53", agent.DNSPortInput{For: agent.DNSPortKnot, Taken: true}))
+	}
 	steps = append(steps, ApplyServerConfig.Step(ServerConfigInput{Config: cfg}))
 	steps = append(steps, remove...)
 	steps = append(steps,
 		agent.EnableUnits.Titled("Start Knot DNS at boot", agent.UnitsInput{Names: []string{knotUnit}}),
 		agent.StartUnit.Titled("Start Knot DNS", agent.UnitInput{Name: knotUnit}),
 	)
+	if !everywhere {
+		steps = append(steps, giveBack)
+	}
 	checks := []reconcile.HealthCheck{{Name: "Knot DNS runs", Type: reconcile.CheckUnit, Target: knotUnit}}
 	if resolver {
 		rc, err := resolverConfig(ctx, req.Read, server, env)

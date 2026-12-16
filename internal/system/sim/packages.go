@@ -99,6 +99,7 @@ var (
 		"systemd-timesyncd":      {version: "257.8-1", download: 60 << 10, installed: 200 << 10, units: []string{"systemd-timesyncd.service"}},
 		"systemd":                {version: "257.8-1", download: 3 << 20, installed: 11 << 20},
 		"systemd-sysv":           {version: "257.8-1", download: 60 << 10, installed: 100 << 10},
+		"systemd-resolved":       {version: "257.8-1", download: 300 << 10, installed: 800 << 10, units: []string{resolvedUnit}},
 		"openssh-server":         {version: "1:10.0p1-7", download: 600 << 10, installed: 2 << 20, units: []string{"ssh.service", "ssh.socket"}},
 		"openssh-client":         {version: "1:10.0p1-7", download: 1 << 20, installed: 5 << 20},
 		"btrfs-progs":            {version: "6.14-1", download: 1 << 20, installed: 6 << 20},

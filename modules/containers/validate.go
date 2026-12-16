@@ -762,9 +762,12 @@ func (p usedPort) clashes(q usedPort) bool {
 	if p.port != q.port || p.protocol != q.protocol {
 		return false
 	}
-	all := func(a string) bool { return a == "" || a == "0.0.0.0" || a == "::" }
-	return p.address == q.address || all(p.address) || all(q.address)
+	return p.address == q.address || everyAddress(p.address) || everyAddress(q.address)
 }
+
+// everyAddress reports whether a port published on an address is on every
+// address of the server.
+func everyAddress(a string) bool { return a == "" || a == "0.0.0.0" || a == "::" }
 
 func usedPortsOfApp(id store.ID, scope store.Scope, s AppSpec) []usedPort {
 	var out []usedPort
