@@ -276,8 +276,8 @@ func TestAddZFSWithoutAPool(t *testing.T) {
 		t.Fatalf("a new server is %+v", st)
 	}
 	m.compiles()
-	m.sys.Metrics = memory(1400 << 20)
-	if err := AddZFS(t.Context(), m.sys, func(string) {}); err == nil || !strings.Contains(err.Error(), "another kind first") {
+	m.sys.Metrics = memory(1600 << 20)
+	if err := AddZFS(t.Context(), m.sys, func(string) {}); err == nil || !strings.Contains(err.Error(), "takes 1664 MB of it, and 1600 MB are free; give the server's data a pool of another kind first") {
 		t.Errorf("with too little memory it says %v", err)
 	}
 	m.sys.Metrics = memory(2200 << 20)
@@ -291,7 +291,7 @@ func TestAddZFSWithoutAPool(t *testing.T) {
 	}
 	m.cleanAfter(RunDir + "/zfs")
 	if !slices.ContainsFunc(m.ran, func(line string) bool {
-		return strings.Contains(line, "size=1024m,mode=0700 -- racksail-zfs /run/racksail-usb/zfs")
+		return strings.Contains(line, "size=1536m,mode=0700 -- racksail-zfs /run/racksail-usb/zfs")
 	}) {
 		t.Errorf("it didn't build in memory:\n%s", strings.Join(m.ran, "\n"))
 	}

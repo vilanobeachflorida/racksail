@@ -43,12 +43,12 @@ const zfsUnit = "racksail-zfs-build.service"
 // ZFSLog has what the compiler said when it failed.
 const ZFSLog = "/var/log/racksail-zfs-build.log"
 
-// What a build takes of the data pool, or of the memory of a server that
-// has no pool for its data yet, and what each process of the compiler takes
-// beside that.
+// What a build may take of the data pool, or of the memory of a server that
+// has no pool for its data yet, what it needs of that memory, and what each
+// process of the compiler takes beside it. ZFS 2.3.9 took 1091 MB.
 const (
 	zfsSpace  = 1536 << 20
-	zfsMemory = 1024 << 20
+	zfsMemory = 1152 << 20
 	zfsJob    = 256 << 20
 )
 
@@ -205,7 +205,7 @@ func (b *zfsBuild) within(ctx context.Context, do func() error) error {
 			}
 		}()
 		if b.st.Phase != PhaseReady {
-			if err := b.sys.Mounts.Mount(ctx, system.Mount{Source: "racksail-zfs", Target: b.dir, FSType: "tmpfs", Options: []string{fmt.Sprintf("size=%dm", zfsMemory>>20), "mode=0700"}}); err != nil {
+			if err := b.sys.Mounts.Mount(ctx, system.Mount{Source: "racksail-zfs", Target: b.dir, FSType: "tmpfs", Options: []string{fmt.Sprintf("size=%dm", zfsSpace>>20), "mode=0700"}}); err != nil {
 				return err
 			}
 		}
