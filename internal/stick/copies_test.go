@@ -1,7 +1,6 @@
 package stick_test
 
 import (
-	"context"
 	"errors"
 	"io"
 	"os"
@@ -19,47 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
-// copier stands in for the backups module, whose copies really are
-// encrypted.
-type copier struct {
-	key, settings string
-	broken        error
-	restored      string
-}
-
-const copyHead = "age-encryption.org/v1\n"
-
 var errKey = i18n.Define("test.no_key", 409, "There is no key.")
-
-func (c *copier) Key(context.Context, store.Reader) (string, error) {
-	if c.key == "" {
-		return "", errKey.New()
-	}
-	return c.key, nil
-}
-
-func (c *copier) Write(_ context.Context, w io.Writer) error {
-	if c.broken != nil {
-		return c.broken
-	}
-	_, err := io.WriteString(w, copyHead+c.key+" "+c.settings)
-	return err
-}
-
-func (c *copier) Restore(_ context.Context, copied io.Reader, key string, check bool) error {
-	data, err := io.ReadAll(copied)
-	if err != nil {
-		return err
-	}
-	settings, ok := strings.CutPrefix(string(data), copyHead+key+" ")
-	if !ok {
-		return errKey.New()
-	}
-	if !check {
-		c.restored = settings
-	}
-	return nil
-}
 
 // changed notes that someone changed or did something.
 func (p *panel) changed(action string) {
@@ -88,13 +47,13 @@ func TestDailyCopy(t *testing.T) {
 	}
 	p.keep()
 
-	key := p.copier.key
-	p.copier.key = ""
+	key := p.copier.BackupKey
+	p.copier.BackupKey = ""
 	p.turn(time.Minute)
 	if st := p.status(); st.CopyProblem == nil || st.CopyProblem.Code != "test.no_key" || !slices.Contains(p.inbox(), "usb_stick_no_copy") {
 		t.Errorf("without a backup key the stick is %+v, and the inbox has %v", st, p.inbox())
 	}
-	p.copier.key = key
+	p.copier.BackupKey = key
 	p.turn(time.Minute)
 	first := p.now.UTC()
 	if st := p.status(); st.CopyProblem != nil || st.CopiedAt == nil || !st.CopiedAt.Equal(first) || st.CopyKey != key || slices.Contains(p.inbox(), "usb_stick_no_copy") {
@@ -124,7 +83,7 @@ func TestDailyCopy(t *testing.T) {
 		t.Errorf("copied twice a day: %+v", st)
 	}
 	// A copy that another key opens is no use.
-	p.copier.key = "5e6f-7081"
+	p.copier.BackupKey = "5e6f-7081"
 	p.turn(time.Minute)
 	if st := p.status(); !st.CopiedAt.Equal(p.now.UTC()) || st.CopyKey != "5e6f-7081" {
 		t.Errorf("a new key made no new copy: %+v", st)
@@ -132,12 +91,12 @@ func TestDailyCopy(t *testing.T) {
 
 	// What goes wrong is tried again an hour later.
 	p.changed("core.user.create")
-	p.copier.broken = errors.New("the database is busy")
+	p.copier.Err = errors.New("the database is busy")
 	p.turn(25 * time.Hour)
 	if st := p.status(); st.CopyProblem == nil {
 		t.Errorf("a copy that failed leaves %+v", st)
 	}
-	p.copier.broken = nil
+	p.copier.Err = nil
 	p.turn(time.Minute)
 	if st := p.status(); st.CopyProblem == nil {
 		t.Error("a copy that failed was tried again at once")
@@ -157,7 +116,7 @@ func TestRestoreCopy(t *testing.T) {
 	ctx := t.Context()
 	p := newPanel(t, sim.Options{Stick: true})
 	admin := &auth.Actor{}
-	onStick, uploaded := stick.RestoreCopyInput{From: stick.CopyOnStick, Key: p.copier.key}, stick.RestoreCopyInput{From: stick.CopyUploaded, Key: p.copier.key}
+	onStick, uploaded := stick.RestoreCopyInput{From: stick.CopyOnStick, Key: p.copier.BackupKey}, stick.RestoreCopyInput{From: stick.CopyUploaded, Key: p.copier.BackupKey}
 	for _, in := range []stick.RestoreCopyInput{onStick, uploaded} {
 		if err := p.service.RestoreCopy(ctx, admin, in, false); !stick.ErrNoCopy.Is(err) {
 			t.Errorf("restored a copy that isn't there: %v", err)
@@ -186,11 +145,11 @@ func TestRestoreCopy(t *testing.T) {
 	if err := p.service.RestoreCopy(ctx, admin, wrong, false); !errKey.Is(err) {
 		t.Errorf("opened a copy with another key: %v", err)
 	}
-	if err := p.service.RestoreCopy(ctx, admin, uploaded, true); err != nil || p.copier.restored != "" {
-		t.Errorf("a check restored %q (%v)", p.copier.restored, err)
+	if err := p.service.RestoreCopy(ctx, admin, uploaded, true); err != nil || p.copier.Restored != "" {
+		t.Errorf("a check restored %q (%v)", p.copier.Restored, err)
 	}
-	if err := p.service.RestoreCopy(ctx, admin, uploaded, false); err != nil || p.copier.restored != "of this server" {
-		t.Errorf("restored %q (%v)", p.copier.restored, err)
+	if err := p.service.RestoreCopy(ctx, admin, uploaded, false); err != nil || p.copier.Restored != "of this server" {
+		t.Errorf("restored %q (%v)", p.copier.Restored, err)
 	}
 	if err := p.service.RestoreCopy(ctx, admin, uploaded, false); !stick.ErrNoCopy.Is(err) {
 		t.Errorf("the upload is still there: %v", err)

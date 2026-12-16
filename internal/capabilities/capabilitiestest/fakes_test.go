@@ -1,6 +1,7 @@
 package capabilitiestest
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -39,6 +40,7 @@ func TestFakesProvide(t *testing.T) {
 		capabilities.SingleSignOn.Provide(NewSignOn("https://panel.example.com/api/v1/home/oidc")),
 		capabilities.Servers.Provide(NewCluster(capabilities.ClusterServer{Name: "panel"}, nil)),
 		capabilities.SiteReleases.Provide(NewSiteReleases()), capabilities.ReleaseChecks.Provide(NewReleaseChecks()),
+		capabilities.PanelCopies.Provide(NewPanelCopies("", "")),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -874,5 +876,35 @@ func TestSiteReleasesAndReleaseChecks(t *testing.T) {
 	}
 	if got := checks.Requests(); len(got) != 2 || got[1].Dir != "sites/blog/releases/r3" {
 		t.Errorf("Requests = %+v", got)
+	}
+}
+
+// The panel copies fake opens a copy with the key it was written with
+// alone, and puts nothing back to check one.
+func TestPanelCopies(t *testing.T) {
+	c := NewPanelCopies("1a2b-3c4d", "of the old server")
+	if key, err := c.Key(ctx, nil); err != nil || key != "1a2b-3c4d" {
+		t.Errorf("Key = %q, %v", key, err)
+	}
+	var file bytes.Buffer
+	if err := c.Write(ctx, &file); err != nil {
+		t.Fatal(err)
+	}
+	c.BackupKey, c.Settings = "", ""
+	if _, err := c.Key(ctx, nil); !errors.Is(err, c.NoKey) {
+		t.Errorf("Key without one: %v", err)
+	}
+	if err := c.Restore(ctx, bytes.NewReader(file.Bytes()), "5e6f-7081", false); !errors.Is(err, c.NoKey) || c.Restored != "" {
+		t.Errorf("another key restored %q: %v", c.Restored, err)
+	}
+	if err := c.Restore(ctx, bytes.NewReader(file.Bytes()), "1a2b-3c4d", true); err != nil || c.Restored != "" {
+		t.Errorf("a check restored %q: %v", c.Restored, err)
+	}
+	if err := c.Restore(ctx, &file, "1a2b-3c4d", false); err != nil || c.Restored != "of the old server" {
+		t.Errorf("restored %q: %v", c.Restored, err)
+	}
+	c.Err = errors.New("the database is busy")
+	if err := c.Write(ctx, &file); !errors.Is(err, c.Err) {
+		t.Errorf("Write = %v", err)
 	}
 }
