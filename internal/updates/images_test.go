@@ -381,3 +381,22 @@ func TestInstalledServersTakeNoImages(t *testing.T) {
 		t.Errorf("putting an image on no stick: %v", err)
 	}
 }
+
+// TestDebianStays checks that nobody is offered to upgrade the Debian system
+// of an image in place.
+func TestDebianStays(t *testing.T) {
+	s := newStickServer(t, newGitHub(t, release{"v1.0.0", []byte("racksail 1.0.0")}))
+	if err := s.updater.RefreshOS(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	set, err := s.updater.Settings(t.Context())
+	if err != nil || set == nil {
+		t.Fatalf("the update settings are %v, %v", set, err)
+	}
+	if os := set.Status.OS; os == nil || os.Codename != "trixie" || os.Next != "" {
+		t.Errorf("the server's Debian is %+v", os)
+	}
+	if _, err := s.action(t, "upgrade_os", UpgradeOSInput{To: "forky"}); err == nil || !strings.Contains(err.Error(), "new system image") {
+		t.Errorf("upgrading Debian in place says %v", err)
+	}
+}

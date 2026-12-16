@@ -41,12 +41,16 @@ func actorOf(ctx context.Context) *auth.Actor {
 	return systemActor
 }
 
-// osUpgradeTarget checks that a server running from may move to to.
-func osUpgradeTarget(os system.OSRelease, to string) (OSUpgradeData, error) {
+// osUpgradeTarget checks that a server may move to the release to.
+func osUpgradeTarget(facts system.MachineFacts, to string) (OSUpgradeData, error) {
+	os := facts.OS
 	from := os.VersionCodename
 	data := OSUpgradeData{From: from, To: to, FromVersion: debianVersions[from], ToVersion: debianVersions[to]}
 	if os.ID != "debian" {
 		return data, ErrOSUpgrade.New("from", os.PrettyName, "to", to, "reason", "the server doesn't run Debian")
+	}
+	if facts.Stick != nil {
+		return data, ErrOSUpgrade.New("from", from, "to", to, "reason", "the server runs from a USB stick, which gets Debian as a new system image")
 	}
 	next, ok := NextDebian(from)
 	switch {
@@ -76,7 +80,7 @@ func (u *Updater) planOSUpgrade(ctx context.Context, req reconcile.ActionRequest
 	if err := json.Unmarshal(req.Input, &in); err != nil {
 		return reconcile.ActionPlan{}, err
 	}
-	data, err := osUpgradeTarget(req.Facts.OS, in.To)
+	data, err := osUpgradeTarget(req.Facts, in.To)
 	if err != nil {
 		return reconcile.ActionPlan{}, err
 	}
@@ -109,7 +113,7 @@ func (u *Updater) UpgradeOS(ctx context.Context, settings store.ID, to string) (
 	if err != nil {
 		return UpgradeOSOutput{}, err
 	}
-	data, err := osUpgradeTarget(facts.OS, to)
+	data, err := osUpgradeTarget(facts, to)
 	if err != nil {
 		return UpgradeOSOutput{}, err
 	}
@@ -189,7 +193,11 @@ func (u *Updater) osStatus(ctx context.Context) (*OSStatus, error) {
 		return nil, err
 	}
 	os := &OSStatus{Codename: facts.OS.VersionCodename, Version: facts.OS.VersionID}
-	os.Next, _ = NextDebian(os.Codename)
+	// A server that runs from a USB stick gets Debian's next release as a new
+	// system image.
+	if facts.Stick == nil {
+		os.Next, _ = NextDebian(os.Codename)
+	}
 	if reboot, err := agent.RebootStatus.Call(ctx, u.opts.Agent, agent.Empty{}, agent.CallOptions{}); err == nil {
 		os.RebootRequired, os.RebootReasons, os.RebootAt = reboot.Required, reboot.Reasons, reboot.Scheduled
 	}
