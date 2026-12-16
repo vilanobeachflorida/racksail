@@ -99,7 +99,8 @@ opcache.jit = disable
 
 [Unit]
 Description=PHP for site old of acme (wake proxy)
-Requires=racksail-site-acme-old.service racksail-site-acme-old.socket
+Requires=racksail-site-acme-old.socket
+Wants=racksail-site-acme-old.service
 After=racksail-site-acme-old.service racksail-site-acme-old.socket
 
 [Service]

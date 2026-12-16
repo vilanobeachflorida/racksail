@@ -68,7 +68,8 @@ WantedBy=timers.target
 
 [Unit]
 Description=Site shop of acme (wake proxy)
-Requires=racksail-site-acme-shop.service racksail-site-acme-shop.socket
+Requires=racksail-site-acme-shop.socket
+Wants=racksail-site-acme-shop.service
 After=racksail-site-acme-shop.service racksail-site-acme-shop.socket
 
 [Service]

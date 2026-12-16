@@ -160,7 +160,8 @@ WantedBy=timers.target
 
 [Unit]
 Description=PHP for site blog of acme (wake proxy)
-Requires=racksail-site-acme-blog.service racksail-site-acme-blog.socket
+Requires=racksail-site-acme-blog.socket
+Wants=racksail-site-acme-blog.service
 After=racksail-site-acme-blog.service racksail-site-acme-blog.socket
 
 [Service]

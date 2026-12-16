@@ -273,7 +273,9 @@ func PlatformUnitNames() []string {
 // its socket; the first connection starts Racksail's wake proxy, which
 // starts the application, waits until it accepts connections and forwards
 // to it. Once nothing has used it for IdleTimeout the proxy exits, and the
-// application, which only the proxy needs, stops with it.
+// application, which only the proxy needs, stops with it. The same goes for
+// an application that accepts nothing for StartTimeout, so the next
+// connection starts both again.
 type WakeSpec struct {
 	// Name is the base of the unit names, such as racksail-site-blog-www.
 	Name        string
@@ -335,8 +337,12 @@ func (w WakeSpec) Units() (map[string][]byte, error) {
 	}
 	proxy, err := ServiceSpec{
 		Description: w.Description + " (wake proxy)",
-		Requires:    []string{appUnit, socketUnit},
-		After:       []string{appUnit, socketUnit},
+		// The proxy starts even when the application can't: if it didn't,
+		// systemd would start both over and over for the connection that
+		// waits and, after twenty times in two seconds, close the socket.
+		Wants:    []string{appUnit},
+		Requires: []string{socketUnit},
+		After:    []string{appUnit, socketUnit},
 		ExecStart: []string{w.Binary, "wake-proxy", "--upstream", upstream,
 			"--idle-timeout", Seconds(w.IdleTimeout), "--start-timeout", Seconds(w.StartTimeout)},
 		Slice:   w.App.Slice,

@@ -17,7 +17,9 @@ import (
 // connection and, through the proxy's dependency on it, the application.
 // The proxy waits for the application to accept connections, forwards to
 // it, and exits once nothing has used it for IdleTimeout, which lets
-// systemd stop the application too.
+// systemd stop the application too. It also exits once the application has
+// accepted nothing for StartTimeout, so that the next connection has systemd
+// start both afresh.
 type WakeProxy struct {
 	// Upstream is the application's Unix socket path or host:port.
 	Upstream     string
@@ -67,8 +69,8 @@ func (p *WakeProxy) dial(ctx context.Context) (net.Conn, error) {
 	}
 }
 
-// Run serves the listeners until ctx is done or the proxy has been idle
-// for IdleTimeout.
+// Run serves the listeners until ctx is done, the proxy has been idle for
+// IdleTimeout or the application can't be reached.
 func (p *WakeProxy) Run(ctx context.Context, listeners []net.Listener) error {
 	if err := p.Validate(); err != nil {
 		return err
@@ -87,6 +89,7 @@ func (p *WakeProxy) Run(ctx context.Context, listeners []net.Listener) error {
 	idleSince := time.Now()
 	var wg sync.WaitGroup
 	conns := make(chan net.Conn)
+	unreachable := make(chan struct{}, 1)
 	for _, ln := range listeners {
 		go func() {
 			for {
@@ -123,14 +126,28 @@ func (p *WakeProxy) Run(ctx context.Context, listeners []net.Listener) error {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				p.forward(ctx, conn)
+				reached := p.forward(ctx, conn)
 				mu.Lock()
 				active--
 				if active == 0 {
 					idleSince = time.Now()
 				}
 				mu.Unlock()
+				if !reached {
+					select {
+					case unreachable <- struct{}{}:
+					default:
+					}
+				}
 			}()
+		case <-unreachable:
+			mu.Lock()
+			busy := active > 0
+			mu.Unlock()
+			if !busy {
+				p.Log.Info("the application doesn't answer; the next connection starts it again")
+				return nil
+			}
 		case <-tick.C:
 			mu.Lock()
 			idle := active == 0 && time.Since(idleSince) >= p.IdleTimeout
@@ -144,13 +161,13 @@ func (p *WakeProxy) Run(ctx context.Context, listeners []net.Listener) error {
 }
 
 // forward copies between a client and the application until both sides
-// are done.
-func (p *WakeProxy) forward(ctx context.Context, client net.Conn) {
+// are done. It reports whether the application accepted the connection.
+func (p *WakeProxy) forward(ctx context.Context, client net.Conn) bool {
 	defer client.Close()
 	upstream, err := p.dial(ctx)
 	if err != nil {
 		p.Log.Error("reaching the application", "upstream", p.Upstream, "error", err)
-		return
+		return false
 	}
 	defer upstream.Close()
 	done := make(chan struct{}, 2)
@@ -171,7 +188,8 @@ func (p *WakeProxy) forward(ctx context.Context, client net.Conn) {
 		select {
 		case <-done:
 		case <-ctx.Done():
-			return
+			return true
 		}
 	}
+	return true
 }

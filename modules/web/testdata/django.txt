@@ -12,7 +12,8 @@ TMPDIR="/srv/racksail/accounts/acme/sites/app/tmp"
 
 [Unit]
 Description=Site app of acme (wake proxy)
-Requires=racksail-site-acme-app.service racksail-site-acme-app.socket
+Requires=racksail-site-acme-app.socket
+Wants=racksail-site-acme-app.service
 After=racksail-site-acme-app.service racksail-site-acme-app.socket
 
 [Service]

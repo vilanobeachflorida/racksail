@@ -2,7 +2,8 @@
 
 [Unit]
 Description=Racksail webmail (wake proxy)
-Requires=racksail-mail-webmail.service racksail-mail-webmail.socket
+Requires=racksail-mail-webmail.socket
+Wants=racksail-mail-webmail.service
 After=racksail-mail-webmail.service racksail-mail-webmail.socket
 
 [Service]

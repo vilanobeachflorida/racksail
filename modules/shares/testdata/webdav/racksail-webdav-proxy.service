@@ -2,7 +2,8 @@
 
 [Unit]
 Description=Apache serving the shares over WebDAV (wake proxy)
-Requires=racksail-webdav.service racksail-webdav.socket
+Requires=racksail-webdav.socket
+Wants=racksail-webdav.service
 After=racksail-webdav.service racksail-webdav.socket
 
 [Service]

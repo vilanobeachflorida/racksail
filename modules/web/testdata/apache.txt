@@ -100,7 +100,8 @@ AccessFileName .htaccess
 
 [Unit]
 Description=Apache for the .htaccess sites of acme (wake proxy)
-Requires=racksail-apache-acme.service racksail-apache-acme.socket
+Requires=racksail-apache-acme.socket
+Wants=racksail-apache-acme.service
 After=racksail-apache-acme.service racksail-apache-acme.socket
 
 [Service]

@@ -3,7 +3,8 @@
 
 [Unit]
 Description=Site shop of blog (wake proxy)
-Requires=racksail-site-blog-shop.service racksail-site-blog-shop.socket
+Requires=racksail-site-blog-shop.socket
+Wants=racksail-site-blog-shop.service
 After=racksail-site-blog-shop.service racksail-site-blog-shop.socket
 
 [Service]

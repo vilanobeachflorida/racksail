@@ -12,7 +12,8 @@ TMPDIR="/srv/racksail/accounts/acme/sites/api/tmp"
 
 [Unit]
 Description=Site api of acme (wake proxy)
-Requires=racksail-site-acme-api.service racksail-site-acme-api.socket
+Requires=racksail-site-acme-api.socket
+Wants=racksail-site-acme-api.service
 After=racksail-site-acme-api.service racksail-site-acme-api.socket
 
 [Service]

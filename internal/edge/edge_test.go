@@ -1132,6 +1132,38 @@ func TestWakeProxy(t *testing.T) {
 	}
 }
 
+// An application that can't start keeps neither its visitor nor the proxy
+// longer than it has to start: the proxy exits, so that the next connection
+// has systemd start both again.
+func TestWakeProxyGivesUpOnAnApplicationThatNeverAnswers(t *testing.T) {
+	front, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &WakeProxy{Upstream: filepath.Join(shortTemp(t), "app.sock"), IdleTimeout: time.Hour, StartTimeout: 300 * time.Millisecond, Log: slog.New(slog.DiscardHandler)}
+	done := make(chan error, 1)
+	go func() { done <- p.Run(context.Background(), []net.Listener{front}) }()
+	conn, err := net.Dial("tcp", front.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := conn.Read(make([]byte, 1)); n != 0 || err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("a visitor of an application that never starts got %d bytes, %v", n, err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("the proxy exits with %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the proxy stays for an application that never starts")
+	}
+}
+
 // A certificate the edge doesn't have yet comes from the first of its
 // issuers that takes its names, as certmagic picks it: the local CA for
 // names no public CA certifies, such as localhost and private addresses,

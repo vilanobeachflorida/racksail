@@ -3,7 +3,8 @@
 
 [Unit]
 Description=llama.cpp serving the assistant's local model (wake proxy)
-Requires=racksail-ai-llama.service racksail-ai-llama.socket
+Requires=racksail-ai-llama.socket
+Wants=racksail-ai-llama.service
 After=racksail-ai-llama.service racksail-ai-llama.socket
 
 [Service]
