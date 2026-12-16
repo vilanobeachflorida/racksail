@@ -549,6 +549,21 @@ describe("the marketplace's screens", () => {
     expect(screen.getByText("c".repeat(64))).toBeInTheDocument();
   });
 
+  it.each([
+    { version: "2.9.1", upgrade: "3.0.0", major: true },
+    { version: "9.8", upgrade: "10.0", major: true },
+    { version: "2.9.1", upgrade: "2.10.0", major: false },
+    { version: "2026.12.5", upgrade: "2027.1.0", major: false },
+  ])("ask to read the release notes of $upgrade after $version: $major", async (offered) => {
+    const { major, ...versions } = offered;
+    show(`/marketplace/installed/${installation.id}`, {
+      [`GET /api/v1/marketplace/installations/${installation.id}`]: () =>
+        json({ ...installation, ...versions }),
+    });
+    await screen.findByRole("button", { name: `Upgrade to ${versions.upgrade}` });
+    expect(screen.queryAllByText(/Read the release notes of Notes/)).toHaveLength(major ? 1 : 0);
+  });
+
   it("list a newer revision of an item's recipe as one that keeps its version", async () => {
     show("/marketplace/installed", revisedRoutes);
     const row = (await screen.findByRole("link", { name: "Notes" })).closest("li") as HTMLElement;

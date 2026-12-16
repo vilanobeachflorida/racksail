@@ -67,6 +67,15 @@ function addonOf(inst: Installation): Made | undefined {
 }
 
 /**
+ * Whether a version is a new major one, as 3.0 is after 2.9. One that starts
+ * with the year isn't, as 2027.1 after 2026.12.
+ */
+function newMajor(from: string, to: string): boolean {
+  const [old = NaN, next = NaN] = [from, to].map((v) => Number.parseInt(v, 10));
+  return next > old && next < 1000;
+}
+
+/**
  * Moving an installation to the version its catalog offers, or to a newer
  * revision of its recipe that keeps the version: what the new version asks
  * for, the license of one that isn't open source, and an add-on's new
@@ -192,6 +201,11 @@ function Upgrade({ inst }: { inst: Installation }) {
               </div>
             </div>
           </section>
+        ) : null}
+        {!manual && newMajor(inst.version, inst.upgrade ?? "") ? (
+          <Alert tone="info">
+            {intl.formatMessage(m("marketplace.installation.major"), { name: inst.name })}
+          </Alert>
         ) : null}
         {manual ? (
           <Alert tone="info">{intl.formatMessage(m("marketplace.installation.manual"))}</Alert>

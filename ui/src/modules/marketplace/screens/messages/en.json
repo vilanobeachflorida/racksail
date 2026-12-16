@@ -176,6 +176,7 @@
   "marketplace.installation.upgradeStrategy": "{strategy, select, snapshot_then_replace {Its data is snapshotted first, then it moves to the new version.} manual {It is upgraded by hand.} other {It moves to the new version in place.}} The upgrade is previewed first and can be undone.",
   "marketplace.installation.upgrade": "Upgrade to {version}",
   "marketplace.installation.upgradeTitle": "Upgrade {name} to {version}",
+  "marketplace.installation.major": "This is a new major version, which may work differently or need something from you first. Read the release notes of {name} before you upgrade.",
   "marketplace.installation.revisionHeading": "A new revision of its recipe is available",
   "marketplace.installation.revisionStrategy": "Its catalog changed how it is installed, and it keeps {version}. {strategy, select, snapshot_then_replace {Since its version stays, its data isn't snapshotted first as it is for a new version: it moves to the new revision in place.} manual {It is upgraded by hand.} other {It moves to the new revision in place.}} The upgrade is previewed first and can be undone.",
   "marketplace.installation.revisionUpgrade": "Upgrade to the new revision",
