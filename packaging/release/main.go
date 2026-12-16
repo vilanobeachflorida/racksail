@@ -3,7 +3,9 @@
 // a nightly build is called, which release an upgrade test starts from,
 // whether a release becomes GitHub's latest, the checksums file, the
 // release manifest and the start of the release notes. check-pins compares
-// what the install script trusts with what cosign and Sigstore publish.
+// what the install script trusts with what cosign and Sigstore publish, and
+// the usb commands see to the images for USB sticks, which are made again
+// when Debian fixes something in them.
 //
 //	go run ./packaging/release channel v1.3.0-beta.1
 //	go run ./packaging/release nightly-version -date 20261015 -run 42
@@ -13,6 +15,10 @@
 //	go run ./packaging/release manifest -dir dist -tag v1.2.3 -base-url URL
 //	go run ./packaging/release notes -dir dist -tag v1.2.3
 //	go run ./packaging/release check-pins [-write]
+//	go run ./packaging/release usb-files -dir build/usb-out -out dist [-again]
+//	git tag --list 'v*' | go run ./packaging/release usb-releases
+//	go run ./packaging/release usb-fixed -sources racksail-usb-amd64-sources.txt
+//	go run ./packaging/release usb-notes -dir dist -tag v1.2.3+20261222 -before FILE
 package main
 
 import (
@@ -42,7 +48,8 @@ func main() {
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: release channel | nightly-version | previous | latest | checksums | manifest | notes | check-pins")
+		return errors.New("usage: release channel | nightly-version | previous | latest | checksums | manifest | notes | check-pins | " +
+			"usb-files | usb-releases | usb-fixed | usb-notes")
 	}
 	cmd, args := args[0], args[1:]
 	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
@@ -178,6 +185,84 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 			return err
 		}
 		notes, err := Notes(*tag, names)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(stdout, notes)
+		return err
+
+	case "usb-files":
+		dir := flags.String("dir", "", "the folder iso/usb/build.sh left the images in")
+		out := flags.String("out", "dist", "the release's directory")
+		again := flags.Bool("again", false, "the images were made again for a Racksail released before")
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		if *dir == "" {
+			return errors.New("usb-files needs -dir")
+		}
+		version, err := USBFiles(*dir, *out, *again)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, version)
+		return nil
+
+	case "usb-releases":
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		tags, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(stdout).Encode(append([]USBRelease{}, USBReleases(strings.Fields(string(tags)))...))
+
+	case "usb-fixed":
+		sources := flags.String("sources", "", "the list of source packages published with the images")
+		mirror := flags.String("mirror", "https://deb.debian.org/debian-security", "the mirror of Debian's security updates to read")
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		have, err := os.ReadFile(*sources)
+		if err != nil {
+			return err
+		}
+		security, err := SecurityUpdates(ctx, &http.Client{Timeout: 5 * time.Minute}, *mirror)
+		if err != nil {
+			return err
+		}
+		fixes, err := Fixed(have, security)
+		if err != nil {
+			return err
+		}
+		for _, f := range fixes {
+			fmt.Fprintln(stdout, f.Source, f.From, f.To)
+		}
+		return nil
+
+	case "usb-notes":
+		dir := flags.String("dir", "dist", "the release's directory")
+		tag := flags.String("tag", "", "the release's tag, such as v1.2.3+20261222")
+		before := flags.String("before", "", "the list of source packages published with the images before, if there is one")
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		names, err := artifacts(*dir)
+		if err != nil {
+			return err
+		}
+		after, err := os.ReadFile(filepath.Join(*dir, SourcesFile))
+		if err != nil {
+			return err
+		}
+		var was []byte
+		if *before != "" {
+			if was, err = os.ReadFile(*before); err != nil {
+				return err
+			}
+		}
+		notes, err := USBNotes(*tag, names, was, after)
 		if err != nil {
 			return err
 		}

@@ -743,8 +743,8 @@ func (u *USBRun) brokenUpdate(ctx context.Context) error {
 	})
 }
 
-// goBack has the panel start the image before. That one has an older
-// Racksail, so the panel has its settings from before the update.
+// goBack has the panel start the image before. When that one has an older
+// Racksail, the panel has its settings from before the update.
 func (u *USBRun) goBack(ctx context.Context) error {
 	stick, err := u.panelStick(ctx)
 	if err != nil {
@@ -768,14 +768,17 @@ func (u *USBRun) goBack(ctx context.Context) error {
 		return err
 	}
 	u.hostname = "nas-away"
+	if usb.RacksailVersion(u.first) == usb.RacksailVersion(u.next.Version) {
+		u.hostname = "nas-updated"
+	}
 	s, err := u.networkSettings(ctx)
 	if err != nil {
 		return err
 	}
 	if s.Spec["hostname"] != u.hostname {
-		return fmt.Errorf("the panel calls the server %v, not %s as before the update", s.Spec["hostname"], u.hostname)
+		return fmt.Errorf("the panel calls the server %v, not %s", s.Spec["hostname"], u.hostname)
 	}
-	if err := until(ctx, "the server doesn't get its settings from before the update", func() (bool, error) {
+	if err := until(ctx, "the server doesn't get the settings the panel has", func() (bool, error) {
 		name, err := u.says(ctx, "hostname")
 		return name == u.hostname, err
 	}); err != nil {

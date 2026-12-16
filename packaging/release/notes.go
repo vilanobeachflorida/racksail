@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/updates"
+	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // Site is where the documentation is published, which the release notes
@@ -61,6 +64,10 @@ func Notes(tag string, files []string) (string, error) {
 		fmt.Fprintf(&b, "- **Hardware whose network card, disks or Wi-Fi need firmware that isn't free software**: %s, "+
 			"the same installer with Debian's non-free firmware.\n", alternatives(names, ""))
 	}
+	if names := present(has, stickFile(version, "", false), stickFile(version, "", true)); len(names) > 0 {
+		fmt.Fprintf(&b, "- **A server that runs from a USB stick**, without a system disk: %s. %s; see [Run from a USB stick](%sinstall/usb-stick/).\n",
+			alternatives(names, "with Debian's non-free firmware"), writeStick, Site)
+	}
 	if has("install.sh") {
 		command := "sudo sh install.sh"
 		if ch != updates.Stable {
@@ -90,6 +97,9 @@ func Notes(tag string, files []string) (string, error) {
 	if slices.ContainsFunc(files, func(f string) bool { return strings.HasSuffix(f, ".spdx.json") }) {
 		others = append(others, "the `.spdx.json` files software bills of materials")
 	}
+	if has(usb.ReleaseImage(usbArch, false)) {
+		others = append(others, "the `racksail-usb-` files what servers update their USB sticks from")
+	}
 	if has("third-party-licenses.txt") {
 		others = append(others, "`third-party-licenses.txt` the licenses of everything built into the binary")
 	}
@@ -102,13 +112,65 @@ func Notes(tag string, files []string) (string, error) {
 	}
 	b.WriteString("\n")
 
-	fmt.Fprintf(&b, "\n## Check a download\n\n"+
+	b.WriteString(checkDownload(id))
+	return b.String(), nil
+}
+
+// writeStick is what to do with an image for USB sticks.
+const writeStick = "Write it to a stick of 8 GB or more with any image writer"
+
+// checkDownload says how to check a release's files, which id signed.
+func checkDownload(id sigstore.Identity) string {
+	return fmt.Sprintf("\n## Check a download\n\n"+
 		"`SHA256SUMS` lists the checksum of every file, and each `.sigstore.json` file is the Sigstore signature of the file it's named after, made by Racksail's release workflow. "+
 		"With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), check that the workflow signed the checksums, then that your downloads match them:\n\n"+
 		"```sh\ncosign verify-blob --bundle SHA256SUMS.sigstore.json \\\n  --certificate-identity %s \\\n  --certificate-oidc-issuer %s SHA256SUMS\n"+
 		"sha256sum --check --ignore-missing SHA256SUMS\n```\n\n"+
 		"[Check a download](%sinstall/download/#check-a-download) says more, and the [Download page](%sinstall/download/) links the newest release's files.\n\n",
 		id.Subject, id.Issuer, Site, Site)
+}
+
+// USBNotes are the notes of a release with nothing but the images for USB
+// sticks, made again because Debian fixed something in them since before,
+// the images' source packages then. after are those of the new ones.
+func USBNotes(tag string, files []string, before, after []byte) (string, error) {
+	version, day, _ := strings.Cut(strings.TrimPrefix(tag, "v"), "+")
+	built, err := time.Parse("20060102", day)
+	if err != nil || !strings.HasPrefix(tag, "v") {
+		return "", fmt.Errorf("%s isn't the tag of images made again, such as v1.2.3+20261222", tag)
+	}
+	if _, err := Channel(version); err != nil {
+		return "", err
+	}
+	names := present(func(name string) bool { return slices.Contains(files, name) }, stickFile(version, day, false), stickFile(version, day, true))
+	if len(names) == 0 {
+		return "", fmt.Errorf("the release %s has no image for a USB stick", tag)
+	}
+	now, err := parseSources(after)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Racksail %s for USB sticks, with Debian's updates until %s. Racksail itself is the one released as [%[1]s](https://github.com/%[3]s/releases/tag/v%[1]s), "+
+		"and servers installed to a disk get these updates from Debian.\n\n", version, built.Format("2 January 2006"), updates.Repository)
+	b.WriteString("A server that runs from a USB stick finds the new image by itself, and updates to it from its panel.\n\n")
+	fmt.Fprintf(&b, "For a new stick, download %s. %s; see [Run from a USB stick](%sinstall/usb-stick/).\n",
+		alternatives(names, "with Debian's non-free firmware"), writeStick, Site)
+	if len(before) > 0 {
+		was, err := parseSources(before)
+		if err != nil {
+			return "", err
+		}
+		if fixes := newer(was, now); len(fixes) > 0 {
+			b.WriteString("\n## What Debian updated\n\n| Package | Before | Now |\n|---|---|---|\n")
+			for _, f := range fixes {
+				fmt.Fprintf(&b, "| %s | %s | %s |\n", f.Source, f.From, f.To)
+			}
+		}
+	}
+	// Images that are made again are signed on main, long after the tag of
+	// their Racksail was.
+	b.WriteString(checkDownload(sigstore.Identity{Subject: updates.Workflow + "@refs/heads/main", Issuer: updates.Issuer}))
 	return b.String(), nil
 }
 
