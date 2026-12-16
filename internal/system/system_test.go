@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"unicode/utf8"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -225,6 +227,26 @@ func TestCommandValidate(t *testing.T) {
 		if err := c.Validate(); err == nil {
 			t.Errorf("Validate(%+v) should fail", c)
 		}
+	}
+}
+
+// A program says why it failed at the end of what it prints, which may be a
+// lot, so that is what its error keeps most of.
+func TestExitErrorKeepsTheEnd(t *testing.T) {
+	short := strings.Repeat("x", errorStart+errorEnd)
+	if got := (&ExitError{Program: "/usr/bin/tool", ExitCode: 2, Stderr: "\n" + short + "\n"}).Error(); got != "/usr/bin/tool exited with status 2: "+short {
+		t.Errorf("a message with room for it became %q", got)
+	}
+	long := "mysqld starts up" + strings.Repeat("ü", 2000) + "the disk is full"
+	got := (&ExitError{Program: "/usr/bin/tool", ExitCode: 2, Stderr: long + "\n"}).Error()
+	if !strings.HasPrefix(got, "/usr/bin/tool exited with status 2: mysqld starts up") || !strings.HasSuffix(got, "the disk is full") || !strings.Contains(got, " ... ") {
+		t.Errorf("a long message became %q", got)
+	}
+	if len(got) > 1000 || !utf8.ValidString(got) {
+		t.Errorf("a long message became %d bytes, valid text: %v", len(got), utf8.ValidString(got))
+	}
+	if got := (&ExitError{Program: "/usr/bin/tool", ExitCode: -1, Signal: syscall.SIGKILL}).Error(); got != "/usr/bin/tool was ended by signal 9 (killed)" {
+		t.Errorf("a program that was killed became %q", got)
 	}
 }
 

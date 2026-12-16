@@ -80,10 +80,17 @@ type ExitError struct {
 	Signal syscall.Signal
 }
 
+// What a program said first tells what it was doing, and what it said last
+// why it ended. Error keeps this much of either, in bytes.
+const (
+	errorStart = 128
+	errorEnd   = 640
+)
+
 func (e *ExitError) Error() string {
 	msg := strings.TrimSpace(e.Stderr)
-	if len(msg) > 512 {
-		msg = msg[:512] + "..."
+	if end := len(msg) - errorEnd; end > errorStart {
+		msg = strings.ToValidUTF8(msg[:errorStart], "") + " ... " + strings.ToValidUTF8(msg[end:], "")
 	}
 	how := fmt.Sprintf("exited with status %d", e.ExitCode)
 	if e.Signal != 0 {
