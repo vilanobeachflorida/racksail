@@ -15,6 +15,7 @@ pid = /run/racksail-sites/acme-blog/php-fpm.pid
 error_log = /dev/null
 log_level = notice
 daemonize = no
+process_control_timeout = 10s
 
 [acme-blog]
 listen = /run/racksail-sites/acme-blog/php.sock
@@ -213,6 +214,7 @@ Type=notify
 Slice=racksail-accounts-acme.slice
 ExecStart=/usr/sbin/php-fpm8.4 --nodaemonize --force-stderr --fpm-config /etc/racksail/generated/web/site_01k70000000000000000000003/php-fpm.conf --php-ini /etc/racksail/generated/web/site_01k70000000000000000000003/php.ini
 ExecReload=/usr/bin/kill -s USR2 $MAINPID
+KillSignal=SIGQUIT
 RuntimeDirectory=racksail-sites/acme-blog
 RuntimeDirectoryMode=0750
 WorkingDirectory=/srv/racksail/accounts/acme/sites/blog

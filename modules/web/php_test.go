@@ -174,6 +174,91 @@ func TestCompilingRuntimesGetTheMemoryTheyNeed(t *testing.T) {
 	e.started(t, unitBase(e.slug, "old")+".service")
 }
 
+// PHP-FPM keeps the environment it was started with when it reloads, so a
+// changed variable restarts it, while changed settings only reload it.
+func TestPHPVariablesRestart(t *testing.T) {
+	e := newTestEnv(t)
+	s := e.create(t, SiteSpec{Name: "blog", Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"}, Env: map[string]string{"GREETING": "hello"}}, nil)
+	php := unitBase(e.slug, "blog") + ".service"
+	e.started(t, php)
+	for _, tc := range []struct {
+		change  func(*SiteSpec)
+		restart bool
+	}{
+		{func(spec *SiteSpec) { spec.Env = map[string]string{"GREETING": "good morning"} }, true},
+		{func(spec *SiteSpec) { spec.PHP.MemoryLimitMB = 512 }, false},
+	} {
+		e.Machine.ResetCalls()
+		e.update(t, s.ID, tc.change)
+		var ops []string
+		for _, c := range e.Machine.Calls() {
+			if c.Area == "units" && c.Target == php && (c.Op == "reload" || c.Op == "restart") {
+				ops = append(ops, c.Op)
+			}
+		}
+		if want := map[bool]string{true: "restart", false: "reload"}[tc.restart]; !slices.Equal(ops, []string{want}) {
+			t.Errorf("PHP-FPM was asked to %v, want %s", ops, want)
+		}
+	}
+}
+
+// An account's Apache reads changed settings without dropping a request, as
+// its sites' PHP does, and starts again, its sites' PHP with it, when what
+// they are started with changes.
+func TestApacheRestartsOnlyWhenItHasTo(t *testing.T) {
+	e := newTestEnv(t)
+	create := func(name string) *store.Object[SiteSpec, SiteStatus] {
+		return e.create(t, SiteSpec{Name: name, Stack: StackApache, Runtime: RuntimeRef{Version: "8.4"}}, nil)
+	}
+	s := create("blog")
+	php, apache := unitBase(e.slug, "blog")+".service", apacheBase(e.slug)+".service"
+	e.started(t, php)
+	e.started(t, apache)
+	for _, tc := range []struct {
+		name   string
+		change func()
+		want   []string
+	}{
+		{"a setting of PHP's", func() { e.update(t, s.ID, func(spec *SiteSpec) { spec.PHP.MemoryLimitMB = 512 }) }, []string{"reload " + php, "reload " + apache}},
+		{"a variable", func() {
+			e.update(t, s.ID, func(spec *SiteSpec) { spec.Env = map[string]string{"GREETING": "good morning"} })
+		}, []string{"restart " + apache}},
+		{"another version of PHP", func() { e.update(t, s.ID, func(spec *SiteSpec) { spec.Runtime.Version = "8.5" }) }, []string{"restart " + apache}},
+		{"another site", func() { create("forum") }, []string{"restart " + apache}},
+	} {
+		e.Machine.ResetCalls()
+		tc.change()
+		var got []string
+		for _, c := range e.Machine.Calls() {
+			if c.Area == "units" && (c.Op == "reload" || c.Op == "restart") && (c.Target == php || c.Target == apache) {
+				got = append(got, c.Op+" "+c.Target)
+			}
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("after %s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// One broken site leaves the others of its account alone: their Apache
+// starts without its PHP. And PHP gets a connection for every request, since
+// each takes one of its processes for as long as it is open.
+func TestApacheSharesNothingBetweenSites(t *testing.T) {
+	c := configFor(t, testID(53), SiteSpec{Name: "blog", Stack: StackApache, Runtime: RuntimeRef{Version: "8.4"}}, SiteStatus{})
+	a := apacheConfig{Account: c.Account, Port: 30000, Sites: []*siteConfig{c}, Binary: c.Binary}
+	units, _, err := apacheUnits(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := string(units[apacheBase(c.Account)+".service"])
+	if !strings.Contains(unit, "\nWants="+c.Base+".service\n") || strings.Contains(unit, "\nRequires=") {
+		t.Errorf("Apache can't start without PHP:\n%s", unit)
+	}
+	if conf := string(renderApacheConf(a)); strings.Contains(conf, "enablereuse") || !strings.Contains(conf, "<Proxy \"fcgi://"+c.Stem+"/\">") {
+		t.Errorf("Apache keeps its connections to PHP:\n%s", conf)
+	}
+}
+
 // A preview has settings of its own for PHP, and its environment names them.
 func TestPreviewsHaveTheirOwnPHPSettings(t *testing.T) {
 	e := newTestEnv(t)

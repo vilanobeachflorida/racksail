@@ -1000,10 +1000,10 @@ func addUptime(samples []UptimeSample, now time.Time, up bool) []UptimeSample {
 
 // restartIfChanged restarts the site's processes when what they run with
 // changed: their units, their environment, PHP's settings or the live
-// release. Copies restart one at a time and PHP reloads, so requests keep
-// being answered.
+// release. Copies restart one at a time, and PHP and Apache reload unless
+// the environment or a unit changed, so requests keep being answered.
 func (r *siteReconciler) restartIfChanged(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], results []agent.StepResult, ex reconcile.Executor) error {
-	changed := false
+	changed, environment := false, false
 	var services []string
 	for _, res := range results {
 		if res.Result == nil || !res.Result.Changed {
@@ -1015,13 +1015,29 @@ func (r *siteReconciler) restartIfChanged(ctx context.Context, obj *store.Object
 			if b, err := json.Marshal(res.Step.Input); err == nil && json.Unmarshal(b, &in) == nil && strings.HasSuffix(in.Name, ".service") {
 				services = append(services, in.Name)
 			}
-		case agent.WriteFile.Name(), WriteSecretFile.Name(), SwitchRelease.Name(), EnsureContainerUnit.Name():
+		case WriteSecretFile.Name():
+			changed = true
+			var in SecretFileInput
+			if b, err := json.Marshal(res.Step.Input); err == nil && json.Unmarshal(b, &in) == nil && in.Account == "" {
+				environment = true
+			}
+		case agent.WriteFile.Name(), SwitchRelease.Name(), EnsureContainerUnit.Name():
 			changed = true
 		}
 	}
 	if !changed && len(services) == 0 {
 		return nil
 	}
+	stack := obj.Spec.Stack
+	// answers reports whether a service of a PHP site's answers visitors, as
+	// PHP-FPM and the Apache in front of it do, and workers don't.
+	answers := func(name string) bool {
+		return (stack == StackPHP || stack == StackApache) && !strings.Contains(name, "-worker-")
+	}
+	// An account's Apache starts its sites' PHP again with itself, and has
+	// requests wait for both, so PHP that has to start again leaves it to
+	// Apache.
+	together := stack == StackApache && (environment || slices.ContainsFunc(services, answers))
 	var units, reload []string
 	for _, res := range results {
 		if res.Step.Op != agent.EnsureUnit.Name() && res.Step.Op != EnsureContainerUnit.Name() {
@@ -1037,10 +1053,15 @@ func (r *siteReconciler) restartIfChanged(ctx context.Context, obj *store.Object
 		switch {
 		case !strings.HasSuffix(name, ".service"), strings.HasSuffix(name, "-proxy.service"), strings.Contains(name, "-job-"):
 			continue
+		case together && answers(name):
+			if strings.HasPrefix(name, "racksail-apache-") {
+				units = append(units, name)
+			}
 		case !changed && !slices.Contains(services, name):
 			continue
-		case (obj.Spec.Stack == StackPHP || obj.Spec.Stack == StackApache) && !strings.Contains(name, "-worker-") && !strings.HasPrefix(name, "racksail-apache-") && !slices.Contains(services, name):
-			// PHP picks up new settings and files by reloading.
+		case answers(name) && !slices.Contains(services, name) && !environment:
+			// PHP picks up new settings and files by reloading, but starts
+			// itself again with the environment it has.
 			reload = append(reload, name)
 		default:
 			units = append(units, name)

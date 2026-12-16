@@ -224,7 +224,7 @@ func phpService(c *siteConfig) system.ServiceSpec {
 		Type:        "notify",
 		ExecStart: append(args, "--fpm-config", path.Join(c.ConfigDir, "php-fpm.conf"),
 			"--php-ini", path.Join(c.ConfigDir, "php.ini")),
-		ReloadSignal: system.SIGUSR2, RuntimeDirectory: c.runDir(0),
+		ReloadSignal: system.SIGUSR2, StopSignal: system.SIGQUIT, RuntimeDirectory: c.runDir(0),
 		EnvironmentFiles: []string{c.envFilePath()}, WorkingDirectory: c.Dir,
 		Slice: system.AccountSlice(c.Account), Restart: "on-failure", RestartDelay: 2 * time.Second,
 		StopTimeout: 30 * time.Second, LogNamespace: c.Account, SyslogIdentifier: c.Stem,

@@ -110,6 +110,10 @@ const (
 	SIGUSR2 Signal = "USR2"
 )
 
+// SIGQUIT is how a service may ask to be stopped (ServiceSpec.StopSignal).
+// The agent doesn't send it itself.
+const SIGQUIT Signal = "QUIT"
+
 // Valid reports whether s is one of the allowed signals.
 func (s Signal) Valid() bool {
 	switch s {

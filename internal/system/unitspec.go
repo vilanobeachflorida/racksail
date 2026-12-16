@@ -229,6 +229,9 @@ type ServiceSpec struct {
 	// ReloadSignal reloads by sending the main process a signal, such as
 	// HUP, instead of running ExecReload.
 	ReloadSignal Signal
+	// StopSignal stops it instead of TERM, such as QUIT, with which PHP-FPM
+	// answers the requests it has first.
+	StopSignal Signal
 	// RuntimeDirectory is created under /run for the service, owned by its
 	// user, such as racksail-sites/blog for a site's socket. Its first part
 	// starts with racksail-.
@@ -334,6 +337,12 @@ func (s ServiceSpec) Unit() (UnitFile, error) {
 		}
 		// $MAINPID is the one variable this unit expands on purpose.
 		svc.Add("ExecReload", "/usr/bin/kill -s "+string(s.ReloadSignal)+" $MAINPID")
+	}
+	if s.StopSignal != "" {
+		if s.StopSignal != SIGQUIT && !s.StopSignal.Valid() {
+			return u, fmt.Errorf("stop signal %q: %w", s.StopSignal, ErrInvalid)
+		}
+		svc.Add("KillSignal", "SIG"+string(s.StopSignal))
 	}
 	if s.RuntimeDirectory != "" {
 		if err := CheckServiceDir(s.RuntimeDirectory); err != nil {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -119,6 +120,11 @@ func renderSandboxINI() []byte {
 // their workers print from.
 const forceStderrSince = "5.6"
 
+// phpGrace is how long the requests PHP-FPM is answering have to finish
+// when it reloads, as after a deploy, or stops; new ones wait meanwhile.
+// Without it PHP-FPM ends them at once.
+const phpGrace = 10 * time.Second
+
 // iniValue quotes a php.ini value when it needs it.
 func iniValue(v string) string {
 	if v == "" || strings.ContainsAny(v, " ;\"'=") {
@@ -138,7 +144,7 @@ func renderPHP(c *siteConfig) (fpm, ini []byte) {
 	} else {
 		f.WriteString("error_log = /dev/null\n")
 	}
-	f.WriteString("log_level = notice\ndaemonize = no\n\n")
+	fmt.Fprintf(&f, "log_level = notice\ndaemonize = no\nprocess_control_timeout = %s\n\n", system.Seconds(phpGrace))
 	fmt.Fprintf(&f, "[%s]\n", c.Stem)
 	pool := c.Pool
 	if pool == nil {

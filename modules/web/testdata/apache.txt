@@ -70,7 +70,7 @@ AccessFileName .htaccess
     <FilesMatch "\.php$">
         SetHandler "proxy:unix:/run/racksail-sites/acme-legacy/php.sock|fcgi://acme-legacy/"
     </FilesMatch>
-    <Proxy "fcgi://acme-legacy/" enablereuse=on>
+    <Proxy "fcgi://acme-legacy/">
         ProxySet timeout=90
     </Proxy>
 </VirtualHost>
@@ -88,7 +88,7 @@ AccessFileName .htaccess
     <FilesMatch "\.php$">
         SetHandler "proxy:unix:/run/racksail-sites/acme-forum/php.sock|fcgi://acme-forum/"
     </FilesMatch>
-    <Proxy "fcgi://acme-forum/" enablereuse=on>
+    <Proxy "fcgi://acme-forum/">
         ProxySet timeout=90
     </Proxy>
 </VirtualHost>
@@ -135,7 +135,7 @@ SocketBindDeny=any
 
 [Unit]
 Description=Apache for the .htaccess sites of acme
-Requires=racksail-site-acme-legacy.service racksail-site-acme-forum.service
+Wants=racksail-site-acme-legacy.service racksail-site-acme-forum.service
 After=racksail-site-acme-legacy.service racksail-site-acme-forum.service
 StopWhenUnneeded=yes
 

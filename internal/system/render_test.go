@@ -120,6 +120,7 @@ func TestServiceSpecRefusesBadInput(t *testing.T) {
 		func(s *ServiceSpec) { s.LogNamespace = "Bad Namespace" },
 		func(s *ServiceSpec) { s.ReloadSignal = "STOP" },
 		func(s *ServiceSpec) { s.ReloadSignal, s.ExecReload = SIGHUP, []string{"/bin/true"} },
+		func(s *ServiceSpec) { s.StopSignal = "STOP" },
 		func(s *ServiceSpec) { s.RuntimeDirectory = "../etc" },
 		func(s *ServiceSpec) { s.RuntimeDirectory = "racksail" },
 		func(s *ServiceSpec) { s.RuntimeDirectory = "racksail-agent" },
@@ -569,6 +570,24 @@ func TestTuningGolden(t *testing.T) {
 	}
 	if _, err := (TimeSync{Servers: []string{"pool ntp"}}).Render(); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a bad server: %v", err)
+	}
+}
+
+// A service may ask for the signal that lets it finish what it is doing
+// before it stops, as PHP-FPM does for QUIT; the unit check takes it.
+func TestServiceStopSignal(t *testing.T) {
+	for signal, want := range map[Signal]string{SIGQUIT: "KillSignal=SIGQUIT", SIGUSR1: "KillSignal=SIGUSR1", "": ""} {
+		unit, err := ServiceSpec{Description: "x", ExecStart: []string{"/bin/true"}, StopSignal: signal,
+			Sandbox: &Sandbox{User: "blog", Group: "blog"}}.Render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(unit), "\nKillSignal="); got != (want != "") || !strings.Contains(string(unit), want+"\n") {
+			t.Errorf("stopped with %q, the unit has no %q:\n%s", signal, want, unit)
+		}
+		if _, err := CheckUnitFile("racksail-x.service", unit, UnitRules{}); err != nil {
+			t.Errorf("the unit check refuses %q: %v", want, err)
+		}
 	}
 }
 

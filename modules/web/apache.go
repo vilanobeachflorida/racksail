@@ -81,13 +81,18 @@ func renderApacheConf(a apacheConfig) []byte {
 		fmt.Fprintf(&b, "    DocumentRoot %s\n    DirectoryIndex index.php index.html index.htm\n", s.Root)
 		fmt.Fprintf(&b, "    <Directory %s>\n        Options SymLinksIfOwnerMatch\n        AllowOverride All\n        Require all granted\n    </Directory>\n", s.Live)
 		fmt.Fprintf(&b, "    <FilesMatch \"\\.php$\">\n        SetHandler \"proxy:unix:%s|fcgi://%s/\"\n    </FilesMatch>\n", s.appSocket(0, "php.sock"), s.Stem)
-		fmt.Fprintf(&b, "    <Proxy \"fcgi://%s/\" enablereuse=on>\n        ProxySet timeout=%d\n    </Proxy>\n", s.Stem, s.PHP.MaxExecutionS+30)
+		// Every request gets a connection of its own: PHP-FPM gives each one
+		// a process for as long as it is open, so kept connections would hold
+		// them all, and more visitors at once than that would wait in vain.
+		fmt.Fprintf(&b, "    <Proxy \"fcgi://%s/\">\n        ProxySet timeout=%d\n    </Proxy>\n", s.Stem, s.PHP.MaxExecutionS+30)
 		b.WriteString("</VirtualHost>\n")
 	}
 	return b.Bytes()
 }
 
-// apacheUnits renders the account's Apache, which sleeps when idle.
+// apacheUnits renders the account's Apache, which sleeps when idle. It starts
+// its sites' PHP first, and without the PHP of one that fails, so that a
+// broken site leaves the others alone.
 func apacheUnits(a apacheConfig) (map[string][]byte, []string, error) {
 	base := apacheBase(a.Account)
 	var fpm []string
@@ -103,7 +108,7 @@ func apacheUnits(a apacheConfig) (map[string][]byte, []string, error) {
 	}
 	app := system.ServiceSpec{
 		Description: "Apache for the .htaccess sites of " + a.Account,
-		Requires:    fpm, After: fpm,
+		Wants:       fpm, After: fpm,
 		ExecStart:    []string{"/usr/sbin/apache2", "-f", conf, "-D", "FOREGROUND"},
 		ReloadSignal: system.SIGUSR1, RuntimeDirectory: apacheRunDir(a.Account),
 		WorkingDirectory: system.AccountDir(a.Account), Slice: system.AccountSlice(a.Account), Restart: "on-failure",
