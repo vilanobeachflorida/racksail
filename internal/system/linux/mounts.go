@@ -2,10 +2,12 @@ package linux
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -126,6 +128,11 @@ func (m *mounts) Mount(ctx context.Context, mt system.Mount) error {
 	return wrap("mounting "+mt.Target, err)
 }
 
+// busyFor is how long Unmount goes on asking for a filesystem that is in
+// use. A program the agent starts shares the files the agent has open until
+// it runs, so one whose files were all closed may be busy for a moment more.
+const busyFor = 2 * time.Second
+
 func (m *mounts) Unmount(ctx context.Context, target string) error {
 	if target == "/" {
 		return fmt.Errorf("refusing to unmount /: %w", system.ErrInvalid)
@@ -133,8 +140,24 @@ func (m *mounts) Unmount(ctx context.Context, target string) error {
 	if err := m.mountPoint(ctx, target); err != nil {
 		return err
 	}
-	_, err := m.h.exec(ctx, progUmount, "--", target)
-	return wrap("unmounting "+target, err)
+	for until := time.Now().Add(busyFor); ; {
+		_, err := m.h.exec(ctx, progUmount, "--", target)
+		if !inUse(err) || !time.Now().Before(until) {
+			return wrap("unmounting "+target, err)
+		}
+		select {
+		case <-ctx.Done():
+			return wrap("unmounting "+target, err)
+		case <-time.After(busyFor / 20):
+		}
+	}
+}
+
+// inUse reports whether umount failed because something uses the
+// filesystem.
+func inUse(err error) bool {
+	var exit *system.ExitError
+	return errors.As(err, &exit) && strings.Contains(exit.Stderr, "target is busy")
 }
 
 func (m *mounts) Usage(ctx context.Context, target string) (system.FSUsage, error) {

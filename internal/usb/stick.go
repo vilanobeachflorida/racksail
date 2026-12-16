@@ -92,6 +92,17 @@ func (o OnStick) Image(version string) (Image, bool) {
 
 // with mounts the stick for as long as do runs.
 func (s *Stick) with(ctx context.Context, option string, do func() error) error {
+	// A stick that something wouldn't let go of last time is still mounted,
+	// even if it was pulled out since, and nothing else can be mounted there.
+	mounts, err := s.sys.Mounts.List(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(mounts, func(m system.Mount) bool { return m.Target == s.dir }) {
+		if err := s.letGo(ctx); err != nil {
+			return err
+		}
+	}
 	if _, err := s.sys.Files.Stat(ctx, s.device); errors.Is(err, system.ErrNotFound) {
 		return ErrNoStick
 	}
@@ -102,13 +113,17 @@ func (s *Stick) with(ctx context.Context, option string, do func() error) error 
 	if err := s.sys.Mounts.Mount(ctx, mount); err != nil {
 		return fmt.Errorf("reading the USB stick: %w", err)
 	}
-	err := do()
+	err = do()
 	// Unmounting writes everything out, so it matters as much as the rest,
 	// and has to happen even when the caller has given up.
-	if uerr := s.sys.Mounts.Unmount(context.WithoutCancel(ctx), s.dir); uerr != nil {
-		return errors.Join(err, fmt.Errorf("letting go of the USB stick: %w", uerr))
+	return errors.Join(err, s.letGo(context.WithoutCancel(ctx)))
+}
+
+func (s *Stick) letGo(ctx context.Context) error {
+	if err := s.sys.Mounts.Unmount(ctx, s.dir); err != nil {
+		return fmt.Errorf("letting go of the USB stick: %w", err)
 	}
-	return err
+	return nil
 }
 
 // locked runs do while no other program uses the stick.

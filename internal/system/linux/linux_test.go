@@ -1240,6 +1240,40 @@ func TestMountsAdapter(t *testing.T) {
 	}
 }
 
+// A filesystem may be in use for a moment after its last file was closed,
+// by a program that is just being started. Only that is worth asking again
+// for, and not for long.
+func TestUnmountWhileInUse(t *testing.T) {
+	busy := &system.ExitError{Program: progUmount, ExitCode: 32, Stderr: "umount: /mnt/racksail/pool: target is busy.\n"}
+	missing := &system.ExitError{Program: progUmount, ExitCode: 32, Stderr: "umount: /mnt/racksail/pool: not mounted.\n"}
+	for name, tc := range map[string]struct {
+		// answers are what each umount says, the last one again and again.
+		answers []error
+		ran     int
+		err     error
+	}{
+		"for a moment": {[]error{busy, busy, nil}, 3, nil},
+		"for good":     {[]error{busy}, 21, busy},
+		"not mounted":  {[]error{missing}, 1, missing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ran := 0
+				b, _, _, root := newTestBackend(t, func(system.Command) (system.Output, error) {
+					ran++
+					return system.Output{}, tc.answers[min(ran, len(tc.answers))-1]
+				})
+				if err := os.MkdirAll(filepath.Join(root, "mnt/racksail/pool"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := b.Mounts.Unmount(t.Context(), "/mnt/racksail/pool"); !errors.Is(err, tc.err) || ran != tc.ran {
+					t.Errorf("unmounting ran umount %d times, not %d, and gave %v", ran, tc.ran, err)
+				}
+			})
+		})
+	}
+}
+
 func TestContainersParsing(t *testing.T) {
 	out := []byte(`{"blockdevices":[
 	 {"name":"sda","kname":"sda","path":"/dev/sda","type":"disk","size":8001563222016,"fstype":null,"ro":false,"mountpoints":[null],

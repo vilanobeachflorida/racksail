@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -161,6 +162,38 @@ func TestDamagedWrite(t *testing.T) {
 	if after := m.list(testDevice); !slices.Equal(before, after) {
 		t.Errorf("the stick went from %v to %v", before, after)
 	}
+}
+
+// Something may have the stick open for longer than is waited for as it is
+// let go of. It stays mounted then, but only until it is used again.
+func TestStickInUse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, s := newStick(t)
+		inUse := true
+		m.fail = func(line string) error {
+			if inUse && strings.HasPrefix(line, "/usr/bin/umount ") {
+				return &system.ExitError{Program: "/usr/bin/umount", ExitCode: 32, Stderr: "umount: " + StickDir + ": target is busy.\n"}
+			}
+			return nil
+		}
+		one, two := testSettings(t, "one"), testSettings(t, "two")
+		if err := s.PutSettings(t.Context(), Named(1, one), one); err == nil || !strings.Contains(err.Error(), "target is busy") {
+			t.Errorf("writing to a stick in use gave %v", err)
+		}
+		if len(m.mounted) != 1 {
+			t.Errorf("a stick in use is mounted as %v", m.mounted)
+		}
+		inUse = false
+		if err := s.PutSettings(t.Context(), Named(2, two), two); err != nil {
+			t.Errorf("writing to the stick once nothing uses it: %v", err)
+		}
+		if len(m.mounted) != 0 {
+			t.Errorf("the stick is still mounted: %v", m.mounted)
+		}
+		if names := m.list(testDevice + "/settings"); !slices.Contains(names, Named(2, two)) {
+			t.Errorf("the stick holds %v", names)
+		}
+	})
 }
 
 func TestStickGone(t *testing.T) {
