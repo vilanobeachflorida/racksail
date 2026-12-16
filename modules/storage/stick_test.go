@@ -256,3 +256,36 @@ func TestTakeInAPoolBeforeZFSIsThere(t *testing.T) {
 		t.Errorf("a pool that is taken in is still offered: %+v", left)
 	}
 }
+
+// Settings that came back on a new stick may have a ZFS pool whose disks
+// are gone. ZFS isn't compiled for that.
+func TestNoZFSForAPoolThatIsGone(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: sim.New(sim.Options{Stick: true})})
+	ctx := t.Context()
+	b := e.Machine.Backend()
+	allowZFSHere(t, e)
+	// Secure Boot trusts the key since that start, which had no ZFS.
+	tank := createPool(t, PoolSpec{Name: "tank", Type: TypeZFS, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
+	e.MustApply(t, changeset.Request{Title: "Tank", Changes: []changeset.Change{tank}})
+	disks, err := b.Disks.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Machine.Reboot()
+	for _, d := range disks {
+		if d.Serial == "H0001" || d.Serial == "H0002" {
+			if err := e.Machine.RemoveDisk(d.Name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	e.Machine.ResetCalls()
+	if err := e.Runner.Reconcile(ctx, tank.ID, nil); !ErrDiskMissing.Is(err) {
+		t.Errorf("setting up a pool without its disks: %v", err)
+	}
+	for _, c := range e.Machine.Calls() {
+		if c.Area == "packages" && c.Op == "install" {
+			t.Errorf("it installed %s", c.Target)
+		}
+	}
+}

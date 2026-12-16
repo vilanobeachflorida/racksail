@@ -210,6 +210,11 @@ func (r *poolReconciler) Plan(ctx context.Context, obj *store.Object[PoolSpec, P
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
+	if req.Facts.Stick != nil && obj.Spec.Type == TypeZFS && len(ms) > 0 && !slices.ContainsFunc(ms, func(m member) bool { return m.Device != "" }) {
+		// A new stick may have no ZFS yet, and it takes minutes to compile,
+		// which is no use to a pool that has none of its disks here.
+		return reconcile.Plan{}, ErrDiskMissing.New("serial", ms[0].Serial)
+	}
 	opened, err := r.openSteps(ctx, req, obj, ms)
 	if err != nil {
 		return reconcile.Plan{}, err
