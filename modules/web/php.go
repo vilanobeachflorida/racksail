@@ -69,6 +69,23 @@ func phpOf(s PHPSettings, preset *Preset, rt *resolvedRuntime) *phpConfig {
 	return c
 }
 
+// before reports whether the site's PHP is older than a release line, such
+// as 7.3. A build a site names by its hash alone has no version to go by,
+// and counts as a current one; one the builder makes for the site has the
+// site's.
+func (p *phpConfig) before(line string) bool {
+	return p.Version != "" && newerVersion(line, p.Version)
+}
+
+// forceStderrSince is the first PHP whose PHP-FPM logs to its error output
+// when asked with --force-stderr, along with what its workers print. A
+// service's error output leads to the journal, but not by a path PHP-FPM
+// could open: neither /proc/self/fd/2 nor /dev/stderr can be its log file.
+// It opens the log file all the same, so it gets /dev/null for one. Older
+// ones reach the journal through syslog, which newer ones would keep what
+// their workers print from.
+const forceStderrSince = "5.6"
+
 // iniValue quotes a php.ini value when it needs it.
 func iniValue(v string) string {
 	if v == "" || strings.ContainsAny(v, " ;\"'=") {
@@ -82,7 +99,13 @@ func renderPHP(c *siteConfig) (fpm, ini []byte) {
 	p := c.PHP
 	var f bytes.Buffer
 	fmt.Fprintf(&f, "; %s\n", system.GeneratedHeader)
-	fmt.Fprintf(&f, "[global]\npid = %s\nerror_log = /proc/self/fd/2\nlog_level = notice\ndaemonize = no\n\n", c.appSocket(0, "php-fpm.pid"))
+	fmt.Fprintf(&f, "[global]\npid = %s\n", c.appSocket(0, "php-fpm.pid"))
+	if p.before(forceStderrSince) {
+		fmt.Fprintf(&f, "error_log = syslog\nsyslog.facility = daemon\nsyslog.ident = %s\n", c.Stem)
+	} else {
+		f.WriteString("error_log = /dev/null\n")
+	}
+	f.WriteString("log_level = notice\ndaemonize = no\n\n")
 	fmt.Fprintf(&f, "[%s]\n", c.Stem)
 	pool := c.Pool
 	if pool == nil {

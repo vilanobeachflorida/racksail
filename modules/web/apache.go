@@ -18,9 +18,11 @@ import (
 // sleeps when idle like a site and pulls in its sites' PHP when it wakes.
 
 // apacheModules are the modules the account's Apache loads: what .htaccess
-// files commonly use, and what reaches PHP-FPM.
+// files commonly use, and what reaches PHP-FPM. Debian builds in some that
+// others have to load, such as unixd and log_config, and has no files for
+// them.
 var apacheModules = []string{
-	"mpm_event", "unixd", "log_config", "mime", "dir", "alias", "env", "setenvif", "headers", "expires", "rewrite",
+	"mpm_event", "mime", "dir", "alias", "env", "setenvif", "headers", "expires", "rewrite",
 	"authz_core", "authz_host", "authz_user", "authz_groupfile", "authn_core", "authn_file", "auth_basic",
 	"access_compat", "filter", "deflate", "proxy", "proxy_fcgi", "remoteip", "negotiation",
 }
@@ -38,6 +40,9 @@ type apacheConfig struct {
 // apacheRunDir is the Apache's runtime directory, relative to /run.
 func apacheRunDir(account string) string { return "racksail-sites/apache-" + account }
 
+// apacheLogName is the name the account's Apache logs under.
+func apacheLogName(account string) string { return "apache-" + account }
+
 // apacheEdgeSocket is the socket the edge reaches the account's Apache at.
 func apacheEdgeSocket(account string) string {
 	return path.Join(edgeSocketDir, "apache-"+account+".sock")
@@ -54,7 +59,9 @@ func renderApacheConf(a apacheConfig) []byte {
 	for _, m := range apacheModules {
 		fmt.Fprintf(&b, "LoadModule %s_module /usr/lib/apache2/modules/mod_%s.so\n", m, m)
 	}
-	b.WriteString("ErrorLog /proc/self/fd/2\nLogLevel warn\nTypesConfig /etc/mime.types\nAddDefaultCharset UTF-8\n")
+	// The journal takes the log through syslog: a service's error output
+	// leads there too, but has no path Apache could open.
+	fmt.Fprintf(&b, "ErrorLog syslog:daemon:%s\nLogLevel warn\nTypesConfig /etc/mime.types\nAddDefaultCharset UTF-8\n", apacheLogName(a.Account))
 	b.WriteString("StartServers 1\nServerLimit 4\nThreadsPerChild 25\nMinSpareThreads 5\nMaxSpareThreads 50\nMaxRequestWorkers 100\n")
 	b.WriteString("Timeout 300\nKeepAlive On\nKeepAliveTimeout 5\n")
 	b.WriteString("RemoteIPHeader X-Forwarded-For\nRemoteIPInternalProxy 127.0.0.1 ::1\n")
@@ -100,7 +107,7 @@ func apacheUnits(a apacheConfig) (map[string][]byte, []string, error) {
 		ExecStart:    []string{"/usr/sbin/apache2", "-f", conf, "-D", "FOREGROUND"},
 		ReloadSignal: system.SIGUSR1, RuntimeDirectory: apacheRunDir(a.Account),
 		WorkingDirectory: system.AccountDir(a.Account), Slice: system.AccountSlice(a.Account), Restart: "on-failure",
-		RestartDelay: 2 * time.Second, LogNamespace: a.Account, SyslogIdentifier: "apache-" + a.Account, Sandbox: sandbox,
+		RestartDelay: 2 * time.Second, LogNamespace: a.Account, SyslogIdentifier: apacheLogName(a.Account), Sandbox: sandbox,
 	}
 	units, err := system.WakeSpec{
 		Name: base, Description: app.Description, Socket: apacheEdgeSocket(a.Account), SocketGroup: edgeGroup,

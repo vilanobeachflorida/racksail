@@ -134,7 +134,7 @@ func (w world) webdav() []webdavShare {
 // apache2 package ships.
 var apacheModuleNames = []string{
 	"mpm_event", "authz_core", "authz_user", "authz_groupfile", "authn_core", "authn_file", "auth_basic",
-	"mime", "setenvif", "dav", "dav_fs",
+	"alias", "mime", "setenvif", "dav", "dav_fs",
 }
 
 // renderWebDAV renders Apache's configuration for the WebDAV shares.
@@ -149,8 +149,10 @@ func renderWebDAV(shares []webdavShare) []byte {
 	fmt.Fprintf(&b, "DefaultRuntimeDir /run/%s\n", webdavRun)
 	fmt.Fprintf(&b, "Mutex file:/run/%s default\n", webdavRun)
 	// The log goes to the journal, where the module reads the wrong
-	// passwords share users give, one line each in a fixed form.
-	b.WriteString("ErrorLog /dev/stderr\nLogLevel warn\n")
+	// passwords share users give, one line each in a fixed form. It goes
+	// there through syslog: a service's error output leads to the journal
+	// too, but has no path Apache could open.
+	b.WriteString("ErrorLog syslog:daemon:" + webdavBase + "\nLogLevel warn\n")
 	fmt.Fprintf(&b, "ErrorLogFormat %q\n", webdavLogFormat)
 	for _, m := range apacheModuleNames {
 		fmt.Fprintf(&b, "LoadModule %s_module %s/mod_%s.so\n", m, apacheModules, m)

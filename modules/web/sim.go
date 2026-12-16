@@ -52,6 +52,7 @@ func demoBranches() map[string]SimCommit {
 func init() {
 	SimulateRepository(DemoRepository, demoBranches())
 	sim.RegisterProgram("/usr/bin/systemd-run", simSystemdRun)
+	sim.RegisterServiceCheck(simPHPStarts)
 	sim.RegisterProgram("/usr/bin/setfacl", func(context.Context, *sim.Machine, system.Command) (system.Output, error) {
 		return system.Output{}, nil
 	})
@@ -188,6 +189,46 @@ func simSystemdRun(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 		return system.Output{}, nil
 	}
 	return system.Output{Stdout: []byte("ran " + command + " in the simulator\n")}, nil
+}
+
+// simPHPSettings are the settings of PHP-FPM's that Racksail writes and not
+// every version knows, each with the first that does.
+var simPHPSettings = map[string]string{"decorate_workers_output": "7.3", "pm.status_listen": "8.0"}
+
+// simPHPStarts is what keeps PHP-FPM from starting: an option or a setting
+// its version doesn't know, or a log it can't open.
+func simPHPStarts(s sim.ServiceStart) error {
+	args := s.Args()
+	if len(args) == 0 {
+		return nil
+	}
+	version, ok := strings.CutPrefix(path.Base(args[0]), "php-fpm")
+	if !ok {
+		return nil
+	}
+	php := phpConfig{Version: version}
+	if slices.Contains(args, "--force-stderr") && php.before(forceStderrSince) {
+		return errors.New("php-fpm: unrecognized option '--force-stderr'")
+	}
+	i := slices.Index(args, "--fpm-config")
+	if i < 0 || i+1 == len(args) {
+		return nil
+	}
+	conf, err := s.ReadFile(args[i+1])
+	if err != nil {
+		return fmt.Errorf("failed to open configuration file '%s': No such file or directory (2)", args[i+1])
+	}
+	for n, line := range strings.Split(string(conf), "\n") {
+		key, value, _ := strings.Cut(line, "=")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if since := simPHPSettings[key]; since != "" && php.before(since) {
+			return fmt.Errorf("[%s:%d] unknown entry '%s'", args[i+1], n+1, key)
+		}
+		if key == "error_log" && sim.LeadsToJournal(value) {
+			return fmt.Errorf("failed to open error_log (%s): No such device or address (6)", value)
+		}
+	}
+	return nil
 }
 
 // simGit does what git does for a deploy: clone, fetch, rev-parse, log and

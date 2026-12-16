@@ -37,39 +37,6 @@ func init() {
 	sim.RegisterProgram(exportfsPath, simServiceControl(nfsUnit))
 	sim.RegisterProgram(pdbeditPath, simPdbedit)
 	sim.RegisterProgram(smbpasswdPath, simSmbpasswd)
-	sim.RegisterProgram(apacheBinary, simApache)
-}
-
-// simApache checks a configuration as apache2 -t -f does: it loads only
-// what it can read, and needs somewhere to listen.
-func simApache(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	if len(cmd.Args) != 3 || cmd.Args[0] != "-t" || cmd.Args[1] != "-f" {
-		return system.Output{ExitCode: 1, Stderr: []byte("usage: apache2 -t -f <config file>\n")}, nil
-	}
-	data, err := m.Backend().Files.ReadFile(ctx, cmd.Args[2], maxConfig)
-	if err != nil {
-		return system.Output{ExitCode: 1, Stderr: []byte("AH00526: Syntax error: could not open configuration file " + cmd.Args[2] + "\n")}, nil
-	}
-	opened := 0
-	listens := false
-	for i, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(line, "Listen "):
-			listens = true
-		case strings.HasPrefix(line, "</"):
-			opened--
-		case strings.HasPrefix(line, "<"):
-			opened++
-		}
-		if opened < 0 {
-			return system.Output{ExitCode: 1, Stderr: []byte(fmt.Sprintf("AH00526: Syntax error on line %d: a section closes that never opened\n", i+1))}, nil
-		}
-	}
-	if !listens || opened != 0 {
-		return system.Output{ExitCode: 1, Stderr: []byte("AH00526: Syntax error: the configuration has no Listen or leaves a section open\n")}, nil
-	}
-	return system.Output{Stderr: []byte("Syntax OK\n")}, nil
 }
 
 func simTestparm(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {

@@ -211,11 +211,15 @@ func phpService(c *siteConfig) system.ServiceSpec {
 	if c.Runtime.Build != "" {
 		bin = path.Join(c.Runtime.Dir, "sbin", "php-fpm")
 	}
+	args := []string{bin, "--nodaemonize"}
+	if !c.PHP.before(forceStderrSince) {
+		args = append(args, "--force-stderr")
+	}
 	return system.ServiceSpec{
 		Description: "PHP for site " + c.Name + " of " + c.Account,
 		Type:        "notify",
-		ExecStart: []string{bin, "--nodaemonize", "--fpm-config", path.Join(c.ConfigDir, "php-fpm.conf"),
-			"--php-ini", path.Join(c.ConfigDir, "php.ini")},
+		ExecStart: append(args, "--fpm-config", path.Join(c.ConfigDir, "php-fpm.conf"),
+			"--php-ini", path.Join(c.ConfigDir, "php.ini")),
 		ReloadSignal: system.SIGUSR2, RuntimeDirectory: c.runDir(0),
 		EnvironmentFiles: []string{c.envFilePath()}, WorkingDirectory: c.Dir,
 		Slice: system.AccountSlice(c.Account), Restart: "on-failure", RestartDelay: 2 * time.Second,

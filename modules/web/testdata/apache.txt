@@ -10,8 +10,6 @@ ServerTokens Prod
 ServerSignature Off
 TraceEnable Off
 LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
-LoadModule unixd_module /usr/lib/apache2/modules/mod_unixd.so
-LoadModule log_config_module /usr/lib/apache2/modules/mod_log_config.so
 LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
 LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
 LoadModule alias_module /usr/lib/apache2/modules/mod_alias.so
@@ -34,7 +32,7 @@ LoadModule proxy_module /usr/lib/apache2/modules/mod_proxy.so
 LoadModule proxy_fcgi_module /usr/lib/apache2/modules/mod_proxy_fcgi.so
 LoadModule remoteip_module /usr/lib/apache2/modules/mod_remoteip.so
 LoadModule negotiation_module /usr/lib/apache2/modules/mod_negotiation.so
-ErrorLog /proc/self/fd/2
+ErrorLog syslog:daemon:apache-acme
 LogLevel warn
 TypesConfig /etc/mime.types
 AddDefaultCharset UTF-8

@@ -208,14 +208,16 @@ func poolSettings(c *siteConfig) map[string]any {
 	doc := map[string]any{
 		"listen": c.appSocket(0, "php.sock"), "listen.mode": "0600",
 		"pm": "ondemand", "pm.max_children": p.Workers, "pm.process_idle_timeout": "30s", "pm.max_requests": 1000,
-		"clear_env": "no", "catch_workers_output": "yes", "decorate_workers_output": "no",
+		"clear_env": "no", "catch_workers_output": "yes",
 		"request_terminate_timeout": fmt.Sprintf("%ds", p.MaxExecutionS+30), "security.limit_extensions": ".php",
 		"php_admin_value[error_log]": path.Join(c.Dir, "logs", "php-error.log"), "php_admin_flag[log_errors]": "on",
 		"php_admin_value[upload_tmp_dir]": tmp, "php_admin_value[sys_temp_dir]": tmp, "php_admin_value[session.save_path]": tmp,
 	}
-	// A build a site names by its hash alone has no version to go by; one
-	// the builder makes for the site has the site's.
-	if p.Version >= "8.0" || c.Runtime != nil && c.Runtime.Build != "" && p.Version == "" {
+	// PHP-FPM refuses a pool with a setting it doesn't know.
+	if !p.before("7.3") {
+		doc["decorate_workers_output"] = "no"
+	}
+	if !p.before("8.0") {
 		// Performance reads PHP-FPM's status from this socket; nobody
 		// reaches it through the edge.
 		doc["pm.status_listen"] = c.appSocket(0, "status.sock")

@@ -340,6 +340,11 @@ func (m *Machine) startUnit(name string) error {
 			m.logSystemd(name, system.PriorityError, "%s: Failed with result 'exit-code'.", name)
 			return fmt.Errorf("starting %s: %s: %w", name, program, system.ErrNotInstalled)
 		}
+		if err := m.checkService(name, content); err != nil {
+			rt.active, rt.sub = "failed", "failed"
+			m.logSystemd(name, system.PriorityError, "%s: Failed with result 'exit-code'.", name)
+			return err
+		}
 		if unitDirective(content, "Type") == "oneshot" {
 			rt.sub, rt.pid = "exited", 0
 			if unitDirective(content, "RemainAfterExit") != "yes" {
