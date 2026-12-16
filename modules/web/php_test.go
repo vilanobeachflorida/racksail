@@ -208,6 +208,34 @@ func TestDrushRunsAsItComes(t *testing.T) {
 	}
 }
 
+// A framework's own job is skipped while the site doesn't have the program it
+// runs, such as Drupal without Drush. One the site names fails, as it should:
+// somebody meant it to run.
+func TestAFrameworksJobNeedsItsProgram(t *testing.T) {
+	for _, tc := range []struct {
+		framework, job string
+		own            []Schedule
+		skips          bool
+	}{
+		{"drupal", "cron", nil, true},
+		{"drupal", "cron", []Schedule{{Name: "cron", When: "@daily", Command: "vendor/bin/drush cron"}}, false},
+		{"drupal", "report", []Schedule{{Name: "report", When: "@daily", Command: "vendor/bin/drush watchdog:show"}}, false},
+		// This one runs a program of the server's.
+		{"wordpress", "wp-cron", nil, false},
+	} {
+		c := configFor(t, testID(55), SiteSpec{Name: "docs", Stack: StackPHP, Framework: tc.framework, Runtime: RuntimeRef{Version: "8.4"}, Schedules: tc.own}, SiteStatus{})
+		out, err := renderSite(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unit := string(out.Units[c.Base+"-job-"+tc.job+".service"])
+		condition := "\nConditionPathExists=" + path.Join(c.Live, "vendor/bin/drush") + "\n"
+		if got := strings.Contains(unit, condition); unit == "" || got != tc.skips {
+			t.Errorf("the job %s of %s is skipped without its program: %v, want %v\n%s", tc.job, tc.framework, got, tc.skips, unit)
+		}
+	}
+}
+
 // Node.js can't run without the memory it compiles programs into, however
 // old it is, nor can Ruby's builds, whose compiler Rails turns on where it
 // finds it. Debian's Ruby comes without one.

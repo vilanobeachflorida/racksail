@@ -134,6 +134,8 @@ type jobConfig struct {
 	Events  []string
 	Command []string
 	Timeout time.Duration
+	// Preset says the job is the framework's, not one the site names.
+	Preset bool
 }
 
 // siteInputs is what resolving a site reads besides its spec.
@@ -553,9 +555,12 @@ func defaultWebCommand(c *siteConfig, spec SiteSpec) string {
 // the site's winning by name.
 func siteJobs(spec SiteSpec, preset *Preset) ([]jobConfig, error) {
 	all := slices.Clone(spec.Schedules)
+	named := func(name string) bool {
+		return slices.ContainsFunc(spec.Schedules, func(s Schedule) bool { return s.Name == name })
+	}
 	if preset != nil {
 		for _, j := range preset.Schedules {
-			if !slices.ContainsFunc(all, func(s Schedule) bool { return s.Name == j.Name }) {
+			if !named(j.Name) {
 				all = append(all, j)
 			}
 		}
@@ -578,7 +583,7 @@ func siteJobs(spec SiteSpec, preset *Preset) ([]jobConfig, error) {
 		if timeout == 0 {
 			timeout = time.Hour
 		}
-		out = append(out, jobConfig{Name: j.Name, Events: events, Command: words, Timeout: timeout})
+		out = append(out, jobConfig{Name: j.Name, Events: events, Command: words, Timeout: timeout, Preset: !named(j.Name)})
 	}
 	return out, nil
 }

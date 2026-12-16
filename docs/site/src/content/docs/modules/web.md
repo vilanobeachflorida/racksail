@@ -130,7 +130,7 @@ An account's own screen has a **Sites** tab with its sites side by side, next to
 
 ## Processes, sleeping and scheduled jobs
 
-The web process of a site that isn't busy sleeps: its socket stays open and the first request starts it again within a moment, so idle sites use no memory. **Always on** keeps it running. Workers, such as a queue, run all the time, and each process can run several copies. Scheduled jobs run as systemd timers, with crontab lines, shortcuts such as `@daily`, or systemd calendar events. The **Overview** tab lists them, the framework's included, with **Run now**.
+The web process of a site that isn't busy sleeps: its socket stays open and the first request starts it again within a moment, so idle sites use no memory. **Always on** keeps it running. Workers, such as a queue, run all the time, and each process can run several copies. Scheduled jobs run as systemd timers, with crontab lines, shortcuts such as `@daily`, or systemd calendar events. The **Overview** tab lists them, the framework's included, with **Run now**. A framework's job is skipped while the site doesn't have the program it runs, as Drupal's is without Drush.
 
 Commands are a program and its arguments, quoted as in a shell. They don't run through a shell, so operators such as `&&` and `|` aren't accepted. In a PHP site `php` is the version the site uses, also for programs that look for it themselves, such as those Composer puts in `vendor/bin`.
 

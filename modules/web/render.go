@@ -372,15 +372,22 @@ func addWake(c *siteConfig, r *rendered, name string, app system.ServiceSpec, ed
 func renderJobs(c *siteConfig, r *rendered) error {
 	for _, j := range c.Jobs {
 		name := c.Base + "-job-" + j.Name
+		argv := c.commandOf(j.Command, "", 0)
 		svc := system.ServiceSpec{
 			Description: "Scheduled job " + j.Name + " of site " + c.Name + " of " + c.Account,
-			Type:        "oneshot", ExecStart: c.commandOf(j.Command, "", 0), EnvironmentFiles: []string{c.envFilePath()},
+			Type:        "oneshot", ExecStart: argv, EnvironmentFiles: []string{c.envFilePath()},
 			WorkingDirectory: c.Live, Slice: system.AccountSlice(c.Account), LogNamespace: c.Account,
 			SyslogIdentifier: c.Stem + "-" + j.Name, Limits: c.Limits, Sandbox: sandboxFor(c, 0),
 		}
 		u, err := svc.Unit()
 		if err != nil {
 			return fmt.Errorf("job %s: %w", j.Name, err)
+		}
+		if j.Preset && strings.HasPrefix(argv[0], c.Live+"/") {
+			// Not every site of the framework has the program, as Drupal's
+			// don't all have Drush, and nobody asked for the job, so it's
+			// skipped without it rather than failing every time.
+			u.Section("Unit").Add("ConditionPathExists", argv[0])
 		}
 		u.Section("Service").Add("TimeoutStartSec", system.Seconds(j.Timeout))
 		unit, err := u.Render()
