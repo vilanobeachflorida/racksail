@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
   merge_group:
+  # What a workflow pushes starts no checks, so the pins workflow asks for
+  # them.
+  workflow_dispatch:
   # Every day, so newly published vulnerabilities in dependencies and
   # packages Debian no longer has show up even when nothing changed, and to
   # fuzz.
@@ -127,6 +130,32 @@ jobs:
           path: "**/testdata/fuzz/"
           retention-days: 30
 
+  # Renovate merges a new version of what Racksail is built from once its
+  # checks pass. Nobody looks at those that failed by chance, so they run
+  # again, three times in all. What fails then, too, stays open.
+  retry:
+    name: Updates that failed
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Run their failed jobs again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh pr list --app renovate --limit 100 --json headRefOid --jq '.[].headRefOid' >commits
+          while read -r commit; do
+            gh run list --commit "$commit" --json databaseId,attempt,conclusion,workflowName \
+              --jq '.[] | select(.conclusion == "failure" and .attempt < 3) | "\(.databaseId) \(.workflowName)"'
+          done <commits >runs
+          while read -r run workflow; do
+            echo "Running the failed jobs of $workflow again: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run"
+            gh run rerun "$run" --failed || echo "::warning::GitHub doesn't run $workflow again."
+          done <runs
+
   generated:
     name: Generated files match the code
     runs-on: ubuntu-24.04
@@ -166,7 +195,23 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - run: make vulncheck
+      - name: Look for known vulnerabilities
+        run: |
+          if make vulncheck; then
+            exit 0
+          fi
+          # What main has, too, isn't a pull request's doing, and would hold
+          # up every one of them until it's fixed. main's own checks fail for
+          # it.
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            git fetch --quiet --depth=1 origin main
+            git checkout --quiet --force FETCH_HEAD
+            if ! make vulncheck; then
+              echo "::warning::main has known vulnerabilities, too."
+              exit 0
+            fi
+          fi
+          exit 1
 
   debian-packages:
     name: Packages installed from Debian

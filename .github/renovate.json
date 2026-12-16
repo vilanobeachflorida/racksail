@@ -1,14 +1,21 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency updates for Racksail. New releases wait a few days before they are proposed; security fixes don't wait. What the catalog installs on servers comes as branches, which the updates workflow tries, merges and publishes by itself.",
+  "description": "Dependency updates for Racksail, which nobody has to see to. A new release waits some days, as one that is withdrawn or fixed in a hurry mostly is by then, and is merged once every check passes with it; security fixes don't wait. One that fails its checks stays open as a pull request. What the catalog installs on servers comes as branches, which the updates workflow tries, merges and publishes.",
   "extends": ["config:recommended", ":dependencyDashboard", "helpers:pinGitHubActionDigests"],
+  "dependencyDashboard": {
+    "header": "**Nothing here has to be ticked.** Every update on this list goes in by itself once it has been out for some days and works: what Racksail is built from through a pull request that merges when its checks pass, and what the catalog installs after [a trial on a server of its own](https://github.com/vilanobeachflorida/racksail/blob/main/catalog/README.md#updates). A tick only makes one go sooner. An update that doesn't work stays open as a pull request, or gets an issue that says what went wrong."
+  },
   "timezone": "UTC",
-  "schedule": ["* 0-6 * * 1"],
+  "schedule": ["* * * * 1"],
   "semanticCommits": "disabled",
   "commitMessageAction": "Update",
   "labels": ["dependencies"],
-  "minimumReleaseAge": "3 days",
+  "minimumReleaseAge": "5 days",
+  "automerge": true,
+  "automergeStrategy": "rebase",
+  "platformAutomerge": false,
   "rebaseWhen": "conflicted",
+  "gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"],
   "prConcurrentLimit": 0,
   "branchConcurrentLimit": 0,
   "prHourlyLimit": 4,
@@ -22,12 +29,36 @@
     "minimumReleaseAge": null,
     "schedule": ["at any time"]
   },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* * * * 1"]
+  },
   "packageRules": [
+    {
+      "description": "More goes wrong with a new major version, so it waits longer.",
+      "matchUpdateTypes": ["major"],
+      "minimumReleaseAge": "14 days"
+    },
     {
       "description": "Go modules the binary is built from, together, with go.sum tidied.",
       "matchManagers": ["gomod"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "Go modules"
+    },
+    {
+      "description": "Go itself comes apart from the modules, and its patch releases apart from a new minor version, which may take longer to get in.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "groupName": "Go",
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Most patch releases of Go fix security problems, so they don't wait.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchUpdateTypes": ["patch"],
+      "schedule": ["at any time"],
+      "minimumReleaseAge": null
     },
     {
       "description": "The web UI's packages, together, except the major versions of its frameworks.",
@@ -38,6 +69,7 @@
     {
       "description": "The documentation site's packages, together.",
       "matchFileNames": ["docs/site/package.json"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
       "groupName": "docs site packages"
     },
     {
@@ -50,6 +82,17 @@
       "description": "Actions, pinned to commits, together.",
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions"
+    },
+    {
+      "description": "A released version of an action whose tag moves to another commit is how actions have been attacked, so a pinned one only changes with a new version.",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["digest"],
+      "enabled": false
+    },
+    {
+      "description": "The system on the machines that run the workflows. A pull request runs few of them, so its checks can't tell whether the others work on another one.",
+      "matchDatasources": ["github-runners"],
+      "enabled": false
     },
     {
       "description": "The tools CI and the Makefile run.",
@@ -112,7 +155,7 @@
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(-p(?<build>\\d+))?$"
     },
     {
-      "description": "The cosign install.sh downloads; the pins workflow writes its checksums.",
+      "description": "The cosign install.sh downloads. The pins workflow writes its checksums into the pull request.",
       "matchFileNames": ["packaging/install.sh"],
       "matchPackageNames": ["sigstore/cosign"],
       "commitMessageTopic": "the cosign install.sh uses"

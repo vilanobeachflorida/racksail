@@ -9,17 +9,25 @@ name: End to end
 # one. It also runs servers from a USB stick, with each kind of pool for
 # their data, and updates them to another image and back. Upgrades from the
 # previous release are tested before every release, in the release workflow.
+#
+# New versions of the Go modules Racksail is built from are merged without
+# anyone looking at them (.github/renovate.json), so a pull request that
+# changes those has to work on a server first: it runs the quickest of these
+# installations, the Debian package's.
 on:
   schedule:
     - cron: "10 3 * * *"
   workflow_dispatch:
+  pull_request:
+    paths:
+      - go.mod
 
 permissions:
   contents: read
 
 concurrency:
-  group: e2e
-  cancel-in-progress: false
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   binaries:
@@ -59,6 +67,7 @@ jobs:
   iso:
     name: ISO
     needs: binaries
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/iso.yml
     with:
       version: 0.0.0-dev
@@ -152,6 +161,7 @@ jobs:
   usb-image:
     name: USB image
     needs: binaries
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/usb.yml
     with:
       version: 0.0.0-dev
@@ -230,6 +240,7 @@ jobs:
   cloud:
     name: Debian cloud image, converted, ${{ matrix.arch }}
     needs: binaries
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
