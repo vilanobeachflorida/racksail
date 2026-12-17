@@ -251,6 +251,10 @@ func (m *Module) PlanServerRemoval(ctx context.Context, req modules.TransitionRe
 // when an instance autostarts.
 var incusUnits = []string{"incus.socket", "incus.service", "incus-startup.service"}
 
+// startUnits are those of them that start the daemon, which can't be
+// enabled itself.
+var startUnits = []string{"incus.socket", "incus-startup.service"}
+
 // listMachines lists the machines, on one server when server isn't nil.
 func listMachines(ctx context.Context, rd store.Reader, server *store.ID) ([]*store.Object[MachineSpec, MachineStatus], error) {
 	var out []*store.Object[MachineSpec, MachineStatus]

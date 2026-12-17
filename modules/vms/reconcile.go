@@ -33,7 +33,8 @@ func owner(obj *store.Object[MachineSpec, MachineStatus]) capabilities.Owner {
 
 // installSteps install what a machine needs the first time it needs it:
 // Incus, QEMU with its firmware for virtual machines, swtpm for a TPM and
-// qemu-img for imports.
+// qemu-img for imports. They start Incus as well, which a server that runs
+// from a USB stick has installed and off.
 func (m *Module) installSteps(ctx context.Context, rd store.Reader, f system.MachineFacts, s MachineSpec) ([]agent.Step, error) {
 	man := m.Manifest()
 	steps, err := modules.InstallSteps(ctx, rd, man, "incus", modules.Install{})
@@ -63,7 +64,7 @@ func (m *Module) installSteps(ctx context.Context, rd store.Reader, f system.Mac
 			}
 		}
 	}
-	return steps, nil
+	return append(steps, agent.EnableUnits.Titled("Start Incus, and with the server again", agent.UnitsInput{Names: startUnits, IfPresent: true, Now: true})), nil
 }
 
 // planned is what planning a machine found: its instance, its pool and

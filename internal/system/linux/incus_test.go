@@ -88,6 +88,23 @@ func startFakeIncus(t *testing.T) (*virt, *fakeIncus) {
 	return newVirt(h), f
 }
 
+// The connection to Incus is kept for the calls after the one that made it,
+// which is over by then.
+func TestConnectionOutlivesItsFirstCall(t *testing.T) {
+	v, _ := startFakeIncus(t)
+	for call := range 3 {
+		ctx, cancel := context.WithCancel(context.Background())
+		st, err := v.Status(ctx)
+		cancel()
+		if err != nil {
+			t.Fatalf("call %d: %v", call+1, err)
+		}
+		if len(st.Pools) != 1 || st.Pools[0].Name != system.DefaultVirtPool {
+			t.Errorf("call %d: pools = %+v", call+1, st.Pools)
+		}
+	}
+}
+
 func reply(w http.ResponseWriter, code int, body api.ResponseRaw) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -211,6 +228,8 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		in := f.instances[parts[1]]
 		in.Snapshots = slices.DeleteFunc(in.Snapshots, func(s api.InstanceSnapshot) bool { return s.Name == parts[3] })
 		done(w)
+	case p == "/storage-pools" && r.Method == http.MethodGet:
+		sync200(w, []api.StoragePool{{Name: system.DefaultVirtPool, Driver: "dir", StoragePoolPut: api.StoragePoolPut{Config: map[string]string{"source": system.DefaultVirtPoolSource}}}})
 	case parts[0] == "storage-pools" && len(parts) == 3 && parts[2] == "volumes" && r.Method == http.MethodGet:
 		var out []api.StorageVolume
 		for _, v := range f.volumes {

@@ -63,7 +63,9 @@ func newVirt(h *host) *virt {
 }
 
 // server connects to Incus the first time it is needed, and again after
-// Incus was missing.
+// Incus was missing. The connection serves the calls after this one as
+// well, so it doesn't end with this one's context, which the client would
+// make every later request with.
 func (v *virt) server(ctx context.Context) (incus.InstanceServer, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -74,7 +76,7 @@ func (v *virt) server(ctx context.Context) (incus.InstanceServer, error) {
 	if _, err := os.Stat(sock); err != nil {
 		return nil, fmt.Errorf("incus isn't running: %w", system.ErrNotFound)
 	}
-	c, err := incus.ConnectIncusUnixWithContext(ctx, sock, &incus.ConnectionArgs{UserAgent: "racksail-agent"})
+	c, err := incus.ConnectIncusUnixWithContext(context.WithoutCancel(ctx), sock, &incus.ConnectionArgs{UserAgent: "racksail-agent"})
 	if err != nil {
 		return nil, fmt.Errorf("connecting to incus: %w", err)
 	}

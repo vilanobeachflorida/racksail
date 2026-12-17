@@ -181,6 +181,36 @@ func TestSystemContainer(t *testing.T) {
 	}
 }
 
+// On a server that runs from a USB stick Incus is installed from the start,
+// but off: the first machine starts it, and has it start with the server.
+func TestStartsIncusThatIsInstalledAndOff(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	b := te.Machine.Backend()
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "incus"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Units.Disable(ctx, incusUnits...); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range incusUnits {
+		if err := b.Units.Stop(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	obj := te.create(t, MachineSpec{
+		Name: "box", Type: TypeContainer, OS: "linux", Source: Source{Type: "image", Image: "debian/13/cloud"},
+		CPUs: 1, MemoryMB: 512, Disks: []Disk{{Name: "root", SizeGB: 8}}, State: StateRunning,
+	})
+	if obj.Status.State != "running" {
+		t.Errorf("status = %+v", obj.Status)
+	}
+	for _, u := range startUnits {
+		if st, err := b.Units.Status(ctx, u); err != nil || !st.Active() || st.UnitFileState != "enabled" {
+			t.Errorf("%s = %+v, %v", u, st, err)
+		}
+	}
+}
+
 // A machine whose bridge the network module hasn't made yet waits for it
 // rather than fail, and starts once a change set made it.
 func TestWaitingForTheBridge(t *testing.T) {
