@@ -3,10 +3,10 @@ format: 1
 kind: runtime
 id: python-3-15
 name: Python 3.15
-version: "3.15.0"
+version: "3.15.3"
 summary: Python 3.15, a line sites get from the builder, prebuilt and signed for amd64 and arm64.
 description: >-
-  Python 3.15.0, from python.org's sources. The builder downloads it prebuilt and signed by Racksail's builds
+  Python 3.15.3, from python.org's sources. The builder downloads it prebuilt and signed by Racksail's builds
   workflow, or builds it on the server in a Debian 13 build root, into an immutable versioned directory under
   /opt/racksail/runtimes/. Upgrading the item moves its recipe to the line's newest patch release; a site
   keeps the build its settings name until they name the new one. Upstream fixes Python 3.15 until its end of
@@ -27,9 +27,9 @@ resources:
     kind: builder.recipe
     spec:
       runtime: python
-      version: "3.15.0"
+      version: "3.15.3"
 downloads:
-  - {url: "https://www.python.org/ftp/python/3.15.0/Python-3.15.0.tar.xz", sha256: ba4bed1ba346b916890b76d9e320451420aa69f6408997d33c66482eeae3d575, size: 35688820}
+  - {url: "https://www.python.org/ftp/python/3.15.3/Python-3.15.3.tar.xz", sha256: 56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8, size: 26246652}
 health:
   - {type: resource, target: python}
 tests:
