@@ -34,6 +34,19 @@ autosave 500
 # The Btrfs pool tank runs without one of its disks until it is replaced.
 SUBSYSTEM=="block", ENV{ID_FS_TYPE}=="btrfs", ENV{ID_FS_UUID}=="0a1b2c3d-1111-2222-3333-444455556666", ENV{SYSTEMD_READY}="1"
 
+### mnt-racksail-array.disk1.mount (untouched)
+[Unit]
+Description=Disk disk1 of the Racksail pool array
+
+[Mount]
+What=/dev/disk/by-id/ata-A-part1
+Where=/mnt/racksail/array.disk1
+Type=xfs
+Options=ro,norecovery,noatime,nosuid,nodev
+
+[Install]
+WantedBy=multi-user.target
+
 ### mnt-racksail-array.mount
 [Unit]
 Description=Racksail pool array

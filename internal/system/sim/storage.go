@@ -950,6 +950,9 @@ func (s simMounts) Mount(ctx context.Context, mt system.Mount) error {
 		if fstype != mt.FSType {
 			return invalid("%s holds %q, not %s", mt.Source, fstype, mt.FSType)
 		}
+		if err := m.mountDevice(mt.Source, kernelPath, mt.FSType, mt.Options); err != nil {
+			return err
+		}
 		// Like the kernel, the mount table names the device itself, not
 		// the link it was reached through.
 		mt.Source = kernelPath
@@ -1002,6 +1005,73 @@ func (s simMounts) Unmount(ctx context.Context, target string) error {
 		}
 	}
 	return notFound("mount " + target)
+}
+
+// Unclean says what SetUnclean was told, until a mount makes the changes.
+func (s simMounts) Unclean(ctx context.Context, device, _ string) (bool, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return false, err
+	}
+	defer m.mu.Unlock()
+	kernel, _, ok := m.kernelPath(device)
+	if !ok {
+		return false, notFound("device " + device)
+	}
+	return m.unclean[kernel], nil
+}
+
+// SetUnclean leaves the filesystem on a device as a power cut does: with
+// changes in its journal that the next mount makes.
+func (m *Machine) SetUnclean(device string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kernel, _, ok := m.kernelPath(device)
+	if !ok {
+		return notFound("device " + device)
+	}
+	if m.unclean == nil {
+		m.unclean = map[string]bool{}
+	}
+	m.unclean[kernel] = true
+	return nil
+}
+
+// MountWrites is how many mounts of a device wrote to it, as even a
+// read-only one can, or -1 for a device that isn't there.
+func (m *Machine) MountWrites(device string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kernel, _, ok := m.kernelPath(device)
+	if !ok {
+		return -1
+	}
+	return m.mountWrites[kernel]
+}
+
+// mountDevice does to a device's filesystem what mounting it does: a
+// writable mount writes to it, and so does a read-only one that makes the
+// changes left in its journal, and any of XFS, unless it is told not to. The
+// caller holds m.mu.
+func (m *Machine) mountDevice(device, kernel, fstype string, options []string) error {
+	untouched := system.UntouchedOption(fstype)
+	told := untouched != "" && slices.Contains(options, untouched)
+	readOnly := slices.Contains(options, "ro")
+	if told && !readOnly {
+		return invalid("%s can't be mounted writable with %s", device, untouched)
+	}
+	if told || readOnly && fstype != "xfs" && !m.unclean[kernel] {
+		return nil
+	}
+	if v := m.volumeOf(kernel); v != nil && v.ReadOnly && m.unclean[kernel] {
+		return invalid("cannot mount %s read-only: its journal needs a write-protected device written to", device)
+	}
+	delete(m.unclean, kernel)
+	if m.mountWrites == nil {
+		m.mountWrites = map[string]int{}
+	}
+	m.mountWrites[kernel]++
+	return nil
 }
 
 func (s simMounts) Usage(ctx context.Context, target string) (system.FSUsage, error) {

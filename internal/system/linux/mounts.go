@@ -1,7 +1,9 @@
 package linux
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -158,6 +160,62 @@ func (m *mounts) Unmount(ctx context.Context, target string) error {
 func inUse(err error) bool {
 	var exit *system.ExitError
 	return errors.As(err, &exit) && strings.Contains(exit.Stderr, "target is busy")
+}
+
+// Unclean reads what ext4 and Btrfs say of their journal in the superblock.
+// XFS says nothing there: its log has to be searched for where it ends.
+func (m *mounts) Unclean(ctx context.Context, device, fstype string) (bool, error) {
+	if err := checkPath(device); err != nil {
+		return false, err
+	}
+	what := "finding out how the filesystem on " + device + " was unmounted"
+	switch fstype {
+	case "xfs":
+		// It goes on to print the log's changes, and may give up on one it
+		// doesn't know: the line with the state comes before them.
+		out, err := m.h.exec(ctx, progXfsLogprint, "-t", device)
+		switch {
+		case bytes.Contains(out, []byte("state: <CLEAN>")):
+			return false, nil
+		case bytes.Contains(out, []byte("state: <DIRTY>")):
+			return true, nil
+		case err == nil:
+			err = fmt.Errorf("%s doesn't say: %w", progXfsLogprint, system.ErrInvalid)
+		}
+		return false, wrap(what, err)
+	case "ext4":
+		// The superblock is 1 KiB in, with the flag that the journal needs
+		// recovery among the features at 0x60.
+		sb, err := readDevice(m.h.path(device), 1<<10, 0x64)
+		if err != nil {
+			return false, wrap(what, err)
+		}
+		return binary.LittleEndian.Uint32(sb[0x60:])&0x4 != 0, nil
+	case "btrfs":
+		// The superblock is 64 KiB in, with where the tree of the log starts
+		// at 0x60: nowhere, when there is none.
+		sb, err := readDevice(m.h.path(device), 64<<10, 0x68)
+		if err != nil {
+			return false, wrap(what, err)
+		}
+		return binary.LittleEndian.Uint64(sb[0x60:]) != 0, nil
+	}
+	return false, nil
+}
+
+// readDevice reads n bytes of a device from where a filesystem keeps its
+// superblock.
+func readDevice(device string, at int64, n int) ([]byte, error) {
+	f, err := os.Open(device)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	b := make([]byte, n)
+	if _, err := f.ReadAt(b, at); err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 
 func (m *mounts) Usage(ctx context.Context, target string) (system.FSUsage, error) {

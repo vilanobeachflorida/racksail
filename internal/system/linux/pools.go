@@ -29,8 +29,10 @@ const (
 	progBadblocks  = "/usr/sbin/badblocks"
 	progXfsInfo    = "/usr/sbin/xfs_info"
 	progXfsGrowfs  = "/usr/sbin/xfs_growfs"
-	progDumpe2fs   = "/usr/sbin/dumpe2fs"
-	progResize2fs  = "/usr/sbin/resize2fs"
+	// progXfsLogprint prints what an XFS filesystem's log holds.
+	progXfsLogprint = "/usr/sbin/xfs_logprint"
+	progDumpe2fs    = "/usr/sbin/dumpe2fs"
+	progResize2fs   = "/usr/sbin/resize2fs"
 )
 
 // dkmsKey is the certificate DKMS signs the modules it builds with.

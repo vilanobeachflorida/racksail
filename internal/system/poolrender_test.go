@@ -108,6 +108,9 @@ func TestPoolRenderGolden(t *testing.T) {
 	degraded := MountUnit{Description: "Racksail pool tank", What: "/dev/disk/by-uuid/0a1b2c3d-1111-2222-3333-444455556666", Where: "/mnt/racksail/tank", Type: "btrfs", Options: []string{"noatime", "degraded"}}
 	content, err = degraded.Render()
 	add(degraded.Name()+" (degraded)", content, err)
+	untouched := MountUnit{Description: "Disk disk1 of the Racksail pool array", What: "/dev/disk/by-id/ata-A-part1", Where: "/mnt/racksail/array.disk1", Type: "xfs", Options: []string{"ro", UntouchedOption("xfs"), "noatime"}}
+	content, err = untouched.Render()
+	add(untouched.Name()+" (untouched)", content, err)
 	golden(t, "pools.golden", joined(files))
 }
 
@@ -119,6 +122,10 @@ func TestPoolRenderRefuses(t *testing.T) {
 		},
 		"a mount by kernel name": func() error {
 			_, err := MountUnit{Description: "x", What: "/dev/sdb", Where: "/mnt/racksail/x", Type: "xfs"}.Render()
+			return err
+		},
+		"what Btrfs does without on a disk that isn't Btrfs": func() error {
+			_, err := MountUnit{Description: "x", What: "/dev/disk/by-id/ata-A", Where: "/mnt/racksail/x", Type: "xfs", Options: []string{"ro", UntouchedOption("btrfs")}}.Render()
 			return err
 		},
 		"a union below its own mount point": func() error {

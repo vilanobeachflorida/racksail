@@ -86,7 +86,7 @@ The scan refuses to move an array whose data disk is disabled, missing or emulat
 ## Before you move the disks
 
 - **Run the mover.** A share whose new files go to its primary pool first, set to **Yes**, keeps them there until the mover moves them to its secondary storage: the array, or the second pool Unraid 7 lets a share name instead, as on a server with no array. A share set to **Prefer** is kept on its pool, and what didn't fit there is on the secondary storage until the mover moves it back. Only one place's files come over for each such share, so the plan lists them: run the mover on the old server and wait for it to finish, or what it would have moved stays behind, with any app's data or VM disk among it. Once the disks are mounted here, a scan lists the folders at the top of each, and the plan then says which shares really have files in more than one place.
-- **Stop the array**, then shut the server down, and move the disks, the cache pools' too, and the flash drive into this server. Their slots don't matter: each disk is found by its serial number.
+- **Stop the array**, then shut the server down, and move the disks, the cache pools' too, and the flash drive into this server. Their slots don't matter: each disk is found by its serial number. Stopping the array unmounts the disks cleanly. A disk that wasn't, as after a crash or a power cut, has changes left in its journal, which are made when the disk is first mounted, here as on Unraid. That writes to the disk, so the old parity no longer fits it, and Unraid has to check its parity and correct it if the disks go back. If the old server crashed and still starts, start it once more and stop its array instead.
 
 ## On the old server, from a USB stick
 
@@ -105,7 +105,7 @@ sudo mount -o ro /dev/disk/by-label/UNRAID /mnt/unraid
 
 6. Start a migration from **Unraid**, have it read the flash drive at `/mnt/unraid`, and go on as if the disks had been moved here. It uses the cache pool as the pool it already is. A restart forgets the mount, so run both commands again if you scan again after one.
 
-To go back, shut the server down and swap the sticks. The array's disks were only read, so Unraid's parity still fits them. That ends once you make the old pools writable.
+To go back, shut the server down and swap the sticks. As long as the array is read-only, nothing at all is written to its disks, so Unraid's parity still fits them. That ends once you make the array writable.
 
 ## What comes over
 

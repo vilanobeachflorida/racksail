@@ -699,6 +699,120 @@ func TestDegradedBtrfsMount(t *testing.T) {
 	}
 }
 
+// The disks of an old server go back to it as they came only when nothing
+// was written to them, and a read-only mount writes: XFS does with every one,
+// and the changes left in a journal are made whatever the filesystem.
+func TestReadOnlyPoolLeavesItsDiskUntouched(t *testing.T) {
+	ctx := context.Background()
+	for _, fstype := range []string{"xfs", "ext4", "btrfs"} {
+		t.Run(fstype, func(t *testing.T) {
+			m, c := newLocal(t)
+			b := m.Backend()
+			if err := m.AddDisk(system.Disk{Name: "sdc", Model: "SIM HDD", Serial: "E0001", SizeBytes: 8e12,
+				Partitions: []system.Partition{{Number: 1, SizeBytes: 8e12 - 32768, FSType: fstype, UUID: "4c1f0e2a-0000-4000-8000-000000000001"}}}); err != nil {
+				t.Fatal(err)
+			}
+			const part = "/dev/disk/by-id/ata-SIM_HDD_E0001-part1"
+			in := PoolMountInput{Name: "array.disk1", Description: "Disk disk1 of the Racksail pool array", Source: part, FSType: fstype, Options: []string{"noatime"}, ReadOnly: true}
+			// XFS's tools say how it was unmounted, and come with the first.
+			if res, err := EnsurePoolMount.Call(ctx, c, in, CallOptions{Check: true}); err != nil || installs(res.Effects, "xfsprogs") != (fstype == "xfs") {
+				t.Fatalf("preview = %+v, %v", res, err)
+			}
+			if res, err := EnsurePoolMount.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed {
+				t.Fatalf("mount = %+v, %v", res, err)
+			}
+			if n := m.MountWrites(part); n != 0 {
+				t.Errorf("mounting it read-only wrote to the disk %d times", n)
+			}
+			if res, err := EnsurePoolMount.Call(ctx, c, in, CallOptions{}); err != nil || res.Changed {
+				t.Fatalf("mount again = %+v, %v", res, err)
+			}
+			m.Reboot()
+			if res, err := EnsurePoolMount.Call(ctx, c, in, CallOptions{}); err != nil || m.MountWrites(part) != 0 {
+				t.Fatalf("after a restart = %+v, %v, %d writes", res, err, m.MountWrites(part))
+			}
+			// One that lost its power has changes in its journal, which are
+			// made once, before the mount that leaves it alone.
+			if _, err := RemovePoolMount.Call(ctx, c, MountNameInput{Name: in.Name}, CallOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.SetUnclean(part); err != nil {
+				t.Fatal(err)
+			}
+			replays := func(res Result) bool {
+				return slices.ContainsFunc(res.Effects, func(e system.Effect) bool { return e.Action == "replay_journal" && e.Target == part })
+			}
+			if res, err := EnsurePoolMount.Call(ctx, c, in, CallOptions{Check: true}); err != nil || !replays(res) || m.MountWrites(part) != 0 {
+				t.Fatalf("preview of an unclean one = %+v, %v", res, err)
+			}
+			if res, err := EnsurePoolMount.Call(ctx, c, in, CallOptions{}); err != nil || !replays(res) {
+				t.Fatalf("mount of an unclean one = %+v, %v", res, err)
+			}
+			if n := m.MountWrites(part); n != 1 {
+				t.Errorf("its journal was replayed %d times", n)
+			}
+			if unclean, err := b.Mounts.Unclean(ctx, part, fstype); err != nil || unclean {
+				t.Errorf("after its journal was replayed: unclean = %v, %v", unclean, err)
+			}
+			mounts, err := b.Mounts.List(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var at []string
+			for _, mt := range mounts {
+				if mt.Source == "/dev/sdc1" {
+					at = append(at, mt.Target)
+				}
+			}
+			if !slices.Equal(at, []string{"/mnt/racksail/array.disk1"}) {
+				t.Errorf("it is mounted at %v", at)
+			}
+			// Writable, it mounts the usual way, and back again cleanly.
+			in.ReadOnly = false
+			if res, err := EnsurePoolMount.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed || m.MountWrites(part) != 2 {
+				t.Fatalf("writable = %+v, %v, %d writes", res, err, m.MountWrites(part))
+			}
+			in.ReadOnly = true
+			if res, err := EnsurePoolMount.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed || m.MountWrites(part) != 2 {
+				t.Fatalf("read-only again = %+v, %v, %d writes", res, err, m.MountWrites(part))
+			}
+		})
+	}
+}
+
+// The changes left in the journal of a disk that may not be written to can't
+// be made, and without them files are missing: it isn't mounted as if all
+// were well.
+func TestUncleanDiskThatMayNotBeWrittenTo(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	if err := m.AddDisk(system.Disk{Name: "sdc", Model: "SIM HDD", Serial: "E0001", SizeBytes: 8e12,
+		Partitions: []system.Partition{{Number: 1, SizeBytes: 8e12 - 32768, FSType: "xfs", UUID: "4c1f0e2a-0000-4000-8000-000000000001"}}}); err != nil {
+		t.Fatal(err)
+	}
+	key := []byte("correct horse battery staple")
+	if err := m.EncryptDevice("/dev/sdc1", key); err != nil {
+		t.Fatal(err)
+	}
+	install(t, c, "cryptsetup-bin", "xfsprogs")
+	if _, err := OpenEncryptedDisk.Call(ctx, c, EncryptedDiskInput{
+		Device: "/dev/disk/by-id/ata-SIM_HDD_E0001-part1", Name: "racksail-array-disk1", Key: key, ReadOnly: true, Mount: "/mnt/racksail/array.disk1",
+	}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	volume := system.CryptByID("racksail-array-disk1")
+	if err := m.SetUnclean(volume); err != nil {
+		t.Fatal(err)
+	}
+	in := PoolMountInput{Name: "array.disk1", Description: "Disk disk1 of the Racksail pool array", Source: volume, FSType: "xfs", ReadOnly: true}
+	if _, err := EnsurePoolMount.Call(ctx, c, in, CallOptions{}); !ErrUncleanDisk.Is(err) {
+		t.Fatalf("mounting it = %v", err)
+	}
+	if mounts, _ := m.Backend().Mounts.List(ctx); slices.ContainsFunc(mounts, func(mt system.Mount) bool { return strings.HasPrefix(mt.Target, "/mnt/racksail/") }) {
+		t.Errorf("it is mounted all the same: %+v", mounts)
+	}
+}
+
 func TestEncryptedDiskOperations(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)

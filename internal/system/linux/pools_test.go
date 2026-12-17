@@ -172,6 +172,66 @@ func TestArrayFilesystemGrowth(t *testing.T) {
 	}
 }
 
+// How a filesystem was unmounted, as mkfs, a mount and a copy of the disk
+// taken while it was mounted leave it.
+func TestUnclean(t *testing.T) {
+	ctx := context.Background()
+	var logprint system.Output
+	var logprintErr error
+	b, runner, _, root := newTestBackend(t, func(system.Command) (system.Output, error) { return logprint, logprintErr })
+	if err := os.MkdirAll(filepath.Join(root, "dev/disk/by-id"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const disk = "/dev/disk/by-id/ata-A-part1"
+	// superblock writes a disk with one field of its superblock set.
+	superblock := func(at int, value ...byte) {
+		t.Helper()
+		data := make([]byte, 70<<10)
+		copy(data[at:], value)
+		if err := os.WriteFile(filepath.Join(root, disk), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const head = "xfs_logprint:\n    data device: 0x702\n    log device: 0x702 daddr: 409656 length: 131072\n\n"
+	for _, tc := range []struct {
+		name, fstype string
+		disk         func()
+		want         bool
+	}{
+		{"xfs, clean", "xfs", func() {
+			logprint, logprintErr = system.Output{Stdout: []byte(head + "    log tail: 34 head: 34 state: <CLEAN>\n\n\n")}, nil
+		}, false},
+		{"xfs, not", "xfs", func() {
+			logprint = system.Output{Stdout: []byte(head + "    log tail: 2 head: 28 state: <DIRTY>\n\n\nLOG REC AT LSN cycle 1 block 2 (0x1, 0x2)\n")}
+			logprintErr = nil
+		}, true},
+		// It goes on to the log's changes and gives up on one.
+		{"xfs, not, with a change the tool doesn't know", "xfs", func() { logprintErr = &system.ExitError{Program: progXfsLogprint, ExitCode: 1} }, true},
+		{"ext4, clean", "ext4", func() { superblock(1<<10+0x60, 0xc2, 0x02) }, false},
+		{"ext4, not", "ext4", func() { superblock(1<<10+0x60, 0xc6, 0x02) }, true},
+		{"btrfs, clean", "btrfs", func() { superblock(64<<10+0x58, 0, 0, 0x40, 0x01) }, false},
+		{"btrfs, not", "btrfs", func() { superblock(64<<10+0x60, 0, 0x80, 0xd5, 0x01) }, true},
+		{"one without a journal", "vfat", func() {}, false},
+	} {
+		tc.disk()
+		if got, err := b.Mounts.Unclean(ctx, disk, tc.fstype); err != nil || got != tc.want {
+			t.Errorf("%s: unclean = %v, %v", tc.name, got, err)
+		}
+	}
+	for _, c := range runner.calls {
+		if got := c.Path + " " + strings.Join(c.Args, " "); got != progXfsLogprint+" -t "+disk {
+			t.Errorf("ran %s", got)
+		}
+	}
+	logprint = system.Output{}
+	if _, err := b.Mounts.Unclean(ctx, disk, "xfs"); err == nil {
+		t.Error("a log that can't be read passed for a clean one")
+	}
+	if _, err := b.Mounts.Unclean(ctx, "/dev/disk/by-id/ata-B", "btrfs"); err == nil {
+		t.Error("a disk that isn't there passed for a clean one")
+	}
+}
+
 const zpoolStatusSample = `{
   "output_version": {"command": "zpool status", "vers_major": 0, "vers_minor": 1},
   "pools": {

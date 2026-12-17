@@ -17735,7 +17735,7 @@
             ]
           },
           "readOnly": {
-            "description": "Mount it read-only, so nothing on it changes",
+            "description": "Mount it read-only and write nothing at all to the disk, its journal and superblock included",
             "type": "boolean"
           },
           "source": {
@@ -30446,7 +30446,7 @@
     },
     "/v1/ops/EnsurePoolMount": {
       "post": {
-        "description": "Writes a mount unit for a filesystem on a data disk, partition or software RAID array, by its link under /dev/disk, at /mnt/racksail/\u003cname\u003e, enables it and mounts it, with nosuid and nodev, read-only when asked. A Btrfs pool that lost one of its disks mounts degraded, with a udev rule that marks its other disks ready for systemd, until the disk is replaced. The system disk, a disk with something else built on it and a filesystem mounted elsewhere are refused, as EnsureMounted refuses them.",
+        "description": "Writes a mount unit for a filesystem on a data disk, partition or software RAID array, by its link under /dev/disk, at /mnt/racksail/\u003cname\u003e, enables it and mounts it, with nosuid and nodev. Read-only, when asked, means that nothing is written to the disk, its journal and superblock included, once the changes left in the journal of a disk that wasn't unmounted cleanly are made. A Btrfs pool that lost one of its disks mounts degraded, with a udev rule that marks its other disks ready for systemd, until the disk is replaced. The system disk, a disk with something else built on it and a filesystem mounted elsewhere are refused, as EnsureMounted refuses them.",
         "operationId": "EnsurePoolMount",
         "parameters": [
           {

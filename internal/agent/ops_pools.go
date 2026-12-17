@@ -1248,7 +1248,7 @@ type PoolMountInput struct {
 	Source      string   `json:"source" doc:"The disk, partition or array, by its link under /dev/disk"`
 	FSType      string   `json:"fsType" doc:"The filesystem on it"`
 	Options     []string `json:"options,omitempty" doc:"Mount options; nosuid and nodev are always added"`
-	ReadOnly    bool     `json:"readOnly,omitempty" doc:"Mount it read-only, so nothing on it changes"`
+	ReadOnly    bool     `json:"readOnly,omitempty" doc:"Mount it read-only and write nothing at all to the disk, its journal and superblock included"`
 	// Degraded mounts a Btrfs pool that lost one of its devices, by its
 	// filesystem's UUID.
 	Degraded bool `json:"degraded,omitempty" doc:"Mount a Btrfs pool that lost one of its disks: its other disks are marked ready for systemd and it is mounted degraded, until the disk is replaced"`
@@ -1257,7 +1257,13 @@ type PoolMountInput struct {
 func (in PoolMountInput) unit() system.MountUnit {
 	opts := slices.DeleteFunc(slices.Clone(in.Options), func(o string) bool { return o == "ro" || o == "rw" || o == "degraded" })
 	if in.ReadOnly {
-		opts = append([]string{"ro"}, opts...)
+		read := []string{"ro"}
+		// Disks of an old server go back to it as they came, with its parity
+		// still fitting them, only when nothing at all was written to them.
+		if o := system.UntouchedOption(in.FSType); o != "" {
+			read = append(read, o)
+		}
+		opts = append(read, opts...)
 	}
 	if in.Degraded {
 		opts = append(opts, "degraded")
@@ -1342,6 +1348,48 @@ func ensureDegradedRule(ctx context.Context, env *Env, in PoolMountInput) ([]sys
 	return effects, nil
 }
 
+// replayDir is where replayJournal mounts a filesystem for a moment, away
+// from its own mount point, which systemd watches.
+const replayDir = system.RunDir + "/replay"
+
+// replayJournal makes the changes left in the journal of a filesystem that
+// wasn't unmounted cleanly, by mounting it once the usual way. It writes them
+// to the disk, as the server the disk comes from would with its next start:
+// without them, a mount that leaves the disk untouched can miss files, up to
+// all of them.
+func replayJournal(ctx context.Context, env *Env, in PoolMountInput, mount system.Mount) ([]system.Effect, error) {
+	var effects []system.Effect
+	if mount.FSType == "xfs" {
+		// Its tools say how it was unmounted. A disk brought from another
+		// server doesn't bring them along.
+		var err error
+		if effects, err = ensurePackage(ctx, env, "xfsprogs"); err != nil || env.Check && len(effects) > 0 {
+			return effects, err
+		}
+	}
+	unclean, err := env.System.Mounts.Unclean(ctx, mount.Source, mount.FSType)
+	if err != nil || !unclean {
+		return effects, err
+	}
+	effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "replay_journal", Target: mount.Source})
+	if env.Check {
+		return effects, nil
+	}
+	once := system.Mount{Source: mount.Source, Target: replayDir + "/" + in.Name, FSType: mount.FSType, Options: []string{"ro", "nosuid", "nodev", "noexec"}}
+	if in.Degraded {
+		once.Options = append(once.Options, "degraded")
+	}
+	for _, dir := range []string{system.RunDir, replayDir, once.Target} {
+		if err := env.System.Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			return nil, err
+		}
+	}
+	if err := env.System.Mounts.Mount(ctx, once); err != nil {
+		return nil, ErrUncleanDisk.Wrap(err, "disk", mount.Source, "reason", err.Error())
+	}
+	return effects, env.System.Mounts.Unmount(ctx, once.Target)
+}
+
 // startMount writes a mount unit, enables it and mounts it, mounting it
 // again when what it mounts or how changed. It reports what it did.
 func startMount(ctx context.Context, env *Env, name, where string, content []byte, current *system.Mount, same bool) ([]system.Effect, error) {
@@ -1402,7 +1450,8 @@ var EnsurePoolMount = Register(Def[PoolMountInput, Result]{
 	Name:    "EnsurePoolMount",
 	Summary: "Mount a pool at every boot",
 	Description: "Writes a mount unit for a filesystem on a data disk, partition or software RAID array, by its link under /dev/disk, at /mnt/racksail/<name>, " +
-		"enables it and mounts it, with nosuid and nodev, read-only when asked. A Btrfs pool that lost one of its disks mounts degraded, with a udev rule " +
+		"enables it and mounts it, with nosuid and nodev. Read-only, when asked, means that nothing is written to the disk, its journal and superblock " +
+		"included, once the changes left in the journal of a disk that wasn't unmounted cleanly are made. A Btrfs pool that lost one of its disks mounts degraded, with a udev rule " +
 		"that marks its other disks ready for systemd, until the disk is replaced. The system disk, a disk with something else built on it and a filesystem " +
 		"mounted elsewhere are refused, as EnsureMounted refuses them.",
 	Effects: func(in PoolMountInput) []system.Effect {
@@ -1453,11 +1502,21 @@ var EnsurePoolMount = Register(Def[PoolMountInput, Result]{
 				same = slices.Contains(m.Options, "ro") == in.ReadOnly
 			}
 		}
+		before := rule
+		// One that is mounted is unmounted cleanly before it is mounted
+		// again, and one an earlier step makes has nothing in its journal.
+		if in.ReadOnly && current == nil && len(devices) > 0 {
+			replayed, err := replayJournal(ctx, env, in, mount)
+			if err != nil {
+				return Result{}, err
+			}
+			before = append(before, replayed...)
+		}
 		effects, err := startMount(ctx, env, u.Name(), u.Where, content, current, same)
 		if err != nil {
 			return Unchanged(), err
 		}
-		if effects = append(rule, effects...); len(effects) == 0 {
+		if effects = append(before, effects...); len(effects) == 0 {
 			return Unchanged(), nil
 		}
 		return Changed(effects...), nil

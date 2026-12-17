@@ -79,6 +79,7 @@ var Programs = map[string][]string{
 	"/usr/sbin/upssched":          {"nut"},
 	"/usr/sbin/xfs_growfs":        {"xfsprogs"},
 	"/usr/sbin/xfs_info":          {"xfsprogs"},
+	"/usr/sbin/xfs_logprint":      {"xfsprogs"},
 	"/usr/sbin/zfs":               {"zfsutils-linux"},
 	"/usr/sbin/zpool":             {"zfsutils-linux"},
 }

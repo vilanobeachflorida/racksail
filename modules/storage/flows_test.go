@@ -620,6 +620,15 @@ func TestAdoptUnraidArray(t *testing.T) {
 	if installed(t, e.Machine, "snapraid") {
 		t.Error("SnapRAID was installed for a read-only pool")
 	}
+	// Nothing at all was written to its disks, and nothing is with the next
+	// start, so the old server's parity still fits them.
+	e.Machine.Reboot()
+	resync(t, e, pool)
+	for _, serial := range []string{"U0001", "U0002", "U0003"} {
+		if n := e.Machine.MountWrites("/dev/disk/by-id/ata-SIM_HDD_" + serial + "-part1"); n != 0 {
+			t.Errorf("the disk %s was written to %d times", serial, n)
+		}
+	}
 	if p.Status.Health != HealthHealthy || !slices.Contains(p.Status.Problems, "read_only") {
 		t.Fatalf("status: %+v", p.Status)
 	}

@@ -103,6 +103,28 @@ type Mounts interface {
 	// Usage reports the space of the filesystem mounted at target, of any
 	// type: a disk's, a pool's or a union of them.
 	Usage(ctx context.Context, target string) (FSUsage, error)
+	// Unclean reports whether a filesystem wasn't unmounted cleanly, as
+	// after a power cut: its journal then holds changes the next mount
+	// makes, and a mount that makes none (see UntouchedOption) can miss
+	// files, up to all of them.
+	Unclean(ctx context.Context, device, fstype string) (bool, error)
+}
+
+// UntouchedOption is the mount option that, with ro, keeps a mount from
+// writing to the disk at all, or "" for a filesystem that needs none. Being
+// read-only isn't enough: the changes a journal still holds are made all the
+// same, and XFS writes to its log and superblock with every mount, however
+// cleanly it was unmounted.
+func UntouchedOption(fstype string) string {
+	switch fstype {
+	case "xfs":
+		return "norecovery"
+	case "ext4":
+		return "noload"
+	case "btrfs":
+		return "rescue=nologreplay"
+	}
+	return ""
 }
 
 // Mount is a mounted filesystem.

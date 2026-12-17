@@ -2083,6 +2083,9 @@ func (m *Machine) mountFromUnit(name string) error {
 		if v := m.volumeOf(kernel); v != nil && v.ReadOnly && !slices.Contains(mt.Options, "ro") {
 			return invalid("%s is write-protected, opened read-only", what)
 		}
+		if err := m.mountDevice(what, kernel, fstype, mt.Options); err != nil {
+			return err
+		}
 		mt.Source = kernel
 	case fstype == "fuse.mergerfs":
 		for _, branch := range strings.Split(what, ":") {
