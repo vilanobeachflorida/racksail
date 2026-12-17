@@ -513,6 +513,30 @@ func TestArchiveInPlace(t *testing.T) {
 	}
 }
 
+// A migration finds the files of an old pool of one disk on the disk
+// itself. The share uses them where the pool has them, with those of disks
+// the pool gets later.
+func TestArchiveInPlaceOnOneDisk(t *testing.T) {
+	cache := capabilities.StoragePool{ID: store.NewID("pool"), Name: "cache", Type: "parity", Mount: "/mnt/racksail/cache",
+		DiskMounts: []string{"/mnt/racksail/cache.disk1"}, SizeBytes: 1 << 40, FreeBytes: 1 << 39, Healthy: true, ReadOnly: true}
+	te := newEnv(t, cache)
+	key := shareKey("appdata")
+	plan, err := (&archive{m: te.m}).Import(context.Background(), te.Store, capabilities.ArchiveImport{
+		Scope: store.ServerScope(), Source: capabilities.ArchiveSource{Product: "unraid"},
+		Items: []capabilities.ArchiveItem{{Type: capabilities.ItemShare, Key: key, Title: "appdata",
+			Share: &capabilities.ShareItem{Name: "appdata", Protocols: []string{"smb"}, OpenFiles: true},
+			Data:  []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}}},
+		Data: []capabilities.ImportData{{Item: key, Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar,
+			Path: "/mnt/racksail/cache.disk1/appdata", Unpacked: true, InPlace: true}},
+	})
+	if err != nil || len(plan.Skipped) != 0 || plan.IDs[key] == "" {
+		t.Fatalf("the import = %+v, %v", plan, err)
+	}
+	if reqs := te.storage.Requests(); len(reqs) != 1 || reqs[0].Existing != "/mnt/racksail/cache/appdata" || reqs[0].Pool != cache.ID {
+		t.Errorf("the storage module was asked for %+v", reqs)
+	}
+}
+
 // A share whose files came from elsewhere is given to the shares' group.
 func TestAdoptShareFiles(t *testing.T) {
 	ctx := context.Background()

@@ -3,6 +3,8 @@ package capabilities
 import (
 	"context"
 	"fmt"
+	"path"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -91,9 +93,9 @@ type AdoptPlan struct {
 	Pool StoragePool
 	// Mounts are where the pool's data is mounted here, read-only, by the
 	// names on the source that mounted and adopt transfers' paths start
-	// with (PoolItem.Places): the pool's name for all of it, and a parity
-	// pool's data disks by their slots. ImportTransfer.Under resolves
-	// those paths with them.
+	// with (PoolItem.Places): the pool's name for all of it, on its disk
+	// itself when it has only one, and a parity pool's data disks by their
+	// slots. ImportTransfer.Under resolves those paths with them.
 	Mounts map[string]string
 }
 
@@ -118,6 +120,20 @@ type StoragePool struct {
 	// ReadOnly is true while the disks of a pool Adopt made stay as they
 	// came, until a person makes it writable.
 	ReadOnly bool `json:"readOnly,omitempty" doc:"Whether its disks are mounted read-only, as an adopted pool's are until a person makes it writable"`
+	// DiskMounts are where a parity pool's data disks are mounted on their
+	// own, each with what is on it of what Mount has from all of them.
+	DiskMounts []string `json:"-"`
+}
+
+// Holds reports whether a directory is in the pool, and where it is in
+// Mount when it is given by one of the pool's disks.
+func (p StoragePool) Holds(dir string) (string, bool) {
+	for _, m := range append([]string{p.Mount}, p.DiskMounts...) {
+		if rest, ok := strings.CutPrefix(dir, strings.TrimSuffix(m, "/")+"/"); ok && m != "" {
+			return path.Join(p.Mount, rest), true
+		}
+	}
+	return "", false
 }
 
 // VolumePurpose says what a volume holds, which picks its place in the

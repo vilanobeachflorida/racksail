@@ -38,13 +38,21 @@ var _ capabilities.StorageAllocation = (*allocation)(nil)
 
 // storagePool is a pool as the capability answers with it.
 func storagePool(p *store.Object[PoolSpec, PoolStatus]) capabilities.StoragePool {
-	return capabilities.StoragePool{
+	out := capabilities.StoragePool{
 		ID: p.ID, Name: p.Spec.Name, Type: p.Spec.Type, Mount: poolMount(p.Spec.Name),
 		SizeBytes: p.Status.SizeBytes, FreeBytes: p.Status.FreeBytes, Default: p.Spec.Default,
 		Snapshots: supportsSnapshots(p.Spec), Quotas: supportsQuotas(p.Spec),
 		Healthy:  p.Status.Health == HealthHealthy || p.Status.Health == "",
 		ReadOnly: p.Spec.ReadOnly,
 	}
+	if p.Spec.Type == TypeParity {
+		for _, d := range p.Spec.Disks {
+			if d.Role == RoleData {
+				out.DiskMounts = append(out.DiskMounts, poolMount(memberMountName(p.Spec.Name, d.Slot)))
+			}
+		}
+	}
+	return out
 }
 
 // serverPools are the pools that are the server's, leaving out disks
@@ -351,17 +359,23 @@ func poolOfDisks(pools []*store.Object[PoolSpec, PoolStatus], src capabilities.P
 
 // adoptMounts are where the data of another server's pool is mounted once
 // it is a pool here, by the names it had: the pool's, and those of a parity
-// pool's data disks.
+// pool's data disks. A pool of one disk has everything on that disk, whose
+// own mount apps and VMs read it from without mergerfs in between.
 func adoptMounts(p PoolSpec, src capabilities.PoolItem) map[string]string {
 	out := map[string]string{src.Name: poolMount(p.Name)}
 	if p.Type != TypeParity {
 		return out
 	}
+	var disks []string
 	for _, d := range src.Disks {
 		i := slices.IndexFunc(p.Disks, func(have PoolDisk) bool { return have.Serial == d.Serial })
 		if d.Role == RoleData && i >= 0 {
-			out[d.Slot] = poolMount(memberMountName(p.Name, p.Disks[i].Slot))
+			at := poolMount(memberMountName(p.Name, p.Disks[i].Slot))
+			out[d.Slot], disks = at, append(disks, at)
 		}
+	}
+	if len(disks) == 1 {
+		out[src.Name] = disks[0]
 	}
 	return out
 }

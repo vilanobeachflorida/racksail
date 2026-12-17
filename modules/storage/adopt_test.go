@@ -349,7 +349,7 @@ func TestAdoptPoolTakenInBefore(t *testing.T) {
 		"xfs": {
 			fs:   "xfs",
 			made: PoolSpec{Name: "main", Type: TypeParity, ReadOnly: true, Import: &PoolImport{Source: "disks"}, Disks: []PoolDisk{{Serial: "C0001", Partition: 1, FileSystem: "xfs"}}},
-			want: map[string]string{"nvme": "/mnt/racksail/main", "cache": "/mnt/racksail/main.disk1"},
+			want: map[string]string{"nvme": "/mnt/racksail/main.disk1"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -363,7 +363,7 @@ func TestAdoptPoolTakenInBefore(t *testing.T) {
 				disk := system.Disk{Name: "sd" + string(rune('d'+i)), Model: "SIM SSD", Serial: d.Serial, SizeBytes: 1e12, Transport: "sata",
 					Partitions: []system.Partition{{Number: 1, SizeBytes: 1e12 - 32768, FSType: tt.fs, UUID: "uuid-" + d.Serial}}}
 				addDisks(t, e.Machine, disk)
-				slot := "cache"
+				slot := item.Name
 				if i > 0 {
 					slot += "2"
 				}
@@ -383,6 +383,10 @@ func TestAdoptPoolTakenInBefore(t *testing.T) {
 			}
 			if len(plan.Changes) != 0 || plan.Pool.ID != create.ID || plan.Pool.Name != "main" || !plan.Pool.ReadOnly || !maps.Equal(plan.Mounts, tt.want) {
 				t.Errorf("the pool that is here already came back as %+v", plan)
+			}
+			// What is found on its disk is the pool's.
+			if at, ok := plan.Pool.Holds(plan.Mounts[item.Name] + "/appdata"); !ok || at != "/mnt/racksail/main/appdata" {
+				t.Errorf("the pool has what is on it at %q, %v", at, ok)
 			}
 
 			// To copy from it, it stays the server's too.

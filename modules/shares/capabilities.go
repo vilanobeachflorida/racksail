@@ -475,7 +475,7 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 				}
 				vreq := volumeRequest(capabilities.Owner{ID: id, Kind: Share.Name(), Scope: req.Scope}, spec)
 				if data.InPlace {
-					pool, ok, err := poolHolding(ctx, rd, storage, data.Path)
+					pool, dir, ok, err := poolHolding(ctx, rd, storage, data.Path)
 					if err != nil {
 						return plan, err
 					}
@@ -487,7 +487,7 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 					// its pool, and while the pool stays read-only, as an
 					// adopted one does until someone makes it writable, so
 					// does the share.
-					spec.Pool, vreq.Pool, vreq.Existing = pool.ID, pool.ID, data.Path
+					spec.Pool, vreq.Pool, vreq.Existing = pool.ID, pool.ID, dir
 					frozen = pool.ReadOnly
 					spec.ReadOnly = spec.ReadOnly || frozen
 				}
@@ -556,21 +556,25 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 	return plan, nil
 }
 
-// poolHolding finds the pool a directory is in.
-func poolHolding(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, dir string) (capabilities.StoragePool, bool, error) {
+// poolHolding finds the pool a directory is in, and where the pool has it:
+// a migration finds the files of a pool of one disk on the disk itself,
+// and the share uses them where files of disks the pool gets later join
+// them.
+func poolHolding(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, dir string) (capabilities.StoragePool, string, bool, error) {
 	pools, err := storage.Pools(ctx, rd)
 	if err != nil {
-		return capabilities.StoragePool{}, false, err
+		return capabilities.StoragePool{}, "", false, err
 	}
 	var found capabilities.StoragePool
+	var at string
 	for _, p := range pools {
 		// The deepest mount wins, for a pool mounted inside another's
 		// directory.
-		if p.Mount != "" && strings.HasPrefix(dir, strings.TrimSuffix(p.Mount, "/")+"/") && len(p.Mount) > len(found.Mount) {
-			found = p
+		if in, ok := p.Holds(dir); ok && len(p.Mount) > len(found.Mount) {
+			found, at = p, in
 		}
 	}
-	return found, found.ID != "", nil
+	return found, at, found.ID != "", nil
 }
 
 // hasVolume reports whether a share has its volume already, as one a
