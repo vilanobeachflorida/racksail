@@ -58,20 +58,18 @@ const (
 // against the SHA-256 pinned here, so nothing fetched beside it decides
 // what is trusted. Debian 13 has no package of wsdd; its wsdd2 is another
 // program, in C, which anyone on the network can crash.
-var wsddRelease = struct {
-	Version, URL, SHA256 string
-	Size                 int64
-}{
+var wsddRelease = modules.Release{
 	Version: "0.9",
-	URL:     "https://raw.githubusercontent.com/christgau/wsdd/e9325b5ce312423f9b83f7175949694097a161b2/src/wsdd.py",
-	SHA256:  "54e4a5503c029e3fbbfb774291b1e66b1cef695aa6adba9e95fe762a7bda5d0a",
-	Size:    79173,
+	Files: map[string]modules.Download{
+		modules.AnyArch: {URL: "https://raw.githubusercontent.com/christgau/wsdd/e9325b5ce312423f9b83f7175949694097a161b2/src/wsdd.py", SHA256: "54e4a5503c029e3fbbfb774291b1e66b1cef695aa6adba9e95fe762a7bda5d0a", Size: 79173},
+	},
 }
 
+// wsddSource is the release's one file.
+var wsddSource = wsddRelease.Files[modules.AnyArch]
+
 // Downloads are wsdd's one file.
-func Downloads() []modules.Download {
-	return []modules.Download{{URL: wsddRelease.URL, SHA256: wsddRelease.SHA256, Size: wsddRelease.Size}}
-}
+func Downloads() []modules.Download { return wsddRelease.Downloads() }
 
 // wsddFile is the release's file, and wsddDownload how long fetching it may
 // take: it is small, and a share waits for it.
@@ -385,8 +383,8 @@ func (m *Module) usedElsewhere(ctx context.Context, rd store.Reader, unit string
 // wsddEffects are what installing the release does.
 func wsddEffects() []system.Effect {
 	return []system.Effect{
-		{Type: system.EffectDownload, Action: "download", Target: "wsdd " + wsddRelease.Version, Source: wsddRelease.URL, DownloadBytes: wsddRelease.Size},
-		{Type: system.EffectFile, Action: "unpack", Target: modules.RuntimeDir(upstreamWSDD, wsddRelease.Version), DiskBytes: wsddRelease.Size},
+		{Type: system.EffectDownload, Action: "download", Target: "wsdd " + wsddRelease.Version, Source: wsddSource.URL, DownloadBytes: wsddSource.Size},
+		{Type: system.EffectFile, Action: "unpack", Target: modules.RuntimeDir(upstreamWSDD, wsddRelease.Version), DiskBytes: wsddSource.Size},
 	}
 }
 
@@ -427,7 +425,7 @@ var InstallWSDD = agent.Register(agent.Def[agent.Empty, agent.Result]{
 			ctx, cancel := context.WithTimeout(ctx, wsddDownload)
 			defer cancel()
 			if err := env.System.Packages.InstallArchive(ctx, system.Archive{
-				URL: wsddRelease.URL, SHA256: wsddRelease.SHA256, Size: wsddRelease.Size, Format: system.FormatFile, File: wsddFile, Dest: dir,
+				URL: wsddSource.URL, SHA256: wsddSource.SHA256, Size: wsddSource.Size, Format: system.FormatFile, File: wsddFile, Dest: dir,
 			}); err != nil {
 				return agent.Result{}, err
 			}

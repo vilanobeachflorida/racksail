@@ -46,7 +46,8 @@ upstream:
       url: https://github.com/ggml-org/llama.cpp/releases
       verification: >-
         The SHA-256 and size of the official Linux build for each architecture, pinned in Racksail
-        for the release it installs.
+        for the release it installs, once GitHub's attestations showed that the project's own
+        workflow made it.
     install: >-
       When the local model service is set up, into a directory of its release under
       /opt/racksail/runtimes/llama-cpp.

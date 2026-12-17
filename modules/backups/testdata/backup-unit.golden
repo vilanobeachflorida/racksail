@@ -31,7 +31,7 @@
   --property=IOWeight=1
   --property=BindReadOnlyPaths=/.snapshots/racksail/bkrun_01_acme/srv-0a1b2c3d:/srv/racksail
   --
-  /opt/racksail/runtimes/restic/0.19.1/restic
+  /opt/racksail/runtimes/restic/RELEASE/restic
   --cache-dir=/var/lib/racksail/backups/cache
   --json
   --limit-upload=5120

@@ -165,7 +165,7 @@ func TestStandbysBehind(t *testing.T) {
 	// server that stopped counts when it hasn't run for a minute, and no
 	// more once it runs again.
 	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
-		return tx.UpdateStatus(ctx, panelStandby, modulestest.JSON(t, PanelStandbyStatus{Shipped: &stale, Version: LitestreamVersion}))
+		return tx.UpdateStatus(ctx, panelStandby, modulestest.JSON(t, PanelStandbyStatus{Shipped: &stale, Version: litestreamRelease.Version}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestStandbysBehind(t *testing.T) {
 	backend := e.Machine.Backend()
 	mkdirs(t, backend.Files, LitestreamDir(), system.Owner{})
 	write(t, backend.Files, LitestreamBinary(), "litestream", 0o755, system.Owner{})
-	if _, err := EnsureLitestream.Call(ctx, e.Services.Agent, LitestreamInput{Version: LitestreamVersion, SyncSeconds: 1}, agent.CallOptions{}); err != nil {
+	if _, err := EnsureLitestream.Call(ctx, e.Services.Agent, LitestreamInput{Version: litestreamRelease.Version, SyncSeconds: 1}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := check(); ErrLitestreamDown.Is(err) {

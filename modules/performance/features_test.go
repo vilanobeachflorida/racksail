@@ -300,7 +300,7 @@ func TestCapacityTestRuns(t *testing.T) {
 	if err := json.Unmarshal(cs.Changes[0].Output, &run); err != nil {
 		t.Fatal(err)
 	}
-	if run.URL != "https://shop.example.com/shop" || len(run.Steps) == 0 || run.CapacityRPS <= 0 || run.Tool != "oha "+ohaVersion {
+	if run.URL != "https://shop.example.com/shop" || len(run.Steps) == 0 || run.CapacityRPS <= 0 || run.Tool != "oha "+ohaRelease.Version {
 		t.Fatalf("run: %+v", run)
 	}
 	if run.LimitedBy != "latency" && run.LimitedBy != "errors" {
@@ -318,7 +318,7 @@ func TestCapacityTestRuns(t *testing.T) {
 	var ran, inUnit bool
 	for _, c := range e.Machine.Calls() {
 		switch {
-		case c.Area == "exec" && c.Target == ohaPath(ohaVersion):
+		case c.Area == "exec" && c.Target == ohaPath(ohaRelease.Version):
 			ran = true
 		case c.Area == "exec" && c.Target == progSystemdRun:
 			inUnit = true
@@ -404,7 +404,7 @@ func TestCapacityTestsFindTheEdgesPort(t *testing.T) {
 func TestCapacityTestRunsAloneInItsAccount(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	in := LoadTestInput{Version: ohaVersion, Account: e.slug, URL: "https://shop.example.com/", Address: "127.0.0.1:443",
+	in := LoadTestInput{Version: ohaRelease.Version, Account: e.slug, URL: "https://shop.example.com/", Address: "127.0.0.1:443",
 		Steps: []int{10}, StepSeconds: 5, LatencyMS: 1000, ErrorPercent: 2}
 	var mu sync.Mutex
 	var units [][]string
@@ -455,7 +455,7 @@ func TestCapacityTestRunsAloneInItsAccount(t *testing.T) {
 	}
 	for _, args := range ran {
 		i := slices.Index(args, "--")
-		if i < 0 || args[i+1] != ohaPath(ohaVersion) {
+		if i < 0 || args[i+1] != ohaPath(ohaRelease.Version) {
 			t.Fatalf("the unit runs %v", args)
 		}
 		for _, want := range []string{
@@ -473,7 +473,7 @@ func TestCapacityTestRunsAloneInItsAccount(t *testing.T) {
 	// unit's time is up.
 	systemd := e.Machine.Backend().Units
 	left := loadUnitPrefix + e.slug + "-0a1b2c3d.service"
-	if err := e.Machine.Backend().Files.WriteFile(ctx, path.Join(system.UnitDir, left), []byte("[Service]\nExecStart="+ohaPath(ohaVersion)+"\n"), 0o644, system.Owner{}); err != nil {
+	if err := e.Machine.Backend().Files.WriteFile(ctx, path.Join(system.UnitDir, left), []byte("[Service]\nExecStart="+ohaPath(ohaRelease.Version)+"\n"), 0o644, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := systemd.Start(ctx, left); err != nil {
@@ -496,10 +496,10 @@ func TestLoadTesterInstalledAgain(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	files := e.Machine.Backend().Files
-	bin, dest := ohaPath(ohaVersion), path.Dir(ohaPath(ohaVersion))
+	bin, dest := ohaPath(ohaRelease.Version), path.Dir(ohaPath(ohaRelease.Version))
 	install := func() bool {
 		t.Helper()
-		res, err := InstallLoadTester.Call(ctx, e.Agent, LoadTesterInput{Version: ohaVersion}, agent.CallOptions{})
+		res, err := InstallLoadTester.Call(ctx, e.Agent, LoadTesterInput{Version: ohaRelease.Version}, agent.CallOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}

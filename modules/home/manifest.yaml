@@ -63,11 +63,10 @@ upstream:
     homepage: https://headscale.net/
     source:
       type: vendor-archive
-      url: https://github.com/juanfont/headscale/releases/tag/v0.29.5
+      url: https://github.com/juanfont/headscale/releases
       verification: >-
-        The SHA-256 of release 0.29.5's program for each architecture, pinned in Racksail as the
-        project published it in the release's checksums.txt (e979d27f… for amd64, 3afddd20… for
-        arm64); nothing fetched beside the program decides what is trusted.
+        The SHA-256 and size of the release's program for each architecture, pinned in Racksail as
+        GitHub has them for the release; nothing fetched beside the program decides what is trusted.
     install: >-
       When the mesh network is set up, into a directory of its release under
       /opt/racksail/runtimes/headscale; it runs as a user of its own.

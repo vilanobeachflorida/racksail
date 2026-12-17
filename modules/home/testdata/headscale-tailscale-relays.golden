@@ -64,7 +64,7 @@ After=network-online.target
 
 [Service]
 Type=exec
-ExecStart=/opt/racksail/runtimes/headscale/0.29.5/headscale serve --config /etc/racksail/headscale/config.yaml
+ExecStart=/opt/racksail/runtimes/headscale/RELEASE/headscale serve --config /etc/racksail/headscale/config.yaml
 RuntimeDirectory=racksail-headscale
 RuntimeDirectoryMode=0750
 Restart=on-failure

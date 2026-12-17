@@ -3,6 +3,8 @@ package home
 import (
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 )
 
 func homeMesh() HeadscaleConfig {
@@ -21,7 +23,7 @@ func TestHeadscaleGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden(t, "headscale-tailscale-relays.golden", joinedFiles(map[string][]byte{"config.yaml": conf, headscaleUnit: unit}))
+	golden(t, "headscale-tailscale-relays.golden", modulestest.AnyRelease(joinedFiles(map[string][]byte{"config.yaml": conf, headscaleUnit: unit}), headscaleUpstream, headscaleRelease.Version))
 
 	own := homeMesh()
 	own.EmbeddedRelay, own.ExpiryDays, own.Nameservers = true, 30, []string{"192.168.1.1", "2606:4700:4700::1111"}
@@ -33,7 +35,7 @@ func TestHeadscaleGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden(t, "headscale-own-relay.golden", joinedFiles(map[string][]byte{"config.yaml": conf, headscaleUnit: unit}))
+	golden(t, "headscale-own-relay.golden", modulestest.AnyRelease(joinedFiles(map[string][]byte{"config.yaml": conf, headscaleUnit: unit}), headscaleUpstream, headscaleRelease.Version))
 	if !strings.Contains(string(unit), "SocketBindAllow=udp:3478") {
 		t.Errorf("the unit doesn't let the relay bind STUN:\n%s", unit)
 	}

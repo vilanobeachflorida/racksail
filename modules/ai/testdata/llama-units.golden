@@ -45,11 +45,11 @@ StopWhenUnneeded=yes
 
 [Service]
 Type=exec
-ExecStart=/opt/racksail/runtimes/llama-cpp/b12078/llama-server --model /var/lib/racksail/ai/models/qwen3-4b.gguf --host /run/racksail-ai-llama/server.sock --ctx-size 8192 --threads 4 --parallel 1 --no-webui --no-slots
+ExecStart=/opt/racksail/runtimes/llama-cpp/RELEASE/llama-server --model /var/lib/racksail/ai/models/qwen3-4b.gguf --host /run/racksail-ai-llama/server.sock --ctx-size 8192 --threads 4 --parallel 1 --no-webui --no-slots
 RuntimeDirectory=racksail-ai-llama
 RuntimeDirectoryMode=0750
-WorkingDirectory=/opt/racksail/runtimes/llama-cpp/b12078
-Environment="LD_LIBRARY_PATH=/opt/racksail/runtimes/llama-cpp/b12078"
+WorkingDirectory=/opt/racksail/runtimes/llama-cpp/RELEASE
+Environment="LD_LIBRARY_PATH=/opt/racksail/runtimes/llama-cpp/RELEASE"
 Restart=on-failure
 RestartSec=5s
 SyslogIdentifier=racksail-ai-llama
@@ -86,7 +86,7 @@ SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
 MemoryDenyWriteExecute=yes
 TemporaryFileSystem=/var/lib/racksail:ro
-BindReadOnlyPaths=/opt/racksail/runtimes/llama-cpp/b12078
+BindReadOnlyPaths=/opt/racksail/runtimes/llama-cpp/RELEASE
 BindReadOnlyPaths=/var/lib/racksail/ai/models
 SocketBindDeny=any
 

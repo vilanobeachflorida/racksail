@@ -61,8 +61,8 @@ upstream:
       type: vendor-archive
       url: https://github.com/benbjohnson/litestream/releases
       verification: >-
-        The SHA-256 and size of each Linux build, pinned in Racksail from the checksums published
-        with the release.
+        The SHA-256 and size of each Linux build, pinned in Racksail as GitHub has them for the
+        release.
     install: >-
       When a standby panel is set up, on the panel's server and on the standby, into a directory of
       its release under /opt/racksail/runtimes/litestream.

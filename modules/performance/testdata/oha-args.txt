@@ -1,4 +1,4 @@
-/opt/racksail/runtimes/oha/1.16.0/oha
+/opt/racksail/runtimes/oha/RELEASE/oha
   --no-tui
   --output-format
   json

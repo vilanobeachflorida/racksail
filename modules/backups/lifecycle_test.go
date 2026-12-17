@@ -45,7 +45,7 @@ func lifecycleUse(keep bool) modulestest.Use {
 			if err != nil || len(dests) != 1 {
 				t.Fatalf("destinations = %v, %v", dests, err)
 			}
-			if d := dests[0]; d.Status.Phase != store.PhaseReady || d.Status.Repository == "" || d.Status.Restic != ResticVersion {
+			if d := dests[0]; d.Status.Phase != store.PhaseReady || d.Status.Repository == "" || d.Status.Restic != resticRelease.Version {
 				t.Errorf("the destination = %+v", d.Status)
 			}
 			if _, err := e.Machine.Backend().Files.Stat(ctx, resticDir()); err != nil {

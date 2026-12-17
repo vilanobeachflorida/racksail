@@ -16,6 +16,7 @@
 package modulestest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -734,4 +735,11 @@ func JSON(t testing.TB, v any) json.RawMessage {
 		t.Fatal(err)
 	}
 	return raw
+}
+
+// AnyRelease writes RELEASE for the version in the paths of a program that a
+// module pins a release of, for golden files: a newer release comes by
+// itself, and they stay as they are.
+func AnyRelease(text []byte, upstream, version string) []byte {
+	return bytes.ReplaceAll(text, []byte(modules.RuntimeDir(upstream, version)), []byte(modules.RuntimeDir(upstream, "RELEASE")))
 }

@@ -61469,7 +61469,7 @@
     },
     "/v1/ops/home.InstallHeadscale": {
       "post": {
-        "description": "Downloads the Headscale release Racksail pins for this machine's architecture from the project's GitHub releases, checks it against the SHA-256 the project published, pinned in Racksail, keeps it in a directory of its release under /opt/racksail/runtimes/headscale and removes older releases.",
+        "description": "Downloads the Headscale release Racksail pins for this machine's architecture from the project's GitHub releases, checks it against the SHA-256 and the size pinned in Racksail, keeps it in a directory of its release under /opt/racksail/runtimes/headscale and removes older releases.",
         "operationId": "home.InstallHeadscale",
         "parameters": [
           {

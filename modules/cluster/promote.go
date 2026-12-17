@@ -48,8 +48,8 @@ func InstalledLitestream(ctx context.Context, c agent.Client) (string, error) {
 		}
 	}
 	slices.SortFunc(found, compareReleases)
-	if i := slices.Index(found, LitestreamVersion); i >= 0 {
-		found = append(slices.Delete(found, i, i+1), LitestreamVersion)
+	if i := slices.Index(found, litestreamRelease.Version); i >= 0 {
+		found = append(slices.Delete(found, i, i+1), litestreamRelease.Version)
 	}
 	for i := len(found) - 1; i >= 0; i-- {
 		if info, err := agent.StatPath.Call(ctx, c, agent.PathInput{Path: litestreamBinaryOf(found[i])}, agent.CallOptions{}); err == nil && info.Exists {

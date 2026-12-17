@@ -45,7 +45,7 @@ The **Peers** tab lists a VPN's peers, whether each is connected, from where, wh
 
 ## Mesh network
 
-The mesh network is a Headscale server that devices running Tailscale join, so they reach each other wherever they are, without opening a port at home. Headscale 0.29.5 is installed from its release, checked against the SHA-256 Racksail pins for each architecture, under `/opt/racksail/runtimes/headscale`; it runs as a user of its own and answers on loopback, and the edge serves it with HTTPS at the host name you give, such as `mesh.example.com`.
+The mesh network is a Headscale server that devices running Tailscale join, so they reach each other wherever they are, without opening a port at home. Headscale is installed from its project's release, checked against the SHA-256 Racksail pins for each architecture, under `/opt/racksail/runtimes/headscale`; it runs as a user of its own and answers on loopback, and the edge serves it with HTTPS at the host name you give, such as `mesh.example.com`.
 
 Devices relay through Tailscale's public DERP servers when they can't connect directly, or through one Headscale runs here, which opens UDP port 3478. They find each other by name under a domain of yours, `mesh.home.arpa` unless set.
 

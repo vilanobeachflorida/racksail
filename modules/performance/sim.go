@@ -43,7 +43,7 @@ func init() {
 	sim.RegisterProgram(progPsql, simPsql)
 	sim.RegisterProgram(progValkeyCLI, simValkeyCLI)
 	sim.RegisterProgram(progMemcachedCLI, simMemcachedTool)
-	sim.RegisterProgram(ohaPath(ohaVersion), simOha)
+	sim.RegisterProgram(ohaPath(ohaRelease.Version), simOha)
 	sim.RegisterTransient(imageUnitPrefix, simImageTool)
 	sim.RegisterTransient(loadUnitPrefix, simLoadUnit)
 	sim.RegisterProgram(progTruncate, simTruncate)

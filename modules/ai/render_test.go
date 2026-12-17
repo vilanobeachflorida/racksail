@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -56,7 +57,7 @@ func TestLlamaUnits(t *testing.T) {
 		b.Write(units[name])
 		b.WriteString("\n")
 	}
-	golden(t, "llama-units.golden", b.Bytes())
+	golden(t, "llama-units.golden", modulestest.AnyRelease(b.Bytes(), "llama-cpp", llamaRelease.Version))
 	app := string(units[llamaUnits[2]])
 	for _, want := range []string{"Nice=19", "IOSchedulingClass=idle", "CPUSchedulingPolicy=idle", "MemoryMax=", "CPUQuota=", "NoNewPrivileges=yes",
 		"--host " + llamaUpstream, "--no-slots", "RuntimeDirectory=" + llamaRun, "UMask=0077", "SocketBindDeny=any"} {

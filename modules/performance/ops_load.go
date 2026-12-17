@@ -25,37 +25,21 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// oha is the load generator capacity tests run, a single static binary
-// for each architecture from its releases on GitHub, pinned by checksum
-// and size. A new release waits a few weeks before it is pinned here.
-const (
-	ohaUpstream = "oha"
-	ohaVersion  = "1.16.0"
-)
+const ohaUpstream = "oha"
 
-type pinnedFile struct {
-	URL    string
-	SHA256 string
-	Size   int64
-}
-
-var ohaFiles = map[string]map[string]pinnedFile{
-	"1.16.0": {
+// ohaRelease is the release of oha, the load generator capacity tests run:
+// a single static binary for each architecture, with the SHA-256 GitHub
+// made of it when it was published.
+var ohaRelease = modules.Release{
+	Version: "1.16.0",
+	Files: map[string]modules.Download{
 		"amd64": {URL: "https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-amd64", SHA256: "620bb9e16fb53eabc9a3fc45f88bdb41fefa3fee5c05e75892011ce320391716", Size: 13429032},
 		"arm64": {URL: "https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-arm64", SHA256: "99a790eb8c3e0feaca974bd6b32f0f8d4426a0c5b289f39e833e5b2c7529cd39", Size: 11516216},
 	},
 }
 
 // Downloads are oha's builds.
-func Downloads() []modules.Download {
-	var out []modules.Download
-	for _, archs := range ohaFiles {
-		for _, f := range archs {
-			out = append(out, modules.Download{URL: f.URL, SHA256: f.SHA256, Size: f.Size})
-		}
-	}
-	return out
-}
+func Downloads() []modules.Download { return ohaRelease.Downloads() }
 
 // ohaPath is where a version's binary is installed.
 func ohaPath(version string) string {
@@ -69,14 +53,14 @@ type LoadTesterInput struct {
 
 // Validate implements agent.Input.
 func (in LoadTesterInput) Validate() error {
-	if _, ok := ohaFiles[in.Version]; !ok {
+	if in.Version != ohaRelease.Version {
 		return fmt.Errorf("oha %q isn't a release Racksail pins: %w", in.Version, system.ErrInvalid)
 	}
 	return nil
 }
 
 func loadTesterEffects(in LoadTesterInput) []system.Effect {
-	f := ohaFiles[in.Version]["amd64"]
+	f := ohaRelease.Files["amd64"]
 	return []system.Effect{
 		{Type: system.EffectDownload, Action: "download", Target: modules.RuntimeDir(ohaUpstream, in.Version), Source: f.URL, DownloadBytes: f.Size},
 		{Type: system.EffectFile, Action: "write", Target: ohaPath(in.Version), DiskBytes: f.Size},
@@ -120,7 +104,7 @@ var InstallLoadTester = agent.Register(agent.Def[LoadTesterInput, agent.Result]{
 		if err != nil {
 			return agent.Result{}, err
 		}
-		f, ok := ohaFiles[in.Version][facts.Arch]
+		f, ok := ohaRelease.Files[facts.Arch]
 		if !ok {
 			return agent.Result{}, fmt.Errorf("oha %s has no build for %s: %w", in.Version, facts.Arch, system.ErrInvalid)
 		}
@@ -200,7 +184,7 @@ type LoadTestInput struct {
 
 // Validate implements agent.Input.
 func (in LoadTestInput) Validate() error {
-	if _, ok := ohaFiles[in.Version]; !ok {
+	if in.Version != ohaRelease.Version {
 		return fmt.Errorf("oha %q isn't a release Racksail pins: %w", in.Version, system.ErrInvalid)
 	}
 	if in.Account == "" {

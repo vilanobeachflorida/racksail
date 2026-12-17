@@ -38,8 +38,8 @@ func TestInstalledLitestream(t *testing.T) {
 		t.Errorf("with this release's directory empty = %q, %v; want the newest that has the program", got, err)
 	}
 	write(t, files, LitestreamBinary(), "litestream", 0o755, system.Owner{})
-	if got, err := InstalledLitestream(ctx, c); err != nil || got != LitestreamVersion {
-		t.Errorf("with this release's = %q, %v; want %s", got, err, LitestreamVersion)
+	if got, err := InstalledLitestream(ctx, c); err != nil || got != litestreamRelease.Version {
+		t.Errorf("with this release's = %q, %v; want %s", got, err, litestreamRelease.Version)
 	}
 }
 

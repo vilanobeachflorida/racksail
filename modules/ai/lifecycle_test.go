@@ -49,7 +49,7 @@ func lifecycleUse() modulestest.Use {
 				t.Errorf("the model file isn't there: %v", err)
 			}
 			local, err := singleLocal(ctx, e.Store)
-			if err != nil || local == nil || local.Status.Phase != store.PhaseReady || local.Status.Model != "tiny-1b" || local.Status.Version != LlamaVersion {
+			if err != nil || local == nil || local.Status.Phase != store.PhaseReady || local.Status.Model != "tiny-1b" || local.Status.Version != llamaRelease.Version {
 				t.Fatalf("the local service = %+v, %v", local, err)
 			}
 			e.RequireUnit(t, llamaUnits[0], "active")

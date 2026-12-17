@@ -7,7 +7,7 @@ After=network-online.target
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/python3 -I /opt/racksail/runtimes/wsdd/0.9/wsdd.py --shortlog --source-port 5357 --workgroup HOME
+ExecStart=/usr/bin/python3 -I /opt/racksail/runtimes/wsdd/RELEASE/wsdd.py --shortlog --source-port 5357 --workgroup HOME
 Restart=on-failure
 RestartSec=5s
 SyslogIdentifier=racksail-wsdd

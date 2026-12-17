@@ -31,25 +31,15 @@ import (
 // sudo racksail agent promote has the agent restore the database from the
 // replica, put the secrets and their key in place and start the panel.
 
-// LitestreamVersion is the release of Litestream the module installs.
-const LitestreamVersion = "0.5.17"
-
-// litestreamBuild is one of Litestream's builds: its file, size and
-// SHA-256, as the release's checksums.txt lists it.
-type litestreamBuild struct {
-	Asset  string
-	Size   int64
-	SHA256 string
+// litestreamRelease is the release of Litestream the module installs, with
+// the SHA-256 GitHub made of each build when it was published.
+var litestreamRelease = modules.Release{
+	Version: "0.5.17",
+	Files: map[string]modules.Download{
+		"amd64": {URL: "https://github.com/benbjohnson/litestream/releases/download/v0.5.17/litestream-0.5.17-linux-x86_64.tar.gz", SHA256: "cfb371176d164437ae869f8351cfde49bd1804ae71c61923f75c9cba9c9c006d", Size: 13540484},
+		"arm64": {URL: "https://github.com/benbjohnson/litestream/releases/download/v0.5.17/litestream-0.5.17-linux-arm64.tar.gz", SHA256: "f8ca4a050095c1efbda2c4365172e61bf9d955ea0d9ac42f448b52e51819baa5", Size: 12336596},
+	},
 }
-
-// litestreamBuilds are Litestream 0.5.17's Linux builds by architecture.
-var litestreamBuilds = map[string]litestreamBuild{
-	"amd64": {Asset: "litestream-0.5.17-linux-x86_64.tar.gz", Size: 13540484, SHA256: "cfb371176d164437ae869f8351cfde49bd1804ae71c61923f75c9cba9c9c006d"},
-	"arm64": {Asset: "litestream-0.5.17-linux-arm64.tar.gz", Size: 12336596, SHA256: "f8ca4a050095c1efbda2c4365172e61bf9d955ea0d9ac42f448b52e51819baa5"},
-}
-
-// litestreamRelease is where Litestream's releases are published.
-const litestreamRelease = "https://github.com/benbjohnson/litestream/releases/download/v" + LitestreamVersion + "/"
 
 // Where what Litestream works with goes.
 const (
@@ -70,7 +60,7 @@ const (
 
 // LitestreamDir is where Litestream is installed, and LitestreamBinary
 // the program.
-func LitestreamDir() string    { return modules.RuntimeDir("litestream", LitestreamVersion) }
+func LitestreamDir() string    { return modules.RuntimeDir("litestream", litestreamRelease.Version) }
 func LitestreamBinary() string { return LitestreamDir() + "/litestream" }
 
 // panelUser is the user the panel runs as, and Litestream's service with
@@ -92,22 +82,15 @@ func litestreamArchive(arch string) (*system.Archive, error) {
 	if arch == "" {
 		arch = "amd64"
 	}
-	build, ok := litestreamBuilds[arch]
+	f, ok := litestreamRelease.Files[arch]
 	if !ok {
 		return nil, ErrArchitecture.New("arch", arch)
 	}
-	return &system.Archive{URL: litestreamRelease + build.Asset, SHA256: build.SHA256, Size: build.Size, Format: string(system.FormatTarGz)}, nil
+	return &system.Archive{URL: f.URL, SHA256: f.SHA256, Size: f.Size, Format: string(system.FormatTarGz)}, nil
 }
 
 // Downloads are Litestream's builds.
-func Downloads() []modules.Download {
-	var out []modules.Download
-	for arch := range litestreamBuilds {
-		a, _ := litestreamArchive(arch)
-		out = append(out, modules.ArchiveDownloads(*a)...)
-	}
-	return out
-}
+func Downloads() []modules.Download { return litestreamRelease.Downloads() }
 
 // litestreamConfigFile renders Litestream's configuration: the panel's
 // database, streamed into the replica directory.
@@ -200,14 +183,14 @@ func (r *panelStandbyReconciler) Plan(ctx context.Context, obj *store.Object[Pan
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	steps, err := modules.InstallSteps(ctx, req.Read, r.m.Manifest(), "litestream", modules.Install{Version: LitestreamVersion, Archive: a})
+	steps, err := modules.InstallSteps(ctx, req.Read, r.m.Manifest(), "litestream", modules.Install{Version: litestreamRelease.Version, Archive: a})
 	if err != nil {
 		return reconcile.Plan{}, fmt.Errorf("installing Litestream: %w", err)
 	}
 	owner := system.Owner{User: panelUser, Group: panelUser}
 	steps = append(steps,
 		agent.EnsureDir.Titled("Make the replica's directory", agent.EnsureDirInput{Path: panelReplica(state), Mode: 0o700, Owner: owner}),
-		EnsureLitestream.Titled("Run Litestream beside the panel", LitestreamInput{Version: LitestreamVersion, SyncSeconds: int(obj.Spec.sync() / time.Second)}),
+		EnsureLitestream.Titled("Run Litestream beside the panel", LitestreamInput{Version: litestreamRelease.Version, SyncSeconds: int(obj.Spec.sync() / time.Second)}),
 	)
 	return reconcile.Plan{Steps: steps}, nil
 }
@@ -226,7 +209,7 @@ func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[Pa
 		r.m.dropPanelCopies(ctx, obj.ID, obj.Spec.Server, st.KeyServer)
 		return st, nil
 	}
-	st.Version = LitestreamVersion
+	st.Version = litestreamRelease.Version
 	st.Status.Phase, st.Status.Message = panelStandbyPhase(obj.Spec, st)
 	return st, nil
 }

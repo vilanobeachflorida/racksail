@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -13,9 +14,10 @@ import (
 )
 
 // The key the module embeds is restic's maintainer's, with nothing but its
-// own signatures on it; it signed the checksums of the release the module
-// pins, and those are the checksums pinned for each architecture.
-func TestResticIsPinnedToItsSignedRelease(t *testing.T) {
+// own signatures on it, and it signs the checksums of restic's releases.
+// Servers check the pinned release against the list it has of those, which
+// is beside it.
+func TestResticIsCheckedWithItsSignedList(t *testing.T) {
 	keyring, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(resticKey))
 	if err != nil || len(keyring) != 1 {
 		t.Fatalf("reading the embedded key: %d keys, %v", len(keyring), err)
@@ -32,35 +34,39 @@ func TestResticIsPinnedToItsSignedRelease(t *testing.T) {
 		}
 	}
 
-	sums, err := os.ReadFile("testdata/restic-" + ResticVersion + "-SHA256SUMS")
+	// The list of one release, whichever is pinned by now.
+	sums, err := os.ReadFile("testdata/restic-0.19.1-SHA256SUMS")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig, err := os.ReadFile("testdata/restic-" + ResticVersion + "-SHA256SUMS.asc")
+	sig, err := os.ReadFile("testdata/restic-0.19.1-SHA256SUMS.asc")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := system.VerifySignature(resticKey, bytes.NewReader(sums), sig); err != nil {
 		t.Fatalf("the release's checksums aren't signed by the embedded key: %v", err)
 	}
-	tampered := bytes.Replace(sums, []byte(resticBuilds["amd64"].SHA256), []byte(strings.Repeat("0", 64)), 1)
+	listed, err := system.ChecksumFor(sums, "restic_0.19.1_linux_amd64.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered := bytes.Replace(sums, []byte(listed), []byte(strings.Repeat("0", 64)), 1)
 	if err := system.VerifySignature(resticKey, bytes.NewReader(tampered), sig); err == nil {
 		t.Error("changed checksums pass as signed")
 	}
 
-	for arch, build := range resticBuilds {
+	dir := "https://github.com/restic/restic/releases/download/v" + resticRelease.Version + "/"
+	for _, arch := range []string{"amd64", "arm64"} {
 		a, err := resticArchive(arch)
 		if err != nil {
 			t.Fatal(err)
 		}
-		name := "restic_" + ResticVersion + "_linux_" + arch + ".bz2"
-		listed, err := system.ChecksumFor(sums, name)
-		if err != nil || listed != build.SHA256 || a.SHA256 != build.SHA256 {
-			t.Errorf("%s: pinned %s, the release lists %s (%v)", arch, build.SHA256, listed, err)
+		name := "restic_" + resticRelease.Version + "_linux_" + arch + ".bz2"
+		if f := resticRelease.Files[arch]; a.URL != dir+name || a.SHA256 != f.SHA256 || a.Size != f.Size {
+			t.Errorf("%s: the download is %+v, and pinned is %+v", arch, a, f)
 		}
-		if a.URL != resticRelease+name || a.Signature == nil || a.Signature.Name != name || a.Signature.Key != resticSigningKey ||
-			a.Signature.Checksums != resticRelease+"SHA256SUMS" || a.Signature.URL != resticRelease+"SHA256SUMS.asc" || a.Size != build.Size {
-			t.Errorf("%s: the download is %+v, its signature %+v", arch, a, a.Signature)
+		if want := (system.ArchiveSignature{Key: resticSigningKey, URL: dir + "SHA256SUMS.asc", Checksums: dir + "SHA256SUMS", Name: name}); !reflect.DeepEqual(a.Signature, &want) {
+			t.Errorf("%s: the download is checked with %+v, not %+v", arch, a.Signature, want)
 		}
 	}
 	if _, err := resticArchive("riscv64"); !ErrArchitecture.Is(err) {

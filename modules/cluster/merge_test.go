@@ -36,17 +36,17 @@ func TestMergeStatus(t *testing.T) {
 	// panel still names the promoted server, and the newer shipment stays.
 	panel := &panelStandbyReconciler{m: m}
 	raw, again, err := panel.MergeStatus(ctx, resource(PanelStandby.Name(), PanelStandbyStatus{PromotedServer: "srv_web2", Shipped: &late, Bytes: 9}),
-		modulestest.JSON(t, PanelStandbyStatus{Status: ready, Version: LitestreamVersion, Shipped: &early, Bytes: 4}))
+		modulestest.JSON(t, PanelStandbyStatus{Status: ready, Version: litestreamRelease.Version, Shipped: &early, Bytes: 4}))
 	var ps PanelStandbyStatus
 	if err == nil {
 		err = json.Unmarshal(raw, &ps)
 	}
 	if err != nil || !again || ps.PromotedServer != "srv_web2" || !ps.Shipped.Equal(late) || ps.Bytes != 9 ||
-		ps.Version != LitestreamVersion || ps.Status.ObservedGeneration != 3 {
+		ps.Version != litestreamRelease.Version || ps.Status.ObservedGeneration != 3 {
 		t.Errorf("merged standby panel = %+v, again %v, %v", ps, again, err)
 	}
 	raw, again, err = panel.MergeStatus(ctx, resource(PanelStandby.Name(), PanelStandbyStatus{Shipped: &late}),
-		modulestest.JSON(t, PanelStandbyStatus{Status: ready, Version: LitestreamVersion, Shipped: &late}))
+		modulestest.JSON(t, PanelStandbyStatus{Status: ready, Version: litestreamRelease.Version, Shipped: &late}))
 	if err != nil || again {
 		t.Errorf("a standby panel nobody else wrote is reconciled again: %s, %v", raw, err)
 	}
@@ -110,7 +110,7 @@ func TestMergeStatus(t *testing.T) {
 	promoted := &store.Resource{Meta: store.Meta{ID: "res_1", Kind: PanelStandby.Name()}, Spec: modulestest.JSON(t, PanelStandbySpec{Server: "srv_web2"}),
 		Status: modulestest.JSON(t, PanelStandbyStatus{PromotedServer: "srv_web2", Error: "The server this standby panel names became the panel."})}
 	raw, again, err = panel.MergeStatus(ctx, promoted, modulestest.JSON(t, PanelStandbyStatus{
-		Status: store.Status{Phase: store.PhasePending, Message: "Waiting for the replica to reach the standby."}, Version: LitestreamVersion,
+		Status: store.Status{Phase: store.PhasePending, Message: "Waiting for the replica to reach the standby."}, Version: litestreamRelease.Version,
 	}))
 	ps = PanelStandbyStatus{}
 	if err == nil {

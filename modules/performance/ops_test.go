@@ -14,6 +14,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -41,7 +42,7 @@ func golden(t *testing.T, name string, got []byte) {
 }
 
 // commandLine writes a command as its program and its arguments, one a
-// line, as a golden file keeps it.
+// line, as a golden file keeps it, with whichever release of oha.
 func commandLine(cmd system.Command) []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "%s\n", cmd.Path)
@@ -54,7 +55,7 @@ func commandLine(cmd system.Command) []byte {
 	if len(cmd.Stdin) > 0 {
 		fmt.Fprintf(&b, "stdin:\n%s", cmd.Stdin)
 	}
-	return b.Bytes()
+	return modulestest.AnyRelease(b.Bytes(), ohaUpstream, ohaRelease.Version)
 }
 
 // The programs that read each engine's statistics, with what they are
@@ -398,7 +399,7 @@ func TestParseOha(t *testing.T) {
 // name over HTTPS, and runs each step as nobody in a unit of its own within
 // the slice of the site's account.
 func TestLoadTestInput(t *testing.T) {
-	good := LoadTestInput{Version: ohaVersion, Account: "acme", URL: "https://shop.example.com/shop", Address: "127.0.0.1:443", Steps: []int{10, 20}, StepSeconds: 15, LatencyMS: 1000, ErrorPercent: 2}
+	good := LoadTestInput{Version: ohaRelease.Version, Account: "acme", URL: "https://shop.example.com/shop", Address: "127.0.0.1:443", Steps: []int{10, 20}, StepSeconds: 15, LatencyMS: 1000, ErrorPercent: 2}
 	if err := good.Validate(); err != nil {
 		t.Fatal(err)
 	}

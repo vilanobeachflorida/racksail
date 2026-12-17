@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -34,7 +35,8 @@ func golden(t *testing.T, name string, got []byte) {
 }
 
 // command renders a run of restic as the agent runs it, one argument a
-// line, so a golden file shows every property of the unit.
+// line, so a golden file shows every property of the unit, of whichever
+// release.
 func command(c system.Command) []byte {
 	var b strings.Builder
 	b.WriteString(c.Path + "\n")
@@ -42,7 +44,7 @@ func command(c system.Command) []byte {
 		b.WriteString("  " + a + "\n")
 	}
 	b.WriteString("timeout " + c.Timeout.String() + "\n")
-	return []byte(b.String())
+	return modulestest.AnyRelease([]byte(b.String()), "restic", resticRelease.Version)
 }
 
 var sftpRepo = Repo{

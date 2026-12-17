@@ -16,40 +16,24 @@ import (
 )
 
 // headscaleRelease is the Headscale release Racksail installs: one file per
-// architecture, checked against the SHA-256 its project published in the
-// release's checksums.txt, pinned here so nothing fetched alongside it
-// decides what is trusted.
-var headscaleRelease = struct {
-	Version string
-	Files   map[string]headscaleFile
-}{
+// architecture, with the SHA-256 GitHub made of it when the project
+// published it. It is pinned here, so nothing fetched alongside it decides
+// what is trusted.
+//
+// Newer releases of the same minor version come by themselves. The next
+// minor version is a person's to bring in: Headscale's database has to go
+// through each of them in turn and can't go back, and a server that went
+// without updates for a while would skip some.
+var headscaleRelease = modules.Release{
 	Version: "0.29.5",
-	Files: map[string]headscaleFile{
-		"amd64": {
-			URL:    "https://github.com/juanfont/headscale/releases/download/v0.29.5/headscale_0.29.5_linux_amd64",
-			SHA256: "e979d27fe17d924d33bb6ab7504f6338d0635989a0cfdcfbc0ceb637dbcbe980", Size: 52510882,
-		},
-		"arm64": {
-			URL:    "https://github.com/juanfont/headscale/releases/download/v0.29.5/headscale_0.29.5_linux_arm64",
-			SHA256: "3afddd207b89ac22cfad4235cc163c6e538cc59ada139e7c0bf47640c5d9e945", Size: 49348770,
-		},
+	Files: map[string]modules.Download{
+		"amd64": {URL: "https://github.com/juanfont/headscale/releases/download/v0.29.5/headscale_0.29.5_linux_amd64", SHA256: "e979d27fe17d924d33bb6ab7504f6338d0635989a0cfdcfbc0ceb637dbcbe980", Size: 52510882},
+		"arm64": {URL: "https://github.com/juanfont/headscale/releases/download/v0.29.5/headscale_0.29.5_linux_arm64", SHA256: "3afddd207b89ac22cfad4235cc163c6e538cc59ada139e7c0bf47640c5d9e945", Size: 49348770},
 	},
 }
 
 // Downloads are Headscale's builds.
-func Downloads() []modules.Download {
-	var out []modules.Download
-	for _, f := range headscaleRelease.Files {
-		out = append(out, modules.Download{URL: f.URL, SHA256: f.SHA256, Size: f.Size})
-	}
-	return out
-}
-
-type headscaleFile struct {
-	URL    string
-	SHA256 string
-	Size   int64
-}
+func Downloads() []modules.Download { return headscaleRelease.Downloads() }
 
 // Where Headscale lives on the server.
 const (

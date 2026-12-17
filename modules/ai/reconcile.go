@@ -216,7 +216,7 @@ func (r *localReconciler) Apply(ctx context.Context, obj *store.Object[LocalSpec
 	}
 	if svc := r.m.services(); svc != nil {
 		if model, err := Model.Get(ctx, svc.Store, obj.Spec.Model); err == nil && !model.Deleted() {
-			st.Version, st.Model, st.Socket = LlamaVersion, model.Spec.Name, llamaSocket
+			st.Version, st.Model, st.Socket = llamaRelease.Version, model.Spec.Name, llamaSocket
 			st.Message = "Answers with " + titleOf(model.Spec) + " when asked, and stops when idle."
 		}
 	}

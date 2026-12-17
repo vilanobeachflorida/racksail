@@ -312,7 +312,7 @@ func (r *capacityReconciler) loadTest(ctx context.Context, rd store.Reader, obj 
 	}
 	u := url.URL{Scheme: "https", Host: host, Path: page}
 	return LoadTestInput{
-		Version: ohaVersion, Account: s.account, URL: u.String(), Address: addr,
+		Version: ohaRelease.Version, Account: s.account, URL: u.String(), Address: addr,
 		Steps:       rampOf(orDefault(obj.Spec.MaxConcurrency, defaultMaxConcurrency), orDefault(obj.Spec.Steps, defaultSteps)),
 		StepSeconds: max(orDefault(obj.Spec.StepSeconds, defaultStepSeconds), minStepSeconds),
 		LatencyMS:   orDefault(obj.Spec.LatencyMS, defaultLatencyMS), ErrorPercent: orDefault(obj.Spec.ErrorPercent, defaultErrorPercent),
@@ -367,7 +367,7 @@ func (r *capacityReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 	}
 	seconds := len(in.Steps) * in.StepSeconds
 	return reconcile.ActionPlan{Plan: reconcile.Plan{
-		Steps: []agent.Step{InstallLoadTester.Titled("Install oha "+ohaVersion, LoadTesterInput{Version: ohaVersion})},
+		Steps: []agent.Step{InstallLoadTester.Titled("Install oha "+ohaRelease.Version, LoadTesterInput{Version: ohaRelease.Version})},
 		Effects: []system.Effect{{
 			Type: system.EffectProcess, Action: "run", Target: in.URL,
 			Detail: fmt.Sprintf("up to %d requests at once, for about %d seconds", in.Steps[len(in.Steps)-1], seconds),

@@ -144,7 +144,7 @@ func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[Des
 			}
 		}
 	}
-	st.Restic = ResticVersion
+	st.Restic = resticRelease.Version
 	st.Phase, st.Message, st.Code, st.Params = store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, now)
 	return st, nil

@@ -162,7 +162,7 @@ func init() {
 	// takes over, so nothing but the release pinned here is unpacked where
 	// it runs from.
 	agent.Guard(modules.RuntimeDir("litestream", ""))
-	for arch := range litestreamBuilds {
+	for arch := range litestreamRelease.Files {
 		a, _ := litestreamArchive(arch)
 		a.Dest = LitestreamDir()
 		agent.PinArchive(*a)

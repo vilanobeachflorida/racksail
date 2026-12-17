@@ -171,10 +171,10 @@ func (m *Module) checkRestic(ctx context.Context, svc *modules.Services) error {
 	}
 	st, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: resticBinary()}, agent.CallOptions{})
 	if err != nil {
-		return fmt.Errorf("restic %s isn't installed, so nothing can be backed up: %w", ResticVersion, err)
+		return fmt.Errorf("restic %s isn't installed, so nothing can be backed up: %w", resticRelease.Version, err)
 	}
 	if !st.Exists {
-		return fmt.Errorf("restic %s isn't installed, so nothing can be backed up", ResticVersion)
+		return fmt.Errorf("restic %s isn't installed, so nothing can be backed up", resticRelease.Version)
 	}
 	return nil
 }

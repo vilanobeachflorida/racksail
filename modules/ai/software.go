@@ -11,23 +11,16 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// LlamaVersion is the llama.cpp release the local model service runs.
-const LlamaVersion = "b12078"
-
-const llamaRelease = "https://github.com/ggml-org/llama.cpp/releases/download/" + LlamaVersion + "/"
-
-// llamaBuild is one architecture's official build of the release.
-type llamaBuild struct {
-	File   string
-	SHA256 string
-	Size   int64
-}
-
-// llamaBuilds are the release's Linux builds, pinned by checksum and
-// size as GitHub published them.
-var llamaBuilds = map[string]llamaBuild{
-	"amd64": {File: "llama-" + LlamaVersion + "-bin-ubuntu-x64.tar.gz", SHA256: "600059b6d20ece89e19a20c4e9ab8d23c54cc33e9132a692dffbcc10ed226003", Size: 22935062},
-	"arm64": {File: "llama-" + LlamaVersion + "-bin-ubuntu-arm64.tar.gz", SHA256: "fe02a5adce56ec3b33206bd3c53d18c0c5ec32420effa498ae1e24b03a91e51d", Size: 18622266},
+// llamaRelease is the llama.cpp release the local model service runs, its
+// official Linux builds. The project builds one several times a day, which
+// it names by a number such as b12078, and picks one of those for a release
+// every other week or so; newer ones here are of those it picked.
+var llamaRelease = modules.Release{
+	Version: "b12078",
+	Files: map[string]modules.Download{
+		"amd64": {URL: "https://github.com/ggml-org/llama.cpp/releases/download/b12078/llama-b12078-bin-ubuntu-x64.tar.gz", SHA256: "600059b6d20ece89e19a20c4e9ab8d23c54cc33e9132a692dffbcc10ed226003", Size: 22935062},
+		"arm64": {URL: "https://github.com/ggml-org/llama.cpp/releases/download/b12078/llama-b12078-bin-ubuntu-arm64.tar.gz", SHA256: "fe02a5adce56ec3b33206bd3c53d18c0c5ec32420effa498ae1e24b03a91e51d", Size: 18622266},
+	},
 }
 
 // The local model service's names and places.
@@ -50,26 +43,19 @@ const (
 var llamaUnits = system.WakeUnitNames(llamaBase)
 
 // llamaDir is where the release is installed.
-func llamaDir() string { return modules.RuntimeDir("llama-cpp", LlamaVersion) }
+func llamaDir() string { return modules.RuntimeDir("llama-cpp", llamaRelease.Version) }
 
 // llamaArchive is the release's build for an architecture.
 func llamaArchive(arch string) (*system.Archive, error) {
-	b, ok := llamaBuilds[arch]
+	f, ok := llamaRelease.Files[arch]
 	if !ok {
 		return nil, ErrArchitecture.New("arch", arch)
 	}
-	return &system.Archive{URL: llamaRelease + b.File, SHA256: b.SHA256, Size: b.Size, Format: string(system.FormatTarGz), StripComponents: 1}, nil
+	return &system.Archive{URL: f.URL, SHA256: f.SHA256, Size: f.Size, Format: string(system.FormatTarGz), StripComponents: 1}, nil
 }
 
 // Downloads are the release's builds.
-func Downloads() []modules.Download {
-	var out []modules.Download
-	for arch := range llamaBuilds {
-		a, _ := llamaArchive(arch)
-		out = append(out, modules.ArchiveDownloads(*a)...)
-	}
-	return out
-}
+func Downloads() []modules.Download { return llamaRelease.Downloads() }
 
 // installSteps install the release, unless it is there already.
 func (m *Module) installSteps(ctx context.Context, rd store.Reader, facts system.MachineFacts) ([]agent.Step, error) {
@@ -77,7 +63,7 @@ func (m *Module) installSteps(ctx context.Context, rd store.Reader, facts system
 	if err != nil {
 		return nil, err
 	}
-	return modules.InstallSteps(ctx, rd, m.Manifest(), "llama-cpp", modules.Install{Version: LlamaVersion, Archive: a})
+	return modules.InstallSteps(ctx, rd, m.Manifest(), "llama-cpp", modules.Install{Version: llamaRelease.Version, Archive: a})
 }
 
 // serviceSettings are what the local service runs with, the defaults

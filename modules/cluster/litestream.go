@@ -43,7 +43,7 @@ var litestreamVersionPattern = lazyregexp.New(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,
 // Validate implements agent.Input.
 func (in LitestreamInput) Validate() error {
 	if !litestreamVersionPattern.MatchString(in.Version) {
-		return fmt.Errorf("%q isn't a release of Litestream, such as %s", in.Version, LitestreamVersion)
+		return fmt.Errorf("%q isn't a release of Litestream, such as %s", in.Version, litestreamRelease.Version)
 	}
 	if in.SyncSeconds < 1 || in.SyncSeconds > 60 {
 		return fmt.Errorf("the sync interval is 1 to 60 seconds, not %d", in.SyncSeconds)

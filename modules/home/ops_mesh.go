@@ -27,7 +27,7 @@ func init() {
 }
 
 // headscaleEffects are what installing the release does.
-func headscaleEffects(f headscaleFile) []system.Effect {
+func headscaleEffects(f modules.Download) []system.Effect {
 	dir := modules.RuntimeDir(headscaleUpstream, headscaleRelease.Version)
 	return []system.Effect{
 		{Type: system.EffectDownload, Action: "download", Target: "Headscale " + headscaleRelease.Version, Source: f.URL, DownloadBytes: f.Size},
@@ -39,7 +39,7 @@ func headscaleEffects(f headscaleFile) []system.Effect {
 var InstallHeadscale = agent.Register(agent.Def[NoInput, agent.Result]{
 	Name:    "home.InstallHeadscale",
 	Summary: "Install Headscale",
-	Description: "Downloads the Headscale release Racksail pins for this machine's architecture from the project's GitHub releases, checks it against the SHA-256 the project published, " +
+	Description: "Downloads the Headscale release Racksail pins for this machine's architecture from the project's GitHub releases, checks it against the SHA-256 and the size " +
 		"pinned in Racksail, keeps it in a directory of its release under /opt/racksail/runtimes/headscale and removes older releases.",
 	Effects: func(NoInput) []system.Effect { return headscaleEffects(headscaleRelease.Files["amd64"]) },
 	Run: func(ctx context.Context, env *agent.Env, _ NoInput) (agent.Result, error) {

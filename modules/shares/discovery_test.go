@@ -23,7 +23,7 @@ func TestRenderAnnouncements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden(t, "racksail-wsdd.service", unit)
+	golden(t, "racksail-wsdd.service", modulestest.AnyRelease(unit, upstreamWSDD, wsddRelease.Version))
 	if def, err := wsddUnitFile(""); err != nil || !strings.Contains(string(def), "--workgroup WORKGROUP") {
 		t.Errorf("without a workgroup wsdd announces %s, %v", def, err)
 	}
@@ -117,7 +117,7 @@ func TestInstallWSDD(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := InstallWSDD.Call(ctx, c, agent.Empty{}, agent.CallOptions{Check: true})
-	if err != nil || len(res.Effects) != 3 || res.Effects[0].Source != wsddRelease.URL || res.Effects[0].DownloadBytes != wsddRelease.Size {
+	if err != nil || len(res.Effects) != 3 || res.Effects[0].Source != wsddSource.URL || res.Effects[0].DownloadBytes != wsddSource.Size {
 		t.Errorf("the preview = %+v, %v", res, err)
 	}
 	if fileThere(ctx, m, wsddScript()) || !fileThere(ctx, m, older) {
@@ -129,7 +129,7 @@ func TestInstallWSDD(t *testing.T) {
 		}
 	}
 	marker, err := files.ReadFile(ctx, path.Dir(wsddScript())+"/.racksail-archive", 0)
-	if err != nil || !strings.Contains(string(marker), "sha256="+wsddRelease.SHA256) {
+	if err != nil || !strings.Contains(string(marker), "sha256="+wsddSource.SHA256) {
 		t.Errorf("the release was checked as %s, %v", marker, err)
 	}
 	if !fileThere(ctx, m, wsddScript()) || fileThere(ctx, m, older) {
@@ -138,15 +138,6 @@ func TestInstallWSDD(t *testing.T) {
 	// Nothing but the operation puts a program where wsdd runs from.
 	if agent.CheckWrite(wsddScript()) == nil {
 		t.Error("the panel could write what runs as wsdd")
-	}
-	// The manifest tells people the release that is installed, and the
-	// checksum it is held to.
-	for _, u := range New().Manifest().Upstream {
-		if u.ID == upstreamWSDD && (!strings.HasSuffix(u.Source.URL, "/v"+wsddRelease.Version) ||
-			!strings.Contains(u.Source.Verification, "release "+wsddRelease.Version+"'s") ||
-			!strings.Contains(u.Source.Verification, "("+wsddRelease.SHA256[:8]+"…)")) {
-			t.Errorf("the manifest's wsdd is %+v, not release %s with checksum %s", u.Source, wsddRelease.Version, wsddRelease.SHA256)
-		}
 	}
 }
 

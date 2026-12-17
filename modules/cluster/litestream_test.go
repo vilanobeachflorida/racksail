@@ -24,7 +24,7 @@ func TestEnsureLitestream(t *testing.T) {
 	ensure := func(in LitestreamInput) (agent.Result, error) {
 		return EnsureLitestream.Call(ctx, c, in, agent.CallOptions{})
 	}
-	in := LitestreamInput{Version: LitestreamVersion, SyncSeconds: 1}
+	in := LitestreamInput{Version: litestreamRelease.Version, SyncSeconds: 1}
 
 	if _, err := ensure(in); err == nil || !strings.Contains(err.Error(), "isn't installed") {
 		t.Fatalf("without Litestream installed: %v", err)
@@ -43,7 +43,7 @@ func TestEnsureLitestream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want, _ := litestreamUnitFile(LitestreamVersion); string(unit) != string(want) {
+	if want, _ := litestreamUnitFile(litestreamRelease.Version); string(unit) != string(want) {
 		t.Errorf("the service holds:\n%s", unit)
 	}
 	if got := read(t, backend.Files, litestreamConfigPath(system.StateDir)); got != string(litestreamConfigFile(panelDatabasePath(), panelReplica(system.StateDir), time.Second)) {

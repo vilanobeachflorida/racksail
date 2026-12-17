@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"path"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -26,50 +27,46 @@ func init() {
 	// Root runs restic for every backup, so nothing but the release pinned
 	// here is unpacked where it runs from.
 	agent.Guard(modules.RuntimeDir("restic", ""))
-	for arch := range resticBuilds {
+	for arch := range resticRelease.Files {
 		a, _ := resticArchive(arch)
 		a.Dest = resticDir()
 		agent.PinArchive(*a)
 	}
 }
 
-// ResticVersion is the release of restic the module installs.
-const ResticVersion = "0.19.1"
+// ResticKey is the key restic's releases are signed with, for who looks for
+// newer ones.
+func ResticKey() []byte { return resticKey }
 
-// resticBuild is one of restic's builds: its size and its SHA-256, as the
-// release's signed SHA256SUMS lists it.
-type resticBuild struct {
-	Size   int64
-	SHA256 string
+// resticRelease is the release of restic the module installs. Its checksums
+// are those in the release's signed SHA256SUMS.
+var resticRelease = modules.Release{
+	Version: "0.19.1",
+	Files: map[string]modules.Download{
+		"amd64": {URL: "https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_linux_amd64.bz2", SHA256: "f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c", Size: 10107515},
+		"arm64": {URL: "https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_linux_arm64.bz2", SHA256: "a5f64aaab53d51e311fa3829124c5b703f2d14cf187d8640b6be3b2b49376465", Size: 9044264},
+	},
 }
-
-// resticBuilds are restic 0.19.1's builds by architecture.
-var resticBuilds = map[string]resticBuild{
-	"amd64": {Size: 10107515, SHA256: "f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c"},
-	"arm64": {Size: 9044264, SHA256: "a5f64aaab53d51e311fa3829124c5b703f2d14cf187d8640b6be3b2b49376465"},
-}
-
-// resticRelease is where restic's releases are published.
-const resticRelease = "https://github.com/restic/restic/releases/download/v" + ResticVersion + "/"
 
 // resticDir is where the module's restic is installed, and resticBinary
 // the program.
-func resticDir() string    { return modules.RuntimeDir("restic", ResticVersion) }
+func resticDir() string    { return modules.RuntimeDir("restic", resticRelease.Version) }
 func resticBinary() string { return resticDir() + "/restic" }
 
 // resticArchive is the download of restic for an architecture, checked
-// against the checksum pinned here and against restic's signed list.
+// against the checksum pinned here and against restic's signed list, which
+// is beside it.
 func resticArchive(arch string) (*system.Archive, error) {
-	build, ok := resticBuilds[arch]
+	f, ok := resticRelease.Files[arch]
 	if !ok {
 		return nil, ErrArchitecture.New("arch", arch)
 	}
-	name := "restic_" + ResticVersion + "_linux_" + arch + ".bz2"
+	dir, name := path.Split(f.URL)
 	return &system.Archive{
-		URL: resticRelease + name, SHA256: build.SHA256, Size: build.Size,
+		URL: f.URL, SHA256: f.SHA256, Size: f.Size,
 		Format: system.FormatFileBzip2, File: "restic", Executable: true,
 		Signature: &system.ArchiveSignature{
-			Key: resticSigningKey, URL: resticRelease + "SHA256SUMS.asc", Checksums: resticRelease + "SHA256SUMS", Name: name,
+			Key: resticSigningKey, URL: dir + "SHA256SUMS.asc", Checksums: dir + "SHA256SUMS", Name: name,
 		},
 	}, nil
 }
@@ -78,7 +75,7 @@ func resticArchive(arch string) (*system.Archive, error) {
 // against.
 func Downloads() []modules.Download {
 	var out []modules.Download
-	for arch := range resticBuilds {
+	for arch := range resticRelease.Files {
 		a, _ := resticArchive(arch)
 		out = append(out, modules.ArchiveDownloads(*a)...)
 	}
@@ -96,7 +93,7 @@ func (m *Module) installSteps(ctx context.Context, rd store.Reader, facts system
 	if err != nil {
 		return nil, err
 	}
-	steps, err := modules.InstallSteps(ctx, rd, m.Manifest(), "restic", modules.Install{Version: ResticVersion, Archive: a})
+	steps, err := modules.InstallSteps(ctx, rd, m.Manifest(), "restic", modules.Install{Version: resticRelease.Version, Archive: a})
 	if err != nil {
 		return nil, fmt.Errorf("installing restic: %w", err)
 	}

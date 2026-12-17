@@ -99,10 +99,11 @@ upstream:
     homepage: https://github.com/christgau/wsdd
     source:
       type: vendor-archive
-      url: https://github.com/christgau/wsdd/releases/tag/v0.9
+      url: https://github.com/christgau/wsdd/releases
       verification: >-
-        The SHA-256 of release 0.9's one file, as the project's repository has it at the release's
-        commit, pinned in Racksail (54e4a550…); nothing fetched beside it decides what is trusted.
+        The SHA-256 and size of the release's one file, pinned in Racksail as the project's
+        repository has it at the commit that the release's signed tag names; nothing fetched beside
+        it decides what is trusted.
     install: >-
       When the first share reached over SMB is created, unless announcing to Windows is turned off
       in the settings, into a directory of its release under /opt/racksail/runtimes/wsdd. It

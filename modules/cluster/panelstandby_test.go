@@ -216,7 +216,7 @@ func TestPromotedPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Settle(t)
-	if ps, err := PanelStandby.Get(ctx, e.Store, id); err != nil || ps.Status.Phase == store.PhaseFailed || ps.Status.Version != LitestreamVersion {
+	if ps, err := PanelStandby.Get(ctx, e.Store, id); err != nil || ps.Status.Phase == store.PhaseFailed || ps.Status.Version != litestreamRelease.Version {
 		t.Fatalf("the standby panel's reconcile: %+v, %v", ps.Status, err)
 	}
 	if got := read(t, panel, litestreamConfigPath(system.StateDir)); !strings.Contains(got, `"`+replica+`"`) {
@@ -360,7 +360,7 @@ func TestPanelStandbyInDev(t *testing.T) {
 	}
 	e.Settle(t)
 	ps, err := PanelStandby.Get(ctx, e.Store, id)
-	if err != nil || ps.Status.Phase == store.PhaseFailed || ps.Status.Version != LitestreamVersion {
+	if err != nil || ps.Status.Phase == store.PhaseFailed || ps.Status.Version != litestreamRelease.Version {
 		t.Fatalf("the standby panel in racksail dev: %+v, %v", ps.Status, err)
 	}
 	panel := e.Machine.Backend().Files
