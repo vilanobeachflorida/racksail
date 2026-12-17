@@ -20099,6 +20099,10 @@
               "null"
             ]
           },
+          "open": {
+            "description": "Whether the share's files are open to the server's apps, so its clients act as they would on an Unraid server: as user 99 in the group users",
+            "type": "boolean"
+          },
           "path": {
             "description": "The share's directory on the data disks",
             "type": "string"
@@ -20198,6 +20202,10 @@
           "from": {
             "description": "The archive file, or the directory of files when unpacked",
             "type": "string"
+          },
+          "open": {
+            "description": "Whether everything on the server may read and change the files, as a share whose files are open to its apps has them",
+            "type": "boolean"
           },
           "path": {
             "description": "The share's directory on the data disks",
@@ -24635,7 +24643,7 @@
   "info": {
     "description": "The typed operations the panel can ask the agent to run. Every operation validates its input and is idempotent; with check=true it reports what it would change without changing anything. Every call is recorded in the agent's audit trail. Streams move data too large for JSON, such as Btrfs send streams.",
     "title": "Racksail agent protocol",
-    "version": "4.3.0"
+    "version": "4.4.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -72208,7 +72216,7 @@
     },
     "/v1/ops/shares.ApplyExport": {
       "post": {
-        "description": "Writes the share's file under /etc/exports.d, rendered from its clients: each an address or network, read-only or not, whose users act as nobody in the shares' group unless asked otherwise, and has the NFS server read every export again. Unless the share is a filesystem of its own, the NFS server checks that each file a client asks for is below the share. A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same. It answers with the shares' group's ID, which the users of a client who keep their own IDs need to open the share.",
+        "description": "Writes the share's file under /etc/exports.d, rendered from its clients: each an address or network, read-only or not, whose users act as nobody in the shares' group unless asked otherwise, or as Unraid's nobody in the group users on a share whose files are open to the server's apps, and has the NFS server read every export again. Unless the share is a filesystem of its own, the NFS server checks that each file a client asks for is below the share. A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same. It answers with the ID of the group the share's files belong to, which the users of a client who keep their own IDs need to open the share.",
         "operationId": "shares.ApplyExport",
         "parameters": [
           {
@@ -74016,7 +74024,7 @@
     },
     "/v1/ops/shares.ImportShareFiles": {
       "post": {
-        "description": "Unpacks a share's files from an archive, or copies them from a migration's staging, into the share's directory, in the shares' group, never following a link out of either.",
+        "description": "Unpacks a share's files from an archive, or copies them from a migration's staging, into the share's directory, in the shares' group, or open to everything on the server for a share whose files are, never following a link out of either.",
         "operationId": "shares.ImportShareFiles",
         "parameters": [
           {

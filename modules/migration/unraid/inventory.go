@@ -664,7 +664,9 @@ func (b *builder) shareItems() {
 			}
 			taken[key] = true
 		}
-		si := &capabilities.ShareItem{Name: s.Name, TimeMachine: s.TimeMachine}
+		// The files are its apps' nobody's, in the group users, which they
+		// have the same IDs for here.
+		si := &capabilities.ShareItem{Name: s.Name, TimeMachine: s.TimeMachine, OpenFiles: true}
 		smb := s.Export != "-" && s.Export != ""
 		if smb {
 			si.Protocols = append(si.Protocols, "smb")

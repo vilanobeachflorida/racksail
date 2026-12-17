@@ -46,6 +46,12 @@ const (
 	// WebDAV server belong to it, so all of them reach every file through
 	// the group while nobody else on the server does.
 	sharesGroup = "racksail-shares"
+	// openGroup is the group new files of an open share belong to
+	// (ShareSpec.OpenFiles): users, which has the ID 100 on Debian and on
+	// Unraid, whose apps run as its nobody, openUID, in that group.
+	openGroup = "users"
+	openGID   = 100
+	openUID   = 99
 )
 
 // unixUser is the Linux user a share user signs in as.
@@ -83,6 +89,8 @@ type sambaShare struct {
 	// SnapDir holds the share's snapshots, named as shadow_copy2's format
 	// reads them; empty without snapshots.
 	SnapDir string
+	// Open is a share whose files are open to the server's apps.
+	Open bool
 	// Held is a share of an account the hosting module holds back,
 	// suspended or terminated, which nobody reaches until it is let go.
 	Held bool
@@ -251,12 +259,17 @@ func renderSambaShare(b *bytes.Buffer, g sambaGlobal, s sambaShare) {
 	}
 	// Everything in a share belongs to its group and nobody else, so every
 	// share user, guests, NFS clients and the WebDAV server reach the same
-	// files through it.
-	l.set("force group", sharesGroup)
-	l.set("create mask", "0660")
-	l.set("force create mode", "0660")
-	l.set("directory mask", "0770")
-	l.set("force directory mode", "0770")
+	// files through it. An open share's files are for the server's apps
+	// too, whichever user they run as.
+	group, file, dir := sharesGroup, "0660", "0770"
+	if s.Open {
+		group, file, dir = openGroup, "0666", "0777"
+	}
+	l.set("force group", group)
+	l.set("create mask", file)
+	l.set("force create mode", file)
+	l.set("directory mask", dir)
+	l.set("force directory mode", dir)
 	l.set("inherit acls", "no")
 	l.set("hide dot files", "yes")
 	var vfs []string
@@ -372,6 +385,8 @@ type nfsExport struct {
 	// Filesystem says the share is a filesystem of its own, as a ZFS
 	// dataset is, mounted at Path.
 	Filesystem bool
+	// Open is a share whose files are open to the server's apps.
+	Open bool
 }
 
 // nobodyUID is the anonymous user squashed clients act as.
@@ -380,6 +395,8 @@ const nobodyUID = 65534
 // renderExport renders a share's exports file. Squashed clients act as
 // nobody in the shares' group, anonGID, so they reach the share's files
 // as the share's other users do; a share without clients exports nothing.
+// On an open share they act as they would on an Unraid server, so its apps
+// can change what they write.
 //
 // The shares of a Btrfs or parity pool are directories of one filesystem,
 // whose files all belong to that group, so the NFS server checks that
@@ -389,6 +406,10 @@ const nobodyUID = 65534
 func renderExport(e nfsExport, anonGID int) []byte {
 	var b bytes.Buffer
 	b.WriteString("# Written by Racksail from the share's settings. Changes made here are replaced.\n")
+	anonUID := nobodyUID
+	if e.Open {
+		anonUID, anonGID = openUID, openGID
+	}
 	clients := slices.Clone(e.Clients)
 	slices.SortFunc(clients, func(a, b NFSClient) int { return strings.Compare(a.Network, b.Network) })
 	var parts []string
@@ -416,7 +437,7 @@ func renderExport(e nfsExport, anonGID int) []byte {
 		default:
 			opts = append(opts, "all_squash")
 		}
-		opts = append(opts, "anonuid="+strconv.Itoa(nobodyUID), "anongid="+strconv.Itoa(anonGID), "fsid="+exportFSID(e.ID))
+		opts = append(opts, "anonuid="+strconv.Itoa(anonUID), "anongid="+strconv.Itoa(anonGID), "fsid="+exportFSID(e.ID))
 		parts = append(parts, network+"("+strings.Join(opts, ",")+")")
 	}
 	if len(parts) > 0 {

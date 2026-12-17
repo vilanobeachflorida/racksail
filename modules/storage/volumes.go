@@ -79,7 +79,7 @@ func (r *volumeReconciler) Plan(ctx context.Context, obj *store.Object[VolumeSpe
 	p := placeOf(obj, pool)
 	owner, mode := volumeOwner(obj.Spec)
 	var steps []agent.Step
-	if !pool.Spec.ReadOnly {
+	if !pool.Spec.ReadOnly && !obj.Spec.KeepOwner {
 		switch p.kind {
 		case "zfs":
 			// The datasets above the volume's are made as they are needed.

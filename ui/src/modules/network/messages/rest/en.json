@@ -459,6 +459,7 @@
   "network.kinds.address.placeholders.nameserver": "ns1.example.com",
   "network.kinds.address.placeholders.public": "198.51.100.20",
   "network.kinds.address.placeholders.reverseName": "mail.example.com",
+  "network.kinds.bridge.placeholders.mac": "52:54:00:12:34:56",
   "network.kinds.bridge.placeholders.name": "rsbr0",
   "network.kinds.failover_provider.placeholders.name": "Hetzner project",
   "network.kinds.failover_provider.placeholders.provider": "hetzner-cloud",

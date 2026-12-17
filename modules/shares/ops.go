@@ -294,6 +294,7 @@ type ExportInput struct {
 	Path     string      `json:"path" doc:"The share's directory on the data disks"`
 	ReadOnly bool        `json:"readOnly,omitempty" doc:"Let every client only read"`
 	Clients  []NFSClient `json:"clients" doc:"Who may mount the share"`
+	Open     bool        `json:"open,omitempty" doc:"Whether the share's files are open to the server's apps, so its clients act as they would on an Unraid server: as user 99 in the group users"`
 }
 
 // Validate implements agent.Input.
@@ -324,8 +325,9 @@ type ExportResult struct {
 	// Waiting is set while the share's directory isn't there yet, so
 	// nothing is exported until its volume is made.
 	Waiting bool `json:"waiting,omitempty" doc:"Whether the export waits for the share's directory to be made"`
-	// GroupID is the shares' group's ID, which the users of a client who
-	// keep their own IDs need among their groups to open the share.
+	// GroupID is the ID of the group the share's files belong to, which
+	// the users of a client who keep their own IDs need among their groups
+	// to open the share.
 	GroupID int `json:"groupId,omitempty" doc:"The ID of the group the share's files belong to"`
 }
 
@@ -336,10 +338,11 @@ var ApplyExport = agent.Register(agent.Def[ExportInput, ExportResult]{
 	Name:    "shares.ApplyExport",
 	Summary: "Export a share over NFS",
 	Description: "Writes the share's file under /etc/exports.d, rendered from its clients: each an address or network, read-only or " +
-		"not, whose users act as nobody in the shares' group unless asked otherwise, and has the NFS server read every export again. " +
+		"not, whose users act as nobody in the shares' group unless asked otherwise, or as Unraid's nobody in the group users on a share " +
+		"whose files are open to the server's apps, and has the NFS server read every export again. " +
 		"Unless the share is a filesystem of its own, the NFS server checks that each file a client asks for is below the share. " +
 		"A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same. " +
-		"It answers with the shares' group's ID, which the users of a client who keep their own IDs need to open the share.",
+		"It answers with the ID of the group the share's files belong to, which the users of a client who keep their own IDs need to open the share.",
 	Effects: func(in ExportInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: exportFile(store.ID(in.Share))},
 			{Type: system.EffectService, Action: "reload", Target: nfsUnit}}
@@ -356,15 +359,19 @@ var ApplyExport = agent.Register(agent.Def[ExportInput, ExportResult]{
 			res, err := removeExport(ctx, env, store.ID(in.Share))
 			return ExportResult{Result: res, Waiting: true}, err
 		}
-		grp, err := env.System.Users.LookupGroup(ctx, sharesGroup)
+		group := sharesGroup
+		if in.Open {
+			group = openGroup
+		}
+		grp, err := env.System.Users.LookupGroup(ctx, group)
 		if err != nil {
-			return ExportResult{}, fmt.Errorf("the group %s that shares' files belong to: %w", sharesGroup, err)
+			return ExportResult{}, fmt.Errorf("the group %s that the share's files belong to: %w", group, err)
 		}
 		own, err := mountedAt(ctx, env, in.Path)
 		if err != nil {
 			return ExportResult{}, err
 		}
-		content := renderExport(nfsExport{ID: in.Share, Path: in.Path, ReadOnly: in.ReadOnly, Clients: in.Clients, Filesystem: own}, grp.GID)
+		content := renderExport(nfsExport{ID: in.Share, Path: in.Path, ReadOnly: in.ReadOnly, Clients: in.Clients, Filesystem: own, Open: in.Open}, grp.GID)
 		file := exportFile(store.ID(in.Share))
 		files := env.System.Files
 		same, err := sameContent(ctx, files, file, content)

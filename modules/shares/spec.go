@@ -107,6 +107,12 @@ type ShareSpec struct {
 	RecycleBin  RecycleBin  `json:"recycleBin,omitempty" doc:"Keeping files deleted over SMB for a while"`
 	Snapshots   Snapshots   `json:"snapshots,omitempty" doc:"Snapshots of the share, shown in Windows as previous versions"`
 	NFS         NFSSettings `json:"nfs,omitempty" doc:"Who may mount the share over NFS"`
+	// OpenFiles leaves the share's files to everything that runs on the
+	// server, whichever user it runs as, as Unraid does, so the apps that
+	// came from an Unraid server along with the share go on using them.
+	// Files taken in place keep their owners and permissions, and new ones
+	// belong to the group users, which has the same ID on both.
+	OpenFiles bool `json:"openFiles,omitempty" doc:"Whether everything that runs on this server may read and change the share's files, whichever user it runs as, as on an Unraid server, so apps that came from one go on using them: files taken in place keep their owners, and new ones belong to the group users. Who reaches the share over the network stays as its access says. Set when the share is made, and only for the server's own"`
 }
 
 // UserSpec is a share user's desired state: someone who signs in to

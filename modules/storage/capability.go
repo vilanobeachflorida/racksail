@@ -145,7 +145,7 @@ func (a *allocation) Allocate(ctx context.Context, rd store.Reader, req capabili
 	}
 	spec := VolumeSpec{
 		Pool: pool.ID, Name: req.Name, Purpose: req.Purpose, QuotaBytes: req.QuotaBytes, NoCopyOnWrite: req.NoCopyOnWrite,
-		FileOwner: req.FileOwner, Mode: req.Mode, Existing: req.Existing,
+		FileOwner: req.FileOwner, Mode: req.Mode, Existing: req.Existing, KeepOwner: req.KeepOwner && req.Existing != "",
 	}
 	if req.Compression != "" && pool.Spec.Type == TypeZFS {
 		spec.Compression = req.Compression
@@ -159,6 +159,7 @@ func (a *allocation) Allocate(ctx context.Context, rd store.Reader, req capabili
 		v := owned[i]
 		// Asking again changes what may change; the place stays.
 		spec.Pool, spec.Purpose, spec.Existing = v.Spec.Pool, v.Spec.Purpose, v.Spec.Existing
+		spec.KeepOwner = req.KeepOwner && spec.Existing != ""
 		if p, err := Pool.Get(ctx, rd, v.Spec.Pool); err == nil {
 			pool = p
 		}

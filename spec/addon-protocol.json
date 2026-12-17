@@ -2980,6 +2980,10 @@
             ],
             "type": "string"
           },
+          "openFiles": {
+            "description": "Whether everything that runs on the server may read and change its files, whichever user it runs as, as on an Unraid server",
+            "type": "boolean"
+          },
           "protocols": {
             "description": "How it is shared: smb, nfs or webdav",
             "items": {

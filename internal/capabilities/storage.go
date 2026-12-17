@@ -156,6 +156,10 @@ type VolumeRequest struct {
 	// place (ImportData.InPlace), such as a share on an adopted pool. The
 	// volume's Path is the directory.
 	Existing string
+	// KeepOwner leaves the owner and permissions of an Existing directory
+	// as they are, rather than giving it FileOwner and Mode, as for files
+	// that go on being used by what came along with them.
+	KeepOwner bool
 }
 
 // VolumePlan is what Allocate answers.

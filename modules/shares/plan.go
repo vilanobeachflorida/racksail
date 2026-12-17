@@ -265,7 +265,7 @@ func (w world) samba() sambaConfig {
 		share := sambaShare{
 			Name: spec.Name, Comment: spec.Description, Path: s.Path,
 			ReadOnly: spec.ReadOnly, Hidden: spec.Hidden, Guest: spec.guest(),
-			Recycle: spec.RecycleBin.Enabled, Held: w.held(s.Scope),
+			Recycle: spec.RecycleBin.Enabled, Open: spec.OpenFiles, Held: w.held(s.Scope),
 		}
 		for _, g := range spec.Access {
 			name, ok := w.member(g)
@@ -311,7 +311,7 @@ func (w world) userMap() []userMapping {
 
 // export is a share's NFS export.
 func (s shareView) export() nfsExport {
-	return nfsExport{ID: string(s.ID), Path: s.Path, ReadOnly: s.Spec.ReadOnly, Clients: s.Spec.NFS.Clients}
+	return nfsExport{ID: string(s.ID), Path: s.Path, ReadOnly: s.Spec.ReadOnly, Clients: s.Spec.NFS.Clients, Open: s.Spec.OpenFiles}
 }
 
 // uses reports whether any share is reached over a protocol, which is when

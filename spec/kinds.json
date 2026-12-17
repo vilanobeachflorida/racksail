@@ -35621,6 +35621,10 @@
                 ],
                 "type": "string"
               },
+              "openFiles": {
+                "description": "Whether everything that runs on the server may read and change its files, whichever user it runs as, as on an Unraid server",
+                "type": "boolean"
+              },
               "protocols": {
                 "description": "How it is shared: smb, nfs or webdav",
                 "items": {
@@ -44638,6 +44642,10 @@
           "nfs": {
             "advanced": true
           },
+          "openFiles": {
+            "advanced": true,
+            "createOnly": true
+          },
           "pool": {
             "createOnly": true
           },
@@ -44849,6 +44857,10 @@
           "nfs": {
             "$ref": "#/$defs/SharesNFSSettings",
             "description": "Who may mount the share over NFS"
+          },
+          "openFiles": {
+            "description": "Whether everything that runs on this server may read and change the share's files, whichever user it runs as, as on an Unraid server, so apps that came from one go on using them: files taken in place keep their owners, and new ones belong to the group users. Who reaches the share over the network stays as its access says. Set when the share is made, and only for the server's own",
+            "type": "boolean"
           },
           "pool": {
             "description": "The storage pool the share's data is kept in; the default pool when left out",
@@ -47446,6 +47458,10 @@
           "fileOwner": {
             "$ref": "#/$defs/Owner",
             "description": "The user and group that own the volume's top directory; root when empty"
+          },
+          "keepOwner": {
+            "description": "Whether a directory that becomes the volume as it is keeps its own owner and permissions too",
+            "type": "boolean"
           },
           "kept": {
             "description": "Whether the volume's owner is gone and its data was kept",

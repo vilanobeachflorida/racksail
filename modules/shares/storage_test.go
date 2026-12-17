@@ -319,3 +319,94 @@ func TestInPlaceWithTheStorageModule(t *testing.T) {
 		t.Errorf("the share's file: %+v, %v", info, err)
 	}
 }
+
+// An open share taken in place, as an Unraid server's are, keeps its files
+// and its folder as they came, whatever is changed about it later, so the
+// apps that came along still reach them.
+func TestOpenInPlaceWithTheStorageModule(t *testing.T) {
+	ctx := context.Background()
+	e, m := withStorage(t)
+	dir := "/mnt/racksail/tank/media"
+	files := e.Machine.Backend().Files
+	theirs := system.Owner{User: "nobody", Group: "users"}
+	if err := files.Mkdir(ctx, dir, 0o775, theirs); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, dir+"/film.mkv", []byte("frames"), 0o644, theirs); err != nil {
+		t.Fatal(err)
+	}
+	req := capabilities.ArchiveImport{
+		Scope: store.ServerScope(), Source: capabilities.ArchiveSource{Product: "unraid"},
+		Items: []capabilities.ArchiveItem{{Type: capabilities.ItemShare, Key: shareKey("media"), Title: "media",
+			Share: &capabilities.ShareItem{Name: "media", Protocols: []string{"smb"}, OpenFiles: true},
+			Data:  []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}},
+		}},
+		Data: []capabilities.ImportData{{Item: shareKey("media"), Name: "files", Type: capabilities.ContentFiles,
+			Format: capabilities.FormatTar, Path: dir, Unpacked: true, InPlace: true}},
+	}
+	plan, err := (&archive{m: m}).Import(ctx, e.Store, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Changes) != 2 || len(plan.Steps) != 0 {
+		t.Fatalf("the import = %+v", plan)
+	}
+	e.MustApply(t, changeset.Request{Title: "Import media", Changes: plan.Changes})
+	e.Settle(t)
+	id := plan.IDs[shareKey("media")]
+	s, err := Share.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Status.Phase != store.PhaseReady || s.Status.Path != dir || !s.Spec.OpenFiles {
+		t.Fatalf("the share is %+v %+v", s.Spec, s.Status)
+	}
+	s.Spec.Description = "Films"
+	raw, err := json.Marshal(s.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Describe media", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Share.Name(), ID: id, Spec: raw}}})
+	vols, err := m.storage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := vols.Volumes(ctx, e.Store, id)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("the share's volumes: %+v, %v", list, err)
+	}
+	for _, r := range []store.ID{id, list[0].ID} {
+		if err := e.Runner.Reconcile(ctx, r, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.Settle(t)
+	for p, want := range map[string]string{dir: "-rwxrwxr-x", dir + "/film.mkv": "-rw-r--r--"} {
+		info, err := files.Stat(ctx, p)
+		if err != nil || info.Owner != theirs.User || info.Group != theirs.Group || info.Perm().String() != want {
+			t.Errorf("%s is %s:%s %s, want %s:%s %s: %v", p, info.Owner, info.Group, info.Perm(), theirs.User, theirs.Group, want, err)
+		}
+	}
+	// Copies are given to the same group, for everyone on the server.
+	staged := "/var/lib/racksail/migrations/media"
+	if err := files.Mkdir(ctx, "/var/lib/racksail/migrations", 0o750, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{staged, staged + "/shows"} {
+		if err := files.Mkdir(ctx, d, 0o700, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.WriteFile(ctx, staged+"/shows/one.mkv", []byte("one"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportShareFiles.Call(ctx, e.Agent, ImportShareInput{Path: dir, From: staged, Unpacked: true, Open: true}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{dir + "/shows": "-rwxrwxrwx", dir + "/shows/one.mkv": "-rw-rw-rw-"} {
+		info, err := files.Stat(ctx, p)
+		if err != nil || info.Group != openGroup || info.Perm().String() != want {
+			t.Errorf("the copied %s is %s:%s %s, want the group %s and %s: %v", p, info.Owner, info.Group, info.Perm(), openGroup, want, err)
+		}
+	}
+}

@@ -11,6 +11,7 @@
   "shares.access.title": "Who may use it",
   "shares.access.manage": "Share users and groups",
   "shares.access.nobody": "Nobody may use this share yet. Give share users or groups access, or let guests in.",
+  "shares.access.open": "Every app on this server may read and change the files too, whoever it runs as, as on the Unraid server they came from.",
   "shares.access.user": "{name}",
   "shares.access.group": "Everyone in {name}",
   "shares.list.title": "Shares",

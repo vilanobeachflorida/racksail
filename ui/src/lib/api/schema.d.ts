@@ -48950,6 +48950,8 @@ export interface components {
              * @example media
              */
             name: string;
+            /** @description Whether everything that runs on the server may read and change its files, whichever user it runs as, as on an Unraid server */
+            openFiles?: boolean;
             /** @description How it is shared: smb, nfs or webdav */
             protocols?: string[] | null;
             /** @description Whether nobody may write to it */
@@ -49287,6 +49289,8 @@ export interface components {
             name: string;
             /** @description Who may mount the share over NFS */
             nfs?: components["schemas"]["SharesNFSSettings"];
+            /** @description Whether everything that runs on this server may read and change the share's files, whichever user it runs as, as on an Unraid server, so apps that came from one go on using them: files taken in place keep their owners, and new ones belong to the group users. Who reaches the share over the network stays as its access says. Set when the share is made, and only for the server's own */
+            openFiles?: boolean;
             /** @description The storage pool the share's data is kept in; the default pool when left out */
             pool?: string;
             /** @description How the share is reached */
@@ -51017,6 +51021,8 @@ export interface components {
             existing?: string;
             /** @description The user and group that own the volume's top directory; root when empty */
             fileOwner?: components["schemas"]["Owner"];
+            /** @description Whether a directory that becomes the volume as it is keeps its own owner and permissions too */
+            keepOwner?: boolean;
             /** @description Whether the volume's owner is gone and its data was kept */
             kept?: boolean;
             /** @description The resource the kept volume was made for */

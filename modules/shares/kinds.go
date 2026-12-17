@@ -168,6 +168,7 @@ var Share = store.Define[ShareSpec, ShareStatus](store.KindInfo{
 			"access.group":         {Widget: "resource", Kind: "shares.group"},
 			"timeMachine.maxBytes": {Widget: "size", Advanced: true},
 			"nfs":                  {Advanced: true},
+			"openFiles":            {CreateOnly: true, Advanced: true},
 		},
 	},
 }).WithDefaults(defaultShare).WithValidator(validateShare)
@@ -237,6 +238,13 @@ func validateShare(ctx context.Context, obj, old *store.Object[ShareSpec, ShareS
 	fields := checkShare(obj.Spec)
 	if old != nil && old.Spec.Pool != obj.Spec.Pool {
 		fields = append(fields, i18n.Field("spec.pool", i18n.ErrImmutable))
+	}
+	switch {
+	case old != nil && old.Spec.OpenFiles != obj.Spec.OpenFiles:
+		// Its files would have to change hands with it.
+		fields = append(fields, i18n.Field("spec.openFiles", i18n.ErrImmutable))
+	case obj.Scope.Level == store.ScopeAccount && obj.Spec.OpenFiles:
+		fields = append(fields, i18n.Field("spec.openFiles", i18n.ErrBadValue, "reason", "only the server's own shares are open to everything on the server"))
 	}
 	if obj.Scope.Level == store.ScopeAccount && obj.Spec.Protocols.NFS {
 		fields = append(fields, i18n.Field("spec.protocols", ErrNFSAccount))

@@ -236,7 +236,7 @@ func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 		key := shareKey(s.Spec.Name)
 		item := &capabilities.ShareItem{
 			Name: s.Spec.Name, Protocols: protocolNames(s.Spec.Protocols), ReadOnly: s.Spec.ReadOnly,
-			Guest: s.Spec.guest() != GuestOff, TimeMachine: s.Spec.TimeMachine.Enabled,
+			Guest: s.Spec.guest() != GuestOff, TimeMachine: s.Spec.TimeMachine.Enabled, OpenFiles: s.Spec.OpenFiles,
 		}
 		for _, g := range s.Spec.Access {
 			switch {
@@ -438,7 +438,8 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 			}
 			name = freeName(name, 64, func(n string) bool { return takenShares[strings.ToLower(n)] })
 			takenShares[strings.ToLower(name)] = true
-			spec := ShareSpec{Name: name, ReadOnly: si.ReadOnly, Guest: GuestOff}
+			// Only the server's own shares are open to its apps.
+			spec := ShareSpec{Name: name, ReadOnly: si.ReadOnly, Guest: GuestOff, OpenFiles: si.OpenFiles && req.Scope.Level == store.ScopeServer}
 			for _, p := range si.Protocols {
 				switch p {
 				case "smb":
@@ -537,6 +538,8 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 			case frozen:
 				// Files on a read-only pool can't be given to the shares'
 				// group; people with access read them as they are.
+			case data.InPlace && spec.OpenFiles:
+				// Everything on the server may use them as they are.
 			case data.InPlace:
 				// The data stays where it is; the share reaches it there once
 				// its files belong to the shares' group.
@@ -545,7 +548,7 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 				// The share's own change asks the storage module for the
 				// volume; asking here only said where it will be.
 				plan.Steps = append(plan.Steps, ImportShareFiles.Titled("Put the files of "+name+" in place", ImportShareInput{
-					Path: vol.Volume.Path, From: data.Path, Unpacked: data.Unpacked,
+					Path: vol.Volume.Path, From: data.Path, Unpacked: data.Unpacked, Open: spec.OpenFiles,
 				}))
 			}
 		}
@@ -687,6 +690,7 @@ type ImportShareInput struct {
 	// From is a .tar.gz, or a directory when Unpacked.
 	From     string `json:"from" doc:"The archive file, or the directory of files when unpacked"`
 	Unpacked bool   `json:"unpacked,omitempty" doc:"Whether From is a directory of the files"`
+	Open     bool   `json:"open,omitempty" doc:"Whether everything on the server may read and change the files, as a share whose files are open to its apps has them"`
 }
 
 // Validate implements agent.Input.
@@ -700,8 +704,12 @@ func (in ImportShareInput) Validate() error {
 	return nil
 }
 
-// shareFiles owns what is put into a share.
-var shareFiles = system.Owner{User: "root", Group: sharesGroup}
+// shareFiles owns what is put into a share, and openFiles what is put into
+// an open one (ShareSpec.OpenFiles).
+var (
+	shareFiles = system.Owner{User: "root", Group: sharesGroup}
+	openFiles  = system.Owner{User: "root", Group: openGroup}
+)
 
 // ImportShareFiles unpacks a share's files from an archive, or copies them
 // from a migration's staging, into the share's directory.
@@ -709,7 +717,7 @@ var ImportShareFiles = agent.Register(agent.Def[ImportShareInput, agent.Result]{
 	Name:    "shares.ImportShareFiles",
 	Summary: "Put a share's imported files in place",
 	Description: "Unpacks a share's files from an archive, or copies them from a migration's staging, into the share's directory, " +
-		"in the shares' group, never following a link out of either.",
+		"in the shares' group, or open to everything on the server for a share whose files are, never following a link out of either.",
 	Effects: func(in ImportShareInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "unpack", Target: in.Path, Source: in.From}}
 	},
@@ -730,7 +738,7 @@ var ImportShareFiles = agent.Register(agent.Def[ImportShareInput, agent.Result]{
 			}
 			for _, e := range entries {
 				name := path.Base(e.Path)
-				if err := copyTree(ctx, from, to, path.Join(in.From, name), path.Join(in.Path, name)); err != nil {
+				if err := copyTree(ctx, from, to, path.Join(in.From, name), path.Join(in.Path, name), in.Open); err != nil {
 					return agent.Result{}, err
 				}
 			}
@@ -751,8 +759,12 @@ var ImportShareFiles = agent.Register(agent.Def[ImportShareInput, agent.Result]{
 			return agent.Result{}, err
 		}
 		defer tree.Remove(tmp)
+		owner := shareFiles
+		if in.Open {
+			owner = openFiles
+		}
 		// The archive holds what is in the share's directory.
-		if _, err := system.Unpack(ctx, tree, system.UnpackSpec{Archive: tmp, Dest: path.Base(in.Path), Format: system.FormatTarGz, Owner: shareFiles, Merge: true}); err != nil {
+		if _, err := system.Unpack(ctx, tree, system.UnpackSpec{Archive: tmp, Dest: path.Base(in.Path), Format: system.FormatTarGz, Owner: owner, Merge: true}); err != nil {
 			return agent.Result{}, err
 		}
 		return agent.Changed(effect), nil
@@ -760,17 +772,21 @@ var ImportShareFiles = agent.Register(agent.Def[ImportShareInput, agent.Result]{
 })
 
 // copyTree copies a directory from one view to another, without following
-// links, into the shares' group.
-func copyTree(ctx context.Context, from, to system.Files, src, dst string) error {
+// links, into the shares' group, or open to everything on the server.
+func copyTree(ctx context.Context, from, to system.Files, src, dst string, open bool) error {
 	info, err := from.Stat(ctx, src)
 	if err != nil {
 		return err
+	}
+	owner, dirMode, fileMode := shareFiles, fs.FileMode(0o770), (info.Perm()&0o770)|0o660
+	if open {
+		owner, dirMode, fileMode = openFiles, 0o777, info.Perm()|0o666
 	}
 	switch {
 	case info.IsSymlink():
 		return to.Symlink(ctx, info.Target, dst)
 	case info.IsDir():
-		if err := to.Mkdir(ctx, dst, 0o770, shareFiles); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
+		if err := to.Mkdir(ctx, dst, dirMode, owner); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
 			return err
 		}
 		entries, err := from.ReadDir(ctx, src)
@@ -779,7 +795,7 @@ func copyTree(ctx context.Context, from, to system.Files, src, dst string) error
 		}
 		for _, e := range entries {
 			name := path.Base(e.Path)
-			if err := copyTree(ctx, from, to, path.Join(src, name), path.Join(dst, name)); err != nil {
+			if err := copyTree(ctx, from, to, path.Join(src, name), path.Join(dst, name), open); err != nil {
 				return err
 			}
 		}
@@ -790,7 +806,7 @@ func copyTree(ctx context.Context, from, to system.Files, src, dst string) error
 			return err
 		}
 		defer r.Close()
-		return to.WriteFrom(ctx, dst, r, (info.Perm()&0o770)|0o660, shareFiles)
+		return to.WriteFrom(ctx, dst, r, fileMode, owner)
 	}
 	return nil
 }

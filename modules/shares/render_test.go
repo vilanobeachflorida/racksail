@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -151,6 +152,41 @@ func TestRenderSambaWriters(t *testing.T) {
 	}
 }
 
+// An open share's files are its server's apps' too, whichever user they run
+// as, as on an Unraid server: what comes over the network is made in the
+// group its apps run in, for everyone to read and change. Every other share
+// keeps its files to the shares' group.
+func TestOpenShare(t *testing.T) {
+	media := sambaShare{Name: "media", Path: "/mnt/racksail/array/media", Write: []string{unixUser("jo")}, Open: true}
+	docs := sambaShare{Name: "docs", Path: tankShares + "share_docs/data", Write: []string{unixUser("jo")}}
+	conf := renderSamba(sambaConfig{Shares: []sambaShare{media, docs}})
+	for name, want := range map[string][3]string{"media": {"users", "0666", "0777"}, "docs": {sharesGroup, "0660", "0770"}} {
+		got := sambaSettings(string(conf), name)
+		for key, v := range map[string]string{"force group": want[0], "create mask": want[1], "force create mode": want[1], "directory mask": want[2], "force directory mode": want[2]} {
+			if got[key] != v {
+				t.Errorf("%s: %s = %q, want %q", name, key, got[key], v)
+			}
+		}
+	}
+	if err := (SambaConfigInput{Config: conf}).Validate(); err != nil {
+		t.Errorf("the agent refuses the module's own render: %v", err)
+	}
+	export := nfsExport{ID: "share_01k7000000000000000000000002", Path: media.Path, Clients: []NFSClient{{Network: "192.168.1.0/24"}}, Open: true}
+	if out := string(renderExport(export, 998)); !strings.Contains(out, "all_squash,anonuid=99,anongid=100,") {
+		t.Errorf("an open share's clients don't act as Unraid's nobody:\n%s", out)
+	}
+	for _, open := range []bool{false, true} {
+		units, err := webdavUnitFiles(system.PackagedRacksail, open)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[bool]string{false: "UMask=0007", true: "UMask=0000"}[open]
+		if !slices.ContainsFunc(webdavUnits, func(name string) bool { return strings.Contains(string(units[name]), "\n"+want+"\n") }) {
+			t.Errorf("with open shares %v, no unit of the WebDAV server has %s", open, want)
+		}
+	}
+}
+
 // A description ending in a backslash would continue onto the next line,
 // which would make a hidden share browsable.
 func TestRenderSambaTrailingBackslash(t *testing.T) {
@@ -242,7 +278,7 @@ func TestRenderWebDAV(t *testing.T) {
 	if n := strings.Count(string(conf), "\n    AuthzSendForbiddenOnFailure On\n"); n != len(shares) {
 		t.Errorf("%d of %d shares answer the share users they refuse with 403", n, len(shares))
 	}
-	units, err := webdavUnitFiles(system.PackagedRacksail)
+	units, err := webdavUnitFiles(system.PackagedRacksail, false)
 	if err != nil {
 		t.Fatal(err)
 	}

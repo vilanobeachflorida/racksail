@@ -855,6 +855,9 @@ type VolumeSpec struct {
 	// Existing is a directory of the pool that becomes the volume as it
 	// is, as data an import takes in place.
 	Existing string `json:"existing,omitempty" doc:"A directory of the pool that becomes the volume as it is, with its data"`
+	// KeepOwner leaves an Existing directory's own owner and permissions
+	// rather than giving it FileOwner and Mode.
+	KeepOwner bool `json:"keepOwner,omitempty" doc:"Whether a directory that becomes the volume as it is keeps its own owner and permissions too"`
 	// Kept marks a volume whose owner is gone and whose data was kept: it
 	// stays, out of reach of what used it, until someone deletes it.
 	Kept bool `json:"kept,omitempty" doc:"Whether the volume's owner is gone and its data was kept"`

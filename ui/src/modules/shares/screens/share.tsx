@@ -412,6 +412,11 @@ function Access({ share }: { share: Share }) {
           {intl.formatMessage(m("shares.yesNo"), { value: String(Boolean(share.spec.hidden)) })}
         </Fact>
       </dl>
+      {share.spec.openFiles ? (
+        <p className="text-sm text-muted-foreground">
+          {intl.formatMessage(m("shares.access.open"))}
+        </p>
+      ) : null}
     </Section>
   );
 }

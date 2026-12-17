@@ -425,6 +425,16 @@ describe("a share's screen", () => {
     ).toBeInTheDocument();
   });
 
+  it("says that the server's apps may use the files of a share from an Unraid server", async () => {
+    show(`/shares/shares/${media.id}`, {
+      [`GET /api/v1/shares/shares/${media.id}`]: () =>
+        json({ ...media, spec: { ...media.spec, openFiles: true } }),
+    });
+    expect(
+      await screen.findByText(/^Every app on this server may read and change the files too/),
+    ).toBeVisible();
+  });
+
   it("says nothing of groups while every NFS client's users act as the guest", async () => {
     show(`/shares/shares/${media.id}`, {
       [`GET /api/v1/shares/shares/${media.id}`]: () =>
@@ -678,6 +688,8 @@ describe("adding a share", () => {
 
   it("changes a share from its settings, against the revision it read", async () => {
     const { sent } = show(`/shares/shares/${media.id}/edit`, {
+      [`GET /api/v1/shares/shares/${media.id}`]: () =>
+        json({ ...media, spec: { ...media.spec, openFiles: true } }),
       [`PUT /api/v1/shares/shares/${media.id}`]: () =>
         json(changeSet({ id: "chg_edit", title: "Change Media" })),
     });
@@ -692,7 +704,8 @@ describe("adding a share", () => {
     expect(sentRequest.search).toContain("dryRun=true");
     expect(sentRequest.body).toMatchObject({
       revision: media.revision,
-      spec: { name: "Media", readOnly: true, quotaBytes: 100 * GiB },
+      // What the form doesn't show goes back as it was.
+      spec: { name: "Media", readOnly: true, quotaBytes: 100 * GiB, openFiles: true },
     });
   });
 

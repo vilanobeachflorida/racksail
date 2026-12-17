@@ -17,6 +17,13 @@ func TestVolumeRequest(t *testing.T) {
 	if req.FileOwner.Group != sharesGroup || req.Mode != 0o770 {
 		t.Errorf("the share's directory = %+v %o; it must keep what is made in it the shares group's, and nobody else's", req.FileOwner, req.Mode)
 	}
+	if req.KeepOwner {
+		t.Error("the share's directory keeps its owner, so the shares' group can't open it")
+	}
+	open := volumeRequest(owner, ShareSpec{Name: "Media", Pool: pool, OpenFiles: true})
+	if open.FileOwner.Group != openGroup || open.Mode != 0o777 || !open.KeepOwner {
+		t.Errorf("an open share's directory = %+v %o, kept as it is when taken in place: %v", open.FileOwner, open.Mode, open.KeepOwner)
+	}
 }
 
 func TestShareAddresses(t *testing.T) {

@@ -526,6 +526,9 @@ type ShareItem struct {
 	Users       map[string]string `json:"users,omitempty" doc:"Who may reach it, read or write, by the key of their share user item"`
 	Groups      map[string]string `json:"groups,omitempty" doc:"The groups whose members may reach it, read or write, by the key of their share group item"`
 	TimeMachine bool              `json:"timeMachine,omitempty" doc:"Whether Macs back up to it"`
+	// OpenFiles says the files are open to the server's apps, whichever
+	// user they run as, as an Unraid server's are.
+	OpenFiles bool `json:"openFiles,omitempty" doc:"Whether everything that runs on the server may read and change its files, whichever user it runs as, as on an Unraid server"`
 }
 
 // AppItem is a container app, whose volumes are its app-data data.

@@ -85,6 +85,11 @@ interface FormState {
   schedule: Schedule;
   keep: string;
   clients: Client[];
+  /**
+   * Whether the server's apps may use the files too, which is settled when
+   * the share is made, as a migration does, so the form only passes it on.
+   */
+  openFiles: boolean;
 }
 
 const blank: FormState = {
@@ -108,6 +113,7 @@ const blank: FormState = {
   schedule: "daily",
   keep: "14",
   clients: [],
+  openFiles: false,
 };
 
 /** The form's state of a share there is. */
@@ -143,6 +149,7 @@ function fromShare(share: Share): FormState {
       readOnly: Boolean(c.readOnly),
       squash: (c.squash as Squash | undefined) || "all",
     })),
+    openFiles: Boolean(s.openFiles),
   };
 }
 
@@ -191,6 +198,7 @@ function toSpec(f: FormState): ShareSpec {
             }))
         : [],
     },
+    ...(f.openFiles ? { openFiles: true } : {}),
   } as ShareSpec;
 }
 

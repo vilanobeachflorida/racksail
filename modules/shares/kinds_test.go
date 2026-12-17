@@ -56,6 +56,15 @@ func TestValidateShare(t *testing.T) {
 	if got := invalidPaths(t, validateShare(ctx, moved, old)); len(got) != 1 || got[0] != "spec.pool" {
 		t.Errorf("moving a share to another pool: %v", got)
 	}
+	opened := &store.Object[ShareSpec, ShareStatus]{Spec: old.Spec}
+	opened.Spec.OpenFiles = true
+	if got := invalidPaths(t, validateShare(ctx, opened, old)); len(got) != 1 || got[0] != "spec.openFiles" {
+		t.Errorf("opening the files of a share that is there: %v", got)
+	}
+	opened.Scope = store.Scope{Level: store.ScopeAccount, ID: store.NewID("acct")}
+	if got := invalidPaths(t, validateShare(ctx, opened, nil)); len(got) != 1 || got[0] != "spec.openFiles" {
+		t.Errorf("an account's share open to everything on the server: %v", got)
+	}
 }
 
 // A share whose settings name a field it doesn't have, as days for the

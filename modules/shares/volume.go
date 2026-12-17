@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
-	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // volumeName is what a share calls the volume that holds its data.
@@ -17,14 +16,18 @@ const webdavPublication = "webdav"
 // volumeRequest asks the storage module for a share's volume: in the pool
 // the share names, with its quota, and its directory belonging to the
 // shares' group, which everything that writes to shares acts with, and to
-// nobody else on the server.
+// nobody else on the server. An open share's is open to the server's apps
+// too, and one taken in place stays as it is.
 func volumeRequest(owner capabilities.Owner, s ShareSpec) capabilities.VolumeRequest {
-	return capabilities.VolumeRequest{
+	req := capabilities.VolumeRequest{
 		Owner: owner, Name: volumeName, Purpose: capabilities.VolumeShare,
 		Pool: s.Pool, QuotaBytes: s.QuotaBytes,
-		FileOwner: system.Owner{User: "root", Group: sharesGroup},
-		Mode:      0o770,
+		FileOwner: shareFiles, Mode: 0o770,
 	}
+	if s.OpenFiles {
+		req.FileOwner, req.Mode, req.KeepOwner = openFiles, 0o777, true
+	}
+	return req
 }
 
 // addresses are where clients reach a share, for its status.

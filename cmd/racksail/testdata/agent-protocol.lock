@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 4.3.0
+version 4.4.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -140,7 +140,7 @@ POST /v1/ops/GetMetrics out system! system.collectedAt! system.cpu! system.cpu.i
 POST /v1/ops/GetNetworkChange in ?Racksail-Owner ?check
 POST /v1/ops/GetNetworkChange out last last.fingerprint last.outcome! last.time! last.undone pending pending.deadline! pending.fingerprint pending.token!
 POST /v1/ops/GetNetworkState in ?Racksail-Owner ?check
-POST /v1/ops/GetNetworkState out hostname! interfaces! interfaces[].addresses interfaces[].addresses[].cidr! interfaces[].addresses[].dynamic interfaces[].addresses[].scope interfaces[].carrier! interfaces[].index! interfaces[].mac interfaces[].master interfaces[].mtu! interfaces[].name! interfaces[].networkFile interfaces[].setupState interfaces[].speedMbps interfaces[].type! interfaces[].up! routes! routes[].destination! routes[].gateway routes[].interface routes[].metric routes[].table
+POST /v1/ops/GetNetworkState out hostname! interfaces! interfaces[].addresses interfaces[].addresses[].cidr! interfaces[].addresses[].dynamic interfaces[].addresses[].scope interfaces[].carrier! interfaces[].iaid interfaces[].index! interfaces[].mac interfaces[].master interfaces[].mtu! interfaces[].name! interfaces[].networkFile interfaces[].setupState interfaces[].speedMbps interfaces[].type! interfaces[].up! routes! routes[].destination! routes[].gateway routes[].interface routes[].metric routes[].table
 POST /v1/ops/GetUplinkChange in ?Racksail-Owner ?check
 POST /v1/ops/GetUplinkChange out last last.by last.outcome! last.time! last.token! last.undone pending pending.by pending.deadline! pending.summary pending.token!
 POST /v1/ops/GoBackToImage in ?Racksail-Owner ?check
@@ -847,7 +847,7 @@ POST /v1/ops/shares.AdoptShareFiles in ?Racksail-Owner ?check path!
 POST /v1/ops/shares.AdoptShareFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! files!
 POST /v1/ops/shares.ApplyBonjour in ?Racksail-Owner ?check timeMachine
 POST /v1/ops/shares.ApplyBonjour out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
-POST /v1/ops/shares.ApplyExport in ?Racksail-Owner ?check clients! clients[].network! clients[].readOnly clients[].squash path! readOnly share!
+POST /v1/ops/shares.ApplyExport in ?Racksail-Owner ?check clients! clients[].network! clients[].readOnly clients[].squash open path! readOnly share!
 POST /v1/ops/shares.ApplyExport out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! groupId waiting
 POST /v1/ops/shares.ApplySamba in ?Racksail-Owner ?check config!
 POST /v1/ops/shares.ApplySamba out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
@@ -879,7 +879,7 @@ POST /v1/ops/shares.EnsureWebDAVUser in ?Racksail-Owner ?check disabled password
 POST /v1/ops/shares.EnsureWebDAVUser out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! lockedUntil
 POST /v1/ops/shares.EnsureWebDAVUsers in ?Racksail-Owner ?check users! users[].disabled users[].password users[].setPassword users[].user!
 POST /v1/ops/shares.EnsureWebDAVUsers out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
-POST /v1/ops/shares.ImportShareFiles in ?Racksail-Owner ?check from! path! unpacked
+POST /v1/ops/shares.ImportShareFiles in ?Racksail-Owner ?check from! open path! unpacked
 POST /v1/ops/shares.ImportShareFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/shares.InspectShare in ?Racksail-Owner ?check dataset path!
 POST /v1/ops/shares.InspectShare out exists! hostname recycleBytes recycleFiles snapshots

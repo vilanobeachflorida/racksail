@@ -154,7 +154,12 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		units, err := webdavUnitFiles(req.Facts.Racksail())
+		open := slices.ContainsFunc(w.Shares, func(s shareView) bool { return s.Spec.Protocols.WebDAV && s.Spec.OpenFiles })
+		groups := []string{sharesGroup}
+		if open {
+			groups = append(groups, openGroup)
+		}
+		units, err := webdavUnitFiles(req.Facts.Racksail(), open)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -167,7 +172,7 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 			StopServices.Titled("Keep the Apache Debian starts stopped", UnitsInput{Units: []string{apacheUnit, apacheCleanUnit}}),
 			sharesGroupStep(),
 			agent.EnsureUser.Titled("Make the WebDAV server's user", agent.EnsureUserInput{
-				Name: webdavUser, System: true, Locked: true, Home: "/nonexistent", Groups: []string{sharesGroup},
+				Name: webdavUser, System: true, Locked: true, Home: "/nonexistent", Groups: groups,
 				Comment: "Racksail WebDAV",
 			}),
 			ApplyWebDAV.Titled("Write the WebDAV server's configuration", WebDAVConfigInput{Config: renderWebDAV(w.webdav())}),
@@ -278,7 +283,7 @@ func (r *shareReconciler) Plan(ctx context.Context, obj *store.Object[ShareSpec,
 	if self.Spec.Protocols.NFS && self.Path != "" && len(self.Spec.NFS.Clients) > 0 {
 		e := self.export()
 		steps = append(steps, ApplyExport.Titled("Export the share over NFS", ExportInput{
-			Share: e.ID, Path: e.Path, ReadOnly: e.ReadOnly, Clients: e.Clients,
+			Share: e.ID, Path: e.Path, ReadOnly: e.ReadOnly, Clients: e.Clients, Open: e.Open,
 		}))
 	} else {
 		steps = append(steps, RemoveExport.Step(ref))

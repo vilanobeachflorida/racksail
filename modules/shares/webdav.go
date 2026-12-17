@@ -280,8 +280,14 @@ func renderWebDAVGroups(groups []WebDAVGroup) []byte {
 // connects to, the wake proxy, which the server's racksail executable
 // runs, and Apache, sandboxed as the shares' group, writing files only
 // that group may change, and reaching the data disks' shares, which their
-// group's permissions keep it to.
-func webdavUnitFiles(binary string) (map[string][]byte, error) {
+// group's permissions keep it to. With an open share among them, what it
+// writes is open to everyone on the server, and a share that isn't open
+// keeps them out of its files by its own directory.
+func webdavUnitFiles(binary string, open bool) (map[string][]byte, error) {
+	umask := "0007"
+	if open {
+		umask = "0000"
+	}
 	app := system.ServiceSpec{
 		Description:      "Apache serving the shares over WebDAV",
 		ExecStart:        []string{apacheBinary, "-f", webdavConf, "-D", "FOREGROUND"},
@@ -291,7 +297,7 @@ func webdavUnitFiles(binary string) (map[string][]byte, error) {
 		Restart:          "on-failure",
 		RestartDelay:     2 * time.Second,
 		SyslogIdentifier: webdavBase,
-		UMask:            "0007",
+		UMask:            umask,
 		Sandbox: &system.Sandbox{
 			User: webdavUser, Group: sharesGroup, BindPaths: []string{system.DataDisksDir},
 			SocketBindAllow: []string{"tcp:" + strconv.Itoa(webdavPort)},
