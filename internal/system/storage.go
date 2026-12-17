@@ -291,4 +291,8 @@ type FormatSpec struct {
 	Label   string   `json:"label,omitempty"`
 	// Profiles apply to btrfs.
 	Profiles BtrfsProfiles `json:"profiles,omitzero"`
+	// OneFile is for a filesystem that only keeps one large file, such as a
+	// parity disk's. It leaves out what xfs and ext4 set aside for anything
+	// else, which takes 155 GB of an 8 TB disk with xfs.
+	OneFile bool `json:"oneFile,omitempty"`
 }

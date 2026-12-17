@@ -57,6 +57,42 @@ type Runtime struct {
 	// driftMu guards drift, what the last periodic check found.
 	driftMu sync.Mutex
 	drift   map[string]Drift
+
+	// parityMu guards parity, what SnapRAID last said of each pool's.
+	parityMu sync.Mutex
+	parity   map[string]parityAnswer
+}
+
+// parityAnswer is what SnapRAID said of a pool's parity at a time, and the
+// content files it said it of.
+type parityAnswer struct {
+	content string
+	at      time.Time
+	report  ParityReport
+}
+
+// lastParity is what SnapRAID last said of a pool's parity, when its
+// content files are still the ones it said it of. The age of the oldest
+// check goes up by the days since.
+func (rt *Runtime) lastParity(pool, content string) (ParityReport, bool) {
+	rt.parityMu.Lock()
+	defer rt.parityMu.Unlock()
+	a, ok := rt.parity[pool]
+	if !ok || a.content != content {
+		return ParityReport{}, false
+	}
+	r := a.report
+	if r.ScrubbedPercent > 0 {
+		r.OldestScrubDays += int(rt.now().Sub(a.at) / (24 * time.Hour))
+	}
+	return r, true
+}
+
+// rememberParity keeps what SnapRAID said of a pool's parity.
+func (rt *Runtime) rememberParity(pool, content string, r ParityReport) {
+	rt.parityMu.Lock()
+	defer rt.parityMu.Unlock()
+	rt.parity[pool] = parityAnswer{content: content, at: rt.now(), report: r}
 }
 
 // refusalEvery is how often a refused caller from one address is recorded;
@@ -149,7 +185,7 @@ func NewRuntime(backend *system.Backend, opts RuntimeOptions) *Runtime {
 		backend: backend, audit: opts.Audit, log: opts.Log, now: opts.Clock, dir: opts.StateDir,
 		driftEvery: opts.DriftInterval, rollbackRetry: opts.RollbackRetry,
 		reserved: map[int]time.Time{}, ledger: map[string]ledgerEntry{}, verified: map[string]time.Time{}, events: newEventHub(),
-		drift: map[string]Drift{},
+		drift: map[string]Drift{}, parity: map[string]parityAnswer{},
 	}
 }
 

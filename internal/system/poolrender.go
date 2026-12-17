@@ -570,8 +570,12 @@ type ParitySchedule struct {
 	// Mounts are the mount points of the pool's disks, which the runs bind
 	// to and are kept to.
 	Mounts []string
-	Sync   Schedule
-	Scrub  Schedule
+	// Program is the racksail executable, whose parity-run command runs
+	// SnapRAID and tells files that changed meanwhile from what went wrong.
+	// Without one the runs are SnapRAID's own.
+	Program string
+	Sync    Schedule
+	Scrub   Schedule
 	// ScrubPercent is how much of the array a scrub reads, and
 	// ScrubOlderThanDays how old a block's last check must be.
 	ScrubPercent       int
@@ -597,6 +601,9 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 	if err := checkMounts(s.Mounts); err != nil {
 		return nil, err
 	}
+	if s.Program != "" && !slices.Contains(RacksailBinaries, s.Program) {
+		return nil, fmt.Errorf("the racksail executable %q: %w", s.Program, ErrInvalid)
+	}
 	if s.ScrubPercent < 1 || s.ScrubPercent > 100 || s.ScrubOlderThanDays < 0 || s.ScrubOlderThanDays > 365 {
 		return nil, fmt.Errorf("scrub of %d%% of blocks older than %d days: %w", s.ScrubPercent, s.ScrubOlderThanDays, ErrInvalid)
 	}
@@ -612,7 +619,13 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 	for _, r := range runs {
 		// A sync and a scrub of one pool never run at once: one that starts
 		// while the other runs waits for it rather than stopping it.
-		out[SnapraidUnitName(s.Pool, r.run, "service")] = confinedService(r.title, s.Mounts, nil, []string{SnapraidConfigPath(s.Pool)}, snapraidCommand(s.Pool, r.args...))
+		command, env := snapraidCommand(s.Pool, r.args...), ""
+		if s.Program != "" {
+			command = strings.Join(append([]string{"/usr/bin/flock", SnapraidLockPath(s.Pool), s.Program, "parity-run", s.Pool, "--"}, r.args...), " ")
+			// Without a home, Racksail's program warns that it has none.
+			env = fmt.Sprintf("Environment=HOME=/root\nSuccessExitStatus=%d\n", SnapraidStopped)
+		}
+		out[SnapraidUnitName(s.Pool, r.run, "service")] = append(confinedService(r.title, s.Mounts, nil, []string{SnapraidConfigPath(s.Pool)}, command), env...)
 		var timer bytes.Buffer
 		fmt.Fprintf(&timer, "[Unit]\nDescription=%s on schedule\n\n[Timer]\nOnCalendar=%s\nRandomizedDelaySec=10min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
 			r.title, r.sch.OnCalendar())

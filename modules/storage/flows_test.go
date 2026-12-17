@@ -83,6 +83,105 @@ func eventsOf(t *testing.T, e *modulestest.Env, typ string) []events.Event {
 	return list
 }
 
+// A file that is being downloaded while the parity is worked out is left to
+// the next sync: nothing has failed, the pool's parity counts as built and
+// it isn't started again with every look at the pool.
+func TestParityWhileAFileIsDownloaded(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, modulestest.Options{})
+	addDisks(t, e.Machine, hdd("sdc", "P0001", 8))
+	media := createPool(t, PoolSpec{Name: "media", Type: TypeParity, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
+	e.MustApply(t, changeset.Request{Title: "Media pool", Changes: []changeset.Change{media}})
+	const film = "/mnt/racksail/media.disk1/film.mkv"
+	files := e.Machine.Backend().Files
+	if err := files.WriteFile(ctx, film+".part", []byte("the beginning"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Parity", Changes: []changeset.Change{action(media.ID, Pool.Name(), "add_disk", AddDiskInput{Serial: "P0001", Role: RoleParity, Confirm: "P0001"})}})
+	syncs := func() (n int) {
+		for _, c := range e.Machine.Calls() {
+			if c.Area == "units" && c.Op == "queue" && c.Target == system.SnapraidUnitName("media", "sync", "service") {
+				n++
+			}
+		}
+		return n
+	}
+	for range 3 {
+		resync(t, e, media.ID)
+	}
+	p := getPool(t, e, media.ID)
+	if p.Status.Parity == nil || p.Status.Parity.Synced || !p.Status.ParityBuilt || p.Status.Health != HealthHealthy || len(p.Status.Problems) > 0 {
+		t.Errorf("with a file being downloaded: %+v, parity %+v", p.Status, p.Status.Parity)
+	}
+	if n := syncs(); n != 1 {
+		t.Errorf("the sync was started %d times, want once", n)
+	}
+	// The next one takes it up.
+	if err := files.Rename(ctx, film+".part", film); err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Sync", Changes: []changeset.Change{action(media.ID, Pool.Name(), "sync", nil)}})
+	resync(t, e, media.ID)
+	if p := getPool(t, e, media.ID); p.Status.Parity == nil || !p.Status.Parity.Synced {
+		t.Errorf("after the download: %+v", p.Status.Parity)
+	}
+	// A first sync takes a day for big disks, so whoever looks at the pool
+	// sees it run. The next one to look finds it done: it records that, and
+	// neither builds the parity again nor takes it for drift.
+	before := syncs()
+	p = getPool(t, e, media.ID)
+	p.Status.ParityBuilt = false
+	p.Status.Parity.Synced, p.Status.Parity.Built, p.Status.Parity.Sync = false, false, "running"
+	if err := store.SetStatus(ctx, e.Store, media.ID, p.Status); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := e.Runner.Resync(ctx, media.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p := getPool(t, e, media.ID); !p.Status.ParityBuilt {
+		t.Errorf("once the parity was built: %+v, parity %+v", p.Status, p.Status.Parity)
+	}
+	if n := syncs(); n != before {
+		t.Errorf("parity that was built is built again, %d times", n-before)
+	}
+	if n := e.Runner.Stats().Drift; n != 0 {
+		t.Errorf("%d reconciles were taken for drift", n)
+	}
+}
+
+// SnapRAID ends well when it is told to stop, as when its disks are mounted
+// again, having done part of its work: parity that is half built isn't taken
+// for parity, and the next look at the pool goes on with it.
+func TestParityBuildThatIsStopped(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, modulestest.Options{})
+	addDisks(t, e.Machine, hdd("sdc", "P0001", 8))
+	runs, stopped := 0, true
+	e.Machine.SetProgram("/usr/bin/flock", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		if runs++; stopped {
+			return system.Output{ExitCode: system.SnapraidStopped}, nil
+		}
+		return m.Backend().Exec.Run(ctx, system.Command{Path: cmd.Args[1], Args: cmd.Args[2:]})
+	})
+	media := createPool(t, PoolSpec{Name: "media", Type: TypeParity, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}, {Serial: "P0001", Role: RoleParity}}})
+	e.MustApply(t, changeset.Request{Title: "Media pool", Changes: []changeset.Change{media}})
+	p := getPool(t, e, media.ID)
+	if r := p.Status.Parity; runs != 1 || r == nil || r.Sync != "idle" || r.Built || p.Status.ParityBuilt {
+		t.Fatalf("after %d runs, the last of them stopped: %+v, parity %+v", runs, p.Status, r)
+	}
+	stopped = false
+	for range 2 {
+		if err := e.Runner.Resync(ctx, media.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p := getPool(t, e, media.ID); runs != 2 || !p.Status.ParityBuilt || p.Status.Parity == nil || !p.Status.Parity.Synced {
+		t.Errorf("after %d runs: %+v, parity %+v", runs, p.Status, p.Status.Parity)
+	}
+}
+
 func TestParityPoolWithCache(t *testing.T) {
 	e := newEnv(t, modulestest.Options{})
 	addDisks(t, e.Machine, hdd("sdc", "P0001", 8), system.Disk{Name: "nvme2n1", Model: "SIM SSD", Serial: "N0002", SizeBytes: 1e12, Transport: "nvme"})
@@ -655,6 +754,17 @@ func TestAdoptUnraidArray(t *testing.T) {
 	}
 	if err := b.Files.WriteFile(ctx, "/mnt/racksail/array.disk1/new", nil, 0o644, system.Owner{}); err != nil {
 		t.Fatalf("the writable pool refuses writes: %v", err)
+	}
+	// The parity disk is no larger than the largest data disk, whose parity
+	// needs all of it.
+	var formats []string
+	for _, c := range e.Machine.Calls() {
+		if c.Area == "disks" && strings.HasPrefix(c.Op, "format") {
+			formats = append(formats, c.Op)
+		}
+	}
+	if !slices.Equal(formats, []string{"format-one-file"}) {
+		t.Errorf("formatted %v, want the parity disk alone, for one file", formats)
 	}
 	if _, err := b.Files.Stat(ctx, "/mnt/racksail/array.parity/snapraid.parity"); err != nil {
 		t.Fatalf("no parity was built: %v", err)

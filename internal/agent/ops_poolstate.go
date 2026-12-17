@@ -23,6 +23,9 @@ type FilesystemInput struct {
 	// it again finds it there.
 	Label    string               `json:"label" doc:"The filesystem's label, which finds it again"`
 	Profiles system.BtrfsProfiles `json:"profiles,omitzero" doc:"Btrfs's data and metadata profiles"`
+	// OneFile is for a parity disk, which can be no larger than the disks it
+	// protects and has to take the parity of a full one.
+	OneFile bool `json:"oneFile,omitempty" doc:"Whether it only keeps one large file, such as parity, which then gets nearly all of the device"`
 }
 
 var fsLabelPattern = lazyregexp.New(`^[A-Za-z0-9_.-]{1,12}$`)
@@ -156,7 +159,9 @@ var EnsureFilesystem = Register(Def[FilesystemInput, Result]{
 				return Result{}, err
 			}
 		}
-		return Changed(effects...), env.System.Disks.Format(ctx, system.FormatSpec{Type: in.Type, Devices: in.Devices, Label: in.Label, Profiles: in.Profiles})
+		return Changed(effects...), env.System.Disks.Format(ctx, system.FormatSpec{
+			Type: in.Type, Devices: in.Devices, Label: in.Label, Profiles: in.Profiles, OneFile: in.OneFile,
+		})
 	},
 })
 

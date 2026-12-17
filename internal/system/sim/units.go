@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +21,8 @@ type unitRuntime struct {
 	sub      string
 	pid      int
 	since    time.Time
+	finished time.Time
+	exit     int
 	restarts int
 	// frozen says the unit's processes, and those of the units below it,
 	// are frozen.
@@ -105,7 +109,7 @@ func (m *Machine) unitState(name string) system.UnitState {
 	}
 	if rt, ok := m.units[name]; ok {
 		st.ActiveState, st.SubState, st.MainPID = rt.active, rt.sub, rt.pid
-		st.Restarts = rt.restarts
+		st.Restarts, st.FinishedAt, st.ExitStatus = rt.restarts, rt.finished, rt.exit
 		if rt.active == "active" {
 			st.ActiveSince = rt.since
 			st.FreezerState = "running"
@@ -308,6 +312,13 @@ func (m *Machine) runUnitProgram(ctx context.Context, unit string, cmds []system
 				}
 			}
 		}
+		var exit *system.ExitError
+		if content, _ := m.unitFile(unit); errors.As(err, &exit) && slices.Contains(strings.Fields(unitDirective(content, "SuccessExitStatus")), strconv.Itoa(exit.ExitCode)) {
+			if rt := m.units[unit]; rt != nil {
+				rt.exit = exit.ExitCode
+			}
+			err = nil
+		}
 		if err != nil {
 			if rt := m.units[unit]; rt != nil {
 				rt.active, rt.sub = "failed", "failed"
@@ -357,6 +368,7 @@ func (m *Machine) startUnit(name string) error {
 			if unitDirective(content, "RemainAfterExit") != "yes" {
 				rt.active, rt.sub = "inactive", "dead"
 			}
+			rt.finished, rt.exit = m.now(), 0
 			m.logSystemd(name, system.PriorityInfo, "Finished %s.", desc)
 			return nil
 		}

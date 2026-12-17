@@ -493,11 +493,17 @@ func (d *disks) Format(ctx context.Context, spec system.FormatSpec) error {
 		// The device has been wiped and checked by the operation, and mke2fs
 		// would otherwise stop to ask about whole-disk filesystems.
 		args = append(args, "-F")
+		if spec.OneFile {
+			args = append(args, "-m", "0", "-T", "largefile4")
+		}
 		if spec.Label != "" {
 			args = append(args, "-L", spec.Label)
 		}
 	case "xfs":
 		prog = progMkfsXfs
+		if spec.OneFile {
+			args = append(args, "-m", "reflink=0,rmapbt=0")
+		}
 		if spec.Label != "" {
 			args = append(args, "-L", spec.Label)
 		}

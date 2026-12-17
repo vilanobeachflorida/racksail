@@ -1906,7 +1906,9 @@ var EnsureParity = Register(Def[ParityInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
-		units, err := in.schedule().Units()
+		schedule := in.schedule()
+		schedule.Program = system.FindRacksail(ctx, env.System.Files)
+		units, err := schedule.Units()
 		if err != nil {
 			return Result{}, err
 		}
@@ -2047,12 +2049,18 @@ type PoolRunInput struct {
 	Run string `json:"run" enum:"sync,scrub,move" doc:"sync a parity pool, scrub a pool, or move a cache's files onto the pool's disks"`
 	// Parity says the pool is a parity pool, whose scrub SnapRAID runs.
 	Parity bool `json:"parity,omitempty" doc:"Whether the pool is a parity pool"`
+	// First is for a sync that builds a pool's parity: there is nothing to
+	// start once one was built in full.
+	First bool `json:"first,omitempty" doc:"Start a sync only when the pool's parity was never built in full"`
 }
 
 // Validate implements Input.
 func (in PoolRunInput) Validate() error {
 	if err := (PoolNameInput{Pool: in.Pool}).Validate(); err != nil {
 		return err
+	}
+	if in.First && in.Run != "sync" {
+		return fmt.Errorf("a first %s: only a sync builds parity", in.Run)
 	}
 	switch in.Run {
 	case "sync", "scrub", "move":
@@ -2074,9 +2082,10 @@ func (in PoolRunInput) unit() string {
 // StartPoolRun starts a parity pool's sync or scrub, or its cache's mover,
 // now rather than on schedule, without waiting for it to finish.
 var StartPoolRun = Register(Def[PoolRunInput, Result]{
-	Name:        "StartPoolRun",
-	Summary:     "Start a pool's sync, scrub or mover now",
-	Description: "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing.",
+	Name:    "StartPoolRun",
+	Summary: "Start a pool's sync, scrub or mover now",
+	Description: "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing, " +
+		"and neither does asking for the sync that builds a pool's parity once that was built.",
 	Effects: func(in PoolRunInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "start", Target: in.unit()}}
 	},
@@ -2090,6 +2099,15 @@ var StartPoolRun = Register(Def[PoolRunInput, Result]{
 		}
 		if st.Active() || st.ActiveState == "activating" {
 			return Unchanged(), nil
+		}
+		if in.First {
+			r, err := parityReport(ctx, env, in.Pool)
+			if err != nil {
+				return Result{}, err
+			}
+			if r.Built {
+				return Unchanged(), nil
+			}
 		}
 		effect := system.Effect{Type: system.EffectService, Action: "start", Target: in.unit()}
 		if env.Check {
@@ -2133,6 +2151,11 @@ type ParityReport struct {
 	// found wrong.
 	Synced bool  `json:"synced" doc:"Whether the parity covers every file"`
 	Errors int64 `json:"errors" doc:"What SnapRAID found wrong"`
+	// Built says the parity was worked out in full: it covers every file,
+	// or a sync came to its end since the server started, rather than being
+	// stopped, and left out only files that changed while it ran, which the
+	// next one takes up.
+	Built bool `json:"built" doc:"Whether the parity was worked out in full, but for files that changed while it was"`
 	// ScrubbedPercent is how much of the array was ever checked, and
 	// OldestScrubDays the age of the oldest check.
 	ScrubbedPercent int `json:"scrubbedPercent" doc:"How much of the array was ever checked against parity, in percent"`
@@ -2204,7 +2227,7 @@ var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
 		}
 		// Status runs as root too, so it is confined to the pool's disks
 		// as its runs are.
-		_, mounted, missing, err := parityMounts(ctx, env, in.Pool)
+		cfg, mounted, missing, err := parityMounts(ctx, env, in.Pool)
 		switch {
 		case errors.Is(err, system.ErrNotFound):
 			return ParityReport{Sync: syncState, Scrub: scrubState}, nil
@@ -2214,25 +2237,64 @@ var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
 			// None of its disks is there to report on.
 			return ParityReport{Sync: syncState, Scrub: scrubState}, nil
 		}
-		unit := fmt.Sprintf("racksail-snapraid-%s-status-%08x", in.Pool, rand.Uint32())
-		cmd, err := system.SnapraidStatus(in.Pool, unit, mounted, missing)
-		if err != nil {
-			return r, err
-		}
-		out, err := env.System.Exec.Run(ctx, cmd)
-		r = parseSnapraidStatus(string(out.Stdout) + string(out.Stderr))
+		r, err = snapraidReport(ctx, env, cfg, mounted, missing)
 		r.Sync, r.Scrub = syncState, scrubState
-		var exitErr *system.ExitError
-		if err != nil && !errors.As(err, &exitErr) {
+		if err != nil {
 			return r, err
 		}
-		if err != nil {
-			// Parity that was never synced makes status fail.
-			r.Synced = false
-		}
+		r.Built = r.Synced || syncState == "idle" && !sync.FinishedAt.IsZero() && sync.ExitStatus == 0
 		return r, nil
 	},
 })
+
+// snapraidReport asks SnapRAID for the state of a pool's parity. It answers
+// from its content files alone, which take 16 bytes for each 256 KiB of
+// data, so for an array of 20 TB it would read more than a gigabyte, and
+// wake a disk that sleeps, each time the pool is looked at. So what it said
+// last is given again until those files change, as every run changes them.
+func snapraidReport(ctx context.Context, env *Env, cfg system.SnapraidConfig, mounted, missing []string) (ParityReport, error) {
+	content := contentState(ctx, env, cfg)
+	if rt := env.Runtime; rt != nil && content != "" {
+		if r, ok := rt.lastParity(cfg.Pool, content); ok {
+			return r, nil
+		}
+	}
+	unit := fmt.Sprintf("racksail-snapraid-%s-status-%08x", cfg.Pool, rand.Uint32())
+	cmd, err := system.SnapraidStatus(cfg.Pool, unit, mounted, missing)
+	if err != nil {
+		return ParityReport{}, err
+	}
+	out, err := env.System.Exec.Run(ctx, cmd)
+	r := parseSnapraidStatus(string(out.Stdout) + string(out.Stderr))
+	var exitErr *system.ExitError
+	if err != nil {
+		// Parity that was never synced makes status fail.
+		r.Synced = false
+		if !errors.As(err, &exitErr) {
+			return r, err
+		}
+		return r, nil
+	}
+	if rt := env.Runtime; rt != nil && content != "" {
+		rt.rememberParity(cfg.Pool, content, r)
+	}
+	return r, nil
+}
+
+// contentState tells a pool's content files from what they were before by
+// their sizes and times, which are read without reading them. It is empty
+// when none is there.
+func contentState(ctx context.Context, env *Env, cfg system.SnapraidConfig) string {
+	var b strings.Builder
+	for _, p := range cfg.Content {
+		st, err := env.System.Files.Stat(ctx, p)
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(&b, "%s %d %d %d\n", p, st.Size, st.ModTime.UnixNano(), st.ChangeTime.UnixNano())
+	}
+	return b.String()
+}
 
 // Spin-down
 

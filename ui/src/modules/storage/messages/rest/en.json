@@ -269,6 +269,7 @@
   "storage.kinds.pool.status.mounted": "Mounted",
   "storage.kinds.pool.status.mover": "Mover",
   "storage.kinds.pool.status.parity": "Parity",
+  "storage.kinds.pool.status.parity.built": "Built in full",
   "storage.kinds.pool.status.parity.errors": "Errors",
   "storage.kinds.pool.status.parity.oldestScrubDays": "Oldest check, in days",
   "storage.kinds.pool.status.parity.scrub": "Scrub",

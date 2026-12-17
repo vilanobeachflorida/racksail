@@ -69,6 +69,12 @@ type UnitState struct {
 	Tasks       int           `json:"tasks,omitempty"`
 	Restarts    int           `json:"restarts,omitempty"`
 	ActiveSince time.Time     `json:"activeSince,omitzero"`
+	// FinishedAt is when the unit's main process last ended, the zero time
+	// while one runs and when none has ended since the server started.
+	FinishedAt time.Time `json:"finishedAt,omitzero" doc:"When the unit's main process last ended, since the server started"`
+	// ExitStatus is what that process ended with, which can be other than
+	// zero for a unit that didn't fail.
+	ExitStatus int `json:"exitStatus,omitempty" doc:"The exit status the unit's main process last ended with"`
 	// FreezerState is running, freezing, frozen or thawing for a unit
 	// that runs, and empty otherwise.
 	FreezerState string `json:"freezerState,omitempty" doc:"running, freezing, frozen or thawing; empty for a unit that doesn't run"`

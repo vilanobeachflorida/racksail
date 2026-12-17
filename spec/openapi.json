@@ -53948,6 +53948,10 @@
       "ParityReport": {
         "additionalProperties": false,
         "properties": {
+          "built": {
+            "description": "Whether the parity was worked out in full, but for files that changed while it was",
+            "type": "boolean"
+          },
           "errors": {
             "description": "What SnapRAID found wrong",
             "format": "int64",
@@ -53993,6 +53997,7 @@
           "scrub",
           "synced",
           "errors",
+          "built",
           "scrubbedPercent",
           "oldestScrubDays"
         ],

@@ -42,7 +42,7 @@ func TestPoolRenderGolden(t *testing.T) {
 	content, err = conf.Render()
 	add(SnapraidConfigPath("media"), content, err)
 	units, err := ParitySchedule{
-		Pool: "media", Mounts: conf.Mounts(),
+		Pool: "media", Mounts: conf.Mounts(), Program: InstalledRacksail,
 		Sync: Schedule{Every: "daily", At: "02:30"}, Scrub: Schedule{Every: "weekly", At: "04:00", Weekday: "sat"},
 		ScrubPercent: 8, ScrubOlderThanDays: 10,
 	}.Units()
@@ -188,6 +188,10 @@ func TestPoolRenderRefuses(t *testing.T) {
 		"a data disk that isn't a mount point": func() error {
 			_, err := SnapraidConfig{Pool: "p", Parity: []string{"/mnt/racksail/p.parity1/p"}, Content: []string{"/mnt/racksail/p.disk1/c"},
 				Data: []SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/x/t/data"}}}.Render()
+			return err
+		},
+		"runs of another program than racksail": func() error {
+			_, err := ParitySchedule{Pool: "p", Mounts: []string{"/mnt/racksail/p.disk1"}, Program: "/mnt/racksail/p.disk1/racksail", Sync: Schedule{Every: "daily"}, Scrub: Schedule{Every: "weekly"}, ScrubPercent: 8}.Units()
 			return err
 		},
 		"runs bound to no disk": func() error {

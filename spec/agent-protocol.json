@@ -9550,6 +9550,10 @@
             "description": "The filesystem's label, which finds it again",
             "type": "string"
           },
+          "oneFile": {
+            "description": "Whether it only keeps one large file, such as parity, which then gets nearly all of the device",
+            "type": "boolean"
+          },
           "profiles": {
             "$ref": "#/components/schemas/BtrfsProfiles",
             "description": "Btrfs's data and metadata profiles"
@@ -9694,6 +9698,9 @@
           },
           "label": {
             "type": "string"
+          },
+          "oneFile": {
+            "type": "boolean"
           },
           "profiles": {
             "$ref": "#/components/schemas/BtrfsProfiles"
@@ -16682,6 +16689,10 @@
       "ParityReport": {
         "additionalProperties": false,
         "properties": {
+          "built": {
+            "description": "Whether the parity was worked out in full, but for files that changed while it was",
+            "type": "boolean"
+          },
           "errors": {
             "description": "What SnapRAID found wrong",
             "format": "int64",
@@ -16727,6 +16738,7 @@
           "scrub",
           "synced",
           "errors",
+          "built",
           "scrubbedPercent",
           "oldestScrubDays"
         ],
@@ -17789,6 +17801,10 @@
       "PoolRunInput": {
         "additionalProperties": false,
         "properties": {
+          "first": {
+            "description": "Start a sync only when the pool's parity was never built in full",
+            "type": "boolean"
+          },
           "parity": {
             "description": "Whether the pool is a parity pool",
             "type": "boolean"
@@ -22343,6 +22359,16 @@
             "type": "integer"
           },
           "description": {
+            "type": "string"
+          },
+          "exitStatus": {
+            "description": "The exit status the unit's main process last ended with",
+            "format": "int64",
+            "type": "integer"
+          },
+          "finishedAt": {
+            "description": "When the unit's main process last ended, since the server started",
+            "format": "date-time",
             "type": "string"
           },
           "freezerState": {
@@ -42246,7 +42272,7 @@
     },
     "/v1/ops/StartPoolRun": {
       "post": {
-        "description": "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing.",
+        "description": "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing, and neither does asking for the sync that builds a pool's parity once that was built.",
         "operationId": "StartPoolRun",
         "parameters": [
           {

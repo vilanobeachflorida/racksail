@@ -512,7 +512,7 @@ func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *s
 		case m.Role == RoleParity:
 			fsType = s.FileSystem
 			steps = append(steps, agent.EnsureFilesystem.Titled("Format the parity disk "+m.Slot+" of "+s.Name, agent.FilesystemInput{
-				Devices: []string{m.Device}, Type: fsType, Label: fsLabel(obj.ID, m.Slot),
+				Devices: []string{m.Device}, Type: fsType, Label: fsLabel(obj.ID, m.Slot), OneFile: true,
 			}))
 		case formats(s, m):
 			steps = append(steps, agent.EnsureFilesystem.Titled("Format the disk "+m.Slot+" of "+s.Name, agent.FilesystemInput{
@@ -622,7 +622,7 @@ func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *s
 		}
 		steps = append(steps, agent.EnsureParity.Titled("Set up the parity of "+s.Name, in))
 		if !obj.Status.ParityBuilt {
-			steps = append(steps, agent.StartPoolRun.Titled("Build the parity of "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true}))
+			steps = append(steps, agent.StartPoolRun.Titled("Build the parity of "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true, First: true}))
 		}
 	} else {
 		steps = append(steps, agent.RemoveParity.Titled("Remove the parity of "+s.Name, agent.PoolNameInput{Pool: s.Name}))
@@ -945,7 +945,7 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 	if p := state.Parity; p != nil {
 		r := *p
 		st.Parity = &r
-		if r.Synced && r.Sync != "running" {
+		if (r.Synced || r.Built) && r.Sync != "running" {
 			st.ParityBuilt = true
 		}
 		if r.Sync == "failed" {

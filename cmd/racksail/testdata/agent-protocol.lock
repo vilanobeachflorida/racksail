@@ -97,7 +97,7 @@ POST /v1/ops/EnsureDropIn in ?Racksail-Owner ?check content name! unit!
 POST /v1/ops/EnsureDropIn out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/EnsureEncrypted in ?Racksail-Owner ?check device! key!
 POST /v1/ops/EnsureEncrypted out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
-POST /v1/ops/EnsureFilesystem in ?Racksail-Owner ?check devices! label! profiles profiles.data profiles.metadata type!
+POST /v1/ops/EnsureFilesystem in ?Racksail-Owner ?check devices! label! oneFile profiles profiles.data profiles.metadata type!
 POST /v1/ops/EnsureFilesystem out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/EnsureGroup in ?Racksail-Owner ?check gid members name! system
 POST /v1/ops/EnsureGroup out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
@@ -129,7 +129,7 @@ POST /v1/ops/FilesystemUsage in ?Racksail-Owner ?check mount!
 POST /v1/ops/FilesystemUsage out data devices freeBytes! metadata missingBytes missingDevices multipleProfiles sizeBytes! usedBytes!
 POST /v1/ops/FindServer in ?Racksail-Owner ?check mount pool!
 POST /v1/ops/FindServer out server server.damaged server.lastUsed server.name! server.newer server.racksail
-POST /v1/ops/FormatDevice in ?Racksail-Owner ?check spec! spec.devices! spec.label spec.profiles spec.profiles.data spec.profiles.metadata spec.type!
+POST /v1/ops/FormatDevice in ?Racksail-Owner ?check spec! spec.devices! spec.label spec.oneFile spec.profiles spec.profiles.data spec.profiles.metadata spec.type!
 POST /v1/ops/FormatDevice out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/FreezeUnit in ?Racksail-Owner ?check name!
 POST /v1/ops/FreezeUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
@@ -186,7 +186,7 @@ POST /v1/ops/ListPanelCopies out copies! copies[].name! copies[].sizeBytes! copi
 POST /v1/ops/ListSubvolumes in ?Racksail-Owner ?check mount!
 POST /v1/ops/ListSubvolumes out subvolumes! subvolumes[].createdAt subvolumes[].id! subvolumes[].parentUuid subvolumes[].path! subvolumes[].readOnly! subvolumes[].receivedUuid subvolumes[].uuid
 POST /v1/ops/ListUnits in ?Racksail-Owner ?check patterns!
-POST /v1/ops/ListUnits out units! units[].activeSince units[].activeState! units[].cpuTime units[].description units[].freezerState units[].loadState! units[].mainPid units[].memoryBytes units[].name! units[].restarts units[].slice units[].subState! units[].tasks units[].unitFileState
+POST /v1/ops/ListUnits out units! units[].activeSince units[].activeState! units[].cpuTime units[].description units[].exitStatus units[].finishedAt units[].freezerState units[].loadState! units[].mainPid units[].memoryBytes units[].name! units[].restarts units[].slice units[].subState! units[].tasks units[].unitFileState
 POST /v1/ops/LookupAddress in ?Racksail-Owner ?check address!
 POST /v1/ops/LookupAddress out found! names
 POST /v1/ops/LookupName in ?Racksail-Owner ?check name!
@@ -204,7 +204,7 @@ POST /v1/ops/MoveServerData out changed! effects effects[].action! effects[].con
 POST /v1/ops/OpenEncryptedDisk in ?Racksail-Owner ?check device! key! mount name! readOnly zpool
 POST /v1/ops/OpenEncryptedDisk out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/ParityStatus in ?Racksail-Owner ?check pool!
-POST /v1/ops/ParityStatus out errors! oldestScrubDays! scrub! scrubbedPercent! sync! synced!
+POST /v1/ops/ParityStatus out built! errors! oldestScrubDays! scrub! scrubbedPercent! sync! synced!
 POST /v1/ops/PartitionDisk in ?Racksail-Owner ?check disk! partitions! partitions[].name partitions[].number! partitions[].sizeBytes! partitions[].type!
 POST /v1/ops/PartitionDisk out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/PersistFirewall in ?Racksail-Owner ?check
@@ -224,7 +224,7 @@ POST /v1/ops/ReadFile out content!
 POST /v1/ops/ReadJournal in ?Racksail-Owner ?check query! query.after query.grep query.limit query.namespace query.newest query.priority query.since query.units query.until
 POST /v1/ops/ReadJournal out cursor entries! entries[].cursor! entries[].identifier entries[].message! entries[].pid entries[].priority! entries[].time! entries[].unit
 POST /v1/ops/ReadPool in ?Racksail-Owner ?check caches memberMounts members name! parity type!
-POST /v1/ops/ReadPool out array array.degraded array.device array.fsLabel array.fsType array.fsUuid array.homeHost array.level! array.members! array.members[].device! array.members[].slot! array.members[].state! array.mismatchSectors array.name! array.raidDevices! array.readOnly array.sizeBytes array.state! array.syncAction array.syncPercent array.uuid! btrfs btrfs.devices! btrfs.missingBytes btrfs.missingDevices btrfs.multipleProfiles btrfs.profiles! btrfs.profiles.data btrfs.profiles.metadata btrfs.scrub! btrfs.scrub.bytesScrubbed! btrfs.scrub.corrected! btrfs.scrub.errors! btrfs.scrub.running! btrfs.scrub.startedAt cached importable memberUsage memberUsage[].device! memberUsage[].freeBytes! memberUsage[].fsType! memberUsage[].inodesFree! memberUsage[].inodesTotal! memberUsage[].mount! memberUsage[].sizeBytes! memberUsage[].usedBytes! members! members[].device! members[].fsType members[].kernel members[].label members[].present! members[].uuid mounted! parity parity.errors! parity.oldestScrubDays! parity.scrub! parity.scrubbedPercent! parity.sync! parity.synced! removing units! units[].activeSince units[].activeState! units[].cpuTime units[].description units[].freezerState units[].loadState! units[].mainPid units[].memoryBytes units[].name! units[].restarts units[].slice units[].subState! units[].tasks units[].unitFileState unread usage usage.device! usage.freeBytes! usage.fsType! usage.inodesFree! usage.inodesTotal! usage.mount! usage.sizeBytes! usage.usedBytes! zpool zpool.allocBytes zpool.errors zpool.freeBytes zpool.guid zpool.mountpoint zpool.name! zpool.readOnly zpool.scan zpool.scan.errors zpool.scan.finished zpool.scan.function zpool.scan.percent zpool.scan.repairedBytes zpool.scan.state zpool.sizeBytes zpool.state! zpool.vdevs! zpool.vdevs[].devices! zpool.vdevs[].devices[].errors zpool.vdevs[].devices[].path! zpool.vdevs[].devices[].state! zpool.vdevs[].state zpool.vdevs[].type!
+POST /v1/ops/ReadPool out array array.degraded array.device array.fsLabel array.fsType array.fsUuid array.homeHost array.level! array.members! array.members[].device! array.members[].slot! array.members[].state! array.mismatchSectors array.name! array.raidDevices! array.readOnly array.sizeBytes array.state! array.syncAction array.syncPercent array.uuid! btrfs btrfs.devices! btrfs.missingBytes btrfs.missingDevices btrfs.multipleProfiles btrfs.profiles! btrfs.profiles.data btrfs.profiles.metadata btrfs.scrub! btrfs.scrub.bytesScrubbed! btrfs.scrub.corrected! btrfs.scrub.errors! btrfs.scrub.running! btrfs.scrub.startedAt cached importable memberUsage memberUsage[].device! memberUsage[].freeBytes! memberUsage[].fsType! memberUsage[].inodesFree! memberUsage[].inodesTotal! memberUsage[].mount! memberUsage[].sizeBytes! memberUsage[].usedBytes! members! members[].device! members[].fsType members[].kernel members[].label members[].present! members[].uuid mounted! parity parity.built! parity.errors! parity.oldestScrubDays! parity.scrub! parity.scrubbedPercent! parity.sync! parity.synced! removing units! units[].activeSince units[].activeState! units[].cpuTime units[].description units[].exitStatus units[].finishedAt units[].freezerState units[].loadState! units[].mainPid units[].memoryBytes units[].name! units[].restarts units[].slice units[].subState! units[].tasks units[].unitFileState unread usage usage.device! usage.freeBytes! usage.fsType! usage.inodesFree! usage.inodesTotal! usage.mount! usage.sizeBytes! usage.usedBytes! zpool zpool.allocBytes zpool.errors zpool.freeBytes zpool.guid zpool.mountpoint zpool.name! zpool.readOnly zpool.scan zpool.scan.errors zpool.scan.finished zpool.scan.function zpool.scan.percent zpool.scan.repairedBytes zpool.scan.state zpool.sizeBytes zpool.state! zpool.vdevs! zpool.vdevs[].devices! zpool.vdevs[].devices[].errors zpool.vdevs[].devices[].path! zpool.vdevs[].devices[].state! zpool.vdevs[].state zpool.vdevs[].type!
 POST /v1/ops/ReadStickSettings in ?Racksail-Owner ?check
 POST /v1/ops/ReadStickSettings out packed
 POST /v1/ops/ReadVolume in ?Racksail-Owner ?check dataset mount path! snapshotDir type!
@@ -315,7 +315,7 @@ POST /v1/ops/StartDiskSelfTest in ?Racksail-Owner ?check long name!
 POST /v1/ops/StartDiskSelfTest out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/StartOver in ?Racksail-Owner ?check
 POST /v1/ops/StartOver out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
-POST /v1/ops/StartPoolRun in ?Racksail-Owner ?check parity pool! run!
+POST /v1/ops/StartPoolRun in ?Racksail-Owner ?check first parity pool! run!
 POST /v1/ops/StartPoolRun out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/StartPoolTask in ?Racksail-Owner ?check before before.data before.metadata device disk pool! profiles profiles.data profiles.metadata task!
 POST /v1/ops/StartPoolTask out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
@@ -340,7 +340,7 @@ POST /v1/ops/TakePanelCopy out changed! effects effects[].action! effects[].cont
 POST /v1/ops/ThawUnit in ?Racksail-Owner ?check name!
 POST /v1/ops/ThawUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/UnitStatus in ?Racksail-Owner ?check name!
-POST /v1/ops/UnitStatus out activeSince activeState! cpuTime description freezerState loadState! mainPid memoryBytes name! restarts slice subState! tasks unitFileState
+POST /v1/ops/UnitStatus out activeSince activeState! cpuTime description exitStatus finishedAt freezerState loadState! mainPid memoryBytes name! restarts slice subState! tasks unitFileState
 POST /v1/ops/Unmount in ?Racksail-Owner ?check target!
 POST /v1/ops/Unmount out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/UnsealCredential in ?Racksail-Owner ?check name!

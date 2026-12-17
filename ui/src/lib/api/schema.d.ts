@@ -44724,6 +44724,8 @@ export interface components {
             time: string;
         };
         ParityReport: {
+            /** @description Whether the parity was worked out in full, but for files that changed while it was */
+            built: boolean;
             /**
              * Format: int64
              * @description What SnapRAID found wrong

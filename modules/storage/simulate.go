@@ -1,9 +1,11 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -16,10 +18,14 @@ import (
 // and content files, a status says whether they are there, and a scrub or
 // a fix finds nothing wrong. As SnapRAID does, every run refuses to start
 // while the content files list a data disk the configuration no longer
-// has. SnapRAID's runs take their pool's lock with flock first, which the
-// simulator, running one program at a time, always finds free.
+// has. A file on a data disk whose name ends in .part is one that is being
+// downloaded: a sync leaves it out, as it does one that changes while it
+// runs. SnapRAID's runs take their pool's lock with flock first, which the
+// simulator, running one program at a time, always finds free, and syncs
+// and scrubs go through racksail parity-run.
 func init() {
 	sim.RegisterProgram("/usr/bin/snapraid", simulateSnapraid)
+	sim.RegisterCommand("parity-run", simulateParityRun)
 	sim.RegisterProgram("/usr/bin/flock", simulateFlock)
 	sim.RegisterProgram("/usr/bin/find", simulateFind)
 }
@@ -82,6 +88,28 @@ func simulateFlock(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 	return m.Backend().Exec.Run(ctx, system.Command{Path: args[1], Args: args[2:]})
 }
 
+// simulateParityRun runs the sync or scrub racksail parity-run was given:
+// its first argument is the command itself, then the pool's name, two
+// dashes and what SnapRAID is to do.
+func simulateParityRun(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	if len(cmd.Args) < 4 || cmd.Args[2] != "--" {
+		return system.Output{}, &system.ExitError{Program: "racksail", ExitCode: 1, Stderr: "racksail: parity-run needs a pool and what to do"}
+	}
+	run, err := system.SnapraidRun(cmd.Args[1], cmd.Args[3:])
+	if err != nil {
+		return system.Output{}, &system.ExitError{Program: "racksail", ExitCode: 1, Stderr: "racksail: " + err.Error()}
+	}
+	out, err := m.Backend().Exec.Run(ctx, run)
+	var said bytes.Buffer
+	if log, readErr := system.ReadSnapraidLog(bytes.NewReader(out.Stderr), &said); readErr != nil {
+		return out, readErr
+	} else if log.OnlyChanges() {
+		out.ExitCode, err = 0, nil
+	}
+	out.Stderr = said.Bytes()
+	return out, err
+}
+
 // snapraidFiles are what a configuration names.
 type snapraidFiles struct {
 	parity, content, data []string
@@ -119,6 +147,8 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 				conf = cmd.Args[i+1]
 				i++
 			}
+		case a == "--log":
+			i++
 		case command == "" && !strings.HasPrefix(a, "-"):
 			command = a
 		}
@@ -134,12 +164,14 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 			synced = false
 		}
 	}
+	var left bool
 	for _, c := range cfg.content {
 		raw, err := files.ReadFile(ctx, c, 1<<20)
 		if err != nil {
 			continue
 		}
 		for _, line := range strings.Split(string(raw), "\n") {
+			left = left || line == simLeftOut
 			if name, ok := strings.CutPrefix(line, "disk "); ok && !slices.Contains(cfg.names, name) {
 				return system.Output{ExitCode: 1, Stderr: []byte(fmt.Sprintf("Disk '%s' with uuid '%s' not present in the configuration file!\n"+
 					"If you have removed it from the configuration file, please restore it\n", name, simDiskUUID(name)))}, nil
@@ -149,10 +181,16 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 	switch command {
 	case "sync":
 		var size int
-		for _, d := range cfg.data {
+		var growing []string
+		for i, d := range cfg.data {
 			entries, err := files.ReadDir(ctx, d)
 			if err == nil {
 				size = max(size, len(entries))
+			}
+			for _, e := range entries {
+				if strings.HasSuffix(e.Path, ".part") {
+					growing = append(growing, cfg.names[i]+":"+path.Base(e.Path))
+				}
 			}
 		}
 		for _, p := range cfg.parity {
@@ -164,15 +202,30 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 		for _, name := range cfg.names {
 			stamp = append(stamp, "disk "+name+"\n"...)
 		}
+		if len(growing) > 0 {
+			stamp = append(stamp, simLeftOut+"\n"...)
+		}
 		for _, c := range cfg.content {
 			if err := files.WriteFile(ctx, c, stamp, 0o600, system.Owner{}); err != nil {
 				return system.Output{ExitCode: 1, Stderr: []byte(err.Error() + "\n")}, nil
 			}
 		}
-		return system.Output{Stdout: []byte("Self test...\nLoading state from content files...\nSyncing...\nEverything OK\n")}, nil
+		out := "Self test...\nLoading state from content files...\nSyncing...\n"
+		if len(growing) == 0 {
+			return system.Output{Stdout: []byte(out + "Everything OK\n")}, nil
+		}
+		var log strings.Builder
+		for i, f := range growing {
+			fmt.Fprintf(&log, "error:%d:%s: Unexpected attribute change\n", i, f)
+		}
+		fmt.Fprintf(&log, "WARNING! Unexpected file errors!\nsummary:error_file:%d\nsummary:error_io:0\nsummary:error_data:0\nsummary:exit:error\n", len(growing))
+		return system.Output{ExitCode: 1, Stdout: fmt.Appendf(nil, "%s%8d file errors\n", out, len(growing)), Stderr: []byte(log.String())}, nil
 	case "status":
 		if !synced {
 			return system.Output{ExitCode: 1, Stdout: []byte("No content file found. Assuming empty.\nWARNING! The array is NOT fully synced.\n")}, nil
+		}
+		if left {
+			return system.Output{Stdout: []byte("Loading state from content files...\nWARNING! The array is NOT fully synced.\nYou have a sync in progress at 99%.\nNo error detected.\n")}, nil
 		}
 		return system.Output{Stdout: []byte("Loading state from content files...\nThe oldest block was scrubbed 0 days ago, the median 0, the newest 0.\nNo sync is in progress.\n0% of the array is not scrubbed.\nNo error detected.\n")}, nil
 	case "scrub", "fix", "check":
@@ -185,6 +238,10 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 	}
 	return system.Output{}, errors.New("snapraid: the simulator doesn't know " + command)
 }
+
+// simLeftOut marks the content files of a sync that left out files that
+// changed while it ran.
+const simLeftOut = "left out"
 
 // simDiskUUID stands in for the filesystem UUID SnapRAID records of a data
 // disk.

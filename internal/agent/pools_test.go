@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -169,6 +171,90 @@ func TestParityOperations(t *testing.T) {
 	}
 }
 
+// SnapRAID reads all it knows of a pool to say how its parity is, which for
+// a big array is more than a gigabyte, so it is only asked when a run
+// changed that. And a pool's parity is built only once.
+func TestParityIsAskedForOnce(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: "agent-test"})
+	now := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	c := NewLocalRuntime(NewRuntime(m.Backend(), RuntimeOptions{Clock: func() time.Time { return now }}))
+	install(t, c, "snapraid")
+	const content = "/mnt/racksail/media.disk1/.snapraid.content"
+	asked, runs := 0, 0
+	m.SetProgram("/usr/bin/flock", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		runs++
+		return system.Output{}, m.Backend().Files.WriteFile(ctx, content, []byte(strings.Repeat("c", runs)), 0o600, system.Owner{})
+	})
+	m.SetProgram("/usr/bin/snapraid", func(context.Context, *sim.Machine, system.Command) (system.Output, error) {
+		asked++
+		if runs == 0 {
+			return system.Output{ExitCode: 1, Stdout: []byte("No content file found.\nWARNING! The array is NOT fully synced.\n")}, nil
+		}
+		return system.Output{Stdout: []byte("The oldest block was scrubbed 3 days ago, the median 1, the newest 0.\n0% of the array is not scrubbed.\nNo error detected.\n")}, nil
+	})
+	for _, dir := range []string{"/mnt/racksail", "/mnt/racksail/media.disk1", "/mnt/racksail/media.parity1"} {
+		if err := m.Backend().Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	for i, dir := range []string{"media.disk1", "media.parity1"} {
+		dev := []string{diskA, diskB}[i]
+		if _, err := EnsureFilesystem.Call(ctx, c, FilesystemInput{Devices: []string{dev}, Type: "xfs", Label: "p" + strconv.Itoa(i)}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := EnsurePoolMount.Call(ctx, c, PoolMountInput{Name: dir, Description: dir, Source: dev, FSType: "xfs"}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := EnsureParity.Call(ctx, c, ParityInput{
+		Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity"}, Content: []string{content},
+		Data: []system.SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}},
+		Sync: system.Schedule{Every: "daily", At: "02:30"}, Scrub: system.Schedule{Every: "weekly"}, ScrubPct: 8, ScrubAge: 10,
+	}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	build := PoolRunInput{Pool: "media", Run: "sync", Parity: true, First: true}
+	if res, err := StartPoolRun.Call(ctx, c, build, CallOptions{}); err != nil || !res.Changed || runs != 1 {
+		t.Fatalf("building parity = %+v, %v after %d runs", res, err, runs)
+	}
+	asked = 0
+	status := func() ParityReport {
+		t.Helper()
+		r, err := ParityStatus.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	for range 3 {
+		if res, err := StartPoolRun.Call(ctx, c, build, CallOptions{}); err != nil || res.Changed {
+			t.Fatalf("building it again = %+v, %v", res, err)
+		}
+		if r := status(); !r.Synced || !r.Built || r.OldestScrubDays != 3 || r.ScrubbedPercent != 100 {
+			t.Errorf("the parity is %+v", r)
+		}
+	}
+	if runs != 1 || asked != 1 {
+		t.Errorf("%d runs, and SnapRAID was asked %d times, want once each", runs, asked)
+	}
+	now = now.Add(50 * time.Hour)
+	if r := status(); r.OldestScrubDays != 5 || asked != 1 {
+		t.Errorf("two days later the oldest check was %d days ago, asked %d times", r.OldestScrubDays, asked)
+	}
+	// Any run, the schedule's or one asked for, makes it a new question.
+	build.First = false
+	if res, err := StartPoolRun.Call(ctx, c, build, CallOptions{}); err != nil || !res.Changed || runs != 2 {
+		t.Fatalf("a sync = %+v, %v after %d runs", res, err, runs)
+	}
+	if r := status(); r.OldestScrubDays != 3 || asked != 2 {
+		t.Errorf("after another sync the oldest check was %d days ago, asked %d times", r.OldestScrubDays, asked)
+	}
+	if err := (PoolRunInput{Pool: "media", Run: "scrub", First: true}).Validate(); err == nil {
+		t.Error("a scrub is taken as what builds parity")
+	}
+}
+
 // SnapRAID runs as root and writes whatever parity and content files its
 // configuration names, so the configuration is out of reach of the
 // general file operations, which a compromised panel could otherwise use
@@ -208,7 +294,7 @@ func TestParityConfigurationIsTheAgentsAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	unit, err := m.Backend().Units.ReadUnit(ctx, system.SnapraidUnitName("media", "sync", "service"))
-	if err != nil || !strings.Contains(string(unit), "--conf "+conf+" sync") {
+	if err != nil || !strings.Contains(string(unit), "racksail parity-run media -- sync\n") || !strings.Contains(string(unit), " "+conf+"\n") {
 		t.Fatalf("the sync service reads %q, %v", unit, err)
 	}
 	if err := CheckWrite(conf); err == nil {

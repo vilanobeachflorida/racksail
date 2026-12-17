@@ -376,7 +376,7 @@ After=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf scrub --plan 8 --older-than 10
+ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/local/bin/racksail parity-run media -- scrub --plan 8 --older-than 10
 Nice=19
 IOSchedulingClass=idle
 RuntimeDirectory=racksail-snapraid racksail-snapraid/root
@@ -405,6 +405,8 @@ ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
 NoNewPrivileges=yes
+Environment=HOME=/root
+SuccessExitStatus=75
 
 ### racksail-snapraid-media-scrub.timer
 [Unit]
@@ -426,7 +428,7 @@ After=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf sync
+ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/local/bin/racksail parity-run media -- sync
 Nice=19
 IOSchedulingClass=idle
 RuntimeDirectory=racksail-snapraid racksail-snapraid/root
@@ -455,6 +457,8 @@ ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
 NoNewPrivileges=yes
+Environment=HOME=/root
+SuccessExitStatus=75
 
 ### racksail-snapraid-media-sync.timer
 [Unit]

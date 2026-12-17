@@ -263,6 +263,10 @@ func unitStateFromProperties(name string, p map[string]any) system.UnitState {
 	if usec := num(p["ActiveEnterTimestamp"]); usec > 0 && st.ActiveState == "active" {
 		st.ActiveSince = time.UnixMicro(int64(usec)).UTC()
 	}
+	if usec := num(p["ExecMainExitTimestamp"]); usec > 0 && usec < 1<<62 {
+		st.FinishedAt = time.UnixMicro(int64(usec)).UTC()
+		st.ExitStatus = int(num(p["ExecMainStatus"]))
+	}
 	return st
 }
 

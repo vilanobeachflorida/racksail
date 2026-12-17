@@ -1489,7 +1489,11 @@ func (s simDisks) Format(ctx context.Context, spec system.FormatSpec) error {
 		return err
 	}
 	defer m.mu.Unlock()
-	if err := m.record("disks", "format", strings.Join(spec.Devices, ",")); err != nil {
+	op := "format"
+	if spec.OneFile {
+		op = "format-one-file"
+	}
+	if err := m.record("disks", op, strings.Join(spec.Devices, ",")); err != nil {
 		return err
 	}
 	switch spec.Type {

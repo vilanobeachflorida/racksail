@@ -289,7 +289,16 @@ func TestUnitsAdapter(t *testing.T) {
 		"UnitFileState": "enabled", "MainPID": uint32(4242), "MemoryCurrent": uint64(32 << 20),
 		"CPUUsageNSec": uint64(1_500_000_000), "TasksCurrent": uint64(3), "NRestarts": uint32(1),
 		"ActiveEnterTimestamp": uint64(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro()), "Slice": "racksail-accounts-blog.slice",
+		"ExecMainExitTimestamp": uint64(0),
 	}
+	finished := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	sd.props["racksail-snapraid-media-sync.service"] = map[string]any{
+		"LoadState": "loaded", "ActiveState": "inactive", "SubState": "dead", "ExecMainExitTimestamp": uint64(finished.UnixMicro()), "ExecMainStatus": int32(75),
+	}
+	if st, err := b.Units.Status(ctx, "racksail-snapraid-media-sync.service"); err != nil || !st.FinishedAt.Equal(finished) || st.ExitStatus != 75 {
+		t.Errorf("a run that ended = %+v, %v", st, err)
+	}
+	delete(sd.props, "racksail-snapraid-media-sync.service")
 	if err := b.Units.WriteUnit(ctx, "racksail-site-blog.service", []byte("[Service]\n")); err != nil {
 		t.Fatal(err)
 	}
@@ -299,9 +308,26 @@ func TestUnitsAdapter(t *testing.T) {
 	if err := b.Units.WriteDropIn(ctx, "php8.4-fpm.service", "50-racksail", []byte("[Service]\nLimitNOFILE=65536\n")); err != nil {
 		t.Fatal(err)
 	}
+	// Someone's own drop-in keeps the directory, which goes with the last.
+	dropIns := filepath.Join(root, "etc/systemd/system/php8.4-fpm.service.d")
+	if err := os.WriteFile(filepath.Join(dropIns, "own.conf"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Units.RemoveDropIn(ctx, "php8.4-fpm.service", "50-racksail"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dropIns, "own.conf")); err != nil {
+		t.Errorf("someone's own drop-in went too: %v", err)
+	}
+	if err := b.Units.RemoveDropIn(ctx, "php8.4-fpm.service", "own"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dropIns); !os.IsNotExist(err) {
+		t.Errorf("an empty directory of drop-ins stays: %v", err)
+	}
 	st, err := b.Units.Status(ctx, "racksail-site-blog.service")
 	if err != nil || !st.Active() || st.MainPID != 4242 || st.MemoryBytes != 32<<20 || st.CPUTime != 1500*time.Millisecond || st.ActiveSince.Year() != 2026 ||
-		!st.InSlice("racksail-accounts-blog.slice") {
+		!st.FinishedAt.IsZero() || !st.InSlice("racksail-accounts-blog.slice") {
 		t.Errorf("status = %+v, %v", st, err)
 	}
 	list, _ := b.Units.List(ctx, "racksail-*")
@@ -879,6 +905,13 @@ func TestDisksCommands(t *testing.T) {
 	if err := b.Disks.Format(ctx, system.FormatSpec{Type: "btrfs", Devices: []string{"/dev/sda2", "/dev/sdb"}, Label: "pool", Profiles: system.BtrfsProfiles{Data: "raid1", Metadata: "raid1c3"}}); err != nil {
 		t.Fatal(err)
 	}
+	// A parity disk takes the parity of a data disk of its own size, so
+	// nothing of it is set aside.
+	for _, fsType := range []string{"xfs", "ext4"} {
+		if err := b.Disks.Format(ctx, system.FormatSpec{Type: fsType, Devices: []string{"/dev/sdc"}, Label: "parity1", OneFile: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := b.Disks.Format(ctx, system.FormatSpec{Type: "ext4", Devices: []string{"/dev/sda1", "/dev/sdb"}}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("ext4 on two devices: %v", err)
 	}
@@ -889,6 +922,10 @@ func TestDisksCommands(t *testing.T) {
 		"/usr/sbin/sgdisk --zap-all --new=1:0:+1048576K --typecode=1:EF00 --change-name=1:EFI --new=2:0:0 --typecode=2:8300 -- /dev/sda",
 		"/usr/bin/udevadm settle",
 		"/usr/sbin/mkfs.btrfs --label pool --data raid1 --metadata raid1c3 -- /dev/sda2 /dev/sdb",
+		"/usr/bin/udevadm settle",
+		"/usr/sbin/mkfs.xfs -m reflink=0,rmapbt=0 -L parity1 -- /dev/sdc",
+		"/usr/bin/udevadm settle",
+		"/usr/sbin/mkfs.ext4 -F -m 0 -T largefile4 -L parity1 -- /dev/sdc",
 		"/usr/bin/udevadm settle",
 	}
 	if got := runner.argv(); !slices.Equal(got, want) {
