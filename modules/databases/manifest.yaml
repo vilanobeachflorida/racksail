@@ -46,7 +46,7 @@ upstream:
     source:
       type: vendor-archive
       url: https://archive.mariadb.org/
-      verification: "The SHA-256 of each archive, pinned in Racksail as MariaDB published it in sha256sums.txt beside the archive; MariaDB doesn't sign its archives."
+      verification: "The SHA-256 of each archive, pinned in Racksail. A new release is pinned once MariaDB's signature of its archive was checked."
     install: >-
       When the first server of a MariaDB version Debian doesn't ship, 11.4 or 10.11, is created on an
       amd64 server, into a directory of its release under /opt/racksail/runtimes; versions run side

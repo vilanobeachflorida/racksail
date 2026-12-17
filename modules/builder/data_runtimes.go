@@ -1,9 +1,13 @@
 package builder
 
-// Node.js releases: the newest of every even line from 18 on. Builds
-// unpack the project's own binaries, which carry their own OpenSSL and ICU
-// and run from any directory, after checking them against the checksums
-// of SHASUMS256.txt, which the release keys sign.
+// The tables here, as that of PHP, get the new releases of their lines by
+// themselves (catalog/updates). The ones before stay, as recipes may name
+// them.
+
+// Node.js releases of every even line from 18 on. Builds unpack the
+// project's own binaries, which carry their own OpenSSL and ICU and run from
+// any directory, after checking them against the checksums of
+// SHASUMS256.txt, which the release keys sign.
 var nodeReleases = []Release{
 	nodeRelease("18.20.8", true,
 		"36a7bf1a76d62ce4badd881ee5974a323c70e1d8d19165732684e145632460d9", 40654544,
@@ -39,10 +43,9 @@ func nodeRelease(version string, eol bool, srcSHA string, srcSize int64, amdSHA 
 	}
 }
 
-// Python releases: the newest of every line from 3.9 on, built from the
-// sources on python.org in a root of their years: 3.9 and 3.10 with the
-// OpenSSL 1.1 of Debian 11, 3.11 and 3.12 on Debian 12, and from 3.13 on
-// Debian 13.
+// Python releases of every line from 3.9 on, built from the sources on
+// python.org in a root of their years: 3.9 and 3.10 with the OpenSSL 1.1 of
+// Debian 11, 3.11 and 3.12 on Debian 12, and from 3.13 on Debian 13.
 var pythonReleases = []Release{
 	pythonRelease("3.9.25", "bullseye", true, "00e07d7c0f2f0cc002432d1ee84d2a40dae404a99303e3f97701c10966c91834", 20183236),
 	pythonRelease("3.10.22", "bullseye", false, "c61fe9b1a1a7ec2a0b0388e664187c378a5325a89e3606d220abf5bdfccb2543", 19907500),
@@ -60,8 +63,8 @@ func pythonRelease(version, debian string, eol bool, sha256 string, size int64) 
 	}
 }
 
-// Ruby releases: the newest of every line from 3.1 on, built from the
-// sources on cache.ruby-lang.org, whose checksums its release index lists.
+// Ruby releases of every line from 3.1 on, built from the sources on
+// cache.ruby-lang.org, whose checksums its release index lists.
 var rubyReleases = []Release{
 	rubyRelease("3.1.7", "bookworm", true, "0556acd69f141ddace03fa5dd8d76e7ea0d8f5232edf012429579bcdaab30e7b", 20811481),
 	rubyRelease("3.2.11", "bookworm", true, "b3eeabd6636f334531db3ffdc3229eb05e524740e6c84fdc043720573cf2f8b2", 19984344),

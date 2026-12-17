@@ -69,6 +69,30 @@ In a clone with Renovate's branches, `go run ./catalog/updates find` shows what 
 
 To see whether what the catalog has now still installs, run the workflow by hand with **current**, for the items you name, with spaces between them, or for all of them. It tries each as it is and updates nothing, and the table on the run's page says which work. Add-ons and themes are left out: an add-on is built when the catalog is published, and a theme changes nothing on a server.
 
+### What Racksail's modules install
+
+Runtimes and database engines, such as PHP, Node.js and MySQL, aren't downloaded by recipes but by Racksail's modules. Their releases are in tables in the modules' code, with the checksums and sizes, and the catalog's items of them are written from those. Renovate can't write them, so the [vendors workflow](../.github/workflows/vendors.yml) does. Every day it looks for a newer patch release of each line in the tables that its vendor still fixes, such as PHP 8.4. It downloads the release's files and checks each one:
+
+| Release | Checked against |
+|---|---|
+| PHP, MySQL, MariaDB, Composer, WP-CLI | the vendor's signature of the file |
+| Node.js, Bun | the vendor's list of checksums, which it signs |
+| Python | the Sigstore signature of the person who makes the line's releases |
+| uv | GitHub's attestation that the project's own workflow built the file |
+| Ruby, which signs nothing | the checksums on Ruby's website and where its downloads are, which have to agree |
+| Deno, which signs nothing | the checksum GitHub took when the file was uploaded |
+| Percona Server, whose archives aren't signed | the checksum beside the file, as there is no other |
+
+Whose signature counts is pinned in [updates/vendors](updates/vendors), so it takes a person when a vendor gets a new key.
+
+From there it goes as above. A release that has been out for five days is tried on a virtual server, with a Racksail that has all the new ones. The trial installs the catalog's item when that installs the release, and otherwise an item made for the trial. What works goes on `main`, a commit for each line, with the items that change with it, and servers get it with Racksail's next release. The builder keeps the releases it had, as recipes may name them.
+
+A release that fails is tried again every day, and after the third time an issue says what went wrong. A vendor's list that can't be read any more gets one, too. Until one works, the branch `vendors/php-8.4` has the release that failed, and its commit says why. For a security fix, or to try one again after a change to Racksail, run the workflow by hand with the line, such as `php-8.4`, and **now**.
+
+New lines, such as the next version of PHP, are up to a person: they take more than a version and a checksum.
+
+In a clone, `go run ./catalog/updates find -vendors` puts the new releases into the tables there, and downloads them for that.
+
 ## Maintenance flags
 
 [maintenance.yaml](maintenance.yaml) lists ids under `featured`, and items under `broken` and `unmaintained` with a reason and the day it started:

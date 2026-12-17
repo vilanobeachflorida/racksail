@@ -198,7 +198,9 @@ A database server is used too, since being well says little about it: on the ser
 
 A website's scheduled jobs, its framework's included, are run once each, as the panel's **Run now** does. Most run once an hour or less often, so the trial would be over before the first of them, and a site answers its visitors just as well while one fails.
 
-How it went is in the logs as `app.json`: whether the item passed, and what it failed at and why, with the end of what the container or the job printed. A run that fails before the item is tried, as when the server doesn't boot, writes none, since that says nothing about the item. The containers and their output are in `containers.json` and `container-logs.txt`. The updates workflow tries every new version this way before the catalog offers it.
+How it went is in the logs as `app.json`: whether the item passed, and what it failed at and why, with the end of what the container or the job printed. A run that fails before the item is tried, as when the server doesn't boot, writes none, since that says nothing about the item. The containers and their output are in `containers.json` and `container-logs.txt`.
+
+Every new version of what the catalog's recipes install is tried this way before people get it, and so is every new release of the runtimes and database engines that Racksail's modules pin, such as PHP and MySQL. The workflow [trials.yml](../.github/workflows/trials.yml) does it, and [Updates](../catalog/README.md#updates) says what comes before and after.
 
 ## Rules
 

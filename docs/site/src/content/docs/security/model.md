@@ -66,7 +66,7 @@ The agent refuses to install a service for an account without these settings.
 | A compromised site tries to take the server | It runs as its account's user in a sandbox, with no access to other accounts, the panel or the agent's socket |
 | A compromised panel tries to take the server | The panel runs unprivileged, and the agent only runs typed, checked operations, recording every one; containers that could take the server over, and the assistant's shell tool, need root's leave on the server, and virtual machines don't get the PCI devices the server needs. While root allows the shell tool, this defense is gone: its approvals are the panel's own, so a compromised panel can run any command as root |
 | A malicious or careless add-on, recipe or theme | Permissions enforced on every call, sandboxed processes, no network unless declared, previews and audit of every change, safe mode, signed catalogs, no code in themes |
-| The supply chain | Pinned upstream sources checked against signatures and checksums, a wait before new upstream releases reach the catalog, signed Racksail releases with software bills of materials, dependency and license checks |
+| The supply chain | Pinned upstream sources checked against signatures and checksums, a wait and a trial on a test server before new upstream releases go in, signed Racksail releases with software bills of materials, dependency and license checks |
 
 ## Report a problem
 

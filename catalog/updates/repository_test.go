@@ -170,17 +170,70 @@ func TestWorkflowAndCommandAgree(t *testing.T) {
 			t.Errorf("a trial's verdict has no %s", field)
 		}
 	}
-	workflow := read(".github", "workflows", "updates.yml")
-	for _, want := range []string{
-		"./catalog/updates find ", "./catalog/updates merge", "steps.find.outputs.trials", "matrix.item", "name: trial-${{ matrix.name }}", "GH_TOKEN",
+	for name, wants := range map[string][]string{
+		"updates.yml": {"./catalog/updates find -out build/updates ", "-item \"$ITEM\"", "      item:\n", "./catalog/updates merge -updates build/updates -trials build/trials\n"},
+		"vendors.yml": {"./catalog/updates find -vendors -out build/updates ", "-item \"$LINE\"", "      line:\n", "./catalog/updates merge -updates build/updates -trials build/trials\n"},
+		"trials.yml": {"fromJSON(inputs.trials)", "matrix.item", "build/updates/new/$ITEM", "build/updates/old/$ITEM", "name: trial-${{ matrix.name }}",
+			"git apply --stat --apply build/updates/" + pinsFile + "\n"},
 	} {
-		if !strings.Contains(workflow, want) {
-			t.Errorf("updates.yml has no %q", want)
+		if name != "trials.yml" {
+			wants = append(wants, "trials: ${{ steps.find.outputs.trials }}", "uses: ./.github/workflows/trials.yml", "trials: ${{ needs.find.outputs.trials }}", "pattern: trial-*", "GH_TOKEN")
+		}
+		workflow := read(".github", "workflows", name)
+		for _, want := range wants {
+			if !strings.Contains(workflow, want) {
+				t.Errorf("%s has no %q", name, want)
+			}
+		}
+	}
+	// What works is published by workflows that the command starts.
+	for _, updates := range [][]*update{{{Item: "apps/x"}}, {{Item: "php-8.4", Modules: []string{"web"}}}} {
+		for _, name := range (&merger{updates: updates}).kind().after {
+			if !strings.Contains(read(".github", "workflows", name), "\n  workflow_dispatch:") {
+				t.Errorf("%s can't be started", name)
+			}
 		}
 	}
 	for id := range untried {
 		if _, err := os.Stat(filepath.Join("..", filepath.FromSlash(id), recipeFile)); err != nil {
 			t.Errorf("%s goes without a trial, but isn't in the catalog: %v", id, err)
+		}
+	}
+}
+
+// The tests that write the catalog's items from the modules' tables are
+// those the command runs for it.
+func TestWhatWritesTheItems(t *testing.T) {
+	run := regexp.MustCompile(writeItems[len(writeItems)-1])
+	test := regexp.MustCompile(`(?m)^func (Test\w+)\(t \*testing\.T\)`)
+	for _, module := range []string{"builder", "databases", "web"} {
+		files, err := filepath.Glob(filepath.Join("..", "..", "modules", module, "*_test.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		for _, file := range files {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := string(data)
+			for _, m := range test.FindAllStringSubmatchIndex(src, -1) {
+				name := src[m[2]:m[3]]
+				body, _, _ := strings.Cut(src[m[1]:], "\nfunc ")
+				writes := strings.Contains(body, "recipestest.Writer") || strings.Contains(body, "releases.txt")
+				switch {
+				case writes && !run.MatchString(name):
+					t.Errorf("%s of modules/%s writes items, and isn't run for it", name, module)
+				case !writes && run.MatchString(name) && strings.Contains(body, "*update"):
+					t.Errorf("%s of modules/%s is run to write items, and writes something else", name, module)
+				case writes:
+					found++
+				}
+			}
+		}
+		if found == 0 {
+			t.Errorf("nothing writes the items of modules/%s", module)
 		}
 	}
 }

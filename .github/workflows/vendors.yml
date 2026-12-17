@@ -1,0 +1,111 @@
+name: Vendor updates
+
+# Brings the vendors' new releases of what Racksail's modules install
+# themselves, such as PHP, Node.js and MySQL, to people by itself. Their
+# versions, checksums and sizes are in the modules' tables, which Renovate
+# can't write. Every day this looks for a newer release of each line in
+# there that its vendor still fixes, such as PHP 8.4, and checks its files:
+# against the vendor's signature and the key the code has for it, or where a
+# vendor signs nothing, against what it says elsewhere
+# (catalog/updates/vendors).
+#
+# The rest goes as in updates.yml. A release that has been out for five days
+# is tried on a virtual server (trials.yml). What works goes on main, each as
+# a commit of its own, if the tests pass with it. The catalog is published,
+# the builder's builds are made ahead, and servers get the release with
+# Racksail's next one. One that fails is tried again by the next runs, and
+# after the third time an issue says what went wrong. New lines, such as the
+# next PHP, are up to a person.
+#
+# Started by hand, this can take some lines alone, and go without the wait,
+# as for a security fix.
+on:
+  schedule:
+    - cron: "35 7 * * *"
+  workflow_dispatch:
+    inputs:
+      line:
+        description: The only lines to take, such as php-8.4, with spaces between them
+        type: string
+      now:
+        description: Take releases that still wait or failed too often, too
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vendors
+  cancel-in-progress: false
+
+jobs:
+  find:
+    name: Find the releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    outputs:
+      trials: ${{ steps.find.outputs.trials }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The branches that say what failed before, and when the catalog's
+          # items changed.
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINE: ${{ inputs.line }}
+          NOW: ${{ inputs.now }}
+        run: go run ./catalog/updates find -vendors -out build/updates -item "$LINE" -now="${NOW:-false}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: updates
+          path: build/updates
+          retention-days: 30
+
+  trials:
+    name: Trials
+    needs: find
+    if: needs.find.outputs.trials != '[]'
+    uses: ./.github/workflows/trials.yml
+    with:
+      trials: ${{ needs.find.outputs.trials }}
+
+  merge:
+    name: Merge what works
+    needs: [find, trials]
+    # Even without a release to try, as an issue may have nothing left to
+    # say.
+    if: ${{ !cancelled() && needs.find.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      # It starts the workflows that check and publish what it pushed to
+      # main, keeps a branch for each release that failed, and says what
+      # became of each.
+      actions: write
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: updates
+          path: build/updates
+      - if: needs.find.outputs.trials != '[]'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: trial-*
+          path: build/trials
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: go run ./catalog/updates merge -updates build/updates -trials build/trials

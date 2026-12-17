@@ -11,13 +11,13 @@ import (
 
 // Vendor archives are checked before they're unpacked: MySQL's against
 // Oracle's detached signature, made with the MySQL release key, and Percona
-// Server's and MariaDB's, which come unsigned, against the SHA-256 pinned
-// here for each, as its vendor published it beside the archive when the
-// release was added, so a host serving another archive can't pass its own
-// checksum with it. The keys repositories and archives are signed with are
-// pinned here by their fingerprints and fetched from their vendors the
-// first time they're needed, so the panel can name a key but never supply
-// one.
+// Server's and MariaDB's against the SHA-256 pinned here for each, so a host
+// serving another archive can't pass its own checksum with it. A new release
+// of MariaDB is pinned once MariaDB's signature of its archive was checked;
+// Percona doesn't sign its archives, and publishes the checksum beside each.
+// The keys repositories and archives are signed with are pinned here by
+// their fingerprints and fetched from their vendors the first time they're
+// needed, so the panel can name a key but never supply one.
 
 // Ways an archive is checked.
 const (
@@ -56,6 +56,13 @@ var vendorKeys = map[string]vendorKey{
 		Fingerprint: "BCA43417C3B485DD128EC6D4B7B3B788A8D3785C",
 		Until:       time.Date(2027, time.October, 23, 0, 0, 0, 0, time.UTC),
 	},
+}
+
+// SigningKey returns where a vendor publishes the key Racksail checks its
+// software with, and the key's fingerprint, for pinning new releases.
+func SigningKey(name string) (url, fingerprint string) {
+	k := vendorKeys[name]
+	return k.URL, k.Fingerprint
 }
 
 // pgdg is the PostgreSQL project's repository for Debian 13, pinned so it
@@ -114,7 +121,8 @@ func (f releaseFile) signatureAt(url string) string {
 
 // releases are the vendor archives servers of MySQL, Percona Server and
 // MariaDB's other versions run from. A new release replaces the entry of
-// its series.
+// its series: the updates workflow for vendors' releases writes it here once
+// a server runs with it, as catalog/updates describes.
 var releases = []release{
 	mysqlRelease("8.4", "8.4.13", mysqlBuild{"x86_64-minimal", 79753532}, mysqlBuild{"aarch64", 823781920}),
 	// The last release of 8.0.
@@ -220,9 +228,11 @@ func releaseOf(engineID, series string) *release {
 }
 
 var (
-	fingerprintPattern    = lazyregexp.New(`^[0-9A-F]{40}$`)
-	sha256Pattern         = lazyregexp.New(`^[0-9a-f]{64}$`)
-	releaseVersionPattern = lazyregexp.New(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$`)
+	fingerprintPattern = lazyregexp.New(`^[0-9A-F]{40}$`)
+	sha256Pattern      = lazyregexp.New(`^[0-9a-f]{64}$`)
+	// MySQL's critical fixes between two releases have a fourth number, as
+	// 8.4.13.1 does, and Percona's builds a number of their own.
+	releaseVersionPattern = lazyregexp.New(`^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9]+)?$`)
 )
 
 // check reports a release that can't be installed as written.

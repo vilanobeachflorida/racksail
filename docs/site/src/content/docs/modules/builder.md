@@ -19,7 +19,7 @@ A recipe says what to build:
 
 The recipe's **hash** is its identity: the same recipe, however you write it, is the same build. It names the build on disk and in Racksail's registry, so two sites that ask for the same PHP with the same extensions share one build, in one place on disk and in memory. The hash also covers how the recipe is built: the sources and options the builder's tables give, the packages of its build root and the build scripts. When an update of Racksail changes any of those for a recipe, the recipe has a new hash, so it is built again, prebuilt or here, and what runs on it switches to the new build.
 
-Releases stay in the builder's tables once they are there, so a recipe pinned to `8.4.26` keeps building after `8.4.27` arrives. If you go back to an older Racksail that doesn't know a recipe's release, the build in use stays in use, and the recipe says it can't be built again.
+New releases of the lines upstream still fixes come with Racksail's updates, after a test server built them. Releases stay in the builder's tables once they are there, so a recipe pinned to `8.4.26` keeps building after `8.4.27` arrives. If you go back to an older Racksail that doesn't know a recipe's release, the build in use stays in use, and the recipe says it can't be built again.
 
 Open **Builder** in the rail and choose **New build**. The form shows every version the builder knows. Extensions and options a version can't build are greyed out, with the reason:
 

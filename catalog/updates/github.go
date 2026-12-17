@@ -150,17 +150,18 @@ func (g *github) status(ctx context.Context, commit, state, text, link string) e
 	}, nil)
 }
 
-// issue is an issue about an item whose update fails.
+// issue is an issue that the command opened.
 type issue struct {
 	Number int    `json:"number"`
 	Title  string `json:"title"`
 	Body   string `json:"body"`
 }
 
-// issues lists the open issues about items whose updates fail, by the item.
-// Each names its item in a comment its page doesn't show, and only a bot's
-// count, as anyone may write such a comment into theirs.
-func (g *github) issues(ctx context.Context) (map[string]issue, error) {
+// issues lists the open issues with a mark by what they are about, such as
+// the item whose update fails. Each names that behind the mark, in a comment
+// its page doesn't show, and only a bot's count, as anyone may write such a
+// comment into theirs.
+func (g *github) issues(ctx context.Context, mark string) (map[string]issue, error) {
 	out := map[string]issue{}
 	for page := 1; ; page++ {
 		var issues []struct {
@@ -176,9 +177,9 @@ func (g *github) issues(ctx context.Context) (map[string]issue, error) {
 			if i.User.Type != "Bot" {
 				continue
 			}
-			if _, rest, ok := strings.Cut(i.Body, issueMark); ok {
-				item, _, _ := strings.Cut(rest, " ")
-				out[item] = i.issue
+			if _, rest, ok := strings.Cut(i.Body, mark); ok {
+				about, _, _ := strings.Cut(rest, " ")
+				out[about] = i.issue
 			}
 		}
 		if len(issues) < 100 {

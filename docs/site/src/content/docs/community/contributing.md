@@ -51,6 +51,8 @@ New dependencies need a reason, and a license approved by the Open Source Initia
 
 Renovate keeps them up to date. It merges a new version by itself once that has been out for some days and passes CI, and one that doesn't pass stays open as a pull request. Those mostly need a change to Racksail's code, and you're welcome to make it.
 
+What Racksail's modules install, such as PHP, Node.js and MySQL, is pinned in their tables. New patch releases of the lines in there [go in by themselves](https://github.com/vilanobeachflorida/racksail/blob/main/catalog/README.md#what-racksails-modules-install), so leave those out of your pull requests. A new line, such as the next version of PHP, is welcome as one.
+
 ## Recipes and the catalog
 
 Recipes for the official catalog live in [catalog/](https://github.com/vilanobeachflorida/racksail/tree/main/catalog). Every item names its maintainers, has an icon and health checks, declares an install test with a value for every input it requires, and pins its downloads by checksum. `make catalog-check` checks your item the way CI does, the install test's inputs included. `make check` also runs the install tests of the official apps and stacks: each PHP app, web app, starter, stack and app for home servers is installed on a simulated server with its install test's inputs, checked, upgraded and uninstalled, with stand-ins for its downloads, so nothing goes over the network. Every runtime, service and theme is installed on a simulated server too, by the tests of the module that installs it. See [Recipes](../../recipes/overview/).

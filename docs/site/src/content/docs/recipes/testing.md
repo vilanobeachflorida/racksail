@@ -91,4 +91,6 @@ Every official recipe has an install test, and `make check` runs those of the ap
 
 ## New versions
 
-The official catalog keeps itself up to date. Renovate looks for new versions of what its recipes install, and a workflow takes up each one after five days, or two weeks for a new major version: it installs the version people have on a virtual server, upgrades it to the new one, then installs the new one afresh. What works is published, and panels offer it as an upgrade. What fails three times gets an issue that says why. The [catalog's README](https://github.com/vilanobeachflorida/racksail/blob/main/catalog/README.md#updates) has the details.
+The official catalog keeps itself up to date. Renovate looks for new versions of what its recipes install, and a workflow takes up each one after five days, or two weeks for a new major version: it installs the version people have on a virtual server, upgrades it to the new one, then installs the new one afresh. What works is published, and panels offer it as an upgrade. What fails three times gets an issue that says why.
+
+The runtimes and database engines that Racksail's modules install, such as PHP and MySQL, get their new patch releases the same way, once each file was checked against its vendor's signature, as far as the vendor signs it. Servers get those with Racksail's next release. The [catalog's README](https://github.com/vilanobeachflorida/racksail/blob/main/catalog/README.md#updates) has the details.

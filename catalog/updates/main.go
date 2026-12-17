@@ -1,20 +1,29 @@
-// Command updates brings new versions of what the catalog installs to
-// people, without anyone seeing to it. Renovate pushes a branch for each
-// item whose recipe names something newer. A few times a day the updates
-// workflow takes those whose turn has come, tries each on a server of its
-// own, and puts the ones that work on main, from where the catalog is
-// published. This command does its parts before and after the trials, which
-// are test/qemu's:
+// Command updates brings new versions of what Racksail installs to people,
+// without anyone seeing to it. There are two kinds:
+//
+//   - the catalog's. Renovate pushes a branch for each item whose recipe
+//     names something newer. A few times a day the updates workflow takes
+//     those whose turn has come.
+//   - the vendors' releases of what Racksail's modules install, such as PHP
+//     and MySQL, whose versions and checksums are in the modules' tables.
+//     Every day the vendors workflow looks for newer ones of the lines in
+//     there, and checks their signatures (package vendors).
+//
+// Each is tried on a server of its own, and what works goes on main, from
+// where it's published. This command does its parts before and after the
+// trials, which are test/qemu's:
 //
 //	go run ./catalog/updates find [-out build/updates] [-item "apps/plex apps/ghost"] [-now | -current]
+//	go run ./catalog/updates find -vendors [-out build/updates] [-item "php-8.4 uv-0.13"] [-now]
 //	go run ./catalog/updates merge [-updates build/updates] [-trials build/trials]
 //
 // find writes the updates to try into a directory, and what there is to
 // know of all the others. It changes nothing else, so anyone can run it in
-// a clone that has Renovate's branches, to see what waits and why. merge
-// takes that directory and the trials' logs, and changes the repository.
-// With -current, find writes what the catalog has on main instead, to see
-// whether it still installs, and merge only says what does.
+// a clone that has Renovate's branches, to see what waits and why. With
+// -current it writes what the catalog has on main instead, to see whether
+// it still installs. With -vendors it puts the vendors' new releases into
+// the modules' tables of the clone it runs in. merge takes the directory
+// and the trials' logs, and changes the repository.
 //
 // They read GitHub's API with the token in GH_TOKEN, which merge needs, and
 // take the repository and the run from what GitHub Actions sets.
@@ -37,6 +46,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/catalog/updates/vendors"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
 )
 
@@ -63,18 +73,28 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		token:  os.Getenv("GH_TOKEN"),
 		pause:  5 * time.Second,
 	}
+	page := cmp.Or(os.Getenv("GITHUB_SERVER_URL"), "https://github.com") + "/" + hub.repo
+	thisRun := page + "/actions/runs/" + os.Getenv("GITHUB_RUN_ID")
 	cmd, args := args[0], args[1:]
 	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	switch cmd {
 	case "find":
 		out := flags.String("out", "build/updates", "the directory for the updates to try")
-		item := flags.String("item", "", "take only these items, such as apps/plex, with spaces between them")
+		item := flags.String("item", "", "take only these items, such as apps/plex, or lines, such as php-8.4, with spaces between them")
 		now := flags.Bool("now", false, "take updates that still wait, too, and those that failed too often")
 		current := flags.Bool("current", false, "take the catalog as main has it, not its updates")
+		releases := flags.Bool("vendors", false, "take the vendors' releases of what the modules install, not the catalog's updates, and put them into the tables here")
 		if err := flags.Parse(args); err != nil {
 			return err
 		}
-		return findTo(ctx, &finder{repo: repo{dir: "."}, hub: hub, out: *out, only: strings.Fields(*item), now: *now, current: *current, clock: time.Now(), log: stdout}, stdout)
+		f := &finder{repo: repo{dir: "."}, hub: hub, out: *out, only: strings.Fields(*item), now: *now, current: *current, clock: time.Now(), log: stdout}
+		if *releases {
+			if *current {
+				return errors.New("-current tries the catalog's items, which -vendors isn't about")
+			}
+			f.lists, f.checks, f.items = vendors.NewClient(hub.token), firstChecks, writeItems
+		}
+		return findTo(ctx, f, stdout)
 
 	case "merge":
 		dir := flags.String("updates", "build/updates", "the directory find wrote")
@@ -85,10 +105,9 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		if hub.token == "" {
 			return errors.New("merge needs a token for GitHub in GH_TOKEN")
 		}
-		page := cmp.Or(os.Getenv("GITHUB_SERVER_URL"), "https://github.com") + "/" + hub.repo
 		m := &merger{
-			repo: repo{dir: "."}, hub: hub, dir: *dir, checks: checks,
-			page: page, run: page + "/actions/runs/" + os.Getenv("GITHUB_RUN_ID"), log: stdout,
+			checkout: checkout{repo: repo{dir: "."}, dir: *dir, checks: checks, items: writeItems, log: stdout},
+			hub:      hub, page: page, run: thisRun,
 		}
 		return mergeFrom(ctx, m, *logs, stdout)
 	}
@@ -136,7 +155,7 @@ func findTo(ctx context.Context, f *finder, stdout io.Writer) error {
 	try := []trial{}
 	for _, u := range found {
 		if u.State == ready {
-			try = append(try, trial{Item: u.Item, Name: path.Base(u.Item)})
+			try = append(try, trial{Item: u.item(), Name: path.Base(u.Item)})
 		}
 	}
 	list, err := json.Marshal(try)

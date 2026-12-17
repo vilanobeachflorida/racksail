@@ -447,9 +447,9 @@ func TestFindingAnUpdateThatBreaksTheRules(t *testing.T) {
 // recipe with a digest of only the letter f.
 func (h *hub) merger(f *finder, updates []*update) *merger {
 	return &merger{
-		repo: h.clone(), hub: h.github, updates: updates, dir: f.out, log: io.Discard,
-		checks: [][]string{{"sh", "-c", `echo run >>../checks
-			! grep -rq "sha256:ffff" catalog || { echo "--- FAIL: TestDigests (0.00s)"; echo "    --- FAIL: TestDigests/all (0.00s)"; echo "        digests_test.go:7: one is all f"; exit 1; }`}},
+		checkout: checkout{repo: h.clone(), dir: f.out, log: io.Discard, checks: [][]string{{"sh", "-c", `echo run >>../checks
+			! grep -rq "sha256:ffff" catalog || { echo "--- FAIL: TestDigests (0.00s)"; echo "    --- FAIL: TestDigests/all (0.00s)"; echo "        digests_test.go:7: one is all f"; exit 1; }`}}},
+		hub: h.github, updates: updates,
 		page: "https://github.com/example/racksail", run: "https://github.com/example/racksail/actions/runs/7",
 	}
 }
@@ -502,7 +502,7 @@ func TestMergingUpdates(t *testing.T) {
 		"apps/cloudflared 1.3.0 to 1.4.0 merged: goes without a trial: its tunnel needs the token of a real one",
 		"apps/desk 1.3.0 to 1.4.0 waits: main's recipe changed while it was tried, so it's tried again",
 		"apps/door 1.3.0 to 1.3.0 merged",
-		"apps/fan 1.3.0 to 1.4.0 failed: checking the catalog with it: TestDigests/all fails: digests_test.go:7: one is all f",
+		"apps/fan 1.3.0 to 1.4.0 failed: running the checks with it: TestDigests/all fails: digests_test.go:7: one is all f",
 		"apps/lamp 1.3.0 to 1.4.0 failed: installing Lamp 1.4.0: the container lamp is exited:\n``` @someone",
 		"apps/radio 1.3.0 to 1.4.0 waits: its trial ended before it got to the app, which says nothing about it",
 		"apps/shelf 1.3.0 to 1.4.0 merged",
@@ -552,7 +552,7 @@ func TestMergingUpdates(t *testing.T) {
 		`POST /issues/12/comments {"body":"This is on main as ` + on["Update Clock to 1.4.0"] + `."}`,
 		status("cloudflared", "Update Cloudflared to 1.4.0"),
 		status("door", "Update the images of Door 1.3.0"),
-		`POST /statuses/` + commits["fan"] + ` {"context":"catalog/update","description":"checking the catalog with it: TestDigests/all fails: digests_test.go:7: one is all f","state":"failure","target_url":"https://github.com/example/racksail/actions/runs/7"}`,
+		`POST /statuses/` + commits["fan"] + ` {"context":"catalog/update","description":"running the checks with it: TestDigests/all fails: digests_test.go:7: one is all f","state":"failure","target_url":"https://github.com/example/racksail/actions/runs/7"}`,
 		"POST /statuses/" + commits["lamp"] + ` {"context":"catalog/update","description":"installing Lamp 1.4.0: the container lamp is exited: ` + "```" + ` @someone","state":"failure","target_url":"https://github.com/example/racksail/actions/runs/7"}`,
 		status("shelf", "Update Shelf to 1.4.0"),
 		`PATCH /issues/1 {"state":"closed"}`,
@@ -736,9 +736,9 @@ func TestLookingForWhatBreaksTheChecks(t *testing.T) {
 	}
 	equal(t, "updates", lines(updates), []string{
 		"apps/clock 1.3.0 to 1.4.0 merged", "apps/door 1.3.0 to 1.4.0 merged",
-		"apps/fan 1.3.0 to 1.4.0 failed: checking the catalog with it: TestX fails: x_test.go:1: fan has a digest that is all f",
+		"apps/fan 1.3.0 to 1.4.0 failed: running the checks with it: TestX fails: x_test.go:1: fan has a digest that is all f",
 		"apps/lamp 1.3.0 to 1.4.0 merged", "apps/shelf 1.3.0 to 1.4.0 merged",
-		"apps/stove 1.3.0 to 1.4.0 failed: checking the catalog with it: TestX fails: x_test.go:1: stove has a digest that is all f",
+		"apps/stove 1.3.0 to 1.4.0 failed: running the checks with it: TestX fails: x_test.go:1: stove has a digest that is all f",
 	})
 	// All of them, main alone, the four that aren't named, the two that are,
 	// and each of those.

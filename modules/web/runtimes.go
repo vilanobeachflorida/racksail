@@ -17,9 +17,10 @@ import (
 // The runtimes sites run on, and the tools deploys use. Each is installed
 // the first time a site needs it, into an immutable versioned directory
 // under /opt/racksail/runtimes, or from a pinned apt repository, and is
-// verified against its vendor's signature or a checksum pinned here. The
-// pins move forward with Racksail's releases; Node's patch releases also
-// come straight from nodejs.org, checked against its release keys.
+// verified against its vendor's signature or a checksum pinned here. New
+// releases of the pinned lines go in here by themselves (catalog/updates) and
+// reach servers with Racksail's releases; Node's patch releases also come
+// straight from nodejs.org, checked against its release keys.
 
 // Runtime names.
 const (
@@ -177,6 +178,9 @@ var (
 
 // signingKeyNode names the Node.js release keys.
 const signingKeyNode = "nodejs"
+
+// NodeKeys are the Node.js release keys, armored, for pinning new releases.
+func NodeKeys() []byte { return slices.Clone(nodejsKeys) }
 
 // surySource is the PHP repository of Ondřej Surý, limited to PHP's own
 // packages and the libraries they need from it: libpcre3 for PHP before 7.3

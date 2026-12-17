@@ -25,6 +25,8 @@ MariaDB, MySQL and Percona Server speak the same protocol and make one family: d
 
 The keys vendors sign their software with are pinned in Racksail by their fingerprints and fetched from the vendors the first time they're needed; a key with another fingerprint is refused, and nothing it signed is installed. A kept key is checked against its pin again each time it's used, so one put in its place later is refused too, and fetched from the vendor again, as is one the vendor has renewed since. Vendors let their keys expire, or renew them, and go on publishing what they signed with them, so a release signed before its key expired still installs. The PostgreSQL repository is limited to PostgreSQL and its client library, so it can't replace anything else on the server.
 
+New releases of the versions from a vendor's archive, such as MySQL 8.4.14 after 8.4.13, come with Racksail's updates, after they worked on a test server. Racksail installs them beside the one in use. A server that is running stays on its release until it restarts, so restart it when that suits its apps.
+
 Versions that come from a vendor's archive are unpacked under `/opt/racksail/runtimes`, each release in a directory of its own, and run side by side with the rest. They need a few of Debian's libraries, libaio, liburing, libnuma and ncurses, which the first such server installs; Debian 13 renamed libaio, so Racksail gives these builds a link under the name they ask for, in a directory of their own rather than among the system's libraries. MariaDB's versions from its archives are run with their own server and administered with Debian's MariaDB client, which speaks to every version.
 
 ## Servers

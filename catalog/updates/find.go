@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/catalog/updates/vendors"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 )
 
@@ -68,22 +69,29 @@ const (
 	// failed is one that doesn't work, and merged one that is on main.
 	failed state = "failed"
 	merged state = "merged"
-	// fine is no update: an item that works as main has it.
-	fine state = "fine"
+	// fine is no update: an item that works as main has it. Nor is newest, a
+	// line of a vendor's releases without one after the pinned one.
+	fine   state = "fine"
+	newest state = "newest"
 )
 
 // update is a newer version of what an item installs: a branch of
 // Renovate's that changes the item's recipe. One without a branch is the
-// item as main has it, in a run that tries those.
+// item as main has it, in a run that tries those. Or else it is the newer
+// release of a line whose releases Racksail's modules pin (releases.go).
 type update struct {
-	// Item is the item's folder in the catalog, such as apps/plex.
+	// Item is the item's folder in the catalog, such as apps/plex, or the
+	// line, such as php-8.4.
 	Item string `json:"item"`
 	Name string `json:"name"`
 	// From and To are the versions on main and on the branch. They are the
-	// same when only the images behind a version changed.
+	// same when only the images behind a version changed. To is empty when
+	// nothing tells which releases a line has.
 	From string `json:"from"`
 	To   string `json:"to"`
-	// Branch is Renovate's branch, and Commit what it was at.
+	// Branch is Renovate's branch, and Commit what it was at. The release
+	// of a line gets its branch when it fails, so it has no commit when the
+	// last one didn't.
 	Branch string `json:"branch"`
 	Commit string `json:"commit"`
 	// Main is the Git object of the recipe on main that this would change.
@@ -96,6 +104,12 @@ type update struct {
 	State  state `json:"state"`
 	// Note is why it waits or failed, or else what to know about it.
 	Note string `json:"note,omitempty"`
+	// Modules are those that pin the line, Release its new release, once
+	// its files were checked, and Tried the folder of the item that tries
+	// it. An item's update has none of them.
+	Modules []string         `json:"modules,omitempty"`
+	Release *vendors.Release `json:"release,omitempty"`
+	Tried   string           `json:"tried,omitempty"`
 
 	// recipe is what main's recipe becomes with the update.
 	recipe string
@@ -116,12 +130,62 @@ func (u *update) fail(format string, args ...any) {
 // asIs reports whether it's an item as main has it, and no update.
 func (u *update) asIs() bool { return u.Branch == "" }
 
+// fromVendor reports whether it's about the releases of a line.
+func (u *update) fromVendor() bool { return len(u.Modules) > 0 }
+
+// item is the folder of the item whose trial the update's is.
+func (u *update) item() string { return cmp.Or(u.Tried, u.Item) }
+
+// paths are what the update changes in the repository.
+func (u *update) paths() []string {
+	if !u.fromVendor() {
+		return []string{recipePath(u.Item)}
+	}
+	// The catalog's items that the modules' tables write change with them.
+	out := []string{"catalog/runtimes", "catalog/services"}
+	for _, m := range u.Modules {
+		out = append(out, "modules/"+m)
+	}
+	return out
+}
+
+// names are what a test calls the update when it fails because of it.
+func (u *update) names() []string {
+	if !u.fromVendor() {
+		return []string{path.Base(u.Item)}
+	}
+	return []string{u.Item, itemID(u.Item), u.To}
+}
+
 // String says what the update does, as its commit's subject does.
 func (u *update) String() string {
-	if u.From == u.To {
+	switch {
+	case u.To == "":
+		return "Look for newer releases of " + u.Name
+	case u.From == u.To:
 		return "Update the images of " + u.Name + " " + u.To
 	}
 	return "Update " + u.Name + " to " + u.To
+}
+
+// done says what there is now that nothing is left to do about the update.
+func (u *update) done() string {
+	switch {
+	case u.State == newest:
+		return "Racksail installs " + whole(u.Name, u.From) + ", the newest release there is."
+	case u.fromVendor():
+		return "Racksail installs " + whole(u.Name, u.To) + " now."
+	}
+	return u.Name + " " + u.To + " is in the catalog."
+}
+
+// whole names a version of something, whose name may have the version's line
+// already: PHP 8.4 at 8.4.28 is PHP 8.4.28.
+func whole(name, version string) string {
+	if i := strings.LastIndex(name, " "); i >= 0 && strings.HasPrefix(version+".", name[i+1:]+".") {
+		name = name[:i]
+	}
+	return name + " " + version
 }
 
 // finder looks for the updates whose turn has come.
@@ -139,6 +203,14 @@ type finder struct {
 	now, current bool
 	clock        time.Time
 	log          io.Writer
+
+	// lists is who to ask for the vendors' releases, in a run that looks for
+	// those and not for Renovate's branches. They go into the checkout it
+	// runs in, where checks has to pass with them and items is the command
+	// that writes the catalog's items from the modules' tables.
+	lists  lister
+	checks [][]string
+	items  []string
 }
 
 // takes reports whether the run is about an item.
@@ -156,8 +228,11 @@ func (f *finder) absent(found []*update) []string {
 // find returns all updates there are, those whose turn has come written out
 // for their trials.
 func (f *finder) find(ctx context.Context) ([]*update, error) {
-	if f.current {
-		return f.items(ctx)
+	switch {
+	case f.lists != nil:
+		return f.releases(ctx)
+	case f.current:
+		return f.all(ctx)
 	}
 	updates, err := f.scan(ctx)
 	if err != nil {
@@ -204,8 +279,8 @@ func (f *finder) find(ctx context.Context) ([]*update, error) {
 // server.
 var folders = []string{"apps", "automations", "dns-templates", "models", "runtimes", "services", "stacks", "tuning-presets"}
 
-// items lists the items main has, each written out as it is for its trial.
-func (f *finder) items(ctx context.Context) ([]*update, error) {
+// all lists the items main has, each written out as it is for its trial.
+func (f *finder) all(ctx context.Context) ([]*update, error) {
 	list := []string{"ls-tree", "-r", "--name-only", "origin/main", "--"}
 	for _, folder := range folders {
 		list = append(list, "catalog/"+folder+"/")
@@ -421,6 +496,11 @@ func (f *finder) write(ctx context.Context, u *update) (err error) {
 	if err := os.WriteFile(file, []byte(withRevision(string(data), revision)), 0o644); err != nil {
 		return err
 	}
+	return f.validate(ctx)
+}
+
+// validate checks the items that are written out with the catalog's rules.
+func (f *finder) validate(ctx context.Context) error {
 	return f.catalogTool(ctx, "validate", "-dir", filepath.Join(f.out, "new"))
 }
 

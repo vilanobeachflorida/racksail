@@ -1,20 +1,18 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/catalog/updates/vendors"
 )
 
 // verdict is how an update's trial went, as test/qemu writes it.
@@ -37,18 +35,20 @@ var checks = [][]string{
 	{"go", "test", "./catalog/...", "./docs/...", "./internal/edge/publishing", "./internal/recipes/...", "./internal/theme", "./modules/...", "./test/catalog/..."},
 }
 
+// firstChecks keep a vendor's release that can't work from holding up the
+// trials of the others, which all run on one build of Racksail.
+var firstChecks = [][]string{
+	checks[0],
+	{"go", "test", "./catalog/updates/vendors", "./modules/builder", "./modules/databases", "./modules/web"},
+}
+
 // merger puts updates that work on main, and says what became of the rest.
 type merger struct {
-	repo    repo
+	checkout
 	hub     *github
 	updates []*update
-	// dir is where the finder put the updates' recipes.
-	dir string
-	// checks has to pass with an update on main.
-	checks [][]string
 	// page is the repository on GitHub, and run the page of this run.
 	page, run string
-	log       io.Writer
 }
 
 // trials reads the verdicts in a directory of trials' logs, by the item.
@@ -75,8 +75,8 @@ func trials(dir string) (map[string]verdict, error) {
 	return out, err
 }
 
-// finish takes in what the trials found, puts what works on main, has the
-// catalog published, and tells of what doesn't work.
+// finish takes in what the trials found, puts what works on main, has it
+// published, and tells of what doesn't work.
 func (m *merger) finish(ctx context.Context, found map[string]verdict) error {
 	var works []*update
 	tried, heard := 0, 0
@@ -86,8 +86,9 @@ func (m *merger) finish(ctx context.Context, found map[string]verdict) error {
 			works = append(works, u)
 		case ready:
 			tried++
-			v, ok := found[u.Item]
-			if !ok || v.Version != u.To {
+			v, ok := found[u.item()]
+			// The item that tries a vendor's release has a version of its own.
+			if !ok || u.Release == nil && v.Version != u.To {
 				u.wait("its trial ended before it got to the app, which says nothing about it")
 				continue
 			}
@@ -119,7 +120,9 @@ func (m *merger) finish(ctx context.Context, found map[string]verdict) error {
 	}
 	if slices.ContainsFunc(m.updates, func(u *update) bool { return u.State == merged }) {
 		// What a workflow pushes starts no others.
-		errs = append(errs, m.hub.start(ctx, "catalog.yml"))
+		for _, workflow := range m.kind().after {
+			errs = append(errs, m.hub.start(ctx, workflow))
+		}
 	}
 	errs = append(errs, m.tell(ctx))
 	return errors.Join(errs...)
@@ -129,23 +132,18 @@ func (m *merger) finish(ctx context.Context, found map[string]verdict) error {
 // fail with it. Main may move while they run, and they then run again.
 func (m *merger) merge(ctx context.Context, works []*update) error {
 	for try := 1; len(works) > 0; try++ {
-		if _, err := m.repo.git(ctx, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"); err != nil {
-			return err
-		}
-		if _, err := m.repo.git(ctx, "switch", "--quiet", "--detach", "origin/main"); err != nil {
+		if err := m.goToMain(ctx); err != nil {
 			return err
 		}
 		var current []*update
 		for _, u := range works {
-			on, err := m.repo.lines(ctx, "ls-tree", "--format=%(objectname)", "HEAD", "--", recipePath(u.Item))
+			same, err := m.same(ctx, u)
 			if err != nil {
 				return err
 			}
-			if !slices.Equal(on, []string{u.Main}) {
-				u.wait("main's recipe changed while it was tried, so it's tried again")
-				continue
+			if same {
+				current = append(current, u)
 			}
-			current = append(current, u)
 		}
 		good, err := m.settle(ctx, current)
 		if err != nil {
@@ -156,7 +154,14 @@ func (m *merger) merge(ctx context.Context, works []*update) error {
 		}
 		commits := map[*update]string{}
 		for _, u := range good {
-			if commits[u], err = m.commit(ctx, u); err != nil {
+			body := "Tried on a server of its own:\n" + m.run
+			if why := untried[u.Item]; why != "" {
+				body = "Not tried on a server, as " + why + "."
+			}
+			if err := m.put(ctx, u); err != nil {
+				return err
+			}
+			if commits[u], err = m.commit(ctx, u, body); err != nil {
 				return err
 			}
 		}
@@ -181,156 +186,86 @@ func (m *merger) merge(ctx context.Context, works []*update) error {
 	return nil
 }
 
-// settle puts the updates' recipes in the checkout and returns those the
-// checks pass with. When they fail it makes sure that they pass on main by
-// itself, then looks for the updates to blame, in smaller and smaller lots.
-func (m *merger) settle(ctx context.Context, updates []*update) ([]*update, error) {
-	var good []*update
-	var add func(updates []*update, known bool) error
-	add = func(updates []*update, known bool) error {
-		if len(updates) == 0 {
-			return nil
-		}
-		for _, u := range updates {
-			data, err := os.ReadFile(filepath.Join(m.dir, "new", filepath.FromSlash(u.Item), recipeFile))
-			if err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(m.repo.dir, filepath.FromSlash(recipePath(u.Item))), data, 0o644); err != nil {
-				return err
-			}
-		}
-		why := m.check(ctx)
-		if why == nil {
-			good = append(good, updates...)
-			return nil
-		}
-		if ctx.Err() != nil {
-			return why
-		}
-		for _, u := range updates {
-			if _, err := m.repo.git(ctx, "restore", "--", recipePath(u.Item)); err != nil {
-				return err
-			}
-		}
-		if !known {
-			if err := m.check(ctx); err != nil {
-				return fmt.Errorf("the checks fail on main without any update, so none goes there: %w", err)
-			}
-		}
-		if len(updates) == 1 {
-			updates[0].fail("checking the catalog with it: %v", why)
-			return nil
-		}
-		rest, suspects := split(updates, why)
-		if err := add(rest, true); err != nil {
-			return err
-		}
-		return add(suspects, true)
+// goToMain takes the checkout to main as it is now, without any update.
+func (m *merger) goToMain(ctx context.Context) error {
+	if err := m.put(ctx); err != nil {
+		return err
 	}
-	err := add(updates, false)
-	return good, err
+	if _, err := m.repo.git(ctx, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"); err != nil {
+		return err
+	}
+	_, err := m.repo.git(ctx, "switch", "--quiet", "--detach", "origin/main")
+	return err
 }
 
-// split takes apart updates that the checks fail with: those the failure
-// names from the others, or else, when that tells none of them apart, one
-// half from the other.
-func split(updates []*update, why error) (rest, suspects []*update) {
-	var failed *failure
-	if errors.As(why, &failed) {
-		for _, u := range updates {
-			if regexp.MustCompile(`\b` + regexp.QuoteMeta(path.Base(u.Item)) + `\b`).MatchString(failed.lines) {
-				suspects = append(suspects, u)
-			} else {
-				rest = append(rest, u)
-			}
+// same reports whether main still has what the update was made for. If not,
+// the update waits.
+func (m *merger) same(ctx context.Context, u *update) (bool, error) {
+	if u.Release != nil {
+		lines, err := vendors.Lines(m.repo.dir)
+		if err != nil {
+			return false, err
 		}
+		if slices.ContainsFunc(lines, func(l vendors.Line) bool { return l.ID == u.Item && l.Pinned == u.From }) {
+			return true, nil
+		}
+		u.wait("main's release changed while it was tried, so it's looked at again")
+		return false, nil
 	}
-	if len(suspects) == 0 || len(rest) == 0 {
-		half := len(updates) / 2
-		return updates[:half], updates[half:]
+	on, err := m.repo.lines(ctx, "ls-tree", "--format=%(objectname)", "HEAD", "--", recipePath(u.Item))
+	if err != nil || slices.Equal(on, []string{u.Main}) {
+		return err == nil, err
 	}
-	return rest, suspects
+	u.wait("main's recipe changed while it was tried, so it's tried again")
+	return false, nil
 }
 
-// failure is a check that failed.
-type failure struct {
-	text string
-	// lines are those of its output that say what is wrong.
-	lines string
-}
-
-func (f *failure) Error() string { return f.text }
-
-var (
-	// failedTest is the line go test prints for a test that failed, and
-	// testSays one that the test printed.
-	failedTest = regexp.MustCompile(`(?m)^\s*--- FAIL: (\S+)`)
-	testSays   = regexp.MustCompile(`(?m)^\s*\S+_test\.go:\d+: .*$`)
-)
-
-// check runs the checks in the checkout, and returns a failure when one
-// fails.
-func (m *merger) check(ctx context.Context) error {
-	for _, args := range m.checks {
-		fmt.Fprintf(m.log, "+ %s\n", strings.Join(args, " "))
-		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-		cmd.Dir = m.repo.dir
-		var out bytes.Buffer
-		cmd.Stdout = io.MultiWriter(m.log, &out)
-		cmd.Stderr = cmd.Stdout
-		err := cmd.Run()
-		if err == nil {
-			continue
-		}
-		// The last test named is the innermost of the first that failed, as
-		// go test names a test before its subtests.
-		test := ""
-		for _, f := range failedTest.FindAllStringSubmatch(out.String(), -1) {
-			if test != "" && !strings.HasPrefix(f[1], test+"/") {
-				break
-			}
-			test = f[1]
-		}
-		if test == "" {
-			return &failure{fmt.Sprintf("%s: %v: %s", strings.Join(args[:min(3, len(args))], " "), err, shorten(out.String(), 500)), out.String()}
-		}
-		says := testSays.FindAllString(out.String(), -1)
-		text := test + " fails"
-		if len(says) > 0 {
-			text += ": " + shorten(says[0], 500)
-		}
-		says = append(says, failedTest.FindAllString(out.String(), -1)...)
-		return &failure{text, strings.Join(says, "\n")}
-	}
-	return nil
-}
-
-// commit commits the update's recipe, and returns the commit.
-func (m *merger) commit(ctx context.Context, u *update) (string, error) {
-	body := "Tried on a server of its own:\n" + m.run
-	if why := untried[u.Item]; why != "" {
-		body = "Not tried on a server, as " + why + "."
-	}
-	if _, err := m.repo.git(ctx, "-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-		"commit", "--quiet", "--only", "--message", u.String(), "--message", body, "--", recipePath(u.Item)); err != nil {
+// commit commits the update that is in the checkout, with more to say of it
+// below its subject, and returns the commit.
+func (m *merger) commit(ctx context.Context, u *update, body string, options ...string) (string, error) {
+	args := []string{"-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+		"commit", "--quiet", "--only", "--message", u.String(), "--message", body}
+	if _, err := m.repo.git(ctx, slices.Concat(args, options, []string{"--"}, u.paths())...); err != nil {
 		return "", err
 	}
 	commit, err := m.repo.git(ctx, "rev-parse", "HEAD")
 	return strings.TrimSpace(commit), err
 }
 
-// issueMark starts the comment that names the item an issue is about.
-const issueMark = "<!-- catalog update: "
+// kind is what is different about the catalog's updates and the vendors'
+// releases once they were tried.
+type kind struct {
+	// mark starts the comment that names what an issue is about.
+	mark string
+	// after are the workflows to start once one is on main.
+	after []string
+}
+
+// issueMark and releaseMark are the marks of the two kinds.
+const (
+	issueMark   = "<!-- catalog update: "
+	releaseMark = "<!-- vendor update: "
+)
+
+// kind is that of this run's updates, which are all of one.
+func (m *merger) kind() kind {
+	if slices.ContainsFunc(m.updates, (*update).fromVendor) {
+		// The catalog has the new releases, too, and the builder's are made
+		// ahead for servers to download. No other check ran on main's new
+		// commits yet.
+		return kind{mark: releaseMark, after: []string{"catalog.yml", "builds.yml", "ci.yml"}}
+	}
+	return kind{mark: issueMark, after: []string{"catalog.yml"}}
+}
 
 // statusName is the name of the status on an update's commit.
 const statusName = "catalog/update"
 
-// tell says on GitHub what became of the updates: on their commits, in the
+// tell says on GitHub what became of the updates: on their branches, in the
 // pull request of one that has one, and in an issue about one that keeps
 // failing, which it closes once there is nothing left of it.
 func (m *merger) tell(ctx context.Context) error {
-	issues, err := m.hub.issues(ctx)
+	issues, err := m.hub.issues(ctx, m.kind().mark)
 	if err != nil {
 		return err
 	}
@@ -339,20 +274,13 @@ func (m *merger) tell(ctx context.Context) error {
 	open, done := map[string]bool{}, map[string]*update{}
 	for _, u := range m.updates {
 		switch u.State {
-		case merged:
+		case merged, newest:
 			done[u.Item] = u
-			errs = append(errs, m.hub.status(ctx, u.Commit, "success", "On main as "+u.commit[:10], m.page+"/commit/"+u.commit))
-			if u.Pull != 0 {
-				errs = append(errs, m.hub.comment(ctx, u.Pull, "This is on main as "+u.commit+"."))
-			}
-			// Renovate may have pushed the next version there by now.
-			if _, err := m.repo.git(ctx, "push", "--quiet", "--force-with-lease=refs/heads/"+u.Branch+":"+u.Commit, "origin", ":refs/heads/"+u.Branch); err != nil {
-				fmt.Fprintf(m.log, "%s stays: %v\n", u.Branch, err)
-			}
+			errs = append(errs, m.close(ctx, u))
 		case failed:
 			open[u.Item] = true
 			u.Failed++
-			errs = append(errs, m.hub.status(ctx, u.Commit, "failure", u.Note, m.run))
+			errs = append(errs, m.blame(ctx, u))
 			if u.Failed < tries {
 				continue
 			}
@@ -369,7 +297,7 @@ func (m *merger) tell(ctx context.Context) error {
 	for item, i := range issues {
 		text := "The update is gone, so there is nothing left to do here."
 		if u := done[item]; u != nil {
-			text = fmt.Sprintf("%s %s is in the catalog.", u.Name, u.To)
+			text = u.done()
 		} else if open[item] {
 			continue
 		}
@@ -378,28 +306,100 @@ func (m *merger) tell(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// close says that an update is on main where it was asked for, and removes
+// its branch.
+func (m *merger) close(ctx context.Context, u *update) error {
+	var errs []error
+	if !u.fromVendor() {
+		errs = append(errs, m.hub.status(ctx, u.Commit, "success", "On main as "+u.commit[:10], m.page+"/commit/"+u.commit))
+		if u.Pull != 0 {
+			errs = append(errs, m.hub.comment(ctx, u.Pull, "This is on main as "+u.commit+"."))
+		}
+	}
+	if u.Commit != "" {
+		// Renovate may have pushed the next version there by now.
+		if _, err := m.repo.git(ctx, "push", "--quiet", "--force-with-lease=refs/heads/"+u.Branch+":"+u.Commit, "origin", ":refs/heads/"+u.Branch); err != nil {
+			fmt.Fprintf(m.log, "%s stays: %v\n", u.Branch, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// blame leaves what is wrong with an update, and how often it failed, where
+// the next run looks for it: as a status on Renovate's commit, or else in
+// the commit on the branch a vendor's release gets when it fails.
+func (m *merger) blame(ctx context.Context, u *update) error {
+	if !u.fromVendor() {
+		return m.hub.status(ctx, u.Commit, "failure", u.Note, m.run)
+	}
+	if err := m.goToMain(ctx); err != nil {
+		return err
+	}
+	if u.Release != nil {
+		err := m.put(ctx, u)
+		var failed *failure
+		if errors.As(err, &failed) {
+			// That is what's wrong with it, so the branch goes without it.
+			err = m.put(ctx)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	body := fmt.Sprintf("It isn't on main, as this failed:\n\n%s\n\n%s: %d\nRun: %s", shorten(u.Note, 1000), failedTimes, u.Failed, m.run)
+	commit, err := m.commit(ctx, u, body, "--allow-empty")
+	if err != nil {
+		return err
+	}
+	_, err = m.repo.git(ctx, "push", "--quiet", "--force-with-lease=refs/heads/"+u.Branch+":"+u.Commit, "origin", commit+":refs/heads/"+u.Branch)
+	return err
+}
+
 // report writes the issue about an update that keeps failing.
 func (m *merger) report(u *update) (title, body string) {
-	what := u.To
-	if u.From == u.To {
-		what += " with newer images"
-	}
 	// The reason holds whatever the app printed, so it's shown as it is.
 	fence := "```"
 	for strings.Contains(u.Note, fence) {
 		fence += "`"
 	}
-	return fmt.Sprintf("%s %s doesn't work", u.Name, what), fmt.Sprintf(`%s%s -->
-The catalog can't go from %s %s to %s. It was tried %d times, and the last time it failed at:
+	failed := fmt.Sprintf("the last time it failed at:\n\n%s\n%s\n%s", fence, shorten(u.Note, 2000), fence)
+	again := fmt.Sprintf("run [Vendor updates](%s/actions/workflows/vendors.yml) with `%s` as the line", m.page, u.Item)
+	logs := fmt.Sprintf("[That run](%s) has the logs of the server, in `trial-%s`. The update is on the branch [%s](%s/tree/%s).",
+		m.run, path.Base(u.Item), u.Branch, m.page, u.Branch)
+	switch {
+	case u.To == "":
+		title = "Nothing tells whether there is a newer " + u.Name
+		body = fmt.Sprintf(`Racksail installs %s, and can't tell whether there is a newer release of that line. It looked %d times, and %s
+
+It looks again every day, and this issue closes once it can tell. The vendor may have changed where it lists its releases, which `+"`catalog/updates/vendors`"+` knows. After a fix, %s.
+`, whole(u.Name, u.From), u.Failed, failed, again)
+
+	case u.fromVendor():
+		if u.Release == nil {
+			logs = fmt.Sprintf("[That run](%s) has more to say.", m.run)
+		}
+		title = whole(u.Name, u.To) + " doesn't work"
+		body = fmt.Sprintf(`Racksail can't go from %s to %s. It was tried %d times, and %s
 
 %s
-%s
-%s
 
-[That run](%s) has the logs of the server, in `+"`trial-%s`"+`. The update is on the branch [%s](%s/tree/%s).
+A release after this one is tried by itself, and this issue closes once one works. To try this one again, as after a fix to Racksail, %s.
+`, whole(u.Name, u.From), u.To, u.Failed, failed, logs, again)
+
+	default:
+		what := u.To
+		if u.From == u.To {
+			what += " with newer images"
+		}
+		title = u.Name + " " + what + " doesn't work"
+		body = fmt.Sprintf(`The catalog can't go from %s %s to %s. It was tried %d times, and %s
+
+%s
 
 A version after this one is tried by itself, and this issue closes once one works. To try this one again, as after a fix to the recipe or to Racksail, run [Catalog updates](%s/actions/workflows/updates.yml) with `+"`%s`"+` as the item.
-`, issueMark, u.Item, u.Name, u.From, what, u.Failed, fence, shorten(u.Note, 2000), fence, m.run, path.Base(u.Item), u.Branch, m.page, u.Branch, m.page, u.Item)
+`, u.Name, u.From, what, u.Failed, failed, logs, m.page, u.Item)
+	}
+	return title, m.kind().mark + u.Item + " -->\n" + body
 }
 
 // summary is what became of each update, or of each item that was tried as
@@ -411,12 +411,15 @@ func summary(updates []*update) string {
 	for _, u := range updates {
 		what := u.From + " → " + u.To
 		switch {
-		case u.asIs():
-			what = u.To
+		case u.asIs(), u.State == newest, u.To == "":
+			what = u.From
 		case u.From == u.To:
 			what = u.To + ", newer images"
 		}
-		became := map[state]string{merged: "In the catalog", failed: "Failed", ready: "To be tried", untriable: "To be merged", fine: "Works"}[u.State]
+		became := map[state]string{merged: "In the catalog", failed: "Failed", ready: "To be tried", untriable: "To be merged", fine: "Works", newest: "The newest there is"}[u.State]
+		if u.State == merged && u.fromVendor() {
+			became = "On main"
+		}
 		if u.Note != "" {
 			became = strings.TrimPrefix(became+": "+u.Note, ": ")
 		}
