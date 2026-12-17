@@ -47,6 +47,13 @@ type PackageUpdates = Schemas["PackageUpdates"];
 // server does.
 const defaultPackages: PackageUpdates = { security: true };
 
+// Where updates install at any time, the form offers the night where the
+// person is, and saves it once something installs by itself.
+function tonight(): NonNullable<Spec["window"]> {
+  const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+  return { start: "03:00", end: "05:00", timeZone };
+}
+
 function Releases({ settings }: { settings: Settings }) {
   const intl = useIntl();
   const api = useApi();
@@ -122,7 +129,7 @@ function Releases({ settings }: { settings: Settings }) {
               </a>
             ) : null}
           </Alert>
-        ) : st?.checkedAt ? (
+        ) : st?.checkedAt && !st.checkError ? (
           <p className="text-sm">
             {intl.formatMessage(m.updatesUpToDate, { when: f.relative(new Date(st.checkedAt)) })}
           </p>
@@ -176,10 +183,16 @@ function SettingsForm({ settings }: { settings: Settings }) {
     setSpec(next);
     setMirrors((next.mirrors ?? []).join("\n"));
   }, [saved]);
+  const packages = spec.packages ?? defaultPackages;
+  const window = spec.window ?? tonight();
+  const windowed = spec.automatic || packages.scheduled;
+  const setWindow = (next: Partial<typeof window>) =>
+    setSpec({ ...spec, window: { ...window, ...next } });
   const save = (event: FormEvent) => {
     event.preventDefault();
     const body: Spec = {
       ...spec,
+      ...(windowed ? { window } : {}),
       mirrors: mirrors
         .split(/\s+/)
         .map((s) => s.trim())
@@ -194,8 +207,6 @@ function SettingsForm({ settings }: { settings: Settings }) {
       ),
     );
   };
-  const window = spec.window;
-  const packages = spec.packages ?? defaultPackages;
   const setPackages = (next: Partial<PackageUpdates>) =>
     setSpec({ ...spec, packages: { ...packages, ...next } });
   return (
@@ -283,7 +294,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               {intl.formatMessage(m.updatesPackagesHelp)}
             </p>
           </fieldset>
-          {spec.automatic || packages.scheduled ? (
+          {windowed ? (
             <fieldset className="grid gap-3 md:grid-cols-3">
               <legend className="mb-1 text-sm">{intl.formatMessage(m.updatesWindow)}</legend>
               <div className="flex flex-col gap-1.5">
@@ -291,17 +302,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 <Input
                   id={`${id}-start`}
                   type="time"
-                  value={window?.start ?? "03:00"}
-                  onChange={(e) =>
-                    setSpec({
-                      ...spec,
-                      window: {
-                        start: e.target.value,
-                        end: window?.end ?? "05:00",
-                        timeZone: window?.timeZone,
-                      },
-                    })
-                  }
+                  value={window.start}
+                  onChange={(e) => setWindow({ start: e.target.value })}
                 />
               </div>
               <div className="flex flex-col gap-1.5">
@@ -309,17 +311,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 <Input
                   id={`${id}-end`}
                   type="time"
-                  value={window?.end ?? "05:00"}
-                  onChange={(e) =>
-                    setSpec({
-                      ...spec,
-                      window: {
-                        start: window?.start ?? "03:00",
-                        end: e.target.value,
-                        timeZone: window?.timeZone,
-                      },
-                    })
-                  }
+                  value={window.end}
+                  onChange={(e) => setWindow({ end: e.target.value })}
                 />
               </div>
               <div className="flex flex-col gap-1.5">
@@ -328,17 +321,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
                   id={`${id}-tz`}
                   placeholder="UTC"
                   translate="no"
-                  value={window?.timeZone ?? ""}
-                  onChange={(e) =>
-                    setSpec({
-                      ...spec,
-                      window: {
-                        start: window?.start ?? "03:00",
-                        end: window?.end ?? "05:00",
-                        timeZone: e.target.value || undefined,
-                      },
-                    })
-                  }
+                  value={window.timeZone ?? ""}
+                  onChange={(e) => setWindow({ timeZone: e.target.value || undefined })}
                 />
               </div>
             </fieldset>

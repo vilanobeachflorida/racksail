@@ -1338,6 +1338,12 @@ describe("the updates page", () => {
       reboot: true,
       rebootTime: "02:30",
     });
+    // The window the form showed is the one it saves, in the person's zone.
+    expect(spec.window).toEqual({
+      start: "03:00",
+      end: "05:00",
+      timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
   });
 });
 

@@ -63,7 +63,7 @@ With [rules](../addons/rules/), one-line policies that refuse changes or fill in
 
 ## How does it update?
 
-From **Settings → Updates**, on the stable, beta or nightly channel. The panel checks that the release workflow signed a release, snapshots the server, installs it and rolls back by itself when the new release doesn't come back healthy. It keeps Debian's own packages up to date too. See [Updates and release channels](../install/updates/).
+By itself, at night, on the stable, beta or nightly channel; **Settings → Updates** chooses which and when, or turns it off. The panel checks that the release workflow signed a release, snapshots the server, installs it and rolls back by itself when the new release doesn't come back healthy. It keeps Debian's own packages up to date too. See [Updates and release channels](../install/updates/).
 
 ## Where is my data?
 

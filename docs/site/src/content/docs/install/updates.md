@@ -3,7 +3,7 @@ title: "Updates and release channels"
 description: "How Racksail updates itself, the stable, beta and nightly channels, rolling back, Debian's own updates and upgrading to Debian's next release."
 ---
 
-Racksail updates itself from **Settings → Updates**. It finds releases on its channel, checks that Racksail's release workflow signed them, snapshots the system, installs the new release and checks that it comes back healthy. A release that doesn't is rolled back by itself.
+Racksail updates itself, at night, as **Settings → Updates** says. It finds releases on its channel, checks that Racksail's release workflow signed them, snapshots the system, installs the new release and checks that it comes back healthy. A release that doesn't is rolled back by itself.
 
 ## Channels
 
@@ -64,9 +64,9 @@ Mail, DNS, databases and the rest keep running. The edge that serves sites resta
 
 The new release then has ten minutes to report healthy. Once it does, it confirms the update, modules are told through `core.update.after`, and the panel publishes `core.update.installed`. If it doesn't, the release it replaced comes back by itself, with the panel's database from before the update, and the panel publishes `core.update.rolled_back`. A guard, run by the binary that was replaced since that one is known to work, does the same fifteen minutes after the update in case the new release doesn't start at all.
 
-**Install new releases by themselves** installs them as the daily check finds them, only between the times you choose, in the time zone you choose.
+**Install new releases by themselves** is on unless you turn it off. It installs them once the daily check has found them, only between the times you choose, in the time zone you choose; at first that's between 03:00 and 05:00 UTC. A release that was rolled back isn't installed by itself again: the panel still offers it, and goes on with the release after it.
 
-A server where Racksail came from its Debian package updates it with apt, like its other packages; the panel doesn't replace a binary the package owns. Development builds don't update themselves.
+On a server where Racksail came from its Debian package, the panel only says that there is a new release. apt owns the program there, so install the new release's [package](../existing-server/#with-the-debian-package). Development builds don't update themselves.
 
 ## Rolling back
 

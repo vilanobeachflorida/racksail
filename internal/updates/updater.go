@@ -140,6 +140,13 @@ func (u *Updater) Settings(ctx context.Context) (*store.Object[SettingsSpec, Set
 
 var systemActor = auth.System("updates")
 
+// packaged reports whether Racksail came from its Debian package, whose
+// files only apt replaces.
+func (u *Updater) packaged() bool {
+	binary, err := u.binary()
+	return err == nil && binary == packageBinary
+}
+
 // Boot creates the settings the first time the panel starts, on the
 // channel racksail.toml names.
 func (u *Updater) Boot(ctx context.Context) error {
@@ -150,7 +157,12 @@ func (u *Updater) Boot(ctx context.Context) error {
 	if u.opts.Submit == nil {
 		return errors.New("updates: there is nothing to submit the settings through")
 	}
-	spec, err := json.Marshal(SettingsSpec{Channel: u.opts.Channel, Packages: &PackageUpdates{Security: true, RebootTime: defaultRebootTime}})
+	// New releases install themselves at night. A Debian package's server
+	// updates Racksail with apt instead.
+	spec, err := json.Marshal(SettingsSpec{
+		Channel: u.opts.Channel, Automatic: !u.packaged(), Window: &Window{Start: defaultWindowStart, End: defaultWindowEnd},
+		Packages: &PackageUpdates{Security: true, RebootTime: defaultRebootTime},
+	})
 	if err != nil {
 		return err
 	}
@@ -491,10 +503,15 @@ func (u *Updater) Run(ctx context.Context) {
 // themselves and the window is open.
 func (u *Updater) automatic(ctx context.Context) {
 	s, err := u.Settings(ctx)
-	if err != nil || s == nil || !s.Spec.Automatic || s.Status.Available == nil || u.opts.Submit == nil {
+	if err != nil || s == nil || !s.Spec.Automatic || s.Status.Available == nil || u.opts.Submit == nil || u.packaged() {
 		return
 	}
 	if !s.Spec.Window.Open(u.opts.Now()) {
+		return
+	}
+	// A release that was rolled back here waits for an admin, or for the one
+	// after it, rather than being tried again every night.
+	if last := s.Status.Last; last != nil && last.State == StateRolledBack && last.Tag == s.Status.Available.Tag {
 		return
 	}
 	input, _ := json.Marshal(UpdateInput{Version: s.Status.Available.Version})
@@ -580,6 +597,9 @@ func (r settingsReconciler) PlanAction(ctx context.Context, req reconcile.Action
 		}
 		if r.u.dev() {
 			return reconcile.ActionPlan{}, ErrDevBuild.New()
+		}
+		if r.u.packaged() {
+			return reconcile.ActionPlan{}, ErrPackaged.New()
 		}
 		a := st.Available
 		if a == nil {

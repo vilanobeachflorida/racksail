@@ -252,6 +252,7 @@
   "error.updates.failed": "The update couldn't be installed: {reason}.",
   "error.updates.nothing_to_install": "There is no newer release to install. Check for updates first.",
   "error.updates.os_upgrade": "Debian can't be upgraded from {from} to {to}: {reason}.",
+  "error.updates.packaged": "Racksail came from its Debian package here, so apt updates it: download the new release's .deb and install it.",
   "error.updates.packages_failed": "The packages couldn't be upgraded: {reason}.",
   "error.updates.restarting": "Racksail is restarting onto a new release. Try again in a few minutes.",
   "error.updates.stale_check": "The last check found {found}, not {version}. Check for updates again.",

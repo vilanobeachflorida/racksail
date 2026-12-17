@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -497,6 +498,83 @@ func TestUpdateConfirmAndRollBack(t *testing.T) {
 	json.Unmarshal([]byte(s.read(t, StateFile)), &st)
 	if st.State != StateRolledBack || st.Reason != "testing" || st.ConfirmedAt != nil {
 		t.Errorf("state after the rollback = %+v", st)
+	}
+}
+
+// New releases install themselves on a new server, at night, and one that
+// was rolled back isn't tried again every night.
+func TestReleasesInstallThemselves(t *testing.T) {
+	ctx := context.Background()
+	g := newGitHub(t, release{"v1.3.0", []byte("racksail 1.3.0")})
+	var now atomic.Pointer[time.Time]
+	at := func(day, hour int) {
+		t := time.Date(2026, time.December, day, hour, 30, 0, 0, time.UTC)
+		now.Store(&t)
+	}
+	at(1, 12)
+	s := newServer(t, g, "1.2.0", func(o *Options) { o.Now = func() time.Time { return *now.Load() } })
+	set, err := s.updater.Settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := set.Spec.Window; !set.Spec.Automatic || w == nil || w.Start != "03:00" || w.End != "05:00" {
+		t.Fatalf("a new server's settings: %+v", set.Spec)
+	}
+	// installs has the updater do what it does every hour, and waits for an
+	// install if it started one.
+	installs := func(u *Updater) int {
+		t.Helper()
+		if _, err := u.Check(ctx); err != nil {
+			t.Fatal(err)
+		}
+		before := strings.Count(s.journal(t), "--unit="+RestartUnit)
+		u.automatic(ctx)
+		waitFor(t, "the change set is done", func() bool {
+			list, _, err := s.jobs.List(ctx, jobs.Filter{})
+			return err == nil && !slices.ContainsFunc(list, func(j *jobs.Job) bool { return !j.State.Done() })
+		})
+		return strings.Count(s.journal(t), "--unit="+RestartUnit) - before
+	}
+	if n := installs(s.updater); n != 0 {
+		t.Errorf("installed by day")
+	}
+	at(2, 3)
+	if n := installs(s.updater); n != 1 || s.read(t, binaryPath) != "racksail 1.3.0" {
+		t.Fatalf("%d installs at night, binary = %q", n, s.read(t, binaryPath))
+	}
+	// The release never confirms, and the guard undoes it.
+	if rolled, err := Guard(ctx, s.machine.Backend(), false); err != nil || !rolled {
+		t.Fatalf("guard: %v, %v", rolled, err)
+	}
+	old := s.restartAs(t, g, "1.2.0", nil)
+	if err := old.updater.Confirm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	at(3, 3)
+	if n := installs(old.updater); n != 0 {
+		t.Error("a release that was rolled back is installed again by itself")
+	}
+	if set, _ := s.updater.Settings(ctx); set.Status.Available == nil || set.Status.Available.Tag != "v1.3.0" {
+		t.Errorf("an admin can still install it: %+v", set.Status.Available)
+	}
+	g.publish("v1.3.1", []byte("racksail 1.3.1"))
+	if n := installs(old.updater); n != 1 || s.read(t, binaryPath) != "racksail 1.3.1" {
+		t.Errorf("%d installs of the release after it, binary = %q", n, s.read(t, binaryPath))
+	}
+
+	// A server set up with the Debian package leaves updates to apt.
+	at(4, 3)
+	deb := newServer(t, g, "1.2.0", func(o *Options) {
+		o.Now, o.Binary = func() time.Time { return *now.Load() }, packageBinary
+	})
+	if set, err := deb.updater.Settings(ctx); err != nil || set.Spec.Automatic {
+		t.Errorf("the Debian package's server installs releases by itself: %+v, %v", set.Spec, err)
+	}
+	if _, err := deb.updater.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if cs, err := deb.action(t, "install", nil); !ErrPackaged.Is(err) {
+		t.Errorf("installing on the Debian package's server: %v %s", err, mustJSON(cs))
 	}
 }
 

@@ -89,6 +89,13 @@ type PackageUpdates struct {
 // settings say otherwise.
 const defaultRebootTime = "04:00"
 
+// New releases install themselves between these times, in UTC, unless the
+// settings say otherwise.
+const (
+	defaultWindowStart = "03:00"
+	defaultWindowEnd   = "05:00"
+)
+
 // packages returns how packages are kept up to date: Debian's security
 // updates only, unless the settings say otherwise.
 func (s SettingsSpec) packages() PackageUpdates {
@@ -232,6 +239,7 @@ var (
 	ErrNothingToInstall = i18n.Define("updates.nothing_to_install", http.StatusConflict, "There is no newer release to install. Check for updates first.")
 	ErrStaleCheck       = i18n.Define("updates.stale_check", http.StatusConflict, "The last check found {found}, not {version}. Check for updates again.")
 	ErrDevBuild         = i18n.Define("updates.dev_build", http.StatusConflict, "This is a development build, which doesn't update itself.")
+	ErrPackaged         = i18n.Define("updates.packaged", http.StatusConflict, "Racksail came from its Debian package here, so apt updates it: download the new release's .deb and install it.")
 	ErrOSUpgrade        = i18n.Define("updates.os_upgrade", http.StatusConflict, "Debian can't be upgraded from {from} to {to}: {reason}.")
 	ErrUpdateFailed     = i18n.Define("updates.failed", http.StatusBadGateway, "The update couldn't be installed: {reason}.")
 	ErrRestarting       = i18n.Define("updates.restarting", http.StatusConflict, "Racksail is restarting onto a new release. Try again in a few minutes.")
