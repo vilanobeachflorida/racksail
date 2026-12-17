@@ -821,7 +821,7 @@ func TestDemoUnraidServer(t *testing.T) {
 		"The password of the VM Windows 11's graphical console stays behind",
 		"The VM HomeAssistant is given the old server's USB 10c4:ea60",
 		"The VM HomeAssistant comes over with new UEFI settings",
-		"Share users come over without their passwords",
+		"Share users come over turned off and without their passwords",
 	} {
 		if !slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.HasPrefix(w.Message, want) }) {
 			t.Errorf("no warning says %q: %+v", want, inv.Warnings)

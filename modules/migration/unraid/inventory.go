@@ -494,7 +494,7 @@ func (b *builder) shareUsers() {
 		b.users[u.Name] = true
 	}
 	if len(b.users) > 0 {
-		b.warn("", "Share users come over without their passwords, which Unraid keeps only as Samba's hashes: set a password for each on its page in Shares to turn it on.")
+		b.warn("", "Share users come over turned off and without their passwords, which Unraid keeps only as Samba's hashes: on the Share users page, set a password for each and turn them on.")
 	}
 }
 

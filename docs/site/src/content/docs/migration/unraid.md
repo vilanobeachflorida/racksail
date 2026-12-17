@@ -143,7 +143,7 @@ With the disks moved in and kept, each share's folder becomes the share's volume
 
 The plan lists each of these, with what to do instead:
 
-- **Passwords.** Unraid keeps users' passwords only as Samba's hashes, so share users come over turned off: set a password for each on its page in Shares.
+- **Passwords.** Unraid keeps users' passwords only as Samba's hashes, so share users come over turned off: on the **Share users** page, set a password for each and turn them on.
 - **NFS.** An NFS export names the machines it lets in by their addresses, so shares are reached over SMB alone at first: turn NFS on on a share's page, naming this network's machines.
 - **Write access for guests.** Guests could change a public share's files on Unraid, and here they only read them, until you give its users write access or let guests write on its page.
 - **Plugins.** They change Unraid itself, so none comes over. Look in the catalog for an app that does what a plugin did.
