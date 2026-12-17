@@ -112,7 +112,13 @@ func (u *units) RemoveDropIn(ctx context.Context, unit, name string) error {
 	if !dropInPattern.MatchString(name) {
 		return fmt.Errorf("drop-in name %q: %w", name, system.ErrInvalid)
 	}
-	return u.fs().Remove(ctx, path.Join(system.UnitDir, unit+".d", name+".conf"))
+	dir := path.Join(system.UnitDir, unit+".d")
+	if err := u.fs().Remove(ctx, path.Join(dir, name+".conf")); err != nil {
+		return err
+	}
+	// A directory that holds others stays, which is no error.
+	_ = u.fs().Remove(ctx, dir)
+	return nil
 }
 
 func (u *units) DaemonReload(ctx context.Context) error { return u.systemd.DaemonReload(ctx) }

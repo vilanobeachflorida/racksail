@@ -2498,6 +2498,52 @@ func (in DiskMonitoringInput) Validate() error {
 
 const smartdUnit = "smartmontools.service"
 
+// smartdDropIn has smartd run on every server. Debian's service leaves
+// virtual machines out, whose disks may be real ones passed through, and
+// smartd ends with an error where no disk has SMART, as on a small PC with
+// nothing but eMMC, so a service that is checked would never be well there.
+// Options an admin gives smartd in /etc/default/smartmontools come first.
+const (
+	smartdDropInName = "racksail"
+	smartdDropIn     = "[Unit]\nConditionVirtualization=\n\n[Service]\nEnvironment=\"smartd_opts=-q never\"\n"
+)
+
+// ensureSmartdDropIn writes smartdDropIn, or removes it, reporting what it
+// changed.
+func ensureSmartdDropIn(ctx context.Context, env *Env, want bool) ([]system.Effect, error) {
+	target := system.UnitDir + "/" + smartdUnit + ".d/" + smartdDropInName + ".conf"
+	current, err := env.System.Files.ReadFile(ctx, target, 64<<10)
+	if err != nil && !errors.Is(err, system.ErrNotFound) {
+		return nil, err
+	}
+	effect := system.Effect{Type: system.EffectFile, Action: "write", Target: target}
+	switch {
+	case want && err == nil && string(current) == smartdDropIn:
+		env.remember(ctx, ledgerDropIn, target, current)
+		return nil, nil
+	case !want && err != nil:
+		env.forget(ctx, target)
+		return nil, nil
+	case !want:
+		effect.Action = "delete"
+	}
+	if env.Check {
+		return []system.Effect{effect}, nil
+	}
+	if want {
+		if err := env.System.Units.WriteDropIn(ctx, smartdUnit, smartdDropInName, []byte(smartdDropIn)); err != nil {
+			return nil, err
+		}
+		env.remember(ctx, ledgerDropIn, target, []byte(smartdDropIn))
+	} else {
+		if err := env.System.Units.RemoveDropIn(ctx, smartdUnit, smartdDropInName); err != nil {
+			return nil, err
+		}
+		env.forget(ctx, target)
+	}
+	return []system.Effect{effect}, env.System.Units.DaemonReload(ctx)
+}
+
 // ConfigureDiskMonitoring has smartd watch every disk and run self-tests on
 // schedule, or stops it.
 var ConfigureDiskMonitoring = Register(Def[DiskMonitoringInput, Result]{
@@ -2512,12 +2558,22 @@ var ConfigureDiskMonitoring = Register(Def[DiskMonitoringInput, Result]{
 		units := env.System.Units
 		if in.Off {
 			st, err := units.Status(ctx, smartdUnit)
-			if err != nil || st.LoadState == "not-found" || (!st.Active() && st.UnitFileState != "enabled") {
+			if err != nil || st.LoadState == "not-found" {
 				return Unchanged(), err
 			}
-			effect := system.Effect{Type: system.EffectService, Action: "stop", Target: smartdUnit}
+			effects, err := ensureSmartdDropIn(ctx, env, false)
+			if err != nil {
+				return Result{}, err
+			}
+			if !st.Active() && st.UnitFileState != "enabled" {
+				if len(effects) == 0 {
+					return Unchanged(), nil
+				}
+				return Changed(effects...), nil
+			}
+			effects = append(effects, system.Effect{Type: system.EffectService, Action: "stop", Target: smartdUnit})
 			if env.Check {
-				return Changed(effect), nil
+				return Changed(effects...), nil
 			}
 			if st.Active() {
 				if err := units.Stop(ctx, smartdUnit); err != nil {
@@ -2529,7 +2585,7 @@ var ConfigureDiskMonitoring = Register(Def[DiskMonitoringInput, Result]{
 					return Result{}, err
 				}
 			}
-			return Changed(effect), nil
+			return Changed(effects...), nil
 		}
 		content, err := in.Config.Render()
 		if err != nil {
@@ -2546,11 +2602,16 @@ var ConfigureDiskMonitoring = Register(Def[DiskMonitoringInput, Result]{
 		if changed {
 			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: system.SmartdConfigFile})
 		}
+		dropIn, err := ensureSmartdDropIn(ctx, env, true)
+		if err != nil {
+			return Result{}, err
+		}
+		effects = append(effects, dropIn...)
 		st, err := units.Status(ctx, smartdUnit)
 		if err != nil {
 			return Result{}, err
 		}
-		if changed || !st.Active() || st.UnitFileState != "enabled" {
+		if len(effects) > 0 || !st.Active() || st.UnitFileState != "enabled" {
 			effects = append(effects, system.Effect{Type: system.EffectService, Action: "restart", Target: smartdUnit})
 			if !env.Check {
 				if st.UnitFileState != "enabled" {

@@ -533,6 +533,25 @@ func TestSpinDownAndMonitoring(t *testing.T) {
 	if st, _ := m.Backend().Units.Status(ctx, "smartmontools.service"); !st.Active() {
 		t.Error("smartd doesn't run")
 	}
+	// Debian's service wouldn't start in a virtual machine, nor stay where
+	// no disk has SMART.
+	const dropIn = system.UnitDir + "/smartmontools.service.d/racksail.conf"
+	added, err := m.Backend().Files.ReadFile(ctx, dropIn, 0)
+	if err != nil || !strings.Contains(string(added), "\nConditionVirtualization=\n") || !strings.Contains(string(added), "smartd_opts=-q never") {
+		t.Errorf("the service runs with %q, %v", added, err)
+	}
+	if res, err := ConfigureDiskMonitoring.Call(ctx, c, mon, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("monitoring again = %+v, %v", res, err)
+	}
+	if res, err := ConfigureDiskMonitoring.Call(ctx, c, DiskMonitoringInput{Off: true}, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("no monitoring = %+v, %v", res, err)
+	}
+	if _, err := m.Backend().Files.Stat(ctx, dropIn); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("what was added to the service is left: %v", err)
+	}
+	if res, err := ConfigureDiskMonitoring.Call(ctx, c, DiskMonitoringInput{Off: true}, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("no monitoring again = %+v, %v", res, err)
+	}
 	state, err := ReadDiskState.Call(ctx, c, DiskInput{Name: "sda"}, CallOptions{})
 	if err != nil || state.Power != system.PowerActive || state.SMART == nil {
 		t.Fatalf("state = %+v, %v", state, err)

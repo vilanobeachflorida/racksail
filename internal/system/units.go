@@ -28,6 +28,8 @@ type Units interface {
 	// WriteDropIn writes /etc/systemd/system/<unit>.d/<name>.conf, which
 	// adjusts a unit Racksail doesn't own, such as a distribution service.
 	WriteDropIn(ctx context.Context, unit, name string, content []byte) error
+	// RemoveDropIn removes it, and the unit's directory of drop-ins with
+	// the last one.
 	RemoveDropIn(ctx context.Context, unit, name string) error
 	DaemonReload(ctx context.Context) error
 	// Start, Stop, Restart and Reload wait until systemd has finished the job

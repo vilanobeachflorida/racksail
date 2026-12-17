@@ -205,6 +205,12 @@ func (u simUnits) RemoveDropIn(ctx context.Context, unit, name string) error {
 		return notFound("drop-in " + p)
 	}
 	delete(m.files, p)
+	for f := range m.files {
+		if path.Dir(f) == path.Dir(p) {
+			return nil
+		}
+	}
+	delete(m.files, path.Dir(p))
 	return nil
 }
 
