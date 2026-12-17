@@ -801,11 +801,28 @@ func TestTurningOnWhileWhatItNeedsTurnsOn(t *testing.T) {
 	if _, err := e.Manager.TurnOnRequest(ctx, "notes"); !modules.ErrAlreadyOn.Is(err) {
 		t.Errorf("turning notes on again = %v", err)
 	}
-	id, _ := e.Manager.Resource("notes")
-	if _, err := e.Submit(t, changeset.Request{Title: "Turn on Notes", Changes: []changeset.Change{
-		{Op: changeset.OpAction, Kind: modules.Kind.Name(), ID: id, Action: modules.ActionTurnOn},
-	}}); !modules.ErrAlreadyOn.Is(err) {
-		t.Errorf("the turn on action of a module that is on = %v", err)
+}
+
+// A module that comes on after the change set that turns it on with another
+// was made out, and before it is submitted, doesn't stand in the other's way.
+func TestTurningOnWhenWhatItNeedsJustCameOn(t *testing.T) {
+	ctx := context.Background()
+	notes := &orderedStarter{Base: modules.NewBase(manifest("notes", "dependencies: {}\nupstream: []\n")), order: &startOrder{}}
+	comments := &orderedStarter{Base: modules.NewBase(manifest("comments", "dependencies: {requires: [notes]}\nupstream: []\n")), order: &startOrder{}}
+	e := modulestest.New(t, modulestest.Options{}, newNet(), notes, comments)
+	both := mustRequest(t)(e.Manager.TurnOnRequest(ctx, "comments"))
+	if len(both.Changes) != 2 {
+		t.Fatalf("turning comments on = %+v", both.Changes)
+	}
+	e.MustApply(t, mustRequest(t)(e.Manager.TurnOnRequest(ctx, "notes")))
+	e.Settle(t)
+	e.RequireState(t, "notes", modules.StateOn)
+	e.MustApply(t, both)
+	e.Settle(t)
+	e.RequireState(t, "notes", modules.StateOn)
+	e.RequireState(t, "comments", modules.StateOn)
+	if got := notes.order.list(); !slices.Equal(got, []string{"notes"}) {
+		t.Errorf("notes, which was on, started again: %v", got)
 	}
 }
 

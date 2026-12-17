@@ -588,13 +588,13 @@ func (r moduleReconciler) PlanAction(ctx context.Context, req reconcile.ActionRe
 	spec := obj.Spec
 	switch req.Action {
 	case ActionTurnOn:
-		if spec.Enabled && obj.Status.State.IsOn() {
-			return reconcile.ActionPlan{}, ErrAlreadyOn.New("module", man.Name)
-		}
 		if spec.Enabled {
-			// It is still turning on, or didn't start: applying this
-			// reconciles it again, after the turn on under way, so what a
-			// change set turns on with it comes after it.
+			// It is still turning on, didn't start, or came on after the
+			// change set that turns it on with a module that needs it was
+			// made out: applying this reconciles it again, after the turn on
+			// under way, so what comes on with it does so after it. Who asks
+			// for a module that is on is told so before there is a change
+			// set (Manager.TurnOnRequest).
 			return reconcile.ActionPlan{}, nil
 		}
 		spec.Enabled, spec.Removed = true, false
