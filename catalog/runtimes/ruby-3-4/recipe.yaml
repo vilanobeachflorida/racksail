@@ -3,10 +3,10 @@ format: 1
 kind: runtime
 id: ruby-3-4
 name: Ruby 3.4
-version: "3.4.11"
+version: "3.4.13"
 summary: Ruby 3.4, a line sites get from the builder, prebuilt and signed for amd64 and arm64.
 description: >-
-  Ruby 3.4.11 with the YJIT just-in-time compiler, from the sources on cache.ruby-lang.org, under the
+  Ruby 3.4.13 with the YJIT just-in-time compiler, from the sources on cache.ruby-lang.org, under the
   BSD-2-Clause license Ruby is offered under besides its own. The builder downloads it prebuilt and signed by
   Racksail's builds workflow, or builds it on the server in a Debian 13 build root, into an immutable
   versioned directory under /opt/racksail/runtimes/. Upgrading the item moves its recipe to the line's newest
@@ -28,10 +28,10 @@ resources:
     kind: builder.recipe
     spec:
       runtime: ruby
-      version: "3.4.11"
+      version: "3.4.13"
       flags: [yjit]
 downloads:
-  - {url: "https://cache.ruby-lang.org/pub/ruby/3.4/ruby-3.4.11.tar.gz", sha256: 5c22be44524312b3d433d68739bcc530633b1da5ef8ba0afa0a37680da17d3de, size: 22492449}
+  - {url: "https://cache.ruby-lang.org/pub/ruby/3.4/ruby-3.4.13.tar.gz", sha256: d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a, size: 22523151}
 health:
   - {type: resource, target: ruby}
 tests:
