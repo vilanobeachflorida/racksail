@@ -16,6 +16,7 @@ import { toast } from "@/design/components/ui/toaster";
 import { designMessages } from "@/design/messages";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
+import { needsStepUp, useStepUp } from "../identity/step-up";
 import { applyPreview } from "../screens/changes/api";
 import { changeMessages, settingsChangeMessages as m } from "../screens/messages";
 import { useKindLabels } from "../screens/resources/labels";
@@ -92,6 +93,7 @@ export function useChangeFlow({
   const api = useApi();
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const { guard } = useStepUp();
   const [pending, setPending] = useState<Pending | null>(null);
   const [failure, setFailure] = useState<ChangeFailure | null>(null);
   const [busy, setBusy] = useState(false);
@@ -137,9 +139,9 @@ export function useChangeFlow({
     try {
       let applied: ChangeSet | undefined;
       if (pending.resend) {
-        await pending.request(false);
+        await guard(() => pending.request(false));
       } else {
-        applied = await applyPreview(api, pending.preview.id);
+        applied = await guard(() => applyPreview(api, pending.preview.id));
       }
       toast.success(intl.formatMessage(m.changeApplied, { title: pending.preview.title }));
       setPending(null);
@@ -148,7 +150,10 @@ export function useChangeFlow({
       }
       onApplied?.(applied);
     } catch (error) {
-      setFailure({ error, applying: true });
+      // Who chose not to confirm it's them still has the preview.
+      if (!needsStepUp(error)) {
+        setFailure({ error, applying: true });
+      }
     } finally {
       setBusy(false);
     }

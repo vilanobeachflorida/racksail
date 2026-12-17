@@ -214,7 +214,8 @@ export async function undo(host: TrackerHost, id: string) {
     return;
   }
   try {
-    host.track(await applyPreview(host.api, preview.id, newIdempotencyKey()));
+    const key = newIdempotencyKey();
+    host.track(await host.guard(() => applyPreview(host.api, preview.id, key)));
   } catch (error) {
     failed(error);
   }

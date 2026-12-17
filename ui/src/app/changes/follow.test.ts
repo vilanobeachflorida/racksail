@@ -31,6 +31,7 @@ function hostOf(answer: () => ChangeSet, live = new LiveClient()) {
     }),
     setLast: () => {},
     confirm: () => {},
+    guard: (run) => run(),
     track: () => {},
     undo: async () => {},
   };

@@ -18,6 +18,7 @@ import type { ApiClient } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import { type LiveClient, useLiveClient } from "@/lib/live";
+import { useStepUp } from "../identity/step-up";
 import { usePermission } from "../modules";
 import { ScreenMessages } from "../screens/catalog";
 import { type ShellState, useShell } from "../shell-state";
@@ -112,6 +113,8 @@ export interface TrackerHost {
   setLast: Dispatch<SetStateAction<ChangeSet | null>>;
   /** Shows an undo's preview before it's applied. */
   confirm: (preview: ChangeSet, of: string) => void;
+  /** Runs what may ask the person to confirm it's them first. */
+  guard: <T>(run: () => Promise<T>) => Promise<T>;
   track: ChangeTracker["track"];
   undo: ChangeTracker["undo"];
 }
@@ -127,6 +130,7 @@ export function ChangeTrackerProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const shell = useShell();
   const allowed = usePermission();
+  const { guard } = useStepUp();
   const followed = useRef(new Map<string, Followed>());
   const [confirming, setConfirming] = useState<{ preview: ChangeSet; of: string } | null>(null);
   const [last, setLast] = useState<ChangeSet | null>(null);
@@ -144,6 +148,7 @@ export function ChangeTrackerProvider({ children }: { children: ReactNode }) {
       current: () => latest.current,
       setLast,
       confirm: (preview, of) => setConfirming({ preview, of }),
+      guard,
       track: (cs, options) => {
         void loadFollow().then((follow) => follow.track(self, cs, options));
       },
@@ -153,7 +158,7 @@ export function ChangeTrackerProvider({ children }: { children: ReactNode }) {
       },
     };
     return self;
-  }, [api, live, queryClient]);
+  }, [api, guard, live, queryClient]);
 
   const track = useCallback<ChangeTracker["track"]>(
     (cs, options) => host.track(cs, options),

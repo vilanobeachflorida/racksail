@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { useChangeTracker } from "@/app/changes/tracker";
+import { needsStepUp, useStepUp } from "@/app/identity/step-up";
 import { useKindLabels } from "@/app/screens/resources/labels";
 import { ChangePreview } from "@/design/components/change-preview";
 import {
@@ -34,6 +35,7 @@ export function useChange({ onApplied }: { onApplied?: (applied: ChangeSet) => v
   const intl = useIntl();
   const queryClient = useQueryClient();
   const tracker = useChangeTracker();
+  const { guard } = useStepUp();
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -58,15 +60,22 @@ export function useChange({ onApplied }: { onApplied?: (applied: ChangeSet) => v
     }
     setBusy(true);
     try {
-      const applied = await unwrap(
-        api.POST("/api/v1/changesets/{id}/apply", { params: { path: { id: pending.preview.id } } }),
+      const applied = await guard(() =>
+        unwrap(
+          api.POST("/api/v1/changesets/{id}/apply", {
+            params: { path: { id: pending.preview.id } },
+          }),
+        ),
       );
       tracker.track(applied as ChangeSet);
       setPending(null);
       await queryClient.invalidateQueries({ queryKey: builderKey });
       onApplied?.(applied as ChangeSet);
     } catch (error) {
-      toast.error(errorMessage(intl, error));
+      // Who chose not to confirm it's them still has the preview.
+      if (!needsStepUp(error)) {
+        toast.error(errorMessage(intl, error));
+      }
     } finally {
       setBusy(false);
     }

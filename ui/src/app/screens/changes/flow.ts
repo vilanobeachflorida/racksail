@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChangeTracker } from "@/app/changes/tracker";
+import { needsStepUp, useStepUp } from "@/app/identity/step-up";
 import { ApiError } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
@@ -66,6 +67,7 @@ export interface ChangeFlow {
 export function useChangeFlow({ onApplied, keep }: FlowOptions = {}): ChangeFlow {
   const api = useApi();
   const tracker = useChangeTracker();
+  const { guard } = useStepUp();
   const [state, setState] = useState<FlowState>({ step: "idle" });
   const request = useRef<ChangeRequest | null>(null);
   // The state as last set, for apply, which runs from the preview's button.
@@ -131,18 +133,26 @@ export function useChangeFlow({ onApplied, keep }: FlowOptions = {}): ChangeFlow
     set({ step: "applying", preview: state.preview });
     const key = newIdempotencyKey();
     let applied: ChangeSet;
+    // Critical changes are only for someone who confirmed lately that it's
+    // them, which the preview didn't need.
     try {
-      applied = req?.carriesSecrets
-        ? await req.send({ idempotencyKey: key })
-        : await applyPreview(api, state.preview.id, key);
+      applied = await guard(() =>
+        req?.carriesSecrets
+          ? req.send({ idempotencyKey: key })
+          : applyPreview(api, state.preview.id, key),
+      );
     } catch (error) {
+      // Who chose not to confirm it still has the preview.
+      if (needsStepUp(error)) {
+        return set(state);
+      }
       // A preview that carried secret values can only be sent again, which
       // takes the request that made it.
       if (!(req && error instanceof ApiError && error.code === "changeset.preview_has_secrets")) {
         return failed(error, state.preview);
       }
       try {
-        applied = await req.send({ idempotencyKey: key });
+        applied = await guard(() => req.send({ idempotencyKey: key }));
       } catch (again) {
         return failed(again, state.preview);
       }
@@ -151,7 +161,7 @@ export function useChangeFlow({ onApplied, keep }: FlowOptions = {}): ChangeFlow
     const next = set(keep ? { step: "applied", applied } : { step: "tracked", applied });
     appliedRef.current?.(applied);
     return next;
-  }, [api, failed, keep, set, tracker]);
+  }, [api, failed, guard, keep, set, tracker]);
 
   const reset = useCallback(() => {
     request.current = null;
