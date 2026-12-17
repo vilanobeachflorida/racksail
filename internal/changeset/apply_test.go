@@ -720,3 +720,27 @@ func TestReconcilesKnowWhatTheJobAppliesNext(t *testing.T) {
 		t.Errorf("the resync's reconcile = %v", got)
 	}
 }
+
+// handled is a job queue that keeps the types of job it is given.
+type handled struct {
+	jobs.Queue
+	types map[string]jobs.Type
+}
+
+func (h handled) Handle(t jobs.Type) error {
+	h.types[t.Name] = t
+	return h.Queue.Handle(t)
+}
+
+// Copying the disks of another server's machines takes longer than the hour
+// a job gets when its type asks for no other limit.
+func TestAChangeMayTakeHours(t *testing.T) {
+	kinds := store.NewKindRegistry()
+	q := handled{Queue: jobs.NewMemory(t.Context(), jobs.MemoryOptions{}), types: map[string]jobs.Type{}}
+	if _, err := NewEngine(Options{Store: store.NewMemory(kinds), Kinds: kinds, Jobs: q}); err != nil {
+		t.Fatal(err)
+	}
+	if got := q.types[ApplyJob].Timeout; got < 48*time.Hour {
+		t.Errorf("a change set is cut off after %s", got)
+	}
+}

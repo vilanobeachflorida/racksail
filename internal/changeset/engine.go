@@ -129,11 +129,16 @@ func NewEngine(opts Options) (*Engine, error) {
 		}
 	}
 	e := &Engine{opts: opts, storage: opts.Storage, retention: opts.Retention.withDefaults(), claims: map[store.ID]bool{}, taking: map[store.ID]int{}}
-	if err := opts.Jobs.Handle(jobs.Type{Name: ApplyJob, Run: e.runApply, Ended: e.applyEnded, Retryable: e.retryable}); err != nil {
+	if err := opts.Jobs.Handle(jobs.Type{Name: ApplyJob, Timeout: applyTimeout, Run: e.runApply, Ended: e.applyEnded, Retryable: e.retryable}); err != nil {
 		return nil, err
 	}
 	return e, nil
 }
+
+// applyTimeout bounds carrying out one change set. The commands its steps run
+// have limits of their own. All of them together take hours when they copy
+// the disks of several machines, as bringing over another server's does.
+const applyTimeout = 72 * time.Hour
 
 // replans is how many times a request that names no revision is planned
 // before a change that keeps landing first makes it fail.
