@@ -33,10 +33,11 @@ func TestPopularRecipesAreRecipesTheBuilderTakes(t *testing.T) {
 		}
 		return out
 	}
+	newest, _ := LatestRelease(PHP, "8.4")
 	var php84, php56 []string
 	for _, c := range recipes {
 		switch {
-		case c.Runtime == PHP && c.Version == "8.4.26" && len(c.Extensions) > 1:
+		case c.Runtime == PHP && c.Version == newest.Version && len(c.Extensions) > 1:
 			php84 = names(c)
 		case c.Runtime == PHP && c.Version == "5.6.40" && len(c.Extensions) > 1:
 			php56 = names(c)

@@ -218,7 +218,7 @@ func TestPrebuiltBundlesAreCheckedThenInstalled(t *testing.T) {
 		t.Fatalf("install: %+v", out)
 	}
 	prefix := BundlePath(c.Hash())
-	if data, err := files.ReadFile(ctx, prefix+"/bin/php", 0); err != nil || string(data) != "ELF 8.4.26" {
+	if data, err := files.ReadFile(ctx, prefix+"/bin/php", 0); err != nil || string(data) != "ELF "+c.Version {
 		t.Errorf("bin/php = %q, %v", data, err)
 	}
 	if bm, ok := readBundle(ctx, files, prefix, c.Hash()); !ok || bm.Source != "prebuilt" || bm.Digest == "" {

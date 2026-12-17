@@ -84,6 +84,8 @@ func TestNormalizingFillsInWhatRecipesLeaveOut(t *testing.T) {
 func TestHashIsStable(t *testing.T) {
 	s := RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "intl"}, {Name: "redis", Version: "6.3.0"}}}
 	golden(t, "hash-php-8.4.txt", []byte(s.Hash()+"\n"))
+	newest, _ := LatestRelease(PHP, "8.4")
+	s.Version = newest.Version
 	line := RecipeSpec{Runtime: PHP, Version: "8.4", Extensions: []RecipeExtension{{Name: "intl"}, {Name: "redis"}}}
 	if line.Hash() != s.Hash() {
 		t.Error("a recipe that names a line doesn't build its newest release")

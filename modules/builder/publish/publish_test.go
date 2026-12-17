@@ -40,18 +40,19 @@ func registry(t *testing.T) (*oci.Client, oci.Repository) {
 	return &oci.Client{HTTP: reg.Client(), Username: reg.Username, Password: reg.Password}, repo
 }
 
-// recipe returns the popular recipe of a runtime version with the most
+// recipe returns the popular recipe of a line's newest release with the most
 // extensions.
-func recipe(t *testing.T, runtime, version string) builder.RecipeContent {
+func recipe(t *testing.T, runtime, line string) builder.RecipeContent {
 	t.Helper()
+	newest, _ := builder.LatestRelease(runtime, line)
 	var found *builder.RecipeContent
 	for _, c := range builder.PopularRecipes() {
-		if c.Runtime == runtime && c.Version == version && (found == nil || len(c.Extensions) > len(found.Extensions)) {
+		if c.Runtime == runtime && c.Version == newest.Version && (found == nil || len(c.Extensions) > len(found.Extensions)) {
 			found = &c
 		}
 	}
 	if found == nil {
-		t.Fatalf("no popular recipe of %s %s", runtime, version)
+		t.Fatalf("no popular recipe of %s %s", runtime, line)
 	}
 	return *found
 }
@@ -108,7 +109,7 @@ func TestPrebuildsAreBuiltSignedAndPublishedAsServersLookThemUp(t *testing.T) {
 	}
 	defer m.Close()
 	client := agent.NewLocal(m.Backend(), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	php, node := recipe(t, builder.PHP, "8.4.26"), recipe(t, builder.Node, builder.Releases(builder.Node)[0].Version)
+	php, node := recipe(t, builder.PHP, "8.4"), recipe(t, builder.Node, builder.Releases(builder.Node)[0].Line())
 	out := filepath.Join(dir, "dist")
 	if err := os.Mkdir(out, 0o755); err != nil {
 		t.Fatal(err)
@@ -130,7 +131,7 @@ func TestPrebuildsAreBuiltSignedAndPublishedAsServersLookThemUp(t *testing.T) {
 	if len(files) != 2 || files[0] != layerFile(out, php.Hash(), builder.AMD64) {
 		t.Fatalf("layers: %v", files)
 	}
-	if !strings.Contains(log.String(), "::group::PHP 8.4.26") || !strings.Contains(log.String(), "==> Configuring PHP 8.4.26") {
+	if !strings.Contains(log.String(), "::group::PHP "+php.Version) || !strings.Contains(log.String(), "==> Configuring PHP "+php.Version) {
 		t.Errorf("the build's log isn't in the output:\n%s", log.String())
 	}
 	layer, err := os.ReadFile(files[0])
@@ -305,7 +306,7 @@ func TestTheCommandRefusesWhatIsntAPopularRecipe(t *testing.T) {
 func TestRootsAreMadeOncePerRelease(t *testing.T) {
 	m := sim.New(sim.Options{Packages: []string{"mmdebstrap"}})
 	client := agent.NewLocal(m.Backend(), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	recipes := []builder.RecipeContent{recipe(t, builder.PHP, "8.4.26"), recipe(t, builder.PHP, "8.3.35"), recipe(t, builder.PHP, "7.4.33")}
+	recipes := []builder.RecipeContent{recipe(t, builder.PHP, "8.4"), recipe(t, builder.PHP, "8.3"), recipe(t, builder.PHP, "7.4")}
 	var log bytes.Buffer
 	names, err := roots(ctx, client, recipes, builder.ARM64, &log)
 	if err != nil {

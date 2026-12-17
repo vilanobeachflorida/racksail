@@ -46,7 +46,8 @@ func TestLinesFollowTheirNewestRelease(t *testing.T) {
 	line := createRecipe(t, e, RecipeSpec{Runtime: PHP, Version: "8.4", Extensions: []RecipeExtension{{Name: "intl"}}})
 	pinned := createRecipe(t, e, RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "gd"}}})
 	first := getRecipe(t, e, line)
-	if first.Spec.Version != "8.4" || first.Status.Version != "8.4.26" || first.Status.Active == nil {
+	newest, _ := LatestRelease(PHP, "8.4")
+	if first.Spec.Version != "8.4" || first.Status.Version != newest.Version || first.Status.Active == nil {
 		t.Fatalf("the line's recipe: %+v %+v", first.Spec, first.Status)
 	}
 	withRelease(t, php8499)

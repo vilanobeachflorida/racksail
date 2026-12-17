@@ -167,8 +167,14 @@ func TestVersions(t *testing.T) {
 			t.Errorf("compare(%s, %s) = %d, want %d", c.a, c.b, got, c.want)
 		}
 	}
-	if r, ok := LatestRelease(PHP, "8.4"); !ok || r.Version != "8.4.26" {
-		t.Errorf("the newest 8.4 is %s", r.Version)
+	newest, ok := LatestRelease(PHP, "8.4")
+	if !ok || newest.Line() != "8.4" {
+		t.Errorf("the newest 8.4 is %s", newest.Version)
+	}
+	for _, r := range Releases(PHP) {
+		if r.Line() == "8.4" && compareVersions(r.Version, newest.Version) > 0 {
+			t.Errorf("the newest 8.4 is %s, and there is %s", newest.Version, r.Version)
+		}
 	}
 }
 
@@ -180,7 +186,7 @@ func TestOffers(t *testing.T) {
 		t.Fatalf("%d runtimes offered", len(offers))
 	}
 	php := offers[0]
-	if php.Runtime != PHP || len(php.Versions) != 14 {
+	if php.Runtime != PHP || len(php.Versions) != len(Releases(PHP)) {
 		t.Fatalf("PHP offers %d versions", len(php.Versions))
 	}
 	last := php.Versions[len(php.Versions)-1]
