@@ -3,7 +3,7 @@ kind: app
 id: nzbhydra2
 name: NZBHydra2
 # renovate: datasource=docker depName=ghcr.io/linuxserver/nzbhydra2
-version: "9.4.0"
+version: "9.5.0"
 summary: Searches several Usenet indexers at once, for you and for apps such as Radarr and Sonarr.
 description: >-
   NZBHydra2 asks all your Usenet indexers at once and shows what they found in one list, without the
@@ -41,8 +41,8 @@ resources:
       name: nzbhydra2
       description: NZBHydra2 Usenet search
       # renovate: datasource=docker depName=ghcr.io/linuxserver/nzbhydra2
-      image: ghcr.io/linuxserver/nzbhydra2:9.4.0
-      digest: sha256:fdaac2f6d2fc11e3d57da1200fd785433157d0678f120950522d4b0de66b4f24
+      image: ghcr.io/linuxserver/nzbhydra2:9.5.0
+      digest: sha256:d52ce7b5706f9b18367508fe8b6f2f492107f6b0387b8f619eae14319330240f
       updates: {policy: manual}
       env:
         TZ: "${inputs.timezone}"
