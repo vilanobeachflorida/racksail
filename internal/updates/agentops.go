@@ -645,13 +645,16 @@ var RollbackRelease = agent.Register(agent.Def[RollbackReleaseInput, agent.Resul
 		if reason == "" {
 			reason = "rolled back by an admin"
 		}
-		st.Reason = reason
+		was := *st
+		// The guard, which is the replaced binary's own, only undoes an update
+		// that waits to be confirmed, so one that was is made to wait again.
+		st.State, st.ConfirmedAt, st.Reason = StateInstalled, nil, reason
 		if err := writeState(ctx, env.System.Files, st); err != nil {
 			return agent.Result{}, err
 		}
 		env.System.Units.Stop(ctx, GuardUnit+".timer")
 		if err := schedule(ctx, env, GuardUnit+"-now", time.Second, PreviousBinary, "update", "guard", "--now"); err != nil {
-			return agent.Result{}, fmt.Errorf("starting the rollback: %w", err)
+			return agent.Result{}, errors.Join(fmt.Errorf("starting the rollback: %w", err), writeState(ctx, env.System.Files, &was))
 		}
 		return agent.Changed(effects...), nil
 	},

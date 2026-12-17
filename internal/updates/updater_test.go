@@ -485,6 +485,19 @@ func TestUpdateConfirmAndRollBack(t *testing.T) {
 	if !strings.Contains(s.journal(t), "guard --now") {
 		t.Error("a rollback runs the guard from the previous binary")
 	}
+	// The update was confirmed, which keeps the guard from undoing it by
+	// itself, and an admin who asks for it gets it all the same.
+	if rolled, err := Guard(ctx, s.machine.Backend(), true); err != nil || !rolled {
+		t.Errorf("the guard after an admin rolled back: %v, %v", rolled, err)
+	}
+	if got := s.read(t, binaryPath); got != "racksail 1.2.0" {
+		t.Errorf("binary after the rollback = %q", got)
+	}
+	st = UpdateState{}
+	json.Unmarshal([]byte(s.read(t, StateFile)), &st)
+	if st.State != StateRolledBack || st.Reason != "testing" || st.ConfirmedAt != nil {
+		t.Errorf("state after the rollback = %+v", st)
+	}
 }
 
 func (o CheckOutput) ID(t *testing.T, s *server) store.ID {
