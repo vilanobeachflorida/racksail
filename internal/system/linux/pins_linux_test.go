@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -133,6 +134,9 @@ func TestPinsMountWhatWasOpened(t *testing.T) {
 	if read(data+"/index.html") != "second" || !pinned("apps/tools/data", data, false) {
 		t.Error("the new directory isn't pinned")
 	}
+	if read("/srv/racksail/apps/tools/data.old/index.html") != "first" {
+		t.Error("the new pin covers the old directory as well")
+	}
 
 	if err := b.Pins.Unpin(ctx, system.PinsDir+"/docker/tools"); err != nil {
 		t.Fatal(err)
@@ -143,4 +147,78 @@ func TestPinsMountWhatWasOpened(t *testing.T) {
 	if read("/srv/racksail/apps/tools/data/index.html") != "second" || read("/srv/racksail/apps/tools/data.old/written") != "x" || read("/srv/racksail/apps/tools/app.conf") != "listen 80" {
 		t.Error("unpinning touched what the pins mounted")
 	}
+}
+
+// A pin made while its disk was mounted read-only stays read-only, so it
+// isn't what a container needs once the disk is writable.
+func TestPinsFollowTheirDisk(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("mounting needs root")
+	}
+	ctx := context.Background()
+	b, _, _, root := newTestBackend(t, nil)
+	if err := os.MkdirAll(filepath.Join(root, "run"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	disk := filepath.Join(root, "mnt", "disk")
+	if err := os.MkdirAll(disk, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mount("tmpfs", disk, "tmpfs", 0, "size=1m"); err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Unmount(disk, unix.MNT_DETACH)
+	// As systemd mounts disks.
+	if err := unix.Mount("", disk, "", unix.MS_SHARED, ""); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "/mnt/disk/app/film.mkv", "x")
+	remount := func(flags uintptr) {
+		t.Helper()
+		if err := unix.Mount("", disk, "", unix.MS_REMOUNT|unix.MS_BIND|flags, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plain, readOnly := system.PinsDir+"/docker/app/0", system.PinsDir+"/docker/app/1"
+	defer b.Pins.Unpin(ctx, system.PinsDir+"/docker")
+	pin := func() {
+		t.Helper()
+		for target, ro := range map[string]bool{plain: false, readOnly: true} {
+			if err := b.Pins.Pin(ctx, "/mnt/disk", "app", target, ro); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check := func(when string, want bool) {
+		t.Helper()
+		for target, w := range map[string]bool{plain: want, readOnly: true} {
+			if ok, err := b.Pins.Pinned(ctx, "/mnt/disk", "app", target, target == readOnly); err != nil || ok != w {
+				t.Errorf("%s: %s is right: %v, want %v (%v)", when, target, ok, w, err)
+			}
+		}
+	}
+	remount(unix.MS_RDONLY)
+	pin()
+	check("pinned read-only", true)
+	remount(0)
+	check("the disk became writable", false)
+	pin()
+	check("pinned again", true)
+	if err := os.WriteFile(filepath.Join(root, plain, "new"), nil, 0o644); err != nil {
+		t.Errorf("writing through the pin: %v", err)
+	}
+	// Neither pin is mounted over the disk's own directory, or over the
+	// other: it would keep the disk from being unmounted.
+	if err := os.WriteFile(filepath.Join(root, readOnly, "new"), nil, 0o644); !errors.Is(err, unix.EROFS) {
+		t.Errorf("writing through the read-only pin: %v", err)
+	}
+	mounted, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(mounted), " "+filepath.Join(disk, "app")+" "); n != 0 {
+		t.Errorf("%d mounts cover the disk's own directory", n)
+	}
+	remount(unix.MS_RDONLY)
+	check("the disk became read-only", false)
 }

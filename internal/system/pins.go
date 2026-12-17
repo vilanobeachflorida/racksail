@@ -29,7 +29,8 @@ type Pins interface {
 	// one that fails leaves no empty target behind.
 	Pin(ctx context.Context, root, rel, target string, readOnly bool) error
 	// Pinned reports whether target has what rel names below root mounted
-	// on it now, read-only or not as asked.
+	// on it now, read-only as asked or as root's filesystem is mounted: a
+	// pin made while that was read-only stays so once it is writable.
 	Pinned(ctx context.Context, root, rel, target string, readOnly bool) (bool, error)
 	// Unpin unmounts the pin at target, or every pin in the directory
 	// target, and removes them; what isn't there is no error. Nothing that

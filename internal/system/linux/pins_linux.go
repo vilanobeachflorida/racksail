@@ -118,6 +118,12 @@ func (p *pins) place(target string, dir bool) error {
 	case err != nil:
 		return mapErr("stat", target, err)
 	case dir && kind == unix.S_IFDIR, !dir && kind != unix.S_IFDIR && kind != unix.S_IFLNK:
+		// An older version's pin would have the new one mounted over what it
+		// was made from too. Where nothing is mounted there is nothing to do.
+		err := unix.Mount("", p.h.path(target), "", unix.MS_SLAVE|unix.MS_REC, "")
+		if err != nil && !errors.Is(err, unix.EINVAL) {
+			return mapErr("pin", target, err)
+		}
 		return nil
 	default:
 		// The pin held something else before, a directory in place of a
@@ -173,16 +179,19 @@ func (p *pins) Pin(ctx context.Context, root, rel, target string, readOnly bool)
 	// The copy is made detached and made read-only before it is attached,
 	// so the pin is never writable for a moment when it shouldn't be, and
 	// before target is touched, so that what fails here leaves it as it was.
+	// It only follows what is mounted below what it was made from: the
+	// other way round, a pin that covers it would be mounted there too.
 	tree, err := unix.OpenTree(src, "", unix.OPEN_TREE_CLONE|unix.OPEN_TREE_CLOEXEC|unix.AT_EMPTY_PATH|unix.AT_RECURSIVE)
 	if err != nil {
 		return mapErr("pin", target, err)
 	}
 	defer unix.Close(tree)
+	attr := &unix.MountAttr{Propagation: unix.MS_SLAVE}
 	if readOnly {
-		attr := &unix.MountAttr{Attr_set: unix.MOUNT_ATTR_RDONLY}
-		if err := unix.MountSetattr(tree, "", unix.AT_EMPTY_PATH|unix.AT_RECURSIVE, attr); err != nil {
-			return mapErr("pin", target, err)
-		}
+		attr.Attr_set = unix.MOUNT_ATTR_RDONLY
+	}
+	if err := unix.MountSetattr(tree, "", unix.AT_EMPTY_PATH|unix.AT_RECURSIVE, attr); err != nil {
+		return mapErr("pin", target, err)
 	}
 	if err := p.place(target, st.Mode&unix.S_IFMT == unix.S_IFDIR); err != nil {
 		p.discard(target)
@@ -214,10 +223,17 @@ func (p *pins) Pinned(ctx context.Context, root, rel, target string, readOnly bo
 	if want.Dev != have.Dev || want.Ino != have.Ino {
 		return false, nil
 	}
-	if !readOnly {
-		return true, nil
+	ro, err := mountedReadOnly(p.h.path(target))
+	if err != nil || readOnly {
+		return ro, err
 	}
-	return mountedReadOnly(p.h.path(target))
+	// A pin stays read-only as what it was made from was mounted then, such
+	// as a pool that was made writable since.
+	var st unix.Statfs_t
+	if err := unix.Fstatfs(src, &st); err != nil {
+		return false, mapErr("statfs", path.Join(root, rel), err)
+	}
+	return ro == (st.Flags&unix.ST_RDONLY != 0), nil
 }
 
 func (p *pins) Unpin(ctx context.Context, target string) error {
