@@ -2,6 +2,7 @@ import { parse } from "@formatjs/icu-messageformat-parser";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import appErrors from "@/app/messages/errors/en.json";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
@@ -16,7 +17,7 @@ import screenCatalog from "./screens/messages/en.json";
 
 const catalog = { ...catalogEntry, ...catalogRest };
 
-const messages = { ...shellMessages, ...catalog };
+const messages = { ...shellMessages, ...appErrors, ...catalog };
 
 function kind(name: string, plural: string, title: string, titleField: string): Kind {
   return {
@@ -691,6 +692,64 @@ describe("the storage screens", () => {
         secrets: { encryptionKey: btoa("old server passphrase") },
       }),
     );
+  });
+
+  it("say when the last change to a pool didn't go through, and why", async () => {
+    const stuck = resource(
+      "pool_2",
+      "storage.pool",
+      {
+        name: "array",
+        type: "parity",
+        fileSystem: "xfs",
+        disks: [{ serial: "U0001", role: "data", slot: "disk1" }],
+        import: { source: "disks" },
+      },
+      {
+        phase: "failed",
+        health: "healthy",
+        code: "agent.mount_in_use",
+        message: "in English",
+        params: { mount: "/mnt/racksail/array", programs: "bash (4711)" },
+        mounted: true,
+        mount: "/mnt/racksail/array",
+        redundancy: 0,
+        sizeBytes: 8e12,
+        usedBytes: 1e12,
+        freeBytes: 7e12,
+        devices: [],
+      },
+    );
+    const why =
+      "/mnt/racksail/array is still in use, so it can't be mounted another way: bash (4711). Close what uses it and try again, or restart the server.";
+    const routes = {
+      "GET /api/v1/storage/pools": () => json({ items: [pool, stuck] }),
+      "GET /api/v1/storage/pools/pool_2": () => json(stuck),
+    };
+    const overview = renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage",
+      api: api(routes),
+    });
+    expect(
+      await screen.findByText("The last change to the pool array didn't go through"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(why)).toBeInTheDocument();
+    overview.unmount();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_2",
+      api: api(routes),
+    });
+    expect(
+      await screen.findByText("The last change to this pool didn't go through"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(why)).toBeInTheDocument();
+    expect(
+      screen.getByText("Racksail tries again by itself, the next time within 15 minutes."),
+    ).toBeInTheDocument();
   });
 
   it("say what a cache a parity pool no longer uses still holds, and offer to move it", async () => {

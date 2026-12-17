@@ -5,6 +5,7 @@ import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { EmptyState, StatTile } from "@/design/components/ui/states";
+import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import {
   type Disk,
@@ -80,6 +81,16 @@ function useAttention(pools: readonly Pool[], disks: readonly Disk[], unwatched:
           { pool: p.spec.name },
         ),
         body: <ProblemList problems={s.problems} of="pool" />,
+        to,
+        open,
+      });
+    }
+    if (s?.phase === "failed" && s.message) {
+      out.push({
+        key: `pool-change-${p.id}`,
+        tone: "danger",
+        title: intl.formatMessage(m("storage.overview.poolChangeFailed"), { pool: p.spec.name }),
+        body: codedText(intl, s),
         to,
         open,
       });

@@ -35,6 +35,7 @@ import {
 } from "@/design/components/ui/table";
 import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
+import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
 import { type Previewer, type Sender, useStorageChange } from "./change";
 import {
@@ -694,6 +695,12 @@ function PoolDetail() {
               ? m("storage.pool.readOnlyParityHelp")
               : m("storage.pool.readOnlyHelp"),
           )}
+        </Alert>
+      ) : null}
+      {s?.phase === "failed" && s.message ? (
+        <Alert tone="danger" title={intl.formatMessage(m("storage.pool.changeFailedTitle"))}>
+          <p>{codedText(intl, s)}</p>
+          <p className="mt-1">{intl.formatMessage(m("storage.pool.changeFailedHelp"))}</p>
         </Alert>
       ) : null}
       {s?.health === "failing" || s?.health === "degraded" ? (
