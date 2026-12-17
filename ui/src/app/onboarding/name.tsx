@@ -30,10 +30,12 @@ const defaultNameservers = (domain: string) =>
   domain ? [`ns1.${domain}`, `ns2.${domain}`] : ["", ""];
 
 /**
- * The server's fully qualified name and, for a server that answers for its
- * domains, its name servers' names, each looked up as it is typed. The name
- * goes in the network settings; the name servers in the DNS module's. The
- * step's one button saves whichever of them changed, the name first, each
+ * The server's name and, for a server that answers for its domains, its
+ * name servers' names, each looked up as it is typed. A server with sites,
+ * mail or domains has a fully qualified name; any other may have a short
+ * one, which the computers of its own network reach it by. The name goes
+ * in the network settings; the name servers in the DNS module's. The step's
+ * one button saves whichever of them changed, the name first, each
  * previewed in turn, so nothing typed here is left behind when it ends.
  */
 export default function NameStep({ wizard, onDone }: StepProps) {
@@ -41,9 +43,14 @@ export default function NameStep({ wizard, onDone }: StepProps) {
   const api = useApi();
   const states = useModuleStates();
   const dnsOn = isOn(states, "dns");
+  // What these modules do for the internet goes by the server's full name.
+  const full = dnsOn || isOn(states, "web") || isOn(states, "mail");
   const current = wizard.server.fqdn || wizard.server.hostname || "";
   const [fqdn, setFqdn] = useState(current);
   const { hostname, domain } = splitName(fqdn);
+  const valid =
+    /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname) &&
+    (domain.includes(".") || (!full && !fqdn.includes(".")));
   const settings = useQuery({
     queryKey: ["setup", "network-settings"],
     queryFn: () => unwrap(api.GET("/api/v1/network/settings")),
@@ -70,9 +77,11 @@ export default function NameStep({ wizard, onDone }: StepProps) {
   const nameservers = edited ?? shown;
   const hosts = nameservers.map(bare).filter((n) => n !== "");
   const named = nameservers.map((n) => n.trim()).filter(lookupable);
+  // A name in no domain, such as a short one, has nothing to look up.
+  const look = valid && lookupable(fqdn);
   const checks = useChecks(
-    { name: lookupable(fqdn) ? fqdn.trim() : undefined, nameservers: dnsOn ? named : undefined },
-    lookupable(fqdn) || named.length > 0,
+    { name: look ? fqdn.trim() : undefined, nameservers: dnsOn ? named : undefined },
+    look || named.length > 0,
   );
   // The checks run once what's typed settles, and the last ones stay
   // meanwhile, so only what they found for the names in the fields shows,
@@ -84,10 +93,7 @@ export default function NameStep({ wizard, onDone }: StepProps) {
       pending: !checks.isError && outcomes.includes(undefined),
     };
   };
-  const nameChecks = checking(
-    lookupable(fqdn) ? [fqdn] : [],
-    checks.data?.name ? [checks.data.name] : [],
-  );
+  const nameChecks = checking(look ? [fqdn] : [], checks.data?.name ? [checks.data.name] : []);
   const nameserverChecks = checking(
     [...new Set(named.map(looked))],
     checks.data?.nameservers ?? [],
@@ -96,7 +102,6 @@ export default function NameStep({ wizard, onDone }: StepProps) {
   const existing = settings.data?.items?.[0];
   const nameChanged =
     splitName(current).hostname !== hostname || splitName(current).domain !== domain;
-  const valid = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname) && domain.includes(".");
   const nameserverInvalid = nameservers.map((n) => n.trim() !== "" && !lookupable(n));
   // Saved name servers can be changed but not emptied here; with none
   // saved, empty fields leave the zones naming ns1 and ns2 of the domain.
@@ -174,17 +179,19 @@ export default function NameStep({ wizard, onDone }: StepProps) {
           {intl.formatMessage(m.nameTitle)}
         </h3>
         <Field
-          label={intl.formatMessage(m.nameLabel)}
-          description={intl.formatMessage(m.nameHelp)}
+          label={intl.formatMessage(full ? m.nameLabel : m.shortNameLabel)}
+          description={intl.formatMessage(full ? m.nameHelp : m.shortNameHelp)}
           // The name the server has already may be a short one, which it can keep.
           error={
-            nameChanged && fqdn !== "" && !valid ? intl.formatMessage(m.nameInvalid) : undefined
+            nameChanged && fqdn !== "" && !valid
+              ? intl.formatMessage(full ? m.nameInvalid : m.shortNameInvalid)
+              : undefined
           }
         >
           <Input
             value={fqdn}
             onChange={(e) => setFqdn(e.target.value)}
-            placeholder="server1.example.com"
+            placeholder={full ? "server1.example.com" : "server1"}
             translate="no"
             autoCapitalize="none"
             spellCheck={false}

@@ -131,7 +131,13 @@ describe("the setup wizard", () => {
         });
       },
     });
-    renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {} });
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      path: "/welcome",
+      states: { web: "on" },
+    });
     await screen.findByRole("heading", { level: 1, name: "Set up your server" });
     expect(await screen.findByRole("heading", { name: "Names" })).toBeInTheDocument();
     // The step the wizard opens on leaves focus where the page put it.
@@ -173,7 +179,13 @@ describe("the setup wizard", () => {
           server: { hostname: "attic", loginSettable: false },
         }),
     });
-    renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {} });
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      path: "/welcome",
+      states: { web: "on" },
+    });
     const field = await screen.findByRole("textbox", { name: "Fully qualified name" });
     expect(field).toHaveValue("attic");
     const wrong = "Give the host name with its domain, such as server1.example.com.";
@@ -183,6 +195,48 @@ describe("the setup wizard", () => {
     await user.type(field, "2");
     expect(await screen.findByText(wrong)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Preview and save" })).toBeDisabled();
+  });
+
+  it("lets a server without sites, mail and domains have a short name", async () => {
+    const user = userEvent.setup();
+    const looked: unknown[] = [];
+    const sent: unknown[] = [];
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(wizard({ profile: "done" })),
+      "GET /api/v1/network/settings": () => json(settings),
+      "POST /api/v1/setup/checks": async (request) => {
+        looked.push(((await request.json()) as { name?: string }).name);
+        return json({ addresses: publicAddresses, checkedAt: "2026-11-16T00:00:00Z" });
+      },
+      "PUT /api/v1/network/settings/netset_1": async (request) => {
+        sent.push(await request.json());
+        return json(changeSet({ changes: [], id: "chg_name", title: "Update network settings" }));
+      },
+    });
+    renderShell({
+      modules: [],
+      messages: shellMessages,
+      api,
+      path: "/welcome",
+      states: { shares: "on" },
+    });
+    const field = await screen.findByRole("textbox", { name: "Name" });
+    const save = () => screen.getByRole("button", { name: "Preview and save" });
+    await user.clear(field);
+    await user.type(field, "tower.");
+    expect(await screen.findByText(/Use letters, digits and dashes, such as tower/)).toBeVisible();
+    expect(save()).toBeDisabled();
+    await user.type(field, "lan");
+    expect(save()).toBeDisabled();
+    await user.clear(field);
+    await user.type(field, "tower");
+    expect(screen.queryByText(/Use letters, digits and dashes/)).not.toBeInTheDocument();
+    await waitFor(() => expect(save()).toBeEnabled());
+    await user.click(save());
+    await screen.findByRole("heading", { name: "Update network settings" });
+    expect(sent).toEqual([{ spec: { hostname: "tower", domain: "" }, revision: 3 }]);
+    // Only the name with a domain that the server had was looked up.
+    expect(looked).toEqual(["web1.example.com"]);
   });
 
   it("shows what the checks found only for the names in the fields", async () => {
