@@ -3,7 +3,7 @@ kind: app
 id: code-server
 name: code-server
 # renovate: datasource=docker depName=codercom/code-server
-version: "4.150.0"
+version: "4.151.0"
 summary: Visual Studio Code in the browser, so you write and run code on your server from any device.
 description: >-
   code-server is the editor of Visual Studio Code with its terminal and extensions, running on your server
@@ -64,8 +64,8 @@ resources:
       name: code-server
       description: code-server editor
       # renovate: datasource=docker depName=codercom/code-server
-      image: codercom/code-server:4.150.0
-      digest: sha256:7d9dc40e24bc3629179e3faf6902b3878b2947897e1c0ffa57e4f9b4fe201ceb
+      image: codercom/code-server:4.151.0
+      digest: sha256:b38b1610d4571f3d63ef45ee6382ec5737fc333224f3e2e5a10e53bcead028ea
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The app's volume is root's when made, and the image runs code-server
