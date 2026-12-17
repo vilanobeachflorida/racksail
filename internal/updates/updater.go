@@ -214,7 +214,7 @@ func (u *Updater) Check(ctx context.Context) (CheckOutput, error) {
 		st.Running, st.CheckedAt = u.opts.Build.Version, &now
 		st.CheckError = ""
 		if err != nil {
-			st.CheckError = reasonOf(err)
+			st.CheckError = ReasonOf(err)
 			return
 		}
 		found = avail != nil && (st.Available == nil || st.Available.Tag != avail.Tag)
@@ -405,7 +405,7 @@ func (u *Updater) Confirm(ctx context.Context) error {
 				break
 			}
 			if u.opts.Now().After(deadline) {
-				reason := fmt.Sprintf("%s didn't become healthy: %s", st.To, reasonOf(last))
+				reason := fmt.Sprintf("%s didn't become healthy: %s", st.To, ReasonOf(last))
 				u.opts.Logger.Error("rolling back an update that doesn't work", "release", st.Tag, "error", last)
 				return u.Rollback(ctx, reason)
 			}
@@ -432,9 +432,9 @@ func (u *Updater) Confirm(ctx context.Context) error {
 	return nil
 }
 
-// reasonOf is an error's message for people: its own when it has a code,
+// ReasonOf is an error's message for people: its own when it has a code,
 // its text otherwise.
-func reasonOf(err error) string {
+func ReasonOf(err error) string {
 	e := i18n.From(err)
 	if e.Code == i18n.ErrInternal.Code {
 		return err.Error()

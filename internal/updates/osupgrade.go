@@ -135,7 +135,7 @@ func (u *Updater) UpgradeOS(ctx context.Context, settings store.ID, to string) (
 		if _, err := SetDebianRelease.Call(context.WithoutCancel(ctx), u.opts.Agent, SetDebianReleaseInput{From: data.To, To: data.From}, opts); err == nil {
 			agent.UpdatePackageIndex.Call(context.WithoutCancel(ctx), u.opts.Agent, agent.Empty{}, opts)
 		}
-		data.Outcome, data.Error = "failed", reasonOf(cause)
+		data.Outcome, data.Error = "failed", ReasonOf(cause)
 		if u.opts.Hooks != nil {
 			u.opts.Hooks.Notify(ctx, hooks.OSUpgradeAfter, actor, data)
 		}

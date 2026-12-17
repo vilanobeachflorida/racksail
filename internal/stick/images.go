@@ -11,7 +11,6 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
-	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
@@ -50,7 +49,7 @@ func (s *Service) CheckImage(ctx context.Context) (FoundImage, error) {
 	serr := s.update(ctx, func(was *USBStickStatus) {
 		was.CheckedAt, was.CheckError = &now, ""
 		if err != nil {
-			was.CheckError = i18n.From(err).Message
+			was.CheckError = updates.ReasonOf(err)
 			return
 		}
 		was.Available = found

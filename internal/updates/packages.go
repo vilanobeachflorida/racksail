@@ -67,7 +67,7 @@ func (u *Updater) UpgradePackages(ctx context.Context) (PackagesStatus, error) {
 	out := PackagesStatus{At: now}
 	opts := agent.CallOptions{Owner: s.ID}
 	fail := func(cause error) (PackagesStatus, error) {
-		out.Error = reasonOf(cause)
+		out.Error = ReasonOf(cause)
 		u.setStatus(ctx, func(st *SettingsStatus) { st.Packages = &out })
 		u.publish(ctx, s.ID, EventPackagesFailed, "Upgrading the server's packages failed: "+out.Error, out)
 		return out, ErrPackagesFailed.Wrap(cause, "reason", out.Error)

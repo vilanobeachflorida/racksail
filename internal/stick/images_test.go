@@ -331,7 +331,7 @@ func TestImagesNobodyCanHave(t *testing.T) {
 	if cs, err := p.act("check_image", struct{}{}); err == nil && cs.State == changeset.StateApplied {
 		t.Error("looked where there is nothing")
 	}
-	if st := p.status(); st.CheckError == "" || st.CheckedAt == nil {
+	if st := p.status(); !strings.Contains(st.CheckError, "the mirror is down") || st.CheckedAt == nil {
 		t.Errorf("the server is %+v", st)
 	}
 	p.images.broken, p.images.newest = nil, "1.1.0+20261222"
