@@ -62,6 +62,7 @@ var pythonReleases = []Release{
 	pythonRelease("3.9.25", "bullseye", true, "00e07d7c0f2f0cc002432d1ee84d2a40dae404a99303e3f97701c10966c91834", 20183236),
 	pythonRelease("3.10.22", "bullseye", false, "c61fe9b1a1a7ec2a0b0388e664187c378a5325a89e3606d220abf5bdfccb2543", 19907500),
 	pythonRelease("3.11.17", "bookworm", false, "bfb74ad39efae27cda510f134ab408e00f9992c56851cfc0b1cdb5646da11599", 20352864),
+	pythonRelease("3.11.18", "bookworm", false, "9120e0a653868f6e3698d36cdd99e5a58903ec9469e448f21d98f7b16d8fa290", 20351120),
 	pythonRelease("3.12.15", "bookworm", false, "c2c4321961fab0fb999d66e0cecf521c2ab3994c7992873ea99e306c1094fd5a", 20829824),
 	pythonRelease("3.13.16", "trixie", false, "f4b1bfb3c79b5bb11b8d228a12504163b4c0dab4d679828d8f5f26b6cb6ab35d", 23225704),
 	pythonRelease("3.14.8", "trixie", false, "c2215904f02b175596dc49351585104f4bc20341e1c47378b26a2c274360ce73", 24130644),
