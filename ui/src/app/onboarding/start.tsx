@@ -47,12 +47,13 @@ function Choice({
 /**
  * Where to go from here: a first step for each module the profile turned
  * on that adds something, opening an account first where what's added
- * belongs to one, and a migration from another panel where it would bring
- * sites, mail or zones, which says how to turn migration on while it's
- * off. While hosting is on, a plan comes before the account, which opens
- * on one with its hosting, where every other screen opens one. With none
- * of those on, the step offers the modules. Finishing the wizard stops the
- * panel offering it.
+ * belongs to one, and a migration where it would bring something: sites,
+ * mail or zones from another panel, or a home server's shares, apps and
+ * VMs. It says how to turn migration on while it's off. While hosting is
+ * on, a plan comes before the account, which opens on one with its
+ * hosting, where every other screen opens one. With none of those on, the
+ * step offers the modules. Finishing the wizard stops the panel offering
+ * it.
  */
 export default function StartStep({ onFinish }: StepProps) {
   const intl = useIntl();
@@ -113,13 +114,17 @@ export default function StartStep({ onFinish }: StepProps) {
   if (on("marketplace")) {
     add("marketplace", "/marketplace", <Store aria-hidden="true" />, m.startApp, m.startAppHelp);
   }
-  if ((["web", "mail", "dns"] as const).some(on)) {
+  const fromPanels = (["web", "mail", "dns"] as const).some(on);
+  if (fromPanels || (["shares", "containers", "vms"] as const).some(on)) {
+    const [help, offHelp] = fromPanels
+      ? [m.startMigrationHelp, m.startMigrationOffHelp]
+      : [m.startHomeMigrationHelp, m.startHomeMigrationOffHelp];
     add(
       "migration",
       on("migration") ? "/migration/new" : "/migration",
       <ArrowRightLeft aria-hidden="true" />,
       m.startMigration,
-      on("migration") ? m.startMigrationHelp : m.startMigrationOffHelp,
+      on("migration") ? help : offHelp,
     );
   }
   if (choices.length === 0) {

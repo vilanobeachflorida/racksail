@@ -96,16 +96,17 @@ Racksail can [run from a USB stick](../../install/usb-stick/) as Unraid does, so
 1. On Unraid, run the commands from [Read the server](#read-the-server) that copy what the migration needs onto its flash drive, [run the mover](#before-you-move-the-disks), stop the array and shut the server down.
 2. [Write a stick](../../install/usb-stick/#write-the-stick) with Racksail, take Unraid's out, and start the server from Racksail's. It touches none of the disks until you choose one.
 3. In the setup wizard's **Data** step, choose where the server keeps its own data: a pool on an empty disk, or the old cache pool. Take that in with **Take in a pool**. It stays read-only and gets one folder more, `.racksail`, for the server's data. A cache pool with ZFS needs [ZFS](../../install/usb-stick/#zfs) allowed first, and a server with 4 GB of memory to compile it.
-4. Give the server a login in the same step, since the next one needs SSH.
-5. Plug Unraid's stick into another port, sign in over SSH with that login and mount the stick read-only:
+4. Give the server a login in the same step, since mounting Unraid's stick needs SSH.
+5. Choose the **Home server** profile in the wizard's next step, which turns on what shares, apps and VMs need. Then turn on **Migration** in **Settings → Modules**.
+6. Plug Unraid's stick into another port, sign in over SSH with that login and mount the stick read-only:
 
 ```sh
 sudo mkdir -p /mnt/unraid
 sudo mount -o ro /dev/disk/by-label/UNRAID /mnt/unraid
 ```
 
-6. If VMs come over, have Racksail configure the server's network card first, with **Configure** in **Settings → Network**, so they [stay on the LAN](#virtual-machines).
-7. Start a migration from **Unraid**, have it read the flash drive at `/mnt/unraid`, and go on as if the disks had been moved here. It uses the cache pool as the pool it already is. A restart forgets the mount, so run both commands again if you scan or copy again after one.
+7. If VMs come over, have Racksail configure the server's network card first, with **Configure** beside it on the **Network** page, so they [stay on the LAN](#virtual-machines).
+8. Start a migration from **Unraid**, have it read the flash drive at `/mnt/unraid`, and go on as if the disks had been moved here. It uses the cache pool as the pool it already is. A restart forgets the mount, so run both commands again if you scan or copy again after one.
 
 To go back, shut the server down and swap the sticks. As long as the array is read-only, nothing at all is written to its disks, so Unraid's parity still fits them. That ends once you make the array writable: Unraid still starts with the disks then, but has to check its parity with **Write corrections to parity** on.
 
@@ -136,7 +137,7 @@ With the disks moved in and kept, each share's folder becomes the share's volume
 
 ### Virtual machines
 
-- **Cards on the LAN.** A VM's card on `br0`, or another of the old server's bridges, goes on this server's local network through a bridge of the interface this server reaches it through, which Racksail can only make once it configures that interface. Until then the plan says which VMs come over behind NAT instead, with each card keeping its name and MAC address, and the **Copies** tab says which cards did. To keep them on the LAN, take the interface over with **Configure** in **Settings → Network** before you import; otherwise do it afterwards and switch the cards back to **LAN** on each VM's page.
+- **Cards on the LAN.** A VM's card on `br0`, or another of the old server's bridges, goes on this server's local network through a bridge of the interface this server reaches it through, which Racksail can only make once it configures that interface. Until then the plan says which VMs come over behind NAT instead, with each card keeping its name and MAC address, and the **Copies** tab says which cards did. To keep them on the LAN, take the interface over with **Configure** on the **Network** page before you import; otherwise do it afterwards and switch the cards back to **LAN** on each VM's page.
 
 ## What stays behind
 

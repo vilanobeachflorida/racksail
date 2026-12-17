@@ -132,6 +132,8 @@ export const onboardingMessages = {
   startMigration: m("onboarding.startMigration"),
   startMigrationHelp: m("onboarding.startMigrationHelp"),
   startMigrationOffHelp: m("onboarding.startMigrationOffHelp"),
+  startHomeMigrationHelp: m("onboarding.startHomeMigrationHelp"),
+  startHomeMigrationOffHelp: m("onboarding.startHomeMigrationOffHelp"),
   startMail: m("onboarding.startMail"),
   startMailHelp: m("onboarding.startMailHelp"),
   startZone: m("onboarding.startZone"),

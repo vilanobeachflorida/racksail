@@ -164,6 +164,27 @@ describe("the setup wizard", () => {
     expect(saved).toEqual([{ steps: [{ id: "name", state: "skipped" }] }]);
   });
 
+  it("lets a server keep the short name it has", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      "GET /api/v1/setup": () =>
+        json({
+          ...wizard({ profile: "done" }),
+          server: { hostname: "attic", loginSettable: false },
+        }),
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {} });
+    const field = await screen.findByRole("textbox", { name: "Fully qualified name" });
+    expect(field).toHaveValue("attic");
+    const wrong = "Give the host name with its domain, such as server1.example.com.";
+    expect(screen.queryByText(wrong)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Keep this name" })).toBeEnabled();
+    // A new name needs its domain.
+    await user.type(field, "2");
+    expect(await screen.findByText(wrong)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview and save" })).toBeDisabled();
+  });
+
   it("shows what the checks found only for the names in the fields", async () => {
     const user = userEvent.setup();
     // Names whose checks wait until the test lets them answer.
@@ -1353,12 +1374,39 @@ describe("the setup wizard", () => {
     // A virtualization host's.
     expect(await choices({ vms: "on", containers: "on", storage: "on", network: "on" })).toEqual([
       "Create a virtual machine /vms/machines/new",
+      "Start a migration /migration",
     ]);
     // The minimal profile turns on nothing that adds anything.
     expect(await choices({ network: "on" })).toEqual(["Choose modules /settings/modules"]);
     expect(await choices({ web: "on", migration: "on" })).toContain(
       "Start a migration /migration/new",
     );
+  });
+
+  it("says what a migration brings to each kind of server", async () => {
+    const done = Object.fromEntries(stepIds.slice(0, -1).map((id) => [id, "done"]));
+    const api = fakeApi({ "GET /api/v1/setup": () => json(wizard(done)) });
+    for (const [states, help] of [
+      [{ web: "on" }, "Move accounts, sites and mail from another panel once Migration is on."],
+      [
+        { web: "on", shares: "on", migration: "on" },
+        "Move accounts, sites and mail from another panel.",
+      ],
+      [{ shares: "on" }, "Bring shares, apps and VMs over from Unraid once Migration is on."],
+      [{ shares: "on", migration: "on" }, "Bring shares, apps and VMs over from Unraid."],
+    ] as const) {
+      const view = renderShell({
+        modules: [],
+        messages: shellMessages,
+        api,
+        path: "/welcome",
+        states,
+      });
+      expect(await screen.findByRole("link", { name: /Start a migration/ })).toHaveTextContent(
+        `Start a migration${help}`,
+      );
+      view.unmount();
+    }
   });
 
   it("is offered on the home screen until it's finished", async () => {

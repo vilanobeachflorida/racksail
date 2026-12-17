@@ -122,6 +122,8 @@
   "onboarding.startMigration": "Start a migration",
   "onboarding.startMigrationHelp": "Move accounts, sites and mail from another panel.",
   "onboarding.startMigrationOffHelp": "Move accounts, sites and mail from another panel once Migration is on.",
+  "onboarding.startHomeMigrationHelp": "Bring shares, apps and VMs over from Unraid.",
+  "onboarding.startHomeMigrationOffHelp": "Bring shares, apps and VMs over from Unraid once Migration is on.",
   "onboarding.startMail": "Add a mail domain",
   "onboarding.startMailHelp": "A domain that receives mail, with its mailboxes.",
   "onboarding.startZone": "Add a DNS zone",

@@ -176,7 +176,10 @@ export default function NameStep({ wizard, onDone }: StepProps) {
         <Field
           label={intl.formatMessage(m.nameLabel)}
           description={intl.formatMessage(m.nameHelp)}
-          error={fqdn !== "" && !valid ? intl.formatMessage(m.nameInvalid) : undefined}
+          // The name the server has already may be a short one, which it can keep.
+          error={
+            nameChanged && fqdn !== "" && !valid ? intl.formatMessage(m.nameInvalid) : undefined
+          }
         >
           <Input
             value={fqdn}
