@@ -90,6 +90,7 @@ var rubyReleases = []Release{
 	rubyRelease("3.4.11", "trixie", false, "5c22be44524312b3d433d68739bcc530633b1da5ef8ba0afa0a37680da17d3de", 22492449),
 	rubyRelease("3.4.13", "trixie", false, "d0d3bf3dd8c224a3c3b7ecd816a0f1b2cbcf4f87b5afcbdbe91d3fef177f351a", 22523151),
 	rubyRelease("4.0.7", "trixie", false, "911ace20f90d068ca0e4dda6d0e4f0f81e52e52f2dd4f4004c721e253412e82d", 23937964),
+	rubyRelease("4.0.10", "trixie", false, "b53eef3371fa5d3e3b74340edcd015f06d5d8853968d4e539a5264fce41ed9f1", 23973483),
 }
 
 func rubyRelease(version, debian string, eol bool, sha256 string, size int64) Release {

@@ -3,10 +3,10 @@ format: 1
 kind: runtime
 id: ruby-4-0
 name: Ruby 4.0
-version: "4.0.7"
+version: "4.0.10"
 summary: Ruby 4.0, a line sites get from the builder, prebuilt and signed for amd64 and arm64.
 description: >-
-  Ruby 4.0.7 with the YJIT just-in-time compiler, from the sources on cache.ruby-lang.org, under the
+  Ruby 4.0.10 with the YJIT just-in-time compiler, from the sources on cache.ruby-lang.org, under the
   BSD-2-Clause license Ruby is offered under besides its own. The builder downloads it prebuilt and signed by
   Racksail's builds workflow, or builds it on the server in a Debian 13 build root, into an immutable
   versioned directory under /opt/racksail/runtimes/. Upgrading the item moves its recipe to the line's newest
@@ -28,10 +28,10 @@ resources:
     kind: builder.recipe
     spec:
       runtime: ruby
-      version: "4.0.7"
+      version: "4.0.10"
       flags: [yjit]
 downloads:
-  - {url: "https://cache.ruby-lang.org/pub/ruby/4.0/ruby-4.0.7.tar.gz", sha256: 911ace20f90d068ca0e4dda6d0e4f0f81e52e52f2dd4f4004c721e253412e82d, size: 23937964}
+  - {url: "https://cache.ruby-lang.org/pub/ruby/4.0/ruby-4.0.10.tar.gz", sha256: b53eef3371fa5d3e3b74340edcd015f06d5d8853968d4e539a5264fce41ed9f1, size: 23973483}
 health:
   - {type: resource, target: ruby}
 tests:

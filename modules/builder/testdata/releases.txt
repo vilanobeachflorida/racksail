@@ -468,4 +468,5 @@ ruby 3.3.12
 ruby 3.3.14
 ruby 3.4.11
 ruby 3.4.13
+ruby 4.0.10
 ruby 4.0.7
