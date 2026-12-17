@@ -626,6 +626,61 @@ func TestInstallArchive(t *testing.T) {
 	}
 }
 
+// answers is a server that gives one answer after the other, and then the
+// last of them for good: a status, or the file with the status 200.
+type answers struct {
+	statuses []int
+	file     string
+	asked    int
+}
+
+func (a *answers) RoundTrip(req *http.Request) (*http.Response, error) {
+	status := a.statuses[min(a.asked, len(a.statuses)-1)]
+	a.asked++
+	body := http.StatusText(status)
+	if status == http.StatusOK {
+		body = a.file
+	}
+	return &http.Response{Status: fmt.Sprint(status, " ", http.StatusText(status)), StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+}
+
+// A file to install is asked for again when its server can't answer just
+// now, but not when the server says that it hasn't got it.
+func TestInstallArchiveAsksAFailingServerAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		statuses []int
+		asked    int
+		err      string
+	}{
+		"now and then": {[]int{500, 200}, 2, ""},
+		"twice":        {[]int{503, 500, 200}, 3, ""},
+		"for good":     {[]int{500}, 3, "500 Internal Server Error"},
+		"not there":    {[]int{404, 200}, 1, "404 Not Found"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				srv := &answers{statuses: tc.statuses, file: "<?php"}
+				root := testRoot(t)
+				b := NewWith(Options{Root: root, Runner: &fakeRunner{}, Systemd: &fakeSystemd{}, HTTP: &http.Client{Transport: srv}})
+				sum := sha256.Sum256([]byte(srv.file))
+				err := b.Packages.InstallArchive(t.Context(), system.Archive{
+					URL: "https://vendor.example/tool.phar", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(srv.file)),
+					Format: system.FormatFile, Dest: "/opt/racksail/runtimes/tool/1.0.0",
+				})
+				if (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
+					t.Errorf("installing gave %v, want %q", err, tc.err)
+				}
+				if srv.asked != tc.asked {
+					t.Errorf("the server was asked %d times, want %d", srv.asked, tc.asked)
+				}
+				if _, err := os.Stat(filepath.Join(root, "opt/racksail/runtimes/tool/1.0.0/tool.phar")); (err == nil) != (tc.err == "") {
+					t.Errorf("the installed file: %v", err)
+				}
+			})
+		})
+	}
+}
+
 // A program published as one file compressed with bzip2, as restic's
 // builds are, is decompressed and installed as a program.
 func TestInstallCompressedProgram(t *testing.T) {

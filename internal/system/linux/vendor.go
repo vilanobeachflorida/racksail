@@ -12,9 +12,15 @@ import (
 	"path"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
+
+// installPauses are the waits before a file to install is asked for again,
+// when its server answers with an error of its own. PECL's does so every
+// now and then, and a build of PHP with it would fail for nothing else.
+var installPauses = []time.Duration{2 * time.Second, 10 * time.Second}
 
 func (p *packages) InstallArchive(ctx context.Context, a system.Archive) error {
 	if err := a.Validate(); err != nil {
@@ -150,7 +156,7 @@ func readableByAll(dir string) error {
 // fetch downloads url into w, refusing anything bigger than size, and
 // returns the SHA-256 of what it got.
 func (p *packages) fetch(ctx context.Context, url string, size int64, w io.WriteSeeker) (string, error) {
-	resp, err := p.request(ctx, url)
+	resp, err := p.request(ctx, url, installPauses...)
 	if err != nil {
 		return "", err
 	}
@@ -171,7 +177,7 @@ func (p *packages) fetch(ctx context.Context, url string, size int64, w io.Write
 
 // get downloads a small file, such as a signature, into memory.
 func (p *packages) get(ctx context.Context, url string, max int64) ([]byte, error) {
-	resp, err := p.request(ctx, url)
+	resp, err := p.request(ctx, url, installPauses...)
 	if err != nil {
 		return nil, err
 	}
@@ -218,18 +224,30 @@ func (p *packages) FetchSize(ctx context.Context, url string) (int64, error) {
 	return resp.ContentLength, nil
 }
 
-func (p *packages) request(ctx context.Context, url string) (*http.Response, error) {
+// request asks for a file, and after each pause once more when the server
+// says that the fault is its own.
+func (p *packages) request(ctx context.Context, url string, pauses ...time.Duration) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := p.h.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("downloading %s: %w", url, err)
-	}
-	if resp.StatusCode != http.StatusOK {
+	for {
+		resp, err := p.h.http.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("downloading %s: %w", url, err)
+		}
+		if resp.StatusCode == http.StatusOK {
+			return resp, nil
+		}
 		resp.Body.Close()
-		return nil, fmt.Errorf("downloading %s: %s", url, resp.Status)
+		if resp.StatusCode < http.StatusInternalServerError || len(pauses) == 0 {
+			return nil, fmt.Errorf("downloading %s: %s", url, resp.Status)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("downloading %s: %w", url, ctx.Err())
+		case <-time.After(pauses[0]):
+		}
+		pauses = pauses[1:]
 	}
-	return resp, nil
 }
