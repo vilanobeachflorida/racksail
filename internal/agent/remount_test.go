@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -174,5 +175,90 @@ func TestRemountAPoolThatIsUsed(t *testing.T) {
 	}
 	if res, err := run(CallOptions{}); err != nil || res.Changed {
 		t.Errorf("remount again = %+v, %v", res, err)
+	}
+}
+
+// What starts on mounts waits while a pool is mounted another way, so an app
+// its engine or the panel starts meanwhile doesn't start on the empty
+// directory under a mount point, and starts on the pool as it is after.
+func TestNothingStartsWhileAPoolIsRemounted(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	in := takenIn(t, m, c)
+	stopped := make(chan struct{}, 2)
+	var again atomic.Bool
+	holding(t, func([]string) *Hold {
+		again.Store(false)
+		return &Hold{
+			LetGo: func(context.Context) error {
+				stopped <- struct{}{}
+				time.Sleep(50 * time.Millisecond)
+				return nil
+			},
+			Again: func(context.Context) error { again.Store(true); return nil },
+		}
+	})
+	type start struct {
+		again    bool
+		writable []string
+	}
+	started := make(chan start)
+	go func() {
+		<-stopped
+		_, release := SettledMounts(ctx)
+		defer release()
+		s := start{again: again.Load()}
+		mounts, err := m.Backend().Mounts.List(ctx)
+		if err != nil {
+			t.Error(err)
+		}
+		for _, mt := range mounts {
+			if name, ok := strings.CutPrefix(mt.Target, "/mnt/racksail/"); ok && !slices.Contains(mt.Options, "ro") {
+				s.writable = append(s.writable, name)
+			}
+		}
+		slices.Sort(s.writable)
+		started <- s
+	}()
+	if _, err := RemountPool.Call(ctx, c, in, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if s := <-started; !s.again || !slices.Equal(s.writable, []string{"array", "array.disk1", "array.disk2"}) {
+		t.Errorf("started with what stopped started again %v, on the writable %v", s.again, s.writable)
+	}
+
+	// A remount waits for what has the mounts as they are, which doesn't
+	// wait for itself meanwhile.
+	settled, release := SettledMounts(ctx)
+	back := in
+	back.Mounts = slices.Clone(in.Mounts)
+	for i := range back.Mounts {
+		back.Mounts[i].ReadOnly = true
+	}
+	back.Unions = slices.Clone(in.Unions)
+	back.Unions[0].ReadOnly = true
+	done := make(chan error)
+	go func() {
+		_, err := RemountPool.Call(ctx, c, back, CallOptions{})
+		done <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	select {
+	case err := <-done:
+		t.Fatalf("remounted while held: %v", err)
+	default:
+	}
+	if inner, innerRelease := SettledMounts(settled); inner != settled {
+		t.Error("what has the mounts as they are waited for itself")
+	} else {
+		innerRelease()
+	}
+	release()
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if ro := readOnly(t, m); !maps.Equal(ro, map[string]bool{"array": true, "array.disk1": true, "array.disk2": true}) {
+		t.Errorf("read-only again: %v", ro)
 	}
 }

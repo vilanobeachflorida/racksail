@@ -805,7 +805,7 @@ var ImportZpool = Register(Def[ImportZpoolInput, Result]{
 			return Result{}, err
 		}
 		if reimport {
-			effects, err := whileFree(ctx, env, []string{in.Mountpoint}, []system.Effect{effect}, func() error {
+			effects, err := whileFree(ctx, env, []string{in.Mountpoint}, []system.Effect{effect}, func(ctx context.Context) error {
 				if err := env.System.ZFS.Export(ctx, in.Name); err != nil {
 					return err
 				}
@@ -1422,7 +1422,7 @@ func startMount(ctx context.Context, env *Env, c mountChange, current *system.Mo
 		effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "mount", Target: c.where})
 	}
 	if current != nil && !same {
-		return whileFree(ctx, env, []string{c.where}, effects, func() error { return mountAgain(ctx, env, []mountChange{c}, nil) })
+		return whileFree(ctx, env, []string{c.where}, effects, func(ctx context.Context) error { return mountAgain(ctx, env, []mountChange{c}, nil) })
 	}
 	if env.Check || len(effects) == 0 {
 		return effects, nil

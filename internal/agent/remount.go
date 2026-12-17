@@ -48,12 +48,42 @@ func OnRemount(name string, find func(ctx context.Context, env *Env, mounts []st
 	remountHooks.list = append(remountHooks.list, remountHook{name: name, find: find})
 }
 
+// mountsChanging keeps what modules start on mounts from starting while
+// whileFree mounts them another way: an app pinned and started then would
+// keep the empty directory under a mount point, or the mount as it was,
+// and nothing would start it again.
+var mountsChanging sync.RWMutex
+
+// mountsSettled marks a context whose holder keeps mounts as they are, or
+// changes them.
+type mountsSettled struct{}
+
+// SettledMounts waits until no mount is being mounted another way and keeps
+// mounts as they are until release is called, so what is pinned and started
+// meanwhile is on them as they are then. The context it returns marks that,
+// as one a change of mounts passes on does: given such a context, it waits
+// for nothing.
+func SettledMounts(ctx context.Context) (context.Context, func()) {
+	if ctx.Value(mountsSettled{}) != nil {
+		return ctx, func() {}
+	}
+	mountsChanging.RLock()
+	var once sync.Once
+	return context.WithValue(ctx, mountsSettled{}, true), func() { once.Do(mountsChanging.RUnlock) }
+}
+
 // whileFree runs change, which mounts what is at the mount points another
 // way, while nothing uses them: what modules have there lets go first and
 // starts again afterwards. When another program has something open there,
 // nothing is interrupted and nothing changes. It returns the effects, those
-// of the interruption first.
-func whileFree(ctx context.Context, env *Env, mounts []string, effects []system.Effect, change func() error) ([]system.Effect, error) {
+// of the interruption first. change is given the context to do all it does
+// with, which keeps the mounts as they are for it alone.
+func whileFree(ctx context.Context, env *Env, mounts []string, effects []system.Effect, change func(ctx context.Context) error) ([]system.Effect, error) {
+	if !env.Check && ctx.Value(mountsSettled{}) == nil {
+		mountsChanging.Lock()
+		defer mountsChanging.Unlock()
+		ctx = context.WithValue(ctx, mountsSettled{}, true)
+	}
 	remountHooks.Lock()
 	hooks := slices.Clone(remountHooks.list)
 	remountHooks.Unlock()
@@ -86,7 +116,7 @@ func whileFree(ctx context.Context, env *Env, mounts []string, effects []system.
 		err = holds[gone].LetGo(ctx)
 	}
 	if err == nil {
-		err = change()
+		err = change(ctx)
 	}
 	if err != nil {
 		// A program that came since says more than that a mount is busy.
@@ -284,7 +314,7 @@ var RemountPool = Register(Def[RemountPoolInput, Result]{
 		var places []string
 		var effects []system.Effect
 		// What isn't a mount of its own unit is switched in between.
-		var between []func() error
+		var between []func(ctx context.Context) error
 		for _, d := range in.Mounts {
 			if !apart(d.Name, d.ReadOnly) {
 				continue
@@ -305,7 +335,7 @@ var RemountPool = Register(Def[RemountPoolInput, Result]{
 				return Result{}, err
 			}
 			effects = append(effects, res.Effects...)
-			between = append(between, func() error {
+			between = append(between, func(ctx context.Context) error {
 				_, err := showDataPool(ctx, env, *look.data, d)
 				return err
 			})
@@ -319,7 +349,7 @@ var RemountPool = Register(Def[RemountPoolInput, Result]{
 				return Result{}, err
 			}
 			places, effects = append(places, z.Mountpoint), append(effects, res.Effects...)
-			between = append(between, func() error {
+			between = append(between, func(ctx context.Context) error {
 				_, err := ImportZpool.def.Run(ctx, env, z)
 				return err
 			})
@@ -356,7 +386,7 @@ var RemountPool = Register(Def[RemountPoolInput, Result]{
 			}
 			effects = append(effects, e...)
 		}
-		effects, err = whileFree(ctx, env, places, effects, func() error {
+		effects, err = whileFree(ctx, env, places, effects, func(ctx context.Context) error {
 			return mountAgain(ctx, env, changes, func() error {
 				for _, d := range disks {
 					if _, err := OpenEncryptedDisk.def.Run(ctx, env, d); err != nil {
@@ -364,7 +394,7 @@ var RemountPool = Register(Def[RemountPoolInput, Result]{
 					}
 				}
 				for _, change := range between {
-					if err := change(); err != nil {
+					if err := change(ctx); err != nil {
 						return err
 					}
 				}

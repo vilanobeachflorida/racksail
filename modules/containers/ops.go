@@ -683,10 +683,13 @@ var StartContainers = agent.Register(agent.Def[StartInput, agent.Result]{
 			if info.State == "paused" {
 				err = c.UnpauseContainer(ctx, e, name)
 			} else {
-				if err := repin(ctx, env, e, name); err != nil {
+				settledCtx, settled := agent.SettledMounts(ctx)
+				if err := repin(settledCtx, env, e, name); err != nil {
+					settled()
 					return agent.Result{}, err
 				}
-				err = c.StartContainer(ctx, e, name)
+				err = c.StartContainer(settledCtx, e, name)
+				settled()
 			}
 			if err != nil {
 				return agent.Result{}, engineErr(e, err)
@@ -1217,6 +1220,13 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 			spec.Labels[system.LabelPins] = pinsLabel(held)
 		}
 		spec.Labels[system.LabelConfig] = spec.Hash() + "-" + shortID(img.ID)
+		// The container is found, pinned and started on mounts that stay as
+		// they are meanwhile, not while a pool's are mounted another way.
+		settled := func() {}
+		if !env.Check {
+			ctx, settled = agent.SettledMounts(ctx)
+			defer settled()
+		}
 		current, err := c.InspectContainer(ctx, e, spec.Name)
 		exists := err == nil
 		if err != nil && !errors.Is(err, system.ErrNotFound) {
@@ -1304,6 +1314,7 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 				}
 			}
 		}
+		settled()
 		out := ContainerResult{Result: agent.Result{Changed: len(effects) > 0, Effects: effects}, Image: img}
 		if r, err := system.ParseImageRef(spec.Image); err == nil {
 			out.Digests = img.Digests(r.Repository())
@@ -1500,6 +1511,9 @@ var ControlContainer = agent.Register(agent.Def[ControlInput, agent.Result]{
 		}
 		timeout := time.Duration(in.TimeoutSeconds) * time.Second
 		if in.Verb == "start" || in.Verb == "restart" {
+			var settled func()
+			ctx, settled = agent.SettledMounts(ctx)
+			defer settled()
 			if err := repin(ctx, env, e, in.Name); err != nil {
 				return agent.Result{}, err
 			}
