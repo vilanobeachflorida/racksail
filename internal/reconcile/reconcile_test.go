@@ -510,6 +510,41 @@ func TestWhatADependencyAsksForIsNoDrift(t *testing.T) {
 	}
 }
 
+// A new version of Racksail may set the same things up differently, which
+// is no drift. What changes after its first pass is again.
+func TestWhatAnUpdateChangesIsNoDrift(t *testing.T) {
+	r, m, s := setup(t)
+	ctx := context.Background()
+	id := createNote(t, s, "original")
+	if err := r.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	files := m.Backend().Files
+	gone := func() {
+		t.Helper()
+		if err := files.Remove(ctx, notePath(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone()
+	var through atomic.Int64
+	r.Updated = func() { through.Add(1) }
+	run(t, r, 100*time.Millisecond)
+	waitFor(t, "wrote the note again", func() bool {
+		_, err := files.Stat(ctx, notePath(id))
+		return err == nil
+	})
+	waitFor(t, "went through everything twice", func() bool { st := r.Stats(); return st.Resyncs >= 2 && st.Running == 0 })
+	if got := r.Stats().Drift; got != 0 || through.Load() != 1 {
+		t.Errorf("drift was found %d times after an update, which was noted %d times", got, through.Load())
+	}
+	gone()
+	waitFor(t, "found drift", func() bool { return r.Stats().Drift == 1 })
+	if through.Load() != 1 {
+		t.Errorf("the update was noted %d times", through.Load())
+	}
+}
+
 // A resource the resync or a drift report queued looks for drift, unless
 // something else asked for it too, before or after: its reconcile then
 // makes the changes that was asked for.

@@ -46,7 +46,12 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 			r.Rebuilt()
 		}
 	}
-	r.sweep(ctx)
+	updated := r.Updated
+	if updated != nil {
+		r.sweep(ctx, reasonUpdate)
+	} else {
+		r.sweep(ctx, reasonResync)
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -55,7 +60,11 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 			wg.Wait()
 			return
 		case <-ticker.C:
-			r.sweep(ctx)
+			if updated != nil {
+				updated()
+				updated = nil
+			}
+			r.sweep(ctx, reasonResync)
 		}
 	}
 }
@@ -106,11 +115,11 @@ func (r *Runner) SetUp(ctx context.Context, turn Turn) {
 	}
 }
 
-// sweep queues every resource, unfinished ones first.
-func (r *Runner) sweep(ctx context.Context) {
+// sweep queues every resource for a reason, unfinished ones first.
+func (r *Runner) sweep(ctx context.Context, why string) {
 	now := r.now()
 	for _, q := range []store.Query{{Unreconciled: true}, {IncludeDeleted: true}} {
-		reason := reasonResync
+		reason := why
 		if q.Unreconciled {
 			reason = "unfinished"
 		}
@@ -148,11 +157,12 @@ func (r *Runner) Enqueue(id store.ID, reason string) {
 // The reasons a reconcile looks for drift for: the periodic resync and a
 // report that the machine changed. A resource that was ready should then
 // need nothing, so whatever its plan changes had drifted. Any other reason,
-// such as something the resource depends on changing, comes with changes
-// of its own.
+// such as something the resource depends on changing or an update of
+// Racksail, comes with changes of its own.
 const (
 	reasonResync = "resync"
 	reasonDrift  = "drift"
+	reasonUpdate = "update"
 )
 
 func findsDrift(reason string) bool { return reason == reasonResync || reason == reasonDrift }

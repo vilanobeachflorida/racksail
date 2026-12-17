@@ -495,6 +495,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	queue.Start()
 	// The resync puts back what drifts on the machine and carries out
 	// changes whose apply job never ran.
+	noteVersion(runner, cfg.Paths.State, updates.Build().Version, log)
 	c.work.Go(func() { runner.Run(ctx, reconcile.ResyncInterval) })
 	// Snapshots taken before changes that no change set keeps any more, as
 	// after a stop at the wrong moment, are deleted at start and daily.
@@ -550,6 +551,29 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		c.work.Go(func() { followAgent(ctx, src, runner, timeline, log) })
 	}
 	return c, nil
+}
+
+// versionFile in the panel's state directory names the version of Racksail
+// that last went through every resource. It is empty from when another
+// version starts until that one has gone through them too, so going back to
+// the first in the meantime counts as an update as well.
+const versionFile = "version-through"
+
+// noteVersion has the runner tell what an update of Racksail sets up
+// differently from what changed on the server by itself.
+func noteVersion(runner *reconcile.Runner, stateDir, version string, log *slog.Logger) {
+	file := filepath.Join(stateDir, versionFile)
+	last, err := os.ReadFile(file)
+	if err == nil && strings.TrimSpace(string(last)) == version {
+		return
+	}
+	note := func(version string) {
+		if err := os.WriteFile(file, []byte(version+"\n"), 0o600); err != nil {
+			log.Warn("noting which version of Racksail set the server up", "error", err)
+		}
+	}
+	note("")
+	runner.Updated = func() { note(version) }
 }
 
 // openSecrets opens the secrets kept in the panel's state. Their key is

@@ -74,6 +74,11 @@ type Runner struct {
 	// first resync: it waits for the pools' turns where they aren't over,
 	// and gets ready what the modules' packages need.
 	Rebuilding func(ctx context.Context)
+	// Updated is set where another version of Racksail was the last to go
+	// through every resource. What this one sets up differently is no drift,
+	// so the first resync looks for none. Run calls Updated when the next
+	// one comes.
+	Updated func()
 	// OnlyPools keeps the queue from carrying out anything but pools; what
 	// someone changes is still carried out. It is set on a server whose
 	// settings are back while what they set up has no place to go yet.

@@ -31,4 +31,6 @@
 // because something its resource depends on changed is no drift: Enqueue
 // asks for such a reconcile, and the runner queues the resources a
 // reconciler names once it has stored a status they depend on (Notifier).
+// Nor is what the first resync after an update of Racksail changes, since a
+// new version may set the same things up differently (Runner.Updated).
 package reconcile

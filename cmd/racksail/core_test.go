@@ -21,6 +21,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
@@ -217,5 +218,32 @@ func TestNotificationsReachThePanelsUsers(t *testing.T) {
 			t.Fatal("the notification was never attempted")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Another version of Racksail than the one that last went through every
+// resource has the runner take what it changes for its own doing, until it
+// is through as well.
+func TestNoteVersion(t *testing.T) {
+	dir, log := t.TempDir(), slog.New(slog.DiscardHandler)
+	started := func(version string) *reconcile.Runner {
+		r := &reconcile.Runner{}
+		noteVersion(r, dir, version, log)
+		return r
+	}
+	first := started("1.0.0")
+	if first.Updated == nil {
+		t.Fatal("a server without the note isn't taken for an updated one")
+	}
+	first.Updated()
+	if started("1.0.0").Updated != nil {
+		t.Error("the same version counts as an update")
+	}
+	// The next version is rolled back before it is through.
+	if started("1.1.0").Updated == nil {
+		t.Error("a new version doesn't count as an update")
+	}
+	if started("1.0.0").Updated == nil {
+		t.Error("going back doesn't count as an update")
 	}
 }
