@@ -66,6 +66,7 @@ var pythonReleases = []Release{
 	pythonRelease("3.12.15", "bookworm", false, "c2c4321961fab0fb999d66e0cecf521c2ab3994c7992873ea99e306c1094fd5a", 20829824),
 	pythonRelease("3.12.16", "bookworm", false, "b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c", 20839652),
 	pythonRelease("3.13.16", "trixie", false, "f4b1bfb3c79b5bb11b8d228a12504163b4c0dab4d679828d8f5f26b6cb6ab35d", 23225704),
+	pythonRelease("3.13.18", "trixie", false, "abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68", 23243936),
 	pythonRelease("3.14.8", "trixie", false, "c2215904f02b175596dc49351585104f4bc20341e1c47378b26a2c274360ce73", 24130644),
 	pythonRelease("3.15.0", "trixie", false, "ba4bed1ba346b916890b76d9e320451420aa69f6408997d33c66482eeae3d575", 35688820),
 }
