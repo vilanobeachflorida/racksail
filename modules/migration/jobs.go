@@ -414,7 +414,7 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 		it := items[t.Item]
 		dest, dir := dests[i].path, dests[i].dir
 		st := &states[i]
-		rep.Progress(int64(i), int64(len(transfers)), "Copying "+it.Title)
+		rep.Progress(int64(i), int64(len(transfers)), "Copying "+midSentence(it.Title))
 		var err error
 		switch {
 		case done[i]:

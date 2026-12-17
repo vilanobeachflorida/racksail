@@ -182,7 +182,7 @@ func (m *Module) planNetworkd(ctx context.Context, rd store.Reader, again bool) 
 	if within > 0 {
 		p.effects = append(p.effects, system.Effect{
 			Type: system.EffectNetwork, Action: "confirm", Target: "systemd-networkd",
-			Detail: fmt.Sprintf("kept only if confirmed from the panel within %d seconds, unless only bridges nothing is bridged into change", within),
+			Detail: fmt.Sprintf("kept only if confirmed from the panel within %d seconds, unless all it changes is bridges nothing is attached to", within),
 		})
 	}
 	return p, nil

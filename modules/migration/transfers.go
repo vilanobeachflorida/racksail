@@ -67,6 +67,15 @@ type unsupportedError struct {
 
 func (e *unsupportedError) Error() string { return e.text }
 
+// midSentence gives an item's title as it reads inside a sentence: one
+// such as "The Unraid array" starts with a capital only on its own.
+func midSentence(title string) string {
+	if rest, ok := strings.CutPrefix(title, "The "); ok {
+		return "the " + rest
+	}
+	return title
+}
+
 // cannot says why a transfer can't be copied; params are names and values
 // of what the reason names, in turns.
 func cannot(why, text string, params ...string) error {
@@ -165,7 +174,7 @@ func (o *opened) supported(t hooks.ImportTransfer, items map[string]capabilities
 		}
 		if it, ok := items[t.Item]; ok {
 			if d, ok := it.DataNamed(t.Data); ok && directoryData(d.Format) {
-				return cannot(whyDownloadDirectory, fmt.Sprintf("a download fetches a file, and %s's %s is a directory, which archive transfers take out of a download", it.Title, t.Data),
+				return cannot(whyDownloadDirectory, fmt.Sprintf("a download fetches a file, and %s's %s is a directory, which archive transfers take out of a download", midSentence(it.Title), t.Data),
 					"item", it.Title, "data", t.Data)
 			}
 		}
@@ -456,7 +465,7 @@ func (m *Module) adoptPool(ctx context.Context, o *opened, alloc capabilities.St
 		return err
 	}
 	if len(plan.Changes) > 0 {
-		cs, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System(ID), Title: "Take in the disks of " + it.Title + " for " + o.mig.Spec.Name, Changes: plan.Changes})
+		cs, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System(ID), Title: "Take in the disks of " + midSentence(it.Title) + " for " + o.mig.Spec.Name, Changes: plan.Changes})
 		if err != nil {
 			return err
 		}
