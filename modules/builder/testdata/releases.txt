@@ -449,6 +449,7 @@ php 8.3.37
 php 8.4.26
 php 8.4.28
 php 8.5.11
+php 8.5.13
 python 3.10.22
 python 3.11.17
 python 3.12.15

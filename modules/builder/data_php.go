@@ -29,6 +29,7 @@ var phpReleases = []Release{
 	phpRelease("8.4.26", "tar.xz", "32a2de53862ad44ed4a5005244ce4f1b50c271e74dced215449a4443b40569f1", 13791528, "bookworm", false),
 	phpRelease("8.4.28", "tar.xz", "0c8ec360e5dd8154f270b2fd50cd44ecc824e6ee39c85f911312b80d4daecd72", 13911008, "bookworm", false),
 	phpRelease("8.5.11", "tar.xz", "d9be75c08e8c316f4c8f4194d8fbe1750a15f6a6d9d4e3fe72082abeeb800360", 14469364, "trixie", false),
+	phpRelease("8.5.13", "tar.xz", "607602acaf0c3061818e9916ec44a058e8b3d43959a83862b9cd3ec7bf5b785f", 14600508, "trixie", false),
 }
 
 func phpRelease(version, format, sha256 string, size int64, debian string, eol bool) Release {
