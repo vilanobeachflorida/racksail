@@ -102,8 +102,9 @@ type InstallationHealth struct {
 // CheckInput says how an installation's health is checked.
 type CheckInput struct {
 	// Wait gives every check its whole timeout to pass, and fails when one
-	// doesn't, as installs and upgrades do.
-	Wait bool `json:"wait,omitempty" doc:"Wait for the checks to pass, up to each one's timeout, and fail when one doesn't, as installs and upgrades do"`
+	// doesn't, as installs and upgrades do. One that only waits for what is
+	// still being made doesn't fail.
+	Wait bool `json:"wait,omitempty" doc:"Wait for the checks to pass, up to each one's timeout, and fail when one doesn't, as installs and upgrades do. One that only waits for something still being made doesn't fail"`
 }
 
 // Validate implements the check every action input gets.
@@ -125,7 +126,8 @@ func installationInfo(name, prefix, plural string, scope store.ScopeLevel, title
 		Actions: []store.Action{{
 			Name: "check", Title: "Check health", ChangeTitle: "Check the health of what a recipe installed", Summary: "Run the recipe's health checks now",
 			Description: "Runs the health checks the recipe declares, as the panel does every few minutes, and records how they went. " +
-				"Installs and upgrades end with it, waiting for the checks to pass, so a change set that applies is one that works.",
+				"Installs and upgrades end with it, waiting for the checks to pass, so a change set that applies is one that works. " +
+				"What is still being made by then, such as a runtime the server compiles, doesn't fail them: the installation says that it waits for it.",
 			Risk: store.RiskRead, Input: CheckInput{}, Output: InstallationHealth{}, Confirms: true,
 		}},
 		Indexes: []store.Index{{Name: "item", Path: "item"}, {Name: "catalog", Path: "catalog"}},
@@ -1614,7 +1616,10 @@ func (installationReconciler) PlanAction(ctx context.Context, req reconcile.Acti
 
 // ApplyAction runs the health checks. Waiting, as the last change of an
 // install or an upgrade does, a check that doesn't pass fails the change
-// set.
+// set, unless it only waits for what is still being made. A runtime that the
+// server compiles takes up to an hour, and waiting that long would keep
+// other jobs, such as the build itself, from running: the installation is
+// applying until then, and the checks every few minutes say how it went.
 func (r installationReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
 	if req.Action != "check" {
 		return nil, fmt.Errorf("recipes: installations have no action called %q", req.Action)
@@ -1631,7 +1636,7 @@ func (r installationReconciler) ApplyAction(ctx context.Context, req reconcile.A
 	}
 	if in.Wait {
 		for i, h := range out.Health {
-			if !h.OK {
+			if !h.OK && !h.Pending {
 				inst, _, err := r.e.installation(ctx, req.Resource.ID)
 				if err != nil {
 					return nil, err

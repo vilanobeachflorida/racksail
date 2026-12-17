@@ -121,7 +121,7 @@ New versions of what official recipes install are tried on a virtual server and 
 | `unit` | A systemd unit | Its state; `active` when empty |
 | `resource` | The name of one of the recipe's resources, or the recipe's id for all of them | |
 
-A `resource` check passes once the resource is ready: its module applied it and its own checks pass. It goes on telling whether they do after the install: a container app or a compose stack isn't ready while one of its containers fails its health check, so the checks that run every five minutes fail until the check passes again, whether or not the item has a domain to check it at. Items that run nothing of their own, such as DNS templates, automations, tuning presets, models and themes, use resource checks. `timeoutSeconds`, up to 600, is how long a check may take to pass.
+A `resource` check passes once the resource is ready: its module applied it and its own checks pass. It goes on telling whether they do after the install: a container app or a compose stack isn't ready while one of its containers fails its health check, so the checks that run every five minutes fail until the check passes again, whether or not the item has a domain to check it at. Items that run nothing of their own, such as DNS templates, automations, tuning presets, models and themes, use resource checks. `timeoutSeconds`, up to 600, is how long a check may take to pass. What is still being made by then, such as a runtime the server compiles, doesn't fail an install or an upgrade: the item waits for it, and is ready once a later check finds that it is.
 
 ## Upgrades and uninstalling
 

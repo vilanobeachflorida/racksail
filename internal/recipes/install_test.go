@@ -287,6 +287,41 @@ func TestInstallsEndWithTheirHealthChecks(t *testing.T) {
 	}
 }
 
+// An install doesn't fail because what it made is still being made when the
+// check's time is up, as a runtime is while the server compiles it. The
+// installation waits for it, and is ready once it is.
+func TestInstallsDoNotFailForWhatIsStillBeingMade(t *testing.T) {
+	ctx := context.Background()
+	c := newCatalogServer(t)
+	c.add(wordpress+"health:\n  - {type: resource, target: site, timeoutSeconds: 1}\n", nil)
+	p := newPanel(t, nil)
+	cat := p.addCatalog(t, c, c.srv.URL)
+	if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+		t.Fatal(err)
+	}
+	p.making.Store(true)
+	req, err := p.recipes.InstallRequest(ctx, InstallInput{Source: Source{Catalog: cat, Item: "wordpress"}, Scope: p.newAccount(t), Inputs: map[string]any{"domain": "a.example", "dbPassword": "pw"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cs := p.submit(t, req); cs.State != changeset.StateApplied {
+		t.Fatalf("an install whose site is still being made: %s %s", cs.State, cs.Error)
+	}
+	inst, _ := InstallationKind.Get(ctx, p.store, req.Changes[0].ID)
+	if h := inst.Status.Health; inst.Status.Phase != store.PhaseApplying || len(h) != 1 || h[0].OK || !h[0].Pending || !strings.Contains(h[0].Message, "Compiling it on this server") {
+		t.Errorf("the installation says that it waits: %+v", inst.Status)
+	}
+
+	p.making.Store(false)
+	p.resync(t)
+	if out, err := p.recipes.Check(ctx, req.Changes[0].ID); err != nil || !out.Healthy {
+		t.Errorf("once the site is made: %+v, %v", out, err)
+	}
+	if inst, _ = InstallationKind.Get(ctx, p.store, req.Changes[0].ID); inst.Status.Phase != store.PhaseReady || inst.Status.Message != "" {
+		t.Errorf("the installation is ready then: %+v", inst.Status)
+	}
+}
+
 func TestUninstallKeepsDataByDefault(t *testing.T) {
 	for _, c := range []struct {
 		uninstall string

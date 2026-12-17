@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -155,6 +156,8 @@ type panel struct {
 	admin    *auth.Actor
 	cache    string
 	on       map[string]bool
+	// making says that sites are still being made once they are applied.
+	making atomic.Bool
 }
 
 func newPanel(t *testing.T, configure func(*EngineOptions)) *panel {
@@ -190,7 +193,7 @@ func newPanel(t *testing.T, configure func(*EngineOptions)) *panel {
 	p.recipes = NewEngine(opts)
 	recs := reconcile.NewRegistry()
 	for _, r := range append(p.recipes.Reconcilers(), p.catalogs.Reconciler(),
-		reconcile.Typed(kindOf[siteSpec](kinds, "web.site"), noop[siteSpec]{}),
+		reconcile.Typed(kindOf[siteSpec](kinds, "web.site"), siteMaker{making: &p.making}),
 		reconcile.Typed(kindOf[databaseSpec](kinds, "databases.database"), noop[databaseSpec]{})) {
 		if err := recs.Register(r); err != nil {
 			t.Fatal(err)
@@ -238,6 +241,21 @@ func (noop[S]) Plan(ctx context.Context, obj *store.Object[S, store.Status], req
 func (noop[S]) Apply(ctx context.Context, obj *store.Object[S, store.Status], plan reconcile.Plan, ex reconcile.Executor) (store.Status, error) {
 	st := obj.Status
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st, time.Now())
+	return st, err
+}
+
+// siteMaker applies a site as noop does, but says that it is still being
+// made while making is set, as a runtime is while the server compiles it.
+type siteMaker struct {
+	noop[siteSpec]
+	making *atomic.Bool
+}
+
+func (m siteMaker) Apply(ctx context.Context, obj *store.Object[siteSpec, store.Status], plan reconcile.Plan, ex reconcile.Executor) (store.Status, error) {
+	st, err := m.noop.Apply(ctx, obj, plan, ex)
+	if err == nil && m.making.Load() {
+		st.Phase, st.Message = store.PhasePending, "Compiling it on this server."
+	}
 	return st, err
 }
 

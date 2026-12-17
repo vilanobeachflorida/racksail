@@ -4687,7 +4687,7 @@ export interface paths {
         put?: never;
         /**
          * Run the recipe's health checks now
-         * @description Runs the health checks the recipe declares, as the panel does every few minutes, and records how they went. Installs and upgrades end with it, waiting for the checks to pass, so a change set that applies is one that works. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         * @description Runs the health checks the recipe declares, as the panel does every few minutes, and records how they went. Installs and upgrades end with it, waiting for the checks to pass, so a change set that applies is one that works. What is still being made by then, such as a runtime the server compiles, doesn't fail them: the installation says that it waits for it. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
          */
         post: operations["checkCoreInstallation"];
         delete?: never;
@@ -5383,7 +5383,7 @@ export interface paths {
         put?: never;
         /**
          * Run the recipe's health checks now
-         * @description Runs the health checks the recipe declares, as the panel does every few minutes, and records how they went. Installs and upgrades end with it, waiting for the checks to pass, so a change set that applies is one that works. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         * @description Runs the health checks the recipe declares, as the panel does every few minutes, and records how they went. Installs and upgrades end with it, waiting for the checks to pass, so a change set that applies is one that works. What is still being made by then, such as a runtime the server compiles, doesn't fail them: the installation says that it waits for it. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
          */
         post: operations["checkCoreServerInstallation"];
         delete?: never;
@@ -24249,7 +24249,7 @@ export interface components {
             status: "ok" | "failing";
         };
         CheckInput: {
-            /** @description Wait for the checks to pass, up to each one's timeout, and fail when one doesn't, as installs and upgrades do */
+            /** @description Wait for the checks to pass, up to each one's timeout, and fail when one doesn't, as installs and upgrades do. One that only waits for something still being made doesn't fail */
             wait?: boolean;
         };
         CheckItem: {
