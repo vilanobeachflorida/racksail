@@ -249,6 +249,7 @@ func (r *reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest
 	}
 	imported := stage.atLeast(StageImported)
 	var steps []agent.Step
+	var effects []system.Effect
 	switch req.Action {
 	case ActionScan:
 		if imported {
@@ -260,6 +261,15 @@ func (r *reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest
 			return refuse("scan the source first")
 		case st.Plan != nil && st.Plan.Blocked:
 			return reconcile.ActionPlan{}, ErrBlocked.New("reason", firstBlocking(st.Plan))
+		}
+		// The copies' own work is a job's, which the preview can't see.
+		for _, it := range choose(obj.Spec, st.Inventory).server {
+			if it.Pool == nil {
+				continue
+			}
+			if _, here := st.Mounts[it.Pool.Name]; !here {
+				effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "mount", Target: "the old server's pool " + it.Pool.Name, Detail: "read-only"})
+			}
 		}
 		for _, sw := range syncSoftware(obj.Spec, st) {
 			more, err := r.install(ctx, req.Read, sw)
@@ -288,11 +298,16 @@ func (r *reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest
 		if !hasImports(st) && (st.Cutover == nil || len(st.Cutover.SourceZones) == 0) {
 			return refuse("nothing was imported or changed")
 		}
+		for _, rec := range st.Imports {
+			if rec.State != "rolled_back" {
+				effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "remove", Target: "what the import of " + countWords(len(rec.Accounts), len(rec.ServerItems)) + " made", Destructive: true})
+			}
+		}
 	case ActionFinish:
 	default:
 		return reconcile.ActionPlan{}, fmt.Errorf("a migration has no action %q", req.Action)
 	}
-	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: steps}}, nil
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: steps, Effects: effects}}, nil
 }
 
 // syncSoftware is what copies from a source need: rsync always, sshpass

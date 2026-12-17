@@ -744,7 +744,7 @@ func TestGuidesAssignments(t *testing.T) {
 	}
 	// The commands it gives for the flash drive write the files the scan
 	// reads there.
-	for _, file := range []string{flashDisks, flashShares, flashSizes, flashContainers, flashLibvirt} {
+	for _, file := range []string{flashDisks, flashShares, flashContainers, flashLibvirt} {
 		if !strings.Contains(string(guide), "/boot/"+file) {
 			t.Errorf("the guide doesn't say how to write %s", file)
 		}

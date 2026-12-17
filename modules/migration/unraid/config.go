@@ -192,6 +192,11 @@ type Config struct {
 	Problems []string
 	// Sizes are the VMs' disk images' sizes, by their path.
 	Sizes map[string]int64
+	// OnDisks is where the old disks mounted here have the folders the
+	// apps mount and the VMs' disk images: the places, with a file's size,
+	// by the path below /mnt/user. What the scan couldn't look for isn't
+	// in it, and it is nil while no disk is mounted here.
+	OnDisks map[string]map[string]int64
 	// Folders, Loose and Unlisted are what the scan listed at the top of
 	// the old disks, as Files has them, and SharesListed says it read
 	// emhttp's list of every share.

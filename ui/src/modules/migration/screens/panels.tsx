@@ -144,7 +144,7 @@ export function CopiesPanel(props: PanelProps) {
                     <span className="text-danger">
                       {intl.formatMessage(m("migration.copies.failed"), { error: t.error })}
                     </span>
-                  ) : (
+                  ) : t.inPlace || t.method === "mount" ? null : (
                     intl.formatNumber(t.copied ?? 0)
                   )}{" "}
                   {!t.error && t.unreadable ? (

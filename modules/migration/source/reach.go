@@ -621,6 +621,15 @@ type OwnerKeeper interface {
 	KeepsOwners(t hooks.ImportTransfer) bool
 }
 
+// PoolTaker is implemented by importers of servers whose disks move into
+// this one: TakesPools says whether the pools that come over are taken in
+// with the first copy, every one of them, also one no item's data is read
+// from, and whether they stay as this server's. The source is then read
+// again, with its disks here to look at, before anything is copied.
+type PoolTaker interface {
+	TakesPools() (take, keep bool)
+}
+
 // CopyTarget is where a source's own copy goes, with what the migration
 // lends it to read from.
 type CopyTarget struct {

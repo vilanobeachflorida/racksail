@@ -241,6 +241,7 @@ const dataWords = {
   dump: m("migration.data.dump"),
   mail: m("migration.data.mail"),
   password: m("migration.data.password"),
+  disks: m("migration.data.disks"),
 } as const;
 
 const methodWords = {
@@ -251,6 +252,7 @@ const methodWords = {
   archive: m("migration.method.archive"),
   mounted: m("migration.method.mounted"),
   adopt: m("migration.method.adopt"),
+  mount: m("migration.method.mount"),
 } as const;
 
 /** The name of a piece of an item's data, in the person's words. */

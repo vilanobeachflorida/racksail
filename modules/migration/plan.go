@@ -171,6 +171,30 @@ func archiveProviders(caps *capabilities.Registry) providers {
 	return p
 }
 
+// imports reports whether a module of this server, on or off, imports items
+// of a type, so an import brings them: the source's pools come over with
+// the copies instead, and what nothing imports stays behind.
+func (p providers) imports(t capabilities.ItemType) bool {
+	id, _ := p.moduleFor(t)
+	return id != ""
+}
+
+// keeperFor is the module that keeps what items of a type become, and
+// whether it is on: the one that imports them, or for the source's pools,
+// which no import makes, the one that takes their disks in.
+func (p providers) keeperFor(caps *capabilities.Registry, t capabilities.ItemType) (string, bool) {
+	if t != capabilities.ItemPool || caps == nil {
+		return p.moduleFor(t)
+	}
+	if on := capabilities.Storage.All(caps); len(on) > 0 {
+		return on[0].Module, true
+	}
+	if every := capabilities.Storage.Every(caps); len(every) > 0 {
+		return every[0].Module, false
+	}
+	return "", false
+}
+
 // moduleFor is the module that imports items of a type.
 func (p providers) moduleFor(t capabilities.ItemType) (string, bool) {
 	for _, id := range slices.Sorted(maps.Keys(p.every)) {
@@ -277,10 +301,12 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 	for _, p := range c.plans {
 		plan.Plans = append(plan.Plans, p.Key)
 	}
-	for _, it := range c.server {
-		plan.Server = append(plan.Server, it.Key)
-	}
 	provs := archiveProviders(caps)
+	for _, it := range c.server {
+		if provs.imports(it.Type) {
+			plan.Server = append(plan.Server, it.Key)
+		}
+	}
 	needs := map[string]*ModuleNeed{}
 	missing := map[capabilities.ItemType]bool{}
 	for _, it := range c.allItems() {
@@ -288,7 +314,7 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 		for _, d := range it.Data {
 			plan.SizeBytes += d.SizeBytes
 		}
-		id, on := provs.moduleFor(it.Type)
+		id, on := provs.keeperFor(caps, it.Type)
 		if id == "" {
 			missing[it.Type] = true
 			continue

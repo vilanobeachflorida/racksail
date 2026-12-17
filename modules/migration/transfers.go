@@ -10,6 +10,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -267,17 +268,18 @@ var ErrStorageOff = i18n.Define("migration.storage_off", http.StatusConflict,
 	"The source's disks are read where they are through the storage module, which is off. Turn it on and copy again.")
 
 // adoptPools has the storage module take in the source's pools that the
-// mounted and adopt transfers given read from, read-only: as pools of this
-// server's for adopt transfers, whose data stays where it is, and for the
-// migration alone for mounted ones, whose data is copied. A pool an adopt
-// transfer is on that is mounted for the migration alone, as for an
-// earlier copy, is let go first and taken in again to stay. It records
-// where each of their places is mounted, and the pools kept, which stay
-// read-only until the migration finishes. It answers why the places of
-// each pool it couldn't take in can't be read.
-func (m *Module) adoptPools(ctx context.Context, o *opened, transfers []hooks.ImportTransfer) map[string]error {
+// mounted and adopt transfers given read from, and every one of those
+// given whose source takes them in whole (source.PoolTaker), read-only: as
+// pools of this server's for adopt transfers, whose data stays where it
+// is, and for the migration alone for mounted ones, whose data is copied.
+// A pool to stay that is mounted for the migration alone, as for an
+// earlier copy, is let go first and taken in again. It records where each
+// of their places is mounted, and the pools kept, which stay read-only
+// until the migration finishes. It answers why the places of each pool it
+// couldn't take in can't be read.
+func (m *Module) adoptPools(ctx context.Context, o *opened, items []capabilities.ArchiveItem, transfers []hooks.ImportTransfer) map[string]error {
 	failed := map[string]error{}
-	needs, order, remount := o.poolNeeds(transfers)
+	needs, order, remount := o.poolNeeds(items, transfers)
 	if len(order) == 0 {
 		return failed
 	}
@@ -300,7 +302,7 @@ func (m *Module) adoptPools(ctx context.Context, o *opened, transfers []hooks.Im
 		if err := m.dropMounts(ctx, o); err != nil {
 			return fail(err)
 		}
-		needs, order, _ = o.poolNeeds(transfers)
+		needs, order, _ = o.poolNeeds(items, transfers)
 	}
 	for _, name := range order {
 		n := needs[name]
@@ -313,6 +315,54 @@ func (m *Module) adoptPools(ctx context.Context, o *opened, transfers []hooks.Im
 	return failed
 }
 
+// takesPools says whether the source's pools are taken in whole, and
+// whether they stay (see source.PoolTaker).
+func (o *opened) takesPools() (take, keep bool) {
+	if t, ok := o.inner.(source.PoolTaker); ok {
+		return t.TakesPools()
+	}
+	return false, false
+}
+
+// disksData is what a pool taken in is called among the migration's
+// copies: its disks, which stay as this server's, as adopted data does, or
+// are mounted to copy from.
+const (
+	disksData   = "disks"
+	methodMount = "mount"
+)
+
+// poolStates are how taking in the pools among items went, for a source
+// whose pools are taken in whole: one state each, as of a copy of its
+// disks.
+func (o *opened) poolStates(items []capabilities.ArchiveItem, unmounted map[string]error) []TransferState {
+	take, keep := o.takesPools()
+	if !take {
+		return nil
+	}
+	var out []TransferState
+	for _, it := range items {
+		if it.Pool == nil {
+			continue
+		}
+		st := TransferState{Item: it.Key, Data: disksData, Method: methodMount, SyncedAt: time.Now().UTC()}
+		if keep {
+			st.Method = string(hooks.TransferAdopt)
+		}
+		at, mounted := o.mig.Status.Mounts[it.Pool.Name]
+		switch err := unmounted[it.Pool.Name]; {
+		case err != nil:
+			st.Error = err.Error()
+		case !mounted:
+			st.Error = "its disks weren't taken in"
+		case keep:
+			st.InPlace = at
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
 // poolNeed is a pool of the source transfers read from that isn't taken in
 // as they need yet.
 type poolNeed struct {
@@ -320,32 +370,25 @@ type poolNeed struct {
 	keep bool
 }
 
-// poolNeeds are the pools the transfers read from that aren't mounted
-// here as they need, by name and in the order they come, and whether one
-// an adopt transfer is on is mounted for the migration alone.
-func (o *opened) poolNeeds(transfers []hooks.ImportTransfer) (map[string]*poolNeed, []string, bool) {
+// poolNeeds are the pools the transfers read from, and those among the
+// items when the source's are taken in whole, that aren't mounted here as
+// they need, by name and in the order they come, and whether one that
+// stays is mounted for the migration alone.
+func (o *opened) poolNeeds(items []capabilities.ArchiveItem, transfers []hooks.ImportTransfer) (map[string]*poolNeed, []string, bool) {
 	needs := map[string]*poolNeed{}
 	var order []string
 	remount := false
 	mounts := o.mig.Status.Mounts
-	for _, t := range transfers {
-		if t.Method != hooks.TransferMounted && t.Method != hooks.TransferAdopt {
-			continue
-		}
-		place := placeOf(t)
-		it, ok := o.poolItemOf(place)
-		if !ok {
-			continue
-		}
+	need := func(it capabilities.ArchiveItem, place string, keep bool) {
 		_, mounted := mounts[place]
 		switch {
-		case t.Method == hooks.TransferAdopt && o.kept(place):
-			continue
-		case t.Method == hooks.TransferAdopt:
+		case keep && o.kept(place):
+			return
+		case keep:
 			// The storage module mounts every place of a pool it takes in.
 			remount = remount || slices.ContainsFunc(it.Pool.Places(), func(p string) bool { _, ok := mounts[p]; return ok })
 		case mounted:
-			continue
+			return
 		}
 		n := needs[it.Pool.Name]
 		if n == nil {
@@ -353,7 +396,23 @@ func (o *opened) poolNeeds(transfers []hooks.ImportTransfer) (map[string]*poolNe
 			needs[it.Pool.Name] = n
 			order = append(order, it.Pool.Name)
 		}
-		n.keep = n.keep || t.Method == hooks.TransferAdopt
+		n.keep = n.keep || keep
+	}
+	if take, keep := o.takesPools(); take {
+		for _, it := range items {
+			if it.Pool != nil {
+				need(it, it.Pool.Name, keep)
+			}
+		}
+	}
+	for _, t := range transfers {
+		if t.Method != hooks.TransferMounted && t.Method != hooks.TransferAdopt {
+			continue
+		}
+		place := placeOf(t)
+		if it, ok := o.poolItemOf(place); ok {
+			need(it, place, t.Method == hooks.TransferAdopt)
+		}
 	}
 	return needs, order, remount
 }

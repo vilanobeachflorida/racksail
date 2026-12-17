@@ -135,16 +135,42 @@ export function migrationPath(id: string): string {
 export type Stage = NonNullable<MigrationStatus["stage"]>;
 
 /** What comes next for a migration, the one primary thing its screen offers. */
-export type Next = "scan" | "map" | "sync" | "import" | "prepare" | "cutover" | "finish" | null;
+export type Next =
+  | "scan"
+  | "map"
+  | "sync"
+  | "import"
+  | "retry"
+  | "prepare"
+  | "cutover"
+  | "finish"
+  | null;
 
 /** Whether a migration reads a server people map by hand. */
 export function isMapped(m: Migration, sources: readonly SourceInfo[] | null | undefined): boolean {
   return sources?.find((s) => s.name === m.spec.source)?.mapping === true;
 }
 
-/** The imports that brought something over: those neither failed nor rolled back. */
+/**
+ * Whether a migration brings accounts, whose domains move to this server
+ * in the end. A home server's own shares, apps and virtual machines have
+ * none, so there is nothing to preview or to switch.
+ */
+export function bringsAccounts(m: Migration, mapped: boolean): boolean {
+  const st = m.status;
+  return (
+    mapped || !st?.inventory || list(st.inventory.accounts).length > 0 || st.cutover !== undefined
+  );
+}
+
+/** The import that stopped part way, which is tried again or rolled back. */
+export function failedImport(st: MigrationStatus | null | undefined): ImportRecord | undefined {
+  return list(st?.imports).find((r) => r.state === "failed");
+}
+
+/** The imports that brought something over, all or part of it: those not rolled back. */
 function broughtOver(st: MigrationStatus | null | undefined) {
-  return list(st?.imports).filter((r) => r.state !== "rolled_back" && r.state !== "failed");
+  return list(st?.imports).filter((r) => r.state !== "rolled_back");
 }
 
 /** Whether accounts of the plan are waiting to be imported. */
@@ -172,6 +198,9 @@ export function nextStep(m: Migration, mapped: boolean): Next {
   if (stage === "new" || !st?.inventory) {
     return "scan";
   }
+  if (failedImport(st)) {
+    return "retry";
+  }
   if (mapped && list(st.inventory.accounts).length === 0) {
     return "map";
   }
@@ -184,6 +213,9 @@ export function nextStep(m: Migration, mapped: boolean): Next {
   if (stage === "imported") {
     if (importable(st)) {
       return "import";
+    }
+    if (!bringsAccounts(m, mapped)) {
+      return "finish";
     }
     return st.cutover?.preparedAt ? "cutover" : "prepare";
   }
@@ -199,7 +231,7 @@ export function actionPermission(action: string): string {
 export const importPermission = `${migrationKind}.update`;
 
 /** The actions behind each next step. */
-export const nextAction: Record<Exclude<Next, null | "map" | "import">, string> = {
+export const nextAction: Record<Exclude<Next, null | "map" | "import" | "retry">, string> = {
   scan: "scan",
   sync: "sync",
   prepare: "prepare_cutover",

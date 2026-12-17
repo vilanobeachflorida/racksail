@@ -47,11 +47,13 @@ func overlayPut(o *store.Overlay, ch changeset.Change) {
 }
 
 // importable are the accounts an import makes: those the selection keeps
-// that weren't imported already, and of them those named when any are.
+// that weren't imported already, and of them those named when any are. An
+// import that failed may have made some of its accounts, so it is tried
+// again or rolled back rather than made anew.
 func importable(mig *store.Object[MigrationSpec, MigrationStatus], c chosen, names []string) []chosenAccount {
 	done := map[string]bool{}
 	for _, rec := range mig.Status.Imports {
-		if rec.State == "rolled_back" || rec.State == "failed" {
+		if rec.State == "rolled_back" {
 			continue
 		}
 		for name := range rec.Accounts {
@@ -69,12 +71,13 @@ func importable(mig *store.Object[MigrationSpec, MigrationStatus], c chosen, nam
 }
 
 // serverToImport are the source's own items an import brings: those the
-// selection keeps that no import brought already. They come with the
-// first import after they are chosen, whichever accounts it names.
-func serverToImport(mig *store.Object[MigrationSpec, MigrationStatus], c chosen) []capabilities.ArchiveItem {
+// selection keeps that a module here imports and no import brought
+// already. They come with the first import after they are chosen,
+// whichever accounts it names.
+func serverToImport(mig *store.Object[MigrationSpec, MigrationStatus], c chosen, provs providers) []capabilities.ArchiveItem {
 	done := map[string]bool{}
 	for _, rec := range mig.Status.Imports {
-		if rec.State == "rolled_back" || rec.State == "failed" {
+		if rec.State == "rolled_back" {
 			continue
 		}
 		for _, key := range rec.ServerItems {
@@ -83,7 +86,7 @@ func serverToImport(mig *store.Object[MigrationSpec, MigrationStatus], c chosen)
 	}
 	var out []capabilities.ArchiveItem
 	for _, it := range c.server {
-		if !done[it.Key] {
+		if !done[it.Key] && provs.imports(it.Type) {
 			out = append(out, it)
 		}
 	}
@@ -110,9 +113,13 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 	}
 	inv := st.Inventory
 	c := choose(mig.Spec, inv)
+	provs := archiveProviders(svc.Capabilities)
 	accounts := importable(mig, c, names)
-	server := serverToImport(mig, c)
+	server := serverToImport(mig, c, provs)
 	if len(accounts) == 0 && len(server) == 0 {
+		if slices.ContainsFunc(st.Imports, func(r ImportRecord) bool { return r.State == "failed" }) {
+			return nil, ErrImportFailed.New()
+		}
 		return nil, ErrNothingToCopy.New()
 	}
 	copied := map[string]TransferState{}
@@ -126,7 +133,6 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 	for _, u := range st.Unsupported {
 		behind[u.Item+" "+u.Data] = true
 	}
-	provs := archiveProviders(svc.Capabilities)
 	var off []string
 	check := func(items []capabilities.ArchiveItem, notSynced func() error) error {
 		for _, it := range items {
@@ -478,7 +484,6 @@ func (m *Module) dropPending(ctx context.Context, id store.ID, rec ImportRecord)
 // applied, and starts the job that puts its data in place. It does
 // nothing when another call promoted it first.
 func (m *Module) promote(ctx context.Context, id, cs store.ID, actor *auth.Actor, made []store.ID) error {
-	svc := m.services()
 	var rec *ImportRecord
 	err := m.setStatus(ctx, id, func(st *MigrationStatus) {
 		rec = nil
@@ -509,6 +514,12 @@ func (m *Module) promote(ctx context.Context, id, cs store.ID, actor *auth.Actor
 	if err != nil || rec == nil {
 		return err
 	}
+	return m.load(ctx, id, cs, actor)
+}
+
+// load starts the job that puts the data of an import in place.
+func (m *Module) load(ctx context.Context, id, cs store.ID, actor *auth.Actor) error {
+	svc := m.services()
 	if actor == nil {
 		actor = auth.System(ID)
 	}
@@ -544,7 +555,8 @@ func (m *Module) promote(ctx context.Context, id, cs store.ID, actor *auth.Actor
 // followApplied promotes pending imports as their change sets are
 // applied, from the events of applied change sets, which name everything
 // they touched. Events a busy panel drops are caught up by the
-// reconciler.
+// reconciler. A change set retried or undone from the changes screen has
+// its import follow it too.
 func (m *Module) followApplied(bus events.Bus) func() {
 	sub := bus.Subscribe(events.Filter{Types: []string{events.ChangeSetApplied.Name}}, 256)
 	go func() {
@@ -560,16 +572,27 @@ func (m *Module) followApplied(bus events.Bus) func() {
 }
 
 // changeSetApplied promotes the pending imports an applied change set
-// made, whichever migration they belong to.
+// made, whichever migration they belong to. It puts the data in place of
+// an import that failed and whose changes went on from the changes screen,
+// and marks one as rolled back whose changes the change set undid.
 func (m *Module) changeSetApplied(ctx context.Context, cs store.ID, actor *auth.Actor, made []store.ID) {
 	svc := m.services()
 	if svc == nil {
 		return
 	}
-	var mine []store.ID
+	var mine, again []store.ID
+	imported := map[store.ID][]store.ID{}
 	err := eachMigration(ctx, svc.Store, func(mig *store.Object[MigrationSpec, MigrationStatus]) {
 		if slices.ContainsFunc(mig.Status.Pending, func(p ImportRecord) bool { return p.ChangeSet == cs || makes(p, made) }) {
 			mine = append(mine, mig.ID)
+		}
+		for _, rec := range mig.Status.Imports {
+			switch {
+			case rec.State == "failed" && rec.ChangeSet == cs:
+				again = append(again, mig.ID)
+			case rec.State != "rolled_back":
+				imported[rec.ChangeSet] = append(imported[rec.ChangeSet], mig.ID)
+			}
 		}
 	})
 	if err != nil {
@@ -579,6 +602,27 @@ func (m *Module) changeSetApplied(ctx context.Context, cs store.ID, actor *auth.
 	for _, id := range mine {
 		if err := m.promote(ctx, id, cs, actor, made); err != nil {
 			m.log().Warn("recording an applied import", "migration", id, "changeSet", cs, "err", err)
+		}
+	}
+	for _, id := range again {
+		err := m.setStatus(ctx, id, func(st *MigrationStatus) { setImport(st, cs, "loading", "") })
+		if err == nil {
+			err = m.load(ctx, id, cs, actor)
+		}
+		if err != nil {
+			m.log().Warn("going on with an import whose changes are applied now", "migration", id, "changeSet", cs, "err", err)
+		}
+	}
+	if len(imported) == 0 {
+		return
+	}
+	undo, err := svc.Pipeline.Get(ctx, cs)
+	if err != nil || undo.UndoOf == "" {
+		return
+	}
+	for _, id := range imported[undo.UndoOf] {
+		if err := m.setStatus(ctx, id, func(st *MigrationStatus) { setImport(st, undo.UndoOf, "rolled_back", "") }); err != nil {
+			m.log().Warn("recording an import that was undone", "migration", id, "changeSet", undo.UndoOf, "err", err)
 		}
 	}
 }

@@ -206,9 +206,10 @@ type Plan struct {
 	Accounts []AccountPlan `json:"accounts,omitempty" doc:"What becomes of each account"`
 	// Plans are the source's plans that come over.
 	Plans []string `json:"plans,omitempty" doc:"The keys of the source's plans that come over"`
-	// Server are the source's own items that come over beside its
-	// accounts, such as virtual machines.
-	Server   []string  `json:"server,omitempty" doc:"The keys of the source's own items that come over beside its accounts"`
+	// Server are the source's own items an import brings beside its
+	// accounts, such as virtual machines. Its pools aren't among them: the
+	// copies take in their disks.
+	Server   []string  `json:"server,omitempty" doc:"The keys of the source's own items that an import brings beside its accounts"`
 	Warnings []Warning `json:"warnings,omitempty" doc:"What won't come over as it is, and what is in the way"`
 	// Modules are those that keep what comes over, with whether each is
 	// on.

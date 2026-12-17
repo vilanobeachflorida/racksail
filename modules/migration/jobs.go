@@ -169,6 +169,10 @@ func (m *Module) recordEnd(ctx context.Context, j *jobs.Job) (store.ID, string, 
 		Migration store.ID `json:"migration"`
 	}
 	_ = json.Unmarshal(j.Args, &args)
+	var load loadArgs
+	if j.Type == JobLoad {
+		_ = json.Unmarshal(j.Args, &load)
+	}
 	id := args.Migration
 	if id == "" {
 		id = j.Resource
@@ -186,6 +190,11 @@ func (m *Module) recordEnd(ctx context.Context, j *jobs.Job) (store.ID, string, 
 		}
 		if failed != "" {
 			st.Failed = failed
+			// One canceled, or cut short as the panel stopped, couldn't say
+			// so itself.
+			if rec := importRecord(st, load.ChangeSet); rec != nil && rec.State == "loading" && len(load.Modules) == 0 {
+				rec.State, rec.Error = "failed", failed
+			}
 		}
 	})
 	return id, failed, err
@@ -223,31 +232,14 @@ func (m *Module) runScan(ctx context.Context, job *jobs.Job, raw json.RawMessage
 	if err != nil {
 		return nil, err
 	}
-	var reports map[string]htaccess.Result
-	if h, ok := o.inner.(source.HtaccessReporter); ok {
-		reports = h.Htaccess()
-		addPasswordData(inv, reports)
-	}
-	// What can't be copied is known now, from how the source would copy
-	// each item, so the plan says so before anything is.
-	o.mig.Status.Inventory = inv
-	unsupported, software, err := o.unsupportedOf(ctx, inv)
-	if err != nil {
-		return nil, err
-	}
-	now := time.Now().UTC()
-	// The plan reads the store, so it is worked out before the status is
-	// written, from the status the scan leaves.
-	cur := *mig
-	cur.Status.Inventory, cur.Status.Htaccess, cur.Status.Unsupported = inv, reports, unsupported
-	plan, err := computePlan(ctx, m.services().Store, m.services().Capabilities, &cur)
+	found, err := m.foundBy(ctx, o, inv)
 	if err != nil {
 		return nil, err
 	}
 	summary := ScanData{Accounts: len(inv.Accounts), Warnings: len(inv.Warnings)}
 	err = m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
-		st.Inventory, st.Discovery, st.Htaccess, st.ScannedAt, st.Plan = inv, disc, reports, now, plan
-		st.Unsupported, st.Software = unsupported, software
+		found.keep(st)
+		st.Discovery = disc
 		o.keepOpened(st)
 		if st.Stage == "" || st.Stage == StageNew || st.Stage == StageRolledBack {
 			st.Stage = StageScanned
@@ -258,8 +250,62 @@ func (m *Module) runScan(ctx context.Context, job *jobs.Job, raw json.RawMessage
 	}
 	rep.Progress(3, 3, "Done")
 	m.publish(ctx, mig.ID, EventScanCompleted, events.SeverityInfo,
-		fmt.Sprintf("Read %d accounts from %s.", summary.Accounts, mig.Spec.Name), summary)
+		fmt.Sprintf("Read %s from %s.", countWords(len(inv.Accounts), len(inv.Items)), mig.Spec.Name), summary)
 	return summary, nil
+}
+
+// countWords counts what a source has or an import brings: its accounts,
+// or the items of a home server, which has none.
+func countWords(accounts, items int) string {
+	n, what := accounts, "accounts"
+	if accounts == 0 && items > 0 {
+		n, what = items, "items"
+	}
+	if n == 1 {
+		what = strings.TrimSuffix(what, "s")
+	}
+	return strconv.Itoa(n) + " " + what
+}
+
+// found is what a scan found of a source, and what it makes of it.
+type found struct {
+	inv         *hooks.ImportInventory
+	reports     map[string]htaccess.Result
+	unsupported []UnsupportedTransfer
+	software    []string
+	plan        *Plan
+	at          time.Time
+}
+
+// keep records what a scan found in a migration's status.
+func (f *found) keep(st *MigrationStatus) {
+	st.Inventory, st.Htaccess, st.ScannedAt, st.Plan = f.inv, f.reports, f.at, f.plan
+	st.Unsupported, st.Software = f.unsupported, f.software
+}
+
+// foundBy works out what an opened source's inventory comes to: what
+// can't be copied, which is known now, from how the source would copy each
+// item, so the plan says so before anything is, and the plan.
+func (m *Module) foundBy(ctx context.Context, o *opened, inv *hooks.ImportInventory) (*found, error) {
+	f := &found{inv: inv}
+	if h, ok := o.inner.(source.HtaccessReporter); ok {
+		f.reports = h.Htaccess()
+		addPasswordData(inv, f.reports)
+	}
+	o.mig.Status.Inventory = inv
+	var err error
+	if f.unsupported, f.software, err = o.unsupportedOf(ctx, inv); err != nil {
+		return nil, err
+	}
+	f.at = time.Now().UTC()
+	// The plan reads the store, so it is worked out before the status is
+	// written, from the status the scan leaves.
+	cur := *o.mig
+	cur.Status.Inventory, cur.Status.Htaccess, cur.Status.Unsupported = inv, f.reports, f.unsupported
+	if f.plan, err = computePlan(ctx, m.services().Store, m.services().Capabilities, &cur); err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
 // withData keeps the items that have data to copy.
@@ -273,12 +319,13 @@ func withData(items []capabilities.ArchiveItem) []capabilities.ArchiveItem {
 	return out
 }
 
-// copyAll copies what transfers say into the staging directory, item by
+// copyAll copies what transfers say into the staging directory, from the
+// source's pools taken in already but for those unmounted says why, item by
 // item, and records how each went; a copy that fails doesn't stop the
 // others. The archives downloads keep come first, then those the source
 // copies itself, which may read them, then the archive transfers, archive
 // by archive and those of one archive in one pass over it, then the rest.
-func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []hooks.ImportTransfer, rep jobs.Reporter) ([]TransferState, int) {
+func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []hooks.ImportTransfer, unmounted map[string]error, rep jobs.Reporter) ([]TransferState, int) {
 	mig := o.mig
 	items := map[string]capabilities.ArchiveItem{}
 	for _, it := range c.allItems() {
@@ -354,8 +401,6 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 		}
 	}
 	done := m.copyArchives(ctx, o, transfers, dests, states, set, ownCopy, rep)
-	// The source's disks are taken in before anything is read from them.
-	unmounted := m.adoptPools(ctx, o, transfers)
 	var own []netip.Addr
 	var out []TransferState
 	failed := 0
@@ -517,6 +562,20 @@ func (m *Module) pullMail(ctx context.Context, mig *store.Object[MigrationSpec, 
 // ErrCopiesFailed says some of a migration's copies failed.
 var ErrCopiesFailed = i18n.Define("migration.copies_failed", http.StatusBadGateway,
 	"{failed} of {total} copies failed. Each one's error is on the migration's Copies tab; copy again once it's fixed.")
+
+// ErrImportStopped says why an import's changes stopped part way.
+var ErrImportStopped = i18n.Define("migration.import_stopped", http.StatusBadGateway,
+	"The import stopped part way: {error} What it made so far stays. Try it again to go on from there, or roll back to remove it.")
+
+// ErrImportFailed says what is left to import is what a failed import was
+// bringing.
+var ErrImportFailed = i18n.Define("migration.import_failed", http.StatusConflict,
+	"The last import stopped part way. Try it again to go on from there, or roll back first.")
+
+// ErrImportUndone says an import's changes were undone before its data was
+// put in place.
+var ErrImportUndone = i18n.Define("migration.import_undone", http.StatusConflict,
+	"The import's changes were undone, so nothing of it is left to put in place. Import what comes over again.")
 
 // ErrNoMailPassword says a mailbox copied over IMAP has no password.
 var ErrNoMailPassword = i18n.Define("migration.no_mail_password", http.StatusUnprocessableEntity,
@@ -702,22 +761,109 @@ func mergeTransfers(old, latest []TransferState) []TransferState {
 }
 
 // sync copies the data of the chosen items, or of those keep keeps, and
-// keeps the secrets they need.
+// keeps the secrets they need. The source's disks are taken in before
+// anything is read from them; when the source takes them in whole, it is
+// read again with them here, as only they say where each item's data is.
 func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], keep func(capabilities.ArchiveItem) bool, rep jobs.Reporter) ([]TransferState, int, error) {
-	c := choose(mig.Spec, mig.Status.Inventory)
+	var c chosen
 	var items []capabilities.ArchiveItem
-	for _, it := range c.allItems() {
-		if keep == nil || keep(it) {
-			items = append(items, it)
+	pick := func() error {
+		c, items = choose(mig.Spec, mig.Status.Inventory), nil
+		for _, it := range c.allItems() {
+			if keep == nil || keep(it) {
+				items = append(items, it)
+			}
 		}
+		if len(items) == 0 {
+			return ErrNothingToCopy.New()
+		}
+		return nil
 	}
-	if len(items) == 0 {
-		return nil, 0, ErrNothingToCopy.New()
+	if err := pick(); err != nil {
+		return nil, 0, err
 	}
 	o, err := m.open(ctx, mig)
 	if err != nil {
 		return nil, 0, err
 	}
+	transfers, data, err := m.copiesOf(ctx, o, items, rep)
+	if err != nil {
+		return nil, 0, err
+	}
+	take, _ := o.takesPools()
+	if take {
+		rep.Progress(0, 1, "Taking the old server's disks in")
+	}
+	unmounted := m.adoptPools(ctx, o, items, transfers)
+	// What is imported stays as it was read, as it does for a scan.
+	if take && keep == nil && !mig.Status.Stage.atLeast(StageImported) {
+		rep.Progress(0, 1, "Reading the old server again with its disks here")
+		if o, err = m.readAgain(ctx, mig); err != nil {
+			return nil, 0, err
+		}
+		if err = pick(); err != nil {
+			return nil, 0, err
+		}
+		if transfers, data, err = m.copiesOf(ctx, o, items, rep); err != nil {
+			return nil, 0, err
+		}
+	}
+	sizes := map[string]int64{}
+	for _, it := range data {
+		for _, d := range it.Data {
+			sizes[it.Key+" "+d.Name] = d.SizeBytes
+		}
+	}
+	if err := m.stagingRoom(ctx).fits(toCopy(sizes, transfers, mig.Status.Transfers), ErrNoRoomToCopy); err != nil {
+		return nil, 0, err
+	}
+	states, failed := m.copyAll(ctx, o, c, transfers, unmounted, rep)
+	for _, st := range o.poolStates(items, unmounted) {
+		if st.Error != "" {
+			failed++
+			rep.Log(slog.LevelWarn, "a pool couldn't be taken in", "item", st.Item, "err", st.Error)
+		}
+		states = append(states, st)
+	}
+	if o.upload != nil || o.fetched != nil {
+		if err := m.setStatus(ctx, mig.ID, o.keepOpened); err != nil {
+			return states, failed, err
+		}
+	}
+	if err := jobs.Stopped(ctx); err != nil {
+		return states, failed, err
+	}
+	if keep == nil {
+		if err := m.keepSecrets(ctx, o, items, transfers); err != nil {
+			return states, failed, err
+		}
+	}
+	return states, failed, nil
+}
+
+// readAgain opens the source anew and reads what it holds as a scan does,
+// in place of what the last scan found.
+func (m *Module) readAgain(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus]) (*opened, error) {
+	o, err := m.open(ctx, mig)
+	if err != nil {
+		return nil, err
+	}
+	inv, err := o.importer.Scan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	f, err := m.foundBy(ctx, o, inv)
+	if err != nil {
+		return nil, err
+	}
+	f.keep(&mig.Status)
+	return o, m.setStatus(ctx, mig.ID, f.keep)
+}
+
+// copiesOf are how the source copies the data of items, and those of them
+// that have data. What can't be copied stays behind, as the plan says.
+func (m *Module) copiesOf(ctx context.Context, o *opened, items []capabilities.ArchiveItem, rep jobs.Reporter) ([]hooks.ImportTransfer, []capabilities.ArchiveItem, error) {
+	mig := o.mig
 	data := withData(items)
 	// Certificates stay behind while no module here imports them, as
 	// Racksail issues its own, and keepSecrets leaves their keys, so their
@@ -728,8 +874,9 @@ func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 	}
 	var transfers []hooks.ImportTransfer
 	if len(data) > 0 {
+		var err error
 		if transfers, err = o.importer.Transfers(ctx, data); err != nil {
-			return nil, 0, err
+			return nil, nil, err
 		}
 		transfers = append(transfers, passwordTransfers(mig, data, transfers)...)
 	}
@@ -747,32 +894,9 @@ func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 		}
 	}
 	if err := m.keepUnsupported(ctx, mig, data, bad); err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
-	sizes := map[string]int64{}
-	for _, it := range data {
-		for _, d := range it.Data {
-			sizes[it.Key+" "+d.Name] = d.SizeBytes
-		}
-	}
-	if err := m.stagingRoom(ctx).fits(toCopy(sizes, transfers, mig.Status.Transfers), ErrNoRoomToCopy); err != nil {
-		return nil, 0, err
-	}
-	states, failed := m.copyAll(ctx, o, c, transfers, rep)
-	if o.upload != nil || o.fetched != nil {
-		if err := m.setStatus(ctx, mig.ID, o.keepOpened); err != nil {
-			return states, failed, err
-		}
-	}
-	if err := jobs.Stopped(ctx); err != nil {
-		return states, failed, err
-	}
-	if keep == nil {
-		if err := m.keepSecrets(ctx, o, items, transfers); err != nil {
-			return states, failed, err
-		}
-	}
-	return states, failed, nil
+	return transfers, data, nil
 }
 
 // keepUnsupported puts what a copy found it can't copy of the items given
@@ -863,28 +987,76 @@ func (m *Module) runSteps(ctx context.Context, owner store.ID, steps []agent.Ste
 	return outs, nil
 }
 
+// applied waits until an import's changes are made. When they stopped part
+// way and the import is tried again, they go on from the change that
+// failed.
+func (m *Module) applied(ctx context.Context, job *jobs.Job, args loadArgs, rep jobs.Reporter) error {
+	svc := m.services()
+	cs, err := svc.Pipeline.Get(ctx, args.ChangeSet)
+	if err != nil {
+		return err
+	}
+	making := cs.Job
+	if cs.State == changeset.StateFailed && job.RetryOf != "" {
+		again, err := svc.Jobs.Retry(ctx, cs.Job, jobs.RetryOptions{Actor: auth.System(ID)})
+		if err != nil {
+			return err
+		}
+		making = again.ID
+	}
+	if making != "" {
+		rep.Progress(0, 1, "Making what comes over")
+		if _, err := svc.Jobs.Wait(ctx, making); err != nil {
+			return err
+		}
+		if cs, err = svc.Pipeline.Get(ctx, args.ChangeSet); err != nil {
+			return err
+		}
+	}
+	switch cs.State {
+	case changeset.StateApplied:
+		return nil
+	case changeset.StateUndone:
+		return ErrImportUndone.New()
+	}
+	why := strings.TrimSpace(cs.Error)
+	if why == "" {
+		why = "its changes are " + string(cs.State)
+	}
+	if !strings.HasSuffix(why, ".") {
+		why += "."
+	}
+	return ErrImportStopped.New("error", why)
+}
+
 func (m *Module) runLoad(ctx context.Context, job *jobs.Job, raw json.RawMessage, rep jobs.Reporter) (any, error) {
 	var args loadArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, err
 	}
 	svc := m.services()
-	cs, err := svc.Pipeline.Get(ctx, args.ChangeSet)
-	if err != nil {
-		return nil, err
-	}
-	if cs.Job != "" {
-		rep.Progress(0, 1, "Waiting for the accounts to be made")
-		if _, err := svc.Jobs.Wait(ctx, cs.Job); err != nil {
+	if job.RetryOf != "" && len(args.Modules) == 0 {
+		// The import is at work again, as this job, which is the one to
+		// try again should it stop once more.
+		if err := m.setStatus(ctx, args.Migration, func(st *MigrationStatus) {
+			rec := importRecord(st, args.ChangeSet)
+			if rec == nil || rec.State == "rolled_back" {
+				return
+			}
+			rec.State, rec.Error, rec.Job = "loading", "", job.ID
+			if st.Job == "" {
+				st.Job, st.Work, st.Failed = job.ID, "load", ""
+			}
+		}); err != nil {
 			return nil, err
 		}
-		if cs, err = svc.Pipeline.Get(ctx, args.ChangeSet); err != nil {
-			return nil, err
-		}
 	}
-	if cs.State != changeset.StateApplied {
-		err := fmt.Errorf("the import's changes didn't apply (%s), so its data wasn't put in place", cs.State)
-		_ = m.setStatus(ctx, args.Migration, func(st *MigrationStatus) { setImport(st, args.ChangeSet, "failed", err.Error()) })
+	if err := m.applied(ctx, job, args, rep); err != nil {
+		state := "failed"
+		if ErrImportUndone.Is(err) {
+			state = "rolled_back"
+		}
+		_ = m.setStatus(ctx, args.Migration, func(st *MigrationStatus) { setImport(st, args.ChangeSet, state, i18n.From(err).Message) })
 		return nil, err
 	}
 	mig, err := Migration.Get(ctx, svc.Store, args.Migration)
@@ -942,7 +1114,7 @@ func (m *Module) runLoad(ctx context.Context, job *jobs.Job, raw json.RawMessage
 		}
 	}
 	data := ImportData{ChangeSet: args.ChangeSet, Accounts: len(rec.Accounts), Steps: len(steps)}
-	m.publish(ctx, mig.ID, EventImportCompleted, events.SeverityInfo, fmt.Sprintf("Imported %d accounts from %s and put their data in place.", len(rec.Accounts), mig.Spec.Name), data)
+	m.publish(ctx, mig.ID, EventImportCompleted, events.SeverityInfo, fmt.Sprintf("Imported %s from %s and put their data in place.", countWords(len(rec.Accounts), len(rec.ServerItems)), mig.Spec.Name), data)
 	return data, nil
 }
 
@@ -1094,7 +1266,7 @@ func (m *Module) runRollback(ctx context.Context, job *jobs.Job, raw json.RawMes
 		if rec.State == "rolled_back" {
 			continue
 		}
-		rep.Progress(int64(i), total, "Undoing the import of "+fmt.Sprint(len(rec.Accounts))+" accounts")
+		rep.Progress(int64(i), total, "Undoing the import of "+countWords(len(rec.Accounts), len(rec.ServerItems)))
 		// A job keeps who started it and not what they may do, so the undo
 		// is the module's own, as the rollback's permission allows.
 		cs, err := svc.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: auth.System(ID), ChangeSet: rec.ChangeSet})

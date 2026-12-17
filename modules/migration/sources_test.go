@@ -1024,6 +1024,8 @@ type fakeStorage struct {
 	mu       sync.Mutex
 	adopted  []capabilities.AdoptRequest
 	released []store.ID
+	// refuse is the name of a pool it can't take in.
+	refuse string
 }
 
 func (s *fakeStorage) Pools(context.Context, store.Reader) ([]capabilities.StoragePool, error) {
@@ -1053,6 +1055,9 @@ func (s *fakeStorage) Adopt(_ context.Context, _ store.Reader, req capabilities.
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.refuse != "" && req.Pool.Name == s.refuse {
+		return capabilities.AdoptPlan{}, errors.New("the disk is away")
+	}
 	s.adopted = append(s.adopted, req)
 	plan := capabilities.AdoptPlan{Mounts: map[string]string{}}
 	for _, p := range req.Pool.Places() {

@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -67,7 +68,9 @@ const (
 	flashDisks   = flashExtra + "/disks.ini"
 	flashShares  = flashExtra + "/shares.ini"
 	flashLibvirt = flashExtra + "/qemu"
-	flashSizes   = flashExtra + "/vdisks.txt"
+	// flashSizes is what du -ab printed of the VMs' disk images, for a
+	// flash drive prepared before the first copy measured them itself.
+	flashSizes = flashExtra + "/vdisks.txt"
 	// flashContainers lists the containers Docker had, as docker ps -a
 	// prints their names, which tells the templates of those from the
 	// templates dockerMan keeps of removed ones.
@@ -145,6 +148,12 @@ type reader interface {
 	read(ctx context.Context) (Files, error)
 }
 
+// diskReader is implemented by the readers that can look on the old disks
+// for what a server's configuration names, once it is read.
+type diskReader interface {
+	lookUp(ctx context.Context, c *Config)
+}
+
 // load reads the server and makes its plan, once for the importer.
 func (im *Importer) load(ctx context.Context) (*plan, error) {
 	im.mu.Lock()
@@ -159,6 +168,9 @@ func (im *Importer) load(ctx context.Context) (*plan, error) {
 	c, err := Parse(f)
 	if err != nil {
 		return nil, err
+	}
+	if r, ok := im.files.(diskReader); ok {
+		r.lookUp(ctx, c)
 	}
 	p, err := buildPlan(c, im.options())
 	if err != nil {
@@ -251,6 +263,18 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 		}
 	}
 	return out, nil
+}
+
+var _ source.PoolTaker = (*Importer)(nil)
+
+// TakesPools implements source.PoolTaker: with the flash drive here the
+// old disks are too, so the first copy takes every pool that comes over
+// in, to stay unless the migration copies the files off it. Only once
+// they are here does the scan see on which of them each share, each app's
+// folder and each disk image is.
+func (im *Importer) TakesPools() (take, keep bool) {
+	o := im.options()
+	return !o.Network, !o.Copy
 }
 
 var _ source.OwnerKeeper = (*Importer)(nil)
@@ -485,6 +509,169 @@ func listPlaces(ctx context.Context, open func(context.Context) (map[string]*rem
 		folders, loose = nil, nil
 	}
 	return folders, loose, unlisted
+}
+
+// lookUp implements diskReader: it finds where the old disks mounted here,
+// if any are, have the folders the apps mount and the VMs' disk images,
+// and forgets the folder of a share that holds no file beside another of
+// the share that does, as the mover may leave one behind.
+func (r mountedFiles) lookUp(ctx context.Context, c *Config) {
+	if r.places == nil {
+		return
+	}
+	places, _ := r.places(ctx)
+	if len(places) == 0 {
+		return
+	}
+	l := looker{places: places, listed: map[string][]remote.ArchiveEntry{}}
+	c.OnDisks = map[string]map[string]int64{}
+	for _, rel := range c.named() {
+		if found, ok := l.find(ctx, rel); ok {
+			c.OnDisks[rel] = found
+		}
+	}
+	pools := map[string]bool{}
+	for _, p := range c.Pools {
+		pools[p.Name] = true
+	}
+	// The array's disks are one place, which the shares' files are spread
+	// over.
+	at := map[string]map[string][]string{}
+	for place, names := range c.Folders {
+		group := "/"
+		if pools[place] {
+			group = place
+		}
+		for _, name := range names {
+			if at[name] == nil {
+				at[name] = map[string][]string{}
+			}
+			at[name][group] = append(at[name][group], place)
+		}
+	}
+	for _, name := range sortedKeys(at) {
+		groups := sortedKeys(at[name])
+		for _, group := range groups {
+			on := at[name][group]
+			if len(at[name]) < 2 || slices.ContainsFunc(on, func(place string) bool { return l.hasFiles(ctx, place, name) }) {
+				continue
+			}
+			for _, place := range on {
+				c.Folders[place] = slices.DeleteFunc(c.Folders[place], func(n string) bool { return n == name })
+			}
+			delete(at[name], group)
+		}
+	}
+}
+
+// named are the paths below /mnt/user of the VMs' disk images and of the
+// folders the templates mount, whichever of /mnt's views they name them
+// by.
+func (c *Config) named() []string {
+	paths := map[string]bool{}
+	add := func(p string) {
+		if rel := belowView(p); rel != "" {
+			paths[rel] = true
+		}
+	}
+	for _, d := range c.Domains {
+		for _, disk := range d.Disks {
+			add(disk.File)
+		}
+	}
+	for _, t := range c.Templates {
+		for _, cfg := range t.Configs {
+			if strings.EqualFold(cfg.Type, "path") {
+				add(cfg.value())
+			}
+		}
+	}
+	return sortedKeys(paths)
+}
+
+// belowView is the path of a file or folder of the server below the view
+// of /mnt it is named in, /mnt/user or a disk's or a pool's own, or none
+// when it is in none.
+func belowView(p string) string {
+	rest, ok := strings.CutPrefix(path.Clean(p), "/mnt/")
+	if !ok {
+		return ""
+	}
+	_, rel, _ := strings.Cut(rest, "/")
+	return rel
+}
+
+// looker looks for files and folders on the old disks mounted here.
+type looker struct {
+	places map[string]*remote.Mounted
+	// listed are the folders listed already, by the place and the path.
+	listed map[string][]remote.ArchiveEntry
+}
+
+// errTruncated says a folder holds more than a listing takes.
+var errTruncated = errors.New("it holds more than a listing takes")
+
+// list lists a folder of a place, which has nothing when it isn't there.
+func (l looker) list(ctx context.Context, place, dir string) ([]remote.ArchiveEntry, error) {
+	key := place + "/" + dir
+	if entries, ok := l.listed[key]; ok {
+		return entries, nil
+	}
+	entries, truncated, err := l.places[place].List(ctx, dir, 0)
+	switch {
+	case agent.ErrNotFound.Is(err):
+		entries = nil
+	case err != nil:
+		return nil, err
+	case truncated:
+		return nil, errTruncated
+	}
+	l.listed[key] = entries
+	return entries, nil
+}
+
+// find answers which places have a file or folder, with a file's size,
+// and whether it could look in every one.
+func (l looker) find(ctx context.Context, rel string) (map[string]int64, bool) {
+	dir := path.Dir(rel)
+	if dir == "." {
+		dir = ""
+	}
+	out := map[string]int64{}
+	for _, place := range sortedKeys(l.places) {
+		entries, err := l.list(ctx, place, dir)
+		if err != nil {
+			return nil, false
+		}
+		for _, e := range entries {
+			if e.Name == rel && (e.Type == remote.EntryDir || e.Type == remote.EntryFile) {
+				out[place] = e.Size
+			}
+		}
+	}
+	return out, true
+}
+
+// lookDirs is how many folders hasFiles looks through.
+const lookDirs = 200
+
+// hasFiles reports whether a folder has anything but folders in it. One
+// it can't list, or of more folders than it looks through, it takes as
+// having some.
+func (l looker) hasFiles(ctx context.Context, place, dir string) bool {
+	left := lookDirs
+	var walk func(dir string) bool
+	walk = func(dir string) bool {
+		if left--; left < 0 {
+			return true
+		}
+		entries, err := l.list(ctx, place, dir)
+		if err != nil || slices.ContainsFunc(entries, func(e remote.ArchiveEntry) bool { return e.Type != remote.EntryDir }) {
+			return true
+		}
+		return slices.ContainsFunc(entries, func(e remote.ArchiveEntry) bool { return walk(e.Name) })
+	}
+	return walk(dir)
 }
 
 // parseNames reads the containers' names people list on the flash drive,

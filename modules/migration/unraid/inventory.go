@@ -95,9 +95,9 @@ type builder struct {
 	users  map[string]bool
 	// slots are the array's data disks that come over, by slot.
 	slots map[string]bool
-	// inShare names what of the apps and VMs is in each share, by its
-	// name, found there by the share's path rather than a disk's.
-	inShare map[string][]string
+	// halved are the apps with a folder of theirs in two places that come
+	// over, by the share the folder is in.
+	halved map[string][]string
 	// shareKeys are the keys of the shares' items, by the shares' names.
 	shareKeys map[string]string
 	// folders are the places that come over each share's folder was found
@@ -110,7 +110,7 @@ type builder struct {
 
 // buildPlan makes the inventory of a server's configuration.
 func buildPlan(c *Config, opts Options) (*plan, error) {
-	b := &builder{c: c, opts: opts, pools: map[string]bool{}, shares: map[string]Share{}, users: map[string]bool{}, slots: map[string]bool{}, inShare: map[string][]string{}, shareKeys: map[string]string{}, p: &plan{
+	b := &builder{c: c, opts: opts, pools: map[string]bool{}, shares: map[string]Share{}, users: map[string]bool{}, slots: map[string]bool{}, halved: map[string][]string{}, shareKeys: map[string]string{}, p: &plan{
 		inv:       &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: Name, Version: lineOrEmpty(c.Version, 64), Hostname: hostnameOrEmpty(c.Hostname)}, Accounts: []hooks.ImportAccount{}},
 		places:    map[string]string{},
 		paths:     map[string]string{},
@@ -851,12 +851,18 @@ func (b *builder) apps() {
 	taken := map[string]string{}
 	seen := map[string]bool{}
 	shared := map[string][]string{}
-	var stale []string
+	var stale, gone, unsure []string
 	published := false
 	for _, t := range b.c.Templates {
 		if b.c.ContainersKnown && !b.c.Containers[t.Name] {
 			stale = append(stale, t.Name)
 			continue
+		}
+		if isGone, told := b.foldersGone(t); isGone {
+			gone = append(gone, t.Name)
+			continue
+		} else if !told {
+			unsure = append(unsure, t.Name)
 		}
 		name := strings.Trim(appNameCleaner.ReplaceAllString(t.Name, "-"), "-.")
 		if name == "" {
@@ -1048,10 +1054,17 @@ func (b *builder) apps() {
 	switch {
 	case len(stale) > 0:
 		b.warn("", "The templates of %s are of containers the old server no longer has, kept among its previous apps, so they stay behind.", joinWords(stale))
+	case !b.c.ContainersKnown && b.c.OnDisks != nil && len(unsure) == 0:
+		// The old disks have the data of every one of them.
+	case !b.c.ContainersKnown && b.c.OnDisks != nil:
+		b.warn("", "The flash drive keeps the templates of containers removed from the old server as well, and the old disks don't say whether it still had %s, which keeps no data of its own on them: leave out what it no longer ran.", joinWords(unsure))
 	case !b.c.ContainersKnown && len(b.c.Templates) > 0 && b.opts.Network:
 		b.warn("", "Docker isn't running on the old server, so which templates are of containers it still has can't be told: templates of containers removed from it come over too, so leave those out.")
 	case !b.c.ContainersKnown && len(b.c.Templates) > 0:
 		b.warn("", "The flash drive keeps the templates of containers removed from the old server as well, among its previous apps, and they come over too: leave out those it no longer ran, or list the containers it has in racksail/containers.txt on the flash drive, as the guide to migrating from Unraid shows, and scan again.")
+	}
+	if len(gone) > 0 {
+		b.warn("", "The old disks have no data of %s, as of containers removed from the old server, so %s.", joinWords(gone), map[bool]string{true: "it stays behind", false: "they stay behind"}[len(gone) == 1])
 	}
 	if !b.c.Docker && len(b.c.Templates) > 0 {
 		b.warn("", "Docker was turned off on the old server, so its containers weren't running there; here they start like the others, so leave out those you don't want running.")
@@ -1167,6 +1180,50 @@ var hostFiles = []string{"/etc/localtime", "/etc/timezone"}
 // engineSockets are where the old server's Docker was reached.
 var engineSockets = []string{"/var/run/docker.sock", "/run/docker.sock"}
 
+// ownFolder is the path below /mnt/user of a folder an app's template
+// mounts that is the app's own: below the apps' folder, in whichever of
+// /mnt's views the template names it. The apps' folder itself, as a backup
+// app mounts it, is the share the other apps' data is in.
+func (b *builder) ownFolder(rest string) bool {
+	dir := appDataDir(b.c.AppData)
+	return dir != "" && strings.HasPrefix(rest, dir+"/")
+}
+
+// foldersGone reports whether the old disks have none of the folders an
+// app keeps its own data in, and whether they tell: Docker makes a
+// container's folders when it starts, so the template is then one of a
+// container removed since.
+func (b *builder) foldersGone(t Template) (gone, told bool) {
+	own := 0
+	for _, c := range t.Configs {
+		host := c.value()
+		if !strings.EqualFold(c.Type, "path") || host == "" {
+			continue
+		}
+		place, rest, _, ok := b.resolve(host)
+		if !ok || !b.ownFolder(rest) {
+			continue
+		}
+		on, looked := b.folderOn(host, place, rest)
+		if !looked || len(on) > 0 {
+			return false, looked
+		}
+		own++
+	}
+	return own > 0, own > 0
+}
+
+// folderOn are the places that come over which have a folder an app
+// mounts, of those the path the template names it by can mean, and whether
+// the scan looked for it on the old disks.
+func (b *builder) folderOn(host, place, rest string) ([]string, bool) {
+	on, looked := b.on(rest)
+	if _, whole := inUser(host); looked && !whole {
+		on = slices.DeleteFunc(on, func(at string) bool { return at != place && b.p.within[place] != at })
+	}
+	return on, looked
+}
+
 // appVolume adds what a template's path mounts: its appdata, which comes
 // over as the app's data, or a share, which the app mounts here too.
 func (b *builder) appVolume(it *capabilities.ArchiveItem, t Template, c TemplateConfig, host string, names map[string]bool) {
@@ -1195,11 +1252,7 @@ func (b *builder) appVolume(it *capabilities.ArchiveItem, t Template, c Template
 		b.warn(it.Key, "%s mounts %s at %s, which doesn't come over: map it to a share or a directory here on its page.", t.Name, host, target)
 		return
 	}
-	// An app's own data is a folder below the apps' folder, in whichever
-	// of /mnt's views the template names it; the apps' folder itself, as
-	// a backup app mounts it, is the share the other apps' data is in.
-	dir := appDataDir(b.c.AppData)
-	appdata := dir != "" && strings.HasPrefix(rest, dir+"/")
+	appdata := b.ownFolder(rest)
 	if share != "" && !appdata {
 		folder := strings.TrimPrefix(strings.TrimPrefix(rest, share), "/")
 		it.App.Volumes = append(it.App.Volumes, capabilities.AppVolume{Share: b.shareKeys[share], Folder: folder, Path: target, ReadOnly: ro})
@@ -1208,6 +1261,20 @@ func (b *builder) appVolume(it *capabilities.ArchiveItem, t Template, c Template
 	if !appdata {
 		b.warn(it.Key, "%s mounts %s at %s, which is in no share that comes over: map it to a share or a directory here on its page.", t.Name, host, target)
 		return
+	}
+	// The folder comes over from where the scan found it, whichever place
+	// its share's settings keep it in.
+	if on, looked := b.folderOn(host, place, rest); looked {
+		if len(on) == 0 {
+			b.warn(it.Key, "%s mounts %s at %s, and the old disks have no such folder, so it is left out: map it to a share or a directory here on its page.", t.Name, host, target)
+			return
+		}
+		if len(on) > 1 && !slices.Contains(b.halved[share], t.Name) {
+			b.halved[share] = append(b.halved[share], t.Name)
+		}
+		if !slices.Contains(on, place) && b.p.within[place] == "" {
+			place = on[0]
+		}
 	}
 	name := strings.Trim(dataCleaner.ReplaceAllString(strings.ToLower(path.Base(target)), "-"), "-")
 	if name == "" || name[0] < 'a' || name[0] > 'z' {
@@ -1230,9 +1297,6 @@ func (b *builder) appVolume(it *capabilities.ArchiveItem, t Template, c Template
 	if sized {
 		b.p.sizes[k] = size
 	}
-	if strings.HasPrefix(path.Clean(host), "/mnt/user/") {
-		b.inShare[share] = append(b.inShare[share], "the appdata of "+t.Name)
-	}
 }
 
 // vmNetwork is how a VM's card reaches the network here: the old server's
@@ -1247,16 +1311,51 @@ func vmNetwork(n string) string {
 	return "isolated"
 }
 
-// placed finds which of the old disks or pools that come over holds a
-// file named by its share's path, as people list the VMs' disks of each
-// with du -ab /mnt/*/domains: Unraid keeps a file on one of them,
-// whichever its share prefers.
-func (b *builder) placed(p string) (string, int64, bool) {
-	rest, ok := strings.CutPrefix(path.Clean(p), "/mnt/user/")
-	if !ok {
-		if rest, ok = strings.CutPrefix(path.Clean(p), "/mnt/user0/"); !ok {
-			return "", 0, false
+// inUser is the path below /mnt/user of one named there, or in
+// /mnt/user0, its view without the pools.
+func inUser(p string) (string, bool) {
+	clean := path.Clean(p)
+	if rest, ok := strings.CutPrefix(clean, "/mnt/user/"); ok {
+		return rest, true
+	}
+	return strings.CutPrefix(clean, "/mnt/user0/")
+}
+
+// on are the places that come over, the array and the pools, that have a
+// folder the server names, as the scan found on the old disks, and whether
+// it looked for it there.
+func (b *builder) on(rel string) ([]string, bool) {
+	found, looked := b.c.OnDisks[rel]
+	if !looked {
+		return nil, false
+	}
+	var out []string
+	if b.array != "" {
+		_, has := found[b.array]
+		for slot := range b.slots {
+			_, there := found[slot]
+			has = has || there
 		}
+		if has {
+			out = append(out, b.array)
+		}
+	}
+	for _, p := range b.c.Pools {
+		if _, has := found[p.Name]; has && b.pools[p.Name] && p.Name != b.array {
+			out = append(out, p.Name)
+		}
+	}
+	return out, true
+}
+
+// placed finds which of the old disks or pools that come over holds a
+// file named by its share's path, as the scan found it there, or people
+// listed the VMs' disks of each with du -ab /mnt/*/domains: Unraid keeps a
+// file on one of them, whichever its share prefers.
+func (b *builder) placed(p string) (string, int64, bool) {
+	rest, ok := inUser(p)
+	if !ok {
+		return "", 0, false
 	}
 	var places []string
 	for _, d := range b.c.Array {
@@ -1270,7 +1369,11 @@ func (b *builder) placed(p string) (string, int64, bool) {
 		}
 	}
 	for _, place := range places {
-		if n := b.c.Sizes["/mnt/"+place+"/"+rest]; n > 0 {
+		n := b.c.OnDisks[rest][place]
+		if n == 0 {
+			n = b.c.Sizes["/mnt/"+place+"/"+rest]
+		}
+		if n > 0 {
 			return place, n, true
 		}
 	}
@@ -1281,6 +1384,7 @@ func (b *builder) placed(p string) (string, int64, bool) {
 // reads each definition, and its disks come over where they are.
 func (b *builder) vms() {
 	seen := map[string]bool{}
+	var later []string
 	for _, d := range b.c.Domains {
 		base := keyOf(capabilities.ItemVM, d.Name)
 		key := base
@@ -1296,28 +1400,33 @@ func (b *builder) vms() {
 			vm.SecureBoot, vm.TPM = false, false
 		}
 		it := capabilities.ArchiveItem{Type: capabilities.ItemVM, Key: key, Title: d.Name, VM: vm}
-		skip := ""
-		var shares []string
+		skip, wait := "", false
 		for i, disk := range d.Disks {
-			place, rest, share, ok := b.resolve(disk.File)
+			place, rest, _, ok := b.resolve(disk.File)
 			if !ok {
 				skip = fmt.Sprintf("its disk %s isn't a file on the array or a pool that comes over", disk.File)
 				break
 			}
 			size := b.c.Sizes[path.Clean(disk.File)]
-			if exact, n, found := b.placed(disk.File); found {
+			found, looked := b.c.OnDisks[belowView(disk.File)]
+			if exact, n, ok := b.placed(disk.File); ok {
 				place, size = exact, n
-			} else if strings.HasPrefix(path.Clean(disk.File), "/mnt/user/") {
-				shares = append(shares, share)
+			} else if n := found[place]; n > 0 {
+				size = n
 			}
 			switch {
 			case size > 0:
 			case b.opts.Network:
 				skip = fmt.Sprintf("its disk %s couldn't be measured on the old server; start the array if it is stopped and check the file is there, then scan again", disk.File)
+			case b.c.OnDisks == nil:
+				// Only the old disks say, and they aren't here yet.
+				wait = true
+			case looked:
+				skip = fmt.Sprintf("its disk %s isn't on the old disks", disk.File)
 			default:
-				skip = fmt.Sprintf("the size of its disk %s isn't known; read the server over SSH, or list it in racksail/vdisks.txt on the flash drive", disk.File)
+				skip = fmt.Sprintf("its disk %s couldn't be looked for on the old disks; scan again once they read well", disk.File)
 			}
-			if skip != "" {
+			if skip != "" || wait {
 				break
 			}
 			name := "disk" + strconv.Itoa(i)
@@ -1338,19 +1447,18 @@ func (b *builder) vms() {
 		if skip == "" && vm.MemoryMB < 1 {
 			skip = "its definition gives it no memory"
 		}
-		if skip != "" {
+		if skip != "" || wait {
 			for _, data := range it.Data {
 				delete(b.p.places, dataKey(key, data.Name))
 				delete(b.p.paths, dataKey(key, data.Name))
 				delete(b.p.sizes, dataKey(key, data.Name))
 			}
+			if skip == "" {
+				later = append(later, d.Name)
+				continue
+			}
 			b.warn("", "The VM %s stays behind: %s.", d.Name, skip)
 			continue
-		}
-		for _, share := range shares {
-			if !slices.Contains(b.inShare[share], "the disks of the VM "+d.Name) {
-				b.inShare[share] = append(b.inShare[share], "the disks of the VM "+d.Name)
-			}
 		}
 		for _, n := range d.Networks {
 			vm.Networks = append(vm.Networks, vmNetwork(n))
@@ -1379,17 +1487,39 @@ func (b *builder) vms() {
 		}
 		b.add(it)
 	}
+	switch len(later) {
+	case 0:
+	case 1:
+		b.warn("", "The VM %s isn't among what comes over yet, as only the old disks say how large its disk is: the first copy takes them in, measures it there and adds the VM.", later[0])
+	default:
+		b.warn("", "The VMs %s aren't among what comes over yet, as only the old disks say how large their disks are: the first copy takes them in, measures them there and adds the VMs.", joinWords(later))
+	}
+}
+
+// split is how the files of shares are in two places that come over, as
+// the plan's warnings name them: from is where those are that don't come
+// over with the share, and to where it comes over from.
+type split struct {
+	from, to string
+	// kept says the share's settings keep it where it comes over from,
+	// its files elsewhere being those that didn't fit, and mover that the
+	// mover brings them there.
+	kept, mover bool
 }
 
 // splitShares warns of the shares whose files are in two places that come
 // over, the array and a pool or two pools, of which only one place's come
 // over with the share when the disks move: where the scan found its folder
 // in more than one, or where its settings say it may be until the mover
-// moves them, when the scan didn't list the places.
+// moves them, when the scan didn't list the places. Shares with the same
+// places are named together, before every other warning, since what they
+// say has to be done before the import.
 func (b *builder) splitShares() {
 	if b.opts.Network {
 		return
 	}
+	var order []split
+	shares := map[split][]string{}
 	for _, s := range b.c.Shares {
 		key, ok := b.shareKeys[s.Name]
 		place, _, _ := strings.Cut(b.p.places[dataKey(key, "files")], "/")
@@ -1397,7 +1527,7 @@ func (b *builder) splitShares() {
 			continue
 		}
 		home, other := b.storageOf(s)
-		var msg string
+		var sp split
 		switch {
 		case b.listed:
 			var elsewhere []string
@@ -1409,27 +1539,60 @@ func (b *builder) splitShares() {
 					mover = mover && b.placeIn(other) == at
 				}
 			}
-			advice := "move them onto " + b.placeWords(place) + " on the old server before moving the disks"
-			if mover {
-				advice = "run the mover on the old server before moving the disks, which moves them there"
+			if len(elsewhere) == 0 {
+				continue
 			}
-			if len(elsewhere) > 0 {
-				msg = fmt.Sprintf("The share %s has files on %s as well as on %s, which it comes over from: %s, or they aren't in the share here.", s.Name, joinWords(elsewhere), b.placeWords(place), advice)
-			}
-		case b.placeIn(home) == "" || b.placeIn(other) == "":
-		case s.UseCache == "yes":
-			msg = fmt.Sprintf("New files of the share %s land on %s and the mover moves them to %s: run the mover on the old server before moving the disks, or what is still on %s stays behind.", s.Name, other.words(), home.words(), other.words())
-		case s.UseCache == "prefer":
-			msg = fmt.Sprintf("The share %s is kept on %s, and files that didn't fit there are on %s: run the mover on the old server before moving the disks, which moves them to %s, or what is on %s stays behind.", s.Name, home.words(), other.words(), home.words(), other.words())
+			sp = split{from: joinWords(elsewhere), to: b.placeWords(place), mover: mover}
+		case b.placeIn(home) == "" || b.placeIn(other) == "" || s.UseCache != "yes" && s.UseCache != "prefer":
+			continue
+		default:
+			sp = split{from: other.words(), to: home.words(), kept: s.UseCache == "prefer", mover: true}
 		}
-		if msg == "" {
+		if len(shares[sp]) == 0 {
+			order = append(order, sp)
+		}
+		shares[sp] = append(shares[sp], s.Name)
+	}
+	before := len(b.p.inv.Warnings)
+	for _, sp := range order {
+		names := shares[sp]
+		key, words, are, they, have := b.shareKeys[names[0]], "share "+names[0], "is", "it comes", "has"
+		if len(names) > 1 {
+			key, words, are, they, have = "", "shares "+joinWords(names), "are", "they come", "have"
+		}
+		const stopped = "Stop Docker and the VMs first, as the mover leaves files in use where they are."
+		switch {
+		case !b.listed && sp.kept:
+			b.warn(key, "The %s %s kept on %s, and files that didn't fit there are on %s: run the mover on the old server before moving the disks, which moves them to %s, or what is on %s stays behind. %s", words, are, sp.to, sp.from, sp.to, sp.from, stopped)
+			continue
+		case !b.listed:
+			b.warn(key, "New files of the %s land on %s and the mover moves them to %s: run the mover on the old server before moving the disks, or what is still on %s stays behind. %s", words, sp.from, sp.to, sp.from, stopped)
 			continue
 		}
-		if deps := b.inShare[s.Name]; len(deps) > 0 {
-			msg += " That holds " + joinWords(deps) + "."
+		msg := fmt.Sprintf("The %s %s files on %s as well as on %s, which %s over from, so what is on %s isn't in the %s here.", words, have, sp.from, sp.to, they, sp.from, strings.Fields(words)[0])
+		var apps []string
+		for _, name := range names {
+			for _, app := range b.halved[name] {
+				if !slices.Contains(apps, app) {
+					apps = append(apps, app)
+				}
+			}
 		}
-		b.warn(key, "%s", msg)
+		switch len(apps) {
+		case 0:
+		case 1:
+			msg += fmt.Sprintf(" The data of %s is in both places, so it would start here with part of it.", apps[0])
+		default:
+			msg += fmt.Sprintf(" The data of %s is in both places, so they would start here with part of it.", joinWords(apps))
+		}
+		move := "move it onto " + sp.to + " there"
+		if sp.mover {
+			move = "run its mover with Docker and the VMs stopped"
+		}
+		b.warn(key, "%s To bring it all, start the old server again with its disks, which nothing here has changed, %s, and move the disks once more.", msg, move)
 	}
+	all := b.p.inv.Warnings
+	b.p.inv.Warnings = slices.Concat(all[before:], all[:before])
 }
 
 // shareSizes gives each share's files the size of what the share brings

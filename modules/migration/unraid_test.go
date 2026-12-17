@@ -197,6 +197,11 @@ func TestMigrationFromUnraid(t *testing.T) {
 	f.TurnOn(t, "storage")
 	f.TurnOn(t, "shares")
 	seedUnraid(t, f)
+	// Nobody measured the VMs' disks on the old server, so only the old
+	// disks say how large they are.
+	if err := f.Machine.Backend().Files.Remove(ctx, "/mnt/flash/racksail/vdisks.txt"); err != nil {
+		t.Fatal(err)
+	}
 	id := createUnraidMigration(t, f, source.Settings{
 		Mounted: &source.MountedSettings{Path: "/mnt/flash"}, Options: map[string]string{unraid.OptionParity: "NEWPAR01"},
 	}, nil)
@@ -207,18 +212,35 @@ func TestMigrationFromUnraid(t *testing.T) {
 	if inv == nil || inv.Source.Product != unraid.Name || len(inv.Accounts) != 0 {
 		t.Fatalf("the inventory is %+v", inv)
 	}
-	count := map[capabilities.ItemType]int{}
-	for _, it := range inv.Items {
-		count[it.Type]++
+	countOf := func(inv *hooks.ImportInventory) map[capabilities.ItemType]int {
+		count := map[capabilities.ItemType]int{}
+		for _, it := range inv.Items {
+			count[it.Type]++
+		}
+		return count
 	}
 	// The flash drive keeps the templates of removed containers too,
 	// which come over for people to leave out.
-	if count[capabilities.ItemPool] != 2 || count[capabilities.ItemShareUser] != 2 || count[capabilities.ItemShare] != 5 || count[capabilities.ItemApp] != 3 || count[capabilities.ItemVM] != 2 {
+	count := countOf(inv)
+	if count[capabilities.ItemPool] != 2 || count[capabilities.ItemShareUser] != 2 || count[capabilities.ItemShare] != 5 || count[capabilities.ItemApp] != 3 || count[capabilities.ItemVM] != 0 {
 		t.Fatalf("the inventory holds %v", count)
 	}
 	plan := mig.Status.Plan
 	if plan == nil || plan.Blocked {
 		t.Fatalf("the plan is %+v", plan)
+	}
+	if !slices.ContainsFunc(plan.Warnings, func(w Warning) bool {
+		return strings.Contains(w.Message, "The VMs HomeAssistant and Windows 11 aren't among what comes over yet")
+	}) {
+		t.Errorf("the plan doesn't say when the VMs come: %+v", plan.Warnings)
+	}
+	// The storage module keeps the pools, and the copies take them in, so
+	// neither the plan nor the import counts them as left behind or still
+	// to bring.
+	if slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return w.Code == "no_importer" && w.Params["type"] == "pool" }) ||
+		!slices.ContainsFunc(plan.Modules, func(n ModuleNeed) bool { return n.ID == "storage" && n.On && slices.Equal(n.Types, []string{"pool"}) }) ||
+		slices.ContainsFunc(plan.Server, func(key string) bool { return strings.HasPrefix(key, "pool:") }) || len(plan.Server) != 7 {
+		t.Errorf("the plan is %+v", plan)
 	}
 	if slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return w.Code == "transfer_unsupported" }) {
 		t.Errorf("the plan says data can't come over: %+v", plan.Warnings)
@@ -249,6 +271,17 @@ func TestMigrationFromUnraid(t *testing.T) {
 	}
 	if len(mig.Status.Adopted) != 2 {
 		t.Errorf("the pools kept are %+v", mig.Status.Adopted)
+	}
+	for key, at := range map[string]string{"pool:array": "/mnt/racksail/array", "pool:cache": "/mnt/racksail/cache"} {
+		if tr := transferOf(mig, key); tr.Data != disksData || tr.Error != "" || tr.Method != string(hooks.TransferAdopt) || tr.InPlace != at {
+			t.Errorf("%s was taken in as %+v", key, tr)
+		}
+	}
+	// With the disks here the source was read again, which found the VMs'
+	// on them.
+	if count := countOf(mig.Status.Inventory); count[capabilities.ItemVM] != 2 || mig.Status.Plan.Items["vm"] != 2 ||
+		slices.ContainsFunc(mig.Status.Plan.Warnings, func(w Warning) bool { return strings.Contains(w.Message, "comes over yet") }) {
+		t.Errorf("read again, the inventory holds %v: %+v", count, mig.Status.Plan.Warnings)
 	}
 	for item, want := range map[string]string{
 		"share:media":           "/mnt/racksail/array/media",
@@ -287,6 +320,11 @@ func TestMigrationFromUnraid(t *testing.T) {
 	if slices.Sort(got); !slices.Contains(got, "share:media") || !slices.Contains(got, "share_user:jo") {
 		t.Errorf("the shares module imported %v", got)
 	}
+	// Nothing is left to import: the pools came with the copy, and no
+	// module here imports the apps and the VMs.
+	if _, err := f.m.buildImport(ctx, f.get(t, id), nil); !ErrNothingToCopy.Is(err) {
+		t.Errorf("another import: %v", err)
+	}
 
 	f.act(t, id, ActionFinish, nil)
 	files := f.Machine.Backend().Files
@@ -306,6 +344,53 @@ func TestMigrationFromUnraid(t *testing.T) {
 		if err := f.m.checkWritable(ctx, writable); err != nil {
 			t.Errorf("%s can't be made writable once the migration finished: %v", a.Name, err)
 		}
+	}
+}
+
+// Every pool that comes over is taken in with the first copy, also one
+// nothing chosen is on, so nothing of it is forgotten; one that can't be
+// is said to have failed, as a copy is, and leaving it behind goes on
+// without it.
+func TestEveryPoolIsTakenIn(t *testing.T) {
+	storage := newUnraidStorage()
+	storage.refuse = "cache"
+	f := newFlowWith(t, "192.0.2.153", fixtures.CWP(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	seedUnraid(t, f)
+	id := createUnraidMigration(t, f, source.Settings{Mounted: &source.MountedSettings{Path: "/mnt/flash"}}, nil)
+	f.act(t, id, ActionScan, nil)
+	var skip []string
+	for _, it := range f.get(t, id).Status.Inventory.Items {
+		if it.Pool == nil && it.Key != "share:media" {
+			skip = append(skip, it.Key)
+		}
+	}
+	leave := func(keys []string) {
+		t.Helper()
+		mig := f.get(t, id)
+		mig.Spec.Selection.Skip = keys
+		f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: KindMigration, ID: id, Spec: modulestest.JSON(t, mig.Spec)}}})
+	}
+	leave(skip)
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionSync}}})
+	f.Settle(t)
+	mig := waitFor(t, f, id, func(st MigrationStatus) bool { return st.Failed != "" })
+	if tr := transferOf(mig, "pool:cache"); !strings.Contains(tr.Error, "the disk is away") || tr.InPlace != "" {
+		t.Errorf("the pool that can't be taken in is %+v", tr)
+	}
+	if mig.Status.Stage != StageScanned || !strings.Contains(mig.Status.Failed, "copies failed") {
+		t.Errorf("after a pool failed, the migration is %s: %s", mig.Status.Stage, mig.Status.Failed)
+	}
+	// Its disk is back.
+	storage.refuse = ""
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if tr := transferOf(mig, "pool:cache"); tr.Error != "" || tr.InPlace != "/mnt/racksail/cache" || len(mig.Status.Adopted) != 2 || mig.Status.Stage != StageSynced {
+		t.Errorf("with its disk back the cache is %+v, and the pools kept %+v", tr, mig.Status.Adopted)
+	}
+	// What is on it is known now, though nothing chosen is.
+	if got := mig.Status.Mounts["cache"]; got != "/mnt/racksail/cache" {
+		t.Errorf("the cache is mounted at %q", got)
 	}
 }
 

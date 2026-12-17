@@ -420,6 +420,20 @@ function panel() {
     "GET /api/v1/changesets": () => json({ changeSets: [] }),
     [`GET /api/v1/migration/migrations/${copied.id}`]: () => json(copied),
     [`GET /api/v1/migration/migrations/${homeImported.id}`]: () => json(homeImported),
+    [`GET /api/v1/migration/migrations/${homeStopped.id}`]: () => json(homeStopped),
+    ...Object.fromEntries(
+      ["finish", "rollback"].map((action) => [
+        `POST /api/v1/migration/migrations/${homeImported.id}/actions/${action}`,
+        (request: Request) => {
+          sent.push({ method: "POST", path: new URL(request.url).pathname, body: null });
+          return preview(homeImported.id);
+        },
+      ]),
+    ),
+    "POST /api/v1/jobs/job_2/retry": (request) => {
+      sent.push({ method: "POST", path: new URL(request.url).pathname, body: null });
+      return json({ id: "job_3", title: "Put the imported data in place", state: "queued" }, 202);
+    },
   });
   return { api, sent };
 }
@@ -454,6 +468,25 @@ const homeImported: Migration = {
     ...tower.status,
     stage: "imported",
     plan: { accounts: [], server: ["share:photos", "vm:Debian"], sizeBytes: 54_000_000 },
+    adopted: [{ name: "array", pool: "pool_1" }],
+    transfers: [
+      {
+        item: "share:photos",
+        data: "files",
+        method: "adopt",
+        inPlace: "/mnt/racksail/array/photos",
+        sizeBytes: 54,
+        files: 3,
+        syncedAt: "2026-10-26T10:30:00Z",
+      },
+      {
+        item: "pool:array",
+        data: "disks",
+        method: "adopt",
+        inPlace: "/mnt/racksail/array",
+        syncedAt: "2026-10-26T10:30:00Z",
+      },
+    ],
     imports: [
       {
         changeSet: "chg_3",
@@ -461,6 +494,28 @@ const homeImported: Migration = {
         accounts: {},
         serverItems: ["share:photos", "vm:Debian"],
         state: "loaded",
+      },
+    ],
+  },
+} as unknown as Migration;
+
+// The home server whose import stopped part way.
+const homeStopped: Migration = {
+  ...homeImported,
+  id: "mig_01k000000000000000000000c9",
+  status: {
+    ...homeImported.status,
+    stage: "synced",
+    failed: "The import stopped part way: the disk is full.",
+    imports: [
+      {
+        changeSet: "chg_4",
+        job: "job_2",
+        at: "2026-10-26T11:00:00Z",
+        accounts: {},
+        serverItems: ["share:photos", "vm:Debian"],
+        state: "failed",
+        error: "The import stopped part way: the disk is full.",
       },
     ],
   },
@@ -601,19 +656,16 @@ describe("what comes next", () => {
         plan: { accounts: [{ source: "a", items: 1 }] },
       }),
     ).toBe("import");
+    const imported = {
+      stage: "imported",
+      inventory: { accounts: [{ name: "a" }] },
+      plan: { accounts: [{ source: "a", items: 1 }] },
+      imports: [{ accounts: { a: "acct_1" }, state: "loaded" }],
+    };
+    expect(at(imported)).toBe("prepare");
     expect(
       at({
-        stage: "imported",
-        inventory: { accounts: [] },
-        plan: { accounts: [{ source: "a", items: 1 }] },
-        imports: [{ accounts: { a: "acct_1" }, state: "loaded" }],
-      }),
-    ).toBe("prepare");
-    expect(
-      at({
-        stage: "imported",
-        inventory: { accounts: [] },
-        plan: { accounts: [] },
+        ...imported,
         cutover: { preparedAt: "2026-10-26T10:00:00Z", ttlLoweredAt: "2026-10-26T10:00:00Z" },
       }),
     ).toBe("cutover");
@@ -621,13 +673,20 @@ describe("what comes next", () => {
     // lowered by hand, and the switch comes next all the same.
     expect(
       at({
-        stage: "imported",
-        inventory: { accounts: [] },
-        plan: { accounts: [] },
+        ...imported,
         cutover: { preparedAt: "2026-10-26T10:00:00Z", lowerByHand: ["example.com"] },
       }),
     ).toBe("cutover");
-    // A home server's own items, with no accounts, are imported too, once.
+    // An import that stopped part way is tried again before anything else.
+    expect(
+      at({
+        ...imported,
+        stage: "synced",
+        imports: [{ accounts: { a: "acct_1" }, state: "failed" }],
+      }),
+    ).toBe("retry");
+    // A home server's own items, with no accounts, are imported too, once,
+    // and with no domains to switch, the migration finishes then.
     const server = {
       stage: "synced",
       inventory: { accounts: [] },
@@ -640,12 +699,19 @@ describe("what comes next", () => {
         stage: "imported",
         imports: [{ accounts: {}, serverItems: ["share:photos", "vm:Debian"], state: "loaded" }],
       }),
-    ).toBe("prepare");
+    ).toBe("finish");
     expect(
       at({
         ...server,
         stage: "imported",
-        imports: [{ accounts: {}, serverItems: ["share:photos"], state: "failed" }],
+        imports: [{ accounts: {}, serverItems: ["share:photos"], state: "loaded" }],
+      }),
+    ).toBe("import");
+    expect(
+      at({
+        ...server,
+        stage: "imported",
+        imports: [{ accounts: {}, serverItems: ["share:photos"], state: "rolled_back" }],
       }),
     ).toBe("import");
     expect(at({ stage: "cutover", inventory: { accounts: [] } })).toBe("finish");
@@ -1245,6 +1311,68 @@ describe("the migrations", () => {
     const copies = screen.getByRole("tabpanel", { name: "Copies" });
     expect(within(copies).getByText("The server's own: 2 items")).toBeInTheDocument();
     expect(within(copies).queryByText(/accounts?$/)).not.toBeInTheDocument();
+  });
+
+  it("end a home server's migration with Finish, as it has no domains to switch", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${homeImported.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Tower" });
+    const steps = screen.getByRole("navigation", { name: "Where the migration is" });
+    expect(
+      within(steps)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["Source", "Scan", "Copy", "Import", "Finish"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Plan", "Copies"]);
+    // Its disks stay, so nothing was copied of what is on them.
+    await user.click(screen.getByRole("tab", { name: "Copies" }));
+    const rows = within(await screen.findByRole("table")).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent(/^photos shares ?Files, left in place ?54 B ?Oct/);
+    expect(rows[2]).toHaveTextContent(/^pool:array ?Disks, left in place ?Oct/);
+    await user.click(screen.getByRole("button", { name: "Roll back" }));
+    const rollback = await screen.findByRole("dialog");
+    expect(rollback).toHaveTextContent(
+      "Rolling back removes the shares, share users, apps and virtual machines this migration imported. The old server's disks stay here with the files on them, as they are.",
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Finish" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "What was imported stays, and so do the old server's disks with the files on them. Their pools stay read-only until you make each one writable on its page.",
+    );
+    await waitFor(() =>
+      expect(sent.map((s) => s.path.split("/").at(-1))).toEqual(["rollback", "finish"]),
+    );
+  });
+
+  it("try an import that stopped part way again", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${homeStopped.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Tower" });
+    expect(
+      screen.getByText("The last job failed: The import stopped part way: the disk is full."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Roll back" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
+    const again = screen.getByRole("button", { name: "Try the import again" });
+    await user.click(again);
+    await waitFor(() => expect(sent.map((s) => s.path)).toEqual(["/api/v1/jobs/job_2/retry"]));
+    // Until the migration says which job is at it now.
+    expect(again).toBeDisabled();
   });
 
   it("keep the words in each of a copy's cells apart", async () => {

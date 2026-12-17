@@ -103,7 +103,7 @@ func TestSharesWithoutSettings(t *testing.T) {
 		if got := placeOfData(p, "share:downloads", "files"); got != "array/downloads" {
 			t.Errorf("%+v: downloads is read from %q", opts, got)
 		}
-		if !hasWarning(p, "New files of the share downloads land on the pool cache", "run the mover") || hasWarning(p, "aren't found") {
+		if !hasWarning(p, "New files of the shares backups and downloads land on the pool cache", "run the mover", "Stop Docker and the VMs first") || hasWarning(p, "aren't found") {
 			t.Errorf("%+v: warnings %+v", opts, p.inv.Warnings)
 		}
 		// Without shares.ini or the disks mounted, the plan says where
@@ -139,8 +139,8 @@ func TestSharesWithoutSettings(t *testing.T) {
 		}
 		// Where the folders are is known, so only a share in two places
 		// is warned of, and as it is.
-		if !hasWarning(p, "The share isos has files on the pool cache as well as on the array", "move them onto the array") ||
-			hasWarning(p, "share backups land on the pool cache") || hasWarning(p, "share appdata is kept on the pool cache, and files") {
+		if !hasWarning(p, "The share isos has files on the pool cache as well as on the array", "start the old server again", "move it onto the array there") ||
+			hasWarning(p, "land on the pool cache") || hasWarning(p, "kept on the pool cache, and files") {
 			t.Errorf("%+v: warnings %+v", c.opts, p.inv.Warnings)
 		}
 		if !hasWarning(p, "top of the old disks", ".DS_Store on the array and notes.txt on the pool cache", c.loose) || hasWarning(p, "aren't found") {
@@ -270,7 +270,7 @@ func TestSecondaryPools(t *testing.T) {
 	if placeOfData(p, "share:media", "files") != "fast/media" || placeOfData(p, "share:vault", "files") != "cache/vault" {
 		t.Errorf("listed: %v", p.places)
 	}
-	if !hasWarning(p, "The share media has files on the pool cache as well as on the pool fast", "run the mover", "moves them there") || hasWarning(p, "share vault", "pool") {
+	if !hasWarning(p, "The share media has files on the pool cache as well as on the pool fast", "run its mover with Docker and the VMs stopped") || hasWarning(p, "share vault", "pool") {
 		t.Errorf("listed: warnings %+v", p.inv.Warnings)
 	}
 	listed.Folders["fast"] = []string{"notes"}

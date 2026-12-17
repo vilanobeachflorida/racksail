@@ -44715,7 +44715,7 @@
             ]
           },
           "server": {
-            "description": "The keys of the source's own items that come over beside its accounts",
+            "description": "The keys of the source's own items that an import brings beside its accounts",
             "items": {
               "type": "string"
             },

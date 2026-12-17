@@ -11,12 +11,17 @@ import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
+import { toast } from "@/design/components/ui/toaster";
 import { joinDetails } from "@/design/words";
 import { useApi } from "@/lib/api/context";
+import { retryJob } from "@/lib/api/operations";
+import { errorMessage } from "@/lib/errors";
 import {
   accountsWaiting,
   actionPermission,
   asMigration,
+  bringsAccounts,
+  failedImport,
   importAccounts,
   importPermission,
   isMapped,
@@ -51,6 +56,7 @@ const nextWords = {
   map: m("migration.next.map"),
   sync: m("migration.next.sync"),
   import: m("migration.next.import"),
+  retry: m("migration.next.retry"),
   prepare: m("migration.next.prepare"),
   cutover: m("migration.next.cutover"),
   finish: m("migration.next.finish"),
@@ -71,21 +77,23 @@ function nextPermission(next: Exclude<Next, null>): string {
   switch (next) {
     case "map":
     case "import":
+    case "retry":
       return importPermission;
     default:
       return actionPermission(nextAction[next]);
   }
 }
 
-/** The steps of a migration, the one it is at marked. */
-function Steps({ mig }: { mig: Migration }) {
+/** The steps of a migration, the one it is at marked; only accounts' domains are switched. */
+function Steps({ mig, accounts }: { mig: Migration; accounts: boolean }) {
   const intl = useIntl();
   const stage = mig.status?.stage ?? "new";
-  const at = steps.findIndex((s) => (s.stages as readonly string[]).includes(stage));
+  const shown = steps.filter((s) => accounts || s.id !== "switch");
+  const at = shown.findIndex((s) => (s.stages as readonly string[]).includes(stage));
   return (
     <nav aria-label={intl.formatMessage(m("migration.steps.label"))}>
       <ol className="flex flex-wrap gap-2">
-        {steps.map((s, i) => (
+        {shown.map((s, i) => (
           <li
             key={s.id}
             aria-current={i === at ? "step" : undefined}
@@ -113,6 +121,7 @@ function runNext(
   intl: ReturnType<typeof useIntl>,
   api: ReturnType<typeof useApi>,
   showMapping: () => void,
+  tryAgain: () => void,
 ) {
   if (next === null) {
     return;
@@ -121,6 +130,9 @@ function runNext(
   switch (next) {
     case "map":
       showMapping();
+      return;
+    case "retry":
+      tryAgain();
       return;
     case "import":
       change.start({ title, secrets: true }, (options) => importAccounts(api, mig.id, options));
@@ -131,6 +143,28 @@ function runNext(
     default:
       change.action({ title }, kind, mig, nextAction[next]);
   }
+}
+
+/**
+ * Tries the import that stopped part way again, from where it stopped. Its
+ * job runs once more, as a new one, which the migration then names.
+ */
+function useTryAgain(mig: Migration | undefined) {
+  const intl = useIntl();
+  const api = useApi();
+  const [retried, setRetried] = useState<string | undefined>(undefined);
+  const job = failedImport(mig?.status)?.job;
+  const tryAgain = () => {
+    if (!job) {
+      return;
+    }
+    setRetried(job);
+    retryJob(api, job).catch((error: unknown) => {
+      setRetried(undefined);
+      toast.error(errorMessage(intl, error));
+    });
+  };
+  return { trying: job !== undefined && retried === job, tryAgain };
 }
 
 function Detail({ kind }: { kind: Kind }) {
@@ -149,6 +183,7 @@ function Detail({ kind }: { kind: Kind }) {
   // A source read from an uploaded archive is scanned once it is all
   // here, as the server has it now.
   const upload = useArchiveUpload(mig?.id ?? "", archive !== undefined && stage !== "finished");
+  const { trying, tryAgain } = useTryAgain(mig);
   usePageTitle(mig?.spec.name);
   useShowOnScreen({ kind: kind.name, ...(loaded.data ? { resource: loaded.data } : {}) });
   if (loaded.isPending) {
@@ -166,6 +201,14 @@ function Detail({ kind }: { kind: Kind }) {
   }
   const mapped = isMapped(mig, sources.data?.sources);
   const next = nextStep(mig, mapped);
+  const accounts = bringsAccounts(mig, mapped);
+  const kept = list(mig.status?.adopted).length > 0 ? "yes" : "no";
+  const finish = {
+    title: intl.formatMessage(m("migration.detail.finish")),
+    description: accounts
+      ? intl.formatMessage(m("migration.detail.finishDescription"))
+      : intl.formatMessage(m("migration.detail.finishItems"), { kept }),
+  };
   const running = work(mig);
   // Settings and imports take update; each action takes its own.
   const canChange = may(importPermission);
@@ -190,14 +233,18 @@ function Detail({ kind }: { kind: Kind }) {
         </div>
         {next && may(nextPermission(next)) ? (
           <Button
-            disabled={running !== null || change.busy || (next === "scan" && uploading)}
-            onClick={() => runNext(next, mig, kind, change, intl, api, () => setTab("mapping"))}
+            disabled={running !== null || trying || change.busy || (next === "scan" && uploading)}
+            onClick={() =>
+              next === "finish"
+                ? change.action(finish, kind, mig, "finish")
+                : runNext(next, mig, kind, change, intl, api, () => setTab("mapping"), tryAgain)
+            }
           >
             {intl.formatMessage(nextName(next, mig))}
           </Button>
         ) : null}
       </header>
-      <Steps mig={mig} />
+      <Steps mig={mig} accounts={accounts} />
       {mig.status?.failed ? (
         <Alert tone="danger">
           {intl.formatMessage(m("migration.detail.failed"), { error: mig.status.failed })}
@@ -244,17 +291,7 @@ function Detail({ kind }: { kind: Kind }) {
               variant="outline"
               size="sm"
               disabled={running !== null}
-              onClick={() =>
-                change.action(
-                  {
-                    title: intl.formatMessage(m("migration.detail.finish")),
-                    description: intl.formatMessage(m("migration.detail.finishDescription")),
-                  },
-                  kind,
-                  mig,
-                  "finish",
-                )
-              }
+              onClick={() => change.action(finish, kind, mig, "finish")}
             >
               {intl.formatMessage(m("migration.detail.finish"))}
             </Button>
@@ -268,7 +305,9 @@ function Detail({ kind }: { kind: Kind }) {
                 change.action(
                   {
                     title: intl.formatMessage(m("migration.detail.rollback")),
-                    description: intl.formatMessage(m("migration.detail.rollbackConfirm")),
+                    description: accounts
+                      ? intl.formatMessage(m("migration.detail.rollbackConfirm"))
+                      : intl.formatMessage(m("migration.detail.rollbackItems"), { kept }),
                     confirmText: mig.spec.name,
                   },
                   kind,
@@ -298,12 +337,16 @@ function Detail({ kind }: { kind: Kind }) {
           <TabsTrigger value="copies">
             {intl.formatMessage(m("migration.detail.tabs.copies"))}
           </TabsTrigger>
-          <TabsTrigger value="previews">
-            {intl.formatMessage(m("migration.detail.tabs.previews"))}
-          </TabsTrigger>
-          <TabsTrigger value="switch">
-            {intl.formatMessage(m("migration.detail.tabs.switch"))}
-          </TabsTrigger>
+          {accounts ? (
+            <>
+              <TabsTrigger value="previews">
+                {intl.formatMessage(m("migration.detail.tabs.previews"))}
+              </TabsTrigger>
+              <TabsTrigger value="switch">
+                {intl.formatMessage(m("migration.detail.tabs.switch"))}
+              </TabsTrigger>
+            </>
+          ) : null}
         </TabsList>
         <TabsContent value="plan">
           <PlanPanel mig={mig} kind={kind} change={change} editable={canChange} />
@@ -316,12 +359,16 @@ function Detail({ kind }: { kind: Kind }) {
         <TabsContent value="copies">
           <CopiesPanel mig={mig} kind={kind} change={change} editable={canChange} />
         </TabsContent>
-        <TabsContent value="previews">
-          <PreviewsPanel mig={mig} />
-        </TabsContent>
-        <TabsContent value="switch">
-          <SwitchPanel mig={mig} kind={kind} change={change} editable={canChange} />
-        </TabsContent>
+        {accounts ? (
+          <>
+            <TabsContent value="previews">
+              <PreviewsPanel mig={mig} />
+            </TabsContent>
+            <TabsContent value="switch">
+              <SwitchPanel mig={mig} kind={kind} change={change} editable={canChange} />
+            </TabsContent>
+          </>
+        ) : null}
       </Tabs>
       {change.dialog}
     </div>

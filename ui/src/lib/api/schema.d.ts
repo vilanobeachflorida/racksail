@@ -40296,7 +40296,7 @@ export interface components {
             modules?: components["schemas"]["MigrationModuleNeed"][] | null;
             /** @description The keys of the source's plans that come over */
             plans?: string[] | null;
-            /** @description The keys of the source's own items that come over beside its accounts */
+            /** @description The keys of the source's own items that an import brings beside its accounts */
             server?: string[] | null;
             /**
              * Format: int64

@@ -544,7 +544,7 @@ func TestVMsWithoutSizes(t *testing.T) {
 	if slices.ContainsFunc(p.inv.Items, func(it capabilities.ArchiveItem) bool { return it.Type == capabilities.ItemVM }) {
 		t.Error("a VM whose disks' sizes aren't known came over")
 	}
-	if !hasWarning(p, "Windows 11 stays behind", "vdisks.txt") {
+	if !hasWarning(p, "The VMs HomeAssistant and Windows 11 aren't among what comes over yet", "the first copy takes them in") || hasWarning(p, "stays behind: ") {
 		t.Errorf("warnings %+v", p.inv.Warnings)
 	}
 	for k := range p.places {
@@ -829,14 +829,10 @@ func TestSharesOnTwoPlaces(t *testing.T) {
 	if got := p.places[dataKey("vm:Windows-11", "disk0")]; got != "disk1/domains/Windows11/vdisk1.img" {
 		t.Errorf("Windows 11's disk is read from %s", got)
 	}
-	if !hasWarning(p, "share domains", "prefer", "run the mover") && !hasWarning(p, "share domains is kept on the pool cache", "run the mover") {
+	// Shares with the same places are named together, first of all, since
+	// the mover has to run before the disks move.
+	if !strings.Contains(p.inv.Warnings[0].Message, "The shares appdata, domains and system are kept on the pool cache, and files that didn't fit there are on the array: run the mover") {
 		t.Errorf("warnings %+v", p.inv.Warnings)
-	}
-	if hasWarning(p, "the disks of the VM Windows 11") {
-		t.Error("the plan says a disk found where it is may be on another")
-	}
-	if !hasWarning(p, "share appdata is kept on the pool cache", "the appdata of Plex-Media-Server") {
-		t.Errorf("the appdata share's warning doesn't name Plex: %+v", p.inv.Warnings)
 	}
 	// Without pools for shares, every share's files are on the array, and
 	// without NFS no share is exported over it.
