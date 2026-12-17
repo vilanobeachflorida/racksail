@@ -31,6 +31,11 @@ COMMIT_TIME := $(if $(VERSION),$(shell TZ=UTC0 git log -1 --date=format-local:%Y
 STATICCHECK_VERSION := v0.8.2
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION)
 
+# The first run of a tool downloads its modules, hundreds of them for some,
+# and go gives up on all of them when one download breaks off. So a tool is
+# fetched before it runs, $(call fetch,$(STATICCHECK)), and again if need be.
+fetch = @for wait in 0 5 20 60; do sleep $$wait; GOBIN='$(CURDIR)/build/tools' $(GO) install $(1) && exit 0; done; exit 1
+
 # The product is pure Go, so it cross-compiles anywhere.
 export CGO_ENABLED := 0
 export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD := 1
@@ -143,6 +148,7 @@ vet:
 # staticcheck is built for this machine either way; for the Linux pass,
 # -exec runs it with GOOS=linux so it analyzes the Linux side.
 staticcheck:
+	$(call fetch,$(STATICCHECK))
 	$(GO) run $(STATICCHECK) ./...
 	$(GO) run -exec 'env GOOS=linux' $(STATICCHECK) ./...
 
@@ -321,6 +327,7 @@ deb: notices
 	mv build/third-party-licenses.txt build/deb.new/
 	rm -rf build/deb && mv build/deb.new build/deb
 	mkdir -p $(DIST)
+	$(call fetch,$(NFPM))
 	@# The file name keeps the release's version as it is; inside, Debian's
 	@# version puts a ~ before pre-releases so they sort first.
 	@for p in $(PLATFORMS); do arch=$${p#*/}; \
@@ -338,6 +345,7 @@ notices: $(UI_DEPS)
 # packages bundled into the web UI.
 sbom:
 	mkdir -p $(DIST)
+	$(call fetch,$(SYFT))
 	@for p in $(PLATFORMS); do arch=$${p#*/}; \
 		$(GO) run $(SYFT) scan file:$(BIN)/racksail-linux-$$arch --source-name racksail --source-version $(RELEASE_VERSION) \
 			-o spdx-json=$(DIST)/racksail-linux-$$arch.spdx.json || exit 1; \
@@ -441,6 +449,8 @@ licenses:
 # packaging/osv-scanner.toml. govulncheck can't read it, so it runs through
 # packaging/vulncheck, which can.
 vulncheck:
+	$(call fetch,$(GOVULNCHECK))
+	$(call fetch,$(OSV_SCANNER))
 	$(GO) run ./packaging/vulncheck -govulncheck $(GOVULNCHECK) -config packaging/osv-scanner.toml . sdk/go addons
 	$(GO) run $(OSV_SCANNER) scan source --config packaging/osv-scanner.toml $(foreach f,$(shell git ls-files '*go.mod' '*package-lock.json' | grep -v '^\.'),--lockfile $(f))
 
@@ -483,6 +493,7 @@ gen-check: gen
 		{ git status --short -- $(GENERATED); echo "the generated files above are out of date; run make gen and commit them"; exit 1; }
 
 sdk-check: $(SDK_TS_DEPS)
+	$(call fetch,$(STATICCHECK))
 	cd sdk/go && $(GO) vet ./... && $(GO) run $(STATICCHECK) ./... && $(GO) test ./...
 	cd sdk/ts && $(NPM) run typecheck && $(NPM) test
 	@test -n "$(PYTHON)" || { echo "the Python SDK's tests need Python 3.11 or later, and neither the PATH nor uv or pyenv has one (python3 is $$(python3 --version 2>&1)); install one, or name it with PYTHON=/path/to/python3"; exit 1; }
@@ -502,6 +513,7 @@ SHELL_SCRIPTS = $(shell git ls-files | grep -v -e '^\.' -e '^test/fixtures/' | \
 # maintainer scripts are checked as the package renders them.
 ci-lint:
 	@command -v shellcheck >/dev/null || { echo "make ci-lint needs ShellCheck: apt-get install shellcheck, or brew install shellcheck"; exit 1; }
+	$(call fetch,$(ACTIONLINT))
 	$(GO) run $(ACTIONLINT)
 	shellcheck $(SHELL_SCRIPTS)
 	rm -rf build/lint/deb
@@ -520,6 +532,7 @@ ADDONS = $(shell git ls-files 'addons/*/main.go' | grep -v '^addons/internal/' |
 check: addons-check
 
 addons-check:
+	$(call fetch,$(STATICCHECK))
 	cd addons && $(GO) vet ./... && GOOS=linux $(GO) vet ./...
 	cd addons && $(GO) run $(STATICCHECK) ./... && $(GO) run -exec 'env GOOS=linux' $(STATICCHECK) ./...
 	cd addons && $(GO) test ./...
