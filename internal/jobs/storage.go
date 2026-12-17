@@ -98,10 +98,18 @@ func newMemoryStorage() *memoryStorage {
 	return &memoryStorage{jobs: map[store.ID]*Job{}, lines: map[store.ID][]LogLine{}, keys: map[string]keyEntry{}}
 }
 
+// kept is a job as the storage keeps it, which of its actor is who it was
+// and not what they may do, as in the panel's database.
+func kept(job *Job) *Job {
+	c := job.clone()
+	c.Actor = job.Actor.Stored()
+	return c
+}
+
 func (m *memoryStorage) insert(ctx context.Context, job *Job) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.jobs[job.ID] = job.clone()
+	m.jobs[job.ID] = kept(job)
 	return nil
 }
 
@@ -115,7 +123,7 @@ func (m *memoryStorage) transition(ctx context.Context, job *Job, from State) (b
 	if cur.State != from {
 		return false, nil
 	}
-	m.jobs[job.ID] = job.clone()
+	m.jobs[job.ID] = kept(job)
 	return true, nil
 }
 

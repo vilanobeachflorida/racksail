@@ -202,7 +202,7 @@ func TestRunToCompletion(t *testing.T) {
 	forEachQueue(t, ManagerOptions{Workers: 2}, func(t *testing.T, q *Manager) {
 		ctx := context.Background()
 		acct := store.AccountScope(store.NewID("acct"))
-		actor := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Source: auth.SourceUI}
+		actor := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
 		job, err := q.Enqueue(ctx, "test.count", 3, Options{Title: "Count to three", Actor: actor, Scope: acct})
 		if err != nil {
 			t.Fatal(err)
@@ -214,7 +214,9 @@ func TestRunToCompletion(t *testing.T) {
 		if done.State != StateSucceeded || done.Progress.Done != 3 || string(done.Result) != `{"counted":3}` || done.FinishedAt == nil || done.StartedAt == nil {
 			t.Errorf("finished job = %+v", done)
 		}
-		if done.Actor == nil || done.Actor.ID != actor.ID {
+		// Who started a job is kept, and not what they may do, so what a job
+		// does for them it has to find out again.
+		if done.Actor == nil || done.Actor.ID != actor.ID || len(done.Actor.Grants) != 0 {
 			t.Errorf("the actor is kept: %+v", done.Actor)
 		}
 		logs, _ := q.Logs(ctx, job.ID)

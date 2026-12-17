@@ -2,8 +2,10 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -211,6 +213,32 @@ func TestActor(t *testing.T) {
 	c.Grants = append(c.Grants, Grant{Role: RoleAdmin, Scope: store.ServerScope()})
 	if len(a.Grants) != 1 || a.Grants[0].Permissions[0] != "web.site.read" || c.ID != a.ID {
 		t.Errorf("changing a copy changed the actor: %+v", a.Grants)
+	}
+}
+
+// An actor as stored is what the panel's database, which keeps actors as
+// JSON, hands back: none of what they may do or how they signed in.
+func TestStoredActor(t *testing.T) {
+	a := &Actor{
+		Type: ActorToken, ID: store.NewID("tok"), Name: "deploy", User: store.NewID("user"), Source: SourceCLI,
+		Impersonator: store.NewID("user"), UserName: "sam", ImpersonatorName: "ops", IP: "192.0.2.7",
+		Grants: []Grant{{Role: RoleAdmin, Scope: store.ServerScope()}}, SessionID: "session", SteppedUpAt: time.Now(),
+		SignedInAt: time.Now(), SignInMethod: "password", SecondFactor: "totp", Pending: "password",
+		Limit: []string{"web.*"}, Accounts: []store.ID{store.NewID("acct")},
+	}
+	raw, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Actor
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Stored(); !reflect.DeepEqual(*got, back) {
+		t.Errorf("Stored() = %+v; the database keeps %+v", *got, back)
+	}
+	if (*Actor)(nil).Stored() != nil {
+		t.Error("nobody was stored as someone")
 	}
 }
 

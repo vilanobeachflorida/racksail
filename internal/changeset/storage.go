@@ -169,6 +169,9 @@ func (m *MemoryStorage) Save(ctx context.Context, cs *ChangeSet, request *Stored
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sets[cs.ID] = cs.Clone()
+	// Who asked for it is kept, and not what they may do, as in the panel's
+	// database.
+	m.sets[cs.ID].Actor = cs.Actor.Stored()
 	if request != nil {
 		m.requests[cs.ID] = request.clone()
 	} else {

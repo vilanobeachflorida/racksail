@@ -311,6 +311,60 @@ func TestMachinesMadeTogetherGetTheirBridges(t *testing.T) {
 	}
 }
 
+// Undoing the change set that made machines takes the bridge made for them
+// along, whether one machine or several were on it, and whether the change
+// set was carried out or failed on the way.
+func TestUndoingMachinesMadeTogether(t *testing.T) {
+	for _, names := range [][]string{{"web"}, {"web", "db"}, {"web", "db", "mail"}} {
+		t.Run(strings.Join(names, " "), func(t *testing.T) {
+			ctx := context.Background()
+			e := modulestest.New(t, modulestest.Options{},
+				modulestest.StandIn("dns", capabilities.DNS.Provide(capabilitiestest.NewDNS("example.com"))),
+				modulestest.StandIn("storage", capabilities.Storage.Provide(capabilitiestest.NewStorage())),
+				modulestest.StandIn("cluster"),
+				network.New(), vms.New())
+			running(t, e)
+			e.TurnOn(t, "vms")
+			alloc, err := capabilities.Bridges.Get(e.Capabilities)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var changes []changeset.Change
+			for _, name := range names {
+				changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: vms.Machine.Name(), Scope: store.ServerScope(), Spec: modulestest.JSON(t, vms.MachineSpec{
+					Name: name, Type: vms.TypeVM, OS: "linux", Source: vms.Source{Type: "image", Image: "debian/13/cloud"},
+					CPUs: 1, MemoryMB: 1024, Disks: []vms.Disk{{Name: "root", SizeGB: 10}}, State: vms.StateStopped,
+					Firmware: vms.Firmware{Type: "uefi"}, Networks: []vms.NIC{{Name: "eth0", Mode: "nat"}},
+				})})
+			}
+			made, err := e.Submit(t, changeset.Request{Title: "Create machines", Changes: changes})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.Settle(t)
+			if list, err := alloc.Bridges(ctx, e.Store); err != nil || len(list) != 1 || len(list[0].Users) != len(names) {
+				t.Fatalf("the machines' bridges = %+v, %v", list, err)
+			}
+			cs, err := e.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: e.Admin, ChangeSet: made.ID})
+			if err != nil {
+				t.Fatalf("undoing: %v", err)
+			}
+			if cs.Job != "" {
+				if _, err := e.Queue.Wait(ctx, cs.Job); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.Settle(t)
+			if list, err := alloc.Bridges(ctx, e.Store); err != nil || len(list) != 0 {
+				t.Errorf("the bridges left = %+v, %v", list, err)
+			}
+			if left, _, err := vms.Machine.List(ctx, e.Store, store.Query{}); err != nil || len(left) != 0 {
+				t.Errorf("the machines left = %d, %v", len(left), err)
+			}
+		})
+	}
+}
+
 // An account's machine gets its fixed address on its account's own network
 // where the network module's DHCP server never hands one out, as
 // network.bridges says and the bridge's file has it, and one given where

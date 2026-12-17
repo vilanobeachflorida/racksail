@@ -1086,10 +1086,6 @@ func (m *Module) runRollback(ctx context.Context, job *jobs.Job, raw json.RawMes
 		return nil, err
 	}
 	svc := m.services()
-	actor := job.Actor
-	if actor == nil {
-		actor = auth.System(ID)
-	}
 	recs := slices.Clone(mig.Status.Imports)
 	slices.Reverse(recs)
 	total := int64(len(recs) + 1)
@@ -1099,7 +1095,9 @@ func (m *Module) runRollback(ctx context.Context, job *jobs.Job, raw json.RawMes
 			continue
 		}
 		rep.Progress(int64(i), total, "Undoing the import of "+fmt.Sprint(len(rec.Accounts))+" accounts")
-		cs, err := svc.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: actor, ChangeSet: rec.ChangeSet})
+		// A job keeps who started it and not what they may do, so the undo
+		// is the module's own, as the rollback's permission allows.
+		cs, err := svc.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: auth.System(ID), ChangeSet: rec.ChangeSet})
 		if changeset.ErrNotApplied.Is(err) {
 			// Undone already, from the changes screen.
 			if orig, gerr := svc.Pipeline.Get(ctx, rec.ChangeSet); gerr == nil && orig.State == changeset.StateUndone {

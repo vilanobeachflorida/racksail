@@ -317,20 +317,16 @@ func TestRollbackHasNoMoreThanTheTokensAccess(t *testing.T) {
 	}
 
 	// The rollback acted for the token's person, narrowed as the token was.
-	list, _, err := e.Pipeline.List(ctx, changeset.ListQuery{Limit: 50})
-	if err != nil {
-		t.Fatal(err)
-	}
 	found := false
-	for _, cs := range list {
-		if cs.Title != "Roll back: Raise PHP workers" || cs.Actor == nil || len(cs.Actor.Accounts) == 0 {
+	for _, a := range e.asked.as("Roll back: Raise PHP workers") {
+		if a == nil || len(a.Accounts) == 0 {
 			continue
 		}
 		found = true
-		if cs.Actor.Type != auth.ActorSystem || cs.Actor.User != ops.ID || !slices.Equal(cs.Actor.Limit, []string{"web.*", "performance.*"}) {
-			t.Errorf("rolled back as %+v", cs.Actor)
+		if a.Type != auth.ActorSystem || a.User != ops.ID || !slices.Equal(a.Limit, []string{"web.*", "performance.*"}) {
+			t.Errorf("rolled back as %+v", a)
 		}
-		for _, g := range cs.Actor.Grants {
+		for _, g := range a.Grants {
 			if g.Role != auth.RoleOwner || g.Scope != e.scope {
 				t.Errorf("rolled back with %+v", g)
 			}
@@ -676,25 +672,15 @@ func TestRacksailActsWithinEachAccount(t *testing.T) {
 	if r, err := e.Store.Get(ctx, theirCache); err == nil && !r.Deleted() {
 		t.Error("the object cache of their deleted site is left")
 	}
-	list, _, err := e.Pipeline.List(ctx, changeset.ListQuery{Limit: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
 	as := map[string][]store.Scope{}
-	for _, cs := range list {
-		if cs.Actor == nil || cs.Actor.Type != auth.ActorSystem || cs.Title == "" {
-			continue
+	for _, title := range []string{"Remove what performance kept of what was deleted", "Optimize images on schedule"} {
+		for _, a := range e.asked.as(title) {
+			if a.Type != auth.ActorSystem || len(a.Grants) != 1 || a.Grants[0].Role != auth.RoleOwner {
+				t.Errorf("%s as %+v", title, a)
+				continue
+			}
+			as[title] = append(as[title], a.Grants[0].Scope)
 		}
-		switch cs.Title {
-		case "Remove what performance kept of what was deleted", "Optimize images on schedule":
-		default:
-			continue
-		}
-		if len(cs.Actor.Grants) != 1 || cs.Actor.Grants[0].Role != auth.RoleOwner {
-			t.Errorf("%s as %+v", cs.Title, cs.Actor.Grants)
-			continue
-		}
-		as[cs.Title] = append(as[cs.Title], cs.Actor.Grants[0].Scope)
 	}
 	if got := as["Remove what performance kept of what was deleted"]; len(got) != 2 || !slices.Contains(got, e.scope) || !slices.Contains(got, other) {
 		t.Errorf("leftovers removed as the owners of %v", got)

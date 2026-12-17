@@ -175,6 +175,39 @@ type env struct {
 	slug  string
 	// owner is the test account's owner.
 	owner *auth.Actor
+	// asked is who asked for each change set, with what they may do.
+	asked *asked
+}
+
+// asked is the pipeline, keeping the requests it took: a change set as kept
+// says who asked for it and not what they may do.
+type asked struct {
+	changeset.Pipeline
+	mu       sync.Mutex
+	requests []changeset.Request
+}
+
+func (a *asked) Submit(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error) {
+	cs, err := a.Pipeline.Submit(ctx, req)
+	if err == nil {
+		a.mu.Lock()
+		a.requests = append(a.requests, req)
+		a.mu.Unlock()
+	}
+	return cs, err
+}
+
+// as lists the actors whose requests of a title it took.
+func (a *asked) as(title string) []*auth.Actor {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []*auth.Actor
+	for _, r := range a.requests {
+		if r.Title == title {
+			out = append(out, r.Actor)
+		}
+	}
+	return out
 }
 
 // testClock is the module's clock, which the tests move.
@@ -228,7 +261,9 @@ func newEnv(t *testing.T, more ...modules.Module) *env {
 	users := &directory{users: map[store.ID]auth.DirectoryUser{}}
 	e.Services.Identity = users
 	users.add(e.Admin)
-	te := &env{Env: e, m: m, db: db, plans: plans, snaps: snaps, edge: fe, clock: clock, users: users}
+	pipeline := &asked{Pipeline: e.Services.Pipeline}
+	e.Services.Pipeline = pipeline
+	te := &env{Env: e, m: m, db: db, plans: plans, snaps: snaps, edge: fe, clock: clock, users: users, asked: pipeline}
 	te.scope, te.slug = te.account(t)
 	te.owner = te.ownerOf(te.scope, "owner")
 	e.TurnOn(t, "web")

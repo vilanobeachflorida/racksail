@@ -208,6 +208,20 @@ func (a *Actor) Clone() *Actor {
 	return &c
 }
 
+// Stored returns the actor as the panel's database keeps it with jobs,
+// change sets and events: who acted, and nothing of what they may do or how
+// they signed in. Work that a job carries on with later acts for Racksail
+// itself, or looks up again what the person may do.
+func (a *Actor) Stored() *Actor {
+	if a == nil {
+		return nil
+	}
+	return &Actor{
+		Type: a.Type, ID: a.ID, Name: a.Name, User: a.User, Source: a.Source, Impersonator: a.Impersonator,
+		UserName: a.UserName, ImpersonatorName: a.ImpersonatorName, IP: a.IP,
+	}
+}
+
 // SteppedUpWithin reports whether the actor confirmed their identity again
 // within d, as sensitive actions require.
 func (a *Actor) SteppedUpWithin(d time.Duration, now time.Time) bool {
