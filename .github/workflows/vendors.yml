@@ -118,8 +118,9 @@ jobs:
     name: Look for what is pinned
     if: ${{ !inputs.line }}
     runs-on: ubuntu-24.04
-    # It looks again for an hour before it says that something is gone.
-    timeout-minutes: 120
+    # It looks again for an hour before it says that something is gone, and a
+    # server that doesn't answer takes 20 minutes each time.
+    timeout-minutes: 180
     permissions:
       contents: read
       issues: write

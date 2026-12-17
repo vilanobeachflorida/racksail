@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -90,21 +91,34 @@ type checker struct {
 	log   io.Writer
 }
 
-// atOnce is how many files the checker asks for at the same time.
-const atOnce = 6
+// perServer is how long the files of one server are looked for at most,
+// before the rest of them wait for the next look. PECL's takes up to a
+// quarter of a minute for each.
+const perServer = 20 * time.Minute
 
 // gone returns the links whose files aren't there, with the reason.
 func (c *checker) gone(ctx context.Context, links []link) (map[link]error, error) {
 	all := len(links)
 	for round := 0; ; round++ {
+		// A server is asked for one file at a time: PECL's, which has half of
+		// them, answers some with an error when it's asked for several.
+		servers := map[string][]int{}
+		for i, l := range links {
+			host := ""
+			if u, err := url.Parse(l.URL); err == nil {
+				host = u.Host
+			}
+			servers[host] = append(servers[host], i)
+		}
 		errs := make([]error, len(links))
 		var wg sync.WaitGroup
-		slots := make(chan struct{}, atOnce)
-		for i, l := range links {
-			slots <- struct{}{}
+		for _, files := range servers {
 			wg.Go(func() {
-				defer func() { <-slots }()
-				errs[i] = c.look(ctx, l)
+				ctx, cancel := context.WithTimeout(ctx, perServer)
+				defer cancel()
+				for _, i := range files {
+					errs[i] = c.look(ctx, links[i])
+				}
 			})
 		}
 		wg.Wait()
@@ -141,10 +155,10 @@ func (c *checker) look(ctx context.Context, l link) error {
 
 // ask asks an address for the first byte of its file, and compares the
 // file's size, if it's known, with the one pinned.
-func (c *checker) ask(ctx context.Context, url string, size int64) error {
+func (c *checker) ask(ctx context.Context, address string, size int64) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return err
 	}
@@ -200,7 +214,7 @@ func tellGone(ctx context.Context, hub *github, gone map[link]error, run string)
 Racksail pins the versions of what servers download, and these files can't be fetched any more, or aren't the same:
 
 ` + listGone(gone) + `
-[That run](` + run + `) looked for each several times within an hour. What needs one of them can't be installed until it's pinned at another address or in another version. This is looked at again every day, and the issue closes once all of them are there.
+[That run](` + run + `) looked for each several times, over more than an hour. What needs one of them can't be installed until it's pinned at another address or in another version. This is looked at again every day, and the issue closes once all of them are there.
 `
 	if ok {
 		return hub.change(ctx, i.Number, map[string]string{"title": title, "body": body})

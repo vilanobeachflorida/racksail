@@ -20,7 +20,7 @@ import (
 
 func TestLookingForWhatIsGone(t *testing.T) {
 	var mu sync.Mutex
-	asked := map[string]int{}
+	asked, now, most := map[string]int{}, 0, 0
 	file := func(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, "file", time.Time{}, strings.NewReader("0123456789"))
 	}
@@ -28,7 +28,15 @@ func TestLookingForWhatIsGone(t *testing.T) {
 		mu.Lock()
 		asked[r.URL.Path]++
 		n := asked[r.URL.Path]
+		now++
+		most = max(most, now)
 		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			now--
+			mu.Unlock()
+		}()
+		time.Sleep(time.Millisecond)
 		switch r.URL.Path {
 		case "/ranges", "/archive/moved":
 			file(w, r)
@@ -82,6 +90,9 @@ func TestLookingForWhatIsGone(t *testing.T) {
 	}
 	if !strings.Contains(log.String(), "5 of 11 aren't found; looking again in 1ms") {
 		t.Errorf("the log says %q", log.String())
+	}
+	if most > 1 {
+		t.Errorf("a server was asked for %d files at once", most)
 	}
 }
 
