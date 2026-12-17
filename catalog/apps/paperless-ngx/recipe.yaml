@@ -3,7 +3,7 @@ kind: app
 id: paperless-ngx
 name: Paperless-ngx
 # renovate: datasource=docker depName=ghcr.io/paperless-ngx/paperless-ngx
-version: "3.4.2"
+version: "3.6.2"
 summary: Turns your paper and PDFs into a searchable archive, with OCR, tags and automatic filing.
 description: >-
   Paperless-ngx takes in scanned paper and PDFs, reads their text with OCR, and files them by correspondent,
@@ -114,8 +114,8 @@ resources:
       name: paperless-ngx
       description: Paperless-ngx document archive
       # renovate: datasource=docker depName=ghcr.io/paperless-ngx/paperless-ngx
-      image: ghcr.io/paperless-ngx/paperless-ngx:3.4.2
-      digest: sha256:d704e84f88300eb6ab001ab15720a2330ff99169cf9f94d6b8fcc44b63a84c84
+      image: ghcr.io/paperless-ngx/paperless-ngx:3.6.2
+      digest: sha256:c73251886e7a45378371a3995a8dd29868e2e0473b02caf8c1da40f24df52628
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
