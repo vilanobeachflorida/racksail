@@ -25,7 +25,10 @@ export const purposeMessages = {
   backup: m("storage.purpose.backup"),
 } as const;
 
-/** A volume's space: what it uses, of its quota when it has one. */
+/**
+ * A volume's space: what it uses, of its quota when it has one. Only Btrfs
+ * and ZFS count what each volume holds, where even an empty one takes some.
+ */
 export function VolumeSpace({ volume }: { volume: Volume }) {
   const intl = useIntl();
   const f = useFormat();
@@ -38,7 +41,9 @@ export function VolumeSpace({ volume }: { volume: Volume }) {
             used: f.bytes(used),
             quota: f.bytes(quota),
           })
-        : f.bytes(used)}
+        : used > 0
+          ? f.bytes(used)
+          : intl.formatMessage(m("storage.volume.unmeasured"))}
     </span>
   );
 }

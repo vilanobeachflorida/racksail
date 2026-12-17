@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -137,6 +138,19 @@ func TestAdoptedName(t *testing.T) {
 		}
 		if got := adoptedName(capabilities.AdoptRequest{Pool: capabilities.PoolItem{Name: in}}); !poolNamePattern.MatchString(got) {
 			t.Errorf("adoptedName(%q) = %q, which no pool may be called", in, got)
+		}
+	}
+}
+
+func TestFreePoolName(t *testing.T) {
+	long := strings.Repeat("a", 32)
+	var pools []*store.Object[PoolSpec, PoolStatus]
+	for _, name := range []string{"cache", "cache2", long} {
+		pools = append(pools, &store.Object[PoolSpec, PoolStatus]{Spec: PoolSpec{Name: name}})
+	}
+	for in, want := range map[string]string{"array": "array", "cache": "cache3", long: long[:31] + "2"} {
+		if got := freePoolName(in, pools); got != want || !poolNamePattern.MatchString(got) {
+			t.Errorf("freePoolName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

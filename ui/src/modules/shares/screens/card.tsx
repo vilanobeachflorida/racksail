@@ -69,6 +69,7 @@ function Shares() {
       <p className="text-muted-foreground text-sm">
         {intl.formatMessage(m("shares.card.summary"), {
           shares: shares.length,
+          measured: String(used > 0),
           used: format.bytes(used, { binary: true }),
           trouble: trouble.length,
         })}

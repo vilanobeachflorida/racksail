@@ -3,7 +3,7 @@
   "shares.state.phase": "{phase, select, ready {Ready} pending {Waiting} applying {Applying} degraded {Needs attention} failed {Failed} deleting {Removing} other {Unknown}}",
   "shares.card.empty": "No folders are shared yet.",
   "shares.card.add": "Add a share",
-  "shares.card.summary": "{shares, plural, one {# share} other {# shares}} holding {used}{trouble, plural, =0 {} one {, # needs attention} other {, # need attention}}",
+  "shares.card.summary": "{shares, plural, one {# share} other {# shares}}{measured, select, true { holding {used}} other {}}{trouble, plural, =0 {} one {, # needs attention} other {, # need attention}}",
   "shares.card.all": "All shares",
   "shares.card.failed": "The shares couldn't load",
   "shares.settings.title": "Shares",

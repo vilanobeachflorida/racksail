@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -304,6 +305,20 @@ func adoptedName(req capabilities.AdoptRequest) string {
 	return name
 }
 
+// freePoolName is the name, or the name with the first number after it that
+// makes it one no pool has yet.
+func freePoolName(name string, pools []*store.Object[PoolSpec, PoolStatus]) string {
+	taken := func(n string) bool {
+		return slices.ContainsFunc(pools, func(p *store.Object[PoolSpec, PoolStatus]) bool { return p.Spec.Name == n })
+	}
+	free := name
+	for i := 2; taken(free); i++ {
+		number := strconv.Itoa(i)
+		free = name[:min(len(name), 32-len(number))] + number
+	}
+	return free
+}
+
 // parityFileSystems are the filesystems a parity pool's data disks keep:
 // a data disk Unraid formats with ZFS is a ZFS pool of its own.
 var parityFileSystems = []string{"xfs", "btrfs", "ext4", "zfs"}
@@ -378,8 +393,19 @@ func (a *allocation) Adopt(ctx context.Context, rd store.Reader, req capabilitie
 		}
 		return plan, nil
 	}
-	if slices.ContainsFunc(all, func(p *store.Object[PoolSpec, PoolStatus]) bool { return p.Spec.Name == name }) {
-		return capabilities.AdoptPlan{}, i18n.Invalid(i18n.Field("name", i18n.ErrBadValue, "reason", "there is a pool called "+name+" already"))
+	for _, d := range src.Disks {
+		for _, p := range all {
+			if slices.ContainsFunc(p.Spec.Disks, func(have PoolDisk) bool { return have.Serial == d.Serial }) {
+				return capabilities.AdoptPlan{}, ErrDiskInPool.New("serial", d.Serial, "pool", p.Spec.Name)
+			}
+		}
+	}
+	// Another pool may have the name already, as the old server's cache pool
+	// taken in by hand for the server's own data.
+	if src.Type != "zfs" {
+		name = freePoolName(name, all)
+	} else if slices.ContainsFunc(all, func(p *store.Object[PoolSpec, PoolStatus]) bool { return p.Spec.Name == name }) {
+		return capabilities.AdoptPlan{}, i18n.Invalid(i18n.Field("name", i18n.ErrBadValue, "reason", "there is a pool called "+name+" already, and a ZFS pool keeps its name here"))
 	}
 	spec := PoolSpec{Name: name, ReadOnly: true}
 	switch src.Type {

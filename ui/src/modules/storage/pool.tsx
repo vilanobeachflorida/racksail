@@ -71,6 +71,7 @@ import {
   UsageBar,
 } from "./parts";
 import { ForecastLine, RedundancyLine } from "./pool-card";
+import { purposeMessages, VolumeSpace } from "./volumes";
 
 const stateVariant: Record<
   PoolDevice["state"],
@@ -553,9 +554,11 @@ function PoolDetail() {
     change.launch({
       title: intl.formatMessage(m("storage.pool.writableTitle"), { pool: name }),
       description: intl.formatMessage(
-        spec.type === "parity" && hasParity
-          ? m("storage.pool.writableParityHelp")
-          : m("storage.pool.writableHelp"),
+        spec.type !== "parity"
+          ? m("storage.pool.writableHelp")
+          : hasParity
+            ? m("storage.pool.writableParityHelp")
+            : m("storage.pool.writableDisksHelp"),
       ),
       send: act("make_writable", { confirm: name }),
       confirmText: name,
@@ -909,19 +912,24 @@ function PoolDetail() {
                 key={v.id}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
               >
-                <Link
-                  to={`${base}/volumes/${v.id}`}
-                  className="font-medium hover:underline focus-visible:focus-ring"
-                >
-                  {v.spec.name}
-                </Link>
-                <span className="text-muted-foreground text-sm tabular-nums">
-                  {v.spec.quotaBytes
-                    ? intl.formatMessage(m("storage.volume.usedOfQuota"), {
-                        used: f.bytes(v.status?.usedBytes ?? 0),
-                        quota: f.bytes(v.spec.quotaBytes),
-                      })
-                    : f.bytes(v.status?.usedBytes ?? 0)}
+                <span className="flex min-w-0 flex-col">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Link
+                      to={`${base}/volumes/${v.id}`}
+                      className="font-medium hover:underline focus-visible:focus-ring"
+                    >
+                      {v.spec.name}
+                    </Link>
+                    <Badge variant="outline">
+                      {intl.formatMessage(purposeMessages[v.spec.purpose])}
+                    </Badge>
+                  </span>
+                  <span className="break-all font-mono text-muted-foreground text-xs">
+                    {v.status?.path ?? ""}
+                  </span>
+                </span>
+                <span className="text-muted-foreground text-sm">
+                  <VolumeSpace volume={v} />
                 </span>
               </li>
             ))}

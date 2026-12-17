@@ -107,7 +107,7 @@ sudo mount -o ro /dev/disk/by-label/UNRAID /mnt/unraid
 6. If VMs come over, have Racksail configure the server's network card first, with **Configure** in **Settings → Network**, so they [stay on the LAN](#virtual-machines).
 7. Start a migration from **Unraid**, have it read the flash drive at `/mnt/unraid`, and go on as if the disks had been moved here. It uses the cache pool as the pool it already is. A restart forgets the mount, so run both commands again if you scan or copy again after one.
 
-To go back, shut the server down and swap the sticks. As long as the array is read-only, nothing at all is written to its disks, so Unraid's parity still fits them. That ends once you make the array writable.
+To go back, shut the server down and swap the sticks. As long as the array is read-only, nothing at all is written to its disks, so Unraid's parity still fits them. That ends once you make the array writable: Unraid still starts with the disks then, but has to check its parity with **Write corrections to parity** on.
 
 To run the apps here before you decide, keep the array out of it: on Unraid, set the **Mover action** of the `appdata` share to move its files from the array to the cache pool, and run the mover with Docker stopped. Here, make only the cache pool writable and start the apps, which read the array's shares meanwhile and can't write to them. Back on Unraid, they go on with what they wrote here.
 

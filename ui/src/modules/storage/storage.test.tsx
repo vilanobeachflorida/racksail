@@ -532,6 +532,76 @@ describe("the storage screens", () => {
     expect(create).toBeEnabled();
   });
 
+  it("name disks by their model, and suggest a name no pool has for them", async () => {
+    const disk = (serial: string, model: string, transport: string, rotational: boolean) => ({
+      name: serial.toLowerCase(),
+      path: `/dev/${serial.toLowerCase()}`,
+      model,
+      serial,
+      transport,
+      rotational,
+      sizeBytes: 1e12,
+      available: true,
+      blank: false,
+      removable: false,
+      system: false,
+      partitions: [],
+    });
+    const found = (serial: string) => ({
+      source: "disk",
+      fsType: "xfs",
+      state: "complete",
+      members: [
+        {
+          serial,
+          device: `/dev/disk/by-id/${serial}-part1`,
+          partition: 1,
+          fsType: "xfs",
+          sizeBytes: 1e12,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/import",
+      api: api({
+        "GET /api/v1/storage/inventory": () =>
+          json({
+            ...inventory,
+            disks: [
+              disk("S0001", "Quick 990", "nvme", false),
+              disk("A0001", "Big Red", "sata", true),
+            ],
+            candidates: [found("S0001"), found("A0001")],
+          }),
+        "GET /api/v1/storage/pools": () =>
+          json({
+            items: [
+              pool,
+              { ...pool, id: "pool_2", spec: { ...(pool.spec as object), name: "cache" } },
+            ],
+          }),
+      }),
+    });
+    const quick = await screen.findByRole("checkbox", { name: /Quick 990.*NVMe.*S0001/ });
+    const big = screen.getByRole("checkbox", { name: /Big Red.*HDD.*A0001/ });
+    const suggested = async (button: string) => {
+      await user.click(screen.getByRole("button", { name: button }));
+      const dialog = await screen.findByRole("dialog");
+      const name = within(dialog).getByLabelText("Name").getAttribute("value");
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      return name;
+    };
+    // Solid-state disks were a cache, which is a name another pool has here.
+    await user.click(quick);
+    expect(await suggested("Take in a disk")).toBe("cache2");
+    await user.click(big);
+    expect(await suggested("Take in 2 disks")).toBe("array");
+  });
+
   it("take in encrypted disks only with their key, which goes as the pool's secret", async () => {
     let body: unknown;
     const user = userEvent.setup();

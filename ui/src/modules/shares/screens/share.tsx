@@ -337,7 +337,9 @@ function Space({ share }: { share: Share }) {
     <Section title={intl.formatMessage(m("shares.space.title"))}>
       <dl className="grid gap-4 sm:grid-cols-3">
         <Fact label={intl.formatMessage(m("shares.space.used"))}>
-          {format.bytes(used, { binary: true })}
+          {used > 0
+            ? format.bytes(used, { binary: true })
+            : intl.formatMessage(m("shares.space.unmeasured"))}
         </Fact>
         <Fact label={intl.formatMessage(m("shares.space.quota"))}>
           {quota > 0

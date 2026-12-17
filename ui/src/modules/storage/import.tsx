@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Download, PackageOpen } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { createResource } from "@/app/screens/resources/api";
@@ -26,12 +26,14 @@ import { useStorageChange } from "./change";
 import {
   freeDisks,
   type ImportCandidate,
+  type InventoryDisk,
   type PoolDisk,
   type PoolSpec,
   useInventory,
   usePools,
   useZFS,
 } from "./data";
+import { DiskKind } from "./disks";
 import { m } from "./ids";
 import { KeyFields, keySecret } from "./key";
 import { poolNamePattern } from "./new-pool";
@@ -45,6 +47,24 @@ function suggestedName(name: string | undefined, fallback: string): string {
     .replace(/^_+|_+$/g, "");
   const start = cleaned === "" ? fallback : /^[a-z]/.test(cleaned) ? cleaned : `p${cleaned}`;
   return start.slice(0, 32);
+}
+
+/** The name, or the name with the first number after it that no pool has. */
+function freeName(name: string, taken: (name: string) => boolean): string {
+  let free = name;
+  for (let i = 2; taken(free); i++) {
+    free = `${name.slice(0, 32 - String(i).length)}${i}`;
+  }
+  return free;
+}
+
+/**
+ * A name for disks that have none together: another server keeps its cache
+ * on solid-state disks and its array on those that spin.
+ */
+function nameForDisks(disks: readonly (InventoryDisk | undefined)[]): string {
+  const solid = disks.every((d) => d && !d.rotational && d.transport !== "usb");
+  return solid ? "cache" : "array";
 }
 
 const fileSystems = new Set(["xfs", "ext4", "btrfs"]);
@@ -187,13 +207,41 @@ function NameForm({
   );
 }
 
+/** Which disk it is: its model and kind, when the server has it, above its serial number. */
+function DiskNamed({
+  disk,
+  serial,
+  children,
+}: {
+  disk: InventoryDisk | undefined;
+  serial: string;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      {disk ? (
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-sm">{disk.model ?? disk.name}</span>
+          <DiskKind disk={disk} />
+        </span>
+      ) : null}
+      <span className="flex flex-wrap gap-x-2 text-xs">
+        <span className="font-mono font-normal">{serial}</span>
+        <span className="font-normal text-muted-foreground tabular-nums">{children}</span>
+      </span>
+    </>
+  );
+}
+
 /** One array, ZFS pool or Btrfs filesystem found on the disks. */
 function CandidateCard({
   candidate,
+  disks,
   onTake,
   zfsAllowed,
 }: {
   candidate: ImportCandidate;
+  disks: ReadonlyMap<string, InventoryDisk>;
   onTake: () => void;
   zfsAllowed: boolean;
 }) {
@@ -223,11 +271,12 @@ function CandidateCard({
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <ul className="flex flex-col gap-1 text-sm">
+        <ul className="flex flex-col gap-2">
           {(candidate.members ?? []).map((d) => (
-            <li key={d.device} className="flex flex-wrap gap-2">
-              <span className="font-mono text-xs">{d.serial}</span>
-              <span className="text-muted-foreground tabular-nums">{f.bytes(d.sizeBytes)}</span>
+            <li key={d.device} className="flex flex-col gap-0.5">
+              <DiskNamed disk={disks.get(d.serial)} serial={d.serial}>
+                {f.bytes(d.sizeBytes)}
+              </DiskNamed>
             </li>
           ))}
         </ul>
@@ -274,6 +323,7 @@ function Import() {
     (d) => !single.some((c) => c.members?.[0]?.serial === d.serial),
   );
   const taken = (name: string) => pools.items.some((p) => p.spec.name === name);
+  const disksBySerial = new Map((inventory.data?.disks ?? []).map((d) => [d.serial ?? "", d]));
   const zfsAllowed = zfs.data?.allowed ?? false;
   const kind = pools.kind;
 
@@ -292,7 +342,7 @@ function Import() {
       description: intl.formatMessage(m("storage.import.changeHelp")),
       form: (preview, busy) => (
         <NameForm
-          initial={initial}
+          initial={fixed ? initial : freeName(initial, taken)}
           fixed={fixed}
           encrypted={encrypted}
           taken={taken}
@@ -353,7 +403,7 @@ function Import() {
       .filter((t): t is string => fileSystems.has(t ?? ""));
     launch(
       intl.formatMessage(m("storage.import.disksTitle")),
-      "array",
+      nameForDisks(chosenData.map((c) => disksBySerial.get(c.members?.[0]?.serial ?? ""))),
       false,
       (name, inner) => ({
         name,
@@ -407,6 +457,7 @@ function Import() {
                 <CandidateCard
                   key={`${c.source}-${c.uuid ?? c.name}`}
                   candidate={c}
+                  disks={disksBySerial}
                   zfsAllowed={zfsAllowed}
                   onTake={() =>
                     launch(
@@ -450,8 +501,7 @@ function Import() {
                           }
                         />
                         <Label htmlFor={check} className="flex flex-col items-start gap-0.5">
-                          <span className="font-mono text-xs">{serial}</span>
-                          <span className="font-normal text-muted-foreground text-xs">
+                          <DiskNamed disk={disksBySerial.get(serial)} serial={serial}>
                             {c.encrypted
                               ? intl.formatMessage(m("storage.import.diskEncrypted"), {
                                   size: f.bytes(member?.sizeBytes ?? 0),
@@ -460,7 +510,7 @@ function Import() {
                                   size: f.bytes(member?.sizeBytes ?? 0),
                                   fs: c.fsType ?? "",
                                 })}
-                          </span>
+                          </DiskNamed>
                         </Label>
                       </li>
                     );
@@ -488,10 +538,9 @@ function Import() {
                               }
                             />
                             <Label htmlFor={check} className="flex flex-col items-start gap-0.5">
-                              <span className="font-mono text-xs">{serial}</span>
-                              <span className="font-normal text-muted-foreground text-xs tabular-nums">
+                              <DiskNamed disk={d} serial={serial}>
                                 {f.bytes(d.sizeBytes)}
-                              </span>
+                              </DiskNamed>
                             </Label>
                           </li>
                         );

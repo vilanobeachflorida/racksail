@@ -44,16 +44,18 @@ export function ShareRow({ share }: { share: Share }) {
         </span>
         <span className="hidden w-48 flex-col items-end gap-1 sm:flex">
           <ProtocolBadges spec={share.spec} />
-          <span className="text-muted-foreground text-xs">
-            {quota > 0
-              ? intl.formatMessage(m("shares.list.usedOf"), {
-                  used: format.bytes(used, { binary: true }),
-                  quota: format.bytes(quota, { binary: true }),
-                })
-              : intl.formatMessage(m("shares.list.used"), {
-                  used: format.bytes(used, { binary: true }),
-                })}
-          </span>
+          {quota > 0 || used > 0 ? (
+            <span className="text-muted-foreground text-xs">
+              {quota > 0
+                ? intl.formatMessage(m("shares.list.usedOf"), {
+                    used: format.bytes(used, { binary: true }),
+                    quota: format.bytes(quota, { binary: true }),
+                  })
+                : intl.formatMessage(m("shares.list.used"), {
+                    used: format.bytes(used, { binary: true }),
+                  })}
+            </span>
+          ) : null}
           {full !== undefined ? (
             <Progress
               value={full * 100}

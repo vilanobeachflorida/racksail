@@ -407,8 +407,35 @@ func TestAdoptRefusesDisksOfANewPool(t *testing.T) {
 	e := newEnv(t, modulestest.Options{})
 	e.MustApply(t, changeset.Request{Title: "Pool", Changes: []changeset.Change{createPool(t, PoolSpec{Name: "cache", Type: TypeBtrfs, Disks: []PoolDisk{{Serial: "H0001"}}})}})
 	item := capabilities.PoolItem{Name: "cache", Type: "btrfs", Disks: []capabilities.PoolDisk{{Slot: "cache", Role: "data", Serial: "H0001", SizeBytes: 1e12}}}
-	if plan, err := adopt(t, e, item, nil); err == nil {
-		t.Errorf("a pool made anew was taken for the old server's: %+v", plan)
+	if plan, err := adopt(t, e, item, nil); !errors.Is(err, ErrDiskInPool) {
+		t.Errorf("a pool made anew was taken for the old server's: %+v, %v", plan, err)
+	}
+}
+
+// Someone who took the old server's cache disk in by hand may have called
+// the pool what the old array is called.
+func TestAdoptBesideAPoolOfTheSameName(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: fastMachine()})
+	unraidDisks(t, e)
+	e.MustApply(t, changeset.Request{Title: "Pools", Changes: []changeset.Change{
+		createPool(t, PoolSpec{Name: "array", Type: TypeBtrfs, Disks: []PoolDisk{{Serial: "H0001"}}}),
+		createPool(t, PoolSpec{Name: "array2", Type: TypeBtrfs, Disks: []PoolDisk{{Serial: "H0002"}}}),
+	}})
+	plan, err := adopt(t, e, unraidPool(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Pool.Name != "array3" || plan.Mounts["array"] != "/mnt/racksail/array3" || plan.Mounts["disk1"] != "/mnt/racksail/array3.disk1" {
+		t.Errorf("the array came in as %q, mounted at %v", plan.Pool.Name, plan.Mounts)
+	}
+	e.MustApply(t, changeset.Request{Title: "Take the array in", Changes: plan.Changes})
+	if _, ok := mounted(t, e.Machine, "/mnt/racksail/array3"); !ok {
+		t.Error("the array isn't mounted under its new name")
+	}
+	// ZFS knows a pool by its name, so it can't have another.
+	zfs := capabilities.PoolItem{Name: "array", Type: "zfs", Disks: []capabilities.PoolDisk{{Slot: "array", Role: "data", Serial: "Z0001", SizeBytes: 1e12}}}
+	if plan, err := adopt(t, e, zfs, nil); err == nil {
+		t.Errorf("a ZFS pool was renamed: %+v", plan)
 	}
 }
 

@@ -67,6 +67,16 @@ func (m *metrics) System(ctx context.Context) (system.SystemMetrics, error) {
 	return s, nil
 }
 
+// availableBlocks are the blocks a filesystem has left for files. mergerfs
+// counts none on disks it has mounted read-only, as nothing can be written
+// there now, so a pool that is read-only for a while would look full.
+func availableBlocks(free, available uint64, readOnly bool) uint64 {
+	if readOnly && available == 0 {
+		return free
+	}
+	return available
+}
+
 func parseLoadavg(s string) system.LoadAverage {
 	f := strings.Fields(s)
 	var l system.LoadAverage

@@ -138,6 +138,7 @@
   "shares.space.used": "Used",
   "shares.space.quota": "Quota",
   "shares.space.noQuota": "No limit",
+  "shares.space.unmeasured": "Not measured. Pools with Btrfs or ZFS count what each share holds.",
   "shares.space.where": "Where its data is",
   "shares.space.noVolume": "Waiting for its volume",
   "shares.snapshots.title": "Snapshots",
