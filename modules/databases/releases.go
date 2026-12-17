@@ -124,7 +124,7 @@ func (f releaseFile) signatureAt(url string) string {
 // its series: the updates workflow for vendors' releases writes it here once
 // a server runs with it, as catalog/updates describes.
 var releases = []release{
-	mysqlRelease("8.4", "8.4.13", mysqlBuild{"x86_64-minimal", 79753532}, mysqlBuild{"aarch64", 823781920}),
+	mysqlRelease("8.4", "8.4.13.1", mysqlBuild{"x86_64-minimal", 79749324}, mysqlBuild{"aarch64", 823816924}),
 	// The last release of 8.0.
 	mysqlRelease("8.0", "8.0.46", mysqlBuild{"x86_64", 892567132}, mysqlBuild{"aarch64", 880055484}),
 	perconaRelease("8.4", "8.4.13-13", 168294873, "ba74c5c49c7775484ed513ba64968c058176557d1ba78424f7e92df08eefc63d"),
