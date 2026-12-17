@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -283,6 +284,21 @@ func TestPlanOfServer(t *testing.T) {
 		if !hasWarning(p, parts...) {
 			t.Errorf("no warning says %v: %+v", parts, p.inv.Warnings)
 		}
+	}
+}
+
+// A Mac that wrote to the flash drive left files of its own beside the
+// ones it copied, which are nobody's shares, pools or VMs.
+func TestMacFilesSayNothing(t *testing.T) {
+	want := planOf(t, fixtureFiles(t), Options{})
+	f := fixtureFiles(t)
+	for _, files := range []map[string][]byte{f.Config, f.Domains} {
+		for _, name := range sortedKeys(files) {
+			files[path.Join(path.Dir(name), "._"+path.Base(name))] = []byte("\x00\x05\x16\x07")
+		}
+	}
+	if got := planOf(t, f, Options{}); !reflect.DeepEqual(got.inv, want.inv) {
+		t.Errorf("a Mac's files changed the plan:\n%+v\nwithout them:\n%+v", got.inv, want.inv)
 	}
 }
 

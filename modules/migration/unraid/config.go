@@ -211,6 +211,7 @@ func Parse(f Files) (*Config, error) {
 	if len(f.Disks) == 0 {
 		return nil, ErrNoAssignments.New()
 	}
+	f.Config, f.Domains = withoutMacFiles(f.Config), withoutMacFiles(f.Domains)
 	c := &Config{Version: f.Version, Sizes: f.Sizes, ContainersKnown: f.ContainersKnown}
 	ident := parseCfg(f.Config["ident.cfg"])
 	c.Hostname = ident["NAME"]
@@ -267,6 +268,18 @@ func Parse(f Files) (*Config, error) {
 		}
 	}
 	return c, nil
+}
+
+// withoutMacFiles leaves out what a Mac adds beside the files it writes to
+// a drive like the flash drive, such as ._media.cfg beside media.cfg.
+func withoutMacFiles(files map[string][]byte) map[string][]byte {
+	out := make(map[string][]byte, len(files))
+	for name, data := range files {
+		if !strings.HasPrefix(path.Base(name), "._") {
+			out[name] = data
+		}
+	}
+	return out
 }
 
 func sortedKeys[V any](m map[string]V) []string {
