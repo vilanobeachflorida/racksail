@@ -120,7 +120,7 @@ func TestPutImageOnAFailingStick(t *testing.T) {
 
 func TestMake(t *testing.T) {
 	m := newMachine(t)
-	for _, f := range efiFiles {
+	for _, f := range slices.Concat(efiFiles, memtestFiles) {
 		m.write(f.from, "Debian's "+filepath.Base(f.from))
 	}
 	i := download(t, m, "/srv/image", "1.2.3+20261215", "debian", "racksail")
@@ -141,6 +141,9 @@ func TestMake(t *testing.T) {
 	}
 	if got := m.read("/dev/sdb2/EFI/BOOT/BOOTX64.EFI"); got != "Debian's shimx64.efi.signed" {
 		t.Errorf("UEFI starts %q", got)
+	}
+	if got := m.read("/dev/sdb2/boot/memtest.efi") + ", " + m.read("/dev/sdb2/boot/memtest.bin"); got != "Debian's memtest86+x64.efi, Debian's memtest86+x64.bin" {
+		t.Errorf("the memory test is %s", got)
 	}
 	var steps []string
 	for _, l := range m.ran {
@@ -172,7 +175,7 @@ func TestGrubConfig(t *testing.T) {
 	}
 	text := string(grubConfig)
 	for _, entry := range strings.Split(text, "menuentry ")[1:] {
-		if !strings.Contains(entry, "linux ") {
+		if !strings.Contains(entry, "linux ") || strings.Contains(entry, "--id=memtest ") {
 			continue
 		}
 		if !strings.Contains(entry, " boot=racksail racksail.stick=$stick racksail.image=$") || !strings.Contains(entry, " panic=30 ") {
@@ -182,6 +185,11 @@ func TestGrubConfig(t *testing.T) {
 	for _, name := range []string{"/image.cfg", "/local.cfg"} {
 		if !strings.Contains(text, "source $prefix"+name) {
 			t.Errorf("the menu doesn't read %s", name)
+		}
+	}
+	for _, f := range memtestFiles {
+		if !strings.Contains(text, "set memtest=/"+f.name+"\n") {
+			t.Errorf("the menu doesn't start %s", f.name)
 		}
 	}
 }

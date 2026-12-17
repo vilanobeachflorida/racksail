@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -142,12 +143,16 @@ func runUSB(ctx context.Context, c Config, m Machine, key, pub string) error {
 		what string
 		do   func(context.Context) error
 	}
-	steps := []step{
-		{"a new server starts from the stick", u.newServer},
-		{"its data moves to a pool", u.moveData},
-		{"it keeps its settings across a restart", u.restart},
-		{"its stick is pulled out and comes back", u.pullStick},
+	var steps []step
+	if m.Firmware != "secureboot" {
+		// Secure Boot refuses the memory test, so the menu leaves it out.
+		steps = append(steps, step{"the stick starts its memory test", u.memoryTest})
 	}
+	steps = append(steps,
+		step{"a new server starts from the stick", u.newServer},
+		step{"its data moves to a pool", u.moveData},
+		step{"it keeps its settings across a restart", u.restart},
+		step{"its stick is pulled out and comes back", u.pullStick})
 	if c.USBUpdate != "" {
 		manifest, err := os.ReadFile(filepath.Join(c.USBUpdate, usb.ManifestFile))
 		if err != nil {
@@ -401,6 +406,26 @@ func (u *USBRun) newServer(ctx context.Context) error {
 	admin, err := signIn(ctx, u.ssh, u.panel, rand.Text())
 	u.admin = admin
 	return err
+}
+
+// memoryTest picks the memory test in the menu of a stick that has no
+// server yet.
+func (u *USBRun) memoryTest(ctx context.Context) error {
+	menu := func(more string) error {
+		return PutOnStick(ctx, u.stick, map[string][]byte{grubLocal: []byte(serialMenu + more)})
+	}
+	if err := menu("set default=memtest\n"); err != nil {
+		return err
+	}
+	if err := u.on(ctx); err != nil {
+		return err
+	}
+	err := until(ctx, "it doesn't start", func() (bool, error) {
+		console, err := os.ReadFile(u.m.SerialLog)
+		return bytes.Contains(console, []byte("Memtest86")), err
+	})
+	u.off()
+	return errors.Join(err, menu(""))
 }
 
 // panelStick is what the panel knows of the server's stick.

@@ -47,6 +47,9 @@ grub2-common
 gdisk
 mokutil
 
+# The memory test in a stick's menu.
+memtest86+
+
 # What packs the layers a server adds to its image itself: an update of
 # Racksail, and the ZFS module it built.
 squashfs-tools

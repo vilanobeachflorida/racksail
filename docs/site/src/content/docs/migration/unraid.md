@@ -94,7 +94,7 @@ The scan refuses to move an array whose data disk is disabled, missing or emulat
 Racksail can [run from a USB stick](../../install/usb-stick/) as Unraid does, so the old server can become the new one without a system disk. Unraid's own stick stays as it is, and is the way back.
 
 1. On Unraid, run the commands from [Read the server](#read-the-server) that copy what the migration needs onto its flash drive, [run the mover](#before-you-move-the-disks), stop the array and shut the server down.
-2. [Write a stick](../../install/usb-stick/#write-the-stick) with Racksail, take Unraid's out, and start the server from Racksail's. It touches none of the disks until you choose one.
+2. [Write a stick](../../install/usb-stick/#write-the-stick) with Racksail, take Unraid's out, and start the server from Racksail's. It touches none of the disks until you choose one. If you never tested the server's memory, [do that first](../../install/usb-stick/#test-the-memory), from the stick's own menu.
 3. In the setup wizard's **Data** step, choose where the server keeps its own data: a pool on an empty disk, or the old cache pool. Take that in with **Take in a pool**. It stays read-only and gets one folder more, `.racksail`, for the server's data. A cache pool with ZFS needs [ZFS](../../install/usb-stick/#zfs) allowed first, and a server with 4 GB of memory to compile it.
 4. Give the server a login in the same step, since mounting Unraid's stick needs SSH.
 5. Choose the **Home server** profile in the wizard's next step, which turns on what shares, apps and VMs need. Then turn on **Migration** in **Settings → Modules**.

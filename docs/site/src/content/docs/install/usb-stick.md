@@ -37,6 +37,14 @@ Everything on the stick is erased.
 
 If the server then doesn't find a network card or a disk, write `racksail-<version>-amd64-usb-firmware.img.xz` instead. It adds Debian's non-free firmware for processors, network cards, storage controllers and graphics, and takes about 0.15 GB more memory. Firmware for Wi-Fi isn't in it, since Racksail connects servers by cable.
 
+## Test the memory
+
+Everything a server writes to its disks goes through its memory first, so memory that fails damages files without anyone noticing. If you never tested the machine's, do it before the first start. The stick shows a menu for three seconds: press an arrow key to stop it there, pick **Memory test**, and let it run overnight. It goes over the memory again and again until you press <kbd>Esc</kbd>, which restarts the machine.
+
+A single error is one too many. Test the modules one at a time to find the bad one. If they are fine alone, look in the machine's firmware settings for a profile such as XMP, which runs memory faster than standard, and turn it off.
+
+With Secure Boot on the menu has no memory test, since only signed software starts then. Turn it off for as long as the test runs.
+
 ## The first start
 
 1. Start the machine from the stick. Most show a menu of what to start from when you press a key as they come on, often <kbd>F11</kbd> or <kbd>F12</kbd>.

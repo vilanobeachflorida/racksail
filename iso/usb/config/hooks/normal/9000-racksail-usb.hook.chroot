@@ -44,6 +44,11 @@ MAILADDR root
 AUTO -all
 MDADM
 
+# The memory test goes on every stick from here, since the image has nothing
+# of /boot. The rest of its package is CD images of it.
+mv /boot/memtest86+x64.efi /boot/memtest86+x64.bin /usr/lib/memtest86+/
+rm -f /boot/memtest86+* /usr/lib/memtest86+/*.iso
+
 # English messages, with the language every other server starts with.
 echo 'en_US.UTF-8 UTF-8' >/etc/locale.gen
 locale-gen

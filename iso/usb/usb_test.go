@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -243,6 +244,13 @@ func TestHooks(t *testing.T) {
 	for _, want := range []string{"rm -f /etc/ssh/ssh_host_*", ": >/etc/machine-id", "passwd --lock root", "\ndisable *\n", "systemctl preset-all"} {
 		if !strings.Contains(hook, want) {
 			t.Errorf("the hook lacks %q", want)
+		}
+	}
+	// Nothing of /boot is in the image, so what a stick gets from there is
+	// moved out of it.
+	for _, name := range usb.StartFiles() {
+		if dir, file := path.Split(name); dir == "/usr/lib/memtest86+/" && (!strings.Contains(hook, " /boot/"+file+" ") || !strings.Contains(hook, " "+dir+"\n")) {
+			t.Errorf("the image has no %s", name)
 		}
 	}
 }

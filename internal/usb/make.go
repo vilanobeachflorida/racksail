@@ -27,11 +27,20 @@ var efiFiles = []struct{ name, from string }{
 	{efiDir + "/grubx64.efi", "/usr/lib/grub/x86_64-efi-signed/gcdx64.efi.signed"},
 }
 
-// StartFiles are the files of the system that start a stick with UEFI.
+// The memory test in the stick's menu, Debian's memtest86+, for UEFI and for
+// BIOS. The first images came without it. A stick that a server running one
+// of those makes has none, and its menu leaves it out.
+var memtestFiles = []struct{ name, from string }{
+	{"boot/memtest.efi", "/usr/lib/memtest86+/memtest86+x64.efi"},
+	{"boot/memtest.bin", "/usr/lib/memtest86+/memtest86+x64.bin"},
+}
+
+// StartFiles are the files of the system that go on a stick for a machine to
+// start: what starts it with UEFI, and the memory test.
 func StartFiles() []string {
-	out := make([]string, len(efiFiles))
-	for i, f := range efiFiles {
-		out[i] = f.from
+	var out []string
+	for _, f := range slices.Concat(efiFiles, memtestFiles) {
+		out = append(out, f.from)
 	}
 	return out
 }
@@ -183,12 +192,15 @@ func partition(disk string, n int) string {
 	return fmt.Sprintf("%s%d", disk, n)
 }
 
-// PutStart writes what starts the stick's images, GRUB's menu and the
-// files for UEFI, where the stick has other versions of them.
+// PutStart writes what starts the stick's images, GRUB's menu, the files for
+// UEFI and the memory test, where the stick has other versions of them.
 func (s *Stick) PutStart(ctx context.Context) error {
 	puts := []put{content(grubConfigFile, grubConfig)}
-	for _, f := range efiFiles {
+	for i, f := range slices.Concat(efiFiles, memtestFiles) {
 		sum, size, err := sumFile(ctx, s.sys.Files, f.from)
+		if i >= len(efiFiles) && errors.Is(err, system.ErrNotFound) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("reading what starts a stick: %w", err)
 		}
