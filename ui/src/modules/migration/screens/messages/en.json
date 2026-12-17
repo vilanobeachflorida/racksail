@@ -216,6 +216,7 @@
   "migration.copies.importItems": "{count, plural, one {The server's own: # item} other {The server's own: # items}}",
   "migration.copies.skipped": "Left out: {key}, {reason}",
   "migration.copies.note": "Changed: {key}, {note}",
+  "migration.note.app_folder_missing": "{app} mounted {folder} at {path}, and there is no such folder, so it came over without it. Choose a folder for {path} on its page.",
   "migration.note.vm_lan_nat": "{machine}'s cards {cards} are behind NAT, since this server had no interface to bridge onto its network. Configure the interface it reaches its network through in the network settings, then put them back on the local network.",
   "migration.note.vm_account_nat": "{machine}'s cards {cards} are behind NAT, since an account's machine reaches the network through NAT alone.",
   "migration.copies.bandwidth": "Bandwidth cap, in KiB a second",

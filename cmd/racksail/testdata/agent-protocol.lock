@@ -467,6 +467,8 @@ POST /v1/ops/containers.ListImages in ?Racksail-Owner ?check engine! engine.runt
 POST /v1/ops/containers.ListImages out images! images[].containers! images[].created images[].id! images[].repoDigests images[].repoTags images[].sizeBytes! running!
 POST /v1/ops/containers.MakeDataDirs in ?Racksail-Owner ?check dataDir! dirs engine! engine.runtime! engine.uid engine.user root
 POST /v1/ops/containers.MakeDataDirs out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/containers.MakeShareFolder in ?Racksail-Owner ?check folder! share!
+POST /v1/ops/containers.MakeShareFolder out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/containers.MoveData in ?Racksail-Owner ?check from! to!
 POST /v1/ops/containers.MoveData out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/containers.PruneImages in ?Racksail-Owner ?check engine! engine.runtime! engine.uid engine.user keep

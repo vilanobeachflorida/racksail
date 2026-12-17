@@ -469,6 +469,8 @@ func (a *AppItem) validate(it ArchiveItem) error {
 			return fmt.Errorf("the app %s mounts at %s either some of its data or a share", a.Name, v.Path)
 		case v.Share != "" && !ValidItemKey(v.Share):
 			return fmt.Errorf("the app %s mounts the share %q, which isn't an item's key", a.Name, v.Share)
+		case v.Folder != "" && (v.Share == "" || !cleanRelative(v.Folder, maxRoot)):
+			return fmt.Errorf("the app %s mounts the folder %q at %s, which isn't a clean path in a share", a.Name, v.Folder, v.Path)
 		case !path.IsAbs(v.Path) || path.Clean(v.Path) != v.Path || v.Path == "/" || !textOf(v.Path, maxRoot):
 			return fmt.Errorf("the app %s mounts at %q, which isn't a clean absolute path in the container", a.Name, v.Path)
 		}

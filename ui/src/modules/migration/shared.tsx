@@ -122,6 +122,7 @@ const warningWords = {
 
 /** What an importer made otherwise than the source has it, by its code. */
 const noteWords = {
+  app_folder_missing: m("migration.note.app_folder_missing"),
   vm_lan_nat: m("migration.note.vm_lan_nat"),
   vm_account_nat: m("migration.note.vm_account_nat"),
 } as const;

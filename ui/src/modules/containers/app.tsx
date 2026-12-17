@@ -286,7 +286,15 @@ function AppOverview({ resource }: { resource: Resource }) {
                         ) : null}
                       </TableCell>
                       <TableCell className="break-all font-mono text-xs" translate="no">
-                        {where || (type === "share" && v.share ? <ShareTitle id={v.share} /> : "")}
+                        {where ||
+                          (type === "share" && v.share ? (
+                            <>
+                              <ShareTitle id={v.share} />
+                              {v.folder ? `/${v.folder}` : null}
+                            </>
+                          ) : (
+                            ""
+                          ))}
                       </TableCell>
                       <TableCell>{intl.formatMessage(m.volumeTypeName, { type })}</TableCell>
                       <TableCell>

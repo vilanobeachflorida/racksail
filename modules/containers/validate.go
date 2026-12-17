@@ -453,6 +453,13 @@ func validateApp(ctx context.Context, obj, old *store.Object[AppSpec, AppStatus]
 			fields = append(fields, badValue(at+".path", "another volume is mounted at %s", v.Path))
 		}
 		targets[v.Path] = true
+		if v.Folder != "" {
+			if v.Type != VolumeShare {
+				fields = append(fields, badValue(at+".folder", "only a share volume mounts a folder of a share"))
+			} else if err := checkShareFolder(v.Folder); err != nil {
+				fields = append(fields, badValue(at+".folder", "name a folder in the share, such as Movies or Films/New"))
+			}
+		}
 		switch v.Type {
 		case VolumeData:
 			if v.Name == "" {

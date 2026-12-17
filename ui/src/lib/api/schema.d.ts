@@ -20600,6 +20600,11 @@ export interface components {
             /** @description The name of the item's data mounted */
             data?: string;
             /**
+             * @description The folder of the share mounted, as a path in it; the whole share when left out
+             * @example Movies
+             */
+            folder?: string;
+            /**
              * @description Where it is mounted in the container
              * @example /config
              */
@@ -25876,6 +25881,11 @@ export interface components {
             /** @description Whether backups leave a data volume out, as for caches */
             excludeFromBackups?: boolean;
             /**
+             * @description The folder of the share a share volume mounts, as a path in it, made when it isn't there; the whole share when left out
+             * @example Movies
+             */
+            folder?: string;
+            /**
              * @description The data volume's name, which names its directory in the app's data directory
              * @example config
              */
@@ -26781,6 +26791,8 @@ export interface components {
             latest?: string;
         };
         ContainersVolumeState: {
+            /** @description The folder of its share that is mounted, when it isn't all of it */
+            folder?: string;
             /** @description The volume's name, or its path in the container */
             name: string;
             /** @description Where it is on the server */

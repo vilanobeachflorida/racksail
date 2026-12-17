@@ -499,6 +499,13 @@
             "description": "The name of the item's data mounted",
             "type": "string"
           },
+          "folder": {
+            "description": "The folder of the share mounted, as a path in it; the whole share when left out",
+            "examples": [
+              "Movies"
+            ],
+            "type": "string"
+          },
           "path": {
             "description": "Where it is mounted in the container",
             "examples": [

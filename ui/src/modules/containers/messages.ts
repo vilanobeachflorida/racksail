@@ -145,6 +145,8 @@ export const messages = {
   volumePath: m("containers.form.volumePath"),
   volumeShare: m("containers.form.volumeShare"),
   volumeShareChoose: m("containers.form.volumeShareChoose"),
+  volumeFolder: m("containers.form.volumeFolder"),
+  volumeFolderAll: m("containers.form.volumeFolderAll"),
   volumeReadOnly: m("containers.form.volumeReadOnly"),
   volumeExclude: m("containers.form.volumeExclude"),
   addVolume: m("containers.form.addVolume"),

@@ -239,6 +239,8 @@ export interface VolumeRow {
   source: string;
   /** The file share a share volume mounts, by its ID. */
   share: string;
+  /** The folder of that share it mounts, or nothing for all of it. */
+  folder: string;
   path: string;
   readOnly: boolean;
   exclude: boolean;
@@ -418,6 +420,7 @@ export function draftFromSpec(spec: AppSpec, secrets: Record<string, string> = {
         name: v.name ?? "",
         source: v.source ?? "",
         share: v.share ?? "",
+        folder: v.folder ?? "",
         path: v.path,
         readOnly: Boolean(v.readOnly),
         exclude: Boolean(v.excludeFromBackups),
@@ -772,8 +775,16 @@ export function specFromDraft(
         path: v.path.trim(),
         ...(v.readOnly ? { readOnly: true } : { readOnly: false }),
       };
+      // People type a folder as its path from the share or as a folder of
+      // it, with slashes around it or none.
+      const folder = v.folder.trim().replace(/^\/+|\/+$/g, "");
       if (v.type !== "share") {
         delete volume.share;
+      }
+      if (v.type === "share" && folder) {
+        volume.folder = folder;
+      } else {
+        delete volume.folder;
       }
       if (v.type === "data") {
         volume.name = v.name.trim();

@@ -572,7 +572,7 @@ func (a *appArchive) exportApp(ctx context.Context, rd store.Reader, obj *store.
 			out.Steps = append(out.Steps, steps...)
 		case VolumeShare:
 			if key, ok := a.shareKey(ctx, rd, v.Share, dir); ok {
-				item.App.Volumes = append(item.App.Volumes, capabilities.AppVolume{Share: key, Path: v.Path, ReadOnly: v.ReadOnly})
+				item.App.Volumes = append(item.App.Volumes, capabilities.AppVolume{Share: key, Folder: v.Folder, Path: v.Path, ReadOnly: v.ReadOnly})
 			}
 		}
 	}
@@ -759,7 +759,7 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 					plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "it mounts the share " + v.Share + ", which isn't imported"})
 					return errSkip
 				}
-				spec.Volumes = append(spec.Volumes, AppVolume{Type: VolumeShare, Share: id, Path: v.Path, ReadOnly: v.ReadOnly})
+				spec.Volumes = append(spec.Volumes, AppVolume{Type: VolumeShare, Share: id, Folder: v.Folder, Path: v.Path, ReadOnly: v.ReadOnly})
 			}
 		}
 		if app.WebPort != 0 && spec.Network.Mode != NetworkNone {
@@ -808,6 +808,10 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 		// The database is made anew where the app goes; its data travels
 		// with the databases module's part of the archive.
 		spec.Database.ID = ""
+	}
+	var notes []capabilities.ItemNote
+	if spec.Volumes, notes, err = a.foldersThere(ctx, req, it, spec); err != nil {
+		return err
 	}
 	id := store.NewID(AppKind.Info().Prefix)
 	change := changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), ID: id, Scope: req.Scope, Secrets: map[string]string{}}
@@ -873,8 +877,45 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 	nets.planned(plan, it.Key, id, req.Scope, spec)
 	plan.Changes = append(plan.Changes, change)
 	plan.Steps = append(plan.Steps, steps...)
+	plan.Notes = append(plan.Notes, notes...)
 	plan.IDs[it.Key] = id
 	return nil
+}
+
+// foldersThere leaves out the volumes of an app that mount a folder of a
+// share taken in place where the share has no such folder, with a note of
+// each: an Unraid server shows a share's files on every disk and pool
+// together, and only those of one place come over with it. The disks may
+// be read-only, so the folder can't be made there, and without it the
+// app's container couldn't either. A folder of a share whose files are
+// copied comes with them.
+func (a *appArchive) foldersThere(ctx context.Context, req capabilities.ArchiveImport, it capabilities.ArchiveItem, spec AppSpec) ([]AppVolume, []capabilities.ItemNote, error) {
+	var out []AppVolume
+	var notes []capabilities.ItemNote
+	for _, v := range spec.Volumes {
+		iv, found := volumeAt(it.App.Volumes, v.Path)
+		files, ok := req.DataOf(iv.Share, "files")
+		svc := a.m.services()
+		if v.Type != VolumeShare || v.Folder == "" || !found || !ok || !files.InPlace || svc == nil || svc.Agent == nil {
+			out = append(out, v)
+			continue
+		}
+		folder := path.Join(files.Path, v.Folder)
+		info, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: folder}, agent.CallOptions{})
+		// What is there by way of a link isn't in the share, and no
+		// container mounts it.
+		link := errors.Is(err, agent.ErrInvalidInput)
+		if err != nil && !link {
+			return nil, nil, err
+		}
+		if !link && info.Exists && (info.Info.IsDir() || info.Info.Mode.IsRegular()) {
+			out = append(out, v)
+			continue
+		}
+		notes = append(notes, capabilities.ItemNote{Key: it.Key, Code: "app_folder_missing", Params: map[string]string{"app": spec.Name, "folder": folder, "path": v.Path},
+			Message: fmt.Sprintf("%s mounts %s at %s, and there is no such folder, so it comes over without it; choose a folder for %s on its page", spec.Name, folder, v.Path, v.Path)})
+	}
+	return out, notes, nil
 }
 
 func (a *appArchive) importStack(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport, it capabilities.ArchiveItem, res capabilities.ArchivedResource, owner system.Owner, plan *capabilities.ArchivePlan) error {

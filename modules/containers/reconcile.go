@@ -227,8 +227,13 @@ func (m *Module) sharePaths(ctx context.Context, rd store.Reader, volumes []AppV
 			}
 		}
 		for _, r := range recorded {
-			if r.Name == v.Path && r.Path != "" {
+			if r.Name != v.Path || r.Path == "" {
+				continue
+			}
+			if r.Folder == "" {
 				out[v.Share] = r.Path
+			} else if share, ok := strings.CutSuffix(r.Path, "/"+r.Folder); ok {
+				out[v.Share] = share
 			}
 		}
 	}
@@ -563,6 +568,11 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 	if err := rootAllows(req.Facts, eng, spec); err != nil {
 		return reconcile.Plan{}, err
 	}
+	for _, v := range obj.Spec.Volumes {
+		if v.Type == VolumeShare && v.Folder != "" {
+			plan.Steps = append(plan.Steps, MakeShareFolder.Titled("Make "+v.Folder+" in the share", ShareFolderInput{Share: shares[v.Share], Folder: v.Folder}))
+		}
+	}
 	pull := obj.Spec.Refresh != obj.Status.Image.Refresh
 	answersDNS := takesDNSPort(spec.Ports)
 	if answersDNS {
@@ -737,7 +747,7 @@ func volumeStates(volumes []AppVolume, mounts []system.ContainerMount) []VolumeS
 			if v.Type != VolumeData {
 				name = v.Path
 			}
-			out = append(out, VolumeState{Name: name, Path: mnt.Source})
+			out = append(out, VolumeState{Name: name, Path: mnt.Source, Folder: v.Folder})
 		}
 	}
 	return out

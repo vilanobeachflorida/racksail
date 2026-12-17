@@ -581,6 +581,33 @@ func TestAppMountingTheAppsFolder(t *testing.T) {
 	}
 }
 
+// An app that mounts folders of a share, as Plex does the films and the
+// series of one, mounts the same folders of the share that comes over,
+// whichever of the old server's views of it the template names.
+func TestAppMountingFoldersOfAShare(t *testing.T) {
+	f := fixtureFiles(t)
+	f.Config[templateDir+"/my-emby.xml"] = []byte(`<Container><Name>emby</Name><Repository>emby/embyserver</Repository>` +
+		`<Config Type="Path" Target="/tv" Mode="rw">/mnt/user/media/TV Shows/</Config><Config Type="Path" Target="/movies" Mode="ro">/mnt/user/media/Movies</Config>` +
+		`<Config Type="Path" Target="/new" Mode="rw">/mnt/disk1/media/Movies/New</Config><Config Type="Path" Target="/all" Mode="rw">/mnt/user/media/</Config></Container>`)
+	f.Containers = append(f.Containers, "emby")
+	for _, opts := range []Options{{}, {Copy: true}, {Network: true}} {
+		p := planOf(t, f, opts)
+		it := itemOf(t, p, "app:emby")
+		want := []capabilities.AppVolume{
+			{Share: "share:media", Folder: "TV Shows", Path: "/tv"},
+			{Share: "share:media", Folder: "Movies", Path: "/movies", ReadOnly: true},
+			{Share: "share:media", Folder: "Movies/New", Path: "/new"},
+			{Share: "share:media", Path: "/all"},
+		}
+		if len(it.Data) != 0 || !slices.Equal(it.App.Volumes, want) {
+			t.Errorf("%+v: the app has %+v, mounting %+v", opts, it.Data, it.App.Volumes)
+		}
+		if err := it.Validate(); err != nil {
+			t.Errorf("%+v: %v", opts, err)
+		}
+	}
+}
+
 // A share kept on a pool that doesn't come over, when the disks move, has
 // its files there: kept there alone, it comes over empty; preferring the
 // pool, only what overflowed onto the array comes; and new files that

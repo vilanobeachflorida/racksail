@@ -352,6 +352,17 @@ function VolumeRows({
                 </SelectContent>
               </Select>
             ) : null}
+            {row.type === "share" ? (
+              <Input
+                value={row.folder}
+                onChange={(e) => set(i, { folder: e.target.value })}
+                className="min-w-40 flex-1 font-mono"
+                spellCheck={false}
+                translate="no"
+                placeholder={intl.formatMessage(m.volumeFolderAll)}
+                aria-label={label(intl.formatMessage(m.volumeFolder), i + 1)}
+              />
+            ) : null}
             {row.type === "data" || row.type === "host" ? (
               <Input
                 value={row.type === "data" ? row.name : row.source}
@@ -428,6 +439,7 @@ function VolumeRows({
               name: "",
               source: "",
               share: "",
+              folder: "",
               path: "",
               readOnly: false,
               exclude: false,

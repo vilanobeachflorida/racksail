@@ -1345,7 +1345,10 @@ describe("an app's screen", () => {
             spec: {
               name: "jellyfin",
               image: "jellyfin/jellyfin:10.10",
-              volumes: [{ type: "share", share, path: "/media", readOnly: true }],
+              volumes: [
+                { type: "share", share, path: "/media", readOnly: true },
+                { type: "share", share, folder: "TV Shows", path: "/tv" },
+              ],
             },
           } as Partial<Resource>),
         ),
@@ -1353,6 +1356,7 @@ describe("an app's screen", () => {
     render("/containers/apps/app_01jq0000000000000000000001", api);
     const volumes = await screen.findByRole("table", { name: "Volumes" });
     expect(await within(volumes).findByText("Media library")).toBeInTheDocument();
+    expect(await within(volumes).findByText("Media library/TV Shows")).toBeInTheDocument();
   });
 
   it("leads with starting it again when it is stopped", async () => {

@@ -1200,12 +1200,13 @@ func (b *builder) appVolume(it *capabilities.ArchiveItem, t Template, c Template
 	// a backup app mounts it, is the share the other apps' data is in.
 	dir := appDataDir(b.c.AppData)
 	appdata := dir != "" && strings.HasPrefix(rest, dir+"/")
-	if share != "" && rest == share && !appdata {
-		it.App.Volumes = append(it.App.Volumes, capabilities.AppVolume{Share: b.shareKeys[share], Path: target, ReadOnly: ro})
+	if share != "" && !appdata {
+		folder := strings.TrimPrefix(strings.TrimPrefix(rest, share), "/")
+		it.App.Volumes = append(it.App.Volumes, capabilities.AppVolume{Share: b.shareKeys[share], Folder: folder, Path: target, ReadOnly: ro})
 		return
 	}
 	if !appdata {
-		b.warn(it.Key, "%s mounts %s at %s, part of a share rather than all of it: map it to a share or a directory here on its page.", t.Name, host, target)
+		b.warn(it.Key, "%s mounts %s at %s, which is in no share that comes over: map it to a share or a directory here on its page.", t.Name, host, target)
 		return
 	}
 	name := strings.Trim(dataCleaner.ReplaceAllString(strings.ToLower(path.Base(target)), "-"), "-")

@@ -95,6 +95,9 @@ type AppVolume struct {
 	// Share is the file share a share volume mounts, by its ID, as the
 	// field's resource hint names its kind.
 	Share store.ID `json:"share,omitempty" doc:"The file share a share volume mounts, one of the server's shares.share resources; an account's apps mount none"`
+	// Folder is the folder of the share a share volume mounts, when it
+	// isn't all of it. It is made when it isn't there.
+	Folder string `json:"folder,omitempty" maxLength:"512" doc:"The folder of the share a share volume mounts, as a path in it, made when it isn't there; the whole share when left out" example:"Movies"`
 	// Source is a host volume's directory, or where a share is.
 	Source   string `json:"source,omitempty" maxLength:"512" doc:"The server's directory a host volume mounts; filled in with the share's directory for a share volume" example:"/mnt/racksail/tank/media"`
 	ReadOnly bool   `json:"readOnly,omitempty" doc:"Whether it is mounted read-only"`
@@ -276,6 +279,8 @@ type UpdateState struct {
 type VolumeState struct {
 	Name string `json:"name" doc:"The volume's name, or its path in the container"`
 	Path string `json:"path" doc:"Where it is on the server"`
+	// Folder is the folder of a share Path ends in.
+	Folder string `json:"folder,omitempty" doc:"The folder of its share that is mounted, when it isn't all of it"`
 }
 
 // WebState is where an app's web interface is.

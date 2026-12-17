@@ -560,9 +560,11 @@ type AppPort struct {
 // AppVolume is something a container app mounts.
 type AppVolume struct {
 	// Data names the item's data mounted, or Share the key of a share
-	// item.
+	// item, of which Folder names the folder mounted when it isn't all of
+	// it.
 	Data     string `json:"data,omitempty" doc:"The name of the item's data mounted"`
 	Share    string `json:"share,omitempty" doc:"The key of the share item mounted"`
+	Folder   string `json:"folder,omitempty" doc:"The folder of the share mounted, as a path in it; the whole share when left out" example:"Movies"`
 	Path     string `json:"path" doc:"Where it is mounted in the container" example:"/config"`
 	ReadOnly bool   `json:"readOnly,omitempty" doc:"Whether it is mounted read-only"`
 }

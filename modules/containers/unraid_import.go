@@ -183,7 +183,7 @@ func (n *importNetworks) templateSpec(ctx context.Context, rd store.Reader, req 
 			if !ok {
 				return AppSpec{}, "it mounts the share " + iv.Share + ", which isn't imported", nil
 			}
-			volumes = append(volumes, AppVolume{Type: VolumeShare, Share: id, Path: v.Path, ReadOnly: v.ReadOnly})
+			volumes = append(volumes, AppVolume{Type: VolumeShare, Share: id, Folder: iv.Folder, Path: v.Path, ReadOnly: v.ReadOnly})
 		case v.Type == VolumeData:
 			// Data the item doesn't carry starts anew, as the plan says.
 			data(v.Name, v.Path, v.ReadOnly)

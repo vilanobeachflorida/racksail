@@ -18,6 +18,7 @@ import {
   specFromDraft,
   stateTone,
   suggestName,
+  type VolumeRow,
   validName,
   validNetwork,
   varLines,
@@ -216,6 +217,7 @@ describe("the app form's draft", () => {
           name: "",
           source: "media",
           share: "",
+          folder: "",
           path: "/media",
           readOnly: true,
           exclude: false,
@@ -243,6 +245,33 @@ describe("the app form's draft", () => {
     });
     expect(draftOK(problems)).toBe(false);
     expect(draftOK(checkDraft({ ...emptyDraft(), name: "web", image: "nginx" }))).toBe(true);
+  });
+
+  it("mounts a folder of a share, or all of it, however the folder is typed", () => {
+    const share = "share_01jq0000000000000000000001";
+    const draft = draftFromSpec({
+      name: "plex",
+      image: "plexinc/pms-docker",
+      volumes: [
+        { type: "share", share, folder: "Movies", path: "/movies", readOnly: true },
+        { type: "share", share, path: "/all" },
+        { type: "share", share, folder: "Old", path: "/old" },
+      ],
+    });
+    expect(draft.volumes.map((v) => v.folder)).toEqual(["Movies", "", "Old"]);
+    const [movies, all, old] = draft.volumes as [VolumeRow, VolumeRow, VolumeRow];
+    const { spec } = specFromDraft({
+      ...draft,
+      volumes: [
+        { ...movies, folder: " /TV Shows/New/ " },
+        all,
+        { ...old, type: "data", name: "old" },
+      ],
+    });
+    expect(spec.volumes?.[0]).toMatchObject({ share, folder: "TV Shows/New", path: "/movies" });
+    expect(spec.volumes?.[1]).not.toHaveProperty("folder");
+    expect(spec.volumes?.[2]).toMatchObject({ type: "data", name: "old" });
+    expect(spec.volumes?.[2]).not.toHaveProperty("folder");
   });
 
   it("becomes an app's settings and its secret variables", () => {
@@ -277,6 +306,7 @@ describe("the app form's draft", () => {
           name: "config",
           source: "",
           share: "",
+          folder: "",
           path: "/config",
           readOnly: false,
           exclude: false,
@@ -287,6 +317,7 @@ describe("the app form's draft", () => {
           name: "",
           source: "/mnt/media",
           share: "",
+          folder: "",
           path: "/media",
           readOnly: true,
           exclude: false,
