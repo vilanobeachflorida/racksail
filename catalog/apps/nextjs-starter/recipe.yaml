@@ -3,7 +3,7 @@ kind: app
 id: nextjs-starter
 name: Next.js starter
 # renovate: datasource=npm depName=create-next-app
-version: "16.4.6"
+version: "16.5.3"
 summary: A new Next.js app, made by create-next-app on the server, built and served with HTTPS.
 description: >-
   Makes a Node.js site whose first release is the app create-next-app makes, the same project npx
@@ -51,7 +51,7 @@ inputs:
 downloads:
   - &release
     # renovate: datasource=npm depName=create-next-app
-    url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.6.tgz
+    url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.5.3.tgz
     sha256: a92618fad6f390baf4cc20a69a887ab4db0f616ef9cc53e562b839124456d4b8
     size: 189031
 resources:
