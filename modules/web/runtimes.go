@@ -98,7 +98,7 @@ var (
 	}
 	// Ruby comes from Debian; other versions are custom builds.
 	rubyLines = []Line{{Version: "3.3", EOL: "2027-03-31", Default: true}}
-	bunLines  = []Line{{Version: "1", Patch: "1.4.3", Default: true}}
+	bunLines  = []Line{{Version: "1", Patch: "1.4.5", Default: true}}
 	denoLines = []Line{{Version: "2", Patch: "2.9.7", Default: true}}
 	uvLines   = []Line{{Version: "0.13", Patch: "0.13.1", Default: true}}
 	// Composer 2.2 is the long-term line for PHP older than 7.2.5.
@@ -240,9 +240,9 @@ type pinnedArchive struct {
 // pinnedArchives are the archives of the runtimes without signed checksum
 // lists, by runtime, patch release and architecture.
 var pinnedArchives = map[string]map[string]map[string]pinnedArchive{
-	RuntimeBun: {"1.4.3": {
-		"amd64": {url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-linux-x64.zip", size: 42015139, sha256: "3e730528d89775f03f87f05c06787c4df4099d0a37f3f252e7b829cb23816e18", strip: 1, format: "zip"},
-		"arm64": {url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-linux-aarch64.zip", size: 41786424, sha256: "efa9813da5ed72423bf847f916e8d2c47c0d776add972354026a75e10da9aa21", strip: 1, format: "zip"},
+	RuntimeBun: {"1.4.5": {
+		"amd64": {url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip", size: 51336055, sha256: "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb", strip: 1, format: "zip"},
+		"arm64": {url: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64.zip", size: 51133631, sha256: "18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84", strip: 1, format: "zip"},
 	}},
 	RuntimeDeno: {"2.9.7": {
 		"amd64": {url: "https://github.com/denoland/deno/releases/download/v2.9.7/deno-x86_64-unknown-linux-gnu.zip", size: 41596794, sha256: "c6527f24f4b16031d3ae4fa9f658d5f11534c8d84ce7dc8502420280919c3490", format: "zip"},
