@@ -3,7 +3,7 @@ kind: app
 id: ollama
 name: Ollama
 # renovate: datasource=docker depName=ollama/ollama
-version: "0.40.21"
+version: "0.40.23"
 summary: Runs AI language models on your own server, for the programs and chat pages that ask it.
 description: >-
   Ollama downloads open AI models and runs them on this server, so what you ask stays here. It has no pages
@@ -51,8 +51,8 @@ resources:
       name: ollama
       description: Ollama model server
       # renovate: datasource=docker depName=ollama/ollama
-      image: ollama/ollama:0.40.21
-      digest: sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+      image: ollama/ollama:0.40.23
+      digest: sha256:fd07cd63f1f4bd2243d7d85d1b1b0ab89404ce29f21ad87128bf5e75426c93d8
       updates: {policy: manual}
       gpu: "${inputs.gpu}"
       # Models are many GB each and can be fetched again, so backups leave
