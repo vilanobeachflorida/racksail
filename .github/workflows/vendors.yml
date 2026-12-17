@@ -17,6 +17,10 @@ name: Vendor updates
 # after the third time an issue says what went wrong. New lines, such as the
 # next PHP, are up to a person.
 #
+# Vendors move their old releases, or remove them, so this also looks every
+# day whether all that Racksail pins can still be downloaded. An issue says
+# what can't.
+#
 # Started by hand, this can take some lines alone, and go without the wait,
 # as for a security fix.
 on:
@@ -109,3 +113,23 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: go run ./catalog/updates merge -updates build/updates -trials build/trials
+
+  links:
+    name: Look for what is pinned
+    if: ${{ !inputs.line }}
+    runs-on: ubuntu-24.04
+    # It looks again for an hour before it says that something is gone.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: go run ./catalog/updates links -tell

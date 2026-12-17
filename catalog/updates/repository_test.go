@@ -172,7 +172,8 @@ func TestWorkflowAndCommandAgree(t *testing.T) {
 	}
 	for name, wants := range map[string][]string{
 		"updates.yml": {"./catalog/updates find -out build/updates ", "-item \"$ITEM\"", "      item:\n", "./catalog/updates merge -updates build/updates -trials build/trials\n"},
-		"vendors.yml": {"./catalog/updates find -vendors -out build/updates ", "-item \"$LINE\"", "      line:\n", "./catalog/updates merge -updates build/updates -trials build/trials\n"},
+		"vendors.yml": {"./catalog/updates find -vendors -out build/updates ", "-item \"$LINE\"", "      line:\n", "./catalog/updates merge -updates build/updates -trials build/trials\n",
+			"./catalog/updates links -tell\n"},
 		"trials.yml": {"fromJSON(inputs.trials)", "matrix.item", "build/updates/new/$ITEM", "build/updates/old/$ITEM", "name: trial-${{ matrix.name }}",
 			"git apply --stat --apply build/updates/" + pinsFile + "\n"},
 	} {

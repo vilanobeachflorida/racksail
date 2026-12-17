@@ -16,6 +16,7 @@
 //	go run ./catalog/updates find [-out build/updates] [-item "apps/plex apps/ghost"] [-now | -current]
 //	go run ./catalog/updates find -vendors [-out build/updates] [-item "php-8.4 uv-0.13"] [-now]
 //	go run ./catalog/updates merge [-updates build/updates] [-trials build/trials]
+//	go run ./catalog/updates links [-tell]
 //
 // find writes the updates to try into a directory, and what there is to
 // know of all the others. It changes nothing else, so anyone can run it in
@@ -23,7 +24,9 @@
 // -current it writes what the catalog has on main instead, to see whether
 // it still installs. With -vendors it puts the vendors' new releases into
 // the modules' tables of the clone it runs in. merge takes the directory
-// and the trials' logs, and changes the repository.
+// and the trials' logs, and changes the repository. links makes sure that
+// what servers download of a pinned version is still there, and with -tell
+// keeps an issue about what isn't.
 //
 // They read GitHub's API with the token in GH_TOKEN, which merge needs, and
 // take the repository and the run from what GitHub Actions sets.
@@ -64,7 +67,7 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: updates find | merge")
+		return errors.New("usage: updates find | merge | links")
 	}
 	hub := &github{
 		client: &http.Client{Timeout: time.Minute},
@@ -110,6 +113,32 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 			hub:      hub, page: page, run: thisRun,
 		}
 		return mergeFrom(ctx, m, *logs, stdout)
+
+	case "links":
+		tell := flags.Bool("tell", false, "open an issue about what can't be fetched, and close it once all is there")
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		if *tell && hub.token == "" {
+			return errors.New("-tell needs a token for GitHub in GH_TOKEN")
+		}
+		links, err := pinned("catalog")
+		if err != nil {
+			return err
+		}
+		c := &checker{client: &http.Client{}, waits: []time.Duration{5 * time.Minute, 15 * time.Minute, 40 * time.Minute}, log: stdout}
+		gone, err := c.gone(ctx, links)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "%d of %d pinned downloads are where they should be\n%s", len(links)-len(gone), len(links), listGone(gone))
+		switch {
+		case *tell:
+			return tellGone(ctx, hub, gone, thisRun)
+		case len(gone) > 0:
+			return errors.New("some pinned downloads can't be fetched")
+		}
+		return nil
 	}
 	return fmt.Errorf("unknown command %q", cmd)
 }

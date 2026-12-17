@@ -91,7 +91,9 @@ A release that fails is tried again every day, and after the third time an issue
 
 New lines, such as the next version of PHP, are up to a person: they take more than a version and a checksum.
 
-In a clone, `go run ./catalog/updates find -vendors` puts the new releases into the tables there, and downloads them for that.
+The same workflow looks every day whether all that Racksail pins can still be downloaded, what the recipes download included, since vendors move their old releases or remove them. An issue lists what can't, and closes by itself.
+
+In a clone, `go run ./catalog/updates find -vendors` puts the new releases into the tables there, and downloads them for that. `go run ./catalog/updates links` looks for all the downloads.
 
 ## Maintenance flags
 
