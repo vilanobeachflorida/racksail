@@ -1921,6 +1921,12 @@ var EnsureParity = Register(Def[ParityInput, Result]{
 			return Result{}, err
 		}
 		var effects []system.Effect
+		if !env.Check {
+			// The runs bind the directory where rebuilds are noted.
+			if err := makeParityState(ctx, env); err != nil {
+				return Result{}, err
+			}
+		}
 		changed, err := writeManagedFile(ctx, env, path.Dir(system.SnapraidConfigDir), system.SnapraidConfigPath(in.Pool), config, 0o644)
 		if err != nil {
 			return Result{}, err
@@ -2017,9 +2023,10 @@ func removeAgentUnits(ctx context.Context, env *Env, names []string) ([]system.E
 // RemoveParity removes a parity pool's SnapRAID configuration, services and
 // timers. The parity files and data stay on the disks.
 var RemoveParity = Register(Def[PoolNameInput, Result]{
-	Name:        "RemoveParity",
-	Summary:     "Remove a parity pool's SnapRAID",
-	Description: "Stops and removes a parity pool's sync and scrub services and timers and its SnapRAID configuration. What is on the disks stays.",
+	Name:    "RemoveParity",
+	Summary: "Remove a parity pool's SnapRAID",
+	Description: "Stops and removes a parity pool's sync and scrub services and timers, its SnapRAID configuration and what the agent notes of its disks' rebuilds. " +
+		"What is on the disks stays.",
 	Effects: func(in PoolNameInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: system.SnapraidConfigPath(in.Pool)}}
 	},
@@ -2034,6 +2041,12 @@ var RemoveParity = Register(Def[PoolNameInput, Result]{
 			return Result{}, err
 		}
 		effects = append(effects, removed...)
+		// Without parity, no disk is rebuilt from it.
+		dropped, err := forgetRebuilds(ctx, env, in.Pool)
+		if err != nil {
+			return Result{}, err
+		}
+		effects = append(effects, dropped...)
 		if len(effects) == 0 {
 			return Unchanged(), nil
 		}
@@ -2052,6 +2065,10 @@ type PoolRunInput struct {
 	// First is for a sync that builds a pool's parity: there is nothing to
 	// start once one was built in full.
 	First bool `json:"first,omitempty" doc:"Start a sync only when the pool's parity was never built in full"`
+	// Rebuilt is the disk, by its SnapRAID name, whose rebuild from parity
+	// has ended well since the server started: what the agent notes of the
+	// rebuild, which holds the pool's syncs, goes before the sync starts.
+	Rebuilt string `json:"rebuilt,omitempty" doc:"The disk whose rebuild from parity ended well, by its SnapRAID name, whose hold on the pool's syncs goes before the sync starts"`
 }
 
 // Validate implements Input.
@@ -2061,6 +2078,9 @@ func (in PoolRunInput) Validate() error {
 	}
 	if in.First && in.Run != "sync" {
 		return fmt.Errorf("a first %s: only a sync builds parity", in.Run)
+	}
+	if in.Rebuilt != "" && (in.Run != "sync" || !in.Parity || !system.SnapraidDiskName(in.Rebuilt)) {
+		return fmt.Errorf("a %s after the rebuild of %q: only a parity pool's sync follows a rebuild", in.Run, in.Rebuilt)
 	}
 	switch in.Run {
 	case "sync", "scrub", "move":
@@ -2085,11 +2105,23 @@ var StartPoolRun = Register(Def[PoolRunInput, Result]{
 	Name:    "StartPoolRun",
 	Summary: "Start a pool's sync, scrub or mover now",
 	Description: "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing, " +
-		"and neither does asking for the sync that builds a pool's parity once that was built.",
+		"and neither does asking for the sync that builds a pool's parity once that was built. The sync after a disk's rebuild from parity first lifts the rebuild's hold " +
+		"on the pool's syncs, once the rebuild has ended well since the server started.",
 	Effects: func(in PoolRunInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectService, Action: "start", Target: in.unit()}}
+		effects := []system.Effect{{Type: system.EffectService, Action: "start", Target: in.unit()}}
+		if in.Rebuilt != "" {
+			effects = append([]system.Effect{{Type: system.EffectFile, Action: "write", Target: system.SnapraidRebuildPath(in.Pool)}}, effects...)
+		}
+		return effects
 	},
 	Run: func(ctx context.Context, env *Env, in PoolRunInput) (Result, error) {
+		var lifted []system.Effect
+		if in.Rebuilt != "" {
+			var err error
+			if lifted, err = liftRebuild(ctx, env, in.Pool, in.Rebuilt); err != nil {
+				return Result{}, err
+			}
+		}
 		st, err := env.System.Units.Status(ctx, in.unit())
 		if err != nil {
 			return Result{}, err
@@ -2098,7 +2130,7 @@ var StartPoolRun = Register(Def[PoolRunInput, Result]{
 			return Result{}, ErrNotFound.New("op", "StartPoolRun", "reason", "the pool "+in.Pool+" has no "+in.Run)
 		}
 		if st.Active() || st.ActiveState == "activating" {
-			return Unchanged(), nil
+			return changedIf(lifted), nil
 		}
 		if in.First {
 			r, err := parityReport(ctx, env, in.Pool)
@@ -2106,16 +2138,194 @@ var StartPoolRun = Register(Def[PoolRunInput, Result]{
 				return Result{}, err
 			}
 			if r.Built {
-				return Unchanged(), nil
+				return changedIf(lifted), nil
 			}
 		}
-		effect := system.Effect{Type: system.EffectService, Action: "start", Target: in.unit()}
+		effects := append(lifted, system.Effect{Type: system.EffectService, Action: "start", Target: in.unit()})
+		if env.Check {
+			return Changed(effects...), nil
+		}
+		return Changed(effects...), env.System.Tasks.Queue(ctx, in.unit())
+	},
+})
+
+// changedIf is Changed with effects, Unchanged with none.
+func changedIf(effects []system.Effect) Result {
+	if len(effects) == 0 {
+		return Unchanged()
+	}
+	return Changed(effects...)
+}
+
+// Rebuilds from parity
+
+// RebuildInput names a disk of a parity pool to be rebuilt from parity.
+type RebuildInput struct {
+	Pool string `json:"pool" doc:"The pool's name"`
+	// Disk is the disk's SnapRAID name: a data disk's name in the pool, or
+	// a parity level, whose parity is built anew.
+	Disk string `json:"disk" doc:"The disk, by its SnapRAID name: a data disk's name in the pool, or a parity level such as parity or 2-parity, whose parity is built anew"`
+}
+
+// Validate implements Input.
+func (in RebuildInput) Validate() error {
+	if err := (PoolNameInput{Pool: in.Pool}).Validate(); err != nil {
+		return err
+	}
+	if !system.SnapraidDiskName(in.Disk) {
+		return fmt.Errorf("disk name %q: %w", in.Disk, system.ErrInvalid)
+	}
+	return nil
+}
+
+// HoldForRebuild notes that a disk of a parity pool is to be rebuilt from
+// its parity. The note lasts across restarts, and while it is there the
+// pool's runs read it and don't sync or scrub.
+var HoldForRebuild = Register(Def[RebuildInput, Result]{
+	Name:    "HoldForRebuild",
+	Summary: "Hold a parity pool's syncs for a disk's rebuild",
+	Description: "Notes, in the agent's state where it lasts across restarts, that a disk of a parity pool is to be rebuilt from its parity, or a parity level built anew. " +
+		"Until the sync after the rebuild lifts the note, the pool's syncs and scrubs end without running: a sync would take the files not rebuilt yet for deleted " +
+		"and give up their parity, the only copy of them left.",
+	Effects: func(in RebuildInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: system.SnapraidRebuildPath(in.Pool)}}
+	},
+	Run: func(ctx context.Context, env *Env, in RebuildInput) (Result, error) {
+		held, err := holdRebuild(ctx, env, in.Pool, in.Disk)
+		if err != nil || !held {
+			return Unchanged(), err
+		}
+		return Changed(system.Effect{Type: system.EffectFile, Action: "write", Target: system.SnapraidRebuildPath(in.Pool)}), nil
+	},
+})
+
+// holdRebuild holds a pool's syncs for a disk's rebuild, noting when the
+// rebuild's service last ended, unless the disk is held already, and
+// reports whether it wasn't.
+func holdRebuild(ctx context.Context, env *Env, pool, disk string) (bool, error) {
+	holds, err := readRebuild(ctx, env, pool)
+	if err != nil || slices.ContainsFunc(holds, func(h system.SnapraidHold) bool { return h.Disk == disk }) {
+		return false, err
+	}
+	if env.Check {
+		return true, nil
+	}
+	fix, err := env.System.Units.Status(ctx, system.PoolTaskUnit(pool, "fix", disk))
+	if err != nil && !errors.Is(err, system.ErrNotFound) {
+		return false, err
+	}
+	return true, writeRebuild(ctx, env, pool, append(holds, system.SnapraidHold{Disk: disk, Ended: fix.FinishedAt}))
+}
+
+// ForgetRebuild lets go of a hold on a parity pool's syncs whose disk left
+// the pool, as the highest parity level a pool gives up.
+var ForgetRebuild = Register(Def[RebuildInput, Result]{
+	Name:    "ForgetRebuild",
+	Summary: "Let go of a parity pool's hold for a disk that leaves it",
+	Description: "Takes a disk out of what the agent notes of a parity pool's rebuilds, without waiting for its rebuild to end, for a disk that leaves the pool: " +
+		"a parity level the pool gives up isn't built any more, and the pool's syncs and scrubs run again once nothing else is held.",
+	Effects: func(in RebuildInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: system.SnapraidRebuildPath(in.Pool)}}
+	},
+	Run: func(ctx context.Context, env *Env, in RebuildInput) (Result, error) {
+		holds, err := readRebuild(ctx, env, in.Pool)
+		if err != nil {
+			return Result{}, err
+		}
+		rest := slices.DeleteFunc(slices.Clone(holds), func(h system.SnapraidHold) bool { return h.Disk == in.Disk })
+		if len(rest) == len(holds) {
+			return Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: system.SnapraidRebuildPath(in.Pool)}
 		if env.Check {
 			return Changed(effect), nil
 		}
-		return Changed(effect), env.System.Tasks.Queue(ctx, in.unit())
+		return Changed(effect), writeRebuild(ctx, env, in.Pool, rest)
 	},
 })
+
+// forgetRebuilds takes away all the agent notes of a pool's rebuilds.
+func forgetRebuilds(ctx context.Context, env *Env, pool string) ([]system.Effect, error) {
+	held, err := readRebuild(ctx, env, pool)
+	if err != nil || len(held) == 0 {
+		return nil, err
+	}
+	effects := []system.Effect{{Type: system.EffectFile, Action: "delete", Target: system.SnapraidRebuildPath(pool)}}
+	if env.Check {
+		return effects, nil
+	}
+	return effects, writeRebuild(ctx, env, pool, nil)
+}
+
+// readRebuild reads which of a pool's disks are held for a rebuild.
+func readRebuild(ctx context.Context, env *Env, pool string) ([]system.SnapraidHold, error) {
+	data, err := env.System.Files.Beneath(system.ParityStateDir).ReadFile(ctx, system.SnapraidRebuildPath(pool), 4096)
+	if errors.Is(err, system.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return system.ParseSnapraidRebuild(data), nil
+}
+
+// writeRebuild notes the disks of a pool held for a rebuild, and takes the
+// note away when there are none.
+func writeRebuild(ctx context.Context, env *Env, pool string, holds []system.SnapraidHold) error {
+	file := system.SnapraidRebuildPath(pool)
+	files := env.System.Files.Beneath(system.ParityStateDir)
+	if len(holds) == 0 {
+		if err := files.Remove(ctx, file); err != nil && !errors.Is(err, system.ErrNotFound) {
+			return err
+		}
+		return nil
+	}
+	if err := makeParityState(ctx, env); err != nil {
+		return err
+	}
+	return files.WriteFile(ctx, file, system.FormatSnapraidRebuild(holds), 0o600, system.Owner{})
+}
+
+// makeParityState makes the directory the agent notes rebuilds in, which
+// the pool's runs bind to see them.
+func makeParityState(ctx context.Context, env *Env) error {
+	if err := env.System.Files.Beneath(path.Dir(system.AgentStateDir)).Mkdir(ctx, system.AgentStateDir, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+		return err
+	}
+	if err := env.System.Files.Beneath(system.AgentStateDir).Mkdir(ctx, system.ParityStateDir, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+		return err
+	}
+	return nil
+}
+
+// liftRebuild takes a disk's hold off a pool's syncs, once its rebuild,
+// which the fix service runs, has come to its end since the hold began.
+func liftRebuild(ctx context.Context, env *Env, pool, disk string) ([]system.Effect, error) {
+	holds, err := readRebuild(ctx, env, pool)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(holds, func(h system.SnapraidHold) bool { return h.Disk == disk })
+	if i < 0 {
+		return nil, nil
+	}
+	fix, err := env.System.Units.Status(ctx, system.PoolTaskUnit(pool, "fix", disk))
+	if err != nil && !errors.Is(err, system.ErrNotFound) {
+		return nil, err
+	}
+	// A rebuild that came to its end without rebuilding all renamed the
+	// files it couldn't give back, and waiting longer saves none of them.
+	// One that had ended when the hold began was another disk's.
+	ended := fix.ExitStatus == 0 || fix.ExitStatus == system.SnapraidPartial
+	if fix.Active() || fix.ActiveState == "activating" || fix.Failed() || fix.FinishedAt.IsZero() || fix.FinishedAt.Equal(holds[i].Ended) || !ended {
+		return nil, ErrConflict.New("op", "StartPoolRun", "reason", "the rebuild of the disk "+disk+" of the pool "+pool+" hasn't come to its end since its hold began")
+	}
+	effects := []system.Effect{{Type: system.EffectFile, Action: "write", Target: system.SnapraidRebuildPath(pool)}}
+	if env.Check {
+		return effects, nil
+	}
+	return effects, writeRebuild(ctx, env, pool, slices.Delete(holds, i, i+1))
+}
 
 // parityMounts reads a parity pool's disks from its configuration, which
 // only the agent writes, and splits their mount points into those mounted
@@ -2156,6 +2366,10 @@ type ParityReport struct {
 	// stopped, and left out only files that changed while it ran, which the
 	// next one takes up.
 	Built bool `json:"built" doc:"Whether the parity was worked out in full, but for files that changed while it was"`
+	// Rebuilding are the disks held for a rebuild from parity, by their
+	// SnapRAID names: until the sync after it, the pool's syncs and scrubs
+	// don't run.
+	Rebuilding []string `json:"rebuilding,omitempty" doc:"The disks being rebuilt from parity, by their SnapRAID names, until whose rebuild has ended the pool's syncs and scrubs don't run"`
 	// ScrubbedPercent is how much of the array was ever checked, and
 	// OldestScrubDays the age of the oldest check.
 	ScrubbedPercent int `json:"scrubbedPercent" doc:"How much of the array was ever checked against parity, in percent"`
@@ -2201,51 +2415,64 @@ func runState(st system.UnitState) string {
 
 // ParityStatus reports a parity pool's sync and scrub.
 var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
-	Name:        "ParityStatus",
-	Summary:     "Report a parity pool's parity",
-	Description: "Says whether a parity pool's sync or scrub runs or last failed, whether its parity covers every file, and how much of it was checked and when.",
-	ReadOnly:    true,
+	Name:    "ParityStatus",
+	Summary: "Report a parity pool's parity",
+	Description: "Says whether a parity pool's sync or scrub runs or last failed, whether its parity covers every file, how much of it was checked and when, " +
+		"and which of its disks are held for a rebuild from parity.",
+	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, in PoolNameInput) (ParityReport, error) {
-		var r ParityReport
-		units := env.System.Units
-		sync, err := units.Status(ctx, system.SnapraidUnitName(in.Pool, "sync", "service"))
+		r, err := parityStatus(ctx, env, in)
 		if err != nil {
 			return r, err
 		}
-		scrub, err := units.Status(ctx, system.SnapraidUnitName(in.Pool, "scrub", "service"))
-		if err != nil {
-			return r, err
-		}
-		syncState, scrubState := runState(sync), runState(scrub)
-		if syncState == "missing" || syncState == "running" || scrubState == "running" {
-			// SnapRAID keeps its lock while it runs, and status would wait.
-			return ParityReport{Sync: syncState, Scrub: scrubState}, nil
-		}
-		ok, err := packageInstalled(ctx, env, snapraidPackage)
-		if err != nil || !ok {
-			return ParityReport{Sync: syncState, Scrub: scrubState}, err
-		}
-		// Status runs as root too, so it is confined to the pool's disks
-		// as its runs are.
-		cfg, mounted, missing, err := parityMounts(ctx, env, in.Pool)
-		switch {
-		case errors.Is(err, system.ErrNotFound):
-			return ParityReport{Sync: syncState, Scrub: scrubState}, nil
-		case err != nil:
-			return r, err
-		case len(mounted) == 0:
-			// None of its disks is there to report on.
-			return ParityReport{Sync: syncState, Scrub: scrubState}, nil
-		}
-		r, err = snapraidReport(ctx, env, cfg, mounted, missing)
-		r.Sync, r.Scrub = syncState, scrubState
-		if err != nil {
-			return r, err
-		}
-		r.Built = r.Synced || syncState == "idle" && !sync.FinishedAt.IsZero() && sync.ExitStatus == 0
-		return r, nil
+		holds, err := readRebuild(ctx, env, in.Pool)
+		r.Rebuilding = system.SnapraidHeld(holds)
+		return r, err
 	},
 })
+
+// parityStatus is what ParityStatus reports but for the disks held for a
+// rebuild.
+func parityStatus(ctx context.Context, env *Env, in PoolNameInput) (ParityReport, error) {
+	var r ParityReport
+	units := env.System.Units
+	sync, err := units.Status(ctx, system.SnapraidUnitName(in.Pool, "sync", "service"))
+	if err != nil {
+		return r, err
+	}
+	scrub, err := units.Status(ctx, system.SnapraidUnitName(in.Pool, "scrub", "service"))
+	if err != nil {
+		return r, err
+	}
+	syncState, scrubState := runState(sync), runState(scrub)
+	if syncState == "missing" || syncState == "running" || scrubState == "running" {
+		// SnapRAID keeps its lock while it runs, and status would wait.
+		return ParityReport{Sync: syncState, Scrub: scrubState}, nil
+	}
+	ok, err := packageInstalled(ctx, env, snapraidPackage)
+	if err != nil || !ok {
+		return ParityReport{Sync: syncState, Scrub: scrubState}, err
+	}
+	// Status runs as root too, so it is confined to the pool's disks
+	// as its runs are.
+	cfg, mounted, missing, err := parityMounts(ctx, env, in.Pool)
+	switch {
+	case errors.Is(err, system.ErrNotFound):
+		return ParityReport{Sync: syncState, Scrub: scrubState}, nil
+	case err != nil:
+		return r, err
+	case len(mounted) == 0:
+		// None of its disks is there to report on.
+		return ParityReport{Sync: syncState, Scrub: scrubState}, nil
+	}
+	r, err = snapraidReport(ctx, env, cfg, mounted, missing)
+	r.Sync, r.Scrub = syncState, scrubState
+	if err != nil {
+		return r, err
+	}
+	r.Built = r.Synced || syncState == "idle" && !sync.FinishedAt.IsZero() && sync.ExitStatus == 0
+	return r, nil
+}
 
 // snapraidReport asks SnapRAID for the state of a pool's parity. It answers
 // from its content files alone, which take 16 bytes for each 256 KiB of

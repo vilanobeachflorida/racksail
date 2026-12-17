@@ -44736,6 +44736,8 @@ export interface components {
              * @description How many days ago the least recently checked block was checked
              */
             oldestScrubDays: number;
+            /** @description The disks being rebuilt from parity, by their SnapRAID names, until whose rebuild has ended the pool's syncs and scrubs don't run */
+            rebuilding?: string[] | null;
             /**
              * @description Whether a scrub runs, or the last one failed
              * @enum {string}

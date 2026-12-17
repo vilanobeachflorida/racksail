@@ -699,6 +699,9 @@ func (r *poolReconciler) Apply(ctx context.Context, obj *store.Object[PoolSpec, 
 	}
 	if read {
 		observePool(&st, obj.Spec, state, disks.Disks, now, r.thresholds(ctx))
+		if p := state.Parity; p != nil && len(p.Rebuilding) > 0 && obj.Spec.Type == TypeParity {
+			r.m.followRebuilds(ctx, obj, p.Rebuilding)
+		}
 	}
 	outcome(&st.Status, obj.Generation, runErr, now)
 	if runErr == nil && (st.Health == HealthDegraded || st.Health == HealthFailing) {
@@ -961,11 +964,12 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		switch {
 		case u.Name == system.MoverUnitName(s.Name, "service"):
 			st.Mover = unitRun(u)
-		case u.Name == system.PoolTaskUnit(s.Name, "balance", "") && u.Active():
+		case u.Name == system.PoolTaskUnit(s.Name, "balance", "") && unitRun(u) == "running":
 			st.Rebuild = &RebuildState{Action: "balance"}
-		case u.Name == system.PoolTaskUnit(s.Name, "remove", "") && u.Active():
+		case u.Name == system.PoolTaskUnit(s.Name, "remove", "") && unitRun(u) == "running":
 			st.Rebuild = &RebuildState{Action: "remove"}
-		case strings.HasPrefix(u.Name, "racksail-snapraid-"+s.Name+"-fix-") && u.Active():
+		case strings.HasPrefix(u.Name, "racksail-snapraid-"+s.Name+"-fix-") && unitRun(u) == "running":
+			// A oneshot service is activating, not active, while it runs.
 			st.Rebuild = &RebuildState{Action: "fix"}
 		case u.Name == system.PoolTaskUnit(s.Name, "scrub", "") && u.Failed():
 			problems = append(problems, "scrub_failed")
@@ -973,6 +977,15 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 			problems = append(problems, "balance_failed")
 		case u.Name == system.PoolTaskUnit(s.Name, "remove", "") && u.Failed() && removalPending(s, state):
 			problems = append(problems, "remove_failed")
+		}
+	}
+	rebuilding := state.Parity != nil && len(state.Parity.Rebuilding) > 0
+	if rebuilding {
+		// Until the rebuild ended well, what it rebuilds is only in the
+		// parity, and the pool's syncs and scrubs wait for it.
+		if st.Rebuild == nil {
+			st.Rebuild = &RebuildState{Action: "fix"}
+			problems = append(problems, "rebuild_waiting")
 		}
 	}
 	if b := state.Btrfs; b != nil && b.MultipleProfiles && st.Rebuild == nil {
@@ -1006,7 +1019,7 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 	switch {
 	case !st.Mounted || slices.Contains(problems, "faulted") || missing > st.Redundancy:
 		st.Health = HealthFailing
-	case missing > 0 || slices.ContainsFunc(problems, func(p string) bool {
+	case missing > 0 || rebuilding || slices.ContainsFunc(problems, func(p string) bool {
 		// Files a failed mover leaves on the cache are only as safe as the
 		// cache until it runs again, as are those of a cache the pool no
 		// longer uses that can't be looked through, which may never reach
@@ -1014,7 +1027,7 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		// keep fewer copies until they are converted. A failed removal
 		// leaves the disk in the pool with its data, which only needs
 		// saying.
-		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_errors", "scrub_errors", "mover_failed", "cache_unreadable", "mixed_profiles"}, p)
+		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_errors", "scrub_errors", "mover_failed", "cache_unreadable", "mixed_profiles", "rebuild_waiting"}, p)
 	}):
 		st.Health = HealthDegraded
 	default:
@@ -1166,6 +1179,7 @@ var poolProblems = map[string]string{
 	"disks_missing":    "Disks of the pool are missing or failed.",
 	"data_errors":      "The pool found errors in its data.",
 	"sync_failed":      "The last parity sync failed.",
+	"rebuild_waiting":  "A disk's rebuild from parity hasn't finished and isn't running. Until it has finished, the pool's parity isn't brought up to date. If its job failed, retry it from the job's page.",
 	"parity_errors":    "The parity found errors in the data.",
 	"scrub_errors":     "The last scrub found errors.",
 	"scrub_failed":     "The last scrub failed.",
@@ -1229,10 +1243,15 @@ func (r *poolReconciler) PlanAction(ctx context.Context, req reconcile.ActionReq
 		return reconcile.ActionPlan{}, err
 	}
 	notFor := func(reason string) error { return ErrNotForType.New("type", s.Type, "reason", reason) }
+	// A parity pool's syncs and scrubs wait for a disk's rebuild.
+	rebuilding := s.Type == TypeParity && obj.Status.Parity != nil && len(obj.Status.Parity.Rebuilding) > 0
 	switch req.Action {
 	case "scrub":
 		if s.ReadOnly {
 			return reconcile.ActionPlan{}, ErrPoolReadOnly.New("pool", s.Name)
+		}
+		if rebuilding {
+			return reconcile.ActionPlan{}, ErrBusy.New("pool", s.Name, "reason", "a disk is being rebuilt from parity, and the pool is scrubbed once it is")
 		}
 		return steps(agent.StartPoolRun.Titled("Scrub "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "scrub", Parity: s.Type == TypeParity}))
 	case "sync":
@@ -1241,6 +1260,9 @@ func (r *poolReconciler) PlanAction(ctx context.Context, req reconcile.ActionReq
 		}
 		if s.ReadOnly {
 			return reconcile.ActionPlan{}, ErrPoolReadOnly.New("pool", s.Name)
+		}
+		if rebuilding {
+			return reconcile.ActionPlan{}, ErrBusy.New("pool", s.Name, "reason", "a disk is being rebuilt from parity, and its parity is brought up to date once it is")
 		}
 		return steps(agent.StartPoolRun.Titled("Sync the parity of "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true}))
 	case "run_mover":
@@ -1367,8 +1389,33 @@ func (r *poolReconciler) planAddDisk(ctx context.Context, req reconcile.ActionRe
 		if in.Role == RoleData {
 			st = append(st, agent.ChangeArray.Titled("Grow the array of "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "grow", Devices: data + 1}))
 		}
+	case TypeParity:
+		if level, ok := newParityLevel(obj, ms, in.Role); ok {
+			// The parity of a pool whose parity was built is synced, not
+			// built again, so a new level is built from the data by a job,
+			// and the pool's syncs wait for it.
+			st = append(st, agent.HoldForRebuild.Titled("Hold the syncs of "+s.Name+" until the parity on "+in.Serial+" is built", agent.RebuildInput{Pool: s.Name, Disk: level}))
+		}
 	}
 	return withSpec(s, st...)
+}
+
+// newParityLevel is the parity level a disk added to a parity pool in the
+// role given builds, by SnapRAID's name, when the pool's parity was built:
+// syncs only bring the levels it has up to date. A pool whose parity was
+// never built builds all of it at once.
+func newParityLevel(obj *store.Object[PoolSpec, PoolStatus], ms []member, role string) (string, bool) {
+	if obj.Spec.Type != TypeParity || role != RoleParity || !obj.Status.ParityBuilt {
+		return "", false
+	}
+	n := 0
+	for _, m := range ms {
+		if m.Role == RoleParity {
+			n++
+		}
+	}
+	level := system.SnapraidParityLevel(n)
+	return level, level != ""
 }
 
 // takenIn reports whether a pool is a Btrfs or ZFS pool taken in, whose
@@ -1508,6 +1555,9 @@ func (r *poolReconciler) planRemoveDisk(req reconcile.ActionRequest, obj *store.
 	case TypeZFS:
 		return reconcile.ActionPlan{}, notFor("a ZFS pool keeps its disks; replace a disk instead")
 	case TypeParity:
+		// A level being built when the pool gives it up isn't built any
+		// more, and the pool's syncs don't wait for it.
+		st = append(st, agent.ForgetRebuild.Titled("Stop holding the syncs of "+s.Name+" for the parity on "+in.Serial, agent.RebuildInput{Pool: s.Name, Disk: snapraidName(obj.Spec.Disks, gone.Slot)}))
 		if gone.Encrypted {
 			// The pool's reconcile unmounts the disk; its container closes
 			// first, which unmounting it lets happen.
@@ -1658,7 +1708,9 @@ func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.Acti
 	case TypeParity:
 		// The pool's reconcile formats and mounts the new disk in the old
 		// one's place, which the old disk lets go of first; the job then
-		// rebuilds it from parity.
+		// rebuilds it from parity. Until it has, the pool's syncs don't
+		// run, which would give up the parity of what isn't rebuilt yet.
+		st = append(st, agent.HoldForRebuild.Titled("Hold the syncs of "+s.Name+" until "+in.With+" is rebuilt", agent.RebuildInput{Pool: s.Name, Disk: snapraidName(s.Disks, old.Slot)}))
 		if old.FileSystem == "zfs" {
 			st = append(st, agent.ExportZpool.Titled("Export the ZFS pool of "+in.Serial, agent.ZpoolNameInput{Name: zpoolName(old.PoolDisk)}))
 		} else {
@@ -1713,12 +1765,22 @@ func (r *poolReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRe
 	}
 	switch req.Action {
 	case "add_disk":
-		if !joinsLater(obj.Spec) {
-			return nil, nil
-		}
 		var in AddDiskInput
 		if err := decodeInput(req.Input, &in); err != nil {
 			return nil, err
+		}
+		if p := obj.Status.Parity; p != nil && obj.Spec.Type == TypeParity && in.Role == RoleParity {
+			// A level the change holds the pool's syncs for, as the pool's
+			// parity was built before, is built by a job: the pool, as the
+			// reconcile after the change read it, says which.
+			i := slices.IndexFunc(obj.Spec.Disks, func(d PoolDisk) bool { return d.Serial == in.Serial })
+			if i >= 0 && slices.Contains(p.Rebuilding, snapraidName(obj.Spec.Disks, obj.Spec.Disks[i].Slot)) {
+				_, err := r.m.startReplaceJob(ctx, obj, replaceArgs{Pool: obj.ID, With: in.Serial})
+				return nil, err
+			}
+		}
+		if !joinsLater(obj.Spec) {
+			return nil, nil
 		}
 		steps, err := joinSteps(obj, in.Serial, system.CryptByID(cryptName(obj.Spec.Name, in.Serial)))
 		if err != nil {

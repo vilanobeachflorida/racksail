@@ -20,9 +20,9 @@ import (
 // while the content files list a data disk the configuration no longer
 // has. A file on a data disk whose name ends in .part is one that is being
 // downloaded: a sync leaves it out, as it does one that changes while it
-// runs. SnapRAID's runs take their pool's lock with flock first, which the
-// simulator, running one program at a time, always finds free, and syncs
-// and scrubs go through racksail parity-run.
+// runs. SnapRAID's runs take their pool's lock first, which the simulator,
+// running one program at a time, always finds free, and syncs, scrubs and
+// fixes go through racksail parity-run.
 func init() {
 	sim.RegisterProgram("/usr/bin/snapraid", simulateSnapraid)
 	sim.RegisterCommand("parity-run", simulateParityRun)
@@ -88,22 +88,33 @@ func simulateFlock(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 	return m.Backend().Exec.Run(ctx, system.Command{Path: args[1], Args: args[2:]})
 }
 
-// simulateParityRun runs the sync or scrub racksail parity-run was given:
-// its first argument is the command itself, then the pool's name, two
-// dashes and what SnapRAID is to do.
+// simulateParityRun runs the sync, scrub or fix racksail parity-run was
+// given: its first argument is the command itself, then --lock, the pool's
+// name, two dashes and what SnapRAID is to do. As the real one, it ends a
+// sync or a scrub at once, as told to stop, while the agent notes one of
+// the pool's disks held for a rebuild.
 func simulateParityRun(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	if len(cmd.Args) < 4 || cmd.Args[2] != "--" {
+	args := slices.DeleteFunc(slices.Clone(cmd.Args[1:]), func(a string) bool { return a == "--lock" })
+	if len(args) < 3 || args[1] != "--" {
 		return system.Output{}, &system.ExitError{Program: "racksail", ExitCode: 1, Stderr: "racksail: parity-run needs a pool and what to do"}
 	}
-	run, err := system.SnapraidRun(cmd.Args[1], cmd.Args[3:])
+	run, err := system.SnapraidRun(args[0], args[2:])
 	if err != nil {
 		return system.Output{}, &system.ExitError{Program: "racksail", ExitCode: 1, Stderr: "racksail: " + err.Error()}
+	}
+	if args[2] != "fix" {
+		if raw, err := m.Backend().Files.ReadFile(ctx, system.SnapraidRebuildPath(args[0]), 4096); err == nil && len(system.ParseSnapraidRebuild(raw)) > 0 {
+			return system.Output{ExitCode: system.SnapraidStopped, Stderr: []byte("Not running: one of the pool's disks is being rebuilt from parity.\n")},
+				&system.ExitError{Program: "racksail", ExitCode: system.SnapraidStopped}
+		}
 	}
 	out, err := m.Backend().Exec.Run(ctx, run)
 	var said bytes.Buffer
 	if log, readErr := system.ReadSnapraidLog(bytes.NewReader(out.Stderr), &said); readErr != nil {
 		return out, readErr
-	} else if log.OnlyChanges() {
+	} else if args[2] == "fix" && log.Stopped {
+		out.ExitCode, err = system.SnapraidStopped, &system.ExitError{Program: "racksail", ExitCode: system.SnapraidStopped}
+	} else if log.OnlyChanges() && args[2] != "fix" {
 		out.ExitCode, err = 0, nil
 	}
 	out.Stderr = said.Bytes()
@@ -158,10 +169,14 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 	if err != nil {
 		return system.Output{ExitCode: 1, Stderr: []byte(fmt.Sprintf("Error opening the configuration file '%s'\n", conf))}, nil
 	}
-	synced := len(cfg.content) > 0
+	// SnapRAID reads what it knows from the first content file it finds,
+	// as one a new disk is to hold, and a sync writes them all.
+	synced, found := len(cfg.content) > 0, false
 	for _, c := range cfg.content {
 		if _, err := files.Stat(ctx, c); err != nil {
 			synced = false
+		} else {
+			found = true
 		}
 	}
 	var left bool
@@ -229,7 +244,7 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 		}
 		return system.Output{Stdout: []byte("Loading state from content files...\nThe oldest block was scrubbed 0 days ago, the median 0, the newest 0.\nNo sync is in progress.\n0% of the array is not scrubbed.\nNo error detected.\n")}, nil
 	case "scrub", "fix", "check":
-		if !synced {
+		if !found {
 			return system.Output{ExitCode: 1, Stderr: []byte("No content file found. Run a sync first.\n")}, nil
 		}
 		return system.Output{Stdout: []byte("Loading state from content files...\nEverything OK\n")}, nil

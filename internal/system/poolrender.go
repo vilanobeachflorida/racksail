@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
@@ -33,6 +34,10 @@ const (
 	// what each run's unit binds there. systemd makes it beside the locks
 	// as a run starts, and keeps it.
 	ConfinedRoot = SnapraidLockDir + "/root"
+	// ParityStateDir holds what the agent notes of parity pools across
+	// restarts: which of their disks are being rebuilt from parity.
+	// SnapRAID's runs read it.
+	ParityStateDir = AgentStateDir + "/parity"
 )
 
 // Schedule is when a timer runs: every hour, day, week or month, at a
@@ -495,6 +500,16 @@ func (c SnapraidConfig) DataDir(name string) (string, bool) {
 	return "", false
 }
 
+// ParityDir is where the file of the parity level SnapRAID calls level is,
+// such as 2-parity: the mount point of its disk.
+func (c SnapraidConfig) ParityDir(level string) (string, bool) {
+	i := slices.Index(snapraidParityKeywords, level)
+	if i < 0 || i >= len(c.Parity) {
+		return "", false
+	}
+	return path.Dir(c.Parity[i]), true
+}
+
 // ParseSnapraidConfig reads back the disks of a configuration Render wrote
 // for a pool, checked as Render checks them.
 func ParseSnapraidConfig(pool string, data []byte) (SnapraidConfig, error) {
@@ -519,12 +534,101 @@ func ParseSnapraidConfig(pool string, data []byte) (SnapraidConfig, error) {
 // SnapraidConfigPath is where a parity pool's configuration is written.
 func SnapraidConfigPath(pool string) string { return SnapraidConfigDir + "/racksail-" + pool + ".conf" }
 
+// SnapraidRebuildPath notes the disks of a parity pool whose files are
+// being rebuilt from its parity, or whose parity is being built anew, by
+// their SnapRAID names, one a line. While it names any, the pool's syncs
+// and scrubs end without running: a sync would take the files not rebuilt
+// yet for deleted and give up their parity, the only copy of them left.
+func SnapraidRebuildPath(pool string) string { return ParityStateDir + "/" + pool + ".rebuild" }
+
+// SnapraidDiskName reports whether name is what SnapRAID can call one of a
+// pool's disks: a data disk's name in the pool, or a parity level, parity,
+// 2-parity and so on.
+func SnapraidDiskName(name string) bool {
+	return snapraidNamePattern.MatchString(name) || slices.Contains(snapraidParityKeywords, name)
+}
+
+// SnapraidParityLevel is SnapRAID's name for a pool's parity level i,
+// counted from 0: parity, 2-parity and so on.
+func SnapraidParityLevel(i int) string {
+	if i < 0 || i >= len(snapraidParityKeywords) {
+		return ""
+	}
+	return snapraidParityKeywords[i]
+}
+
+// SnapraidHold is a disk of a parity pool whose rebuild holds the pool's
+// syncs: its name as SnapRAID calls it, and when its rebuild's service had
+// last ended when the hold began, the zero time when it hadn't since the
+// server started. Only a rebuild that ends after that lifts the hold, not
+// one of an earlier disk in its place.
+type SnapraidHold struct {
+	Disk  string
+	Ended time.Time
+}
+
+// ParseSnapraidRebuild reads what SnapraidRebuildPath notes, a line for
+// each disk held: its name, and when its rebuild had last ended, or "-".
+// Each name SnapRAID can call a disk is kept once, in order.
+func ParseSnapraidRebuild(data []byte) []SnapraidHold {
+	var out []SnapraidHold
+	for line := range strings.Lines(string(data)) {
+		f := strings.Fields(line)
+		if len(f) == 0 || !SnapraidDiskName(f[0]) || slices.ContainsFunc(out, func(h SnapraidHold) bool { return h.Disk == f[0] }) {
+			continue
+		}
+		h := SnapraidHold{Disk: f[0]}
+		if len(f) > 1 && f[1] != "-" {
+			h.Ended, _ = time.Parse(time.RFC3339Nano, f[1])
+		}
+		out = append(out, h)
+	}
+	slices.SortFunc(out, func(a, b SnapraidHold) int { return strings.Compare(a.Disk, b.Disk) })
+	return out
+}
+
+// FormatSnapraidRebuild writes holds as ParseSnapraidRebuild reads them,
+// each disk once, in order.
+func FormatSnapraidRebuild(holds []SnapraidHold) []byte {
+	holds = slices.Clone(holds)
+	slices.SortStableFunc(holds, func(a, b SnapraidHold) int { return strings.Compare(a.Disk, b.Disk) })
+	holds = slices.CompactFunc(holds, func(a, b SnapraidHold) bool { return a.Disk == b.Disk })
+	var b strings.Builder
+	for _, h := range holds {
+		if !SnapraidDiskName(h.Disk) {
+			continue
+		}
+		ended := "-"
+		if !h.Ended.IsZero() {
+			ended = h.Ended.UTC().Format(time.RFC3339Nano)
+		}
+		fmt.Fprintf(&b, "%s %s\n", h.Disk, ended)
+	}
+	return []byte(b.String())
+}
+
+// SnapraidHeld names the disks holds are of.
+func SnapraidHeld(holds []SnapraidHold) []string {
+	names := make([]string, 0, len(holds))
+	for _, h := range holds {
+		names = append(names, h.Disk)
+	}
+	return names
+}
+
 // SnapraidLockPath is the lock a parity pool's sync, scrub, rebuild and
 // mover take in turn. SnapRAID refuses to start while another run holds its
 // own lock, so each waits here for the one before it to finish instead, and
 // the mover changes no data disk while SnapRAID reads them. Only root
 // makes files where it is, so nobody else can hold it.
 func SnapraidLockPath(pool string) string { return SnapraidLockDir + "/" + pool + ".lock" }
+
+// parityRunEnv is what the services that run parity-run have besides:
+// without a home, Racksail's program warns that it has none. A run that is
+// told to stop ends with SnapraidStopped, a fix that couldn't rebuild all
+// with SnapraidPartial, and a sync writes how far it got to each data disk
+// first, over a gigabyte for an array of twenty terabytes.
+var parityRunEnv = fmt.Sprintf("Environment=HOME=/root\nSuccessExitStatus=%d %d\nTimeoutStopSec=15min\n", SnapraidStopped, SnapraidPartial)
 
 // snapraidCommand runs SnapRAID on a pool's configuration once no other
 // run of the pool's holds its lock.
@@ -619,15 +723,15 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 	for _, r := range runs {
 		// A sync and a scrub of one pool never run at once: one that starts
 		// while the other runs waits for it rather than stopping it.
-		command, env := snapraidCommand(s.Pool, r.args...), ""
+		command, env, read := snapraidCommand(s.Pool, r.args...), "", []string{SnapraidConfigPath(s.Pool)}
 		if s.Program != "" {
-			command = strings.Join(append([]string{"/usr/bin/flock", SnapraidLockPath(s.Pool), s.Program, "parity-run", s.Pool, "--"}, r.args...), " ")
-			// Without a home, Racksail's program warns that it has none.
-			// A run that is told to stop writes how far it got to each data
-			// disk first, over a gigabyte for an array of twenty terabytes.
-			env = fmt.Sprintf("Environment=HOME=/root\nSuccessExitStatus=%d\nTimeoutStopSec=15min\n", SnapraidStopped)
+			// parity-run takes the lock itself, so a run that waits for it
+			// can be told to stop, and ends without running while one of
+			// the pool's disks is rebuilt, as ParityStateDir notes.
+			command = strings.Join(append([]string{s.Program, "parity-run", "--lock", s.Pool, "--"}, r.args...), " ")
+			env, read = parityRunEnv, append(read, ParityStateDir)
 		}
-		out[SnapraidUnitName(s.Pool, r.run, "service")] = append(confinedService(r.title, s.Mounts, nil, []string{SnapraidConfigPath(s.Pool)}, command), env...)
+		out[SnapraidUnitName(s.Pool, r.run, "service")] = append(confinedService(r.title, s.Mounts, nil, read, command), env...)
 		var timer bytes.Buffer
 		fmt.Fprintf(&timer, "[Unit]\nDescription=%s on schedule\n\n[Timer]\nOnCalendar=%s\nRandomizedDelaySec=10min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
 			r.title, r.sch.OnCalendar())
@@ -876,8 +980,14 @@ type PoolTask struct {
 	// metadata of a pool going down to one disk needs dup rather than
 	// raid1, which btrfs won't keep on one device.
 	Before BtrfsProfiles
-	// Disk is the data disk a fix rebuilds, by its name in the pool.
+	// Disk is what a fix rebuilds, by its SnapRAID name: a data disk's
+	// name in the pool, or a parity level, such as 2-parity, whose parity
+	// it builds anew.
 	Disk string
+	// Program is the racksail executable, whose parity-run command runs a
+	// fix and tells one told to stop from one that finished. Without one
+	// the fix is SnapRAID's own.
+	Program string
 	// Device is the device a removal takes out of a Btrfs pool, by its
 	// link under /dev/disk, or missing for the devices that are gone.
 	Device string
@@ -971,11 +1081,20 @@ func (t PoolTask) commands() (taskCommands, error) {
 			}
 		}
 	case t.Kind == "fix" && t.Type == PoolParity:
-		if !snapraidNamePattern.MatchString(t.Disk) {
-			return taskCommands{}, fmt.Errorf("data disk name %q: %w", t.Disk, ErrInvalid)
+		if !SnapraidDiskName(t.Disk) {
+			return taskCommands{}, fmt.Errorf("disk name %q: %w", t.Disk, ErrInvalid)
+		}
+		if t.Program != "" && !slices.Contains(RacksailBinaries, t.Program) {
+			return taskCommands{}, fmt.Errorf("the racksail executable %q: %w", t.Program, ErrInvalid)
 		}
 		title = "Rebuild the disk " + t.Disk + " of the pool " + t.Pool + " from its parity"
+		if slices.Contains(snapraidParityKeywords, t.Disk) {
+			title = "Build the " + t.Disk + " of the pool " + t.Pool + " from its data"
+		}
 		args = []string{snapraidCommand(t.Pool, "fix", "-d", t.Disk)}
+		if t.Program != "" {
+			args = []string{t.Program, "parity-run", "--lock", t.Pool, "--", "fix", "-d", t.Disk}
+		}
 	default:
 		return taskCommands{}, fmt.Errorf("a %s pool has no %s task: %w", t.Type, t.Kind, ErrInvalid)
 	}
@@ -1004,7 +1123,11 @@ func (t PoolTask) Unit() (string, []byte, error) {
 				return "", nil, fmt.Errorf("mount point %q is both there and missing: %w", m, ErrInvalid)
 			}
 		}
-		return name, confinedService(cmd.title, t.Mounts, t.Missing, []string{SnapraidConfigPath(t.Pool)}, strings.Join(cmd.args, " ")), nil
+		unit := confinedService(cmd.title, t.Mounts, t.Missing, []string{SnapraidConfigPath(t.Pool)}, strings.Join(cmd.args, " "))
+		if t.Program != "" {
+			unit = append(unit, parityRunEnv...)
+		}
+		return name, unit, nil
 	}
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "[Unit]\nDescription=%s\n", cmd.title)

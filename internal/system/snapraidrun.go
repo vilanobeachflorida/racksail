@@ -8,36 +8,55 @@ import (
 	"strings"
 )
 
-// SnapraidRun is the command that syncs or scrubs a parity pool, writing
+// SnapraidRun is the command that syncs or scrubs a parity pool, or
+// rebuilds one of its disks, fix -d and the disk's SnapRAID name, writing
 // the log ReadSnapraidLog reads to its standard error.
 func SnapraidRun(pool string, args []string) (Command, error) {
 	if !snapraidNamePattern.MatchString(pool) {
 		return Command{}, fmt.Errorf("pool name %q: %w", pool, ErrInvalid)
 	}
-	if len(args) == 0 || (args[0] != "sync" && args[0] != "scrub") {
-		return Command{}, fmt.Errorf("a parity pool is synced or scrubbed, not %q: %w", strings.Join(args, " "), ErrInvalid)
+	switch {
+	case len(args) > 0 && (args[0] == "sync" || args[0] == "scrub"):
+	case len(args) == 3 && args[0] == "fix" && args[1] == "-d" && SnapraidDiskName(args[2]):
+	default:
+		return Command{}, fmt.Errorf("a parity pool is synced, scrubbed or rebuilt, not %q: %w", strings.Join(args, " "), ErrInvalid)
 	}
 	return Command{Path: "/usr/bin/snapraid", Args: append([]string{"--conf", SnapraidConfigPath(pool), "--log", ">&2"}, args...)}, nil
 }
 
-// SnapraidLog is what SnapRAID's log of a sync or a scrub says went wrong.
+// SnapraidLog is what SnapRAID's log of a sync, a scrub or a fix says went
+// wrong.
 type SnapraidLog struct {
 	// Changed is how many blocks the run left out because their files
 	// changed or went while it ran.
 	Changed int
-	// Errors is how many other errors it names.
+	// Errors is how many other errors it names, with what went wrong
+	// once it had summed up its run, as writing its content files.
 	Errors int
+	// Unrecoverable is how many blocks a fix couldn't rebuild.
+	Unrecoverable int
 	// Finished says the run came to its end and found nothing wrong with
 	// the disks or the data on them.
 	Finished bool
 	// Stopped says it was told to stop, as when the server shuts down, and
 	// saved how far it got for the next one to go on from.
 	Stopped bool
+	// Exit is how SnapRAID summed up its run last: ok, recovered or
+	// unrecoverable at the end of a fix, which says it came to its end.
+	Exit string
 }
 
-// SnapraidStopped is what a run that was told to stop ends with, which is no
-// failure of its service. SnapRAID itself ends as if it had done it all.
-const SnapraidStopped = 75
+// What racksail parity-run ends with besides SnapRAID's own, neither a
+// failure of its service. SnapraidStopped is a run's that was told to
+// stop, as SnapRAID itself ends as if it had done it all, and
+// SnapraidPartial a fix's that came to its end without rebuilding all:
+// SnapRAID renamed the files whose blocks the parity couldn't give back,
+// adding .unrecoverable to their names, and nothing is lost that isn't
+// lost already when parity is brought up to date then.
+const (
+	SnapraidStopped = 75
+	SnapraidPartial = 65
+)
 
 // OnlyChanges reports whether all that went wrong is that files changed or
 // went while SnapRAID ran. It ends with an error then too, but on a pool in
@@ -71,6 +90,11 @@ var snapraidPath = strings.NewReplacer(`\\`, `\`, `\d`, ":")
 func ReadSnapraidLog(r io.Reader, w io.Writer) (SnapraidLog, error) {
 	var l SnapraidLog
 	var disks, data bool
+	// summed says the run has summed up what it found, after which
+	// SnapRAID only saves its state, and a fatal message is what went
+	// wrong doing that. Warnings such as one that a disk has no UUID are
+	// fatal messages too, but come before.
+	var summed bool
 	named := map[string]bool{}
 	in := bufio.NewReaderSize(r, 64<<10)
 	for {
@@ -88,13 +112,28 @@ func ReadSnapraidLog(r io.Reader, w io.Writer) (SnapraidLog, error) {
 			_, more, err = in.ReadLine()
 		}
 		tag, rest, _ := strings.Cut(line, ":")
+		if strings.HasPrefix(line, "summary:error_io:") || strings.HasPrefix(line, "summary:error_data:") {
+			summed = true
+		}
 		switch {
 		case line == "summary:error_io:0":
 			disks = true
 		case line == "summary:error_data:0":
 			data = true
+		case summed && strings.HasPrefix(line, "msg:fatal:"):
+			if l.Errors++; l.Errors <= snapraidErrorsNamed {
+				fmt.Fprintln(w, line)
+			}
+		case tag == "unrecoverable":
+			if l.Unrecoverable++; l.Unrecoverable <= snapraidErrorsNamed {
+				fmt.Fprintln(w, line)
+			} else if l.Unrecoverable == snapraidErrorsNamed+1 {
+				fmt.Fprintln(w, "More blocks than these couldn't be rebuilt.")
+			}
 		case tag == "sigint":
 			l.Stopped = true
+		case strings.HasPrefix(line, "summary:exit:"):
+			l.Exit = strings.TrimPrefix(line, "summary:exit:")
 		case tag == "error" || tag == "parity_error":
 			disk, file, changed := snapraidChanged(tag, rest)
 			if !changed {

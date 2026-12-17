@@ -62,6 +62,10 @@ type RebuildEvent struct {
 	With   string   `json:"with" doc:"The serial number of the new disk"`
 	Job    store.ID `json:"job,omitempty" doc:"The job that followed the rebuild"`
 	Reason string   `json:"reason,omitempty" doc:"Why the rebuild failed"`
+	// Unrecovered says a parity pool's rebuild came to its end without
+	// giving back all: SnapRAID renamed the files it couldn't, adding
+	// .unrecoverable to their names.
+	Unrecovered bool `json:"unrecovered,omitempty" doc:"Whether the parity couldn't give back some of the disk's files in full, which now end in .unrecoverable"`
 }
 
 // RemovalEvent is what the events of a disk leaving a pool carry.

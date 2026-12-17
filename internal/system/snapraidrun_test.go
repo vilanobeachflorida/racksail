@@ -3,8 +3,10 @@ package system
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // What SnapRAID 12.4 wrote while a file grew, shortened.
@@ -61,6 +63,17 @@ func TestReadSnapraidLog(t *testing.T) {
 		"an option it doesn't know":                {"snapraid: unrecognized option '--plain'\n", false, "snapraid: unrecognized option '--plain'\n"},
 		"a line longer than any file's name":       {"msg:error: " + strings.Repeat("x", 200<<10) + "\nerror:3:disk1:a: Unexpected attribute change\n" + end, true, "Changed while SnapRAID ran: a on disk1\n"},
 		"a file's name with a backslash and a \\d": {`error:3:disk1:a\\d\d.mkv: Unexpected attribute change` + "\n" + end, true, "Changed while SnapRAID ran: a\\d:.mkv on disk1\n"},
+		// SnapRAID 12.4 warns of disks without UUIDs as fatal on every
+		// run, before it sums up; once it has, it only saves its state.
+		"a warning before the summary": {"msg:fatal: WARNING! UUID is unsupported for disks: 'disk1'\nerror:3:disk1:a: Unexpected attribute change\n" + end, true, "Changed while SnapRAID ran: a on disk1\n"},
+		"a content file that couldn't be written": {
+			"error:3:disk1:a: Unexpected attribute change\n" + end + "msg:progress: Saving state to /mnt/racksail/media.disk1/.snapraid.content...\nmsg:fatal: Error writing the content file '/mnt/racksail/media.disk1/.snapraid.content.tmp' (in flush before crc). No space left on device.\n",
+			false, "Changed while SnapRAID ran: a on disk1\nmsg:fatal: Error writing the content file '/mnt/racksail/media.disk1/.snapraid.content.tmp' (in flush before crc). No space left on device.\n",
+		},
+		"blocks a fix couldn't rebuild": {
+			"unrecoverable:7:disk2:b.mkv: Unrecoverable error\nsummary:error:1\nsummary:error_recovered:0\nsummary:error_unrecoverable:1\nsummary:exit:unrecoverable\n",
+			false, "unrecoverable:7:disk2:b.mkv: Unrecoverable error\n",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var said strings.Builder
@@ -73,6 +86,15 @@ func TestReadSnapraidLog(t *testing.T) {
 			}
 			if said.String() != c.says {
 				t.Errorf("said:\n%s\nwant:\n%s", said.String(), c.says)
+			}
+			want := ""
+			for line := range strings.Lines(c.log) {
+				if exit, ok := strings.CutPrefix(strings.TrimSpace(line), "summary:exit:"); ok {
+					want = exit
+				}
+			}
+			if got.Exit != want {
+				t.Errorf("summed up as %q, want %q", got.Exit, want)
 			}
 		})
 	}
@@ -107,5 +129,74 @@ func TestSnapraidRun(t *testing.T) {
 		if _, err := SnapraidRun(c.pool, c.args); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s %q: %v, want it refused", c.pool, c.args, err)
 		}
+	}
+}
+
+// What the agent notes of a rebuild is read back as names SnapRAID gives
+// disks, each once and in order; anything else is left out.
+func TestParseSnapraidRebuild(t *testing.T) {
+	ended := time.Date(2026, 12, 17, 22, 30, 0, 123456000, time.UTC)
+	got := ParseSnapraidRebuild([]byte("disk2 2026-12-17T22:30:00.123456Z\n 2-parity - \ndisk2 -\n../etc -\nparity\n7-parity -\n\nDisk1 -\n"))
+	if want := []SnapraidHold{{Disk: "2-parity"}, {Disk: "disk2", Ended: ended}, {Disk: "parity"}}; !slices.Equal(got, want) {
+		t.Fatalf("read %+v, want %+v", got, want)
+	}
+	if names := SnapraidHeld(got); !slices.Equal(names, []string{"2-parity", "disk2", "parity"}) {
+		t.Errorf("held %q", names)
+	}
+	note := FormatSnapraidRebuild(append([]SnapraidHold{{Disk: "disk1"}, {Disk: "../x"}}, got...))
+	if want := "2-parity -\ndisk1 -\ndisk2 2026-12-17T22:30:00.123456Z\nparity -\n"; string(note) != want {
+		t.Errorf("wrote %q, want %q", note, want)
+	}
+	if back := ParseSnapraidRebuild(note); len(back) != 4 || !back[2].Ended.Equal(ended) {
+		t.Errorf("read back %+v", back)
+	}
+	for _, c := range []struct {
+		name string
+		ok   bool
+	}{{"disk1", true}, {"parity", true}, {"2-parity", true}, {"6-parity", true}, {"7-parity", false}, {"", false}, {"a/b", false}, {"-x", false}} {
+		if SnapraidDiskName(c.name) != c.ok {
+			t.Errorf("SnapraidDiskName(%q) = %v", c.name, !c.ok)
+		}
+	}
+	if SnapraidParityLevel(0) != "parity" || SnapraidParityLevel(1) != "2-parity" || SnapraidParityLevel(6) != "" || SnapraidParityLevel(-1) != "" {
+		t.Error("parity levels")
+	}
+}
+
+// A fix rebuilds a data disk or builds a parity level anew, and through
+// parity-run tells one told to stop from one that finished.
+func TestSnapraidFix(t *testing.T) {
+	cfg := SnapraidConfig{Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity", "/mnt/racksail/media.parity2/snapraid.parity"}}
+	if dir, ok := cfg.ParityDir("2-parity"); !ok || dir != "/mnt/racksail/media.parity2" {
+		t.Errorf("2-parity is in %q, %v", dir, ok)
+	}
+	if _, ok := cfg.ParityDir("3-parity"); ok {
+		t.Error("a level the pool hasn't has a place")
+	}
+	if _, err := SnapraidRun("media", []string{"fix", "-d", "2-parity"}); err != nil {
+		t.Error(err)
+	}
+	for _, args := range [][]string{{"fix"}, {"fix", "-d", "../x"}, {"fix", "-d", "disk1", "-e"}, {"check"}} {
+		if _, err := SnapraidRun("media", args); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+	task := PoolTask{Pool: "media", Kind: "fix", Type: PoolParity, Disk: "2-parity", Program: InstalledRacksail, Mounts: []string{"/mnt/racksail/media.disk1", "/mnt/racksail/media.parity2"}}
+	_, unit, err := task.Unit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Description=Build the 2-parity of the pool media from its data\n",
+		"ExecStart=" + InstalledRacksail + " parity-run --lock media -- fix -d 2-parity\n",
+		"SuccessExitStatus=75 65\n",
+	} {
+		if !strings.Contains(string(unit), want) {
+			t.Errorf("the unit has no %q:\n%s", want, unit)
+		}
+	}
+	task.Program = "/tmp/racksail"
+	if _, _, err := task.Unit(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a program elsewhere: %v", err)
 	}
 }

@@ -182,7 +182,10 @@ func TestParityIsAskedForOnce(t *testing.T) {
 	install(t, c, "snapraid")
 	const content = "/mnt/racksail/media.disk1/.snapraid.content"
 	asked, runs := 0, 0
-	m.SetProgram("/usr/bin/flock", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	m.SetProgram("/usr/bin/racksail", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		if len(cmd.Args) == 0 || cmd.Args[0] != "parity-run" {
+			return system.Output{ExitCode: 1}, nil
+		}
 		runs++
 		return system.Output{}, m.Backend().Files.WriteFile(ctx, content, []byte(strings.Repeat("c", runs)), 0o600, system.Owner{})
 	})
@@ -294,7 +297,7 @@ func TestParityConfigurationIsTheAgentsAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	unit, err := m.Backend().Units.ReadUnit(ctx, system.SnapraidUnitName("media", "sync", "service"))
-	if err != nil || !strings.Contains(string(unit), "racksail parity-run media -- sync\n") || !strings.Contains(string(unit), " "+conf+"\n") {
+	if err != nil || !strings.Contains(string(unit), "racksail parity-run --lock media -- sync\n") || !strings.Contains(string(unit), " "+conf+" "+system.ParityStateDir+"\n") {
 		t.Fatalf("the sync service reads %q, %v", unit, err)
 	}
 	if err := CheckWrite(conf); err == nil {
@@ -455,7 +458,7 @@ func TestParityFollowsNoPlantedLink(t *testing.T) {
 		}
 		for key, want := range map[string]string{
 			"BindsTo": units, "After": units, "BindPaths": mounts, "RootDirectory": system.ConfinedRoot,
-			"BindReadOnlyPaths": "/usr -/bin -/lib -/lib64 " + system.SnapraidConfigPath("media"), "ProtectSystem": "strict", "PrivatePIDs": "yes",
+			"BindReadOnlyPaths": "/usr -/bin -/lib -/lib64 " + system.SnapraidConfigPath("media") + " " + system.ParityStateDir, "ProtectSystem": "strict", "PrivatePIDs": "yes",
 		} {
 			if got := unitDirective(unit, key); got != want {
 				t.Errorf("the %s service has %s=%q, want %q", run, key, got, want)
@@ -1143,5 +1146,134 @@ func TestReadPoolFindsWhatCachesHold(t *testing.T) {
 		if _, err := ReadPool.Call(ctx, c, ReadPoolInput{Name: "media", Type: system.PoolParity, Caches: []string{dir}}, CallOptions{}); err == nil {
 			t.Errorf("ReadPool looked through %s", dir)
 		}
+	}
+}
+
+// A disk being rebuilt from parity holds the pool's syncs until its rebuild
+// came to its end: a sync before would give up the parity of the files not
+// rebuilt yet. A rebuild told to stop, as the server shuts down, ends as if
+// it had rebuilt all, so only how its service ended tells it apart.
+func TestParityRebuildHoldsSyncs(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	files := m.Backend().Files
+	mountParityDisks(t, c)
+	install(t, c, "snapraid")
+	parity := ParityInput{
+		Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity"},
+		Content: []string{"/mnt/racksail/media.disk1/.snapraid.content", "/mnt/racksail/media.parity1/.snapraid.content"},
+		Data:    []system.SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}},
+		Sync:    system.Schedule{Every: "daily"}, Scrub: system.Schedule{Every: "weekly"}, ScrubPct: 8, ScrubAge: 10,
+	}
+	if _, err := EnsureParity.Call(ctx, c, parity, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	fixEnds := system.SnapraidStopped
+	var ran []string
+	m.SetProgram("/usr/bin/racksail", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		ran = append(ran, strings.Join(cmd.Args, " "))
+		if slices.Contains(cmd.Args, "fix") {
+			return system.Output{ExitCode: fixEnds}, nil
+		}
+		return system.Output{}, nil
+	})
+	sim.RegisterTransient("racksail-snapraid-media-status-", func(context.Context, *sim.Machine, sim.TransientUnit) (system.Output, error) {
+		return system.Output{Stdout: []byte("No sync is in progress.\nNo error detected.\n")}, nil
+	})
+	t.Cleanup(func() { sim.RegisterTransient("racksail-snapraid-media-status-", nil) })
+	held := func() string {
+		t.Helper()
+		data, err := files.ReadFile(ctx, system.SnapraidRebuildPath("media"), 4096)
+		if errors.Is(err, system.ErrNotFound) {
+			return ""
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names string
+		for _, name := range system.SnapraidHeld(system.ParseSnapraidRebuild(data)) {
+			names += name + "\n"
+		}
+		return names
+	}
+	rebuilt := PoolRunInput{Pool: "media", Run: "sync", Parity: true, Rebuilt: "disk1"}
+
+	// A preview holds nothing.
+	if res, err := HoldForRebuild.Call(ctx, c, RebuildInput{Pool: "media", Disk: "disk1"}, CallOptions{Check: true}); err != nil || !res.Changed || held() != "" {
+		t.Fatalf("a preview of the hold = %+v, %v, holding %q", res, err, held())
+	}
+	if _, err := HoldForRebuild.Call(ctx, c, RebuildInput{Pool: "media", Disk: "disk1"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := StartPoolTask.Call(ctx, c, PoolTaskInput{Pool: "media", Task: "fix", Disk: "disk1"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if held() != "disk1\n" || len(ran) != 1 || ran[0] != "parity-run --lock media -- fix -d disk1" {
+		t.Fatalf("the rebuild ran %q, holding %q", ran, held())
+	}
+	if st, _ := m.Backend().Units.Status(ctx, system.PoolTaskUnit("media", "fix", "disk1")); st.Failed() || st.ExitStatus != system.SnapraidStopped {
+		t.Fatalf("the rebuild told to stop is %s, ending with %d", st.ActiveState, st.ExitStatus)
+	}
+	if r, err := ParityStatus.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{}); err != nil || !slices.Equal(r.Rebuilding, []string{"disk1"}) {
+		t.Fatalf("status = %+v, %v", r, err)
+	}
+	if _, err := StartPoolRun.Call(ctx, c, rebuilt, CallOptions{}); !errors.Is(err, ErrConflict) || held() != "disk1\n" {
+		t.Errorf("the sync after a rebuild told to stop: %v, holding %q", err, held())
+	}
+
+	// One that came to its end lifts the hold, though SnapRAID couldn't give
+	// back all, and the sync after it starts.
+	fixEnds = system.SnapraidPartial
+	if _, err := StartPoolTask.Call(ctx, c, PoolTaskInput{Pool: "media", Task: "fix", Disk: "disk1"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := StartPoolRun.Call(ctx, c, rebuilt, CallOptions{}); err != nil || !res.Changed || held() != "" {
+		t.Fatalf("the sync after the rebuild = %+v, %v, holding %q", res, err, held())
+	}
+	if ran[len(ran)-1] != "parity-run --lock media -- sync" {
+		t.Errorf("ran %q", ran)
+	}
+	if _, err := StartPoolRun.Call(ctx, c, rebuilt, CallOptions{}); err != nil {
+		t.Errorf("a sync after a rebuild whose hold is lifted already: %v", err)
+	}
+
+	// The rebuild of the disk before it doesn't lift the hold of one put
+	// in its place since.
+	if _, err := HoldForRebuild.Call(ctx, c, RebuildInput{Pool: "media", Disk: "disk1"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := StartPoolRun.Call(ctx, c, rebuilt, CallOptions{}); !errors.Is(err, ErrConflict) || held() != "disk1\n" {
+		t.Errorf("the sync after a hold no rebuild followed: %v, holding %q", err, held())
+	}
+
+	// One that failed holds the syncs still.
+	fixEnds = 1
+	if _, err := StartPoolTask.Call(ctx, c, PoolTaskInput{Pool: "media", Task: "fix", Disk: "disk1"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if held() != "disk1\n" {
+		t.Fatalf("holding %q", held())
+	}
+	if _, err := StartPoolRun.Call(ctx, c, rebuilt, CallOptions{}); !errors.Is(err, ErrConflict) {
+		t.Errorf("the sync after a rebuild that failed: %v", err)
+	}
+	// A parity level the pool gives up isn't built any more.
+	if res, err := HoldForRebuild.Call(ctx, c, RebuildInput{Pool: "media", Disk: "2-parity"}, CallOptions{}); err != nil || !res.Changed || held() != "2-parity\ndisk1\n" {
+		t.Fatalf("hold = %+v, %v, holding %q", res, err, held())
+	}
+	if res, err := HoldForRebuild.Call(ctx, c, RebuildInput{Pool: "media", Disk: "2-parity"}, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("holding again = %+v, %v", res, err)
+	}
+	if res, err := ForgetRebuild.Call(ctx, c, RebuildInput{Pool: "media", Disk: "2-parity"}, CallOptions{}); err != nil || !res.Changed || held() != "disk1\n" {
+		t.Errorf("letting go = %+v, %v, holding %q", res, err, held())
+	}
+	for _, in := range []RebuildInput{{Pool: "media", Disk: "../x"}, {Pool: "media", Disk: "7-parity"}, {Pool: "Media", Disk: "disk1"}} {
+		if _, err := HoldForRebuild.Call(ctx, c, in, CallOptions{}); err == nil {
+			t.Errorf("held %+v", in)
+		}
+	}
+	// Without parity, no disk is rebuilt from it.
+	if res, err := RemoveParity.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{}); err != nil || !res.Changed || held() != "" {
+		t.Errorf("removing the parity = %+v, %v, holding %q", res, err, held())
 	}
 }

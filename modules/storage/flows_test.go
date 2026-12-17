@@ -159,11 +159,14 @@ func TestParityBuildThatIsStopped(t *testing.T) {
 	e := newEnv(t, modulestest.Options{})
 	addDisks(t, e.Machine, hdd("sdc", "P0001", 8))
 	runs, stopped := 0, true
-	e.Machine.SetProgram("/usr/bin/flock", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	e.Machine.SetProgram("/usr/bin/racksail", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		if len(cmd.Args) == 0 || cmd.Args[0] != "parity-run" {
+			return system.Output{ExitCode: 1, Stderr: []byte("only parity-run runs here\n")}, nil
+		}
 		if runs++; stopped {
 			return system.Output{ExitCode: system.SnapraidStopped}, nil
 		}
-		return m.Backend().Exec.Run(ctx, system.Command{Path: cmd.Args[1], Args: cmd.Args[2:]})
+		return simulateParityRun(ctx, m, cmd)
 	})
 	media := createPool(t, PoolSpec{Name: "media", Type: TypeParity, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}, {Serial: "P0001", Role: RoleParity}}})
 	e.MustApply(t, changeset.Request{Title: "Media pool", Changes: []changeset.Change{media}})

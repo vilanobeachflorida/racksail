@@ -53962,6 +53962,16 @@
             "format": "int64",
             "type": "integer"
           },
+          "rebuilding": {
+            "description": "The disks being rebuilt from parity, by their SnapRAID names, until whose rebuild has ended the pool's syncs and scrubs don't run",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "scrub": {
             "description": "Whether a scrub runs, or the last one failed",
             "enum": [

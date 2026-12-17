@@ -326,7 +326,7 @@ type PoolTaskInput struct {
 	Pool string `json:"pool" doc:"The pool's name"`
 	// Task is balance or remove, for a Btrfs pool, or fix, for a parity
 	// pool.
-	Task string `json:"task" enum:"balance,remove,fix" doc:"balance converts a Btrfs pool's profiles, remove moves the data off one of its disks and takes it out, fix rebuilds a parity pool's data disk from its parity"`
+	Task string `json:"task" enum:"balance,remove,fix" doc:"balance converts a Btrfs pool's profiles, remove moves the data off one of its disks and takes it out, fix rebuilds a parity pool's disk from its parity"`
 	// Profiles are what a balance converts the pool to, and what a removal
 	// converts back what the pool wrote with fewer copies while it ran
 	// without a disk.
@@ -334,7 +334,7 @@ type PoolTaskInput struct {
 	// Before are what a removal converts the pool to before it takes the
 	// disk out, as one disk's metadata needs dup.
 	Before system.BtrfsProfiles `json:"before,omitzero" doc:"What a removal converts the pool to before it takes the disk out, such as dup metadata for a pool going down to one disk"`
-	Disk   string               `json:"disk,omitempty" doc:"The data disk a fix rebuilds, by its name in the pool"`
+	Disk   string               `json:"disk,omitempty" doc:"What a fix rebuilds, by its SnapRAID name: a data disk's name in the pool, or a parity level such as 2-parity, whose parity it builds anew"`
 	Device string               `json:"device,omitempty" doc:"The disk a removal takes out, by its link under /dev/disk, or missing for those that are gone"`
 }
 
@@ -364,7 +364,10 @@ func fixTask(ctx context.Context, env *Env, t system.PoolTask) (system.PoolTask,
 	}
 	dir, ok := cfg.DataDir(t.Disk)
 	if !ok {
-		return t, ErrNotFound.New("op", "StartPoolTask", "reason", "the pool "+t.Pool+" has no data disk "+t.Disk)
+		dir, ok = cfg.ParityDir(t.Disk)
+	}
+	if !ok {
+		return t, ErrNotFound.New("op", "StartPoolTask", "reason", "the pool "+t.Pool+" has no disk "+t.Disk)
 	}
 	if !slices.Contains(mounted, dir) {
 		return t, ErrConflict.New("op", "StartPoolTask", "reason", "the disk "+t.Disk+" of the pool "+t.Pool+" isn't mounted at "+dir)
@@ -374,12 +377,13 @@ func fixTask(ctx context.Context, env *Env, t system.PoolTask) (system.PoolTask,
 }
 
 // StartPoolTask starts a Btrfs pool's balance or the removal of one of its
-// disks, or the rebuild of a parity pool's data disk, in the background.
+// disks, or the rebuild of a parity pool's disk, in the background.
 var StartPoolTask = Register(Def[PoolTaskInput, Result]{
 	Name:    "StartPoolTask",
 	Summary: "Start a pool's balance, disk removal or rebuild",
 	Description: "Writes the service of a long task, converting a Btrfs pool to other profiles, moving the data off one of its disks and taking it out, " +
-		"or rebuilding a parity pool's data disk from its parity, and starts it in the background. A task that runs already is left to finish.",
+		"or rebuilding a parity pool's disk from its parity, and starts it in the background. A task that runs already is left to finish. " +
+		"The change that puts the disk in the pool holds the pool's syncs and scrubs with HoldForRebuild first, until the sync after the rebuild lifts that.",
 	Effects: func(in PoolTaskInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "start", Target: system.PoolTaskUnit(in.Pool, in.Task, in.Disk)}}
 	},
@@ -403,6 +407,7 @@ var StartPoolTask = Register(Def[PoolTaskInput, Result]{
 				return Result{}, err
 			}
 			t = fix
+			t.Program = system.FindRacksail(ctx, env.System.Files)
 		}
 		_, content, err := t.Unit()
 		if err != nil {
@@ -465,6 +470,11 @@ var RemovePoolServices = Register(Def[PoolNameInput, Result]{
 			return Result{}, err
 		}
 		effects = append(effects, removed...)
+		dropped, err := forgetRebuilds(ctx, env, in.Pool)
+		if err != nil {
+			return Result{}, err
+		}
+		effects = append(effects, dropped...)
 		if len(effects) == 0 {
 			return Unchanged(), nil
 		}

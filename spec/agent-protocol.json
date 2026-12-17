@@ -16703,6 +16703,16 @@
             "format": "int64",
             "type": "integer"
           },
+          "rebuilding": {
+            "description": "The disks being rebuilt from parity, by their SnapRAID names, until whose rebuild has ended the pool's syncs and scrubs don't run",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "scrub": {
             "description": "Whether a scrub runs, or the last one failed",
             "enum": [
@@ -17813,6 +17823,10 @@
             "description": "The pool's name",
             "type": "string"
           },
+          "rebuilt": {
+            "description": "The disk whose rebuild from parity ended well, by its SnapRAID name, whose hold on the pool's syncs goes before the sync starts",
+            "type": "string"
+          },
           "run": {
             "description": "sync a parity pool, scrub a pool, or move a cache's files onto the pool's disks",
             "enum": [
@@ -17966,7 +17980,7 @@
             "type": "string"
           },
           "disk": {
-            "description": "The data disk a fix rebuilds, by its name in the pool",
+            "description": "What a fix rebuilds, by its SnapRAID name: a data disk's name in the pool, or a parity level such as 2-parity, whose parity it builds anew",
             "type": "string"
           },
           "pool": {
@@ -17978,7 +17992,7 @@
             "description": "What a balance converts the pool to, and the profiles a removal leaves the pool with"
           },
           "task": {
-            "description": "balance converts a Btrfs pool's profiles, remove moves the data off one of its disks and takes it out, fix rebuilds a parity pool's data disk from its parity",
+            "description": "balance converts a Btrfs pool's profiles, remove moves the data off one of its disks and takes it out, fix rebuilds a parity pool's disk from its parity",
             "enum": [
               "balance",
               "remove",
@@ -18404,6 +18418,24 @@
         "required": [
           "required",
           "running"
+        ],
+        "type": "object"
+      },
+      "RebuildInput": {
+        "additionalProperties": false,
+        "properties": {
+          "disk": {
+            "description": "The disk, by its SnapRAID name: a data disk's name in the pool, or a parity level such as parity or 2-parity, whose parity is built anew",
+            "type": "string"
+          },
+          "pool": {
+            "description": "The pool's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pool",
+          "disk"
         ],
         "type": "object"
       },
@@ -31795,6 +31827,119 @@
         ]
       }
     },
+    "/v1/ops/ForgetRebuild": {
+      "post": {
+        "description": "Takes a disk out of what the agent notes of a parity pool's rebuilds, without waiting for its rebuild to end, for a disk that leaves the pool: a parity level the pool gives up isn't built any more, and the pool's syncs and scrubs run again once nothing else is held.",
+        "operationId": "ForgetRebuild",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RebuildInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Let go of a parity pool's hold for a disk that leaves it",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/FormatDevice": {
       "post": {
         "operationId": "FormatDevice",
@@ -32804,6 +32949,119 @@
           }
         },
         "summary": "Grow the filesystem on an array",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/HoldForRebuild": {
+      "post": {
+        "description": "Notes, in the agent's state where it lasts across restarts, that a disk of a parity pool is to be rebuilt from its parity, or a parity level built anew. Until the sync after the rebuild lifts the note, the pool's syncs and scrubs end without running: a sync would take the files not rebuilt yet for deleted and give up their parity, the only copy of them left.",
+        "operationId": "HoldForRebuild",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RebuildInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Hold a parity pool's syncs for a disk's rebuild",
         "tags": [
           "core"
         ]
@@ -35963,7 +36221,7 @@
     },
     "/v1/ops/ParityStatus": {
       "post": {
-        "description": "Says whether a parity pool's sync or scrub runs or last failed, whether its parity covers every file, and how much of it was checked and when.",
+        "description": "Says whether a parity pool's sync or scrub runs or last failed, whether its parity covers every file, how much of it was checked and when, and which of its disks are held for a rebuild from parity.",
         "operationId": "ParityStatus",
         "parameters": [
           {
@@ -38889,7 +39147,7 @@
     },
     "/v1/ops/RemoveParity": {
       "post": {
-        "description": "Stops and removes a parity pool's sync and scrub services and timers and its SnapRAID configuration. What is on the disks stays.",
+        "description": "Stops and removes a parity pool's sync and scrub services and timers, its SnapRAID configuration and what the agent notes of its disks' rebuilds. What is on the disks stays.",
         "operationId": "RemoveParity",
         "parameters": [
           {
@@ -42272,7 +42530,7 @@
     },
     "/v1/ops/StartPoolRun": {
       "post": {
-        "description": "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing, and neither does asking for the sync that builds a pool's parity once that was built.",
+        "description": "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing, and neither does asking for the sync that builds a pool's parity once that was built. The sync after a disk's rebuild from parity first lifts the rebuild's hold on the pool's syncs, once the rebuild has ended well since the server started.",
         "operationId": "StartPoolRun",
         "parameters": [
           {
@@ -42385,7 +42643,7 @@
     },
     "/v1/ops/StartPoolTask": {
       "post": {
-        "description": "Writes the service of a long task, converting a Btrfs pool to other profiles, moving the data off one of its disks and taking it out, or rebuilding a parity pool's data disk from its parity, and starts it in the background. A task that runs already is left to finish.",
+        "description": "Writes the service of a long task, converting a Btrfs pool to other profiles, moving the data off one of its disks and taking it out, or rebuilding a parity pool's disk from its parity, and starts it in the background. A task that runs already is left to finish. The change that puts the disk in the pool holds the pool's syncs and scrubs with HoldForRebuild first, until the sync after the rebuild lifts that.",
         "operationId": "StartPoolTask",
         "parameters": [
           {

@@ -376,14 +376,14 @@ After=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/local/bin/racksail parity-run media -- scrub --plan 8 --older-than 10
+ExecStart=/usr/local/bin/racksail parity-run --lock media -- scrub --plan 8 --older-than 10
 Nice=19
 IOSchedulingClass=idle
 RuntimeDirectory=racksail-snapraid racksail-snapraid/root
 RuntimeDirectoryPreserve=yes
 RootDirectory=/run/racksail-snapraid/root
 MountAPIVFS=yes
-BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf
+BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf /var/lib/racksail-agent/parity
 BindPaths=/mnt/racksail/media.disk1 /mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2
 InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
 ReadOnlyPaths=+/dev
@@ -406,7 +406,7 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 NoNewPrivileges=yes
 Environment=HOME=/root
-SuccessExitStatus=75
+SuccessExitStatus=75 65
 TimeoutStopSec=15min
 
 ### racksail-snapraid-media-scrub.timer
@@ -429,14 +429,14 @@ After=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/local/bin/racksail parity-run media -- sync
+ExecStart=/usr/local/bin/racksail parity-run --lock media -- sync
 Nice=19
 IOSchedulingClass=idle
 RuntimeDirectory=racksail-snapraid racksail-snapraid/root
 RuntimeDirectoryPreserve=yes
 RootDirectory=/run/racksail-snapraid/root
 MountAPIVFS=yes
-BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf
+BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf /var/lib/racksail-agent/parity
 BindPaths=/mnt/racksail/media.disk1 /mnt/racksail/media.disk2 /mnt/racksail/media.parity1 /mnt/racksail/media.parity2
 InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
 ReadOnlyPaths=+/dev
@@ -459,7 +459,7 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 NoNewPrivileges=yes
 Environment=HOME=/root
-SuccessExitStatus=75
+SuccessExitStatus=75 65
 TimeoutStopSec=15min
 
 ### racksail-snapraid-media-sync.timer

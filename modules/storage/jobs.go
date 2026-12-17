@@ -224,7 +224,9 @@ func (m *Module) burnInVerdict(ctx context.Context, args burnInArgs, res BurnInR
 	return res, nil
 }
 
-// replaceArgs are a replacement job's.
+// replaceArgs are a replacement job's, and those of the job that builds
+// a parity level a disk added to a parity pool brings, or that follows a
+// rebuild no job followed, which name no old disk.
 type replaceArgs struct {
 	Pool   store.ID `json:"pool"`
 	Serial string   `json:"serial"`
@@ -240,13 +242,21 @@ func (m *Module) startReplaceJob(ctx context.Context, obj *store.Object[PoolSpec
 		return "", errors.New("storage: the module isn't started")
 	}
 	actor, _ := auth.ActorFrom(ctx)
-	job, err := svc.Jobs.Enqueue(ctx, JobReplace, args, jobs.Options{
-		Title: "Rebuild the pool " + obj.Spec.Name + " onto " + args.With, Actor: actor, Resource: obj.ID,
-	})
+	title := "Rebuild the pool " + obj.Spec.Name + " onto " + args.With
+	if buildsParity(obj.Spec, args.With) {
+		title = "Build the parity of the pool " + obj.Spec.Name + " on " + args.With
+	}
+	job, err := svc.Jobs.Enqueue(ctx, JobReplace, args, jobs.Options{Title: title, Actor: actor, Resource: obj.ID})
 	if err != nil {
 		return "", err
 	}
 	return job.ID, nil
+}
+
+// buildsParity reports whether the disk a job rebuilds is a parity pool's
+// parity disk, whose parity is built from the data.
+func buildsParity(s PoolSpec, serial string) bool {
+	return s.Type == TypeParity && slices.ContainsFunc(s.Disks, func(d PoolDisk) bool { return d.Serial == serial && d.Role == RoleParity })
 }
 
 // removeArgs are a removal job's.
@@ -513,11 +523,11 @@ func (m *Module) runReplace(ctx context.Context, job *jobs.Job, raw json.RawMess
 	if svc == nil {
 		return nil, errors.New("storage: the module isn't started")
 	}
+	var run rebuildRun
 	fail := func(err error) (any, error) {
-		m.publishRebuild(ctx, args, job.ID, err)
+		m.publishRebuild(ctx, args, job.ID, false, err)
 		return nil, err
 	}
-	started := false
 	var look removalLook
 	for {
 		obj, err := Pool.Get(ctx, svc.Store, args.Pool)
@@ -551,11 +561,11 @@ func (m *Module) runReplace(ctx context.Context, job *jobs.Job, raw json.RawMess
 				}
 			}
 		default:
-			state, _, err := m.readPool(ctx, svc, obj)
+			state, ms, err := m.readPool(ctx, svc, obj)
 			if err != nil {
 				return fail(err)
 			}
-			if done, progress, message, err = m.rebuildStep(ctx, svc, obj, disk, state, &started); err != nil {
+			if done, progress, message, err = m.rebuildStep(ctx, svc, obj, ms, disk, state, &run); err != nil {
 				return fail(err)
 			}
 			// A ZFS pool whose disks are encrypted keeps the old disk in its
@@ -574,8 +584,8 @@ func (m *Module) runReplace(ctx context.Context, job *jobs.Job, raw json.RawMess
 				}
 			}
 			m.enqueue(args.Pool, "rebuilt")
-			m.publishRebuild(ctx, args, job.ID, nil)
-			return RebuildEvent{Pool: obj.Spec.Name, Serial: args.Serial, With: args.With, Job: job.ID}, nil
+			m.publishRebuild(ctx, args, job.ID, run.fix.partial, nil)
+			return RebuildEvent{Pool: obj.Spec.Name, Serial: args.Serial, With: args.With, Job: job.ID, Unrecovered: run.fix.partial}, nil
 		}
 		if err := wait(ctx); err != nil {
 			return nil, err
@@ -583,9 +593,141 @@ func (m *Module) runReplace(ctx context.Context, job *jobs.Job, raw json.RawMess
 	}
 }
 
+// rebuildRun is what a replacement's job knows of the runs it started on
+// a parity pool since it last started itself.
+type rebuildRun struct {
+	fix, sync parityRun
+}
+
+// parityRun is one of the runs a replacement's job starts: the disk's
+// rebuild, or the sync after it.
+type parityRun struct {
+	// started says the job started it, or found it running, and before
+	// is when its unit last ended before that, so the job tells the run
+	// it started from earlier ones.
+	started bool
+	before  time.Time
+	// waited counts the looks since the job started it, or since it was
+	// told to stop.
+	waited  int
+	stopped bool
+	// partial says a rebuild came to its end without giving back all.
+	partial bool
+}
+
+// Looks a parity run is given. One told to stop, as the server shuts
+// down, starts again a minute later, by then from the next boot if it
+// was that; one started that neither runs nor ended two minutes later is
+// started again.
+const (
+	stoppedLooks = 4
+	queuedLooks  = 8
+)
+
+// follow says what became of a run the job started, by its unit: whether
+// it runs, ended well, was told to stop and is due to start again, or
+// failed. A run that isn't the job's, or that is due, is to be started.
+func (r *parityRun) follow(u system.UnitState) (running, ended, start bool, failed bool) {
+	switch {
+	case u.Active() || u.ActiveState == "activating":
+		r.started, r.waited, r.stopped = true, 0, false
+		return true, false, false, false
+	case !r.started:
+		return false, false, true, false
+	case r.stopped:
+		r.waited++
+		return false, false, r.waited >= stoppedLooks, false
+	case u.FinishedAt.Equal(r.before):
+		r.waited++
+		return false, false, r.waited >= queuedLooks, false
+	case u.Failed():
+		return false, false, false, true
+	case u.ExitStatus == system.SnapraidStopped:
+		r.stopped, r.waited = true, 0
+		return false, false, false, false
+	case u.ExitStatus == system.SnapraidPartial:
+		r.partial = true
+		return false, true, false, false
+	}
+	return false, u.ExitStatus == 0, false, false
+}
+
+// begin notes that the job starts the run now.
+func (r *parityRun) begin(u system.UnitState) {
+	*r = parityRun{started: true, before: u.FinishedAt}
+}
+
+// snapraidName is what SnapRAID calls a disk of a parity pool: a data
+// disk its slot, and a parity disk its level, by its place among the
+// pool's parity disks, in which planUpdate gives SnapRAID their files.
+func snapraidName(disks []PoolDisk, slot string) string {
+	level := 0
+	for _, d := range disks {
+		if d.Role != RoleParity {
+			if d.Slot == slot {
+				return slot
+			}
+			continue
+		}
+		if d.Slot == slot {
+			return system.SnapraidParityLevel(level)
+		}
+		level++
+	}
+	return ""
+}
+
+// heldDisk is the serial of the disk of a parity pool whose rebuild holds
+// the pool's syncs under SnapRAID's name, or "".
+func heldDisk(disks []PoolDisk, name string) string {
+	for _, d := range disks {
+		if snapraidName(disks, d.Slot) == name {
+			return d.Serial
+		}
+	}
+	return ""
+}
+
+// followRebuilds gives a job to each disk of a parity pool whose rebuild
+// holds the pool's syncs and that no job ever followed, as when the
+// panel's database came back from a backup without it: until its rebuild
+// came to its end, the pool's parity isn't brought up to date. Only a disk
+// held before the reconcile began gets one, so one the change at hand
+// holds gets the job that change starts. One whose job failed or was
+// canceled waits for someone to retry it.
+func (m *Module) followRebuilds(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus], held []string) {
+	svc := m.services()
+	if svc == nil || svc.Jobs == nil || obj.Status.Parity == nil {
+		return
+	}
+	var list []*jobs.Job
+	for _, name := range held {
+		serial := heldDisk(obj.Spec.Disks, name)
+		if serial == "" || !slices.Contains(obj.Status.Parity.Rebuilding, name) {
+			continue
+		}
+		if list == nil {
+			var err error
+			if list, _, err = svc.Jobs.List(ctx, jobs.Filter{Type: JobReplace, Resource: obj.ID, Limit: 500}); err != nil {
+				svc.Log.Warn("listing a pool's rebuilds", "pool", obj.ID, "error", err)
+				return
+			}
+		}
+		if slices.ContainsFunc(list, func(j *jobs.Job) bool {
+			var args replaceArgs
+			return json.Unmarshal(j.Args, &args) == nil && args.With == serial
+		}) {
+			continue
+		}
+		if _, err := m.startReplaceJob(ctx, obj, replaceArgs{Pool: obj.ID, With: serial}); err != nil {
+			svc.Log.Warn("following a pool's rebuild", "pool", obj.ID, "disk", serial, "error", err)
+		}
+	}
+}
+
 // rebuildStep looks at a rebuild once: whether it is done, how far it got,
 // and for a parity pool starts the rebuild and the sync after it.
-func (m *Module) rebuildStep(ctx context.Context, svc *modules.Services, obj *store.Object[PoolSpec, PoolStatus], disk PoolDisk, state agent.PoolState, started *bool) (bool, float64, string, error) {
+func (m *Module) rebuildStep(ctx context.Context, svc *modules.Services, obj *store.Object[PoolSpec, PoolStatus], ms []member, disk PoolDisk, state agent.PoolState, run *rebuildRun) (bool, float64, string, error) {
 	s := obj.Spec
 	unit := func(name string) (system.UnitState, bool) {
 		i := slices.IndexFunc(state.Units, func(u system.UnitState) bool { return u.Name == name })
@@ -623,60 +765,125 @@ func (m *Module) rebuildStep(ctx context.Context, svc *modules.Services, obj *st
 		return true, 100, "The data is off the old disk", nil
 	}
 	// A parity pool: the reconcile formats and mounts the new disk, then
-	// a data disk's files are rebuilt from parity, and parity is synced.
+	// a data disk's files are rebuilt from parity, or a parity disk's
+	// parity from the data, and parity is synced. What the agent notes of
+	// the rebuild, from the change that put the disk in, holds the pool's
+	// syncs and scrubs until the rebuild ended well: one told to stop ends
+	// as if it had finished, and a sync after it would give up the parity
+	// of the files not rebuilt yet.
 	mount := poolMount(memberMountName(s.Name, disk.Slot))
 	if !slices.ContainsFunc(state.MemberUsage, func(u system.FSUsage) bool { return u.Mount == mount }) {
 		m.enqueue(obj.ID, "new disk")
 		return false, 5, "Formatting and mounting the new disk", nil
 	}
-	if disk.Role == RoleData {
-		fix := system.PoolTaskUnit(s.Name, "fix", disk.Slot)
-		u, ok := unit(fix)
+	name := snapraidName(obj.Spec.Disks, disk.Slot)
+	if name == "" {
+		return false, 0, "", fmt.Errorf("the pool %s has no disk %s", s.Name, disk.Slot)
+	}
+	if state.Parity == nil {
+		return false, 5, "Waiting for the pool's parity", nil
+	}
+	fixUnit, _ := unit(system.PoolTaskUnit(s.Name, "fix", name))
+	what := "Rebuilding the disk's files from parity"
+	if disk.Role == RoleParity {
+		what = "Building the parity on the new disk"
+	}
+	if slices.Contains(state.Parity.Rebuilding, name) {
+		u := fixUnit
+		running, ended, start, failed := run.fix.follow(u)
 		switch {
-		case !*started && (!ok || !u.Active()):
-			if _, err := agent.StartPoolTask.Call(ctx, svc.Agent, agent.PoolTaskInput{Pool: s.Name, Task: "fix", Disk: disk.Slot}, agent.CallOptions{Owner: obj.ID}); err != nil {
+		case running:
+			return false, 40, what, nil
+		case failed:
+			return false, 0, "", ErrRunFailed.New("run", what)
+		case ended:
+			sync, _ := unit(system.SnapraidUnitName(s.Name, "sync", "service"))
+			if _, err := agent.StartPoolRun.Call(ctx, svc.Agent, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true, Rebuilt: name}, agent.CallOptions{Owner: obj.ID}); err != nil {
 				return false, 0, "", err
 			}
-			*started = true
-			return false, 10, "Rebuilding the disk's files from parity", nil
-		case ok && (u.Active() || u.ActiveState == "activating"):
-			*started = true
-			return false, 40, "Rebuilding the disk's files from parity", nil
-		case ok && u.Failed():
-			return false, 0, "", ErrRunFailed.New("run", "Rebuilding the disk's files from parity")
+			run.sync.begin(sync)
+			return false, 70, "Bringing the parity up to date", nil
+		case start:
+			if !run.fix.started {
+				// A rebuild that came to its end before the job started,
+				// as before the panel restarted, isn't run again: the
+				// agent lifts the hold for one since the hold began.
+				sync, _ := unit(system.SnapraidUnitName(s.Name, "sync", "service"))
+				_, err := agent.StartPoolRun.Call(ctx, svc.Agent, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true, Rebuilt: name}, agent.CallOptions{Owner: obj.ID})
+				if err == nil {
+					run.fix.partial = u.ExitStatus == system.SnapraidPartial
+					run.sync.begin(sync)
+					return false, 70, "Bringing the parity up to date", nil
+				}
+				if !agent.ErrConflict.Is(err) {
+					return false, 0, "", err
+				}
+			}
+			run.fix.begin(u)
+			if _, err := agent.StartPoolTask.Call(ctx, svc.Agent, agent.PoolTaskInput{Pool: s.Name, Task: "fix", Disk: name}, agent.CallOptions{Owner: obj.ID}); err != nil {
+				return false, 0, "", err
+			}
+			return false, 10, what, nil
+		case run.fix.stopped:
+			return false, 30, what + ": it was stopped, and goes on in a minute", nil
 		}
+		return false, 10, what, nil
 	}
-	sync := system.SnapraidUnitName(s.Name, "sync", "service")
-	u, ok := unit(sync)
+	// The rebuild ended well, so the job lifted its hold; a sync that runs
+	// now began after that, and one that ended well brought the parity up
+	// to date but for files that changed while it ran, which on a pool in
+	// use is any night's business.
+	if fixUnit.Active() || fixUnit.ActiveState == "activating" {
+		// A rebuild started before rebuilds held the pool's syncs.
+		return false, 40, what, nil
+	}
+	u, _ := unit(system.SnapraidUnitName(s.Name, "sync", "service"))
+	running, ended, start, failed := run.sync.follow(u)
 	switch {
-	case ok && (u.Active() || u.ActiveState == "activating"):
+	case running:
 		return false, 80, "Bringing the parity up to date", nil
-	case ok && u.Failed():
+	case failed:
 		return false, 0, "", ErrRunFailed.New("run", "The parity sync")
-	case state.Parity != nil && state.Parity.Synced:
+	case ended && run.fix.partial:
+		return true, 100, "The pool is whole again, but for files the parity couldn't give back in full, which now end in .unrecoverable", nil
+	case ended:
 		return true, 100, "The pool is whole again", nil
-	}
-	if _, err := agent.StartPoolRun.Call(ctx, svc.Agent, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true}, agent.CallOptions{Owner: obj.ID}); err != nil {
-		return false, 0, "", err
+	case start:
+		run.sync.begin(u)
+		if _, err := agent.StartPoolRun.Call(ctx, svc.Agent, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true}, agent.CallOptions{Owner: obj.ID}); err != nil {
+			return false, 0, "", err
+		}
+		return false, 70, "Bringing the parity up to date", nil
+	case run.sync.stopped:
+		return false, 75, "Bringing the parity up to date: the sync was stopped, and goes on in a minute", nil
 	}
 	return false, 70, "Bringing the parity up to date", nil
 }
 
-func (m *Module) publishRebuild(ctx context.Context, args replaceArgs, job store.ID, failure error) {
+func (m *Module) publishRebuild(ctx context.Context, args replaceArgs, job store.ID, unrecovered bool, failure error) {
 	svc := m.services()
 	if svc == nil || svc.Events == nil {
 		return
 	}
-	name := string(args.Pool)
+	name, parity := string(args.Pool), false
 	if obj, err := Pool.Get(ctx, svc.Store, args.Pool); err == nil {
-		name = obj.Spec.Name
+		name, parity = obj.Spec.Name, buildsParity(obj.Spec, args.With)
 	}
-	ev := RebuildEvent{Pool: name, Serial: args.Serial, With: args.With, Job: job}
+	ev := RebuildEvent{Pool: name, Serial: args.Serial, With: args.With, Job: job, Unrecovered: unrecovered}
 	e := events.Event{Subject: args.Pool, Kind: Pool.Name(), Scope: store.ServerScope(), Job: job}
-	if failure != nil {
+	switch {
+	case failure != nil && parity:
+		ev.Reason = failure.Error()
+		e.Type, e.Severity, e.Message = EventPoolRebuildFailed, events.SeverityError, "Building the parity of the pool "+name+" on "+args.With+" failed: "+ev.Reason
+	case failure != nil:
 		ev.Reason = failure.Error()
 		e.Type, e.Severity, e.Message = EventPoolRebuildFailed, events.SeverityError, "Rebuilding the pool "+name+" onto "+args.With+" failed: "+ev.Reason
-	} else {
+	case parity:
+		e.Type, e.Severity, e.Message = EventPoolRebuilt, events.SeverityInfo, "The parity of the pool "+name+" on "+args.With+" is built."
+	case unrecovered:
+		e.Type, e.Severity, e.Message = EventPoolRebuilt, events.SeverityWarning, "The pool "+name+" is rebuilt onto "+args.With+
+			", but for files the parity couldn't give back in full: they now end in .unrecoverable. The rebuild's log names their blocks."
+	default:
 		e.Type, e.Severity, e.Message = EventPoolRebuilt, events.SeverityInfo, "The pool "+name+" is rebuilt onto "+args.With+"."
 	}
 	e.Data, _ = json.Marshal(ev)
