@@ -3,7 +3,7 @@ kind: app
 id: jackett
 name: Jackett
 # renovate: datasource=docker depName=ghcr.io/linuxserver/jackett
-version: "0.25.126"
+version: "0.25.204"
 summary: Lets apps such as Radarr and Sonarr search torrent trackers they have no support for.
 description: >-
   Jackett stands between your apps and torrent trackers: Radarr, Sonarr and the like ask it in the one way
@@ -42,8 +42,8 @@ resources:
       name: jackett
       description: Jackett tracker search
       # renovate: datasource=docker depName=ghcr.io/linuxserver/jackett
-      image: ghcr.io/linuxserver/jackett:0.25.126
-      digest: sha256:47b6a80c296ab13612541235d5ca44c38d40679804885a787365e0e326d2c090
+      image: ghcr.io/linuxserver/jackett:0.25.204
+      digest: sha256:30d9dcb333187ad8732ca59c8529be28a0ce9c97a57a33eb55de2358596949a4
       updates: {policy: manual}
       env:
         TZ: "${inputs.timezone}"
