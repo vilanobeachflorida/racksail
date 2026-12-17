@@ -102,7 +102,7 @@ var (
 	denoLines = []Line{{Version: "2", Patch: "2.9.9", Default: true}}
 	uvLines   = []Line{{Version: "0.13", Patch: "0.13.15", Default: true}}
 	// Composer 2.2 is the long-term line for PHP older than 7.2.5.
-	composerLines = []Line{{Version: "2.2", Patch: "2.2.34", EOL: "2026-12-31"}, {Version: "2", Patch: "2.10.3", Default: true}}
+	composerLines = []Line{{Version: "2.2", Patch: "2.2.34", EOL: "2026-12-31"}, {Version: "2", Patch: "2.11.4", Default: true}}
 	wpcliLines    = []Line{{Version: "2", Patch: "2.12.0", Default: true}}
 	debianLines   = []Line{{Version: "debian", Default: true}}
 )
@@ -267,7 +267,7 @@ type pinnedFile struct {
 // release.
 var pinnedFiles = map[string]map[string]pinnedFile{
 	RuntimeComposer: {
-		"2.10.3": {url: "https://getcomposer.org/download/2.10.3/composer.phar", size: 3642137, sha256: "7a2d379d5b8ffdaa028580ef26494c36d2feef4b178d3dd1473a4dbc5e17c8d6", name: "composer.phar"},
+		"2.11.4": {url: "https://getcomposer.org/download/2.11.4/composer.phar", size: 3846884, sha256: "564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de", name: "composer.phar"},
 		"2.2.34": {url: "https://getcomposer.org/download/2.2.34/composer.phar", size: 2440934, sha256: "8ccdb1cb7916d8e383802388065308e2f3360f0d94f96490d1eb7a4b603fd3ef", name: "composer.phar"},
 	},
 	RuntimeWPCLI: {
