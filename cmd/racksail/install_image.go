@@ -536,6 +536,7 @@ func terminalInstall(cmd *cobra.Command, b *system.Backend, source string, simul
 		Depth:   theme.DetectColorDepth(os.Getenv),
 		Shell:   s.Shell,
 		Browser: browserMode(env, simulated),
+		Screen:  terminalOf(cmd.OutOrStdout()),
 	}
 	if load, reset := consolePalette(os.Getenv, opts.Palette, opts.Depth); load != "" {
 		_, _ = io.WriteString(cmd.OutOrStdout(), load)

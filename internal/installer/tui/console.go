@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -53,6 +54,8 @@ type ConsoleOptions struct {
 	// Locale is the installed system's, such as de-DE, which the console
 	// speaks; English when empty.
 	Locale string
+	// Screen is the terminal the console is on, as the installer's.
+	Screen *os.File
 }
 
 // consoleState is the console's part of the model.
@@ -81,7 +84,7 @@ func NewConsole(ctx context.Context, env ConsoleEnv, opts ConsoleOptions) *Model
 	if opts.Confirm <= 0 {
 		opts.Confirm = time.Minute
 	}
-	m := &Model{ctx: ctx, opts: Options{Version: opts.Version}, st: styles{pal: opts.Palette.Effective(), depth: opts.Depth}}
+	m := &Model{ctx: ctx, opts: Options{Version: opts.Version}, st: styles{pal: opts.Palette.Effective(), depth: opts.Depth}, screen: opts.Screen, blocks: opts.Screen == nil}
 	m.con = &consoleState{env: env, opts: opts}
 	m.cur = &statusScreen{}
 	return m
@@ -190,18 +193,24 @@ func (s *statusScreen) view(m *Model) string {
 		return m.t("installer.console.reading") + "\n"
 	}
 	st := m.con.status
+	// On a screen that can't draw the code or the mark, the text has all of
+	// its width.
 	var left []string
-	leftWidth := 16
-	if len(st.PanelURLs) > 0 {
+	leftWidth, scan := 0, false
+	if m.blocks && len(st.PanelURLs) > 0 {
 		if code, err := installer.QRCode(st.PanelURLs[0]); err == nil {
-			left = strings.Split(strings.TrimRight(code, "\n"), "\n")
-			leftWidth = utf8.RuneCountInString(left[0])
+			left, scan = strings.Split(strings.TrimRight(code, "\n"), "\n"), true
+			leftWidth = utf8.RuneCountInString(left[0]) + 3
+			for i, l := range left {
+				left[i] = m.st.code(l)
+			}
 		}
 	}
-	if left == nil {
+	if m.blocks && !scan {
 		left = strings.Split(strings.TrimRight(m.st.pal.Mark(theme.MarkSmall, m.st.depth), "\n"), "\n")
+		leftWidth = theme.MarkWidth(theme.MarkSmall) + 3
 	}
-	textWidth := 80 - leftWidth - 3
+	textWidth := 80 - leftWidth
 	// Sentences are broken into lines before they are painted, so a color
 	// never runs into the code beside them, whatever the language.
 	lines := func(paint func(string) string, text string) []string {
@@ -229,8 +238,10 @@ func (s *statusScreen) view(m *Model) string {
 		for _, u := range st.PanelURLs[1:min(len(st.PanelURLs), 3)] {
 			right = append(right, m.st.dim(u))
 		}
-		right = append(right, "")
-		right = append(right, lines(plain, m.t("installer.console.scan"))...)
+		if scan {
+			right = append(right, "")
+			right = append(right, lines(plain, m.t("installer.console.scan"))...)
+		}
 	} else {
 		right = append(right, lines(m.st.warning, m.t("installer.console.no_address"))...)
 	}
@@ -277,7 +288,7 @@ func (s *statusScreen) view(m *Model) string {
 		if i < len(wrapped) {
 			r = wrapped[i]
 		}
-		b.WriteString(l + "   " + r + "\n")
+		b.WriteString(l + r + "\n")
 	}
 	if u := m.con.uplink; u != nil {
 		b.WriteString("\n" + m.st.warning(wrap("! "+uplinkWaiting(w, u), 78)) + "\n")
@@ -682,7 +693,6 @@ type panelResetScreen struct {
 	status string
 	busy   bool
 	link   string
-	qr     string
 }
 
 func newPanelResetScreen(m *Model) *panelResetScreen {
@@ -718,9 +728,6 @@ func (s *panelResetScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 			return nil, nil
 		}
 		s.link = msg.resp.Link
-		if code, err := installer.QRCode(s.link); err == nil && strings.Count(code, "\n") <= 14 {
-			s.qr = code
-		}
 		s.status = m.t("installer.console.link_expires", "expires", msg.resp.ExpiresAt.Local())
 		return nil, nil
 	case tea.KeyMsg:
@@ -752,11 +759,28 @@ func (s *panelResetScreen) update(m *Model, msg tea.Msg) (screen, tea.Cmd) {
 
 func (s *panelResetScreen) view(m *Model) string {
 	if s.link != "" {
-		out := m.t("installer.console.reset_link") + "\n\n  " + m.st.accent(s.link) + "\n\n"
-		if s.qr != "" {
-			out += s.qr
+		// A long link takes a second line rather than losing its end.
+		var link string
+		for rest := s.link; rest != ""; {
+			n := min(len(rest), 76)
+			link += "  " + m.st.accent(rest[:n]) + "\n"
+			rest = rest[n:]
 		}
-		return out + s.status + "\n"
+		text := m.t("installer.console.reset_link") + "\n\n" + link + "\n" + s.status + "\n"
+		if !m.blocks {
+			return text
+		}
+		code, err := installer.QRCode(s.link)
+		// The header takes two lines, and the keys and the space above them
+		// two more.
+		if err != nil || strings.Count(text, "\n")+strings.Count(code, "\n")+5 > m.height {
+			return text
+		}
+		out := m.t("installer.console.reset_link_scan") + "\n\n" + link + "\n"
+		for l := range strings.Lines(code) {
+			out += m.st.code(strings.TrimSuffix(l, "\n")) + "\n"
+		}
+		return out + "\n" + s.status + "\n"
 	}
 	out := wrap(m.t("installer.console.reset_intro"), 76) + "\n\n" + s.form.view(m.st)
 	if s.status != "" {

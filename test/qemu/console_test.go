@@ -59,6 +59,46 @@ func TestParseScreen(t *testing.T) {
 	}
 }
 
+// The status screen's code has to be the one of the address beside it, in
+// characters the screen's font has.
+func TestCheckCode(t *testing.T) {
+	const address = "https://203.0.113.10:8443"
+	code, err := installer.QRCode(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(code, "\n"), "\n")
+	lines[0] += "   " + statusScreenText + ":"
+	lines[1] += "   " + address
+	screen := "Racksail 1.2.3\n\n" + strings.Join(lines, "\n") + "\n\nEnter menu for admins\n"
+	font := parseFont("0x2c\tU+002c\n0xdb\tU+2588\n0x1a\tU+2580 U+2584\n")
+	if !font[','] || !font['█'] || !font['▄'] || len(font) != 4 {
+		t.Fatalf("the font has %v", font)
+	}
+	for c := ' '; c <= '~'; c++ {
+		font[c] = true
+	}
+	if err := checkCode(screen, font); err != nil {
+		t.Error(err)
+	}
+	delete(font, '▀')
+	if err := checkCode(screen, font); err == nil || !strings.Contains(err.Error(), "U+2580") {
+		t.Errorf("with a font that lacks half blocks: %v", err)
+	}
+	font['▀'] = true
+	for name, other := range map[string]string{
+		"another address":    strings.Replace(screen, address, "https://203.0.113.11:8443", 1),
+		"a damaged code":     strings.Replace(screen, "▄", "█", 1),
+		"no code":            "Racksail 1.2.3\n\n" + statusScreenText + ":\n" + address + "\n",
+		"no status":          "web1 login: \n",
+		"nothing below that": statusScreenText,
+	} {
+		if err := checkCode(other, font); err == nil {
+			t.Errorf("%s passes", name)
+		}
+	}
+}
+
 // The harness stops at every line after which the installer image waits for
 // someone at the console, as the installer says it.
 func TestWatchSerialStopsAtEveryWait(t *testing.T) {

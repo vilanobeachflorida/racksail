@@ -64,24 +64,24 @@ func gatherStatus(cmd *cobra.Command, b *system.Backend, configPath string) (con
 // consoleScreen draws the status screen as text, for --once and terminals
 // without a keyboard: the QR code of the panel's first address beside
 // nothing else, so it stays large enough to scan, then the status as the
-// login message shows it.
-func consoleScreen(s consoleStatus) string {
+// login message shows it. code is whether the screen can draw the QR code.
+func consoleScreen(s consoleStatus, code bool) string {
 	w := s.Words
 	var b strings.Builder
 	b.WriteString(w.T("installer.header.console") + "\n\n")
-	open, code := "installer.console.open_url", "installer.console.setup_code_there"
+	open, setup := "installer.console.open_url", "installer.console.setup_code_there"
 	if s.Waiting != nil {
-		open, code = "installer.console.open_url_waiting", "installer.console.waiting_code"
+		open, setup = "installer.console.open_url_waiting", "installer.console.waiting_code"
 	}
 	if len(s.PanelURLs) > 0 {
 		b.WriteString(w.T(open, "url", s.PanelURLs[0]) + "\n\n")
-		if code, err := installer.QRCode(s.PanelURLs[0]); err == nil {
-			b.WriteString(code)
+		if drawn, err := installer.QRCode(s.PanelURLs[0]); err == nil && code {
+			b.WriteString(drawn)
 			b.WriteString("\n")
 		}
 	}
 	if s.Code != "" {
-		b.WriteString(w.T(code) + "\n\n    " + s.Code + "\n\n")
+		b.WriteString(w.T(setup) + "\n\n    " + s.Code + "\n\n")
 	}
 	b.WriteString(s.Render(w))
 	b.WriteString("\n" + w.T("installer.console.updates_itself") + "\n")
@@ -102,6 +102,13 @@ func consoleMenu(b *system.Backend, configPath string) (*installer.Console, erro
 		Backend: b, Client: client, Runtime: client.Runtime(), StateDir: cfg.Paths.State, Version: updates.Build().Version, Listen: cfg.Panel.Listen,
 		Requests: installer.Requests{Dir: filepath.Join(cfg.Paths.State, installer.RequestsDir)}, Cmdline: addons.ReadCmdline(),
 	}, nil
+}
+
+// terminalOf is the file a command writes to, or nil when it writes
+// elsewhere.
+func terminalOf(out io.Writer) *os.File {
+	f, _ := out.(*os.File)
+	return f
 }
 
 func newConsoleCommand() *cobra.Command {
@@ -145,7 +152,7 @@ func newConsoleCommand() *cobra.Command {
 				}
 				opts := tui.ConsoleOptions{
 					Version: updates.Build().Version, Palette: theme.Default().Console, Depth: theme.DetectColorDepth(os.Getenv), Every: every,
-					Locale: installer.SystemLocale(cmd.Context(), b),
+					Locale: installer.SystemLocale(cmd.Context(), b), Screen: terminalOf(out),
 				}
 				started(cmd.Context())
 				return tui.RunConsole(cmd.Context(), con, opts, tea.WithInput(cmd.InOrStdin()), tea.WithOutput(out))
@@ -156,12 +163,13 @@ func newConsoleCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				screen := consoleScreen(s, tui.CompleteFont(terminalOf(out)))
 				if once {
-					_, err := io.WriteString(out, consoleScreen(s))
+					_, err := io.WriteString(out, screen)
 					return err
 				}
 				// Clear the screen and draw from its top left corner.
-				if _, err := io.WriteString(out, "\x1b[H\x1b[2J"+consoleScreen(s)); err != nil {
+				if _, err := io.WriteString(out, "\x1b[H\x1b[2J"+screen); err != nil {
 					return err
 				}
 				select {

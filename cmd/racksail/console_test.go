@@ -17,16 +17,20 @@ func TestConsoleAndMotd(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := consoleStatus{Code: "4KQ7-M2XD"}
-	if screen := consoleScreen(s); !strings.Contains(screen, "    4KQ7-M2XD\n") || !strings.Contains(screen, "no network address") {
+	if screen := consoleScreen(s, true); !strings.Contains(screen, "    4KQ7-M2XD\n") || !strings.Contains(screen, "no network address") {
 		t.Errorf("screen = %s", screen)
 	}
 	if strings.Contains(s.Render(s.Words), "4KQ7") {
 		t.Error("the setup code is for the server's own screen only, never for SSH logins")
 	}
 	s.PanelURLs, s.Waiting = []string{"https://203.0.113.10:9443"}, &installer.WaitingStatus{Pool: "tank"}
-	if screen := consoleScreen(s); !strings.Contains(screen, "in a browser to see what is missing") || !strings.Contains(screen, "starts it without its pool:\n\n    4KQ7-M2XD\n") ||
-		!strings.Contains(screen, "the pool tank wasn't there") {
+	screen := consoleScreen(s, true)
+	if !strings.Contains(screen, "in a browser to see what is missing") || !strings.Contains(screen, "starts it without its pool:\n\n    4KQ7-M2XD\n") ||
+		!strings.Contains(screen, "the pool tank wasn't there") || !strings.Contains(screen, "█") {
 		t.Errorf("without its data the server's screen says:\n%s", screen)
+	}
+	if screen := consoleScreen(s, false); strings.ContainsAny(screen, "█▀▄") || !strings.Contains(screen, "https://203.0.113.10:9443") {
+		t.Errorf("a screen that can't draw the code says:\n%s", screen)
 	}
 	out, err := run(t, "console", "--once", "--sim", "--config", cfg)
 	if err != nil {
@@ -42,9 +46,9 @@ func TestConsoleAndMotd(t *testing.T) {
 	}
 	// The console's code is for its own screen; SSH logins get the small
 	// mark beside the status instead.
-	screen := strings.Split(out, "\n")
-	i := slices.IndexFunc(screen, func(l string) bool { return strings.HasPrefix(l, "Open ") })
-	url, _, _ := strings.Cut(strings.TrimPrefix(screen[max(i, 0)], "Open "), " ")
+	shown := strings.Split(out, "\n")
+	i := slices.IndexFunc(shown, func(l string) bool { return strings.HasPrefix(l, "Open ") })
+	url, _, _ := strings.Cut(strings.TrimPrefix(shown[max(i, 0)], "Open "), " ")
 	code, err := installer.QRCode(url)
 	if i < 0 || err != nil {
 		t.Fatalf("the console names no address to scan: %v\n%s", err, out)

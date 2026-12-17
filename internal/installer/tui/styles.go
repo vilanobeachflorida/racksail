@@ -36,6 +36,10 @@ func (s styles) sgr(on, off, text string) string {
 func (s styles) bold(text string) string { return s.sgr("1", "22", text) }
 func (s styles) dim(text string) string  { return s.sgr("2", "22", text) }
 
+// code draws a line of a QR code white on black, whatever the terminal's own
+// colors are: phones don't read one the other way around.
+func (s styles) code(line string) string { return s.sgr("97;40", "39;49", line) }
+
 // canvas lays a screen on the palette's background where the terminal has
 // a color near it: each line starts in the background and the text color,
 // takes them up again after every reset inside it, and is filled to width

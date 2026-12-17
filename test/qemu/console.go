@@ -8,6 +8,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -153,9 +155,67 @@ func parseScreen(header, cells []byte, cell int) (string, error) {
 	return strings.TrimRight(b.String(), "\n") + "\n", nil
 }
 
+// screenFont reads which characters the font of the first console draws.
+func (s SSH) screenFont(ctx context.Context) (map[rune]bool, error) {
+	out, err := s.Run(ctx, `sudo -n sh -c 'f=$(mktemp) && setfont -C /dev/tty1 -ou "$f" && cat "$f"; rm -f "$f"'`)
+	if err != nil {
+		return nil, fmt.Errorf("reading the console's font: %w: %s", err, out)
+	}
+	return parseFont(string(out)), nil
+}
+
+// parseFont reads the characters setfont lists, each with the place of its
+// glyph: 0x41, a tab and U+0041.
+func parseFont(list string) map[rune]bool {
+	has := map[rune]bool{}
+	for field := range strings.FieldsSeq(list) {
+		if hex, ok := strings.CutPrefix(strings.ToLower(field), "u+"); ok {
+			if c, err := strconv.ParseUint(hex, 16, 32); err == nil {
+				has[rune(c)] = true
+			}
+		}
+	}
+	return has
+}
+
+// checkCode makes sure that a phone can scan the code on the status screen:
+// it is the code of the address beside it, and the screen's font draws every
+// character there. The kernel's copy of the screen has the right characters
+// also when the font lacks them, and shows something else in their place.
+func checkCode(screen string, font map[rune]bool) error {
+	lines := strings.Split(screen, "\n")
+	at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, statusScreenText) })
+	if at < 0 || at+1 >= len(lines) {
+		return errors.New("the status screen has no address")
+	}
+	before, _, _ := strings.Cut(lines[at], statusScreenText)
+	beside := []rune(lines[at+1])
+	address := strings.TrimSpace(string(beside[min(utf8.RuneCountInString(before), len(beside)):]))
+	code, err := installer.QRCode(address)
+	if err != nil {
+		return fmt.Errorf("the address %q: %w", address, err)
+	}
+	for i, want := range strings.Split(strings.TrimSuffix(code, "\n"), "\n") {
+		var got string
+		if at+i < len(lines) {
+			got = lines[at+i]
+		}
+		if !strings.HasPrefix(got+strings.Repeat(" ", len(want)), want) {
+			return fmt.Errorf("line %d of the code of %s is %q, want %q", i+1, address, got, want)
+		}
+	}
+	for _, c := range screen {
+		if c != '\n' && !font[c] {
+			return fmt.Errorf("the screen's font has no %q (%U), so it shows something else there", c, c)
+		}
+	}
+	return nil
+}
+
 // checkConsole waits for the server's first console to show Racksail's
 // status screen, which an installed server shows in place of a login
-// prompt, and saves what it shows in the logs.
+// prompt, with a code that can be scanned, and saves what it shows in the
+// logs.
 // Reading a console takes root, so an admin who signs in with a password,
 // whose sudo asks for it, isn't checked.
 func checkConsole(ctx context.Context, s SSH, logs string, within, every time.Duration) error {
@@ -172,9 +232,16 @@ func checkConsole(ctx context.Context, s SSH, logs string, within, every time.Du
 		if err == nil {
 			screen, last = got, nil
 			if strings.Contains(screen, statusScreenText) {
-				break
+				var font map[rune]bool
+				if font, err = s.screenFont(ctx); err == nil {
+					err = checkCode(screen, font)
+				}
+				if err == nil {
+					break
+				}
 			}
-		} else if ctx.Err() == nil {
+		}
+		if err != nil && ctx.Err() == nil {
 			last = err
 		}
 		select {
@@ -192,7 +259,7 @@ func checkConsole(ctx context.Context, s SSH, logs string, within, every time.Du
 	if err := os.WriteFile(filepath.Join(logs, "console-tty1.txt"), []byte(screen), 0o644); err != nil {
 		return err
 	}
-	log.Print("the first console shows the status screen")
+	log.Print("the first console shows the status screen, with a code to scan")
 	return nil
 }
 

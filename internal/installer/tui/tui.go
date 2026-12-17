@@ -9,6 +9,7 @@ package tui
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -61,6 +62,9 @@ type Options struct {
 	Shell func() *exec.Cmd
 	// Browser starts the browser mode, or is nil.
 	Browser Browser
+	// Screen is the terminal the screens are on. The font of a Linux
+	// console gets the characters they draw with that it lacks.
+	Screen *os.File
 }
 
 // Outcome is how the installer ended.
@@ -104,12 +108,16 @@ type Model struct {
 	// con is the console's state when the model is the server's console
 	// rather than the installer.
 	con *consoleState
+	// screen is the terminal whose font is looked after, and blocks whether
+	// it draws half blocks.
+	screen *os.File
+	blocks bool
 }
 
 // New returns the installer's model. The machine is surveyed before the
 // first screen shows.
 func New(ctx context.Context, env Env, opts Options) *Model {
-	m := &Model{ctx: ctx, env: env, opts: opts, st: styles{pal: opts.Palette.Effective(), depth: opts.Depth}}
+	m := &Model{ctx: ctx, env: env, opts: opts, st: styles{pal: opts.Palette.Effective(), depth: opts.Depth}, screen: opts.Screen, blocks: opts.Screen == nil}
 	m.answers = installer.Answers{Format: 1, Mode: installer.ModeInstall, Keyboard: "us", Locale: "en-US"}
 	m.answers.Network.Mode = "dhcp"
 	m.answers.Account.Username = "admin"
@@ -149,9 +157,9 @@ func Run(ctx context.Context, env Env, opts Options, teaOpts ...tea.ProgramOptio
 // Init implements tea.Model.
 func (m *Model) Init() tea.Cmd {
 	if m.con != nil {
-		return tea.Batch(m.refreshStatus(), m.consoleTick())
+		return tea.Batch(m.watchFont(0), m.refreshStatus(), m.consoleTick())
 	}
-	return m.survey()
+	return tea.Batch(m.watchFont(0), m.survey())
 }
 
 type surveyedMsg struct {
@@ -172,6 +180,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
+	case fontMsg:
+		return m, m.fontUpdate(msg)
 	}
 	if m.con != nil {
 		if handled, cmd := m.consoleUpdate(msg); handled {

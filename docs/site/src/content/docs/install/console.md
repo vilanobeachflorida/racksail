@@ -26,7 +26,7 @@ Press <kbd>Enter</kbd> on the status screen to open the menu. It asks for the Li
 | Item | What it does |
 |---|---|
 | Network | Changes the server's uplink: the port, DHCP or a static address, IPv6 and a VLAN. The change is kept only if you press <kbd>Enter</kbd> within a minute, once you've checked the server can still be reached; otherwise the old network comes back on its own. <kbd>Esc</kbd> puts it back at once |
-| Reset a panel password | Makes a sign-in link with which a panel user chooses a new password. It lifts a lockout, can remove the user's second sign-in steps too, and works once, for a limited time |
+| Reset a panel password | Makes a sign-in link with which a panel user chooses a new password, with a QR code of it when the screen has room. It lifts a lockout, can remove the user's second sign-in steps too, and works once, for a limited time |
 | Shell | A shell as the admin who signed in, not as root: `sudo` gives root |
 | Safe mode | Stops every add-on within seconds, after asking, for an add-on that keeps the panel from working. The menu shows when it's on |
 | Restart | Restarts the server, after asking |
