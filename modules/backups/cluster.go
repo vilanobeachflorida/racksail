@@ -51,7 +51,9 @@ func (m *Module) reach(ctx context.Context, svc *modules.Services, server store.
 
 // withRestic installs restic on another server of the cluster the first
 // time a backup or a restore there needs it; the panel's own has it from
-// its first destination.
+// its first destination. Servers are upgraded after the panel, and until
+// then their agents take no restic but the release their own Racksail has,
+// which is the one they run.
 func (m *Module) withRestic(ctx context.Context, svc *modules.Services, server store.ID, client agent.Client) error {
 	if server == "" {
 		return nil
@@ -64,8 +66,14 @@ func (m *Module) withRestic(ctx context.Context, svc *modules.Services, server s
 	if err != nil {
 		return err
 	}
-	_, err = agent.Execute(ctx, client, steps, agent.CallOptions{}, nil)
-	return err
+	if _, err = agent.Execute(ctx, client, steps, agent.CallOptions{}, nil); !agent.ErrInvalidInput.Is(err) {
+		return err
+	}
+	list, err := agent.ListDir.Call(ctx, client, agent.PathInput{Path: modules.RuntimeDir("restic", "")}, agent.CallOptions{})
+	if err != nil || len(list.Entries) == 0 {
+		return ErrOlderServer.New("server", serverName(ctx, svc, server))
+	}
+	return nil
 }
 
 // byServer splits a scope's work by the server each of its resources runs

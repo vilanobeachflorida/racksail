@@ -37,6 +37,7 @@ var (
 	ErrNoStandby     = i18n.Define("backups.no_standby", http.StatusUnprocessableEntity, "{server} isn't a server of the cluster. Choose one of the servers that joined it.")
 	ErrImportAway    = i18n.Define("backups.import_elsewhere", http.StatusConflict, "{what} runs on {server}, another server of the cluster, and archives are imported only into accounts on the panel's own server. Move the account there first.")
 	ErrUnreachable   = i18n.Define("backups.unreachable", http.StatusBadGateway, "{server} can't be reached: {reason}.")
+	ErrOlderServer   = i18n.Define("backups.older_server", http.StatusConflict, "{server} runs an older Racksail than the panel and has no restic yet, so nothing is backed up or restored there until it is upgraded.")
 	ErrLocalAway     = i18n.Define("backups.local_elsewhere", http.StatusConflict, "{what} runs on {server}, and {destination} keeps its backups on the panel's own server, out of that server's reach. Use a destination that server reaches over the network.")
 	ErrSnapshotAway  = i18n.Define("backups.snapshot_elsewhere", http.StatusConflict, "The restore point's snapshots are on {server}, and {what} runs on {target} now. Restore it from a backup instead.")
 	ErrNotReady      = i18n.Define("backups.archive_not_ready", http.StatusConflict, "The archive isn't ready yet. It can be downloaded once it is made.")

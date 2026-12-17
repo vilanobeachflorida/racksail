@@ -19,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
 )
 
 // A standby panel keeps what a server of the cluster needs to become the
@@ -404,15 +405,8 @@ func (m *Module) ship(ctx context.Context, ps *store.Object[PanelStandbySpec, Pa
 	if err != nil {
 		return 0, false, err
 	}
-	a, err := litestreamArchive(srv.Status.Arch)
-	if err != nil {
+	if err := putLitestream(ctx, standby, srv, ps.ID); err != nil {
 		return 0, false, err
-	}
-	a.Dest = LitestreamDir()
-	if st, err := agent.StatPath.Call(ctx, standby, agent.PathInput{Path: LitestreamBinary()}, agent.CallOptions{Owner: ps.ID}); err != nil || !st.Exists {
-		if _, err := agent.InstallArchive.Call(ctx, standby, agent.InstallArchiveInput{Archive: *a}, agent.CallOptions{Owner: ps.ID}); err != nil {
-			return 0, false, err
-		}
 	}
 	state := system.StateDir
 	sent, err = shipReplica(ctx, svc.Agent, standby, panelReplica(state), ReplicaDir, ps.ID)
@@ -450,6 +444,31 @@ func (m *Module) ship(ctx context.Context, ps *store.Object[PanelStandbySpec, Pa
 		return sent, false, err
 	}
 	return sent, true, nil
+}
+
+// putLitestream installs on the standby what restores the replica there,
+// unless it has it. Servers are upgraded after the panel, and until then
+// their agents take no Litestream but the release their own Racksail has:
+// the replica goes to such a standby all the same, since promoting it
+// restores with what is there.
+func putLitestream(ctx context.Context, standby agent.Client, srv *store.Object[ServerSpec, ServerStatus], owner store.ID) error {
+	a, err := litestreamArchive(srv.Status.Arch)
+	if err != nil {
+		return err
+	}
+	a.Dest = LitestreamDir()
+	opts := agent.CallOptions{Owner: owner}
+	if st, err := agent.StatPath.Call(ctx, standby, agent.PathInput{Path: LitestreamBinary()}, opts); err == nil && st.Exists {
+		return nil
+	}
+	if _, err = agent.InstallArchive.Call(ctx, standby, agent.InstallArchiveInput{Archive: *a}, opts); !agent.ErrInvalidInput.Is(err) {
+		return err
+	}
+	if _, err := InstalledLitestream(ctx, standby); err != nil {
+		return ErrSkew.New("server", srv.Spec.Name, "version", srv.Status.Version, "panel", updates.Build().Version,
+			"reason", "it has no Litestream yet, and takes only the one its own Racksail installs; upgrade it first")
+	}
+	return nil
 }
 
 // shipReplica brings the standby's copy of the replica up to date file by

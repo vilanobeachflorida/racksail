@@ -3,6 +3,7 @@ package cluster
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"path"
@@ -16,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // The standby panel ships the replica and the panel's secrets to web2
@@ -367,5 +369,43 @@ func TestPanelStandbyInDev(t *testing.T) {
 	got := read(t, panel, litestreamConfigPath(system.StateDir))
 	if !strings.Contains(got, `"`+panelReplica(system.StateDir)+`"`) || !strings.Contains(got, `"/var/lib/racksail/state.db"`) {
 		t.Errorf("Litestream's configuration in racksail dev:\n%s", got)
+	}
+}
+
+// older is the agent of a server that isn't upgraded since the panel was: the
+// Racksail there has another release of everything.
+type older struct{ *agent.Local }
+
+func (o older) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	if op == agent.InstallArchive.Name() {
+		return nil, agent.ErrInvalidInput.New("op", op, "reason", "only an archive Racksail pins for it is unpacked there")
+	}
+	return o.Local.Call(ctx, op, input, opts)
+}
+
+// A standby is upgraded after the panel. In between it keeps the Litestream
+// it has, which promoting it restores with, so the replica still goes there.
+// One that has none yet waits for its upgrade.
+func TestLitestreamOnAnOlderStandby(t *testing.T) {
+	ctx := t.Context()
+	machine := sim.New(sim.Options{Hostname: "web2"})
+	web2 := older{agent.NewLocal(machine.Backend(), nil)}
+	srv := &store.Object[ServerSpec, ServerStatus]{Spec: ServerSpec{Name: "web2"}, Status: ServerStatus{Arch: "amd64", Version: "1.2.0"}}
+	err := putLitestream(ctx, web2, srv, "panelstandby_test")
+	if !ErrSkew.Is(err) || !strings.Contains(err.Error(), "web2 runs Racksail 1.2.0") || !strings.Contains(err.Error(), "upgrade it first") {
+		t.Errorf("without a Litestream there: %v", err)
+	}
+	before := path.Dir(LitestreamDir()) + "/0.5.1"
+	mkdirs(t, machine.Backend().Files, before, system.Owner{})
+	write(t, machine.Backend().Files, before+"/litestream", "litestream", 0o755, system.Owner{})
+	if err := putLitestream(ctx, web2, srv, "panelstandby_test"); err != nil {
+		t.Errorf("with the Litestream it has: %v", err)
+	}
+	// Once it's upgraded, it gets the panel's.
+	if err := putLitestream(ctx, web2.Local, srv, "panelstandby_test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := machine.Backend().Files.Stat(ctx, LitestreamDir()); err != nil {
+		t.Errorf("the panel's Litestream isn't on web2: %v", err)
 	}
 }

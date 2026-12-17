@@ -623,3 +623,61 @@ func TestReplicationFromAnotherServer(t *testing.T) {
 		}
 	}
 }
+
+// older is the agent of a server that isn't upgraded since the panel was: the
+// Racksail there has another release of everything.
+type older struct{ *agent.Local }
+
+func (o older) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
+	if op == agent.InstallArchive.Name() {
+		return nil, agent.ErrInvalidInput.New("op", op, "reason", "only an archive Racksail pins for it is unpacked there")
+	}
+	return o.Local.Call(ctx, op, input, opts)
+}
+
+// A server of the cluster is upgraded after the panel. What runs there is
+// backed up and restored in between too, with the restic it has, and where it
+// has none the run says why that can't be.
+func TestBackupsOnAServerWithAnOlderRacksail(t *testing.T) {
+	te := newEnv(t)
+	te.TurnOn(t, "cluster")
+	m, addr := newMachine(), te.nextAddress()
+	te.lan.Join(addr.String(), m)
+	web2 := older{agent.NewLocal(m.Backend(), quiet)}
+	te.answers(web2, m)
+	srv := te.join("web2", addr, web2)
+	te.key(t)
+	offsite := te.remote(t, "offsite")
+	scope, slug := te.accountOn(t, srv, web2)
+	te.siteOn(t, scope, srv, web2, "blog", map[string]string{"index.php": "blog v1"})
+	pol := te.policy(t, PolicySpec{Name: "nightly", Target: Target{AllAccounts: true}, Frequency: FrequencyDaily, Destinations: []store.ID{offsite.ID}})
+
+	want := slug + ": web2 runs an older Racksail than the panel and has no restic yet, so nothing is backed up or restored there until it is upgraded."
+	if rec := te.run(t, pol); len(rec.Destinations) != 1 || rec.Destinations[0].Snapshots != 0 || !slices.Equal(rec.Destinations[0].Problems, []string{want}) {
+		t.Errorf("without restic there, the backup = %+v", rec)
+	}
+
+	a, err := resticArchive("amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Dest = resticDir()
+	if _, err := agent.InstallArchive.Call(ctx, web2.Local, agent.InstallArchiveInput{Archive: *a}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := te.run(t, pol); rec.Outcome != OutcomeSucceeded {
+		t.Fatalf("with the restic it has, the backup = %+v", rec)
+	}
+	points := te.points(t, PointFilter{Scopes: []store.Scope{scope}, Source: SourceBackup})
+	if len(points) != 1 || points[0].Server != srv {
+		t.Fatalf("restore points = %+v", points)
+	}
+	file := siteDir(slug, "blog")
+	writeOn(t, web2, file, map[string]string{"index.php": "blog v2"})
+	if r := te.restore(t, scope, RestoreSpec{Point: points[0].ID, Paths: []string{file}, Replace: true}, owner(scope)); r.Status.State != StateDone {
+		t.Errorf("the restore = %+v", r.Status)
+	}
+	if got := readOn(t, web2, file+"/index.php"); got != "blog v1" {
+		t.Errorf("the restored site says %q", got)
+	}
+}
