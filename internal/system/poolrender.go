@@ -221,7 +221,10 @@ func (u UnionMount) Render() ([]byte, error) {
 		}
 		needs = append(needs, b.Path)
 	}
-	opts := []string{"allow_other", "cache.files=off", "category.create=" + u.Create, "dropcacheonclose=true",
+	// Apps' databases, such as SQLite's, map their files into memory, which
+	// Linux refuses on a union that caches nothing. This one caches a file
+	// while it is open.
+	opts := []string{"allow_other", "cache.files=partial", "category.create=" + u.Create, "dropcacheonclose=true",
 		"func.getattr=newest", "moveonenospc=true", "fsname=" + path.Base(u.Where)}
 	if u.ReadOnly {
 		opts = append(opts, "ro")
