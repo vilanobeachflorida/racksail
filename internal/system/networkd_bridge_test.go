@@ -7,7 +7,7 @@ import (
 
 func TestNetworkdBridgesGolden(t *testing.T) {
 	cfg := NetworkConfig{
-		NetDevs: []NetDev{{Name: "rsbr0", Kind: "bridge"}, {Name: "rsbr1", Kind: "bridge"}},
+		NetDevs: []NetDev{{Name: "rsbr0", Kind: "bridge"}, {Name: "rsbr1", Kind: "bridge"}, {Name: "rsbr2", Kind: "bridge", MACAddress: "52:54:00:12:34:56"}},
 		Networks: []NetworkFile{
 			{
 				Name: "rsbr0", MatchName: "rsbr0", ConfigureWithoutCarrier: true,
@@ -16,6 +16,9 @@ func TestNetworkdBridgesGolden(t *testing.T) {
 				IPv6Prefixes: []string{"fd64::/64"},
 			},
 			{Name: "rsbr1", MatchName: "rsbr1", ConfigureWithoutCarrier: true, Addresses: []string{"10.64.1.1/24"}, DHCPServer: &DHCPServer{DNS: []string{"10.64.1.1"}}},
+			// A bridge on the local network, with what its card is known by.
+			{Name: "enp1s0", MatchMAC: "52:54:00:12:34:56", MatchCards: true, Bridge: "rsbr2"},
+			{Name: "rsbr2", MatchName: "rsbr2", DHCP: "yes", IAID: 0x0d968f69},
 		},
 	}
 	files, err := cfg.Render()
@@ -50,6 +53,9 @@ func TestNetworkdBridgesGolden(t *testing.T) {
 		"a pool without a server":       "[Match]\nName=rsbr0\n[DHCPServer]\nPoolOffset=10\n",
 		"prefixes without adverts":      "[Match]\nName=rsbr0\n[IPv6Prefix]\nPrefix=fd00::/64\n",
 		"a server turned off but there": "[Match]\nName=rsbr0\n[Network]\nDHCPServer=no\n[DHCPServer]\nPoolOffset=10\n",
+		"a kind Racksail doesn't match": "[Match]\nName=rsbr0\nKind=bridge\n",
+		"only a kind":                   "[Match]\nKind=!*\n",
+		"another DHCP option":           "[Match]\nName=rsbr0\n[DHCPv4]\nSendHostname=no\n",
 	} {
 		if err := CheckNetworkdFile("50-racksail-x.network", []byte(content)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: should be refused: %v", name, err)

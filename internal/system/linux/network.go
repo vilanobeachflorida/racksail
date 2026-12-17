@@ -10,6 +10,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -26,7 +27,9 @@ type ipLink struct {
 	LinkType  string   `json:"link_type"`
 	Address   string   `json:"address"`
 	Master    string   `json:"master"`
-	LinkInfo  *struct {
+	// Link is what a VLAN is built on.
+	Link     string `json:"link"`
+	LinkInfo *struct {
 		InfoKind string `json:"info_kind"`
 	} `json:"linkinfo"`
 	AddrInfo []struct {
@@ -109,7 +112,7 @@ func (n *network) Interfaces(ctx context.Context) ([]system.Interface, error) {
 		setups := parseNetworkctl(out)
 		for i := range ifaces {
 			if s, ok := setups[ifaces[i].Name]; ok {
-				ifaces[i].NetworkFile, ifaces[i].SetupState = s.NetworkFile, s.SetupState
+				ifaces[i].NetworkFile, ifaces[i].SetupState, ifaces[i].IAID = s.NetworkFile, s.SetupState, s.iaid()
 			}
 		}
 	}
@@ -120,7 +123,26 @@ func (n *network) Interfaces(ctx context.Context) ([]system.Interface, error) {
 type networkctlLink struct {
 	Name        string `json:"Name"`
 	NetworkFile string `json:"NetworkFile"`
-	SetupState  string `json:"SetupState"`
+	SetupState  string `json:"AdministrativeState"`
+	DHCPv4      struct {
+		ClientIdentifier []int `json:"ClientIdentifier"`
+	} `json:"DHCPv4Client"`
+}
+
+// iaid is the interface's number in the identifier it gives DHCP servers,
+// when that is made of such a number and the server's own identifier, as
+// networkd makes it: a byte of 255, then the number's four (RFC 4361).
+// It is 0 when the identifier is another kind, or there is none.
+func (l networkctlLink) iaid() uint32 {
+	id := l.DHCPv4.ClientIdentifier
+	if len(id) < 5 || id[0] != 255 {
+		return 0
+	}
+	var n uint32
+	for _, b := range id[1:5] {
+		n = n<<8 | uint32(b&0xff)
+	}
+	return n
 }
 
 // parseNetworkctl reads `networkctl --json=short list`, keyed by interface
@@ -228,6 +250,20 @@ func (n *network) ApplyConfig(ctx context.Context, files map[string][]byte) erro
 	if err != nil {
 		return err
 	}
+	before, after := netdevs(current), netdevs(files)
+	ports := map[string][]string{}
+	for dev, kind := range after {
+		if _, ok := before[dev]; ok {
+			continue
+		}
+		left, err := n.makeWay(ctx, dev, kind, attaches(files, dev))
+		if err != nil {
+			return err
+		}
+		if len(left) > 0 {
+			ports[dev] = left
+		}
+	}
 	for name := range current {
 		if _, keep := files[name]; !keep {
 			if err := f.remove(ctx, path.Join(system.NetworkdDir, name)); err != nil {
@@ -240,8 +276,195 @@ func (n *network) ApplyConfig(ctx context.Context, files map[string][]byte) erro
 			return err
 		}
 	}
-	_, err = n.h.exec(ctx, progNetworkctl, "reload")
-	return wrap("reloading systemd-networkd", err)
+	if _, err := n.h.exec(ctx, progNetworkctl, "reload"); err != nil {
+		return wrap("reloading systemd-networkd", err)
+	}
+	for dev, list := range ports {
+		n.putBack(ctx, dev, list)
+	}
+	for dev, kind := range before {
+		if _, ok := after[dev]; !ok {
+			n.clearAway(ctx, dev, kind)
+		}
+	}
+	return nil
+}
+
+// networkd makes the devices .netdev files describe, and leaves them there
+// when the files go. It can't take one back once it let go of it: when the
+// file returns, as when a change that went back is tried once more, making
+// the device fails because it exists, and the card the files put in the
+// bridge or bond waits for it without a network, which cuts the server
+// off. So a device goes with its file, and one that is left over from
+// before makes way for its file.
+
+// netdevs names the devices the .netdev files among files describe, with
+// the kind of each.
+func netdevs(files map[string][]byte) map[string]string {
+	out := map[string]string{}
+	for name, data := range files {
+		if path.Ext(name) != ".netdev" {
+			continue
+		}
+		u, err := system.ParseUnitFile(data)
+		if err != nil {
+			continue
+		}
+		dev := u.Section("NetDev")
+		var ifname, kind string
+		for _, e := range dev.Entries {
+			switch e.Key {
+			case "Name":
+				ifname = e.Value
+			case "Kind":
+				kind = e.Value
+			}
+		}
+		if ifname != "" {
+			out[ifname] = kind
+		}
+	}
+	return out
+}
+
+// attaches reports whether one of the .network files puts an interface in
+// the bridge dev.
+func attaches(files map[string][]byte, dev string) bool {
+	for name, data := range files {
+		if path.Ext(name) != ".network" {
+			continue
+		}
+		u, err := system.ParseUnitFile(data)
+		if err != nil {
+			continue
+		}
+		for _, e := range u.Section("Network").Entries {
+			if e.Key == "Bridge" && e.Value == dev {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// device is what is known of a network device and of what uses it.
+type device struct {
+	kind string
+	// ports are bridged or bonded into it.
+	ports []string
+	// used is whether it has addresses or a network file, is itself in a
+	// bridge or bond, or has a VLAN built on it.
+	used bool
+}
+
+// device looks up a network device; it returns nil when there is none of
+// that name.
+func (n *network) device(ctx context.Context, name string) (*device, error) {
+	out, err := n.h.exec(ctx, progIP, "-json", "-details", "address", "show")
+	if err != nil {
+		return nil, fmt.Errorf("listing interfaces: %w", err)
+	}
+	var links []ipLink
+	if err := json.Unmarshal(out, &links); err != nil {
+		return nil, fmt.Errorf("reading ip output: %w", err)
+	}
+	var dev *device
+	for _, l := range links {
+		if l.IfName != name {
+			continue
+		}
+		dev = &device{used: l.Master != ""}
+		if l.LinkInfo != nil {
+			dev.kind = l.LinkInfo.InfoKind
+		}
+		for _, a := range l.AddrInfo {
+			dev.used = dev.used || a.Scope == "global"
+		}
+	}
+	if dev == nil {
+		return nil, nil
+	}
+	for _, l := range links {
+		if l.Master == name {
+			dev.ports = append(dev.ports, l.IfName)
+		}
+		dev.used = dev.used || l.Link == name
+	}
+	if out, err := n.h.exec(ctx, progNetworkctl, "--json=short", "list"); err == nil {
+		dev.used = dev.used || parseNetworkctl(out)[name].NetworkFile != ""
+	}
+	return dev, nil
+}
+
+// makeWay removes a device an earlier file left, before its file comes
+// back, when nothing uses it. One of Racksail's own bridges goes even with
+// virtual machines' cards in it when a file puts the server's card in
+// there too, which would otherwise be cut off; it returns those to be put
+// back into the new one. Anything else that is in use stays: it may be
+// something else's.
+func (n *network) makeWay(ctx context.Context, name, kind string, attached bool) ([]string, error) {
+	dev, err := n.device(ctx, name)
+	if err != nil || dev == nil || dev.kind != kind {
+		return nil, err
+	}
+	if own := system.OwnBridge(name) && attached; !own && (dev.used || len(dev.ports) > 0) {
+		return nil, nil
+	}
+	if _, err := n.h.exec(ctx, progIP, "link", "delete", "dev", name); err != nil {
+		return nil, fmt.Errorf("removing %s, left over from before: %w", name, err)
+	}
+	return dev.ports, nil
+}
+
+// How long a device is waited for, and how often it is looked at.
+var (
+	deviceWait  = 5 * time.Second
+	deviceEvery = 100 * time.Millisecond
+)
+
+// waitFor looks at a device until done says so or the time runs out.
+func (n *network) waitFor(ctx context.Context, name string, done func(*device) bool) bool {
+	deadline := time.Now().Add(deviceWait)
+	for {
+		if dev, err := n.device(ctx, name); err == nil && done(dev) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(deviceEvery):
+		}
+	}
+}
+
+// putBack puts what was in a bridge into the one networkd made in its
+// place. What is gone by then, as a virtual machine that stopped, or is in
+// there already, needs nothing.
+func (n *network) putBack(ctx context.Context, name string, ports []string) {
+	if !n.waitFor(ctx, name, func(dev *device) bool { return dev != nil }) {
+		return
+	}
+	for _, port := range ports {
+		_, _ = n.h.exec(ctx, progIP, "link", "set", "dev", port, "master", name)
+	}
+}
+
+// clearAway removes a device whose file is gone, once networkd took the
+// card out of it and its addresses off it. One that is still used then
+// stays, as a bridge with virtual machines in it does: they reach each
+// other there at least.
+func (n *network) clearAway(ctx context.Context, name, kind string) {
+	var found *device
+	free := n.waitFor(ctx, name, func(dev *device) bool {
+		found = dev
+		return dev == nil || dev.kind != kind || (!dev.used && len(dev.ports) == 0)
+	})
+	if free && found != nil && found.kind == kind {
+		_, _ = n.h.exec(ctx, progIP, "link", "delete", "dev", name)
+	}
 }
 
 func (n *network) Config(ctx context.Context) (map[string][]byte, error) {

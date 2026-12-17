@@ -269,6 +269,14 @@ func (a *bridgeAllocation) Ensure(ctx context.Context, rd store.Reader, req capa
 	spec := BridgeSpec{Name: nextBridgeName(taken.names), Mode: req.Mode, Users: []store.ID{req.Owner.ID}, Auto: true}
 	if req.Mode == capabilities.BridgeLAN {
 		spec.Uplink = uplink
+		// The bridge goes on with what the network knows the interface by,
+		// as one somebody adds does (adoptForBridges): this module's hooks
+		// don't see a bridge another module's hook adds.
+		state, err := a.m.readNetwork(ctx)
+		if err != nil {
+			return capabilities.BridgePlan{}, err
+		}
+		spec.MAC, spec.IAID = identity(state, uplink)
 	} else {
 		// Neither another bridge's network nor one the server is on.
 		inUse := append(slices.Clone(taken.subnets), cfg.serverNetworks()...)

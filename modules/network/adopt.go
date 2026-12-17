@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -41,6 +43,19 @@ type adoption struct {
 	routes    map[string]bool
 }
 
+// readNetwork reads the server's interfaces and routes as they are.
+func (m *Module) readNetwork(ctx context.Context) (agent.NetworkState, error) {
+	svc := m.services()
+	if svc == nil || svc.Agent == nil {
+		return agent.NetworkState{}, errNoServices
+	}
+	state, err := agent.GetNetworkState.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		return agent.NetworkState{}, fmt.Errorf("%w: %w", errNoNetworkState, err)
+	}
+	return state, nil
+}
+
 // newAdoption reads what a takeover starts from: the server's interfaces
 // and routes now, and the resources as the change set leaves them.
 func (m *Module) newAdoption(ctx context.Context) (*adoption, error) {
@@ -52,9 +67,9 @@ func (m *Module) newAdoption(ctx context.Context) (*adoption, error) {
 	if !ok {
 		rd = svc.Store
 	}
-	state, err := agent.GetNetworkState.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	state, err := m.readNetwork(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errNoNetworkState, err)
+		return nil, err
 	}
 	cfg, err := loadConfig(ctx, rd)
 	if err != nil {
@@ -77,10 +92,13 @@ func routeKey(destination, gateway, source string) string {
 }
 
 // live returns the server's interface of that name.
-func (t *adoption) live(name string) *system.Interface {
-	for i := range t.state.Interfaces {
-		if t.state.Interfaces[i].Name == name {
-			return &t.state.Interfaces[i]
+func (t *adoption) live(name string) *system.Interface { return interfaceIn(t.state, name) }
+
+// interfaceIn returns the interface of that name, or nil.
+func interfaceIn(state agent.NetworkState, name string) *system.Interface {
+	for i := range state.Interfaces {
+		if state.Interfaces[i].Name == name {
+			return &state.Interfaces[i]
 		}
 	}
 	return nil
@@ -326,31 +344,77 @@ func (m *Module) resolversOf(ctx context.Context, names []string) (dns, domains 
 	return nil, nil, nil
 }
 
-// adoptForBridges takes over the interface a new bridge on the local
-// network bridges, when Racksail doesn't configure it yet; its addresses
-// and routes then go on the bridge.
+// adoptForBridges takes over the interface a bridge on the local network
+// bridges: the interface gets a resource when Racksail doesn't configure it
+// yet, its addresses and routes go on the bridge, and the bridge goes on
+// with what the network knows the interface by, whether it is new or moves
+// to another interface.
 func (m *Module) adoptForBridges(ctx context.Context, c *hooks.Context) error {
-	var uplinks []string
+	specs := map[int]BridgeSpec{}
 	for _, i := range c.Changes {
-		var spec BridgeSpec
-		if err := json.Unmarshal(c.ChangeSet.Changes[i].After, &spec); err != nil {
+		ch := c.ChangeSet.Changes[i]
+		var spec, before BridgeSpec
+		if err := json.Unmarshal(ch.After, &spec); err != nil {
 			return err
 		}
-		if spec.Mode == capabilities.BridgeLAN && spec.Uplink != "" {
-			uplinks = append(uplinks, spec.Uplink)
+		if len(ch.Before) > 0 {
+			if err := json.Unmarshal(ch.Before, &before); err != nil {
+				return err
+			}
+			if spec.Mode == before.Mode && spec.Uplink == before.Uplink {
+				continue
+			}
+			// What it had of the interface before goes with it.
+			if spec.MAC == before.MAC && spec.IAID == before.IAID {
+				spec.MAC, spec.IAID = "", 0
+			}
 		}
+		specs[i] = spec
 	}
-	if len(uplinks) == 0 {
+	if len(specs) == 0 {
 		return nil
 	}
 	t, err := m.newAdoption(ctx)
 	if err != nil {
 		return err
 	}
-	for _, name := range uplinks {
-		if err := t.configure(name); err != nil {
+	for _, i := range slices.Sorted(maps.Keys(specs)) {
+		spec := specs[i]
+		if spec.Mode == capabilities.BridgeLAN && spec.Uplink != "" {
+			if err := t.configure(spec.Uplink); err != nil {
+				return err
+			}
+			mac, iaid := identity(t.state, spec.Uplink)
+			if spec.MAC == "" {
+				spec.MAC = mac
+			}
+			if spec.IAID == 0 {
+				spec.IAID = iaid
+			}
+		}
+		raw, err := json.Marshal(spec)
+		if err != nil {
 			return err
 		}
+		c.ChangeSet.Changes[i].After = raw
 	}
 	return capabilities.Contribute(c.ChangeSet, t.changes)
+}
+
+// identity is what the local network knows an interface by: its MAC
+// address, and its number in what it asks DHCP servers. One that is in a
+// bridge already doesn't ask itself; the bridge does.
+func identity(state agent.NetworkState, name string) (mac string, iaid uint32) {
+	ifc := interfaceIn(state, name)
+	if ifc == nil {
+		return "", 0
+	}
+	if hw, err := net.ParseMAC(ifc.MAC); err == nil && len(hw) == 6 {
+		mac = hw.String()
+	}
+	iaid = ifc.IAID
+	if bridge := interfaceIn(state, ifc.Master); iaid == 0 && bridge != nil {
+		iaid = bridge.IAID
+	}
+	return mac, iaid
 }

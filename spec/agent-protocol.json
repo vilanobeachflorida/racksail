@@ -11903,6 +11903,11 @@
           "carrier": {
             "type": "boolean"
           },
+          "iaid": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "index": {
             "format": "int64",
             "type": "integer"

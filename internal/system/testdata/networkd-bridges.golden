@@ -1,3 +1,13 @@
+### 50-racksail-enp1s0.network
+# Managed by Racksail. Changes made here are overwritten.
+
+[Match]
+MACAddress=52:54:00:12:34:56
+Kind=!*
+
+[Network]
+Bridge=rsbr2
+
 ### 50-racksail-rsbr0.netdev
 # Managed by Racksail. Changes made here are overwritten.
 
@@ -53,4 +63,30 @@ DHCPServer=yes
 [DHCPServer]
 EmitDNS=yes
 DNS=10.64.1.1
+
+### 50-racksail-rsbr2.netdev
+# Managed by Racksail. Changes made here are overwritten.
+
+[NetDev]
+Name=rsbr2
+Kind=bridge
+MACAddress=52:54:00:12:34:56
+
+[Bridge]
+STP=no
+
+### 50-racksail-rsbr2.network
+# Managed by Racksail. Changes made here are overwritten.
+
+[Match]
+Name=rsbr2
+
+[Network]
+DHCP=yes
+
+[DHCPv4]
+IAID=227970921
+
+[DHCPv6]
+IAID=227970921
 

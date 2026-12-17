@@ -195,6 +195,17 @@ func (c *netConfig) portOwner(name string, except store.ID) string {
 	return ""
 }
 
+// sharesMAC reports whether something Racksail makes on a network card has
+// the card's MAC address: a VLAN always does, and a bridge that took it.
+func (c *netConfig) sharesMAC(card InterfaceSpec) bool {
+	if b := c.lanBridgeOver(card.Name, ""); b != nil && b.Spec.MAC == card.MAC {
+		return true
+	}
+	return slices.ContainsFunc(c.ifaces, func(i *store.Object[InterfaceSpec, InterfaceStatus]) bool {
+		return i.Spec.Type == TypeVLAN && i.Spec.Parent == card.Name
+	})
+}
+
 // l3 is where an interface's addresses and routes go: the lan bridge that
 // bridges it, or the interface itself.
 func (c *netConfig) l3(name string) string {
@@ -313,7 +324,11 @@ func (c *netConfig) networkd(accounts map[store.ID]accountUser) (system.NetworkC
 		if b := c.lanBridgeOver(s.Name, ""); b != nil {
 			f.Bridge = b.Spec.Name
 			target = file(b.Spec.Name)
+			target.IAID = b.Spec.IAID
 		}
+		// A bridge and VLANs have the card's MAC address too, and files of
+		// their own.
+		f.MatchCards = f.MatchMAC != "" && c.sharesMAC(s)
 		switch s.DHCP {
 		case DHCPv4:
 			target.DHCP = "ipv4"
@@ -335,7 +350,7 @@ func (c *netConfig) networkd(accounts map[store.ID]accountUser) (system.NetworkC
 	}
 	for _, b := range c.bridges {
 		s := b.Spec
-		cfg.NetDevs = append(cfg.NetDevs, system.NetDev{Name: s.Name, Kind: "bridge", STP: s.STP})
+		cfg.NetDevs = append(cfg.NetDevs, system.NetDev{Name: s.Name, Kind: "bridge", MACAddress: s.MAC, STP: s.STP})
 		f := file(s.Name)
 		if s.Mode == capabilities.BridgeLAN {
 			if c.iface(s.Uplink) == nil {

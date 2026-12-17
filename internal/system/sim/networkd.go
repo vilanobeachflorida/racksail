@@ -57,7 +57,7 @@ func simulateNetworkd(files map[string][]byte) ([]system.Interface, []system.Rou
 			mtu = v
 		}
 		ifaces = append(ifaces, system.Interface{
-			Name: dev, Index: next, MAC: generatedMAC(dev), MTU: mtu, Type: typ, Up: true, SetupState: "unmanaged",
+			Name: dev, Index: next, MAC: firstOf(value(u, "NetDev", "MACAddress"), generatedMAC(dev)), MTU: mtu, Type: typ, Up: true, SetupState: "unmanaged",
 		})
 		next++
 	}
@@ -94,6 +94,13 @@ func simulateNetworkd(files map[string][]byte) ([]system.Interface, []system.Rou
 		}
 		ifc.Addresses = nil
 		dhcp := value(u, "Network", "DHCP")
+		ifc.IAID = 0
+		if dhcp == "yes" || dhcp == "ipv4" {
+			ifc.IAID = generatedIAID(ifc.Name)
+			if v, err := strconv.ParseUint(value(u, "DHCPv4", "IAID"), 10, 32); err == nil {
+				ifc.IAID = uint32(v)
+			}
+		}
 		acceptRA := value(u, "Network", "IPv6AcceptRA") != "no"
 		var static6 bool
 		for _, a := range values(u, "Network", "Address") {
@@ -106,15 +113,22 @@ func simulateNetworkd(files map[string][]byte) ([]system.Interface, []system.Rou
 			static6 = static6 || p.Addr().Is6()
 		}
 		// A lease is what the installer's configuration got for the same
-		// interface, or for the first port of a bond or bridge.
-		lease := baseAddrs
+		// interface, or for the first port of a bond or bridge. A DHCP
+		// server tells who asks by the MAC address and the number, so
+		// whatever asks with others gets another address.
+		lease, same := baseAddrs, true
 		if len(lease) == 0 {
-			lease = baseAddresses(base, firstPort(ifaces, ifc.Name))
+			port := firstPort(ifaces, ifc.Name)
+			lease = baseAddresses(base, port)
+			same = ifc.IAID == generatedIAID(port) && slices.ContainsFunc(base, func(i system.Interface) bool { return i.Name == port && i.MAC == ifc.MAC })
 		}
 		for _, a := range lease {
 			p, err := netip.ParsePrefix(a.CIDR)
 			if err != nil || a.Scope != "global" {
 				continue
+			}
+			if p.Addr().Is4() && !same {
+				p = netip.PrefixFrom(anotherAddress(p), p.Bits())
 			}
 			v4 := p.Addr().Is4()
 			if slices.ContainsFunc(ifc.Addresses, func(a system.Address) bool { return a.CIDR == p.String() }) {
@@ -255,7 +269,8 @@ func matches(u system.UnitFile, ifc system.Interface) bool {
 			return false
 		}
 	}
-	return true
+	// "!*" is an interface of no kind, which network cards are.
+	return value(u, "Match", "Kind") == "" || ifc.Type == "ether"
 }
 
 func baseAddresses(base []system.Interface, name string) []system.Address {
@@ -321,6 +336,22 @@ func generatedMAC(name string) string {
 	h.Write([]byte(name))
 	sum := h.Sum32()
 	return fmt.Sprintf("2a:%02x:%02x:%02x:%02x:%02x", byte(sum>>24), byte(sum>>16), byte(sum>>8), byte(sum), byte(len(name)))
+}
+
+// generatedIAID is the number networkd makes of an interface's name to ask
+// DHCP servers with.
+func generatedIAID(name string) uint32 {
+	h := fnv.New32a()
+	h.Write([]byte(name))
+	return h.Sum32()
+}
+
+// anotherAddress is what a DHCP server gives something it doesn't know, in
+// the network of an address that is taken.
+func anotherAddress(taken netip.Prefix) netip.Addr {
+	a := taken.Addr().As4()
+	a[3] ^= 0x80
+	return netip.AddrFrom4(a)
 }
 
 // linkLocal is the IPv6 link-local address derived from a MAC address.

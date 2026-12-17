@@ -188,6 +188,11 @@ type BridgeSpec struct {
 	// Uplink is the interface a lan bridge bridges; its addresses move to
 	// the bridge.
 	Uplink string `json:"uplink,omitempty" doc:"For a lan bridge, the interface it bridges; that interface's addresses move to the bridge"`
+	// MAC and IAID are what the local network knows the interface by, which
+	// a lan bridge goes on with: with others, a DHCP server would give the
+	// server another address.
+	MAC  string `json:"mac,omitempty" pattern:"^([0-9a-f]{2}:){5}[0-9a-f]{2}$" doc:"For a lan bridge, its MAC address; the one of the interface it bridges when left out, so the local network still knows the server by it" example:"52:54:00:12:34:56"`
+	IAID uint32 `json:"iaid,omitempty" doc:"For a lan bridge, its number in what it asks DHCP servers; the one of the interface it bridges when left out, so they give the server the same address"`
 	// Subnets are a nat or isolated bridge's networks; the bridge takes the
 	// first address of each and hands out the rest.
 	Subnets []string `json:"subnets,omitempty" doc:"For a nat or isolated bridge, its networks; the server takes the first address of each and hands out the rest" example:"[\"10.64.0.0/24\"]"`

@@ -40,7 +40,7 @@ curl -H "$auth" -X POST "$api/network/changes/pending/undo" -d "{\"token\": \"$t
 
 ## Interfaces
 
-**Interfaces** lists every interface the server has, as it reports them: whether it is up and has a link, its addresses, its MAC address and speed, and what configures it, Racksail or another systemd-networkd file. **Configure** takes an interface over, starting from what it has: its static addresses become IP addresses Racksail configures, its gateways and routes are recorded as Racksail's, the DNS servers and domains its file named come with it, and it goes on asking DHCP for what DHCP gives it now, all in the change the preview shows. Adding a VLAN or a bridge on an interface the installer configured takes that interface over the same way. Racksail then writes its own systemd-networkd files, named `50-racksail-*`. A file of someone else's with a lower number would win over Racksail's, and the interface is then marked **Overridden by** that file.
+**Interfaces** lists every interface the server has, as it reports them: whether it is up and has a link, its addresses, its MAC address and speed, and what configures it, Racksail or another systemd-networkd file. **Configure** takes an interface over, starting from what it has: its static addresses become IP addresses Racksail configures, its gateways and routes are recorded as Racksail's, the DNS servers and domains its file named come with it, and it goes on asking DHCP for what DHCP gives it now, all in the change the preview shows. Adding a VLAN on an interface the installer configured takes that interface over the same way; a bridge on the local network needs one Racksail configures already. Racksail then writes its own systemd-networkd files, named `50-racksail-*`. A file of someone else's with a lower number would win over Racksail's, and the interface is then marked **Overridden by** that file.
 
 An interface Racksail configures is a network card, a **bond** of several cards, in any mode Linux has, such as active-backup or 802.3ad (LACP), or a **VLAN** on a card or a bond. Each takes its addresses from the IP addresses that name it, from DHCP, or both, and router advertisements for IPv6 unless you turn them off.
 
@@ -50,7 +50,7 @@ VMs and containers attach to bridges, which are made for them when they need one
 
 | Kind | What it does |
 |---|---|
-| On the local network | Bridges one of the server's interfaces, which hands its addresses to the bridge. Guests are on the same network as the server. |
+| On the local network | Bridges one of the server's interfaces, which hands its addresses to the bridge. Guests are on the same network as the server. The bridge has the interface's MAC address and asks DHCP as the interface did, so the server keeps the address it has. |
 | Behind NAT | A private network of its own, with DHCP and router advertisements. Guests reach out through the server's address, and port forwards let traffic in. |
 | Isolated | A private network like NAT's, with no way out. |
 

@@ -38591,6 +38591,12 @@
           "auto": {
             "advanced": true
           },
+          "iaid": {
+            "advanced": true
+          },
+          "mac": {
+            "advanced": true
+          },
           "mode": {
             "widget": "select"
           },
@@ -38621,6 +38627,20 @@
           "auto": {
             "description": "Whether the bridge was made for what attaches to it, and goes when the last of them does",
             "type": "boolean"
+          },
+          "iaid": {
+            "description": "For a lan bridge, its number in what it asks DHCP servers; the one of the interface it bridges when left out, so they give the server the same address",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mac": {
+            "description": "For a lan bridge, its MAC address; the one of the interface it bridges when left out, so the local network still knows the server by it",
+            "examples": [
+              "52:54:00:12:34:56"
+            ],
+            "pattern": "^([0-9a-f]{2}:){5}[0-9a-f]{2}$",
+            "type": "string"
           },
           "mode": {
             "description": "lan puts what attaches on the local network; nat gives it private addresses behind the server's; isolated reaches nothing else",

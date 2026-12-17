@@ -45,8 +45,15 @@ type NetworkFile struct {
 	// MatchName and MatchMAC select the interfaces; at least one is needed.
 	MatchName string `json:"matchName,omitempty" doc:"Interface name or glob"`
 	MatchMAC  string `json:"matchMac,omitempty"`
+	// MatchCards leaves out bridges, bonds and VLANs, which may have the
+	// MAC address of the card they are built on.
+	MatchCards bool `json:"matchCards,omitempty" doc:"Match network cards only, not a bridge, bond or VLAN that has a card's MAC address"`
 	// DHCP is no, yes, ipv4 or ipv6.
-	DHCP         string `json:"dhcp,omitempty"`
+	DHCP string `json:"dhcp,omitempty"`
+	// IAID is what the interface tells DHCP servers it is, next to the
+	// server's own identifier. One that takes over for another asks with
+	// the other's, so it gets the same address.
+	IAID         uint32 `json:"iaid,omitempty" doc:"The interface's number in what it asks DHCP servers, which tell its address by it; left out, networkd makes one from its name"`
 	IPv6AcceptRA *bool  `json:"ipv6AcceptRa,omitempty"`
 	// Addresses are static addresses with their prefix length.
 	Addresses []string `json:"addresses,omitempty" doc:"Addresses such as 203.0.113.10/24"`
@@ -85,9 +92,17 @@ type DHCPServer struct {
 	DNS []string `json:"dns,omitempty"`
 }
 
+// cardsOnly matches the interfaces that have no kind, as bridges, bonds and
+// VLANs do.
+const cardsOnly = "!*"
+
 // bridgeServerPattern is how the bridges that may run a DHCP server or
 // send router advertisements are named.
 var bridgeServerPattern = lazyregexp.New(`^rsbr[0-9]{1,5}$`)
+
+// OwnBridge reports whether a device is named as Racksail names the
+// bridges it makes, which nothing else does.
+func OwnBridge(name string) bool { return bridgeServerPattern.MatchString(name) }
 
 // NetworkRoute is a static route.
 type NetworkRoute struct {
@@ -263,6 +278,9 @@ func (n NetworkFile) render() ([]byte, error) {
 		}
 		match.Add("MACAddress", n.MatchMAC)
 	}
+	if n.MatchCards {
+		match.Add("Kind", cardsOnly)
+	}
 	if n.MTU != 0 || n.Optional {
 		link := u.Section("Link")
 		if n.MTU != 0 {
@@ -337,6 +355,11 @@ func (n NetworkFile) render() ([]byte, error) {
 	}
 	if n.Bridge != "" {
 		net.Add("Bridge", n.Bridge)
+	}
+	if n.IAID != 0 {
+		for _, section := range []string{"DHCPv4", "DHCPv6"} {
+			u.Section(section).Add("IAID", strconv.FormatUint(uint64(n.IAID), 10))
+		}
 	}
 	for _, r := range n.Routes {
 		if err := r.add(&u); err != nil {
@@ -497,8 +520,10 @@ var networkdKeys = map[string]map[string]map[string]valueCheck{
 		"Bridge": {"STP": boolean},
 	},
 	"network": {
-		"Match": {"Name": eachWord(matching(ifaceGlobPattern)), "MACAddress": eachWord(matching(macPattern))},
-		"Link":  {"MTUBytes": intBetween(576, 65535), "RequiredForOnline": boolean},
+		"Match": {
+			"Name": eachWord(matching(ifaceGlobPattern)), "MACAddress": eachWord(matching(macPattern)), "Kind": oneOf(cardsOnly),
+		},
+		"Link": {"MTUBytes": intBetween(576, 65535), "RequiredForOnline": boolean},
 		"Network": {
 			"DHCP": oneOf("yes", "no", "ipv4", "ipv6"), "IPv6AcceptRA": boolean,
 			"Address": prefixValue, "Gateway": addressValue, "DNS": eachWord(addressValue),
@@ -506,6 +531,8 @@ var networkdKeys = map[string]map[string]map[string]valueCheck{
 			"Bond": matching(ifaceNamePattern), "Bridge": matching(ifaceNamePattern),
 			"ConfigureWithoutCarrier": boolean, "DHCPServer": boolean, "IPv6SendRA": boolean,
 		},
+		"DHCPv4": {"IAID": intBetween(0, 0xffffffff)},
+		"DHCPv6": {"IAID": intBetween(0, 0xffffffff)},
 		"DHCPServer": {
 			"PoolOffset": intBetween(0, 65535), "PoolSize": intBetween(1, 65535), "EmitDNS": boolean,
 			"DNS": eachWord(addressValue),

@@ -429,6 +429,9 @@ type Interface struct {
 	Addresses []Address `json:"addresses,omitempty"`
 	// Master is the bond or bridge the interface belongs to.
 	Master string `json:"master,omitempty"`
+	// IAID is the interface's number in what it asks DHCP servers, while
+	// networkd asks them for its address.
+	IAID uint32 `json:"iaid,omitempty"`
 	// NetworkFile is the systemd-networkd file that configures the
 	// interface, and SetupState how far networkd got with it: configured,
 	// configuring, failed, or unmanaged when no file does.

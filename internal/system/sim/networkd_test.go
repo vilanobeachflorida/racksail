@@ -63,8 +63,10 @@ func TestNetworkdChangesTheInterfaces(t *testing.T) {
 	if uplink.Master != "rsbr0" || len(uplink.Addresses) != 0 || !strings.HasSuffix(uplink.NetworkFile, "50-racksail-enp1s0.network") {
 		t.Errorf("the bridged card = %+v", uplink)
 	}
+	// The bridge asks DHCP as something new, so it gets another address
+	// than the card had.
 	br := ifaceNamed(t, ifaces, "rsbr0")
-	if br.Type != "bridge" || !br.Carrier || !slices.Contains(cidrs(br), "203.0.113.20/24") || !slices.Contains(cidrs(br), "203.0.113.10/24") {
+	if br.Type != "bridge" || !br.Carrier || !slices.Contains(cidrs(br), "203.0.113.20/24") || !slices.Contains(cidrs(br), "203.0.113.138/24") || slices.Contains(cidrs(br), "203.0.113.10/24") {
 		t.Errorf("the bridge = %+v", br)
 	}
 	if vlan := ifaceNamed(t, ifaces, "vlan100"); vlan.Type != "vlan" || !vlan.Carrier || !slices.Contains(cidrs(vlan), "192.168.100.2/24") {
@@ -89,6 +91,44 @@ func TestNetworkdChangesTheInterfaces(t *testing.T) {
 	ifaces, _ = b.Network.Interfaces(ctx)
 	if len(ifaces) != len(before) || ifaceNamed(t, ifaces, "enp1s0").NetworkFile != installedNetworkFile {
 		t.Errorf("after the files went: %+v", ifaces)
+	}
+}
+
+// A DHCP server tells who asks by the MAC address and the number networkd
+// asks with: a bridge gets its card's address only with both of the card's.
+func TestDHCPKnowsWhoAsks(t *testing.T) {
+	const mac = "52:54:00:12:34:56"
+	card := generatedIAID("enp1s0")
+	for name, c := range map[string]struct {
+		mac  string
+		iaid uint32
+		want string
+	}{
+		"the card's":          {mac, card, "203.0.113.10/24"},
+		"its own":             {"", 0, "203.0.113.138/24"},
+		"its own number":      {mac, 0, "203.0.113.138/24"},
+		"its own MAC address": {"", card, "203.0.113.138/24"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := New(Options{}).Backend()
+			files, err := system.NetworkConfig{
+				NetDevs: []system.NetDev{{Name: "rsbr0", Kind: "bridge", MACAddress: c.mac}},
+				Networks: []system.NetworkFile{
+					{Name: "enp1s0", MatchMAC: mac, MatchCards: true, Bridge: "rsbr0"},
+					{Name: "rsbr0", MatchName: "rsbr0", DHCP: "yes", IAID: c.iaid},
+				},
+			}.Render()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := b.Network.ApplyConfig(context.Background(), files); err != nil {
+				t.Fatal(err)
+			}
+			ifaces, _ := b.Network.Interfaces(context.Background())
+			if br := ifaceNamed(t, ifaces, "rsbr0"); !slices.Contains(cidrs(br), c.want) || br.Master != "" {
+				t.Errorf("the bridge = %+v, want %s", br, c.want)
+			}
+		})
 	}
 }
 

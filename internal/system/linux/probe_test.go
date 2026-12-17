@@ -13,12 +13,21 @@ import (
 )
 
 func TestParseNetworkctl(t *testing.T) {
-	out := []byte(`{"Interfaces":[{"Index":1,"Name":"lo","SetupState":"unmanaged"},` +
-		`{"Index":2,"Name":"enp1s0","SetupState":"configured","NetworkFile":"/etc/systemd/network/50-racksail-enp1s0.network"},` +
-		`{"Index":3,"Name":"docker0","SetupState":"unmanaged"}]}`)
+	out := []byte(`{"Interfaces":[{"Index":1,"Name":"lo","AdministrativeState":"unmanaged"},` +
+		`{"Index":2,"Name":"enp1s0","AdministrativeState":"configured","NetworkFile":"/etc/systemd/network/50-racksail-enp1s0.network",` +
+		`"DHCPv4Client":{"ClientIdentifier":[255,13,150,143,105,0,2,0,0,171,17,53,3,36,193,169,69,82,64]}},` +
+		`{"Index":3,"Name":"enp2s0","AdministrativeState":"configured","DHCPv4Client":{"ClientIdentifier":[1,82,84,0,18,52,86]}},` +
+		`{"Index":4,"Name":"docker0","AdministrativeState":"unmanaged","DHCPv4Client":null}]}`)
 	links := parseNetworkctl(out)
-	if links["enp1s0"].NetworkFile != "/etc/systemd/network/50-racksail-enp1s0.network" || links["lo"].SetupState != "unmanaged" || len(links) != 3 {
+	if links["enp1s0"].NetworkFile != "/etc/systemd/network/50-racksail-enp1s0.network" || links["lo"].SetupState != "unmanaged" || len(links) != 4 {
 		t.Errorf("links = %+v", links)
+	}
+	// The number is only in an identifier made of one, not in one that is
+	// the card's address.
+	for name, want := range map[string]uint32{"enp1s0": 227970921, "enp2s0": 0, "docker0": 0, "lo": 0} {
+		if got := links[name].iaid(); got != want {
+			t.Errorf("%s's number = %d, want %d", name, got, want)
+		}
 	}
 	if links := parseNetworkctl([]byte("networkd isn't running")); links != nil {
 		t.Errorf("output that isn't JSON = %+v", links)
@@ -30,14 +39,14 @@ func TestNetworkInterfacesSayWhatConfiguresThem(t *testing.T) {
 	b, _, _, _ := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
 		switch {
 		case cmd.Path == progNetworkctl:
-			return system.Output{Stdout: []byte(`{"Interfaces":[{"Name":"enp1s0","SetupState":"configured","NetworkFile":"/etc/systemd/network/10-netplan-enp1s0.network"}]}`)}, nil
+			return system.Output{Stdout: []byte(`{"Interfaces":[{"Name":"enp1s0","AdministrativeState":"configured","NetworkFile":"/etc/systemd/network/10-netplan-enp1s0.network","DHCPv4Client":{"ClientIdentifier":[255,0,0,1,2,0,2]}}]}`)}, nil
 		case cmd.Path == progIP:
 			return system.Output{Stdout: []byte(`[{"ifindex":2,"ifname":"enp1s0","flags":["UP","LOWER_UP"],"mtu":1500,"link_type":"ether","address":"52:54:00:12:34:56","addr_info":[]}]`)}, nil
 		}
 		return system.Output{}, nil
 	})
 	ifaces, err := b.Network.Interfaces(ctx)
-	if err != nil || len(ifaces) != 1 || ifaces[0].NetworkFile != "/etc/systemd/network/10-netplan-enp1s0.network" || ifaces[0].SetupState != "configured" {
+	if err != nil || len(ifaces) != 1 || ifaces[0].NetworkFile != "/etc/systemd/network/10-netplan-enp1s0.network" || ifaces[0].SetupState != "configured" || ifaces[0].IAID != 258 {
 		t.Errorf("interfaces = %+v, %v", ifaces, err)
 	}
 }

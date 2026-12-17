@@ -75,11 +75,13 @@ func (m *Module) hooks(svc *modules.Services) []hooks.Registration {
 			Failure: hooks.Block, Deadline: lookupDeadline, Label: "Take over what the interface has",
 			OnModify: func(ctx context.Context, c *hooks.Context) error { return m.adoptForInterfaces(ctx, c) },
 		},
-		{
-			Point: hooks.KindPoint(Bridge.Name(), "create", changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner,
+	}
+	for _, op := range []string{"create", "update"} {
+		out = append(out, hooks.Registration{
+			Point: hooks.KindPoint(Bridge.Name(), op, changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner,
 			Failure: hooks.Block, Deadline: lookupDeadline, Label: "Take over what the bridged interface has",
 			OnModify: func(ctx context.Context, c *hooks.Context) error { return m.adoptForBridges(ctx, c) },
-		},
+		})
 	}
 	for _, point := range []hooks.Point{
 		hooks.KindPoint(Firewall.Name(), "create", changeset.StageValidate), hooks.KindPoint(Firewall.Name(), "update", changeset.StageValidate),

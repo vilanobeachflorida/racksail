@@ -11,12 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/network"
 	"github.com/vilanobeachflorida/racksail/modules/vms"
 )
@@ -362,6 +364,78 @@ func TestUndoingMachinesMadeTogether(t *testing.T) {
 				t.Errorf("the machines left = %d, %v", len(left), err)
 			}
 		})
+	}
+}
+
+// A machine on the local network gets a bridge that takes the server's
+// network card, and the server keeps the address its router gave the card:
+// the router knows the bridge by what it knew the card by.
+func TestAMachineOnTheLocalNetworkLeavesTheServerItsAddress(t *testing.T) {
+	ctx := context.Background()
+	e := modulestest.New(t, modulestest.Options{},
+		modulestest.StandIn("dns", capabilities.DNS.Provide(capabilitiestest.NewDNS("example.com"))),
+		modulestest.StandIn("storage", capabilities.Storage.Provide(capabilitiestest.NewStorage())),
+		modulestest.StandIn("cluster"),
+		network.New(), vms.New())
+	running(t, e)
+	e.TurnOn(t, "vms")
+	files, err := system.NetworkConfig{Networks: []system.NetworkFile{{Name: "installed", MatchName: "enp1s0", DHCP: "yes"}}}.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	net := e.Machine.Backend().Network
+	if err := net.ApplyConfig(ctx, files); err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Configure enp1s0", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: network.Interface.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, network.InterfaceSpec{Name: "enp1s0", Type: network.TypeEthernet, DHCP: network.DHCPBoth}),
+	}}})
+	// One network change is tried at a time, so this one is kept first.
+	change, err := agent.GetNetworkChange.Call(ctx, e.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil || change.Pending == nil {
+		t.Fatalf("the change waiting to be kept = %+v, %v", change, err)
+	}
+	if _, err := agent.ConfirmNetworkConfig.Call(ctx, e.Agent, agent.ConfirmNetworkInput{Token: change.Pending.Token}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// addresses are those the server has from DHCP, with the interface each
+	// is on.
+	addresses := func() map[string]string {
+		t.Helper()
+		list, err := net.Interfaces(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, ifc := range list {
+			for _, a := range ifc.Addresses {
+				if a.Dynamic && a.Scope == "global" {
+					out[a.CIDR] = ifc.Name
+				}
+			}
+		}
+		return out
+	}
+	before := addresses()
+	if len(before) == 0 {
+		t.Fatal("the router gave the server no address")
+	}
+	e.MustApply(t, changeset.Request{Title: "Create machines", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: vms.Machine.Name(), Scope: store.ServerScope(), Spec: modulestest.JSON(t, vms.MachineSpec{
+			Name: "web", Type: vms.TypeVM, OS: "linux", Source: vms.Source{Type: "image", Image: "debian/13/cloud"},
+			CPUs: 1, MemoryMB: 1024, Disks: []vms.Disk{{Name: "root", SizeGB: 10}}, State: vms.StateStopped,
+			Firmware: vms.Firmware{Type: "uefi"}, Networks: []vms.NIC{{Name: "eth0", Mode: "lan"}},
+		})},
+	}})
+	after := addresses()
+	if !slices.Equal(slices.Sorted(maps.Keys(after)), slices.Sorted(maps.Keys(before))) {
+		t.Errorf("the server was at %v and is at %v", before, after)
+	}
+	for address, on := range after {
+		if on != "rsbr0" {
+			t.Errorf("%s is on %s, not on the bridge", address, on)
+		}
 	}
 }
 

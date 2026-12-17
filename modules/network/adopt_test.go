@@ -137,6 +137,82 @@ func TestAVLANOnAMissingParentIsRefused(t *testing.T) {
 	}
 }
 
+// A bridge on the local network goes on with what the network knows its
+// card by. With anything else, the DHCP server would give the server
+// another address, and whoever made the change couldn't reach the panel to
+// keep it.
+func TestALANBridgeKeepsTheAddressDHCPGave(t *testing.T) {
+	ctx := context.Background()
+	e, m := started(t, modulestest.Options{})
+	e.MustApply(t, changeset.Request{Title: "Configure enp1s0", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Interface.Name(), Scope: store.ServerScope(), Spec: spec(t, InterfaceSpec{Name: "enp1s0", Type: TypeEthernet, DHCP: DHCPBoth}),
+	}}})
+	keep(t, e, m)
+	card, _ := liveInterface(t, e, "enp1s0")
+	if card.IAID == 0 || !hasAddress(card, "203.0.113.10/24") {
+		t.Fatalf("the card before = %+v", card)
+	}
+
+	cs := e.MustApply(t, changeset.Request{Title: "Add a bridge", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Bridge.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, BridgeSpec{Name: "rsbr0", Mode: capabilities.BridgeLAN, Uplink: "enp1s0"}),
+	}}})
+	bridge, _ := liveInterface(t, e, "rsbr0")
+	if !hasAddress(bridge, "203.0.113.10/24") || bridge.MAC != card.MAC || bridge.IAID != card.IAID {
+		t.Errorf("the bridge = %+v, its card before = %+v", bridge, card)
+	}
+	keep(t, e, m)
+
+	// What the bridge has of the card stays when something else about it
+	// changes, and goes when it moves to another interface.
+	id := cs.Changes[slices.IndexFunc(cs.Changes, func(c changeset.ResourceChange) bool { return c.Kind == Bridge.Name() })].ID
+	e.MustApply(t, changeset.Request{Title: "Add a VLAN", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Interface.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, InterfaceSpec{Name: "vlan100", Type: TypeVLAN, Parent: "enp1s0", VLAN: 100}),
+	}}})
+	keep(t, e, m)
+	vlan, _ := liveInterface(t, e, "vlan100")
+	for _, c := range []struct {
+		name   string
+		change func(*BridgeSpec)
+		mac    string
+		iaid   uint32
+	}{
+		{"a note", func(s *BridgeSpec) { s.Note = "For the machines" }, card.MAC, card.IAID},
+		{"another interface", func(s *BridgeSpec) { s.Uplink = "vlan100" }, vlan.MAC, 0},
+		{"a MAC address of its own", func(s *BridgeSpec) { s.Uplink, s.MAC, s.IAID = "vlan100", "02:00:00:00:00:01", 7 }, "02:00:00:00:00:01", 7},
+		{"behind NAT", func(s *BridgeSpec) {
+			s.Mode, s.Uplink, s.Subnets = capabilities.BridgeNAT, "", []string{"10.64.9.0/24"}
+		}, "", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			have, err := Bridge.Get(ctx, e.Store, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next := have.Spec
+			c.change(&next)
+			cs, err := e.Submit(t, changeset.Request{Title: "Change the bridge", DryRun: true, Changes: []changeset.Change{{
+				Op: changeset.OpUpdate, Kind: Bridge.Name(), ID: id, Revision: have.Revision, Spec: spec(t, next),
+			}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var after BridgeSpec
+			for _, ch := range cs.Changes {
+				if ch.ID == id {
+					if err := json.Unmarshal(ch.After, &after); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if after.MAC != c.mac || after.IAID != c.iaid {
+				t.Errorf("the bridge is known by %q and %d, want %q and %d", after.MAC, after.IAID, c.mac, c.iaid)
+			}
+		})
+	}
+}
+
 // What DHCP and router advertisements give isn't recorded as static, and
 // an interface that has its IPv4 address from DHCP keeps asking for it, or
 // the takeover is refused.

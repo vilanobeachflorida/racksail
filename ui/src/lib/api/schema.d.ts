@@ -43136,6 +43136,16 @@ export interface components {
             /** @description Whether the bridge was made for what attaches to it, and goes when the last of them does */
             auto?: boolean;
             /**
+             * Format: int32
+             * @description For a lan bridge, its number in what it asks DHCP servers; the one of the interface it bridges when left out, so they give the server the same address
+             */
+            iaid?: number;
+            /**
+             * @description For a lan bridge, its MAC address; the one of the interface it bridges when left out, so the local network still knows the server by it
+             * @example 52:54:00:12:34:56
+             */
+            mac?: string;
+            /**
              * @description lan puts what attaches on the local network; nat gives it private addresses behind the server's; isolated reaches nothing else
              * @enum {string}
              */

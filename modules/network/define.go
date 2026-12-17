@@ -187,10 +187,17 @@ var Bridge = store.Define[BridgeSpec, BridgeStatus](store.KindInfo{
 		Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.mode", Format: "badge"}, {Field: "spec.uplink"}, {Field: "spec.subnets"}, {Field: "status.phase", Format: "status"}},
 		Fields: map[string]store.FieldHint{
 			"name": {CreateOnly: true, Placeholder: "rsbr0"}, "mode": {Widget: "select"}, "users": {Advanced: true},
-			"auto": {Advanced: true}, "stp": {Advanced: true}, "note": {Widget: "textarea", Advanced: true},
+			"auto": {Advanced: true}, "stp": {Advanced: true}, "mac": {Advanced: true}, "iaid": {Advanced: true},
+			"note": {Widget: "textarea", Advanced: true},
 		},
 	},
 	Backup: store.Backup{SettingsOnly: true},
+}).WithDefaults(func(ctx context.Context, obj *store.Object[BridgeSpec, BridgeStatus]) error {
+	// Only a bridge on the local network is known there by anything.
+	if obj.Spec.Mode != capabilities.BridgeLAN {
+		obj.Spec.MAC, obj.Spec.IAID = "", 0
+	}
+	return nil
 }).WithOwners(bridgeOwners)
 
 // Firewall is network.firewall.
