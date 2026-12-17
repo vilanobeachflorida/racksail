@@ -86,6 +86,7 @@ var rubyReleases = []Release{
 	rubyRelease("3.1.7", "bookworm", true, "0556acd69f141ddace03fa5dd8d76e7ea0d8f5232edf012429579bcdaab30e7b", 20811481),
 	rubyRelease("3.2.11", "bookworm", true, "b3eeabd6636f334531db3ffdc3229eb05e524740e6c84fdc043720573cf2f8b2", 19984344),
 	rubyRelease("3.3.12", "bookworm", false, "b06d63beae271933033e27f0a389bc582a009e7845357d44365c39de525a051b", 21489887),
+	rubyRelease("3.3.14", "bookworm", false, "d0438ee291b0cacaf97c7a71df4c939d7f3265c8c2d1b8ffe27311f71fc680b0", 21512128),
 	rubyRelease("3.4.11", "trixie", false, "5c22be44524312b3d433d68739bcc530633b1da5ef8ba0afa0a37680da17d3de", 22492449),
 	rubyRelease("4.0.7", "trixie", false, "911ace20f90d068ca0e4dda6d0e4f0f81e52e52f2dd4f4004c721e253412e82d", 23937964),
 }
