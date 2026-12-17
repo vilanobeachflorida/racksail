@@ -88,7 +88,7 @@ The data can be on any pool whose file system is whole by itself: Btrfs, ZFS, an
 
 ## Starting
 
-1. GRUB starts the current image, or once a new one that hasn't been tried yet. For three seconds it shows a menu with the image before as well.
+1. GRUB starts the current image, or once a new one that hasn't been tried yet. For three seconds it shows a menu with the image before as well. It tells the kernel to keep SATA links awake, since Debian's lets them sleep, and then empty ports are off and a disk connected later isn't noticed.
 2. The boot script waits for the stick, copies the image into memory, checks each layer against its checksum, applies the newest settings that are whole and lets go of the stick.
 3. Before any other service, `racksail usb start` brings the data pool up, a redundant one with a disk missing too, and its folders take their places. What a newer image brings along in `/var/lib` is added once. Then the accounts are put back.
 4. The panel starts and sets everything up again in turns: the other pools, what joins them, the packages of enabled modules that aren't in the image, from the cache on the pool, and then every service's configuration. It opens once the pools are back, or after a minute without them. After a start from the stick all of this counts as asked for, not as drift.

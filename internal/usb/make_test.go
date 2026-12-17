@@ -181,6 +181,9 @@ func TestGrubConfig(t *testing.T) {
 		if !strings.Contains(entry, " boot=racksail racksail.stick=$stick racksail.image=$") || !strings.Contains(entry, " panic=30 ") {
 			t.Errorf("a start without the boot script, or that waits forever when it fails:\n%s", entry)
 		}
+		if !strings.Contains(entry, " ahci.mobile_lpm_policy=1 ") {
+			t.Errorf("a start that doesn't notice disks connected later:\n%s", entry)
+		}
 	}
 	for _, name := range []string{"/image.cfg", "/local.cfg"} {
 		if !strings.Contains(text, "source $prefix"+name) {
