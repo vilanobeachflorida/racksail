@@ -819,6 +819,51 @@ describe("the storage screens", () => {
     ).toBeInTheDocument();
   });
 
+  it("say that a new parity doesn't protect anything before it is complete", async () => {
+    const taken = (built: boolean) =>
+      resource(
+        "pool_2",
+        "storage.pool",
+        {
+          name: "archive",
+          type: "parity",
+          fileSystem: "xfs",
+          disks: [
+            { serial: "H0003", role: "data", slot: "disk1" },
+            { serial: "P0001", role: "parity", slot: "parity1" },
+          ],
+        },
+        {
+          phase: "ready",
+          health: "healthy",
+          mounted: true,
+          mount: "/mnt/racksail/archive",
+          redundancy: 1,
+          parityBuilt: built,
+          sizeBytes: 4e12,
+          usedBytes: 1e12,
+          freeBytes: 3e12,
+          devices: [],
+        },
+      );
+    for (const built of [false, true]) {
+      const page = renderShell({
+        modules: [storage],
+        messages,
+        path: "/storage/pools/pool_2",
+        api: api({ "GET /api/v1/storage/pools/pool_2": () => json(taken(built)) }),
+      });
+      expect(
+        await screen.findByText(
+          built
+            ? "One parity disk: the files of one failed disk can be rebuilt"
+            : "Parity isn't complete yet. Until it is, a disk that fails loses its own files.",
+        ),
+      ).toBeInTheDocument();
+      page.unmount();
+    }
+  });
+
   it("warn when a cache a parity pool no longer uses can't be read in full", async () => {
     const unread = resource(
       "pool_2",

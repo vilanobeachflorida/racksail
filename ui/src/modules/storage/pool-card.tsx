@@ -11,12 +11,17 @@ import { base, HealthDot, layoutName, TypeBadge, UsageBar } from "./parts";
 export function RedundancyLine({ pool }: { pool: Pool }) {
   const intl = useIntl();
   const count = pool.status?.redundancy ?? 0;
+  const parity = pool.spec.type === "parity";
+  // The first parity of large disks takes a day to build.
+  if (parity && count > 0 && !pool.status?.parityBuilt) {
+    return (
+      <p className="text-sm text-warning">{intl.formatMessage(m("storage.pool.parityUnbuilt"))}</p>
+    );
+  }
   return (
     <p className="text-muted-foreground text-sm">
       {intl.formatMessage(
-        pool.spec.type === "parity"
-          ? m("storage.pool.parityRedundancy")
-          : m("storage.pool.redundancy"),
+        parity ? m("storage.pool.parityRedundancy") : m("storage.pool.redundancy"),
         { count },
       )}
     </p>

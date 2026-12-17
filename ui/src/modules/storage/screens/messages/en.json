@@ -341,6 +341,7 @@
   "storage.pool.parityScrubbed": "Checked",
   "storage.pool.paritySync": "Sync",
   "storage.pool.paritySynced": "Up to date",
+  "storage.pool.parityUnbuilt": "Parity isn't complete yet. Until it is, a disk that fails loses its own files.",
   "storage.pool.readOnly": "Read-only",
   "storage.pool.readOnlyHelp": "Its disks were taken in as they came, and nothing on them changes. Check that your files are all there, then make it writable.",
   "storage.pool.readOnlyParityHelp": "Its disks were taken in as they came, and nothing on them changes. Check that your files are all there, then make it writable: its parity disks are formatted then, and parity is built anew from the data disks.",
