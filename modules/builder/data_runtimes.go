@@ -37,6 +37,10 @@ var nodeReleases = []Release{
 		"ce59f9038dda0e637656fb1c36cf52c07c637922fd81d419dbba2ec129afbd35", 62434260,
 		"fd47865ecd6391ebb431fc815e01b9135bf83ded5cf373247e9331e196b7aded", 34060244,
 		"fd6cc729fa4448c2ac27c3fca5606019ced63c65a15c152c8df03e0cbce7f4c5", 33037228),
+	nodeRelease("26.15.0", false,
+		"b41e7fba2d7ecb25d3a6155bb6a4308023ac1df783e05ae078d3e24340235f4b", 63666620,
+		"8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6", 34798980,
+		"9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af", 33372680),
 }
 
 func nodeRelease(version string, eol bool, srcSHA string, srcSize int64, amdSHA string, amdSize int64, armSHA string, armSize int64) Release {
