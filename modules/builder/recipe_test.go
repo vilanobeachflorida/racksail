@@ -47,18 +47,26 @@ func TestNormalizingFillsInWhatRecipesLeaveOut(t *testing.T) {
 	if s.Runtime != PHP || s.Version != "7.4" || s.Content().Version != "7.4.33" {
 		t.Errorf("runtime %q version %q builds %q", s.Runtime, s.Version, s.Content().Version)
 	}
+	// An extension from PECL gets the release that its build for the line
+	// starts with, which new releases go before.
+	php, _ := LookupRelease(PHP, "7.4.33")
+	first := func(name string) string {
+		ext, _ := LookupExtension(name)
+		build, _ := ExtensionBuildFor(ext, php)
+		return build.PECL[0].Version
+	}
 	var names []string
 	for _, e := range s.Extensions {
 		names = append(names, e.Name+"@"+e.Version)
 	}
-	if got := strings.Join(names, " "); got != "intl@ mailparse@3.2.0 mbstring@ redis@6.3.0" {
-		t.Errorf("extensions: %s", got)
+	if got, want := strings.Join(names, " "), "intl@ mailparse@"+first("mailparse")+" mbstring@ redis@"+first("redis"); got != want || first("redis") == "" {
+		t.Errorf("extensions: %s, not %s", got, want)
 	}
 	if strings.Join(s.Flags, ",") != "debug,zts" {
 		t.Errorf("flags: %v", s.Flags)
 	}
 	// The same recipe, written another way, is the same build.
-	other := RecipeSpec{Runtime: PHP, Version: "7.4.33", Extensions: []RecipeExtension{{Name: "mbstring"}, {Name: "intl"}, {Name: "redis", Version: "6.3.0"}, {Name: "mailparse"}}, Flags: []string{"zts", "debug"}}
+	other := RecipeSpec{Runtime: PHP, Version: "7.4.33", Extensions: []RecipeExtension{{Name: "mbstring"}, {Name: "intl"}, {Name: "redis", Version: first("redis")}, {Name: "mailparse"}}, Flags: []string{"zts", "debug"}}
 	if s.Hash() != other.Hash() {
 		t.Error("two ways of writing a recipe have different hashes")
 	}
@@ -85,9 +93,9 @@ func TestHashIsStable(t *testing.T) {
 	s := RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "intl"}, {Name: "redis", Version: "6.3.0"}}}
 	golden(t, "hash-php-8.4.txt", []byte(s.Hash()+"\n"))
 	newest, _ := LatestRelease(PHP, "8.4")
-	s.Version = newest.Version
+	release := RecipeSpec{Runtime: PHP, Version: newest.Version, Extensions: []RecipeExtension{{Name: "intl"}, {Name: "redis"}}}
 	line := RecipeSpec{Runtime: PHP, Version: "8.4", Extensions: []RecipeExtension{{Name: "intl"}, {Name: "redis"}}}
-	if line.Hash() != s.Hash() {
+	if line.Hash() != release.Hash() {
 		t.Error("a recipe that names a line doesn't build its newest release")
 	}
 }

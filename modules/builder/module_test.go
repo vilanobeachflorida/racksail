@@ -668,7 +668,10 @@ func TestRuntimesCapability(t *testing.T) {
 		t.Errorf("asking again: %+v, %v", again, err)
 	}
 	filled, hash, err := builds.Hash(req.Recipe)
-	if err != nil || hash != plan.Hash || filled.Version != "8.1.34" || filled.Extensions[0].Version != "6.3.0" {
+	redis, _ := LookupExtension("redis")
+	php, _ := LatestRelease(PHP, "8.1")
+	build, _ := ExtensionBuildFor(redis, php)
+	if err != nil || hash != plan.Hash || filled.Version != php.Version || filled.Extensions[0].Version != build.PECL[0].Version {
 		t.Errorf("Hash = %+v %s %v", filled, hash, err)
 	}
 	if _, _, err := builds.Hash(capabilities.RuntimeRecipe{Runtime: PHP, Version: "8.5", Extensions: []capabilities.RuntimeExtension{{Name: "imap"}}}); err == nil {

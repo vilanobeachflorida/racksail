@@ -195,7 +195,10 @@ func TestOffers(t *testing.T) {
 		t.Errorf("imap on PHP %s: %+v", last.Version, last.Extensions)
 	}
 	j := slices.IndexFunc(last.Extensions, func(o capabilityOption) bool { return o.Name == "redis" })
-	if j < 0 || len(last.Extensions[j].Versions) == 0 || last.Extensions[j].Versions[0] != "6.3.0" {
+	redis, _ := LookupExtension("redis")
+	release, _ := LookupRelease(PHP, last.Version)
+	build, _ := ExtensionBuildFor(redis, release)
+	if j < 0 || len(last.Extensions[j].Versions) == 0 || last.Extensions[j].Versions[0] != build.PECL[0].Version {
 		t.Errorf("redis on PHP %s: %+v", last.Version, last.Extensions[j])
 	}
 	if slices.ContainsFunc(last.Extensions, func(o capabilityOption) bool { return o.Name == "mysql" }) {
