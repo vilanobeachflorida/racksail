@@ -74,6 +74,17 @@ func resticArchive(arch string) (*system.Archive, error) {
 	}, nil
 }
 
+// Downloads are restic's builds, and the signed list they are checked
+// against.
+func Downloads() []modules.Download {
+	var out []modules.Download
+	for arch := range resticBuilds {
+		a, _ := resticArchive(arch)
+		out = append(out, modules.ArchiveDownloads(*a)...)
+	}
+	return out
+}
+
 // installSteps install restic the first time something needs it, as the
 // manifest says; they do nothing once it is there.
 func (m *Module) installSteps(ctx context.Context, rd store.Reader, facts system.MachineFacts) ([]agent.Step, error) {

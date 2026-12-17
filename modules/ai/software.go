@@ -61,6 +61,16 @@ func llamaArchive(arch string) (*system.Archive, error) {
 	return &system.Archive{URL: llamaRelease + b.File, SHA256: b.SHA256, Size: b.Size, Format: string(system.FormatTarGz), StripComponents: 1}, nil
 }
 
+// Downloads are the release's builds.
+func Downloads() []modules.Download {
+	var out []modules.Download
+	for arch := range llamaBuilds {
+		a, _ := llamaArchive(arch)
+		out = append(out, modules.ArchiveDownloads(*a)...)
+	}
+	return out
+}
+
 // installSteps install the release, unless it is there already.
 func (m *Module) installSteps(ctx context.Context, rd store.Reader, facts system.MachineFacts) ([]agent.Step, error) {
 	a, err := llamaArchive(facts.Arch)

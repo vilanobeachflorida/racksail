@@ -46,6 +46,17 @@ var ohaFiles = map[string]map[string]pinnedFile{
 	},
 }
 
+// Downloads are oha's builds.
+func Downloads() []modules.Download {
+	var out []modules.Download
+	for _, archs := range ohaFiles {
+		for _, f := range archs {
+			out = append(out, modules.Download{URL: f.URL, SHA256: f.SHA256, Size: f.Size})
+		}
+	}
+	return out
+}
+
 // ohaPath is where a version's binary is installed.
 func ohaPath(version string) string {
 	return path.Join(modules.RuntimeDir(ohaUpstream, version), "oha")

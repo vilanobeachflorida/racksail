@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -295,6 +296,32 @@ func archiveFor(name, patch, arch string) (system.Archive, error) {
 		return system.Archive{}, fmt.Errorf("%s %s isn't available for %s", name, patch, arch)
 	}
 	return system.Archive{URL: p.url, SHA256: p.sha256, Size: p.size, Format: p.format, Dest: runtimeDir(name, patch), StripComponents: p.strip}, nil
+}
+
+// Downloads are the pinned releases of the runtimes and tools, with the
+// signed lists Node.js's are checked against.
+func Downloads() []modules.Download {
+	var out []modules.Download
+	for _, l := range nodeLines {
+		for _, arch := range []string{"amd64", "arm64"} {
+			a := nodeArchive(l.Patch, arch)
+			a.Size = 0
+			out = append(out, modules.ArchiveDownloads(a)...)
+		}
+	}
+	for _, releases := range pinnedArchives {
+		for _, archs := range releases {
+			for _, a := range archs {
+				out = append(out, modules.Download{URL: a.url, SHA256: a.sha256, Size: a.size})
+			}
+		}
+	}
+	for _, releases := range pinnedFiles {
+		for _, f := range releases {
+			out = append(out, modules.Download{URL: f.url, SHA256: f.sha256, Size: f.size})
+		}
+	}
+	return out
 }
 
 // phpPackages are the packages every PHP site gets.

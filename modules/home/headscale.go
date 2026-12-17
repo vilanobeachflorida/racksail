@@ -36,6 +36,15 @@ var headscaleRelease = struct {
 	},
 }
 
+// Downloads are Headscale's builds.
+func Downloads() []modules.Download {
+	var out []modules.Download
+	for _, f := range headscaleRelease.Files {
+		out = append(out, modules.Download{URL: f.URL, SHA256: f.SHA256, Size: f.Size})
+	}
+	return out
+}
+
 type headscaleFile struct {
 	URL    string
 	SHA256 string

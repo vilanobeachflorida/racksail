@@ -191,6 +191,24 @@ var systemLibraryDirs = map[string]string{"amd64": "/usr/lib/x86_64-linux-gnu", 
 // clients.
 var engineLibraries = []string{"libaio1t64", "liburing2", "libnuma1", "libncurses6"}
 
+// Downloads are the vendor archives servers of the databases run from, with
+// their signatures, and the keys vendors sign with.
+func Downloads() []modules.Download {
+	var out []modules.Download
+	for _, k := range vendorKeys {
+		out = append(out, modules.Download{URL: k.URL})
+	}
+	for _, r := range releases {
+		for _, f := range r.Files {
+			out = append(out, modules.Download{URL: f.URL, Moved: f.Moved, SHA256: f.SHA256, Size: f.Size})
+			if f.Signature != "" {
+				out = append(out, modules.Download{URL: f.Signature, Moved: f.signatureAt(f.Moved)})
+			}
+		}
+	}
+	return out
+}
+
 // releaseOf returns the archive of an engine version.
 func releaseOf(engineID, series string) *release {
 	for i := range releases {

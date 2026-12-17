@@ -99,6 +99,16 @@ func litestreamArchive(arch string) (*system.Archive, error) {
 	return &system.Archive{URL: litestreamRelease + build.Asset, SHA256: build.SHA256, Size: build.Size, Format: string(system.FormatTarGz)}, nil
 }
 
+// Downloads are Litestream's builds.
+func Downloads() []modules.Download {
+	var out []modules.Download
+	for arch := range litestreamBuilds {
+		a, _ := litestreamArchive(arch)
+		out = append(out, modules.ArchiveDownloads(*a)...)
+	}
+	return out
+}
+
 // litestreamConfigFile renders Litestream's configuration: the panel's
 // database, streamed into the replica directory.
 func litestreamConfigFile(database, replica string, sync time.Duration) []byte {

@@ -68,6 +68,11 @@ var wsddRelease = struct {
 	Size:    79173,
 }
 
+// Downloads are wsdd's one file.
+func Downloads() []modules.Download {
+	return []modules.Download{{URL: wsddRelease.URL, SHA256: wsddRelease.SHA256, Size: wsddRelease.Size}}
+}
+
 // wsddFile is the release's file, and wsddDownload how long fetching it may
 // take: it is small, and a share waits for it.
 const (

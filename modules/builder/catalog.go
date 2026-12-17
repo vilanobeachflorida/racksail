@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 )
 
 // Runtimes the builder builds.
@@ -158,6 +159,29 @@ func (p PECLRelease) ModuleName() string {
 // Download is where the release's tarball comes from.
 func (p PECLRelease) Download() Download {
 	return Download{URL: "https://pecl.php.net/get/" + strings.ToLower(p.Package) + "-" + p.Version + ".tgz", SHA256: p.SHA256, Size: p.Size}
+}
+
+// Downloads are the sources and binaries of every release the builder
+// builds, and the PECL packages it adds to PHP.
+func Downloads() []modules.Download {
+	var out []modules.Download
+	add := func(d Download) { out = append(out, modules.Download{URL: d.URL, SHA256: d.SHA256, Size: d.Size}) }
+	for _, releases := range [][]Release{phpReleases, nodeReleases, pythonReleases, rubyReleases} {
+		for _, r := range releases {
+			add(r.Source)
+			for _, b := range r.Binaries {
+				add(b)
+			}
+		}
+	}
+	for _, e := range phpExtensions {
+		for _, b := range e.Builds {
+			for _, p := range b.PECL {
+				add(p.Download())
+			}
+		}
+	}
+	return out
 }
 
 // LibraryNeed is a minimum version of a library or compiler.
