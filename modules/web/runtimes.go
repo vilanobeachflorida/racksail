@@ -82,7 +82,7 @@ var (
 	nodeLines = []Line{
 		{Version: "18", Patch: "18.20.8", EOL: "2025-04-30"},
 		{Version: "20", Patch: "20.20.2", EOL: "2026-04-30"},
-		{Version: "22", Patch: "22.23.3", EOL: "2027-04-30"},
+		{Version: "22", Patch: "22.24.0", EOL: "2027-04-30"},
 		{Version: "24", Patch: "24.22.0", EOL: "2028-04-30", Default: true},
 		{Version: "26", Patch: "26.12.0", EOL: "2029-04-30"},
 	}
