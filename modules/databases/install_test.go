@@ -100,6 +100,46 @@ func TestVendorLibraries(t *testing.T) {
 	}
 }
 
+// TestAMovedReleaseIsFound has Oracle's downloads without the pinned MySQL
+// release, as once the next one is out: it comes from Oracle's archives,
+// with the signature beside it there.
+func TestAMovedReleaseIsFound(t *testing.T) {
+	ctx := context.Background()
+	te := newEnv(t)
+	in := ReleaseInput{Engine: engineMySQL, Version: "8.4"}
+	f := releaseOf(engineMySQL, "8.4").Files["amd64"]
+	if f.Moved == "" || f.Moved == f.URL {
+		t.Fatalf("the release is at %q alone", f.URL)
+	}
+	if _, err := InstallVendorKey.Call(ctx, te.Agent, VendorKeyInput{Key: "mysql"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// An archive whose signature isn't there can't be installed from there.
+	te.Machine.SetDownload(f.URL, []byte("the archive"))
+	if _, err := InstallRelease.Call(ctx, te.Agent, in, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := releaseDirs(*releaseOf(engineMySQL, "8.4"))
+	if from := te.readFile(t, dir+"/.racksail-archive"); !strings.Contains(from, "url="+f.Moved+"\n") {
+		t.Errorf("the release came from elsewhere than %s:\n%s", f.Moved, from)
+	}
+
+	// With neither address any good, both are named.
+	te = newEnv(t)
+	if _, err := InstallVendorKey.Call(ctx, te.Agent, VendorKeyInput{Key: "mysql"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	te.Machine.SetDownload(f.URL, []byte("the archive"))
+	te.Machine.SetDownload(f.Moved, []byte("the archive"))
+	_, err := InstallRelease.Call(ctx, te.Agent, in, agent.CallOptions{})
+	if err == nil || !strings.Contains(err.Error(), f.URL) || !strings.Contains(err.Error(), f.Moved) {
+		t.Errorf("without a signature anywhere: %v", err)
+	}
+	if te.exists(dir) {
+		t.Error("the release was unpacked")
+	}
+}
+
 // TestVendorBuildsRunWithTheirLibraries checks that a vendor's build runs,
 // and is administered, with its library directory, and Debian's builds
 // without one.

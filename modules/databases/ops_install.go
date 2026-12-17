@@ -422,7 +422,21 @@ var InstallRelease = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 			case verifyChecksum:
 				a.SHA256 = f.SHA256
 			}
-			if err := env.System.Packages.InstallArchive(ctx, a); err != nil {
+			err := env.System.Packages.InstallArchive(ctx, a)
+			if err != nil && f.Moved != "" {
+				// It may have moved since it was pinned, and is checked the
+				// same way wherever it comes from.
+				a.URL = f.Moved
+				if a.Signature != nil {
+					a.Signature.URL = f.signatureAt(f.Moved)
+				}
+				if again := env.System.Packages.InstallArchive(ctx, a); again != nil {
+					err = errors.Join(err, again)
+				} else {
+					err = nil
+				}
+			}
+			if err != nil {
 				return agent.Result{}, err
 			}
 		}

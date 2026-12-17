@@ -2,6 +2,7 @@ package databases
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
@@ -91,6 +92,9 @@ type release struct {
 // releaseFile is an archive for one architecture.
 type releaseFile struct {
 	URL string
+	// Moved is where the vendor moves the archive, with its signature, once
+	// the next release is out, for one that does.
+	Moved string
 	// Size is the archive's, in bytes: the vendor serves no more than that.
 	Size int64
 	// Signature is the detached signature's URL, and SHA256 the archive's
@@ -99,13 +103,22 @@ type releaseFile struct {
 	SHA256    string
 }
 
+// signatureAt is where the signature is when the archive is at url: beside
+// it, as at the first address.
+func (f releaseFile) signatureAt(url string) string {
+	if url == "" || f.Signature == "" {
+		return ""
+	}
+	return url + strings.TrimPrefix(f.Signature, f.URL)
+}
+
 // releases are the vendor archives servers of MySQL, Percona Server and
 // MariaDB's other versions run from. A new release replaces the entry of
 // its series.
 var releases = []release{
-	mysqlRelease("8.4", "8.4.13", "archives/mysql-8.4", mysqlBuild{"x86_64-minimal", 79753532}, mysqlBuild{"aarch64", 823781920}),
-	// The last release of 8.0, which Oracle keeps with the current ones.
-	mysqlRelease("8.0", "8.0.46", "Downloads/MySQL-8.0", mysqlBuild{"x86_64", 892567132}, mysqlBuild{"aarch64", 880055484}),
+	mysqlRelease("8.4", "8.4.13", mysqlBuild{"x86_64-minimal", 79753532}, mysqlBuild{"aarch64", 823781920}),
+	// The last release of 8.0.
+	mysqlRelease("8.0", "8.0.46", mysqlBuild{"x86_64", 892567132}, mysqlBuild{"aarch64", 880055484}),
 	perconaRelease("8.4", "8.4.13-13", 168294873, "ba74c5c49c7775484ed513ba64968c058176557d1ba78424f7e92df08eefc63d"),
 	perconaRelease("8.0", "8.0.46-37", 152334402, "9a76c3e9c71e3eb354bc066289086bd347cf24a3ac7c4fc2bc74788ec3ce0fa6"),
 	mariadbRelease("11.4", "11.4.14", 359741460, "6fa13ea11d07a53ae4795c8c3736dc5aa99c2ef22ece754cff07363dc1faba0d"),
@@ -121,11 +134,14 @@ type mysqlBuild struct {
 	size int64
 }
 
-// mysqlRelease is a version of MySQL from dir on Oracle's download site.
-func mysqlRelease(series, version, dir string, amd64, arm64 mysqlBuild) release {
+// mysqlRelease is a version of MySQL from Oracle's download site, which has
+// the newest release of a series among its downloads and moves it to its
+// archives when the next one comes.
+func mysqlRelease(series, version string, amd64, arm64 mysqlBuild) release {
 	file := func(b mysqlBuild) releaseFile {
-		url := "https://cdn.mysql.com/" + dir + "/mysql-" + version + "-linux-glibc2.28-" + b.name + ".tar.xz"
-		return releaseFile{URL: url, Size: b.size, Signature: url + ".asc"}
+		name := "/mysql-" + version + "-linux-glibc2.28-" + b.name + ".tar.xz"
+		url := "https://cdn.mysql.com/Downloads/MySQL-" + series + name
+		return releaseFile{URL: url, Moved: "https://cdn.mysql.com/archives/mysql-" + series + name, Size: b.size, Signature: url + ".asc"}
 	}
 	return release{
 		Engine: engineMySQL, Upstream: "mysql", Series: series, Version: version, Verify: verifySignature, Key: "mysql",
