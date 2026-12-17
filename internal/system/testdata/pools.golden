@@ -407,6 +407,7 @@ ProtectControlGroups=yes
 NoNewPrivileges=yes
 Environment=HOME=/root
 SuccessExitStatus=75
+TimeoutStopSec=15min
 
 ### racksail-snapraid-media-scrub.timer
 [Unit]
@@ -459,6 +460,7 @@ ProtectControlGroups=yes
 NoNewPrivileges=yes
 Environment=HOME=/root
 SuccessExitStatus=75
+TimeoutStopSec=15min
 
 ### racksail-snapraid-media-sync.timer
 [Unit]

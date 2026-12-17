@@ -623,7 +623,9 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 		if s.Program != "" {
 			command = strings.Join(append([]string{"/usr/bin/flock", SnapraidLockPath(s.Pool), s.Program, "parity-run", s.Pool, "--"}, r.args...), " ")
 			// Without a home, Racksail's program warns that it has none.
-			env = fmt.Sprintf("Environment=HOME=/root\nSuccessExitStatus=%d\n", SnapraidStopped)
+			// A run that is told to stop writes how far it got to each data
+			// disk first, over a gigabyte for an array of twenty terabytes.
+			env = fmt.Sprintf("Environment=HOME=/root\nSuccessExitStatus=%d\nTimeoutStopSec=15min\n", SnapraidStopped)
 		}
 		out[SnapraidUnitName(s.Pool, r.run, "service")] = append(confinedService(r.title, s.Mounts, nil, []string{SnapraidConfigPath(s.Pool)}, command), env...)
 		var timer bytes.Buffer
