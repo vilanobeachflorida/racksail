@@ -341,11 +341,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		Submit: func(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error) {
 			return pipeline.Submit(ctx, req)
 		},
-		Backup: func(ctx context.Context, dest string) error {
-			_, err := db.Exec(ctx, "VACUUM INTO ?", dest)
-			return err
-		},
-		Health: healthy,
+		Backup: db.CopyTo, Health: healthy,
 	})
 	if err := recs.Register(updater.Reconciler()); err != nil {
 		return nil, err

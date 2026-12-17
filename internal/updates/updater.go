@@ -45,7 +45,8 @@ type Options struct {
 	// Debian's updates, and unattended-upgrades is off, so the daily upgrade
 	// brings those of everything that came on top of the image.
 	OnStick bool
-	// Backup writes a consistent copy of the panel's database to a file.
+	// Backup writes a consistent copy of the panel's database to a file, as
+	// store.DB.CopyTo does.
 	Backup func(ctx context.Context, dest string) error
 	// Health reports whether the panel works, which a new release must
 	// before it is confirmed.
@@ -333,9 +334,12 @@ func (u *Updater) Install(ctx context.Context, want string) (UpdateOutput, error
 		if err := os.MkdirAll(filepath.Dir(backup), 0o750); err != nil {
 			return UpdateOutput{}, err
 		}
+		// The agent keeps its own copy of the backup for a rollback, and an
+		// update that didn't happen needs none.
+		defer os.RemoveAll(filepath.Dir(backup))
 		os.Remove(backup)
 		if err := u.opts.Backup(ctx, backup); err != nil {
-			return UpdateOutput{}, ErrUpdateFailed.Wrap(err, "reason", "the panel's database couldn't be backed up first")
+			return UpdateOutput{}, ErrUpdateFailed.Wrap(err, "reason", "the panel's database couldn't be backed up first: "+err.Error())
 		}
 	} else {
 		backup = ""
@@ -345,11 +349,6 @@ func (u *Updater) Install(ctx context.Context, want string) (UpdateOutput, error
 		u.opts.Hooks.Notify(ctx, hooks.CoreUpdateBefore, actorOf(ctx), UpdateHookData{From: u.opts.Build.Version, To: a.Version, Tag: a.Tag})
 	}
 	res, err := InstallRelease.Call(ctx, u.opts.Agent, in, agent.CallOptions{Owner: s.ID})
-	// The agent keeps its own copy of the backup for a rollback, and an
-	// update that didn't happen needs none.
-	if backup != "" {
-		os.RemoveAll(filepath.Dir(backup))
-	}
 	if err != nil {
 		return UpdateOutput{}, ErrUpdateFailed.Wrap(err, "reason", i18n.From(err).Message)
 	}

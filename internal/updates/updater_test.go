@@ -618,6 +618,19 @@ func TestInstallRefusals(t *testing.T) {
 	if _, err := s.action(t, "install", UpdateInput{Version: "1.3.1"}); err == nil || !strings.Contains(err.Error(), "found 1.3.0") {
 		t.Errorf("a version the last check didn't find is refused: %v", err)
 	}
+	// Without a copy of the panel's database there'd be nothing to go back to.
+	full := newServer(t, g, "1.2.0", func(o *Options) {
+		o.Backup = func(context.Context, string) error { return errors.New("no space left on device") }
+	})
+	if _, err := full.updater.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := full.updater.Install(ctx, ""); !ErrUpdateFailed.Is(err) || !strings.Contains(err.Error(), "no space left on device") {
+		t.Errorf("an update without a backup is refused, and says why: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(full.state, "updates", "v1.3.0")); !errors.Is(err, os.ErrNotExist) || full.read(t, binaryPath) != "racksail 1.2.0" {
+		t.Errorf("an update that was refused leaves something behind: %v", err)
+	}
 	dev := newServer(t, g, "0.0.0-dev", func(o *Options) { o.Build = BuildInfo{Version: "0.0.0-dev", Channel: "dev"} })
 	if _, err := dev.updater.Check(ctx); !errors.Is(err, ErrDevBuild) {
 		t.Errorf("development builds don't update: %v", err)
