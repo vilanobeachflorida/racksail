@@ -578,7 +578,7 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 	if answersDNS {
 		plan.Steps = append(plan.Steps, takeDNSPort(obj.Spec.Name))
 	}
-	plan.Steps = append(plan.Steps, EnsureContainer.Titled("Run "+obj.Spec.Name, EnsureContainerInput{
+	plan.Steps = append(plan.Steps, EnsureContainer.Titled(containerStep(obj.Spec.Name, !obj.Spec.Stopped), EnsureContainerInput{
 		Engine: eng, Name: spec.Name, Spec: spec, Running: !obj.Spec.Stopped, Pull: pull,
 		Auth: auth, WaitSeconds: appWait(obj.Spec.HealthCheck),
 	}))
@@ -986,7 +986,7 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 		if f := envFiles[c.Name]; len(f) > 0 {
 			in.EnvFiles, in.EnvRoot = f, obj.Spec.DataDir
 		}
-		plan.Steps = append(plan.Steps, EnsureContainer.Titled("Run "+c.Name, in))
+		plan.Steps = append(plan.Steps, EnsureContainer.Titled(containerStep(c.Name, in.Running), in))
 		wanted[c.Name] = true
 	}
 	// Services and networks the compose file no longer has go.

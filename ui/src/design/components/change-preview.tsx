@@ -348,6 +348,18 @@ export interface ChangePreviewProps {
 }
 
 /**
+ * Each effect once: a change of several resources has many of them write
+ * the same file and reload the same service.
+ */
+function distinct(effects: readonly Effect[]): Effect[] {
+  const said = new Set<string>();
+  return effects.filter((e) => {
+    const effect = JSON.stringify(e);
+    return said.has(effect) ? false : said.add(effect);
+  });
+}
+
+/**
  * The preview every change goes through: what changes in which resources,
  * field by field; what happens on the server, with downloads and their
  * sizes; what hooks and add-ons added, labelled by source; and conflicts,
@@ -374,7 +386,7 @@ export function ChangePreview({
   const conflicts = cs.conflicts ?? [];
   const contributions = cs.contributions ?? [];
   const changes = cs.changes ?? [];
-  const effects = cs.effects ?? [];
+  const effects = distinct(cs.effects ?? []);
   const destructive = effects.filter((e) => e.destructive);
   const grouped = effectOrder
     .map((type) => ({ type, effects: effects.filter((e) => e.type === type) }))

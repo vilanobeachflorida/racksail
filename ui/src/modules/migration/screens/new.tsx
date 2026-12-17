@@ -1,9 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
-import { KeyRound, Plus, Trash2 } from "lucide-react";
+import { BookOpen, KeyRound, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { createResource } from "@/app/screens/resources/api";
 import type { Kind } from "@/app/screens/resources/kinds";
+import { docsURL } from "@/app/topbar";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Checkbox, RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
@@ -127,6 +128,7 @@ function NewMigration({ kind }: { kind: Kind }) {
   const [source, setSource] = useState("cwp");
   const chosen = all.find((s) => s.name === source) ?? all[0];
   const reaches = reachesOf(chosen);
+  const words = useSourceWords();
   const [picked, setPicked] = useState<Reach | null>(null);
   const reach: Reach = picked && reaches.includes(picked) ? picked : (reaches[0] ?? "ssh");
   // An add-on's importer reaches its server itself, with the SSH settings
@@ -350,6 +352,16 @@ function NewMigration({ kind }: { kind: Kind }) {
                 );
               })}
             </RadioGroup>
+            {chosen && !chosen.owner ? (
+              <Button asChild variant="outline" size="sm" className="mt-4">
+                <a href={`${docsURL}migration/${chosen.name}/`} target="_blank" rel="noreferrer">
+                  <BookOpen aria-hidden="true" />
+                  {intl.formatMessage(m("migration.new.guide"), {
+                    source: sourceText(chosen).title,
+                  })}
+                </a>
+              </Button>
+            ) : null}
           </CardContent>
         </Card>
         {reaches.length > 1 ? (
@@ -370,9 +382,15 @@ function NewMigration({ kind }: { kind: Kind }) {
                       htmlFor={`${ids}-reach-${r}`}
                       className="flex flex-col items-start gap-0.5"
                     >
-                      <span className="font-medium">{intl.formatMessage(reachWords[r].title)}</span>
+                      <span className="font-medium">
+                        {words(chosen, `reach.${r}.title`, intl.formatMessage(reachWords[r].title))}
+                      </span>
                       <span className="font-normal text-muted-foreground text-sm">
-                        {intl.formatMessage(reachWords[r].description)}
+                        {words(
+                          chosen,
+                          `reach.${r}.description`,
+                          intl.formatMessage(reachWords[r].description),
+                        )}
                       </span>
                     </Label>
                   </div>
@@ -527,14 +545,18 @@ function NewMigration({ kind }: { kind: Kind }) {
             {reach === "mounted" ? (
               <Field
                 label={intl.formatMessage(m("migration.new.path"))}
-                description={intl.formatMessage(m("migration.new.pathDescription"))}
+                description={words(
+                  chosen,
+                  "path.description",
+                  intl.formatMessage(m("migration.new.pathDescription")),
+                )}
                 error={bad.path ? intl.formatMessage(m("migration.new.pathBad")) : undefined}
                 required
               >
                 <Input
                   value={path}
                   onChange={(e) => setPath(e.target.value)}
-                  placeholder="/mnt/old-server"
+                  placeholder={words(chosen, "path.example", "/mnt/old-server")}
                   translate="no"
                   autoComplete="off"
                   spellCheck={false}
@@ -842,6 +864,24 @@ function AddonOptions({
 }
 
 /**
+ * The catalog's own words for a part of a source Racksail comes with, when
+ * it has them, and the fallback otherwise, as for an add-on's.
+ */
+function useSourceWords(): (
+  source: SourceInfo | undefined,
+  part: string,
+  fallback: string,
+) => string {
+  const intl = useIntl();
+  return (source, part, fallback) => {
+    const id = `migration.source.${source?.name}.${part}`;
+    return source && !source.owner && Object.hasOwn(intl.messages, id)
+      ? intl.formatMessage({ id })
+      : fallback;
+  };
+}
+
+/**
  * A source's field in the person's words: for a source Racksail comes
  * with, from its catalog by the source's and the field's names, when the
  * catalog has them; in the words the source gives otherwise, as only an
@@ -852,21 +892,12 @@ function useFieldWords(): (
   source: SourceInfo | undefined,
   f: SourceField,
 ) => { title: string; description: string; choice: (c: string) => string } {
-  const intl = useIntl();
-  return (source, f) => {
-    const words = (part: string, fallback: string) => {
-      if (!source || source.owner) {
-        return fallback;
-      }
-      const id = `migration.source.${source.name}.field.${f.name}.${part}`;
-      return Object.hasOwn(intl.messages, id) ? intl.formatMessage({ id }) : fallback;
-    };
-    return {
-      title: words("title", f.title),
-      description: words("description", f.description ?? ""),
-      choice: (c) => words(`choice.${c}`, c),
-    };
-  };
+  const words = useSourceWords();
+  return (source, f) => ({
+    title: words(source, `field.${f.name}.title`, f.title),
+    description: words(source, `field.${f.name}.description`, f.description ?? ""),
+    choice: (c) => words(source, `field.${f.name}.choice.${c}`, c),
+  });
 }
 
 /**

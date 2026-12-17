@@ -1092,6 +1092,20 @@ describe("the migrations", () => {
     await user.click(await screen.findByText(screens["migration.source.unraid.title"]));
     expect(screen.getByText(screens["migration.source.unraid.description"])).toBeInTheDocument();
     expect(screen.queryByText("An Unraid server, as the server says it.")).not.toBeInTheDocument();
+    // It is read from its flash drive, whose commands are in the guide.
+    expect(screen.getByRole("link", { name: "Read the guide: Unraid" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/\/migration\/unraid\/$/),
+    );
+    expect(
+      screen.getByRole("radio", {
+        name: new RegExp(screens["migration.source.unraid.reach.mounted.title"]),
+      }),
+    ).toBeChecked();
+    expect(screen.getByRole("textbox", { name: /Directory/ })).toHaveAttribute(
+      "placeholder",
+      "/mnt/unraid",
+    );
     // Its fields and their choices are in the person's words as well.
     expect(
       screen.getByText(screens["migration.source.unraid.field.parity.description"]),

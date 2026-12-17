@@ -61,6 +61,29 @@ const base: ChangeSet = {
 };
 
 describe("the change preview", () => {
+  it("says once what several resources do alike", () => {
+    const reload = { type: "service", action: "reload", target: "smbd.service" } as const;
+    renderWithProviders(
+      <ChangePreview
+        changeSet={{
+          ...base,
+          effects: [
+            { type: "file", action: "write", target: "/etc/samba/smb.conf" },
+            reload,
+            { type: "file", action: "write", target: "/etc/samba/smb.conf" },
+            reload,
+            { ...reload, detail: "for its users" },
+          ],
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("2 changes to resources and 3 changes on the server."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("/etc/samba/smb.conf")).toHaveLength(1);
+    expect(screen.getAllByText("smbd.service")).toHaveLength(2);
+  });
+
   it("shows changes field by field, effects on the server and what add-ons added", async () => {
     const onApply = vi.fn();
     renderWithProviders(

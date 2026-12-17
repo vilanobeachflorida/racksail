@@ -182,7 +182,7 @@ export function CollapsibleTrigger({
       {...props}
     >
       <ChevronRight
-        className="size-4 transition-transform group-data-[state=open]:rotate-90 rtl:-scale-x-100 rtl:group-data-[state=open]:-rotate-90"
+        className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-90 rtl:-scale-x-100 rtl:group-data-[state=open]:-rotate-90"
         aria-hidden="true"
       />
       {children}

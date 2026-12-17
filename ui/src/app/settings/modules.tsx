@@ -409,17 +409,20 @@ function ModuleCard({
         {installs.length > 0 ? (
           <Collapsible open={showSoftware} onOpenChange={setShowSoftware}>
             <CollapsibleTrigger>
-              {intl.formatMessage(m.modulesSoftware, {
-                // Software is called by its own name in every language.
-                names: intl.formatList(
-                  installs.map((u) => (
-                    <span key={u.id} translate="no">
-                      {u.name}
-                    </span>
-                  )),
-                  { type: "conjunction" },
-                ),
-              })}
+              {/* One piece, so a long list breaks between its words. */}
+              <span className="min-w-0 text-start">
+                {intl.formatMessage(m.modulesSoftware, {
+                  // Software is called by its own name in every language.
+                  names: intl.formatList(
+                    installs.map((u) => (
+                      <span key={u.id} translate="no">
+                        {u.name}
+                      </span>
+                    )),
+                    { type: "conjunction" },
+                  ),
+                })}
+              </span>
             </CollapsibleTrigger>
             <CollapsibleContent className="pt-2">
               {showSoftware ? <SoftwareList id={man.id} /> : null}

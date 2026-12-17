@@ -1107,6 +1107,24 @@ func registryOf(image string) string {
 	return ""
 }
 
+// containerStep titles the step that makes a container what it should be.
+func containerStep(name string, running bool) string {
+	if running {
+		return "Run " + name
+	}
+	return "Make " + name + " without starting it"
+}
+
+// containerToMake is what becomes of a container whose engine can't be
+// asked yet: it runs, or is only made when its app is stopped.
+func containerToMake(in EnsureContainerInput) system.Effect {
+	action := "create"
+	if in.Running {
+		action = "start"
+	}
+	return system.Effect{Type: system.EffectProcess, Action: action, Target: "container " + in.Spec.Name}
+}
+
 // gpuGroups are the groups that may use the GPU's device nodes.
 var gpuGroups = []string{"render", "video"}
 
@@ -1120,7 +1138,7 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 	Effects: func(in EnsureContainerInput) []system.Effect {
 		return []system.Effect{
 			{Type: system.EffectDownload, Action: "pull", Target: in.Spec.Image, Source: registryOf(in.Spec.Image), Detail: "when the engine doesn't have it"},
-			{Type: system.EffectProcess, Action: "start", Target: "container " + in.Name},
+			containerToMake(in),
 		}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in EnsureContainerInput) (ContainerResult, error) {
@@ -1162,7 +1180,7 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 			if errors.Is(err, system.ErrEngineStopped) {
 				return ContainerResult{Result: agent.Changed(
 					system.Effect{Type: system.EffectDownload, Action: "pull", Target: spec.Image, Source: registryOf(spec.Image)},
-					system.Effect{Type: system.EffectProcess, Action: "start", Target: "container " + spec.Name},
+					containerToMake(in),
 				)}, nil
 			}
 			if err != nil && !missing {
@@ -1203,7 +1221,7 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 		exists := err == nil
 		if err != nil && !errors.Is(err, system.ErrNotFound) {
 			if env.Check && errors.Is(err, system.ErrEngineStopped) {
-				return ContainerResult{Result: agent.Changed(append(effects, system.Effect{Type: system.EffectProcess, Action: "start", Target: "container " + spec.Name})...)}, nil
+				return ContainerResult{Result: agent.Changed(append(effects, containerToMake(in))...)}, nil
 			}
 			return ContainerResult{}, engineErr(e, err)
 		}
