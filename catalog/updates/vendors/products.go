@@ -1,6 +1,7 @@
 package vendors
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore"
+	"github.com/vilanobeachflorida/racksail/modules/backups"
 	"github.com/vilanobeachflorida/racksail/modules/databases"
 	"github.com/vilanobeachflorida/racksail/modules/web"
 )
@@ -43,8 +46,13 @@ var products = []product{
 	},
 	{
 		id: "php", name: "PHP", modules: []string{"builder"},
-		pins: []pins{builds{file: builderPHPTable, variable: "phpReleases", function: "phpRelease", ended: 5, files: []int{2}}},
+		pins: []pins{phpBuilds},
 		list: phpReleases, files: phpFiles,
+	},
+	{
+		id: "pecl", name: "PHP's extensions", modules: []string{"builder"},
+		pins: []pins{extensions{}},
+		list: peclReleases, files: peclFiles,
 	},
 	{
 		id: "node", name: "Node.js", modules: []string{"builder", "web"},
@@ -72,12 +80,15 @@ var products = []product{
 	{
 		id: "deno", name: "Deno", modules: []string{"web"},
 		pins: []pins{runtime{lists: "denoLines", files: "pinnedArchives", name: "RuntimeDeno", archs: bothArchitectures}},
-		list: onGitHub("denoland/deno", "v"), files: denoFiles,
+		list: onGitHub("denoland/deno", "v"),
+		// Deno's checksums are beside its builds, and it signs neither.
+		files: attached("denoland/deno", "v", "deno-x86_64-unknown-linux-gnu.zip", "deno-aarch64-unknown-linux-gnu.zip"),
 	},
 	{
 		id: "uv", name: "uv", modules: []string{"web"},
-		pins: []pins{runtime{lists: "uvLines", files: "pinnedArchives", name: "RuntimeUV", archs: bothArchitectures}},
-		list: onGitHub("astral-sh/uv", ""), files: uvFiles,
+		pins:  []pins{runtime{lists: "uvLines", files: "pinnedArchives", name: "RuntimeUV", archs: bothArchitectures}},
+		list:  onGitHub("astral-sh/uv", ""),
+		files: attested("astral-sh/uv", uvBuilder, "uv-x86_64-unknown-linux-gnu.tar.gz", "uv-aarch64-unknown-linux-gnu.tar.gz"),
 	},
 	{
 		id: "composer", name: "Composer", modules: []string{"web"},
@@ -88,6 +99,45 @@ var products = []product{
 		id: "wp-cli", name: "WP-CLI", modules: []string{"web"},
 		pins: []pins{runtime{lists: "wpcliLines", files: "pinnedFiles", name: "RuntimeWPCLI"}},
 		list: onGitHub("wp-cli/wp-cli", "v"), files: wpcliFiles,
+	},
+	{
+		id: "restic", name: "restic", modules: []string{"backups"},
+		pins: []pins{program{file: "modules/backups/software.go", variable: "resticRelease", upstream: "restic", archs: bothArchitectures}},
+		list: onGitHub("restic/restic", "v"), files: resticFiles,
+	},
+	{
+		// Its next minor version is a person's to bring in: the comment at
+		// headscaleRelease says why.
+		id: "headscale", name: "Headscale", modules: []string{"home"},
+		pins: []pins{program{file: "modules/home/headscale.go", variable: "headscaleRelease", upstream: "headscale", archs: bothArchitectures, numbers: 2}},
+		list: onGitHub("juanfont/headscale", "v"),
+		// Its checksums are beside the builds, and it signs neither.
+		files: attached("juanfont/headscale", "v", "headscale_%s_linux_amd64", "headscale_%s_linux_arm64"),
+	},
+	{
+		id: "litestream", name: "Litestream", modules: []string{"cluster"},
+		pins: []pins{program{file: "modules/cluster/panelstandby.go", variable: "litestreamRelease", upstream: "litestream", archs: bothArchitectures}},
+		list: onGitHub("benbjohnson/litestream", "v"),
+		// It signs nothing.
+		files: attached("benbjohnson/litestream", "v", "litestream-%s-linux-x86_64.tar.gz", "litestream-%s-linux-arm64.tar.gz"),
+	},
+	{
+		id: "oha", name: "oha", modules: []string{"performance"},
+		pins: []pins{program{file: "modules/performance/ops_load.go", variable: "ohaRelease", upstream: "oha", archs: bothArchitectures}},
+		list: onGitHub("hatoo/oha", "v"),
+		// It has neither checksums nor signatures.
+		files: attached("hatoo/oha", "v", "oha-linux-amd64", "oha-linux-arm64"),
+	},
+	{
+		id: "llama-cpp", name: "llama.cpp", modules: []string{"ai"},
+		pins:  []pins{program{file: "modules/ai/software.go", variable: "llamaRelease", upstream: "llama-cpp", archs: bothArchitectures}},
+		list:  llamaReleases,
+		files: attested(llamaProject, llamaBuilder, "llama-%s-bin-ubuntu-x64.tar.gz", "llama-%s-bin-ubuntu-arm64.tar.gz"),
+	},
+	{
+		id: "wsdd", name: "wsdd", modules: []string{"shares"},
+		pins: []pins{program{file: "modules/shares/discovery.go", variable: "wsddRelease", upstream: "wsdd", archs: anyArch}},
+		list: wsddReleases, files: wsddFiles,
 	},
 }
 
@@ -347,19 +397,29 @@ func nodeReleases(ctx context.Context, c *Client, _ Line) ([]Published, error) {
 // one signed list of checksums.
 func nodeFiles(ctx context.Context, c *Client, _ Line, version string) ([]File, error) {
 	base := "https://nodejs.org/dist/v" + version + "/"
-	list, err := c.get(ctx, base+"SHASUMS256.txt", system.MaxChecksumsBytes)
+	list, err := c.signedList(ctx, base+"SHASUMS256.txt", ".sig", nodeKeys)
 	if err != nil {
 		return nil, err
-	}
-	sig, err := c.get(ctx, base+"SHASUMS256.txt.sig", system.MaxSignatureBytes)
-	if err != nil {
-		return nil, err
-	}
-	if err := system.VerifySignature(nodeKeys, strings.NewReader(string(list)), sig); err != nil {
-		return nil, fmt.Errorf("%sSHASUMS256.txt: %w", base, err)
 	}
 	name := "node-v" + version
 	return c.fetchListed(ctx, base, list, name+".tar.xz", name+"-linux-x64.tar.xz", name+"-linux-arm64.tar.xz")
+}
+
+// signedList reads a list of checksums that has its signature beside it, by
+// one of the keys.
+func (c *Client) signedList(ctx context.Context, url, signature string, keys []byte) ([]byte, error) {
+	list, err := c.get(ctx, url, system.MaxChecksumsBytes)
+	if err != nil {
+		return nil, err
+	}
+	sig, err := c.get(ctx, url+signature, system.MaxSignatureBytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := system.VerifySignature(keys, bytes.NewReader(list), sig); err != nil {
+		return nil, fmt.Errorf("%s: %w", url, err)
+	}
+	return list, nil
 }
 
 // fetchListed downloads files from below an address and checks them against
@@ -579,47 +639,63 @@ func clearsigned(keys openpgp.EntityList, data []byte) ([]byte, error) {
 	return block.Plaintext, signed(keys, sig)(strings.NewReader(string(block.Bytes)))
 }
 
-// denoFiles checks the builds against what GitHub made of them when they
-// came in. Deno's checksums are beside the builds, and it signs neither.
-func denoFiles(ctx context.Context, c *Client, _ Line, version string) ([]File, error) {
-	var files []File
-	for _, arch := range []string{"x86_64", "aarch64"} {
-		url, sum, err := c.fromGitHub(ctx, "denoland/deno", "v"+version, "deno-"+arch+"-unknown-linux-gnu.zip")
-		if err != nil {
-			return nil, err
+// attached returns what finds the files a project attaches to its releases
+// on GitHub, whose tags are a prefix and the version, as %s is in a file's
+// name. It checks them against what GitHub made of them when they came in,
+// which is all there is to check the files of a project with that signs
+// none.
+func attached(project, prefix string, names ...string) func(context.Context, *Client, Line, string) ([]File, error) {
+	return func(ctx context.Context, c *Client, _ Line, version string) ([]File, error) {
+		var files []File
+		for _, name := range names {
+			url, sum, err := c.fromGitHub(ctx, project, prefix+version, strings.ReplaceAll(name, "%s", version))
+			if err != nil {
+				return nil, err
+			}
+			f, err := c.fetch(ctx, url, nil)
+			if err != nil {
+				return nil, err
+			}
+			if err := f.is(sum, "GitHub"); err != nil {
+				return nil, err
+			}
+			files = append(files, f)
 		}
-		f, err := c.fetch(ctx, url, nil)
-		if err != nil {
-			return nil, err
-		}
-		if err := f.is(sum, "GitHub"); err != nil {
-			return nil, err
-		}
-		files = append(files, f)
+		return files, nil
 	}
-	return files, nil
 }
 
-// uvBuilder is the workflow that builds uv's releases, which GitHub attests.
-var uvBuilder = sigstore.Identity{
-	Subject: "https://github.com/astral-sh/uv/.github/workflows/release.yml@refs/heads/main",
-	Issuer:  "https://token.actions.githubusercontent.com",
-}
-
-func uvFiles(ctx context.Context, c *Client, _ Line, version string) ([]File, error) {
-	var files []File
-	for _, arch := range []string{"x86_64", "aarch64"} {
-		name := "uv-" + arch + "-unknown-linux-gnu.tar.gz"
-		f, err := c.fetch(ctx, "https://github.com/astral-sh/uv/releases/download/"+version+"/"+name, nil)
-		if err != nil {
-			return nil, err
-		}
-		if err := c.built(ctx, f, "astral-sh/uv", name, uvBuilder); err != nil {
-			return nil, err
-		}
-		files = append(files, f)
+// The workflows that build the releases of some projects, which GitHub
+// attests.
+var (
+	uvBuilder = sigstore.Identity{
+		Subject: "https://github.com/astral-sh/uv/.github/workflows/release.yml@refs/heads/main",
+		Issuer:  "https://token.actions.githubusercontent.com",
 	}
-	return files, nil
+	llamaBuilder = sigstore.Identity{
+		Subject: "https://github.com/ggml-org/llama.cpp/.github/workflows/release-publish.yml@refs/heads/master",
+		Issuer:  "https://token.actions.githubusercontent.com",
+	}
+)
+
+// attested returns what finds the files of releases that a project's own
+// workflow builds, whose tags are the versions, as %s is in a file's name.
+func attested(project string, builder sigstore.Identity, names ...string) func(context.Context, *Client, Line, string) ([]File, error) {
+	return func(ctx context.Context, c *Client, _ Line, version string) ([]File, error) {
+		var files []File
+		for _, name := range names {
+			name = strings.ReplaceAll(name, "%s", version)
+			f, err := c.fetch(ctx, "https://github.com/"+project+"/releases/download/"+version+"/"+name, nil)
+			if err != nil {
+				return nil, err
+			}
+			if err := c.built(ctx, f, project, name, builder); err != nil {
+				return nil, err
+			}
+			files = append(files, f)
+		}
+		return files, nil
+	}
 }
 
 // built makes sure a workflow of a project on GitHub built a file, by the
@@ -679,4 +755,183 @@ func wpcliFiles(ctx context.Context, c *Client, _ Line, version string) ([]File,
 		return nil, err
 	}
 	return []File{f}, nil
+}
+
+// resticKey is the key restic's releases are signed with, which servers
+// check them with too.
+var resticKey = backups.ResticKey()
+
+func resticFiles(ctx context.Context, c *Client, _ Line, version string) ([]File, error) {
+	base := "https://github.com/restic/restic/releases/download/v" + version + "/"
+	list, err := c.signedList(ctx, base+"SHA256SUMS", ".asc", resticKey)
+	if err != nil {
+		return nil, err
+	}
+	name := "restic_" + version + "_linux_"
+	return c.fetchListed(ctx, base, list, name+"amd64.bz2", name+"arm64.bz2")
+}
+
+const llamaProject = "ggml-org/llama.cpp"
+
+// llamaReleases lists the builds llama.cpp's project picked for its
+// releases. It makes several builds a day, each with a release on GitHub
+// that counts as a preview, and every other week or so it makes a release
+// with a version of its own, which holds nothing but the name of a build.
+func llamaReleases(ctx context.Context, c *Client, l Line) ([]Published, error) {
+	tags, err := c.tags(ctx, llamaProject, "v")
+	if err != nil {
+		return nil, err
+	}
+	var out []Published
+	for _, version := range slices.SortedFunc(maps.Keys(tags), func(a, b string) int { return Compare(b, a) }) {
+		var r githubRelease
+		err := c.list(ctx, "https://api.github.com/repos/"+llamaProject+"/releases/tags/v"+version, &r)
+		if errors.Is(err, errGone) {
+			// It's a tag alone.
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if r.Draft || r.Prerelease {
+			continue
+		}
+		build := ""
+		for _, a := range r.Assets {
+			if a.Name == "nightly-tag.txt" {
+				name, err := c.get(ctx, a.URL, 1<<10)
+				if err != nil {
+					return nil, err
+				}
+				build = strings.TrimSpace(string(name))
+			}
+		}
+		if !released.MatchString(build) {
+			return nil, fmt.Errorf("release %s of llama.cpp doesn't say which build it is, but %q", version, build)
+		}
+		out = append(out, Published{Version: build, Date: r.Date})
+		if Compare(build, l.Pinned) <= 0 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// githubTag is a tag of a project on GitHub, at a commit or, with a
+// message, at an object of its own.
+type githubTag struct {
+	Ref    string `json:"ref"`
+	Object struct {
+		Type string `json:"type"`
+		SHA  string `json:"sha"`
+	} `json:"object"`
+}
+
+// tags lists a project's tags that are a prefix and a version, by the
+// versions.
+func (c *Client) tags(ctx context.Context, project, prefix string) (map[string]githubTag, error) {
+	var all []githubTag
+	if err := c.list(ctx, "https://api.github.com/repos/"+project+"/git/matching-refs/tags/"+prefix, &all); err != nil {
+		return nil, err
+	}
+	out := map[string]githubTag{}
+	for _, t := range all {
+		if version, ok := strings.CutPrefix(t.Ref, "refs/tags/"+prefix); ok && released.MatchString(version) {
+			out[version] = t
+		}
+	}
+	return out, nil
+}
+
+// wsdd's project releases its one file by a tag, which its author signs,
+// and attaches nothing to it.
+const wsddProject = "christgau/wsdd"
+
+var wsddSigner = signer{
+	url:          "https://github.com/christgau.gpg",
+	fingerprints: []string{"55147D9E2AD7D45CC252F1C530462C9368BAB499"},
+}
+
+func wsddReleases(ctx context.Context, c *Client, l Line) ([]Published, error) {
+	tags, err := c.tags(ctx, wsddProject, "v")
+	if err != nil {
+		return nil, err
+	}
+	var out []Published
+	for version := range tags {
+		p := Published{Version: version}
+		if Compare(version, l.Pinned) > 0 {
+			if _, p.Date, err = c.signedTag(ctx, wsddProject, "v", version, wsddSigner); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func wsddFiles(ctx context.Context, c *Client, _ Line, version string) ([]File, error) {
+	commit, _, err := c.signedTag(ctx, wsddProject, "v", version, wsddSigner)
+	if err != nil {
+		return nil, err
+	}
+	all, err := c.tree(ctx, wsddProject, commit)
+	if err != nil {
+		return nil, err
+	}
+	const name = "src/wsdd.py"
+	f, err := c.fetch(ctx, "https://raw.githubusercontent.com/"+wsddProject+"/"+commit+"/"+name, func(file io.Reader) error {
+		data, err := io.ReadAll(io.LimitReader(file, maxList))
+		if err == nil && blob(data) != all.files[name] {
+			err = fmt.Errorf("it isn't what the project has at %s", commit)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return []File{f}, nil
+}
+
+// tagText is how the text of a signed tag starts: the commit it is at, its
+// name, and who made it and when.
+var tagText = regexp.MustCompile(`^object ([0-9a-f]{40})\ntype commit\ntag (\S+)\ntagger [^\n]* ([0-9]+) [+-][0-9]{4}\n`)
+
+// signedTag returns the commit a signed tag is at, and when it was made. All
+// of that is in the text that is signed.
+func (c *Client) signedTag(ctx context.Context, project, prefix, version string, s signer) (commit string, made time.Time, err error) {
+	tags, err := c.tags(ctx, project, prefix)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	name := prefix + version
+	at, ok := tags[version]
+	if !ok {
+		return "", time.Time{}, fmt.Errorf("github.com/%s has no tag %s: %w", project, name, errGone)
+	}
+	if at.Object.Type != "tag" {
+		return "", time.Time{}, fmt.Errorf("the tag %s of github.com/%s isn't signed", name, project)
+	}
+	var tag struct {
+		Verification struct {
+			Payload   string `json:"payload"`
+			Signature string `json:"signature"`
+		} `json:"verification"`
+	}
+	if err := c.list(ctx, "https://api.github.com/repos/"+project+"/git/tags/"+at.Object.SHA, &tag); err != nil {
+		return "", time.Time{}, err
+	}
+	keys, err := c.keys(ctx, s)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if err := signed(keys, []byte(tag.Verification.Signature))(strings.NewReader(tag.Verification.Payload)); err != nil {
+		return "", time.Time{}, fmt.Errorf("the tag %s of github.com/%s: %w", name, project, err)
+	}
+	text := tagText.FindStringSubmatch(tag.Verification.Payload)
+	if text == nil || text[2] != name {
+		return "", time.Time{}, fmt.Errorf("what is signed as the tag %s of github.com/%s is another one", name, project)
+	}
+	seconds, err := strconv.ParseInt(text[3], 10, 64)
+	return text[1], time.Unix(seconds, 0), err
 }

@@ -2,10 +2,10 @@ name: Trials
 
 # Tries items of the catalog, each on a virtual server of its own, where it's
 # installed as people have it, upgraded and removed, and then installed
-# afresh (test/README.md). The workflows that bring new versions to people
-# call this one with what their finder wrote into the artifact "updates"
-# (catalog/updates), and read how each trial went from the artifact with its
-# logs.
+# afresh (test/README.md). What takes two servers gets a second one. The
+# workflows that bring new versions to people call this one with what their
+# finder wrote into the artifact "updates" (catalog/updates), and read how
+# each trial went from the artifact with its logs.
 on:
   workflow_call:
     inputs:
@@ -37,9 +37,18 @@ jobs:
         with:
           name: updates
           path: build/updates
+      # The releases of what Racksail installs itself are compiled into it,
+      # so one that has the new ones, all of them, is what tries each. Servers
+      # get those of the programs it needs for its own work, such as restic,
+      # by updating Racksail. Trying that takes the one they have, too.
+      - name: Build Racksail as servers have it
+        run: |
+          if [ -s build/updates/pins.diff ] && [ -d build/updates/old ]; then
+            make cross PLATFORMS=linux/amd64
+            mkdir bin/before
+            mv bin/racksail-linux-amd64 bin/before/
+          fi
       - name: Pin the vendors' new releases
-        # The releases of what Racksail installs itself are compiled into it,
-        # so one that has the new ones, all of them, is what tries each.
         run: |
           if [ -s build/updates/pins.diff ]; then
             git apply --stat --apply build/updates/pins.diff
@@ -52,6 +61,7 @@ jobs:
           name: server
           path: |
             bin/racksail-linux-amd64
+            bin/before/racksail-linux-amd64
             build/cloud/debian-13-genericcloud-amd64.qcow2
           retention-days: 1
 
@@ -101,6 +111,10 @@ jobs:
           from=()
           if [ -e "build/updates/old/$ITEM" ]; then
             from=(-app-from "build/updates/old/$ITEM")
+            if [ -e bin/before/racksail-linux-amd64 ]; then
+              chmod +x bin/before/racksail-linux-amd64
+              from+=(-binary-from bin/before/racksail-linux-amd64)
+            fi
           fi
           go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 \
             -binary bin/racksail-linux-amd64 -version 0.0.0-dev -work build/e2e -cpus 4 \

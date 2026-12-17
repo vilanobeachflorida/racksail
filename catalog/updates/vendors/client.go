@@ -26,11 +26,12 @@ var errGone = errors.New("it isn't there")
 
 // How large a vendor's list and a release's file may be, how long fetching
 // one may take, and how often an address that doesn't answer is asked.
+// pecl.php.net leaves about one request in ten without an answer.
 const (
 	maxList  = 16 << 20
 	maxFile  = 4 << 30
 	patience = 45 * time.Minute
-	tries    = 3
+	tries    = 5
 )
 
 // Client asks the vendors what they released, and downloads and checks the

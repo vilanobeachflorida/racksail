@@ -23,8 +23,14 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore/sigstoretest"
+	"github.com/vilanobeachflorida/racksail/modules/ai"
+	"github.com/vilanobeachflorida/racksail/modules/backups"
 	"github.com/vilanobeachflorida/racksail/modules/builder"
+	"github.com/vilanobeachflorida/racksail/modules/cluster"
 	"github.com/vilanobeachflorida/racksail/modules/databases"
+	"github.com/vilanobeachflorida/racksail/modules/home"
+	"github.com/vilanobeachflorida/racksail/modules/performance"
+	"github.com/vilanobeachflorida/racksail/modules/shares"
 	"github.com/vilanobeachflorida/racksail/modules/web"
 )
 
@@ -111,22 +117,24 @@ func (v *vendor) sign(t *testing.T, file []byte) []byte {
 	return b.Bytes()
 }
 
+// signers are those who sign all releases of a product.
+var signers = []*signer{&mysqlSigner, &mariadbSigner, &bunSigner, &composerSigner, &wpcliSigner, &mongodbSigner, &wsddSigner}
+
 // trust pins the vendor's keys in place of the real ones.
 func trust(t *testing.T, c *Client, v *vendor) {
 	t.Helper()
-	old := []any{mysqlSigner, mariadbSigner, phpSigners, nodeKeys, bunSigner, composerSigner, wpcliSigner}
-	t.Cleanup(func() {
-		mysqlSigner, mariadbSigner, phpSigners = old[0].(signer), old[1].(signer), old[2].(map[string]signer)
-		nodeKeys, bunSigner, composerSigner, wpcliSigner = old[3].([]byte), old[4].(signer), old[5].(signer), old[6].(signer)
-	})
-	for _, s := range []*signer{&mysqlSigner, &mariadbSigner, &bunSigner, &composerSigner, &wpcliSigner} {
+	for _, s := range signers {
+		old := s.fingerprints
+		t.Cleanup(func() { s.fingerprints = old })
 		s.fingerprints = []string{v.fingerprint()}
 	}
+	php, node, restic := phpSigners, nodeKeys, resticKey
+	t.Cleanup(func() { phpSigners, nodeKeys, resticKey = php, node, restic })
 	phpSigners = map[string]signer{}
-	for series := range old[2].(map[string]signer) {
+	for series := range php {
 		phpSigners[series] = phpSigner("0000000000000000000000000000000000000000", v.fingerprint())
 	}
-	nodeKeys = v.public(t)
+	nodeKeys, resticKey = v.public(t), v.public(t)
 	root, err := sigstore.ParseTrustedRoot(v.sigstore.TrustedRoot())
 	if err != nil {
 		t.Fatal(err)
@@ -169,9 +177,30 @@ func (v *vendor) publish(t *testing.T, n *internet, l Line, version string) {
 	onGitHub := func(project, tag string, assets ...object) {
 		n.files["https://api.github.com/repos/"+project+"/releases/tags/"+tag] = toJSON(object{"tag_name": tag, "assets": assets})
 	}
-	for _, s := range []signer{mysqlSigner, mariadbSigner, bunSigner, composerSigner, wpcliSigner, phpSigner()} {
+	// attached has files of a release on GitHub, with what GitHub makes of
+	// them, and attested those a project's workflow built.
+	attached := func(project, tag string, names ...string) {
+		var assets []object
+		for _, name := range names {
+			url := "https://github.com/" + project + "/releases/download/" + tag + "/" + name
+			assets = append(assets, object{"name": name, "browser_download_url": url, "digest": "sha256:" + sum(file(url))})
+		}
+		onGitHub(project, tag, assets...)
+	}
+	attested := func(project, tag string, builder sigstore.Identity, names ...string) {
+		for _, name := range names {
+			data := file("https://github.com/" + project + "/releases/download/" + tag + "/" + name)
+			bundle := v.sigstore.Attest(sigstoretest.Provenance(name, data), builder.Subject, builder.Issuer, sigstoretest.Options{})
+			// GitHub says something of its own about every release, first.
+			n.files["https://api.github.com/repos/"+project+"/attestations/sha256:"+sum(data)] = toJSON(object{"attestations": []object{
+				{"bundle": object{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}}, {"bundle": json.RawMessage(bundle)},
+			}})
+		}
+	}
+	for _, s := range signers {
 		n.files[s.url] = v.public(t)
 	}
+	n.files[phpSigner().url] = v.public(t)
 	switch l.product.id {
 	case "mysql":
 		// Oracle doesn't make the minimal builds for every release, so it's
@@ -242,31 +271,56 @@ func (v *vendor) publish(t *testing.T, n *internet, l Line, version string) {
 		}
 		n.files[base+"SHASUMS256.txt.asc"] = b.Bytes()
 	case "deno":
-		var assets []object
-		for _, arch := range []string{"x86_64", "aarch64"} {
-			name := "deno-" + arch + "-unknown-linux-gnu.zip"
-			url := "https://github.com/denoland/deno/releases/download/v" + version + "/" + name
-			assets = append(assets, object{"name": name, "browser_download_url": url, "digest": "sha256:" + sum(file(url))})
-		}
-		onGitHub("denoland/deno", "v"+version, assets...)
+		attached("denoland/deno", "v"+version, "deno-x86_64-unknown-linux-gnu.zip", "deno-aarch64-unknown-linux-gnu.zip")
 	case "uv":
-		for _, arch := range []string{"x86_64", "aarch64"} {
-			name := "uv-" + arch + "-unknown-linux-gnu.tar.gz"
-			data := file("https://github.com/astral-sh/uv/releases/download/" + version + "/" + name)
-			bundle := v.sigstore.Attest(sigstoretest.Provenance(name, data), uvBuilder.Subject, uvBuilder.Issuer, sigstoretest.Options{})
-			// GitHub says something of its own about every release, first.
-			n.files["https://api.github.com/repos/astral-sh/uv/attestations/sha256:"+sum(data)] = toJSON(object{"attestations": []object{
-				{"bundle": object{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}}, {"bundle": json.RawMessage(bundle)},
-			}})
-		}
+		attested("astral-sh/uv", version, uvBuilder, "uv-x86_64-unknown-linux-gnu.tar.gz", "uv-aarch64-unknown-linux-gnu.tar.gz")
 	case "composer":
 		data := signed("https://getcomposer.org/download/" + version + "/composer.phar")
 		onGitHub("composer/composer", version, object{"name": "composer.phar", "browser_download_url": "https://github.com/", "digest": "sha256:" + sum(data)})
 	case "wp-cli":
 		signed("https://github.com/wp-cli/wp-cli/releases/download/v" + version + "/wp-cli-" + version + ".phar")
+	case "pecl":
+		v.publishPECL(t, n, l, version)
+	case "restic":
+		base := "https://github.com/restic/restic/releases/download/v" + version + "/"
+		list := ""
+		for _, arch := range []string{"amd64", "arm64"} {
+			name := "restic_" + version + "_linux_" + arch + ".bz2"
+			list += sum(file(base+name)) + "  " + name + "\n"
+		}
+		n.files[base+"SHA256SUMS"] = []byte(list)
+		n.files[base+"SHA256SUMS.asc"] = v.sign(t, []byte(list))
+	case "headscale":
+		attached("juanfont/headscale", "v"+version, "headscale_"+version+"_linux_amd64", "headscale_"+version+"_linux_arm64")
+	case "litestream":
+		attached("benbjohnson/litestream", "v"+version, "litestream-"+version+"-linux-x86_64.tar.gz", "litestream-"+version+"-linux-arm64.tar.gz")
+	case "oha":
+		attached("hatoo/oha", "v"+version, "oha-linux-amd64", "oha-linux-arm64")
+	case "llama-cpp":
+		attested("ggml-org/llama.cpp", version, llamaBuilder, "llama-"+version+"-bin-ubuntu-x64.tar.gz", "llama-"+version+"-bin-ubuntu-arm64.tar.gz")
+	case "wsdd":
+		v.publishWSDD(t, n, version, time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC))
 	default:
 		t.Fatalf("nobody publishes %s here", l.product.id)
 	}
+}
+
+// wsddCommit is what wsdd's releases are at here: the commit of the one that
+// is pinned now.
+const wsddCommit = "e9325b5ce312423f9b83f7175949694097a161b2"
+
+// publishWSDD has a release of wsdd, which is a signed tag.
+func (v *vendor) publishWSDD(t *testing.T, n *internet, version string, made time.Time) {
+	t.Helper()
+	const api = "https://api.github.com/repos/christgau/wsdd/git/"
+	text := fmt.Sprintf("object %s\ntype commit\ntag v%s\ntagger Someone <someone@example.com> %d +0200\n\nVersion %s\n", wsddCommit, version, made.Unix(), version)
+	n.files[api+"matching-refs/tags/v"] = toJSON([]object{
+		{"ref": "refs/tags/v0.1", "object": object{"type": "commit", "sha": "0101"}}, {"ref": "refs/tags/v" + version, "object": object{"type": "tag", "sha": "0202"}},
+	})
+	n.files[api+"tags/0202"] = toJSON(object{"tag": "v" + version, "verification": object{"payload": text, "signature": string(v.sign(t, []byte(text)))}})
+	url := "https://raw.githubusercontent.com/christgau/wsdd/" + wsddCommit + "/src/wsdd.py"
+	n.files[url] = archive(url)
+	n.files[api+"trees/"+wsddCommit+"?recursive=1"] = toJSON(object{"tree": []object{{"path": "src/wsdd.py", "type": "blob", "sha": blob(n.files[url])}}})
 }
 
 // current returns the first line of each product that still gets releases,
@@ -300,14 +354,16 @@ func TestTheTablesHaveLines(t *testing.T) {
 			t.Errorf("two lines are called %s", l.ID)
 		}
 		ids[l.ID] = l
-		if !released.MatchString(l.Pinned) || !l.has(l.Pinned) {
+		// PECL calls this one stable, which nobody else does.
+		if !released.MatchString(l.Pinned) && l.Pinned != "3.2.17RC1" || !l.has(l.Pinned) {
 			t.Errorf("%s has the release %q", l.ID, l.Pinned)
 		}
 	}
 	for id, name := range map[string]string{
 		"mysql-8.4": "MySQL 8.4", "percona-server-8.0": "Percona Server 8.0", "mariadb-10.11": "MariaDB 10.11", "php-8.4": "PHP 8.4",
 		"node-24": "Node.js 24", "python-3.14": "Python 3.14", "ruby-4.0": "Ruby 4.0", "bun-1": "Bun", "deno-2": "Deno",
-		"composer-2.2": "Composer 2.2", "wp-cli-2": "WP-CLI",
+		"composer-2.2": "Composer 2.2", "wp-cli-2": "WP-CLI", "pecl-redis": "PHP's redis extension",
+		"restic": "restic", "headscale-0.29": "Headscale", "litestream": "Litestream", "oha": "oha", "llama-cpp": "llama.cpp", "wsdd": "wsdd",
 	} {
 		if ids[id].Name != name {
 			t.Errorf("%s is %q, not %q", id, ids[id].Name, name)
@@ -316,6 +372,20 @@ func TestTheTablesHaveLines(t *testing.T) {
 	for id, ended := range map[string]bool{"php-8.1": true, "node-18": true, "python-3.9": true, "ruby-3.2": true, "php-8.5": false, "node-26": false} {
 		if l, ok := ids[id]; !ok || l.Ended != ended {
 			t.Errorf("%s: there %t, ended %t", id, ok, l.Ended)
+		}
+	}
+
+	// The builder reads the same table as code.
+	newest := builder.LatestReleases(builder.PHP)
+	for _, e := range builder.Extensions() {
+		for _, b := range e.Builds {
+			if b.To != "" || len(b.PECL) == 0 {
+				continue
+			}
+			l, ok := ids["pecl-"+b.PECL[0].Package]
+			if !ok || l.Pinned != b.PECL[0].Version || !slices.Contains(l.PHP, b.From) || l.PHP[len(l.PHP)-1] != newest[len(newest)-1].Line() {
+				t.Errorf("the builder has %s %s for PHP %s and later, and its line is %+v", e.Name, b.PECL[0].Version, b.From, l)
+			}
 		}
 	}
 }
@@ -340,9 +410,13 @@ func TestSignersArePinned(t *testing.T) {
 			if pythonSigners[l.Series].Subject == "" {
 				t.Errorf("pythonSigners has nobody who signs %s", l.Name)
 			}
+		case "pecl":
+			if l.Series != "mongodb" && peclSources[l.Series] == "" {
+				t.Errorf("peclSources doesn't say where %s is developed", l.Name)
+			}
 		}
 	}
-	for _, s := range []signer{mysqlSigner, mariadbSigner, bunSigner, composerSigner, wpcliSigner} {
+	for _, s := range signers {
 		if !strings.HasPrefix(s.url, "https://") || len(s.fingerprints) != 1 || len(s.fingerprints[0]) != 40 {
 			t.Errorf("a key is pinned as %+v", s)
 		}
@@ -353,7 +427,10 @@ func TestSignersArePinned(t *testing.T) {
 // is pinned now, so that the files checked are those servers download.
 func TestCheckTakesWhatModulesDownload(t *testing.T) {
 	downloads := map[string]bool{}
-	for _, list := range [][]modules.Download{builder.Downloads(), databases.Downloads(), web.Downloads()} {
+	for _, list := range [][]modules.Download{
+		ai.Downloads(), backups.Downloads(), builder.Downloads(), cluster.Downloads(), databases.Downloads(),
+		home.Downloads(), performance.Downloads(), shares.Downloads(), web.Downloads(),
+	} {
 		for _, d := range list {
 			downloads[d.URL] = true
 		}
@@ -376,7 +453,7 @@ func TestCheckTakesWhatModulesDownload(t *testing.T) {
 				if !downloads[f.URL] {
 					t.Errorf("no module downloads %s", f.URL)
 				}
-				if data := archive(f.URL); f.SHA256 != sum(data) || f.Size != int64(len(data)) {
+				if data := n.files[f.URL]; f.SHA256 != sum(data) || f.Size != int64(len(data)) {
 					t.Errorf("%s has the checksum %s and %d bytes", f.URL, f.SHA256, f.Size)
 				}
 			}
@@ -408,7 +485,7 @@ func TestCheckRefuses(t *testing.T) {
 		}
 	}
 	// Those that sign nothing their releases could be checked with.
-	unsigned := []string{"percona-server", "ruby", "deno"}
+	unsigned := []string{"percona-server", "ruby", "deno", "pecl", "headscale", "litestream", "oha"}
 	for _, l := range current(t) {
 		t.Run(l.product.id, func(t *testing.T) {
 			refused(t, l, "another file", func(n *internet, files []File) {
@@ -441,12 +518,33 @@ func TestCheckRefuses(t *testing.T) {
 				url := files[0].URL
 				n.files[url+".sigstore"] = v.sigstore.Sign(n.files[url], "someone@example.com", pythonSigners[l.Series].Issuer, sigstoretest.Options{})
 			})
-		case "uv":
+		case "uv", "llama-cpp":
+			builder, project := uvBuilder, "astral-sh/uv"
+			if l.product.id == "llama-cpp" {
+				builder, project = llamaBuilder, "ggml-org/llama.cpp"
+			}
 			refused(t, l, "a build of another project", func(n *internet, files []File) {
 				f := files[0]
 				name := f.URL[strings.LastIndex(f.URL, "/")+1:]
-				bundle := v.sigstore.Attest(sigstoretest.Provenance(name, n.files[f.URL]), strings.Replace(uvBuilder.Subject, "astral-sh", "someone", 1), uvBuilder.Issuer, sigstoretest.Options{})
-				n.files["https://api.github.com/repos/astral-sh/uv/attestations/sha256:"+f.SHA256] = toJSON(object{"attestations": []object{{"bundle": json.RawMessage(bundle)}}})
+				bundle := v.sigstore.Attest(sigstoretest.Provenance(name, n.files[f.URL]), strings.Replace(builder.Subject, project, "someone/else", 1), builder.Issuer, sigstoretest.Options{})
+				n.files["https://api.github.com/repos/"+project+"/attestations/sha256:"+f.SHA256] = toJSON(object{"attestations": []object{{"bundle": json.RawMessage(bundle)}}})
+			})
+		case "restic":
+			refused(t, l, "a file changed with its checksum", func(n *internet, files []File) {
+				list := strings.TrimSuffix(files[0].URL, "restic_"+l.Pinned+"_linux_amd64.bz2") + "SHA256SUMS"
+				changed := []byte("something else")
+				n.files[files[0].URL] = changed
+				n.files[list] = bytes.ReplaceAll(n.files[list], []byte(files[0].SHA256), []byte(sum(changed)))
+			})
+		case "wsdd":
+			const tags = "https://api.github.com/repos/christgau/wsdd/git/"
+			refused(t, l, "a tag nobody signed", func(n *internet, files []File) {
+				n.files[tags+"matching-refs/tags/v"] = toJSON([]object{{"ref": "refs/tags/v" + l.Pinned, "object": object{"type": "commit", "sha": wsddCommit}}})
+			})
+			refused(t, l, "another signed tag under its name", func(n *internet, files []File) {
+				was := n.files[tags+"matching-refs/tags/v"]
+				v.publishWSDD(t, n, "0.8", time.Now())
+				n.files[tags+"matching-refs/tags/v"] = was
 			})
 		case "bun":
 			refused(t, l, "a list with more after what is signed", func(n *internet, files []File) {
@@ -558,6 +656,35 @@ customers can access the full release through the private repository.`,
 			release("2.11.0-RC1", "2026-10-20T00:00:00Z", nil), release("2.20.1", "2027-01-01T00:00:00Z", nil),
 		}))}, []string{"2.2.34 2026-12-09"}},
 		{"uv", "0.13", "0.13.17", map[string]string{gh + "astral-sh/uv/releases?per_page=100": string(toJSON([]object{release("0.13.17", "2026-12-16T21:39:00Z", nil)}))}, nil},
+		{"headscale", "0.29", "0.29.5", map[string]string{gh + "juanfont/headscale/releases?per_page=100": string(toJSON([]object{
+			release("v0.30.0", "2026-12-12T00:00:00Z", nil), release("v0.29.8", "2026-11-26T16:15:00Z", nil), release("v0.29.5", "2026-10-02T00:00:00Z", nil),
+		}))}, []string{"0.29.8 2026-11-26"}},
+		{"oha", "", "1.16.0", map[string]string{gh + "hatoo/oha/releases?per_page=100": string(toJSON([]object{
+			release("v2.0.0", "2026-12-12T00:00:00Z", nil), release("v1.17.0", "2026-11-14T07:47:00Z", nil), release("v1.16.0", "2026-10-02T00:00:00Z", nil),
+		}))}, []string{"2.0.0 2026-12-12", "1.17.0 2026-11-14"}},
+		// Versions 1.1.0 and 0.9.0 are tags alone, and the builds before the
+		// pinned one don't matter.
+		{"llama-cpp", "", "b12359", map[string]string{
+			gh + "ggml-org/llama.cpp/git/matching-refs/tags/v": string(toJSON([]object{
+				{"ref": "refs/tags/v0.9.0"}, {"ref": "refs/tags/v1.0.0"}, {"ref": "refs/tags/v1.0.0-b12359-b1b770d"}, {"ref": "refs/tags/v1.1.0"}, {"ref": "refs/tags/v1.2.0"}, {"ref": "refs/tags/v1.10.0"},
+			})),
+			gh + "ggml-org/llama.cpp/releases/tags/v1.10.0": string(toJSON(release("v1.10.0", "2026-12-16T10:52:00Z", object{"assets": []object{{"name": "nightly-tag.txt", "browser_download_url": "https://github.com/10"}}}))),
+			gh + "ggml-org/llama.cpp/releases/tags/v1.2.0":  string(toJSON(release("v1.2.0", "2026-12-04T08:21:00Z", object{"assets": []object{{"name": "nightly-tag.txt", "browser_download_url": "https://github.com/2"}}}))),
+			gh + "ggml-org/llama.cpp/releases/tags/v1.0.0":  string(toJSON(release("v1.0.0", "2026-11-13T10:20:00Z", object{"assets": []object{{"name": "nightly-tag.txt", "browser_download_url": "https://github.com/0"}}}))),
+			"https://github.com/10":                         "b13368\n", "https://github.com/2": "b12977\n", "https://github.com/0": "b12359\n",
+		}, []string{"b13368 2026-12-16", "b12977 2026-12-04"}},
+		{"pecl", "redis", "6.3.0", map[string]string{
+			peclSite + "rest/r/redis/allreleases.xml": `<?xml version="1.0" encoding="UTF-8" ?>
+<a xmlns="http://pear.php.net/dtd/rest.allreleases"> <p>redis</p>
+ <r><v>7.1.0</v><s>stable</s></r> <r><v>7.0.0RC1</v><s>stable</s></r> <r><v>6.5.0</v><s>beta</s></r>
+ <r><v>6.4.0</v><s>stable</s></r> <r><v>6.3.0</v><s>stable</s></r> <r><v>6.2.0</v><s>stable</s></r></a>`,
+			// Its text isn't in the encoding it says.
+			peclSite + "rest/r/redis/package.6.4.0.xml": "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<package xmlns=\"http://pear.php.net/dtd/package-2.0\"><summary>Caf\xe9</summary>" +
+				"<dependencies><required><php><min>7.4.0</min><max>8.5.99</max></php></required></dependencies></package>",
+			peclSite + "rest/r/redis/6.4.0.xml": `<r xmlns="http://pear.php.net/dtd/rest.release"><v>6.4.0</v><da>2026-12-09 20:05:53</da></r>`,
+			// This one isn't for PHP 8.5 yet.
+			peclSite + "rest/r/redis/package.7.1.0.xml": `<package><dependencies><required><php><min>8.0.0</min><max>8.4.99</max></php></required></dependencies></package>`,
+		}, []string{"6.4.0 2026-12-09"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.product, func(t *testing.T) {
@@ -567,6 +694,9 @@ customers can access the full release through the private repository.`,
 			}
 			i := slices.IndexFunc(products, func(p product) bool { return p.id == tt.product })
 			l := Line{ID: tt.product, Name: products[i].name, Series: tt.series, Pinned: tt.pinned, product: &products[i]}
+			if l.all = tt.series == "" || tt.product == "pecl"; tt.product == "pecl" {
+				l.PHP = []string{"8.4", "8.5"}
+			}
 			newer, err := n.client().Newer(context.Background(), l)
 			if err != nil {
 				t.Fatal(err)
@@ -596,8 +726,54 @@ customers can access the full release through the private repository.`,
 	}
 }
 
+// TestNewerOfWSDD reads the dates of its tags from what is signed.
+func TestNewerOfWSDD(t *testing.T) {
+	i := slices.IndexFunc(products, func(p product) bool { return p.id == "wsdd" })
+	l := Line{ID: "wsdd", Name: "wsdd", Pinned: "0.9", all: true, product: &products[i]}
+	v := newVendor(t)
+	n := &internet{files: map[string][]byte{wsddSigner.url: v.public(t)}}
+	c := n.client()
+	trust(t, c, v)
+	v.publishWSDD(t, n, "0.10", time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC))
+	newer, err := c.Newer(context.Background(), l)
+	if err != nil || len(newer) != 1 || newer[0].Version != "0.10" || newer[0].Date.UTC().Format(time.RFC3339) != "2026-12-01T09:30:00Z" {
+		t.Errorf("newer are %+v, %v", newer, err)
+	}
+	v.publishWSDD(t, n, "0.9", time.Now())
+	if newer, err := n.client().Newer(context.Background(), l); err != nil || len(newer) != 0 {
+		t.Errorf("with nothing new there is %+v, %v", newer, err)
+	}
+}
+
+// TestNewerOfLlamaCPP has a release that doesn't say which build it is.
+func TestNewerOfLlamaCPP(t *testing.T) {
+	i := slices.IndexFunc(products, func(p product) bool { return p.id == "llama-cpp" })
+	n := &internet{files: map[string][]byte{
+		"https://api.github.com/repos/ggml-org/llama.cpp/git/matching-refs/tags/v": []byte(`[{"ref": "refs/tags/v1.2.0"}]`),
+		"https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/v1.2.0":     []byte(`{"tag_name": "v1.2.0", "published_at": "2026-12-16T10:52:00Z", "assets": []}`),
+	}}
+	l := Line{Name: "llama.cpp", Pinned: "b12359", all: true, product: &products[i]}
+	if newer, err := n.client().Newer(context.Background(), l); err == nil || !strings.Contains(err.Error(), "1.2.0 of llama.cpp doesn't say which build it is") {
+		t.Errorf("it's %+v, %v", newer, err)
+	}
+}
+
+func TestMajor(t *testing.T) {
+	for _, tt := range []struct {
+		pinned, version string
+		want            bool
+	}{
+		{"3.1.6", "3.2.0", false}, {"3.1.6", "4.0.2", true}, {"0.19.1", "0.20.0", false}, {"0.20.0", "1.0.0", true},
+		{"2026.5", "2027.1", false}, {"b12078", "b13368", false}, {"8.2", "8.3", false}, {"3.2.17RC1", "3.2.17", false},
+	} {
+		if got := (Line{Pinned: tt.pinned}).Major(tt.version); got != tt.want {
+			t.Errorf("from %s to %s: %t", tt.pinned, tt.version, got)
+		}
+	}
+}
+
 func TestCompare(t *testing.T) {
-	order := []string{"3.9.25", "3.10.2", "3.10.12", "8.0.46-9", "8.0.46-37", "8.4.9", "8.4.13", "8.4.13.1", "8.4.14"}
+	order := []string{"3.2.16", "3.2.17RC1", "3.2.17", "3.9.25", "3.10.2", "3.10.12", "8.0.46-9", "8.0.46-37", "8.4.9", "8.4.13", "8.4.13.1", "8.4.14", "b9999", "b12078"}
 	for i := range order {
 		for j := range order {
 			if got, want := Compare(order[i], order[j]), min(1, max(-1, i-j)); got != want {

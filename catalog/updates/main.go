@@ -14,19 +14,20 @@
 // trials, which are test/qemu's:
 //
 //	go run ./catalog/updates find [-out build/updates] [-item "apps/plex apps/ghost"] [-now | -current]
-//	go run ./catalog/updates find -vendors [-out build/updates] [-item "php-8.4 uv-0.13"] [-now]
+//	go run ./catalog/updates find -vendors [-out build/updates] [-item "php-8.4 restic"] [-now | -current]
 //	go run ./catalog/updates merge [-updates build/updates] [-trials build/trials]
 //	go run ./catalog/updates links [-tell]
 //
 // find writes the updates to try into a directory, and what there is to
 // know of all the others. It changes nothing else, so anyone can run it in
 // a clone that has Renovate's branches, to see what waits and why. With
-// -current it writes what the catalog has on main instead, to see whether
-// it still installs. With -vendors it puts the vendors' new releases into
-// the modules' tables of the clone it runs in. merge takes the directory
-// and the trials' logs, and changes the repository. links makes sure that
-// what servers download of a pinned version is still there, and with -tell
-// keeps an issue about what isn't.
+// -vendors it puts the vendors' new releases into the modules' tables of the
+// clone it runs in. With -current it takes no updates but what there is, to
+// see whether all of it still installs: the catalog as main has it, or the
+// releases in the tables. merge takes the directory and the trials' logs, and
+// changes the repository. links makes sure that what servers download of a
+// pinned version is still there, and with -tell keeps an issue about what
+// isn't.
 //
 // They read GitHub's API with the token in GH_TOKEN, which merge needs, and
 // take the repository and the run from what GitHub Actions sets.
@@ -85,16 +86,13 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		out := flags.String("out", "build/updates", "the directory for the updates to try")
 		item := flags.String("item", "", "take only these items, such as apps/plex, or lines, such as php-8.4, with spaces between them")
 		now := flags.Bool("now", false, "take updates that still wait, too, and those that failed too often")
-		current := flags.Bool("current", false, "take the catalog as main has it, not its updates")
+		current := flags.Bool("current", false, "take what there is already, the catalog as main has it or the releases in the tables here, not the updates")
 		releases := flags.Bool("vendors", false, "take the vendors' releases of what the modules install, not the catalog's updates, and put them into the tables here")
 		if err := flags.Parse(args); err != nil {
 			return err
 		}
 		f := &finder{repo: repo{dir: "."}, hub: hub, out: *out, only: strings.Fields(*item), now: *now, current: *current, clock: time.Now(), log: stdout}
 		if *releases {
-			if *current {
-				return errors.New("-current tries the catalog's items, which -vendors isn't about")
-			}
 			f.lists, f.checks, f.items = vendors.NewClient(hub.token), firstChecks, writeItems
 		}
 		return findTo(ctx, f, stdout)

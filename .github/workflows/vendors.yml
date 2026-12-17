@@ -1,13 +1,14 @@
 name: Vendor updates
 
 # Brings the vendors' new releases of what Racksail's modules install
-# themselves, such as PHP, Node.js and MySQL, to people by itself. Their
-# versions, checksums and sizes are in the modules' tables, which Renovate
-# can't write. Every day this looks for a newer release of each line in
-# there that its vendor still fixes, such as PHP 8.4, and checks its files:
-# against the vendor's signature and the key the code has for it, or where a
-# vendor signs nothing, against what it says elsewhere
-# (catalog/updates/vendors).
+# themselves to people by itself: runtimes and database engines, such as PHP
+# and MySQL, PHP's extensions, and the programs that a module needs for its
+# own work, such as restic. Their versions, checksums and sizes are in the
+# modules' tables, which Renovate can't write. Every day this looks for a
+# newer release of each line in there that its vendor still fixes, such as
+# PHP 8.4, and checks its files: against the vendor's signature and the key
+# the code has for it, or where a vendor signs nothing, against what it says
+# elsewhere (catalog/updates/vendors).
 #
 # The rest goes as in updates.yml. A release that has been out for five days
 # is tried on a virtual server (trials.yml). What works goes on main, each as
@@ -22,7 +23,9 @@ name: Vendor updates
 # what can't.
 #
 # Started by hand, this can take some lines alone, and go without the wait,
-# as for a security fix.
+# as for a security fix. It can also check and try the releases that are in
+# the tables now, to see whether all of them still work; that updates
+# nothing.
 on:
   schedule:
     - cron: "35 7 * * *"
@@ -34,12 +37,16 @@ on:
       now:
         description: Take releases that still wait or failed too often, too
         type: boolean
+      current:
+        description: Check and try the releases there are now, and update nothing
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: vendors
+  # Trying what there is changes nothing, so new releases don't wait for it.
+  group: vendors${{ inputs.current && '-current' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -64,7 +71,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LINE: ${{ inputs.line }}
           NOW: ${{ inputs.now }}
-        run: go run ./catalog/updates find -vendors -out build/updates -item "$LINE" -now="${NOW:-false}"
+          CURRENT: ${{ inputs.current }}
+        run: go run ./catalog/updates find -vendors -out build/updates -item "$LINE" -now="${NOW:-false}" -current="${CURRENT:-false}"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: updates
@@ -116,7 +124,7 @@ jobs:
 
   links:
     name: Look for what is pinned
-    if: ${{ !inputs.line }}
+    if: ${{ !inputs.line && !inputs.current }}
     runs-on: ubuntu-24.04
     # It looks again for an hour before it says that something is gone, and a
     # server that doesn't answer takes 20 minutes each time.

@@ -30,8 +30,14 @@
 // adds a catalog that holds the item to the server's panel, makes what the
 // item's install test names, installs the item as -app-from has it, upgrades
 // it, uninstalls it, and installs and uninstalls it anew. What it installs
-// must pass its health checks and keep running. How it went is in the logs,
-// in app.json.
+// must pass its health checks and keep running, and what has a use that the
+// harness knows is used. An item that needs another server gets one, which
+// runs beside the first. How it went is in the logs, in app.json.
+//
+// Some programs come with Racksail, such as the one that makes backups, and
+// so do their new releases. To try one, the server is converted with the
+// racksail that servers have now, -binary-from, and updated to -binary once
+// the item of -app-from was used, which then has to go on as before.
 //
 //	go run ./test/qemu -iso dist/racksail-1.2.3-amd64.iso -firmware secureboot
 //	go run ./test/qemu -iso dist/racksail-1.2.3-amd64.iso -disks 2 -answers test/fixtures/answers/install-mirror.yaml
@@ -40,7 +46,10 @@
 //		-upgrade-from racksail_1.2.4_amd64.deb -version 1.3.0
 //	go run ./test/qemu -usb-image dist/racksail-1.2.3-amd64-usb.img.xz -usb-update dist/racksail-1.3.0-amd64-usb
 //	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64 \
-//		-app build/update/apps/jellyfin -app-from catalog/apps/jellyfin
+//		-app build/updates/new/apps/jellyfin -app-from catalog/apps/jellyfin
+//	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64 \
+//		-binary-from bin/before/racksail-linux-amd64 \
+//		-app build/updates/new/runtimes/restic-trial -app-from build/updates/old/runtimes/restic-trial
 //
 // It needs QEMU, qemu-img, the UEFI firmware (ovmf, qemu-efi-aarch64),
 // dosfstools, mtools and OpenSSH, and runs fastest on Linux with KVM.
@@ -101,9 +110,14 @@ type Config struct {
 
 	// App is the folder of a catalog item to try, and AppFrom that of the
 	// same item as people have it now, which is upgraded to it; next and
-	// from are the items in them.
+	// from are the items in them. With BinaryFrom, the racksail that servers
+	// have now, it's Racksail that is updated, to Binary, and brings what is
+	// new about the item.
 	App, AppFrom string
 	next, from   *item
+	BinaryFrom   string
+	// Second is set when trying the item takes another server.
+	Second bool
 
 	// USBImage is the image for USB sticks the server runs from, on a stick
 	// of StickSizeGB, with its data on a pool of the type USBPool. USBUpdate
@@ -175,6 +189,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.BoolVar(&c.Pool, "pool", false, "after the suites, make a pool through the panel on the machine's last disk, which the system must leave empty")
 	flags.StringVar(&c.App, "app", "", "folder of a catalog item to try instead of running the suites, such as catalog/apps/jellyfin; the machine gets the memory and the disks it needs")
 	flags.StringVar(&c.AppFrom, "app-from", "", "folder of the same item as people have it now, to upgrade to -app")
+	flags.StringVar(&c.BinaryFrom, "binary-from", "", "the racksail that servers have now, for an item of a program that comes with it: the server is converted with this, and updated to -binary")
 	flags.DurationVar(&c.InstallTimeout, "install-timeout", time.Hour, "how long the install may take")
 	flags.DurationVar(&c.BootTimeout, "boot-timeout", 20*time.Minute, "how long the installed system may take to serve the panel")
 	flags.BoolVar(&c.Keep, "keep", false, "keep the machine running after the suites, until interrupted")
@@ -182,6 +197,8 @@ func parseFlags(args []string) (Config, error) {
 		return c, err
 	}
 	switch {
+	case c.BinaryFrom != "" && (c.Binary == "" || c.AppFrom == ""):
+		return c, errors.New("-binary-from needs -binary, the racksail to update to, and -app-from, the item to use before that")
 	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool || c.App != ""):
 		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from, -pool and -app")
 	case c.USBImage != "" && !slices.Contains([]string{"btrfs", "mdadm", "zfs"}, c.USBPool):
@@ -226,6 +243,12 @@ func parseFlags(args []string) (Config, error) {
 		}
 		if err := c.readApp(); err != nil {
 			return c, err
+		}
+		if c.Second && c.Binary == "" {
+			return c, fmt.Errorf("%s needs a second server, which is set up with -cloud-image and -binary", c.next)
+		}
+		if c.BinaryFrom != "" && toolOf(c.next) == nil {
+			return c, fmt.Errorf("-binary-from is for programs that come with Racksail, which %s isn't one of", c.next)
 		}
 	}
 	if c.Arch == "" {
@@ -284,7 +307,8 @@ func prepareWork(dir string) error {
 // spends minutes booting a machine that can't get them.
 func checkInputs(c Config) error {
 	inputs := []struct{ flag, file string }{
-		{"-iso", c.ISO}, {"-cloud-image", c.CloudImage}, {"-binary", c.Binary}, {"-deb", c.Deb}, {"-upgrade-from", c.UpgradeFrom}, {"-usb-image", c.USBImage},
+		{"-iso", c.ISO}, {"-cloud-image", c.CloudImage}, {"-binary", c.Binary}, {"-binary-from", c.BinaryFrom}, {"-deb", c.Deb},
+		{"-upgrade-from", c.UpgradeFrom}, {"-usb-image", c.USBImage},
 	}
 	var errs []error
 	if c.USBUpdate != "" {
@@ -311,25 +335,8 @@ func run(ctx context.Context, c Config) error {
 		return err
 	}
 	logs := filepath.Join(c.Work, "logs")
-	m := Machine{Arch: c.Arch, Firmware: c.Firmware, Accel: c.Accel, CPUs: c.CPUs, MemoryMB: c.MemoryMB, DiskBus: c.DiskBus}
-	if c.Firmware != "bios" {
-		code, vars := c.Code, c.Vars
-		if code == "" || vars == "" {
-			var err error
-			if code, vars, err = FindFirmware(c.Arch, c.Firmware, exists); err != nil {
-				return err
-			}
-		}
-		m.FirmwareCode = code
-		m.FirmwareVars = filepath.Join(c.Work, "vars.fd")
-		if err := copyFile(vars, m.FirmwareVars); err != nil {
-			return fmt.Errorf("copying the UEFI variables: %w", err)
-		}
-	}
-	for i := range c.Disks {
-		m.Disks = append(m.Disks, filepath.Join(c.Work, fmt.Sprintf("disk%d.qcow2", i)))
-	}
-	if err := m.Check(); err != nil {
+	m, err := newMachine(c, c.Work)
+	if err != nil {
 		return err
 	}
 	key := filepath.Join(c.Work, "id_ed25519")
@@ -344,32 +351,29 @@ func run(ctx context.Context, c Config) error {
 
 	var media Media
 	var files string
-	// The cloud image's seed creates admin; the ISO creates the account its
+	// The cloud image's seed creates one account; the ISO creates the one its
 	// answers file names.
-	user := "admin"
+	user := cloudUser
 	if c.ISO != "" {
 		if user, err = install(ctx, c, m, pub); err != nil {
 			return err
 		}
 	} else {
-		base := c.CloudImage
-		if err := Disk(ctx, m.Disks[0], base, c.DiskSizeGB); err != nil {
+		if err := cloudDisks(ctx, c, m); err != nil {
 			return err
 		}
-		for _, d := range m.Disks[1:] {
-			if err := Disk(ctx, d, "", c.DiskSizeGB); err != nil {
-				return err
-			}
-		}
-		seed, server, stopServer, err := cloudSeed(ctx, c, pub)
-		if err != nil {
+		var stopServer func()
+		if files, stopServer, err = serveFiles(c); err != nil {
 			return err
 		}
 		defer stopServer()
-		media.Seed, files = seed, server
+		if media.Seed, err = cloudSeed(ctx, c, place{name: cloudName, work: c.Work, logs: logs}, files, pub); err != nil {
+			return err
+		}
 	}
 
 	m.SerialLog = filepath.Join(logs, "boot-serial.log")
+	m.Hub = c.Second
 	log.Print("booting the server")
 	vm, err := start(ctx, &m, media, filepath.Join(logs, "qemu-boot.txt"))
 	if err != nil {
@@ -378,8 +382,18 @@ func run(ctx context.Context, c Config) error {
 	defer vm.stop()
 	ctx, over := vm.while(ctx)
 	defer over()
+	var second *secondServer
+	if c.Second {
+		if second, err = bootSecond(ctx, c, files, key, pub); err != nil {
+			return err
+		}
+		defer second.stop(ctx)
+		both, over := second.vm.while(ctx)
+		defer over()
+		ctx = both
+	}
 
-	panel := fmt.Sprintf("https://127.0.0.1:%d", m.PanelPort)
+	panel := m.panel()
 	ssh := SSH{Key: key, Port: m.SSHPort, User: user}
 	collectLogs := func() {
 		if err := ssh.CollectLogs(context.WithoutCancel(ctx), logs); err != nil {
@@ -508,8 +522,22 @@ func run(ctx context.Context, c Config) error {
 		}
 	}
 	if c.App != "" && sshReady && setUp {
-		times := trialTimes{settle: time.Minute, every: 2 * time.Second, engine: "/run/docker.sock"}
-		if err := tryApp(ctx, c, ssh, panel, DiskSerial(len(m.Disks)-1), password, logs, times); err != nil {
+		on := trialServers{host: &host{ssh: ssh, url: panel}}
+		if c.BinaryFrom != "" {
+			on.newer = files + "/" + newerName
+		}
+		if second != nil {
+			second.newer = on.newer
+			on.other, on.hub = &second.host, fmt.Sprintf("10.0.2.2:%d", m.HubPort)
+			wait, cancel := context.WithTimeout(ctx, c.BootTimeout)
+			err := second.ready(wait)
+			cancel()
+			if err != nil {
+				return errors.Join(append(errs, err)...)
+			}
+		}
+		times := trialTimes{settle: time.Minute, every: 2 * time.Second, patience: 5 * time.Minute, engine: "/run/docker.sock"}
+		if err := tryApp(ctx, c, on, DiskSerial(len(m.Disks)-1), password, logs, times); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -608,25 +636,72 @@ func install(ctx context.Context, c Config, m Machine, sshKey string) (string, e
 	return a.Account.Username, nil
 }
 
+// newMachine is a machine as a run has it, with its disks and its copy of the
+// firmware's variables in a directory.
+func newMachine(c Config, work string) (Machine, error) {
+	m := Machine{Arch: c.Arch, Firmware: c.Firmware, Accel: c.Accel, CPUs: c.CPUs, MemoryMB: c.MemoryMB, DiskBus: c.DiskBus}
+	if c.Firmware != "bios" {
+		code, vars := c.Code, c.Vars
+		if code == "" || vars == "" {
+			var err error
+			if code, vars, err = FindFirmware(c.Arch, c.Firmware, exists); err != nil {
+				return m, err
+			}
+		}
+		m.FirmwareCode = code
+		m.FirmwareVars = filepath.Join(work, "vars.fd")
+		if err := copyFile(vars, m.FirmwareVars); err != nil {
+			return m, fmt.Errorf("copying the UEFI variables: %w", err)
+		}
+	}
+	for i := range c.Disks {
+		m.Disks = append(m.Disks, filepath.Join(work, fmt.Sprintf("disk%d.qcow2", i)))
+	}
+	return m, m.Check()
+}
+
+// The host name of a server that starts from a cloud image, as the convert
+// answers have it, and the account its seed creates.
+const (
+	cloudName = "racksail-cloud"
+	cloudUser = "admin"
+)
+
+// cloudDisks makes a machine's disks: the first is the cloud image to begin
+// with, and the others are empty.
+func cloudDisks(ctx context.Context, c Config, m Machine) error {
+	base := c.CloudImage
+	for _, d := range m.Disks {
+		if err := Disk(ctx, d, base, c.DiskSizeGB); err != nil {
+			return err
+		}
+		base = ""
+	}
+	return nil
+}
+
 // The names the harness serves the run's files under.
 const (
 	binaryName  = "racksail"
+	newerName   = "racksail-newer"
 	packageName = "racksail.deb"
 	earlierName = "racksail-earlier.deb"
 )
 
-// cloudSeed serves the run's racksail binary or Debian packages to the guest
-// and builds the cloud-init seed: an admin who signs in with the harness's
-// key and, with -binary, the conversion of the server. QEMU's user network
-// shows the host's loopback interface to the guest as 10.0.2.2. It returns
-// the seed and the address the guest downloads the files from.
-func cloudSeed(ctx context.Context, c Config, sshKey string) (string, string, func(), error) {
+// serveFiles serves the run's racksail binaries or Debian packages to its
+// servers, and returns the address they download them from: QEMU's user
+// network shows the host's loopback interface to the guest as 10.0.2.2.
+func serveFiles(c Config) (string, func(), error) {
+	files := map[string]string{binaryName: c.Binary, packageName: c.Deb, earlierName: c.UpgradeFrom}
+	if c.BinaryFrom != "" {
+		files[binaryName], files[newerName] = c.BinaryFrom, c.Binary
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", "", nil, err
+		return "", nil, err
 	}
 	mux := http.NewServeMux()
-	for name, file := range map[string]string{binaryName: c.Binary, packageName: c.Deb, earlierName: c.UpgradeFrom} {
+	for name, file := range files {
 		if file == "" {
 			continue
 		}
@@ -636,35 +711,34 @@ func cloudSeed(ctx context.Context, c Config, sshKey string) (string, string, fu
 	}
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(l)
-	stopServer := func() { srv.Close() }
-	fail := func(err error) (string, string, func(), error) {
-		stopServer()
-		return "", "", nil, err
-	}
+	return fmt.Sprintf("http://10.0.2.2:%d", l.Addr().(*net.TCPAddr).Port), func() { srv.Close() }, nil
+}
 
-	server := fmt.Sprintf("http://10.0.2.2:%d", l.Addr().(*net.TCPAddr).Port)
-	u := UserData{Hostname: "racksail-cloud", SSHKey: sshKey}
+// place is what a server that starts from a cloud image is called, and where
+// the run has its files and what it logs.
+type place struct{ name, work, logs string }
+
+// cloudSeed builds the cloud-init seed of a server: an admin who signs in
+// with the harness's key and, with -binary, the conversion of the server with
+// the racksail that is served at files.
+func cloudSeed(ctx context.Context, c Config, p place, files, sshKey string) (string, error) {
+	u := UserData{Hostname: p.name, SSHKey: sshKey}
 	if c.Binary != "" {
 		answers, err := os.ReadFile(c.Convert)
 		if err != nil {
-			return fail(err)
+			return "", err
 		}
-		u.BinaryURL, u.Answers = server+"/"+binaryName, string(answers)
+		u.BinaryURL, u.Answers = files+"/"+binaryName, strings.ReplaceAll(string(answers), cloudName, p.name)
 	}
 	userData, err := RenderUserData(u)
 	if err != nil {
-		return fail(err)
+		return "", err
 	}
-	logs := filepath.Join(c.Work, "logs")
-	if err := os.WriteFile(filepath.Join(logs, "user-data.yaml"), userData, 0o644); err != nil {
-		return fail(err)
+	if err := os.WriteFile(filepath.Join(p.logs, "user-data.yaml"), userData, 0o644); err != nil {
+		return "", err
 	}
-	seed := filepath.Join(c.Work, "seed.img")
-	files := map[string][]byte{"user-data": userData, "meta-data": MetaData("racksail-cloud")}
-	if err := FATImage(ctx, seed, "CIDATA", files); err != nil {
-		return fail(err)
-	}
-	return seed, server, stopServer, nil
+	seed := filepath.Join(p.work, "seed.img")
+	return seed, FATImage(ctx, seed, "CIDATA", map[string][]byte{"user-data": userData, "meta-data": MetaData(p.name)})
 }
 
 // vm is a running QEMU. done is closed once it has exited, with err set.
@@ -683,17 +757,21 @@ func start(ctx context.Context, m *Machine, media Media, output string) (*vm, er
 	return startArgs(ctx, m.Binary(), m.Args(media), output)
 }
 
-// findPorts finds two ports on 127.0.0.1 nothing listens on, for QEMU to
-// forward. They're free only until someone asks for a port, so this comes
-// right before the machine starts: found any earlier, one could go to the
-// harness's own file server.
+// findPorts finds ports on 127.0.0.1 nothing listens on, for QEMU to forward.
+// They're free only until someone asks for a port, so this comes right before
+// the machine starts: found any earlier, one could go to the harness's own
+// file server.
 func (m *Machine) findPorts() error {
-	for _, port := range []*int{&m.PanelPort, &m.SSHPort} {
+	ports := []*int{&m.PanelPort, &m.SSHPort}
+	if m.Hub {
+		ports = append(ports, &m.HubPort)
+	}
+	for _, port := range ports {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			return err
 		}
-		// Held until both are found, so they differ.
+		// Held until all are found, so they differ.
 		defer l.Close()
 		*port = l.Addr().(*net.TCPAddr).Port
 	}

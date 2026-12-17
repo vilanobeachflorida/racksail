@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -90,7 +91,7 @@ func (t *table) calls(variable, function string, n int) ([]*ast.CallExpr, error)
 	return out, nil
 }
 
-// value is a literal's value, or a name, as text.
+// value is a literal's value, or a name without its package's, as text.
 func value(e ast.Expr) string {
 	switch e := e.(type) {
 	case *ast.BasicLit:
@@ -101,6 +102,8 @@ func value(e ast.Expr) string {
 		return e.Value
 	case *ast.Ident:
 		return e.Name
+	case *ast.SelectorExpr:
+		return e.Sel.Name
 	}
 	return ""
 }
@@ -135,8 +138,20 @@ type change struct {
 }
 
 func text(at ast.Expr, s string) change { return change{at.Pos(), at.End(), strconv.Quote(s)} }
-func number(at ast.Expr, n int64) change {
+func count(at ast.Expr, n int64) change {
 	return change{at.Pos(), at.End(), strconv.FormatInt(n, 10)}
+}
+
+// into returns what puts a file into a literal that describes one: its
+// address, checksum and size, in the fields of these names.
+func (f File) into(literal []ast.Expr, url, sum, size string) ([]change, bool) {
+	at, ok1 := field(literal, url)
+	sha256, ok2 := field(literal, sum)
+	bytes, ok3 := field(literal, size)
+	if !ok1 || !ok2 || !ok3 {
+		return nil, false
+	}
+	return []change{text(at.Value, f.URL), text(sha256.Value, f.SHA256), count(bytes.Value, f.Size)}, true
 }
 
 // with returns the text of a part of the table with changes made to it.
@@ -224,7 +239,7 @@ func (d database) write(dir string, l Line, r Release) error {
 	}
 	changes := []change{text(args[1], r.Version)}
 	if d.size > 0 {
-		changes = append(changes, number(args[d.size], r.Files[0].Size), text(args[d.size+1], r.Files[0].SHA256))
+		changes = append(changes, count(args[d.size], r.Files[0].Size), text(args[d.size+1], r.Files[0].SHA256))
 	} else {
 		for i, f := range r.Files {
 			name := buildName.FindStringSubmatch(f.URL)
@@ -232,28 +247,28 @@ func (d database) write(dir string, l Line, r Release) error {
 			if !ok || len(build.Elts) != 2 || name == nil {
 				return fmt.Errorf("%s doesn't say which build of %s there is, as %s", databasesTable, l.Name, f.URL)
 			}
-			changes = append(changes, text(build.Elts[0], name[1]), number(build.Elts[1], f.Size))
+			changes = append(changes, text(build.Elts[0], name[1]), count(build.Elts[1], f.Size))
 		}
 	}
 	if err := t.write(changes...); err != nil {
 		return err
 	}
-	return d.describe(dir)
-}
-
-// downloadSize is where the manifest says how large a download is.
-var downloadSize = regexp.MustCompile(`(?m)^    downloadMB: ([0-9]+)$`)
-
-// describe keeps what the manifest says of the download's size true: it is
-// the largest archive's, and at most a tenth more.
-func (d database) describe(dir string) error {
-	t, err := readTable(dir, databasesTable)
+	largest, err := d.largest(dir)
 	if err != nil {
 		return err
 	}
+	return describe(dir, databasesAbout, d.upstream, largest)
+}
+
+// largest is the size of the largest archive.
+func (d database) largest(dir string) (int64, error) {
+	t, err := readTable(dir, databasesTable)
+	if err != nil {
+		return 0, err
+	}
 	calls, err := t.calls("releases", d.function, 4)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var largest int64
 	add := func(e ast.Expr) {
@@ -271,25 +286,37 @@ func (d database) describe(dir string) error {
 			}
 		}
 	}
-	file := filepath.Join(dir, filepath.FromSlash(databasesAbout))
+	return largest, nil
+}
+
+// downloadSize is where a manifest says how large a download is.
+var downloadSize = regexp.MustCompile(`(?m)^    downloadMB: ([0-9]+)$`)
+
+// describe keeps what a manifest says of the size of an upstream's download
+// true: it is the largest file's, and at most a tenth more.
+func describe(dir, manifest, upstream string, largest int64) error {
+	file := filepath.Join(dir, filepath.FromSlash(manifest))
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
-	_, rest, _ := strings.Cut(string(data), "\n  - id: "+d.upstream+"\n")
+	_, rest, _ := strings.Cut(string(data), "\n  - id: "+upstream+"\n")
 	entry, _, _ := strings.Cut(rest, "\n  - id: ")
 	at := downloadSize.FindStringSubmatchIndex(entry)
 	if at == nil || largest == 0 {
-		return fmt.Errorf("%s doesn't say how large the download of %s is", databasesAbout, d.upstream)
+		return fmt.Errorf("%s doesn't say how large the download of %s is", manifest, upstream)
 	}
 	said, _ := strconv.ParseInt(entry[at[2]:at[3]], 10, 64)
-	if said<<20 >= largest && said<<20 <= largest+largest/10 {
+	if said<<20 >= largest && said<<20 <= max(largest+largest/10, 1<<20) {
 		return nil
 	}
-	// A little more than it is now, so that not every release changes it.
-	says := strconv.FormatInt((largest>>20)*104/100/5*5+5, 10)
+	says := largest>>20 + 1
+	if says > 100 {
+		// A little more than it is now, so that not every release changes it.
+		says = (largest>>20)*104/100/5*5 + 5
+	}
 	start := len(data) - len(rest)
-	return os.WriteFile(file, slices.Concat(data[:start+at[2]], []byte(says), data[start+at[3]:]), 0o644)
+	return os.WriteFile(file, slices.Concat(data[:start+at[2]], []byte(strconv.FormatInt(says, 10)), data[start+at[3]:]), 0o644)
 }
 
 // builds is where the builder pins a runtime's releases: a list of calls of
@@ -307,11 +334,16 @@ type builds struct {
 }
 
 func (b builds) series(version string) string {
-	parts := strings.SplitN(version, ".", 3)
-	if b.major || len(parts) < 2 {
-		return parts[0]
+	if b.major {
+		return first(version, 1)
 	}
-	return parts[0] + "." + parts[1]
+	return first(version, 2)
+}
+
+// first returns the first n numbers of a version.
+func first(version string, n int) string {
+	parts := strings.SplitN(version, ".", n+1)
+	return strings.Join(parts[:min(n, len(parts))], ".")
 }
 
 // newest returns the newest release of each line, in the list's order.
@@ -371,7 +403,7 @@ func (b builds) write(dir string, l Line, r Release) error {
 	}
 	changes := []change{text(call.Args[0], r.Version)}
 	for i, arg := range b.files {
-		changes = append(changes, text(call.Args[arg], r.Files[i].SHA256), number(call.Args[arg+1], r.Files[i].Size))
+		changes = append(changes, text(call.Args[arg], r.Files[i].SHA256), count(call.Args[arg+1], r.Files[i].Size))
 	}
 	return t.write(change{call.End(), call.End(), ",\n" + t.with(call.Pos(), call.End(), changes...)})
 }
@@ -463,13 +495,85 @@ func (w runtime) write(dir string, l Line, r Release) error {
 		return err
 	}
 	for i, file := range files {
-		url, ok1 := field(file, "url")
-		sum, ok2 := field(file, "sha256")
-		size, ok3 := field(file, "size")
-		if !ok1 || !ok2 || !ok3 {
+		file, ok := r.Files[i].into(file, "url", "sha256", "size")
+		if !ok {
 			return fmt.Errorf("%s doesn't say what the files of %s %s are", webTable, l.Name, old)
 		}
-		changes = append(changes, text(url.Value, r.Files[i].URL), text(sum.Value, r.Files[i].SHA256), number(size.Value, r.Files[i].Size))
+		changes = append(changes, file...)
 	}
 	return t.write(changes...)
+}
+
+// program is where a module pins the one release of a program it installs:
+// a variable of type modules.Release in one of its files. Its manifest has
+// the program as upstream.
+type program struct {
+	file, variable, upstream string
+	// archs are the architectures there is a file for, in the order the
+	// vendor's files come.
+	archs []string
+	// numbers is how many of a version's first numbers make its line.
+	// Without it every release takes the place of the one before.
+	numbers int
+}
+
+// anyArch is the architecture of a program that has one file for all.
+var anyArch = []string{"AnyArch"}
+
+// release returns what the variable holds, and its version.
+func (p program) release(dir string) (*table, []ast.Expr, ast.Expr, error) {
+	t, err := readTable(dir, p.file)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	release, err := t.list(p.variable)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	version, ok := field(release, "Version")
+	if !ok || value(version.Value) == "" {
+		return nil, nil, nil, fmt.Errorf("%s doesn't say which release %s is", p.file, p.variable)
+	}
+	return t, release, version.Value, nil
+}
+
+func (p program) lines(dir string) ([]Line, error) {
+	_, _, version, err := p.release(dir)
+	if err != nil {
+		return nil, err
+	}
+	pinned := value(version)
+	return []Line{{Series: first(pinned, p.numbers), Pinned: pinned, all: p.numbers == 0}}, nil
+}
+
+func (p program) write(dir string, l Line, r Release) error {
+	t, release, version, err := p.release(dir)
+	if err != nil {
+		return err
+	}
+	if Compare(r.Version, value(version)) <= 0 {
+		return fmt.Errorf("%s has %s %s already", p.file, l.Name, value(version))
+	}
+	if err := r.enough(len(p.archs)); err != nil {
+		return err
+	}
+	changes := []change{text(version, r.Version)}
+	files, _ := inside(release, "Files")
+	if len(files) != len(p.archs) {
+		return fmt.Errorf("%s has %d files of %s, not %d", p.file, len(files), l.Name, len(p.archs))
+	}
+	var largest int64
+	for i, arch := range p.archs {
+		file, _ := inside(files, arch)
+		into, ok := r.Files[i].into(file, "URL", "SHA256", "Size")
+		if !ok {
+			return fmt.Errorf("%s doesn't say what the file of %s for %s is", p.file, l.Name, arch)
+		}
+		changes = append(changes, into...)
+		largest = max(largest, r.Files[i].Size)
+	}
+	if err := t.write(changes...); err != nil {
+		return err
+	}
+	return describe(dir, path.Dir(p.file)+"/manifest.yaml", p.upstream, largest)
 }

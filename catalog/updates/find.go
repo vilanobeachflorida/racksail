@@ -76,9 +76,10 @@ const (
 )
 
 // update is a newer version of what an item installs: a branch of
-// Renovate's that changes the item's recipe. One without a branch is the
-// item as main has it, in a run that tries those. Or else it is the newer
+// Renovate's that changes the item's recipe. Or else it is the newer
 // release of a line whose releases Racksail's modules pin (releases.go).
+// One without a branch is the item or the release as main has it, in a run
+// that tries those.
 type update struct {
 	// Item is the item's folder in the catalog, such as apps/plex, or the
 	// line, such as php-8.4.
@@ -127,7 +128,8 @@ func (u *update) fail(format string, args ...any) {
 	u.State, u.Note = failed, fmt.Sprintf(format, args...)
 }
 
-// asIs reports whether it's an item as main has it, and no update.
+// asIs reports whether it's an item or a release as main has it, and no
+// update.
 func (u *update) asIs() bool { return u.Branch == "" }
 
 // fromVendor reports whether it's about the releases of a line.
@@ -197,8 +199,8 @@ type finder struct {
 	tool, out string
 	// only are the items to take, by their folders or their IDs, or none for
 	// all of them. With now, updates neither wait nor stop after too many
-	// tries. With current, it takes the items as main has them, not their
-	// updates.
+	// tries. With current, it takes the items as main has them, or the
+	// releases that are in the tables, not their updates.
 	only         []string
 	now, current bool
 	clock        time.Time

@@ -174,6 +174,8 @@ func itemDir(t *testing.T, id, recipe string) string {
 		kind = "models"
 	case strings.Contains(recipe, "\nkind: service\n"):
 		kind = "services"
+	case strings.Contains(recipe, "\nkind: runtime\n"):
+		kind = "runtimes"
 	}
 	dir := filepath.Join(t.TempDir(), kind, id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -234,6 +236,7 @@ type appPanel struct {
 	// version is what the database server runs, the recipe's at first.
 	version string
 	output  string
+	toolServer
 }
 
 // confirm reports whether the admin confirmed that it's them, and asks them
@@ -280,7 +283,7 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var body map[string]any
-	if r.Method == http.MethodPost {
+	if r.Method == http.MethodPost || r.Method == http.MethodPut {
 		json.NewDecoder(r.Body).Decode(&body)
 	}
 	text := func(v any) string {
@@ -291,7 +294,7 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"id":"chg_1","state":"applied",`+format+`}`, args...)
 	}
 	what := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/v1")
-	if p.useDatabase(w, what, body) {
+	if p.useDatabase(w, what, body) || p.useTool(w, what, body) {
 		return
 	}
 	if id, ok := strings.CutPrefix(what, "GET /modules/"); ok {
@@ -487,6 +490,15 @@ func (p *appPanel) engine() string {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		switch r.URL.Path {
+		case "/script":
+			data, _ := io.ReadAll(r.Body)
+			asked := strings.Split(strings.TrimSpace(string(data)), "\n")
+			said, err := p.script(asked[0], asked[1], asked[2:])
+			if err != nil {
+				w.WriteHeader(http.StatusTeapot)
+				said = err.Error()
+			}
+			fmt.Fprintln(w, said)
 		case "/containers/json":
 			if p.installed == nil || len(p.containers) == 0 {
 				fmt.Fprint(w, "[]\n")
@@ -503,6 +515,7 @@ func (p *appPanel) engine() string {
 	})}
 	go srv.Serve(l)
 	p.t.Cleanup(func() { srv.Close() })
+	p.t.Setenv("ENGINE", socket)
 	return socket
 }
 
@@ -510,7 +523,8 @@ func (p *appPanel) engine() string {
 // the setup code itself, and is a database's client. That keeps what it is
 // asked in $DATABASE, where what the database answers is, and lets nobody in
 // as the administrator unless there is a file called open. What a site's job
-// printed is in the account's own journal.
+// printed is in the account's own journal. A script that says what it does in
+// its first line is for a real server: the test answers it, at $ENGINE.
 const trySudo = `#!/bin/sh
 [ "$1" != -n ] || shift
 case "$*" in
@@ -523,9 +537,28 @@ case "$*" in
 	stranger*) [ -e "$DATABASE/open" ] || { echo "ERROR 1045 (28000): Access denied for user 'root'@'localhost' (using password: YES)" && exit 1; } ;;
 	esac
 	;;
+"sh -s --"*)
+	script=$(cat)
+	case $script in
+	"# "*)
+		shift 3
+		printf '%s\n' "$SSH_PORT" "$(printf '%s\n' "$script" | head -n 1)" "$@" |
+			curl --silent --fail-with-body --unix-socket "$ENGINE" --data-binary @- http://localhost/script ;;
+	*) printf '%s\n' "$script" | "$@" ;;
+	esac
+	;;
 "journalctl --namespace=acme --unit=racksail-site-acme-notes-job-cron.service "*) printf 'Reading the notes\n\n  They are gone.\n' ;;
 *) exec "$@" ;;
 esac
+`
+
+// trySSH is sshStub for more than one server, which says where it is.
+const trySSH = `#!/bin/sh
+while [ $# -gt 1 ]; do
+	[ "$1" != -p ] || export SSH_PORT="$2"
+	shift
+done
+exec sh -c "$1"
 `
 
 const healthy = `"Status":"running","StartedAt":"10:00","Health":{"Status":"healthy"}`
@@ -537,7 +570,7 @@ func tryOn(t *testing.T, p *appPanel, next, from string) (*verdict, error) {
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("curl isn't installed")
 	}
-	installStubs(t, map[string]string{"ssh": sshStub, "sudo": trySudo})
+	installStubs(t, map[string]string{"ssh": trySSH, "sudo": trySudo})
 	p.database = t.TempDir()
 	t.Setenv("DATABASE", p.database)
 	if err := os.WriteFile(filepath.Join(p.database, "answer"), []byte(cmp.Or(p.becomes[""], trialAnswer)), 0o644); err != nil {
@@ -571,8 +604,15 @@ func tryOn(t *testing.T, p *appPanel, next, from string) (*verdict, error) {
 			it.limit = cmp.Or(p.limit, time.Minute)
 		}
 	}
-	err := tryApp(t.Context(), c, SSH{Key: "unused", Port: 22, User: "admin"}, srv.URL, "racksail1", filepath.Join(work, "password"), work,
-		trialTimes{settle: 10 * time.Millisecond, every: time.Millisecond, engine: p.engine()})
+	on := trialServers{host: &host{ssh: SSH{Key: "unused", Port: 22, User: "admin"}, url: srv.URL}}
+	if p.gets != "" {
+		on.newer = "http://10.0.2.2:1/racksail-newer"
+	}
+	if c.Second {
+		on.other, on.hub = &host{ssh: SSH{Key: "unused", Port: 23, User: "admin"}, url: srv.URL, newer: on.newer}, "10.0.2.2:2"
+	}
+	err := tryApp(t.Context(), c, on, "racksail1", filepath.Join(work, "password"), work,
+		trialTimes{settle: 10 * time.Millisecond, every: time.Millisecond, patience: time.Minute, engine: p.engine()})
 	data, rerr := os.ReadFile(filepath.Join(work, verdictFile))
 	if errors.Is(rerr, os.ErrNotExist) {
 		return nil, err
@@ -928,7 +968,23 @@ func TestTrialFlags(t *testing.T) {
 		c.Disks != 1 || c.MemoryMB != 16384 || len(c.Suites) != 1 || c.MemoryBudget != 90 || c.next.String() != "Notes 2.0.0 revision 3" || c.next.limit != 10*time.Minute {
 		t.Errorf("config = %+v, %v", c, err)
 	}
+	// A program that comes with Racksail is updated with it, and some need
+	// another server.
+	litestream := trialTools["litestream"]
+	from := []string{"-binary-from", "before/racksail"}
+	if c, err = parseFlags(append(slices.Concat(base, from), "-app", litestream.item(t, "2"), "-app-from", litestream.item(t, "1"))); err != nil ||
+		c.BinaryFrom != "before/racksail" || !c.Second || c.Disks != 1 {
+		t.Errorf("config = %+v, %v", c, err)
+	}
+	if c, err = parseFlags(append(slices.Clone(base), "-app", trialTools["wsdd"].item(t, "1"))); err != nil || c.Second || c.Disks != 2 {
+		t.Errorf("config = %+v, %v", c, err)
+	}
+	if _, err := parseFlags([]string{"-iso", "racksail-1.2.3-amd64.iso", "-app", litestream.item(t, "1")}); err == nil || !strings.Contains(err.Error(), "litestream 1 needs a second server") {
+		t.Errorf("a second server starts from a cloud image: %v", err)
+	}
 	for want, args := range map[string][]string{
+		"-binary-from needs -binary": append(slices.Clone(from), "-app", next),
+		"which Shelf 1.4.0 isn't":    append(slices.Clone(from), "-app", next, "-app-from", older),
 		"-app-from needs -app":       {"-app-from", older},
 		"-app makes the pool":        {"-app", next, "-pool", "-disks", "2"},
 		"holds apps/notes, not apps": {"-app", next, "-app-from", site},

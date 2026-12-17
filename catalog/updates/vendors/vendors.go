@@ -2,13 +2,16 @@
 // where each lists them, how to check their files, and which of the
 // modules' tables a release goes into. It finds the releases of a line that
 // came out after the pinned one. A new line, such as PHP 8.6, takes more
-// than a version and a checksum, and stays a person's decision.
+// than a version and a checksum, and stays a person's decision. Programs
+// whose every release takes the place of the one before have no such lines,
+// nor have PHP's extensions from PECL: all their releases come.
 //
 // The files of a vendor that signs them are checked with its signature,
 // which a key or an identity pinned here has to have made, and never only
 // against a checksum from where they come from. Those of the others are
-// checked against a checksum published elsewhere, when there is one, and
-// otherwise against the vendor's own.
+// checked against a checksum published elsewhere, when there is one, or
+// against the repository they were made from, and otherwise against the
+// vendor's own checksum.
 package vendors
 
 import (
@@ -29,16 +32,32 @@ type Line struct {
 	// people, such as PHP 8.4.
 	ID, Name string
 	// Series is the line as the vendor numbers it, such as 8.4, and Pinned
-	// its newest release in the tables, such as 8.4.26.
+	// its newest release in the tables, such as 8.4.26. A product without
+	// lines has no series, and for an extension from PECL it's the name of
+	// its package.
 	Series, Pinned string
 	// Ended is a line that gets no releases any more.
 	Ended bool
+	// PHP are the lines of PHP that the builder builds the pinned release of
+	// an extension with, the oldest first.
+	PHP []string
 
+	// all is a line that every version is of.
+	all     bool
 	product *product
 }
 
 // has reports whether a version is of the line.
-func (l Line) has(version string) bool { return strings.HasPrefix(version+".", l.Series+".") }
+func (l Line) has(version string) bool {
+	return l.all || strings.HasPrefix(version+".", l.Series+".")
+}
+
+// Major reports whether a version is a new major version of what the line
+// pins. Where the first number is a year, or counts the builds, none is.
+func (l Line) Major(version string) bool {
+	next := numbers(version)[0]
+	return next < 1000 && next != numbers(l.Pinned)[0]
+}
 
 // Published is a release a vendor lists, and when it came out.
 type Published struct {
@@ -62,12 +81,14 @@ type File struct {
 	URL    string `json:"url"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
+	// PHP are the first and the last line of PHP that the sources of an
+	// extension say they are for, the last one empty when they name none.
+	PHP [2]string `json:"php,omitzero"`
 }
 
 // pins is a place in the modules' tables where a product's releases are.
 type pins interface {
-	// lines lists the lines, with the series, the release and whether the
-	// line has ended alone.
+	// lines lists the lines, with what the table says of each alone.
 	lines(dir string) ([]Line, error)
 	// write puts a release in, of one of those lines.
 	write(dir string, l Line, r Release) error
@@ -97,9 +118,15 @@ func Lines(dir string) ([]Line, error) {
 			return nil, fmt.Errorf("reading which releases of %s are pinned: %w", p.name, err)
 		}
 		for _, l := range lines {
-			l.ID, l.Name, l.product = p.id+"-"+l.Series, p.name, p
-			if len(lines) > 1 {
-				l.Name += " " + l.Series
+			l.ID, l.product = p.id, p
+			if l.Series != "" {
+				l.ID += "-" + l.Series
+			}
+			if l.Name == "" {
+				l.Name = p.name
+				if len(lines) > 1 {
+					l.Name += " " + l.Series
+				}
 			}
 			out = append(out, l)
 		}
@@ -163,17 +190,36 @@ func (c *Client) Check(ctx context.Context, l Line, version string) (*Release, e
 	return &Release{Line: l.ID, Version: version, Files: files}, nil
 }
 
-// released is the version of a release, and no preview of one.
-var released = regexp.MustCompile(`^[0-9]+(\.[0-9]+)+(-[0-9]+)?$`)
+// released is the version of a release, and no preview of one. llama.cpp's
+// are the numbers of its builds, such as b12078.
+var released = regexp.MustCompile(`^([0-9]+(\.[0-9]+)+(-[0-9]+)?|b[0-9]+)$`)
 
 // Compare orders two versions by their numbers: 8.4.13 comes after 8.4.9
-// and before 8.4.13.1.
-func Compare(a, b string) int { return slices.Compare(numbers(a), numbers(b)) }
+// and before 8.4.13.1. A preview such as 3.2.17RC1 comes right before its
+// release.
+func Compare(a, b string) int {
+	if n := slices.Compare(numbers(a), numbers(b)); n != 0 {
+		return n
+	}
+	switch is, was := released.MatchString(a), released.MatchString(b); {
+	case is && !was:
+		return 1
+	case was && !is:
+		return -1
+	}
+	return 0
+}
+
+// number is the one each part of a version starts with.
+var number = regexp.MustCompile(`^b?([0-9]+)`)
 
 func numbers(version string) []int {
 	var out []int
 	for _, part := range strings.FieldsFunc(version, func(r rune) bool { return r == '.' || r == '-' }) {
-		n, _ := strconv.Atoi(part)
+		n := 0
+		if m := number.FindStringSubmatch(part); m != nil {
+			n, _ = strconv.Atoi(m[1])
+		}
 		out = append(out, n)
 	}
 	return out

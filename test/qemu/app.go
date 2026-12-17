@@ -111,6 +111,10 @@ func (it *item) brings(kinds ...string) bool {
 	return slices.ContainsFunc(it.recipe.Resources, func(r recipes.Resource) bool { return slices.Contains(kinds, r.Kind) })
 }
 
+// has reports whether the item comes to a resource of a kind: one that it
+// installs, or that its install test names.
+func (it *item) has(kind string) bool { return it.brings(kind) || len(it.asks()[kind]) > 0 }
+
 // The least a machine has beyond what an item needs, for Racksail and Debian.
 const (
 	spareMemoryMB = 2048
@@ -138,9 +142,10 @@ func (c *Config) readApp() error {
 		c.MemoryMB = max(c.MemoryMB, it.recipe.Requires.MemoryMB+spareMemoryMB)
 		c.DiskSizeGB = max(c.DiskSizeGB, (it.recipe.Requires.DiskMB+1023)/1024+spareDiskGB)
 		// Shares are on a pool, which needs a disk of its own.
-		if len(it.asks()["shares.share"]) > 0 {
+		if it.has("shares.share") {
 			c.Disks = max(c.Disks, 2)
 		}
+		c.Second = c.Second || it.has("cluster.server")
 	}
 	return nil
 }
@@ -227,12 +232,18 @@ func (t *trialCatalog) publish(ctx context.Context, it *item) error {
 
 func (t *trialCatalog) stop() { t.srv.Close() }
 
+// spec is what the panel is told about the catalog, which is called title
+// there.
+func (t *trialCatalog) spec(title string) map[string]any {
+	return map[string]any{"name": "trial", "title": title, "url": t.url, "keys": []string{t.key}}
+}
+
 // appServer is the server under test once an item can be installed on it: its
 // panel, signed in to, with the harness's catalog added and whatever the
 // item's install test names.
 type appServer struct {
 	*session
-	ssh     SSH
+	trialServers
 	catalog *trialCatalog
 	// id is the catalog's, in the panel, scope where the item goes, and
 	// account the hosting account, when the trial needs one.
@@ -244,9 +255,10 @@ type appServer struct {
 // trialTimes say how patient a trial is, and where the server's containers
 // are asked for.
 type trialTimes struct {
-	// settle is how long what was installed must keep running, and every how
-	// often the server is asked how something goes.
-	settle, every time.Duration
+	// settle is how long what was installed must keep running, every how
+	// often the server is asked how something goes, and patience how long it
+	// may take over what is a matter of seconds, such as a restart.
+	settle, every, patience time.Duration
 	// engine is Docker Engine's socket on the server.
 	engine string
 }
@@ -258,9 +270,10 @@ const trialAccount = "acme"
 
 // prepareApp gets the server ready for an item: the modules it needs on, the
 // harness's catalog added, with the item in it, and the account and the
-// resources its install test names made, shares on a pool on the disk serial.
-func prepareApp(ctx context.Context, p *session, s SSH, catalog *trialCatalog, it *item, serial string, times trialTimes) (*appServer, error) {
-	a := &appServer{session: p, ssh: s, catalog: catalog, scope: map[string]string{"level": "server"}, trialTimes: times}
+// resources its install test names made. Shares go on a pool on the disk
+// serial, and backups are encrypted with a key.
+func prepareApp(ctx context.Context, p *session, on trialServers, catalog *trialCatalog, it *item, serial string, times trialTimes) (*appServer, error) {
+	a := &appServer{session: p, trialServers: on, catalog: catalog, scope: map[string]string{"level": "server"}, trialTimes: times}
 	every := times.every
 	if err := p.turnOnAll(ctx, append([]string{"marketplace"}, it.recipe.Requires.Modules...), every); err != nil {
 		return nil, err
@@ -269,8 +282,7 @@ func prepareApp(ctx context.Context, p *session, s SSH, catalog *trialCatalog, i
 		return nil, fmt.Errorf("publishing %s: %w", it, err)
 	}
 	var set changeSet
-	spec := map[string]any{"name": "trial", "title": "Trial", "url": catalog.url, "keys": []string{catalog.key}}
-	if err := p.call(ctx, http.MethodPost, "/core/catalogs", map[string]any{"spec": spec}, &set); err != nil {
+	if err := p.call(ctx, http.MethodPost, "/core/catalogs", map[string]any{"spec": catalog.spec("Trial")}, &set); err != nil {
 		return nil, fmt.Errorf("adding the catalog: %w", err)
 	}
 	if a.id = set.made("core.catalog"); a.id == "" {
@@ -292,9 +304,19 @@ func prepareApp(ctx context.Context, p *session, s SSH, catalog *trialCatalog, i
 	if it.forAccount() {
 		a.scope = a.account
 	}
+	if it.has("shares.share") {
+		if err := p.makePool(ctx, serial, every); err != nil {
+			return nil, err
+		}
+	}
+	if it.has("backups.destination") {
+		if err := a.makeBackupKey(ctx); err != nil {
+			return nil, fmt.Errorf("making the key for backups: %w", err)
+		}
+	}
 	for kind, ids := range it.asks() {
 		for i, id := range ids {
-			if err := a.provide(ctx, kind, id, i, serial); err != nil {
+			if err := a.provide(ctx, kind, id, fmt.Sprintf("trial%d", i+1)); err != nil {
 				return nil, fmt.Errorf("making the %s the install test of %s names: %w", kind, it, err)
 			}
 		}
@@ -303,20 +325,13 @@ func prepareApp(ctx context.Context, p *session, s SSH, catalog *trialCatalog, i
 }
 
 // provide makes the resource of a kind that an item's install test names by
-// its ID, the i-th of that kind. A share needs a pool first, on the disk
-// serial, and a database a server.
-func (a *appServer) provide(ctx context.Context, kind, id string, i int, serial string) error {
-	name := fmt.Sprintf("trial%d", i+1)
+// its ID. A database needs a server first.
+func (a *appServer) provide(ctx context.Context, kind, id, name string) error {
 	server := map[string]any{"name": name, "engine": "mariadb"}
 	in := map[string]any{"id": id}
 	var path string
 	switch kind {
 	case "shares.share":
-		if i == 0 {
-			if err := a.makePool(ctx, serial, a.every); err != nil {
-				return err
-			}
-		}
 		path, in["spec"] = "/shares/shares", map[string]any{"name": name, "protocols": map[string]bool{"smb": true}}
 	case "databases.server":
 		path, in["spec"] = "/databases/servers", server
@@ -331,10 +346,9 @@ func (a *appServer) provide(ctx context.Context, kind, id string, i int, serial 
 	case "web.site":
 		path, in["scope"], in["spec"] = "/web/sites", a.account, map[string]any{"name": name, "stack": "php"}
 	case "backups.destination":
-		if err := a.makeBackupKey(ctx); err != nil {
-			return err
-		}
 		path, in["spec"] = "/backups/destinations", map[string]any{"name": name, "type": "local"}
+	case "cluster.server":
+		return a.joinOther(ctx, id, name)
 	default:
 		return errors.New("the harness can't make one")
 	}
@@ -639,8 +653,9 @@ func (a *appServer) turnModelOff(ctx context.Context) error {
 // try tries an item: upgraded from the one before it, when there is one and
 // its recipe doesn't leave upgrades to people, and then removed and installed
 // anew, as the next person to install it gets it. Each time it is there, a
-// database server is used, and a site's scheduled jobs are run. The error is
-// the server's or the run's own; what the item fails at is in the verdict.
+// database server is used, a site's scheduled jobs are run, and the program a
+// module has for its work does some of that. The error is the server's or the
+// run's own; what the item fails at is in the verdict.
 func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) {
 	v := verdict{Item: next.path(), Version: next.recipe.Version}
 	var step string
@@ -656,67 +671,116 @@ func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) 
 		v.Step, v.Reason = step, err.Error()
 		return v, nil
 	}
+	// without notes what the trial does without, since the earlier item
+	// doesn't work any more, which the new one may be the remedy for.
+	without := func(format string, args ...any) {
+		note := fmt.Sprintf(format, args...)
+		log.Print(note)
+		v.Notes = append(v.Notes, note)
+	}
 	// An item shows that it works by its health checks, but they don't say
-	// much about a server nothing keeps a database on yet, and nothing about
-	// what a site does while nobody looks.
-	use := func() error {
+	// much about a server nothing keeps a database on yet, or a backup nobody
+	// restores, and nothing about what a site does while nobody looks.
+	use := func(it *item, with tool) error {
 		var what func(context.Context) error
 		switch {
-		case next.databaseServer():
+		case with != nil:
+			what = func(ctx context.Context) error { return with(ctx, it.recipe.Version) }
+		case it.databaseServer():
 			what = a.useDatabases
-		case next.forAccount():
+		case it.forAccount():
 			what = a.runJobs
 		default:
 			return nil
 		}
-		doing("using %s", next)
-		ctx, cancel := context.WithTimeout(ctx, next.limit)
+		doing("using %s", it)
+		ctx, cancel := context.WithTimeout(ctx, it.limit)
 		defer cancel()
 		return what(ctx)
 	}
-	if from != nil && next.recipe.Upgrade.Strategy != "manual" {
+	with := func(it *item) tool {
+		if of := toolOf(it); of != nil {
+			return of(a)
+		}
+		return nil
+	}
+	var id string
+	var err error
+	switch {
+	case from != nil && a.newer != "":
+		// What comes with Racksail gets its new release with Racksail's, and
+		// finds there what the one before it made.
 		if err := a.offer(ctx, from); err != nil {
 			return v, err
 		}
 		doing("installing %s", from)
-		id, err := a.install(ctx, from)
+		used := with(from)
+		if id, err = a.install(ctx, from); err == nil {
+			err = use(from, used)
+		}
+		if ctx.Err() != nil {
+			return v, context.Cause(ctx)
+		}
 		if err != nil {
-			if ctx.Err() != nil {
-				return v, context.Cause(ctx)
+			without("%s doesn't work, so updating it wasn't tried: %v", from, err)
+		}
+		doing("updating Racksail")
+		if err := a.update(ctx, a.patience); err != nil {
+			return v, err
+		}
+		if err == nil {
+			if err := use(next, used); err != nil {
+				return failed(fmt.Errorf("with what %s left: %w", from, err))
 			}
-			// Nobody can install the earlier one any more, which the new one
-			// may be the remedy for.
-			note := fmt.Sprintf("%s doesn't install, so upgrading it wasn't tried: %v", from, err)
-			log.Print(note)
-			v.Notes = append(v.Notes, note)
-		} else {
-			doing("upgrading %s to %s", from, next)
-			if err := a.offer(ctx, next); err != nil {
-				return failed(err)
-			}
-			if err := a.upgrade(ctx, id, from, next); err != nil {
-				return failed(err)
-			}
-			if err := use(); err != nil {
+			limited, cancel := context.WithTimeout(ctx, next.limit)
+			err := a.works(limited, id, from)
+			cancel()
+			if err != nil {
 				return failed(err)
 			}
 		}
-		if id != "" {
-			doing("uninstalling %s", from.recipe.Name)
-			if err := a.uninstall(ctx, id, from); err != nil {
-				return failed(err)
+	case from != nil && next.recipe.Upgrade.Strategy != "manual":
+		if err := a.offer(ctx, from); err != nil {
+			return v, err
+		}
+		doing("installing %s", from)
+		if id, err = a.install(ctx, from); err != nil {
+			if ctx.Err() != nil {
+				return v, context.Cause(ctx)
 			}
+			without("%s doesn't install, so upgrading it wasn't tried: %v", from, err)
+			break
+		}
+		doing("upgrading %s to %s", from, next)
+		if err := a.offer(ctx, next); err != nil {
+			return failed(err)
+		}
+		if err := a.upgrade(ctx, id, from, next); err != nil {
+			return failed(err)
+		}
+		if err := use(next, with(next)); err != nil {
+			return failed(err)
+		}
+	}
+	if id != "" {
+		doing("uninstalling %s", from.recipe.Name)
+		if err := a.uninstall(ctx, id, from); err != nil {
+			return failed(err)
+		}
+	}
+	if a.other != nil {
+		if err := a.other.update(ctx, a.patience); err != nil {
+			return v, fmt.Errorf("the second server: %w", err)
 		}
 	}
 	doing("installing %s", next)
 	if err := a.offer(ctx, next); err != nil {
 		return failed(err)
 	}
-	id, err := a.install(ctx, next)
-	if err != nil {
+	if id, err = a.install(ctx, next); err != nil {
 		return failed(err)
 	}
-	if err := use(); err != nil {
+	if err := use(next, with(next)); err != nil {
 		return failed(err)
 	}
 	doing("uninstalling %s", next)
@@ -730,7 +794,7 @@ func (a *appServer) try(ctx context.Context, from, next *item) (verdict, error) 
 // tryApp tries the run's item on the server and writes how it went to the
 // logs. Getting the server ready for it must finish within the time the
 // server has to boot.
-func tryApp(ctx context.Context, c Config, s SSH, panel, serial, passwordFile, logs string, times trialTimes) error {
+func tryApp(ctx context.Context, c Config, on trialServers, serial, passwordFile, logs string, times trialTimes) error {
 	ready, cancel := context.WithTimeout(ctx, c.BootTimeout)
 	defer cancel()
 	log.Printf("getting the server ready for %s", c.next)
@@ -738,7 +802,7 @@ func tryApp(ctx context.Context, c Config, s SSH, panel, serial, passwordFile, l
 	if err := os.WriteFile(passwordFile, []byte(password+"\n"), 0o600); err != nil {
 		return err
 	}
-	p, err := signIn(ready, s, panel, password)
+	p, err := signIn(ready, on.ssh, on.url, password)
 	if err != nil {
 		return err
 	}
@@ -751,7 +815,7 @@ func tryApp(ctx context.Context, c Config, s SSH, panel, serial, passwordFile, l
 	if c.from != nil {
 		first = c.from
 	}
-	a, err := prepareApp(ready, p, s, catalog, first, serial, times)
+	a, err := prepareApp(ready, p, on, catalog, first, serial, times)
 	if err != nil {
 		return fmt.Errorf("getting the server ready for %s: %w", c.next, err)
 	}

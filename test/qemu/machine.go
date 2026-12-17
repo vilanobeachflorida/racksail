@@ -22,10 +22,15 @@ type Machine struct {
 	// machine's own writable copy.
 	FirmwareCode, FirmwareVars string
 	// PanelPort and SSHPort are forwarded from 127.0.0.1 to the guest's
-	// panel and SSH server.
-	PanelPort, SSHPort int
-	SerialLog          string
+	// panel and SSH server, and with Hub, HubPort to where its panel lets
+	// other servers connect.
+	PanelPort, SSHPort, HubPort int
+	Hub                         bool
+	SerialLog                   string
 }
+
+// panel is where the guest's panel answers.
+func (m Machine) panel() string { return fmt.Sprintf("https://127.0.0.1:%d", m.PanelPort) }
 
 // Media is what is plugged in for one boot.
 type Media struct {
@@ -143,10 +148,11 @@ func (m Machine) base() []string {
 		args = append(args, "-device", "VGA")
 	}
 	args = append(args, "-device", "virtio-rng-pci", "-serial", "file:"+m.SerialLog)
-	args = append(args,
-		"-netdev", fmt.Sprintf("user,id=net0,hostfwd=tcp:127.0.0.1:%d-:8443,hostfwd=tcp:127.0.0.1:%d-:22", m.PanelPort, m.SSHPort),
-		"-device", "virtio-net-pci,netdev=net0")
-	return args
+	network := fmt.Sprintf("user,id=net0,hostfwd=tcp:127.0.0.1:%d-:8443,hostfwd=tcp:127.0.0.1:%d-:22", m.PanelPort, m.SSHPort)
+	if m.Hub {
+		network += fmt.Sprintf(",hostfwd=tcp:127.0.0.1:%d-:8444", m.HubPort)
+	}
+	return append(args, "-netdev", network, "-device", "virtio-net-pci,netdev=net0")
 }
 
 // Args is the QEMU command line for one boot of the machine with media.

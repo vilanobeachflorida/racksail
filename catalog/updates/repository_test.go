@@ -10,6 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/catalog/updates/vendors"
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
 )
 
 // A test that reads the catalog may fail with an update, so the checks run
@@ -187,6 +190,17 @@ func TestWorkflowAndCommandAgree(t *testing.T) {
 			}
 		}
 	}
+	// Servers get the programs that come with Racksail by updating it, and a
+	// trial starts with one from before the new releases are in.
+	steps := read(".github", "workflows", "trials.yml")
+	for _, step := range []string{"mv bin/racksail-linux-amd64 bin/before/\n", "git apply ", "name: server\n          path: |\n            bin/racksail-linux-amd64\n            bin/before/racksail-linux-amd64\n",
+		"-binary-from bin/before/racksail-linux-amd64", "go run ./test/qemu "} {
+		_, after, ok := strings.Cut(steps, step)
+		if !ok {
+			t.Fatalf("trials.yml has no %q where it belongs", step)
+		}
+		steps = after
+	}
 	// What works is published by workflows that the command starts.
 	for _, updates := range [][]*update{{{Item: "apps/x"}}, {{Item: "php-8.4", Modules: []string{"web"}}}} {
 		for _, name := range (&merger{updates: updates}).kind().after {
@@ -235,6 +249,68 @@ func TestWhatWritesTheItems(t *testing.T) {
 		}
 		if found == 0 {
 			t.Errorf("nothing writes the items of modules/%s", module)
+		}
+	}
+}
+
+// A trial has a module use its program, which it knows by what the item made
+// for the trial brings. The catalog's own items bring none of that: their
+// trials would look for a release of the item's version.
+func TestTrialsUseThePrograms(t *testing.T) {
+	root := filepath.Join("..", "..")
+	src, err := os.ReadFile(filepath.Join(root, "test", "qemu", "tools.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := map[string]bool{}
+	for _, m := range regexp.MustCompile(`case it\.brings\("([a-z_.]+)"\)`).FindAllStringSubmatch(string(src), -1) {
+		used[m[1]] = true
+	}
+	lines, err := vendors.Lines(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brings := func(data []byte) (string, bool) {
+		r, err := recipes.Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ID, slices.ContainsFunc(r.Resources, func(res recipes.Resource) bool { return used[res.Kind] })
+	}
+	f := &finder{repo: repo{dir: root}}
+	programs := 0
+	for _, l := range lines {
+		u := &update{Item: l.ID, Name: l.Name, Modules: l.Modules()}
+		if !u.program() {
+			continue
+		}
+		programs++
+		data, err := f.trialRecipe(u, l.Pinned)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := brings(data); !ok {
+			t.Errorf("a trial of %s only installs it", l.Name)
+		}
+	}
+	if programs != len(used) {
+		t.Errorf("trials use %d programs, and the modules have %d", len(used), programs)
+	}
+	items, err := filepath.Glob(filepath.Join("..", "*", "*", recipeFile))
+	if err != nil || len(items) < 100 {
+		t.Fatalf("found %d items, %v", len(items), err)
+	}
+	for _, file := range items {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Of the catalog's models, the harness only knows those made for a
+		// trial by their ID.
+		if id, ok := brings(data); ok && !strings.HasPrefix(filepath.ToSlash(file), "../models/") {
+			t.Errorf("the trial of %s looks for a program's release of the item's version", id)
+		} else if strings.HasSuffix(id, trialSuffix) {
+			t.Errorf("%s has an ID like those of the items made for trials", id)
 		}
 	}
 }

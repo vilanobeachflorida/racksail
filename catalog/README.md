@@ -71,29 +71,40 @@ To see whether what the catalog has now still installs, run the workflow by hand
 
 ### What Racksail's modules install
 
-Runtimes and database engines, such as PHP, Node.js and MySQL, aren't downloaded by recipes but by Racksail's modules. Their releases are in tables in the modules' code, with the checksums and sizes, and the catalog's items of them are written from those. Renovate can't write them, so the [vendors workflow](../.github/workflows/vendors.yml) does. Every day it looks for a newer patch release of each line in the tables that its vendor still fixes, such as PHP 8.4. It downloads the release's files and checks each one:
+Runtimes and database engines, such as PHP, Node.js and MySQL, aren't downloaded by recipes but by Racksail's modules. So are PHP's extensions from PECL, and the programs that a module needs for its own work, such as restic for backups. Their releases are in tables in the modules' code, with the checksums and sizes, and the catalog's items of the runtimes and engines are written from those. Renovate can't write them, so the [vendors workflow](../.github/workflows/vendors.yml) does. Every day it looks for a newer release of each line in the tables that its vendor still fixes, such as PHP 8.4. An extension has no lines, nor have most of the programs, so all their releases come. The workflow downloads the release's files and checks each one:
 
 | Release | Checked against |
 |---|---|
-| PHP, MySQL, MariaDB, Composer, WP-CLI | the vendor's signature of the file |
-| Node.js, Bun | the vendor's list of checksums, which it signs |
+| PHP, MySQL, MariaDB, Composer, WP-CLI, PHP's mongodb extension | the vendor's signature of the file |
+| Node.js, Bun, restic | the vendor's list of checksums, which it signs |
 | Python | the Sigstore signature of the person who makes the line's releases |
-| uv | GitHub's attestation that the project's own workflow built the file |
+| uv, llama.cpp | GitHub's attestation that the project's own workflow built the file |
+| wsdd | its repository at the release's tag, which the author signs |
+| PHP's other extensions, for which PECL has neither signatures nor checksums | the project's repository: everything in the package but its tests has to be a file that is there at the release's tag |
 | Ruby, which signs nothing | the checksums on Ruby's website and where its downloads are, which have to agree |
-| Deno, which signs nothing | the checksum GitHub took when the file was uploaded |
+| Deno, Headscale, Litestream and oha, which sign nothing | the checksum GitHub took when the file was uploaded |
 | Percona Server, whose archives aren't signed | the checksum beside the file, as there is no other |
 
-Whose signature counts is pinned in [updates/vendors](updates/vendors), so it takes a person when a vendor gets a new key.
+Whose signature counts and which repository is an extension's are pinned in [updates/vendors](updates/vendors), so it takes a person when a vendor gets a new key or a project moves.
 
-From there it goes as above. A release that has been out for five days is tried on a virtual server, with a Racksail that has all the new ones. The trial installs the catalog's item that brings it. What the builder makes gets an item made for the trial, which names the release, since the catalog's [name the line alone](runtimes/README.md). What works goes on `main`, a commit for each line, with the items that change with it, and servers get it with Racksail's next release. The builder keeps the releases it had, as recipes may name them.
+From there it goes as above. A release that has been out for five days is tried on a virtual server, with a Racksail that has all the new ones. The trial installs the catalog's item that brings it. What has none gets an item made for the trial:
 
-A release that fails is tried again every day, and after the third time an issue says what went wrong. A vendor's list that can't be read any more gets one, too. Until one works, the branch `vendors/php-8.4` has the release that failed, and its commit says why. For a security fix, or to try one again after a change to Racksail, run the workflow by hand with the line, such as `php-8.4`, and **now**.
+- What the builder makes, as the catalog's items [name the line alone](runtimes/README.md), and the trial has to name the release. An extension is built with the oldest and the newest PHP it's for.
+- The modules' programs. Servers get their new releases by updating Racksail, so the trial does that on a server that has used the one before. Then the module does its work with the new one: restic restores the backups from before and makes more, for example, and Headscale's devices find each other again ([Programs that come with Racksail](../test/README.md#programs-that-come-with-racksail)).
 
-New lines, such as the next version of PHP, are up to a person: they take more than a version and a checksum.
+What works goes on `main`, a commit for each line, with the items that change with it, and servers get it with Racksail's next release. The builder keeps the releases it had, as recipes may name them.
+
+llama.cpp has several builds a day. Only those are taken that its project picks for a numbered release, which is about one every two weeks. A new major version, such as restic 1.0, waits as long as the catalog's do.
+
+A release that fails is tried again every day, and after the third time an issue says what went wrong. A vendor's list that can't be read any more gets one, too. Until one works, the branch `vendors/php-8.4` has the release that failed, and its commit says why. For a security fix, or to try one again after a change to Racksail, run the workflow by hand with the line, such as `php-8.4`, `restic` or `pecl-redis`, and **now**.
+
+New lines, such as the next version of PHP, are up to a person: they take more than a version and a checksum. So is the next minor version of Headscale. Its database has to go through each of those in turn and can't go back, and a server that went without Racksail's updates for a while would skip one.
 
 The same workflow looks every day whether all that Racksail pins can still be downloaded, what the recipes download included, since vendors move their old releases or remove them. An issue lists what can't, and closes by itself.
 
-In a clone, `go run ./catalog/updates find -vendors` puts the new releases into the tables there, and downloads them for that. `go run ./catalog/updates links` looks for all the downloads.
+To see whether the releases in the tables now are still what their vendors signed and still work, run the workflow by hand with **current**, for the lines you name or for all of them. It updates nothing.
+
+In a clone, `go run ./catalog/updates find -vendors` puts the new releases into the tables there, and downloads them for that. GitHub answers 60 requests an hour, which is enough for a few lines, named with `-item`; for all of them, give it a token in `GH_TOKEN`. `go run ./catalog/updates links` looks for all the downloads.
 
 ## Maintenance flags
 

@@ -31,7 +31,24 @@ func TestStartFindsThePorts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := fmt.Sprintf("hostfwd=tcp:127.0.0.1:%d-:8443,hostfwd=tcp:127.0.0.1:%d-:22", m.PanelPort, m.SSHPort); !strings.Contains(string(ran), want) {
+	want := fmt.Sprintf("hostfwd=tcp:127.0.0.1:%d-:8443,hostfwd=tcp:127.0.0.1:%d-:22", m.PanelPort, m.SSHPort)
+	if !strings.Contains(string(ran), want+" ") {
+		t.Errorf("QEMU must forward the ports found (%s): %s", want, ran)
+	}
+
+	// Other servers reach one whose panel they join at one more port.
+	m.Hub = true
+	if vm, err = start(context.Background(), &m, Media{}, output); err != nil {
+		t.Fatal(err)
+	}
+	if err := vm.wait(); err != nil {
+		t.Fatal(err)
+	}
+	if ran, err = os.ReadFile(output); err != nil {
+		t.Fatal(err)
+	}
+	want = fmt.Sprintf("hostfwd=tcp:127.0.0.1:%d-:8443,hostfwd=tcp:127.0.0.1:%d-:22,hostfwd=tcp:127.0.0.1:%d-:8444 ", m.PanelPort, m.SSHPort, m.HubPort)
+	if m.HubPort == 0 || m.HubPort == m.PanelPort || m.HubPort == m.SSHPort || !strings.Contains(string(ran), want) {
 		t.Errorf("QEMU must forward the ports found (%s): %s", want, ran)
 	}
 }

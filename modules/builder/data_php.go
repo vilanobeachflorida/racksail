@@ -127,8 +127,8 @@ var phpExtensions = []Extension{
 			pecl("igbinary", "3.2.16", "8bf25d465abc7973d9e2c9a3039a5f8eea635b23bc1477017ff3999ff95836da", 103279),
 			pecl("igbinary", "3.2.17RC1", "91da821443db125282a6aea039f24588dd28ff5d71e8187f6ecc41165bceafbc", 103412),
 		}},
-		// PHP 8.5 support is only in the release candidate so far, which
-		// PECL lists as stable.
+		// PHP 8.5 support came first in a release candidate, which PECL
+		// lists as stable; recipes that got it keep it.
 		peclBuild("8.5", "", pecl("igbinary", "3.2.17RC1", "91da821443db125282a6aea039f24588dd28ff5d71e8187f6ecc41165bceafbc", 103412), nil),
 	}},
 	{Name: "imagick", Summary: "Image processing through ImageMagick", Builds: []ExtensionBuild{

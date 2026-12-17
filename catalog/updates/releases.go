@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -12,10 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/vilanobeachflorida/racksail/catalog/updates/vendors"
-	"github.com/vilanobeachflorida/racksail/modules/builder"
 )
 
 // The releases that Racksail's modules pin, such as PHP 8.4.26, are in
@@ -44,7 +40,8 @@ type lister interface {
 
 // releases returns what there is of each line whose releases the modules
 // pin. Those whose turn has come are put into the checkout, and an item that
-// tries each is written out.
+// tries each is written out. With current, they are the ones that are in
+// there already.
 func (f *finder) releases(ctx context.Context) ([]*update, error) {
 	lines, err := vendors.Lines(f.repo.dir)
 	if err != nil {
@@ -56,7 +53,10 @@ func (f *finder) releases(ctx context.Context) ([]*update, error) {
 		if l.Ended {
 			continue
 		}
-		u := &update{Item: l.ID, Name: l.Name, From: l.Pinned, Branch: releaseBranches + l.ID, Modules: l.Modules()}
+		u := &update{Item: l.ID, Name: l.Name, From: l.Pinned, Modules: l.Modules()}
+		if !f.current {
+			u.Branch = releaseBranches + l.ID
+		}
 		out = append(out, u)
 		for _, p := range u.paths() {
 			paths[p] = true
@@ -85,11 +85,16 @@ func (f *finder) releases(ctx context.Context) ([]*update, error) {
 			u.wait("this run is for %s alone", strings.Join(f.only, ", "))
 			continue
 		}
-		fmt.Fprintf(f.log, "looking for newer releases than %s\n", whole(u.Name, u.From))
-		if err := f.look(ctx, l, u); err != nil {
+		if f.current {
+			err = f.again(ctx, l, u)
+		} else {
+			fmt.Fprintf(f.log, "looking for newer releases than %s\n", whole(u.Name, u.From))
+			err = f.look(ctx, l, u)
+		}
+		if err != nil {
 			return nil, err
 		}
-		if u.Release != nil {
+		if u.State == "" {
 			found = append(found, u)
 		}
 	}
@@ -97,10 +102,12 @@ func (f *finder) releases(ctx context.Context) ([]*update, error) {
 		return out, nil
 	}
 
-	c := &checkout{repo: f.repo, checks: f.checks, items: f.items, log: f.log}
-	good, err := c.settle(ctx, found)
-	if err != nil {
-		return nil, err
+	good := found
+	if !f.current {
+		c := &checkout{repo: f.repo, checks: f.checks, items: f.items, log: f.log}
+		if good, err = c.settle(ctx, found); err != nil {
+			return nil, err
+		}
 	}
 	for _, u := range good {
 		u.State = ready
@@ -116,6 +123,20 @@ func (f *finder) releases(ctx context.Context) ([]*update, error) {
 		return nil, err
 	}
 	return out, os.WriteFile(filepath.Join(f.out, pinsFile), []byte(pins), 0o644)
+}
+
+// again takes the release a line has, whose files are still to be what the
+// vendor signed.
+func (f *finder) again(ctx context.Context, l vendors.Line, u *update) error {
+	fmt.Fprintf(f.log, "checking the files of %s\n", whole(u.Name, u.From))
+	u.To = u.From
+	if _, err := f.lists.Check(ctx, l, u.To); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		u.fail("checking its files: %v", err)
+	}
+	return nil
 }
 
 // look asks the vendor for a line's newer releases. When it's the turn of
@@ -147,7 +168,7 @@ func (f *finder) look(ctx context.Context, l vendors.Line, u *update) error {
 		u.To, u.State = u.From, newest
 		return nil
 	}
-	next, due := f.choose(newer)
+	next, due := f.choose(l, newer)
 	u.To = next.Version
 	count()
 	switch {
@@ -172,19 +193,25 @@ func (f *finder) look(ctx context.Context, l vendors.Line, u *update) error {
 // choose returns the release to take of the newer ones, which come with the
 // newest first, and when its turn is. That is the newest one once it has
 // been out for some days. Where there is another every few days, it's
-// after two weeks the newest one that has been out for that long.
-func (f *finder) choose(newer []vendors.Published) (vendors.Published, time.Time) {
+// after two weeks the newest one that has been out for that long. A new
+// major version comes after all others, so that one that doesn't work keeps
+// none of them away, and waits longer.
+func (f *finder) choose(l vendors.Line, newer []vendors.Published) (vendors.Published, time.Time) {
+	wait := careful
+	if others := slices.DeleteFunc(slices.Clone(newer), func(p vendors.Published) bool { return l.Major(p.Version) }); len(others) > 0 {
+		newer, wait = others, usual
+	}
 	if f.now {
 		return newer[0], time.Time{}
 	}
-	due := newer[0].Date.Add(usual.settled)
+	due := newer[0].Date.Add(wait.settled)
 	for _, p := range newer {
-		if at := p.Date.Add(usual.overdue); at.Before(due) {
+		if at := p.Date.Add(wait.overdue); at.Before(due) {
 			due = at
 		}
 	}
 	for _, p := range newer {
-		if !f.clock.Before(due) && !f.clock.Before(p.Date.Add(usual.settled)) {
+		if !f.clock.Before(due) && !f.clock.Before(p.Date.Add(wait.settled)) {
 			return p, due
 		}
 	}
@@ -221,7 +248,9 @@ func (f *finder) itemOf(u *update) string {
 }
 
 // prepare writes out the item that tries a release which is in the checkout:
-// one of the catalog's, or else one made for this trial.
+// one of the catalog's, or else one made for this trial. Servers that have
+// one of a module's own programs get the new release with a new Racksail, so
+// it's written out as it was before, too, for a trial of that.
 func (f *finder) prepare(ctx context.Context, u *update) (err error) {
 	defer func() {
 		// The others are checked beside it.
@@ -237,88 +266,20 @@ func (f *finder) prepare(ctx context.Context, u *update) (err error) {
 		}
 		return f.validate(ctx)
 	}
-	u.Tried = "runtimes/" + itemID(u.Item) + "-trial"
-	recipe, err := trialRecipe(u)
-	if err != nil {
+	u.Tried = madeFor(u)
+	if err := f.writeTrialItem(u, u.To, "new"); err != nil {
 		return err
 	}
-	dir := filepath.Join(f.out, "new", filepath.FromSlash(u.Tried))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(dir, recipeFile), recipe, 0o644); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(dir, "icon.svg"), []byte(trialIcon), 0o644); err != nil {
-		return err
+	if !u.asIs() && u.program() {
+		if err := f.writeTrialItem(u, u.From, "old"); err != nil {
+			return err
+		}
 	}
 	return f.validate(ctx)
 }
 
-const trialIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0h1v1z"/></svg>` + "\n"
-
-// trialRecipe is the recipe of an item made to try a release: it installs
-// what each module that pins the line makes of it.
-func trialRecipe(u *update) ([]byte, error) {
-	runtime, series, _ := strings.Cut(u.Item, "-")
-	type object = map[string]any
-	var resources, health []object
-	add := func(name, kind string, spec any) {
-		resources = append(resources, object{"name": name, "kind": kind, "spec": spec})
-		health = append(health, object{"type": "resource", "target": name})
-	}
-	for _, m := range u.Modules {
-		switch m {
-		case "builder":
-			build, err := popularBuild(runtime, series)
-			if err != nil {
-				return nil, err
-			}
-			build.Version = u.To
-			// The specs' fields are named for JSON.
-			data, err := json.Marshal(build)
-			if err != nil {
-				return nil, err
-			}
-			var spec object
-			if err := json.Unmarshal(data, &spec); err != nil {
-				return nil, err
-			}
-			add("build", "builder.recipe", spec)
-		case "web":
-			spec := object{"name": runtime, "version": series}
-			if runtime == "node" {
-				// A server would take one that came out since.
-				spec["patch"] = u.To
-			}
-			add("runtime", "web.runtime", spec)
-		default:
-			return nil, fmt.Errorf("nothing in the catalog installs %s, and the trial can't make an item of the %s module", u.Name, m)
-		}
-	}
-	return yaml.Marshal(object{
-		"format": 1, "kind": "runtime", "id": itemID(u.Item) + "-trial", "name": u.Name, "version": u.To,
-		"summary": whole(u.Name, u.To) + ", made to try this release.", "license": "AGPL-3.0-only", "licenseClass": "open-source",
-		"icon": "icon.svg", "categories": []string{"runtime"},
-		"maintainers": []object{{"name": "Racksail maintainers", "github": "vilanobeachflorida"}},
-		"requires":    object{"modules": u.Modules}, "resources": resources, "health": health,
-		// It may compile for an hour.
-		"tests": object{"timeoutSeconds": 3600},
-	})
-}
-
-// popularBuild is the build of a line that most servers have, with the most
-// in it.
-func popularBuild(runtime, line string) (builder.RecipeSpec, error) {
-	var out *builder.RecipeContent
-	newest, _ := builder.LatestRelease(runtime, line)
-	for _, c := range builder.PopularRecipes() {
-		if c.Runtime == runtime && c.Version == newest.Version && (out == nil || len(c.Extensions) > len(out.Extensions)) {
-			out = &c
-		}
-	}
-	if out == nil {
-		return builder.RecipeSpec{}, fmt.Errorf("the builder makes nothing of %s %s", runtime, line)
-	}
-	return out.Spec(), nil
+// program reports whether it's about a program that a module installs to do
+// its own work, and not one that the server's sites and accounts use.
+func (u *update) program() bool {
+	return u.fromVendor() && !slices.ContainsFunc(u.Modules, func(m string) bool { return m == "builder" || m == "databases" || m == "web" })
 }

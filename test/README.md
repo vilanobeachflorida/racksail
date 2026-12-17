@@ -200,7 +200,34 @@ A website's scheduled jobs, its framework's included, are run once each, as the 
 
 How it went is in the logs as `app.json`: whether the item passed, and what it failed at and why, with the end of what the container or the job printed. A run that fails before the item is tried, as when the server doesn't boot, writes none, since that says nothing about the item. The containers and their output are in `containers.json` and `container-logs.txt`.
 
-Every new version of what the catalog's recipes install is tried this way before people get it, and so is every new release of the runtimes and database engines that Racksail's modules pin, such as PHP and MySQL. The workflow [trials.yml](../.github/workflows/trials.yml) does it, and [Updates](../catalog/README.md#updates) says what comes before and after.
+Every new version of what the catalog's recipes install is tried this way before people get it, and so is every new release of what Racksail's modules pin, such as PHP, MySQL and restic. The workflow [trials.yml](../.github/workflows/trials.yml) does it, and [Updates](../catalog/README.md#updates) says what comes before and after.
+
+### Programs that come with Racksail
+
+Some modules install a program of their own to do their work. The catalog has no items of those, so the [vendors workflow](../catalog/README.md#what-racksails-modules-install) makes one for a trial, of the version of the program's release. Once it's installed, the harness has the module do with its program what people have it for, and checks that the server runs that very release:
+
+| Program | What the trial does |
+|---|---|
+| restic | backs a folder up twice, deletes the backups that aren't kept any more, checks the rest, and restores each into an empty folder, where every file has to be as it was |
+| Headscale | has devices with Tailscale join the mesh network, and talk to each other through Headscale's relay and their own tunnel |
+| Litestream | changes something in the panel, and looks for it in the database that the standby server restores |
+| oha | loads a site, which has to answer every request |
+| llama.cpp | measures how fast a model answers, and asks the assistant something |
+| wsdd | looks for the server on its network the way Windows does |
+
+Servers get a new release of these by updating Racksail. With `-binary-from`, the harness sets the server up with the racksail named there, installs `-app-from` and uses the program, and then updates the server to `-binary`. The new release has to go on with what the one before left, such as its backups, and is used again. After that the item is installed afresh, like any other.
+
+An item that needs another server of the cluster, as Litestream's does, gets a second machine with as much memory as the first. It joins the first one's cluster, and is updated after it, as people do it. Until then, its older Litestream has to restore what the new one writes.
+
+```sh
+make cross cloud-image
+mkdir bin/before && mv bin/racksail-linux-amd64 bin/before/
+go run ./catalog/updates find -vendors -item restic -now   # pins restic's new release here, and writes the items
+make cross
+go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 \
+  -binary-from bin/before/racksail-linux-amd64 -binary bin/racksail-linux-amd64 \
+  -app build/updates/new/runtimes/restic-trial -app-from build/updates/old/runtimes/restic-trial
+```
 
 ## Rules
 

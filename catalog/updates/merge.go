@@ -39,7 +39,8 @@ var checks = [][]string{
 // trials of the others, which all run on one build of Racksail.
 var firstChecks = [][]string{
 	checks[0],
-	{"go", "test", "./catalog/updates/vendors", "./modules/builder", "./modules/databases", "./modules/web"},
+	{"go", "test", "./catalog/updates/vendors", "./modules/ai", "./modules/backups", "./modules/builder", "./modules/cluster", "./modules/databases",
+		"./modules/home", "./modules/performance", "./modules/shares", "./modules/web"},
 }
 
 // merger puts updates that work on main, and says what became of the rest.
@@ -88,7 +89,7 @@ func (m *merger) finish(ctx context.Context, found map[string]verdict) error {
 			tried++
 			v, ok := found[u.item()]
 			// The item that tries a vendor's release has a version of its own.
-			if !ok || u.Release == nil && v.Version != u.To {
+			if !ok || !u.fromVendor() && v.Version != u.To {
 				u.wait("its trial ended before it got to the app, which says nothing about it")
 				continue
 			}
